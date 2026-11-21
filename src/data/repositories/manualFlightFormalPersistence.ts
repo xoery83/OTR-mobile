@@ -540,6 +540,7 @@ export function createFormalManualFlightPersistence(
       draft: ManualFlightDraft,
       fields: ManualFlightFields,
       isCurrent: () => boolean,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ) {
       const ctx = await core.captureContext(draft.tripId);
       if (ctx.accountId !== draft.accountId) throw Error("LOCAL_MANUAL_ACCOUNT_CHANGED");
@@ -709,7 +710,7 @@ export function createFormalManualFlightPersistence(
             return result(draft);
           },
         };
-      });
+      }, originals);
     },
     async readPending(tripId: string, itemId: string) {
       const ctx = await core.captureContext(tripId);

@@ -179,6 +179,7 @@ export function P5Detail() {
           )}
           {visible ? (
             <LocalItemImportOriginals
+              includeManual
               tripId={tripId}
               itemId={itemId}
               generation={generation}

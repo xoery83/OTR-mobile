@@ -1,5 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +18,10 @@ import {
   createTripCoreV2Repository,
   type CoreDatabase,
 } from "../../src/data/repositories/tripCoreV2Repository";
+import { readManualFormDocuments } from "../../src/data/repositories/manualFormDocuments";
+import { requireActiveUserId } from "../../src/data/auth/authRepository";
+import { getAccountGeneration } from "../../src/data/auth/accountGeneration";
+import { readInitializedDatabase } from "../../src/data/db/database";
 import { createTripRepository } from "../../src/data/repositories/tripRepository";
 import { createLocalManualFlightRepository } from "../../src/data/repositories/localManualFlightRepository";
 import { createManualStayRepository } from "../../src/data/repositories/manualStayRepository";
@@ -39,6 +50,12 @@ vi.mock("../../src/data/files/tripPhotoFileStore", () => ({
   discardRetainedTripPhoto: vi.fn(),
 }));
 
+const files = vi.hoisted(() => ({
+  retainImportOriginal: vi.fn(),
+  readImportOriginal: vi.fn(),
+}));
+vi.mock("../../src/data/files/importOriginalFileStore", () => files);
+
 const fixture = process.env.OTR_PHASE_A_SQL_FIXTURE;
 const hash = async (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -52,6 +69,27 @@ it.skipIf(!fixture)(
     const pg = session(fixture!);
     const dir = mkdtempSync(join(tmpdir(), "otr-phase-a-sqlite-"));
     const path = join(dir, "client.sqlite");
+    const source = {
+      title: "Synthetic confirmation.txt",
+      mediaType: "text/plain" as const,
+      bytes: new TextEncoder().encode("Synthetic source used by multiple items"),
+    };
+    const sourcePath = join(dir, await hash(source.bytes));
+    let failOriginal = false;
+    files.retainImportOriginal.mockImplementation(
+      async (owner: string, digest: string, bytes: Uint8Array) => {
+        expect(owner).toBe(accountId);
+        expect(digest).toBe(await hash(source.bytes));
+        if (failOriginal) throw Error("SYNTHETIC_DOCUMENT_WRITE_FAILED");
+        if (!existsSync(sourcePath)) writeFileSync(sourcePath, bytes);
+      },
+    );
+    files.readImportOriginal.mockImplementation(async () =>
+      existsSync(sourcePath) ? new Uint8Array(readFileSync(sourcePath)) : null,
+    );
+    vi.mocked(requireActiveUserId).mockResolvedValue(accountId);
+    const documents = (itemId: string) =>
+      readManualFormDocuments(tripId, itemId, getAccountGeneration());
     let sql: DatabaseSync | undefined;
     const open = (initialize: boolean) => {
       sql = new DatabaseSync(path);
@@ -77,6 +115,9 @@ it.skipIf(!fixture)(
           }
         },
       });
+      vi.mocked(readInitializedDatabase).mockResolvedValue(
+        database as Awaited<ReturnType<typeof readInitializedDatabase>>,
+      );
       const core = createTripCoreV2Repository(database, account, hash);
       const options = {
         database,
@@ -184,37 +225,58 @@ it.skipIf(!fixture)(
           draft,
           { flightNumberLiteral: number, departureDate: when },
           () => true,
+          [source],
         );
         flightIds.push(saved.itemId);
       }
       for (const index of [1, 2]) {
         const stay = await client.stays.createDraft(tripId);
-        await client.stays.save(stay, {
+        const stayFields = {
           ...stay.fields,
           title: "Stay " + index,
           startDate: when,
           endDate: "2027-03-02",
-        });
+        };
+        if (index === 2) {
+          const originalOperations = await client.core.pending(context);
+          failOriginal = true;
+          await expect(
+            client.stays.save(stay, stayFields, undefined, [source]),
+          ).rejects.toThrow("SYNTHETIC_DOCUMENT_WRITE_FAILED");
+          expect(await client.core.pending(context)).toEqual(originalOperations);
+          expect(await (await documents(stay.itemId)).list()).toEqual([]);
+          failOriginal = false;
+        }
+        await client.stays.save(stay, stayFields, undefined, [source]);
         records.set(stay.itemId, "Stay " + index);
         const rental = await client.rentals.createDraft(tripId);
-        await client.rentals.save(rental, {
-          ...rental.fields,
-          title: "Rental " + index,
-          startDate: when,
-          endDate: when,
-          startTime: "09:00",
-          endTime: "13:00",
-          pickupLocation: "Airport",
-          returnLocation: "City",
-        });
+        await client.rentals.save(
+          rental,
+          {
+            ...rental.fields,
+            title: "Rental " + index,
+            startDate: when,
+            endDate: when,
+            startTime: "09:00",
+            endTime: "13:00",
+            pickupLocation: "Airport",
+            returnLocation: "City",
+          },
+          undefined,
+          [source],
+        );
         records.set(rental.itemId, "Rental " + index);
         const segment = await client.transport.createDraft(tripId);
-        await client.transport.save(segment, {
-          ...segment.fields,
-          title: "Train " + index,
-          departureDate: when,
-          departureLocation: "Central",
-        });
+        await client.transport.save(
+          segment,
+          {
+            ...segment.fields,
+            title: "Train " + index,
+            departureDate: when,
+            departureLocation: "Central",
+          },
+          [source],
+        );
         records.set(segment.itemId, "Train " + index);
       }
       await client.flights.saveJourney(group, flightIds, () => true);
@@ -231,6 +293,21 @@ it.skipIf(!fixture)(
           (item) => item.itemId,
         ),
       ).toEqual(flightIds);
+      const scopedItems = [...flightIds, ...records.keys()];
+      const sourceIds = new Set<string>();
+      for (const itemId of scopedItems) {
+        const reader = await documents(itemId);
+        const attached = await reader.list();
+        expect(attached).toHaveLength(1);
+        sourceIds.add(attached[0].id);
+        expect(await reader.original(attached[0].id)).toMatchObject({
+          bytes: source.bytes,
+        });
+      }
+      expect(sourceIds.size).toBe(1);
+      expect(readdirSync(dir).filter((name) => /^[a-f0-9]{64}$/.test(name))).toHaveLength(
+        1,
+      );
       const operations = (await client.core.pending(context)).map((row) => row.command);
       expect(operations).toHaveLength(13);
 
@@ -303,6 +380,9 @@ it.skipIf(!fixture)(
 
       sql!.close();
       client = open(false);
+      expect((await (await documents(flightIds[0])).list())[0].id).toBe(
+        [...sourceIds][0],
+      );
       const reopened = (await client.flights.readJourney(tripId, flightIds[0]))!;
       expect(reopened.items.map((item) => item.itemId)).toEqual(flightIds);
       const edit = (await client.flights.journeyDraft(tripId, flightIds[0]))!;

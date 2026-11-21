@@ -79,6 +79,7 @@ vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: async () => ({
     readForForm: state.read,
     createDraft: state.draft,
+    readJourney: async () => null,
   }),
 }));
 vi.mock("./P1Row", () => ({

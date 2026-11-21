@@ -223,6 +223,7 @@ export function P2Detail() {
           ) : null}
           {visible ? (
             <LocalItemImportOriginals
+              includeManual
               tripId={tripId}
               itemId={itemId}
               generation={generation}

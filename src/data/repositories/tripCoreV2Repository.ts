@@ -1724,6 +1724,7 @@ export function createTripCoreV2Repository(
       commands: readonly unknown[];
       result(): Promise<T>;
     }>,
+    originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
   ): Promise<T> {
     return withAccountApplyGate(async () => {
       await assertContext(ctx);
@@ -1828,6 +1829,11 @@ export function createTripCoreV2Repository(
         for (const command of toEnqueue) await enqueueWithinTransaction(ctx, command);
         queued = toEnqueue.length > 0;
         result = await prepared.result();
+        if (originals?.length) {
+          const itemId = coreUuid.parse((result as { itemId?: unknown }).itemId);
+          const { linkManualFormOriginals } = await import("./manualFormDocuments");
+          await linkManualFormOriginals(database, ctx, itemId, originals);
+        }
         await assertContext(ctx);
       });
       await assertContext(ctx);

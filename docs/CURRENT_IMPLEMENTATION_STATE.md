@@ -1,3 +1,8 @@
+# AI Form Phase C independent candidate — 21 November 2026
+
+- Started from verified remote Main `1a6ac965`; preserves Phase A `1d8853eb`, Phase B `3a952f66` and their shared field contract. Branch `codex/ai-form-v2-phase-c-20261121`; Native remains the Beta integration owner.
+- P2–P5 advisory → regular Draft → ordinary Save with SQLite 83 account-local Document associations. 551 focused checks, isolated PostgreSQL immutable receipt/lost-response/cold SQLite evidence, and independent iOS startup smoke. Shared DEV/physical acceptance still pending. See [compatibility and Native steps](ai-form-simplification/v2/PHASE_C_NATIVE_INTEGRATION.md).
+
 # Current Beta continuation — 21 November 2026, 16:18 NZDT
 
 Native candidate7c73d053 preserves all earlier Beta evidence. C0 Build31/sourcebc123d29 displays the original Import V3 recognized title/date and explicit Add plans to trip; Build32/source7c73d053 is being built. Source2c55ac65 removed the manual Analyze requirement; original retained batchef88ec6e auto-ran exactly one verified DeepSeek Flash call (579 tokens), Taskc5353917 PUBLISHED. No rerun. Explicit confirmation occurred once, CREATE85e5bda0 is retryable after Core503/15.658s lease wait; LINKf1afcc7e dependency-blocked. This is not Save/Cloud PASS. Original IDs retained, C0 App normally stopped to let Root2 safely deploy only if no in-flight/unknown transaction.

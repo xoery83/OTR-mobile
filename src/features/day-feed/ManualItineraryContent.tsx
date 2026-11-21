@@ -15,6 +15,7 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { readLocalTripRepository } from "@/data/auth/localTripAccess";
+import { aiFormEnabled } from "./AiFormAction";
 import { ManualCreateDrafts } from "./ManualCreateDrafts";
 import { ManualFlightEditor } from "./ManualFlightForm";
 import { P1PlanEditor } from "./P1PlanEditor";
@@ -90,7 +91,11 @@ export function ManualItineraryContent({
       if (generation === getAccountGeneration()) onSaved(id);
     },
   };
-  if (multiple && !localOnly && (family === "P3" || family === "P4" || family === "P5"))
+  if (
+    (multiple || aiFormEnabled) &&
+    !localOnly &&
+    (family === "P3" || family === "P4" || family === "P5")
+  )
     return (
       <View style={styles.body}>
         <ManualCreateDrafts
@@ -117,7 +122,10 @@ export function ManualItineraryContent({
     );
   const editor =
     family === "P2" ? (
-      <ManualFlightEditor {...props} journeyMode={multiple ? "CREATE" : undefined} />
+      <ManualFlightEditor
+        {...props}
+        journeyMode={multiple || (aiFormEnabled && !localOnly) ? "CREATE" : undefined}
+      />
     ) : family === "P1" ? (
       <P1PlanEditor {...props} initialStartTime={initialStartTime} />
     ) : family === "P3" ? (

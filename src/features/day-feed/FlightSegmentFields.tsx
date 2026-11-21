@@ -126,6 +126,7 @@ function FlightTimeField({
 }
 export function FlightSegmentFields({
   value,
+  explicitArrivalDate = false,
   full,
   disabled,
   participantOptions,
@@ -135,6 +136,7 @@ export function FlightSegmentFields({
   onChange,
 }: {
   value: FlightSegmentDraft;
+  explicitArrivalDate?: boolean;
   full: boolean;
   disabled: boolean;
   participantOptions: readonly { personId: string; displayName: string }[];
@@ -147,6 +149,7 @@ export function FlightSegmentFields({
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
   const [automaticArrival, setAutomaticArrival] = useState(!value.arrivalDate);
+  const inferArrival = automaticArrival && !explicitArrivalDate;
   const arrivalDate = value.arrivalDate || value.departureDate;
   const nextDay =
     !!value.departureDate && arrivalDate === flightNextDate(value.departureDate);
@@ -154,7 +157,7 @@ export function FlightSegmentFields({
     onChange({
       departureDate,
       departureTime,
-      ...(automaticArrival && value.arrivalTime
+      ...(inferArrival && value.arrivalTime
         ? {
             arrivalDate: suggestedFlightArrivalDate(
               departureDate,
@@ -266,7 +269,7 @@ export function FlightSegmentFields({
                 disabled={disabled}
                 onEditingChange={(open) => onPickerChange("arrivalTime", open)}
                 onChange={(date, arrivalTime) => {
-                  const automatic = automaticArrival && date === arrivalDate;
+                  const automatic = inferArrival && date === arrivalDate;
                   if (!automatic) setAutomaticArrival(false);
                   onChange({
                     arrivalTime,

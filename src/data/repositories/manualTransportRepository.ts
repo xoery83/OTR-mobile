@@ -72,6 +72,7 @@ export const manualTransportFieldsSchema = z
 export type ManualTransportFields = z.infer<typeof manualTransportFieldsSchema>;
 export type ManualTransportDraft = Readonly<{
   mode: "CREATE" | "EDIT";
+  baseRevision: number | null;
   itemId: string;
   fields: ManualTransportFields;
   participantOptions: readonly { personId: string; displayName: string }[];
@@ -255,6 +256,7 @@ export function createManualTransportRepository(
         );
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
+          baseRevision: row ? Number(row.semantic_revision) : null,
           itemId: itemId ?? newId(),
           fields: structuredClone(fields),
           participantOptions: members
@@ -286,6 +288,7 @@ export function createManualTransportRepository(
     async save(
       draft: ManualTransportDraft,
       input: ManualTransportFields,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ): Promise<ManualTransportSaveResult> {
       const retained = drafts.get(draft);
       if (!retained) throw new Error("MANUAL_TRANSPORT_DRAFT_UNAVAILABLE");
@@ -501,7 +504,7 @@ export function createManualTransportRepository(
             };
           },
         };
-      });
+      }, originals);
     },
   };
 }

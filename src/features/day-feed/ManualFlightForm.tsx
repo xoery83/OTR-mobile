@@ -1,3 +1,8 @@
+import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
+import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
+import { UiChoiceChip } from "@/ui/forms";
+import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
 import { FormScanEntry } from "./SyntheticFormScan";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
@@ -51,6 +56,7 @@ export function ManualFlightForm({
   expectedRevision,
   expectedJourney,
   journeyMode,
+  initialSuggestion,
   onDirtyChange,
   onSavingChange,
   onSaved,
@@ -66,6 +72,7 @@ export function ManualFlightForm({
   expectedRevision?: number;
   expectedJourney?: { id: string; revision: number };
   journeyMode?: "CREATE" | "EDIT";
+  initialSuggestion?: FormSuggestion;
   onDirtyChange(dirty: boolean): void;
   onSavingChange(saving: boolean): void;
   onSaved(itemId: string): Promise<void>;
@@ -93,6 +100,7 @@ export function ManualFlightForm({
     [journeyMembers, setJourneyMembers] = useState<readonly string[] | null>(null),
     [savedSegments, setSavedSegments] = useState<ReadonlySet<string>>(new Set()),
     [failedSegments, setFailedSegments] = useState<ReadonlySet<string>>(new Set());
+  const [advisoryBindings, setAdvisoryBindings] = useState<Record<string, AiBinding>>({});
   const pickers = useRef(new Set<string>());
   const fields = useRef(initial),
     nextKey = useRef(1),
@@ -106,6 +114,13 @@ export function ManualFlightForm({
     lease = useRef<symbol | null>(null);
   const journey = useRef<ManualFlightJourneyDraft | null>(null);
   const segmentDrafts = useRef(new Map<string, ManualFlightDraft>());
+  const [explicitArrival, setExplicitArrival] = useState<ReadonlySet<string>>(new Set());
+  const originals = useRef(new Map<string, readonly ManualFormOriginal[]>());
+  const touched = useRef(new Map<string, Set<string>>());
+  const [additionalSuggestions, setAdditionalSuggestions] = useState<FormSuggestion[]>(
+    [],
+  );
+  const [additionalIndex, setAdditionalIndex] = useState<number | null>(null);
   const savedItems = useRef(new Map<string, string>());
   const originalSegments = useRef(new Map<string, string>());
   const current = () =>
@@ -133,7 +148,7 @@ export function ManualFlightForm({
   };
   useLayoutEffect(() => {
     alive.current = true;
-    onDirtyChange(Boolean(initialDate && !itemId));
+    onDirtyChange(Boolean(initialSuggestion || (initialDate && !itemId)));
     return () => {
       alive.current = false;
       lease.current = null;
@@ -209,12 +224,39 @@ export function ManualFlightForm({
           const identity = await repo.createDraft(tripId);
           if (!active()) return;
           draft.current = identity;
+          if (initialSuggestion && identity.persistence === "FORMAL_MANUAL") {
+            const seed = fields.current[0];
+            const plan = planFormPopulation(seed, initialSuggestion.object, new Set());
+            fields.current = [{ ...seed, ...plan.blank }];
+            originals.current.set(seed.key, initialSuggestion.originals);
+            if (plan.blank.arrivalDate) setExplicitArrival(new Set([seed.key]));
+            setSegments(fields.current);
+            setFull(true);
+          }
           segmentDrafts.current.set("flight-1", identity);
           if (identity.persistence !== "FORMAL_MANUAL") {
             journey.current = null;
             setJourneyMembers(null);
           }
         }
+        const identities = [...segmentDrafts.current.entries()];
+        if (itemId && journeyMode !== "EDIT" && draft.current)
+          identities.push([itemId, draft.current]);
+        setAdvisoryBindings(
+          Object.fromEntries(
+            identities.flatMap(([key, target]) => {
+              if (target.persistence !== "FORMAL_MANUAL") return [];
+              const binding: AiBinding = target.expectedRevision
+                ? {
+                    mode: "EDIT",
+                    targetItemId: target.itemId,
+                    targetRevision: target.expectedRevision,
+                  }
+                : { mode: "CREATE" };
+              return [[key, binding]];
+            }),
+          ),
+        );
         repository.current = repo;
         readyRef.current = true;
         setReady(true);
@@ -271,7 +313,10 @@ export function ManualFlightForm({
       if (!groupSave) {
         const plan = sparseFlightSavePlan(rows, Boolean(itemId));
         if (!identity || plan.kind !== "READY") return;
-        const result = await repo.save(identity, plan.fields, active);
+        const linked = originals.current.get(rows[0].key);
+        const result = linked?.length
+          ? await repo.save(identity, plan.fields, active, linked)
+          : await repo.save(identity, plan.fields, active);
         if (active() && result.status === "LOCAL_COMMITTED") await onSaved(result.itemId);
         return;
       }
@@ -280,7 +325,8 @@ export function ManualFlightForm({
         if (!active()) return;
         if (
           savedItems.current.has(row.key) ||
-          originalSegments.current.get(row.key) === JSON.stringify(row)
+          (originalSegments.current.get(row.key) === JSON.stringify(row) &&
+            !originals.current.get(row.key)?.length)
         )
           continue;
         try {
@@ -292,7 +338,10 @@ export function ManualFlightForm({
           segmentDrafts.current.set(row.key, target);
           const plan = sparseFlightSavePlan([row], grouping.memberIds.includes(row.key));
           if (plan.kind !== "READY") throw new Error("MANUAL_FLIGHT_INVALID");
-          const result = await repo.save(target, plan.fields, active);
+          const linked = originals.current.get(row.key);
+          const result = linked?.length
+            ? await repo.save(target, plan.fields, active, linked)
+            : await repo.save(target, plan.fields, active);
           if (!active()) return;
           savedItems.current.set(row.key, result.itemId);
           setSavedSegments(new Set(savedItems.current.keys()));
@@ -392,107 +441,239 @@ export function ManualFlightForm({
       ],
     );
   };
+  const groupAdditional = () => {
+    if (!mutable() || itemId || !journey.current) return;
+    const capacity = 31 - fields.current.length;
+    const added = additionalSuggestions.slice(0, capacity).map((suggestion) => {
+      const row = emptyFlightSegment(`flight-${++nextKey.current}`);
+      originals.current.set(row.key, suggestion.originals);
+      return { ...row, ...planFormPopulation(row, suggestion.object, new Set()).blank };
+    });
+    if (!added.length) return;
+    setExplicitArrival(
+      (dates) =>
+        new Set([
+          ...dates,
+          ...added.filter((row) => row.arrivalDate).map((row) => row.key),
+        ]),
+    );
+    publish([...fields.current, ...added]);
+    setAdditionalSuggestions((existing) => existing.slice(added.length));
+  };
+  const applyAdvice = (
+    key: string,
+    changes: Partial<FlightSegmentDraft>,
+    suggestion?: FormSuggestion,
+  ) => {
+    if (!mutable()) return;
+    if (suggestion) {
+      const prior = originals.current.get(key) ?? [];
+      originals.current.set(key, [
+        ...prior,
+        ...suggestion.originals.filter((entry) => !prior.includes(entry)),
+      ]);
+    }
+    if (Object.hasOwn(changes, "arrivalDate"))
+      setExplicitArrival((keys) => {
+        const next = new Set(keys);
+        if (changes.arrivalDate) next.add(key);
+        else next.delete(key);
+        return next;
+      });
+    publish(
+      fields.current.map((entry) =>
+        entry.key === key ? { ...entry, ...changes, key } : entry,
+      ),
+    );
+    setFull(true);
+  };
+  const removeAdditional = (index: number) => {
+    setAdditionalIndex(null);
+    setAdditionalSuggestions((list) =>
+      list.filter((_, candidate) => candidate !== index),
+    );
+  };
   return (
     <View style={styles.form}>
-      {journeyMode !== "EDIT" && <FormScanEntry disabled={frozen || saving || picking} />}
+      <AiDraftReferences suggestion={initialSuggestion} />
+      {!aiFormEnabled && journeyMode !== "EDIT" && (
+        <FormScanEntry disabled={frozen || saving || picking} />
+      )}
       {itemId && !ready ? (
         <UiText style={styles.meta}>
           {t(error ? "manualFlight.readUnavailable" : "dayFeed.loading")}
         </UiText>
       ) : (
-        segments.map((segment, index) => (
-          <View key={segment.key} style={styles.segment}>
-            {segments.length > 1 ? (
-              <UiText style={styles.segmentTitle}>
-                {t("manualFlight.segment", { number: index + 1 })}
-              </UiText>
-            ) : null}
-            {savedSegments.has(segment.key) || failedSegments.has(segment.key) ? (
-              <UiText style={styles.meta}>
-                {t(
-                  savedSegments.has(segment.key)
-                    ? "manualFlight.legSaved"
-                    : "manualFlight.legFailed",
-                )}
-              </UiText>
-            ) : null}
-            <FlightSegmentFields
-              value={segment}
-              lookupAction={
-                <>
-                  <FlightEnrichmentAction
-                    tripId={tripId}
-                    value={segment}
-                    editing={Boolean(itemId)}
-                    disabled={frozen}
-                    onApply={(changes) => {
-                      if (!mutable()) return;
-                      publish(
-                        fields.current.map((entry) =>
-                          entry.key === segment.key
-                            ? { ...entry, ...changes, key: entry.key }
-                            : entry,
-                        ),
-                      );
-                      setFull(true);
-                    }}
-                  />
-                  {!full ? (
-                    <UiButton
-                      label={t("manualFlight.manualDetails")}
-                      variant="secondary"
-                      disabled={frozen}
-                      onPress={() => {
-                        if (mutable()) setFull(true);
-                      }}
-                    />
-                  ) : null}
-                </>
-              }
-              full={full}
-              disabled={frozen}
-              participantOptions={participantOptions}
-              initialNavigationDate={tripStartDate}
-              onPickerChange={(field, open) => pickerChanged(segment.key, field, open)}
-              onChange={(changes) =>
-                publish(
-                  fields.current.map((entry) =>
-                    entry.key === segment.key
-                      ? { ...entry, ...changes, key: entry.key }
-                      : entry,
-                  ),
-                )
-              }
-            />
-            {supportsJourney && index > 0 && (
-              <UiButton
-                label={t("manualFlight.moveEarlier")}
-                variant="text"
-                disabled={frozen}
-                onPress={() => {
-                  if (!mutable()) return;
-                  const next = [...fields.current];
-                  const position = next.findIndex((row) => row.key === segment.key);
-                  if (position > 0) {
-                    [next[position - 1], next[position]] = [
-                      next[position],
-                      next[position - 1],
-                    ];
-                    publish(next);
+        segments.map((segment, index) => {
+          const binding: AiBinding | null =
+            ready && aiFormEnabled
+              ? (advisoryBindings[segment.key] ??
+                (supportsJourney ? { mode: "CREATE" } : null))
+              : null;
+          const adviceProps = {
+            family: "P2" as const,
+            tripId,
+            disabled: frozen || picking,
+            fields: () => fields.current.find((row) => row.key === segment.key) ?? null,
+            isCurrent: () => mutable() && !pickers.current.size,
+            touched: () => touched.current.get(segment.key) ?? new Set<string>(),
+            apply: (patch: Partial<FlightSegmentDraft>, suggestion?: FormSuggestion) =>
+              applyAdvice(segment.key, patch, suggestion),
+          };
+          return (
+            <View key={segment.key} style={styles.segment}>
+              {segments.length > 1 ? (
+                <UiText style={styles.segmentTitle}>
+                  {t("manualFlight.segment", { number: index + 1 })}
+                </UiText>
+              ) : null}
+              {savedSegments.has(segment.key) || failedSegments.has(segment.key) ? (
+                <UiText style={styles.meta}>
+                  {t(
+                    savedSegments.has(segment.key)
+                      ? "manualFlight.legSaved"
+                      : "manualFlight.legFailed",
+                  )}
+                </UiText>
+              ) : null}
+              {binding && (
+                <AiFormAction
+                  {...adviceProps}
+                  key={JSON.stringify(binding)}
+                  binding={binding}
+                  additional={(suggestions) =>
+                    setAdditionalSuggestions((existing) => [...existing, ...suggestions])
                   }
+                />
+              )}
+              <FlightSegmentFields
+                value={segment}
+                explicitArrivalDate={explicitArrival.has(segment.key)}
+                lookupAction={
+                  <>
+                    {binding ? (
+                      <AiFormAction
+                        {...adviceProps}
+                        key={JSON.stringify([
+                          segment.flightNumberLiteral,
+                          segment.departureDate,
+                        ])}
+                        binding={binding}
+                        flight={{
+                          flightNumber: segment.flightNumberLiteral
+                            .toUpperCase()
+                            .replace(/\s/g, ""),
+                          departureDate: segment.departureDate,
+                        }}
+                      />
+                    ) : !aiFormEnabled ? (
+                      <FlightEnrichmentAction
+                        tripId={tripId}
+                        value={segment}
+                        editing={Boolean(itemId)}
+                        disabled={frozen}
+                        onApply={(changes) => {
+                          if (!mutable()) return;
+                          publish(
+                            fields.current.map((entry) =>
+                              entry.key === segment.key
+                                ? { ...entry, ...changes, key: entry.key }
+                                : entry,
+                            ),
+                          );
+                          setFull(true);
+                        }}
+                      />
+                    ) : null}
+                    {!full ? (
+                      <UiButton
+                        label={t("manualFlight.manualDetails")}
+                        variant="secondary"
+                        disabled={frozen}
+                        onPress={() => {
+                          if (mutable()) setFull(true);
+                        }}
+                      />
+                    ) : null}
+                  </>
+                }
+                full={full}
+                disabled={frozen}
+                participantOptions={participantOptions}
+                initialNavigationDate={tripStartDate}
+                onPickerChange={(field, open) => pickerChanged(segment.key, field, open)}
+                onChange={(changes) => {
+                  if (!mutable()) return;
+                  const changed = touched.current.get(segment.key) ?? new Set<string>();
+                  Object.keys(changes).forEach((key) => changed.add(key));
+                  touched.current.set(segment.key, changed);
+                  publish(
+                    fields.current.map((entry) =>
+                      entry.key === segment.key
+                        ? { ...entry, ...changes, key: entry.key }
+                        : entry,
+                    ),
+                  );
                 }}
               />
-            )}
-            {segments.length > 1 ? (
-              <UiButton
-                label={t("manualFlight.removeFlight")}
-                variant="text"
-                disabled={frozen}
-                onPress={() => remove(segment.key)}
-              />
-            ) : null}
-          </View>
-        ))
+              {supportsJourney && index > 0 && (
+                <UiButton
+                  label={t("manualFlight.moveEarlier")}
+                  variant="text"
+                  disabled={frozen}
+                  onPress={() => {
+                    if (!mutable()) return;
+                    const next = [...fields.current];
+                    const position = next.findIndex((row) => row.key === segment.key);
+                    if (position > 0) {
+                      [next[position - 1], next[position]] = [
+                        next[position],
+                        next[position - 1],
+                      ];
+                      publish(next);
+                    }
+                  }}
+                />
+              )}
+              {segments.length > 1 ? (
+                <UiButton
+                  label={t("manualFlight.removeFlight")}
+                  variant="text"
+                  disabled={frozen}
+                  onPress={() => remove(segment.key)}
+                />
+              ) : null}
+            </View>
+          );
+        })
+      )}
+      {!itemId && supportsJourney && additionalSuggestions.length > 0 && canAdd && (
+        <UiButton
+          variant="secondary"
+          disabled={frozen}
+          label={t("aiForm.groupFlights")}
+          onPress={groupAdditional}
+        />
+      )}
+      {additionalSuggestions.map((suggestion, index) => (
+        <UiChoiceChip
+          key={index}
+          label={t("aiForm.select", { count: index + 1 })}
+          selected={additionalIndex === index}
+          onPress={() => setAdditionalIndex(index)}
+        />
+      ))}
+      {additionalIndex !== null && additionalSuggestions[additionalIndex] && (
+        <ManualFlightEditor
+          tripId={tripId}
+          initialDate={null}
+          initialSuggestion={additionalSuggestions[additionalIndex]}
+          onSaved={(id) => {
+            onSegmentSaved?.(id);
+            removeAdditional(additionalIndex);
+          }}
+          onClose={() => setAdditionalIndex(null)}
+        />
       )}
       <UiButton
         label={t(
@@ -571,6 +752,7 @@ export function ManualFlightEditor({
   expectedRevision,
   expectedJourney,
   journeyMode,
+  initialSuggestion,
   onClose,
   onSaved,
   registerDismissHandler,
@@ -583,6 +765,7 @@ export function ManualFlightEditor({
   expectedRevision?: number;
   expectedJourney?: { id: string; revision: number };
   journeyMode?: "CREATE" | "EDIT";
+  initialSuggestion?: FormSuggestion;
   onClose(): void;
   onSaved(itemId: string): void;
   registerDismissHandler?: (handler: () => void) => () => void;
@@ -674,6 +857,7 @@ export function ManualFlightEditor({
             expectedRevision={expectedRevision}
             expectedJourney={expectedJourney}
             journeyMode={journeyMode}
+            initialSuggestion={initialSuggestion}
             onSegmentSaved={(id) => {
               partiallySaved.current ??= id;
             }}

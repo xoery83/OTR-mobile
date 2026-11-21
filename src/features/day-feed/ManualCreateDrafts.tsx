@@ -1,3 +1,4 @@
+import type { FormSuggestion } from "./aiFormPopulation";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Keyboard, ScrollView, StyleSheet, View } from "react-native";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -17,6 +18,8 @@ export type ManualDraftActions = {
 };
 
 export type ManualDraftSlot = {
+  suggestion?: FormSuggestion;
+  addSuggestions?(suggestions: FormSuggestion[]): void;
   register(actions: ManualDraftActions): () => void;
   report(canSave: boolean): void;
 };
@@ -36,17 +39,19 @@ export function ManualCreateDrafts({
   renderDraft,
   title,
   generation,
+  initialSuggestions,
   registerDismissHandler,
   ...props
 }: EditorProps & {
   renderDraft(props: EditorProps): ReactNode;
   title: string;
   generation: number;
+  initialSuggestions?: readonly FormSuggestion[];
   registerDismissHandler?: (handler: () => void) => () => void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const nextId = useRef(1);
+  const nextId = useRef(initialSuggestions?.length || 1);
   const submitting = useRef(false);
   const alive = useRef(true);
   useLayoutEffect(() => {
@@ -56,9 +61,16 @@ export function ManualCreateDrafts({
     };
   }, []);
   const [ready, setReady] = useState<Record<number, boolean>>({});
-  const newDraft = (id: number) => {
+  const newDraft = (id: number, suggestion?: FormSuggestion) => {
     const actions = { current: null as ManualDraftActions | null };
     const slot: ManualDraftSlot = {
+      suggestion,
+      addSuggestions(suggestions) {
+        if (submitting.current || !alive.current || generation !== getAccountGeneration())
+          return;
+        const added = suggestions.map((value) => newDraft(++nextId.current, value));
+        setDrafts((list) => [...list, ...added]);
+      },
       register(next) {
         actions.current = next;
         return () => {
@@ -72,7 +84,11 @@ export function ManualCreateDrafts({
     };
     return { id, actions, slot };
   };
-  const [drafts, setDrafts] = useState(() => [newDraft(1)]);
+  const [drafts, setDrafts] = useState(() =>
+    initialSuggestions?.length
+      ? initialSuggestions.map((suggestion, index) => newDraft(index + 1, suggestion))
+      : [newDraft(1)],
+  );
   const [selected, setSelected] = useState(1);
   const [saved, setSaved] = useState<Record<number, string>>({});
   const [failed, setFailed] = useState<number[]>([]);

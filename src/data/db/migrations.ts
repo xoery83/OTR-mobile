@@ -1,4 +1,5 @@
 import { coreFlightJourneyMigration } from "./migrations/coreFlightJourney";
+import { manualFormDocumentsMigration } from "./migrations/manualFormDocuments";
 import { tripCoreTransportIdentityMigration } from "./migrations/tripCoreTransportIdentity";
 import { privateAccountProfileMigration } from "./privateAccountProfileMigration";
 import { captureV3PhotoDecisionsMigration } from "./migrations/captureV3PhotoDecisions";
@@ -1747,4 +1748,5 @@ export const migrations: Migration[] = [
   privateAccountProfileMigration,
   tripCoreTransportIdentityMigration,
   coreFlightJourneyMigration,
+  manualFormDocumentsMigration,
 ];

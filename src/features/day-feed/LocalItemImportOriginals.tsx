@@ -6,8 +6,14 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
-type Reader = Awaited<ReturnType<typeof localItemImportOriginals>>;
-type Document = Awaited<ReturnType<Reader["list"]>>[number];
+type ImportReader = Awaited<ReturnType<typeof localItemImportOriginals>>;
+type Document = Pick<
+  Awaited<ReturnType<ImportReader["list"]>>[number],
+  "id" | "title" | "mediaType" | "sha256" | "byteCount" | "originalFilename"
+>;
+type Reader = {
+  original(id: string): Promise<{ document: Document; bytes: Uint8Array } | null>;
+};
 
 export function LocalItemImportOriginals(props: {
   tripId: string;
@@ -15,6 +21,7 @@ export function LocalItemImportOriginals(props: {
   generation: number;
   revision?: number;
   documentId?: string;
+  includeManual?: boolean;
 }) {
   const { tripId, itemId, generation, revision } = props;
   return (
@@ -30,6 +37,7 @@ function ItemOriginals({
   itemId,
   generation,
   documentId,
+  includeManual,
 }: Parameters<typeof LocalItemImportOriginals>[0]) {
   useUiLocale();
   const current = useRef<symbol | null>(null);
@@ -53,10 +61,29 @@ function ItemOriginals({
               import("@/native/importOriginalPreview"),
             ]);
           if (!active()) return;
-          const scoped = await localItemImportOriginals(tripId, itemId, generation);
-          const available = await scoped.list();
+          const scoped = await localItemImportOriginals(tripId, itemId, generation).catch(
+            () => null,
+          );
+          const manual =
+            includeManual && !documentId
+              ? await (
+                  await import("@/data/repositories/manualFormDocuments")
+                )
+                  .readManualFormDocuments(tripId, itemId, generation)
+                  .catch(() => null)
+              : null;
+          const [imported, authored] = await Promise.all([
+            scoped?.list().catch(() => []) ?? [],
+            manual?.list().catch(() => []) ?? [],
+          ]);
+          const owned = new Set(authored.map(({ id }) => id));
+          const available = [...imported.filter(({ id }) => !owned.has(id)), ...authored];
           if (!active()) return;
-          setReader(scoped);
+          setReader({
+            original: async (id) =>
+              (owned.has(id) ? await manual?.original(id) : await scoped?.original(id)) ??
+              null,
+          });
           const preview = isImportOriginalPreviewAvailable();
           setDocuments(
             available.filter(
@@ -77,7 +104,7 @@ function ItemOriginals({
         setOpening(false);
         setFailed(false);
       };
-    }, [tripId, itemId, generation, documentId]),
+    }, [tripId, itemId, generation, documentId, includeManual]),
   );
 
   async function open(document: Document) {

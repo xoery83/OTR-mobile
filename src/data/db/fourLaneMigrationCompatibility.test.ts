@@ -8,7 +8,7 @@ import { migrations } from "./migrations";
 import { runMigrations, type MigrationDatabase } from "./migrationRunner";
 import { serverParentMetadataConfirmationsSql } from "./migrations/serverParentMetadataConfirmations.candidate";
 
-it.each(["fresh", "import78", "auth76"])("preserves both lane stores across %s upgrade and cold reopen", async (baseline) => {
+it.each(["fresh", "import78", "auth76", "manual82"])("preserves both lane stores across %s upgrade and cold reopen", async (baseline) => {
   const dir = mkdtempSync(join(tmpdir(), "otr-four-lane-"));
   const path = join(dir, "app.sqlite");
   let db = new DatabaseSync(path);
@@ -21,7 +21,7 @@ it.each(["fresh", "import78", "auth76"])("preserves both lane stores across %s u
   try {
     db.exec("PRAGMA foreign_keys=ON; CREATE TABLE schema_migrations(id INTEGER PRIMARY KEY,name TEXT NOT NULL,applied_at TEXT NOT NULL)");
     if (baseline !== "fresh") {
-      for (const m of migrations.filter(m => m.id <= (baseline === "auth76" ? 75 : 78))) {
+      for (const m of migrations.filter(m => m.id <= (baseline === "auth76" ? 75 : baseline === "manual82" ? 82 : 78))) {
         db.exec("PRAGMA foreign_keys=OFF");
         db.exec(m.sql);
         db.prepare("INSERT INTO schema_migrations VALUES(?,?,'original')").run(m.id, m.name);
@@ -48,15 +48,15 @@ it.each(["fresh", "import78", "auth76"])("preserves both lane stores across %s u
         proof,
       );
       expect(db.prepare("SELECT MAX(id) AS id FROM schema_migrations").get()).toEqual({
-        id: 82,
+        id: 83,
       });
       expect(
         db
           .prepare(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('trip_core_trip_operational_documents','capture_photo_import_decisions','local_trip_metadata_confirmations')",
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('trip_core_trip_operational_documents','capture_photo_import_decisions','local_trip_metadata_confirmations','manual_form_item_documents')",
           )
           .all(),
-      ).toHaveLength(3);
+      ).toHaveLength(4);
       expect(
         db
           .prepare(
@@ -69,9 +69,9 @@ it.each(["fresh", "import78", "auth76"])("preserves both lane stores across %s u
         "INSERT INTO local_trip_metadata_confirmations VALUES('A','server-trip','remote-proof','SNAPSHOT',2,'{}','{}')",
       );
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      expect(await isKnownGuestSqliteSchema(adapter(), 82)).toBe(true);
+      expect(await isKnownGuestSqliteSchema(adapter(), 83)).toBe(true);
       db.exec("UPDATE schema_migrations SET name='unknown' WHERE id=76");
-      expect(await isKnownGuestSqliteSchema(adapter(), 82)).toBe(false);
+      expect(await isKnownGuestSqliteSchema(adapter(), 83)).toBe(false);
       expect(() => db.exec("UPDATE local_trip_containers SET id='other'")).toThrow(
         "TRIP_METADATA_PARENT_IDENTITY_IMMUTABLE",
       );

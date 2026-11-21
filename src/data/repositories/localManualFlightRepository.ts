@@ -256,6 +256,7 @@ export function createLocalManualFlightRepository(
       draft: ManualFlightDraft,
       fields: ManualFlightFields,
       current: () => boolean,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ): Promise<ManualFlightSaved | FormalManualFlightSaved> {
       if (draft.persistence === "FORMAL_MANUAL") {
         if (!formal) throw new Error("MANUAL_FLIGHT_FORMAL_CLOSED");
@@ -268,8 +269,10 @@ export function createLocalManualFlightRepository(
             departureDate: validateCalendarDate(parsedFields.departureDate),
           },
           current,
+          originals,
         );
       }
+      if (originals?.length) throw Error("MANUAL_FLIGHT_DOCUMENTS_REQUIRE_FORMAL_SAVE");
       const parsed = payload(fields);
       const normalized = manualFlightFieldsSchema.parse({
         flightNumberLiteral: parsed.flightNumberLiteral,

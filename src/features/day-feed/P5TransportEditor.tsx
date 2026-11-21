@@ -1,3 +1,7 @@
+import { AiAdditionalDrafts } from "./AiAdditionalDrafts";
+import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
+import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualDraftSlot } from "./ManualCreateDrafts";
 import { FormScanEntry } from "./SyntheticFormScan";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
@@ -165,6 +169,14 @@ export function P5TransportEditor({
     opened ? structuredClone(opened.draft.fields) : null,
   );
   const fieldsRef = useRef(fields);
+  const originals = useRef<ManualFormOriginal[]>([]);
+  const touched = useRef(new Set<string>());
+  const consumedSuggestion = useRef<FormSuggestion | undefined>(undefined);
+  const [additionalSuggestions, setAdditionalSuggestions] = useState<FormSuggestion[]>(
+    [],
+  );
+  const [typeRequired, setTypeRequired] = useState(false);
+
   const initialRef = useRef(opened ? JSON.stringify(opened.draft.fields) : "");
   const busyRef = useRef(false);
   const frozenRef = useRef(false);
@@ -205,15 +217,68 @@ export function P5TransportEditor({
     alive.current && !closedRef.current && generation === getAccountGeneration();
   const change = (next: Partial<ManualTransportFields>) => {
     if (!current() || frozenRef.current || busyRef.current || !fieldsRef.current) return;
+    for (const key of Object.keys(next)) touched.current.add(key);
+    if (next.transportType) setTypeRequired(false);
     const value = { ...fieldsRef.current, ...next };
     fieldsRef.current = value;
     setFields(value);
   };
+  const applyAdvice = (
+    patch: Partial<ManualTransportFields>,
+    suggestion?: FormSuggestion,
+  ) => {
+    if (!current() || busyRef.current || frozenRef.current || !fieldsRef.current) return;
+    if (suggestion) {
+      originals.current.push(
+        ...suggestion.originals.filter(
+          (original) => !originals.current.includes(original),
+        ),
+      );
+      if (
+        !source?.draft.baseRevision &&
+        !patch.transportType &&
+        !touched.current.has("transportType")
+      )
+        setTypeRequired(true);
+    }
+
+    if (Object.keys(patch).length) change(patch);
+  };
+  useLayoutEffect(() => {
+    const suggestion = draftSlot?.suggestion;
+    const value = fieldsRef.current;
+    if (
+      !suggestion ||
+      consumedSuggestion.current === suggestion ||
+      !value ||
+      !source ||
+      !current()
+    )
+      return;
+    consumedSuggestion.current = suggestion;
+    applyAdvice(
+      planFormPopulation(value, suggestion.object, touched.current, {
+        untouchedTransportDefault: true,
+      }).blank,
+      suggestion,
+    );
+  });
+  const aiBinding =
+    source?.draft.mode === "EDIT"
+      ? source.draft.baseRevision
+        ? {
+            mode: "EDIT" as const,
+            targetItemId: source.draft.itemId,
+            targetRevision: source.draft.baseRevision,
+          }
+        : null
+      : { mode: "CREATE" as const };
   const close = (then = onClose) => {
     if (!current() || busyRef.current) return;
     const dirty =
       fieldsRef.current !== null &&
-      JSON.stringify(fieldsRef.current) !== initialRef.current;
+      (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+        originals.current.length > 0);
     if (!dirty && !frozenRef.current) {
       closedRef.current = true;
       then();
@@ -234,7 +299,8 @@ export function P5TransportEditor({
     ]);
   };
   const save = async () => {
-    if (!source || !fieldsRef.current || busyRef.current || !current()) return;
+    if (!source || !fieldsRef.current || busyRef.current || typeRequired || !current())
+      return;
     const attempt = firstAttemptRef.current ?? structuredClone(fieldsRef.current);
     firstAttemptRef.current = attempt;
     busyRef.current = true;
@@ -243,7 +309,9 @@ export function P5TransportEditor({
     setFrozen(true);
     setStatus("READY");
     try {
-      const result = await source.repository.save(source.draft, attempt);
+      const result = originals.current.length
+        ? await source.repository.save(source.draft, attempt, originals.current)
+        : await source.repository.save(source.draft, attempt);
       if (current()) {
         onSaved(result.itemId);
         return result.itemId;
@@ -370,7 +438,11 @@ export function P5TransportEditor({
     (fields.participation.mode !== "SELECTED_MEMBERS" ||
       fields.participation.people.length > 0);
   const saveDisabled =
-    !valid || saving || status === "UNAVAILABLE" || (frozen && status !== "ERROR");
+    typeRequired ||
+    !valid ||
+    saving ||
+    status === "UNAVAILABLE" ||
+    (frozen && status !== "ERROR");
   useLayoutEffect(() => {
     if (!draftSlot) return;
     return draftSlot.register({
@@ -378,7 +450,8 @@ export function P5TransportEditor({
       dirty: () =>
         frozenRef.current ||
         (fieldsRef.current !== null &&
-          JSON.stringify(fieldsRef.current) !== initialRef.current),
+          (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+            originals.current.length > 0)),
     });
   });
   useLayoutEffect(() => {
@@ -450,13 +523,48 @@ export function P5TransportEditor({
                   />
                 ) : null}
                 <View style={styles.form}>
-                  <FormScanEntry
-                    disabled={saving || frozen || status === "UNAVAILABLE"}
-                  />
+                  <AiDraftReferences suggestion={draftSlot?.suggestion} />
+                  {aiFormEnabled && aiBinding ? (
+                    <AiFormAction
+                      key={JSON.stringify([tripId, generation, aiBinding])}
+                      tripId={tripId}
+                      family="P5"
+                      binding={aiBinding}
+                      disabled={saving || frozen || status !== "READY"}
+                      fields={() => fieldsRef.current}
+                      isCurrent={() =>
+                        current() && !busyRef.current && !frozenRef.current
+                      }
+                      apply={applyAdvice}
+                      touched={() => touched.current}
+                      additional={
+                        draftSlot?.addSuggestions ??
+                        (itemId ? setAdditionalSuggestions : undefined)
+                      }
+                      untouchedTransportDefault={!itemId}
+                    />
+                  ) : (
+                    <FormScanEntry
+                      disabled={saving || frozen || status === "UNAVAILABLE"}
+                    />
+                  )}
+                  {additionalSuggestions.length > 0 && (
+                    <AiAdditionalDrafts
+                      tripId={tripId}
+                      generation={generation}
+                      suggestions={additionalSuggestions}
+                      onClose={() => setAdditionalSuggestions([])}
+                      renderDraft={(props) => <P5TransportEditor {...props} />}
+                    />
+                  )}
                   <UiFormRow
                     variant="field"
                     label={t("tripCreate.transportType")}
-                    value={t(`tripCreate.transportType.${fields.transportType}`)}
+                    value={t(
+                      typeRequired
+                        ? "tripCreate.notSet"
+                        : `tripCreate.transportType.${fields.transportType}`,
+                    )}
                     trailing={
                       <AppIcon name="chevron.down" color={colors.textSecondary} />
                     }

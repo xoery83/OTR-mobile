@@ -1,3 +1,7 @@
+import { AiAdditionalDrafts } from "./AiAdditionalDrafts";
+import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
+import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualDraftSlot } from "./ManualCreateDrafts";
 import { retainGuestStayEditor } from "./guestStayEditorLease";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
@@ -209,6 +213,13 @@ export function P3StayEditor({
     opened ? JSON.stringify([tripId, itemId ?? null, generation]) : null,
   );
   const fieldsRef = useRef(fields);
+  const originals = useRef<ManualFormOriginal[]>([]);
+  const touched = useRef(new Set<string>());
+  const consumedSuggestion = useRef<FormSuggestion | undefined>(undefined);
+  const [additionalSuggestions, setAdditionalSuggestions] = useState<FormSuggestion[]>(
+    [],
+  );
+
   useLayoutEffect(() => {
     scanContext.current =
       source &&
@@ -369,15 +380,56 @@ export function P3StayEditor({
     formRevision.current++;
     if (scanContext.current)
       scanContext.current = { ...scanContext.current, revision: formRevision.current };
+    for (const key of Object.keys(next)) touched.current.add(key);
     const value = { ...fieldsRef.current, ...next };
     fieldsRef.current = value;
     setFields(value);
   };
+  const applyAdvice = (patch: Partial<ManualStayFields>, suggestion?: FormSuggestion) => {
+    if (!current() || busyRef.current || frozenRef.current || !fieldsRef.current) return;
+    if (suggestion) {
+      originals.current.push(
+        ...suggestion.originals.filter(
+          (original) => !originals.current.includes(original),
+        ),
+      );
+    }
+
+    if (Object.keys(patch).length) change(patch);
+  };
+  useLayoutEffect(() => {
+    const suggestion = draftSlot?.suggestion;
+    const value = fieldsRef.current;
+    if (
+      !suggestion ||
+      consumedSuggestion.current === suggestion ||
+      !value ||
+      !source ||
+      !current()
+    )
+      return;
+    consumedSuggestion.current = suggestion;
+    applyAdvice(
+      planFormPopulation(value, suggestion.object, touched.current).blank,
+      suggestion,
+    );
+  });
+  const aiBinding =
+    source?.draft.mode === "EDIT"
+      ? source.draft.baseRevision
+        ? {
+            mode: "EDIT" as const,
+            targetItemId: source.draft.itemId,
+            targetRevision: source.draft.baseRevision,
+          }
+        : null
+      : { mode: "CREATE" as const };
   const close = (then = onClose) => {
     if (!current() || busyRef.current) return;
     const dirty =
       fieldsRef.current !== null &&
-      JSON.stringify(fieldsRef.current) !== initialRef.current;
+      (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+        originals.current.length > 0);
     if (!dirty && !frozenRef.current) {
       closedRef.current = true;
       guestLease.current?.release();
@@ -427,11 +479,23 @@ export function P3StayEditor({
     try {
       const placeAttempt = firstPlaceAttemptRef.current;
       const result = placeAttempt
-        ? await source.repository.save(source.draft, attempt, {
-            intent: "ACCEPT_SELECTED_APPLE_PLACE_V1",
-            draft: placeAttempt,
-          })
-        : await source.repository.save(source.draft, attempt);
+        ? await source.repository.save(
+            source.draft,
+            attempt,
+            {
+              intent: "ACCEPT_SELECTED_APPLE_PLACE_V1",
+              draft: placeAttempt,
+            },
+            originals.current.length ? originals.current : undefined,
+          )
+        : originals.current.length
+          ? await source.repository.save(
+              source.draft,
+              attempt,
+              undefined,
+              originals.current,
+            )
+          : await source.repository.save(source.draft, attempt);
       if (guestLease.current) {
         await confirmGuestStaySaved(tripId, result.itemId);
         guestLease.current.release();
@@ -486,7 +550,8 @@ export function P3StayEditor({
       dirty: () =>
         frozenRef.current ||
         (fieldsRef.current !== null &&
-          JSON.stringify(fieldsRef.current) !== initialRef.current),
+          (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+            originals.current.length > 0)),
     });
   });
   useLayoutEffect(() => {
@@ -569,32 +634,62 @@ export function P3StayEditor({
                   />
                 ) : null}
                 <View style={styles.form}>
-                  <P3SyntheticScan
-                    scan={
-                      loadedScope?.guest
-                        ? undefined
-                        : sourcePort
-                          ? sourceConsumer
-                          : syntheticScan
-                    }
-                    sourceMode={!loadedScope?.guest && !!sourcePort}
-                    disabled={saving || frozen || status === "UNAVAILABLE"}
-                    context={() =>
-                      current() &&
-                      !busyRef.current &&
-                      !frozenRef.current &&
-                      !unavailableRef.current
-                        ? scanContext.current
-                        : null
-                    }
-                    fields={() => fieldsRef.current}
-                    currentFields={fields}
-                    onApply={(next) => {
-                      const { location, ...rest } = next;
-                      change(location === fieldsRef.current?.location ? rest : next);
-                      setNameQuery(null);
-                    }}
-                  />
+                  <AiDraftReferences suggestion={draftSlot?.suggestion} />
+                  {aiFormEnabled && aiBinding && !loadedScope?.guest ? (
+                    <AiFormAction
+                      key={JSON.stringify([tripId, generation, aiBinding])}
+                      tripId={tripId}
+                      family="P3"
+                      binding={aiBinding}
+                      disabled={saving || frozen || status !== "READY"}
+                      fields={() => fieldsRef.current}
+                      isCurrent={() =>
+                        current() && !busyRef.current && !frozenRef.current
+                      }
+                      apply={applyAdvice}
+                      touched={() => touched.current}
+                      additional={
+                        draftSlot?.addSuggestions ??
+                        (itemId ? setAdditionalSuggestions : undefined)
+                      }
+                    />
+                  ) : (
+                    <P3SyntheticScan
+                      scan={
+                        loadedScope?.guest
+                          ? undefined
+                          : sourcePort
+                            ? sourceConsumer
+                            : syntheticScan
+                      }
+                      sourceMode={!loadedScope?.guest && !!sourcePort}
+                      disabled={saving || frozen || status === "UNAVAILABLE"}
+                      context={() =>
+                        current() &&
+                        !busyRef.current &&
+                        !frozenRef.current &&
+                        !unavailableRef.current
+                          ? scanContext.current
+                          : null
+                      }
+                      fields={() => fieldsRef.current}
+                      currentFields={fields}
+                      onApply={(next) => {
+                        const { location, ...rest } = next;
+                        change(location === fieldsRef.current?.location ? rest : next);
+                        setNameQuery(null);
+                      }}
+                    />
+                  )}
+                  {additionalSuggestions.length > 0 && (
+                    <AiAdditionalDrafts
+                      tripId={tripId}
+                      generation={generation}
+                      suggestions={additionalSuggestions}
+                      onClose={() => setAdditionalSuggestions([])}
+                      renderDraft={(props) => <P3StayEditor {...props} />}
+                    />
+                  )}
                   <View style={styles.field}>
                     <Text style={styles.caption}>{t("tripCreate.stayName")}</Text>
                     <UiTextInput
