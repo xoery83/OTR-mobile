@@ -198,6 +198,7 @@ export function isManualAcceptedEditCommand(
 ) {
   return (
     !isNormalManualCreate(command) &&
+    command.command !== "SET_FLIGHT_JOURNEY" &&
     !isManualLocalDocumentCommand(command) &&
     isNormalManualCoreCommand(command, family)
   );
@@ -406,6 +407,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               command.tripId !== row.trip_id ||
               command.target.id !== operation.entity_id ||
               (command.target.kind !== "ITEM" &&
+                command.command !== "SET_FLIGHT_JOURNEY" &&
                 !isManualLocalDocumentCommand(command) &&
                 !(instruction && deps.instructionSubmissionEnabled?.())) ||
               (command.admission.mode !== "MANUAL" &&
@@ -434,7 +436,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               isReviewedSourceCreate(command) ||
               isNormalImportCoreCommand(command) ||
               (isNormalManualCoreCommand(command) &&
-                (isNormalManualCreate(command) ||
+                (command.command === "SET_FLIGHT_JOURNEY" ||
+                  isNormalManualCreate(command) ||
                   isManualLocalDocumentCommand(command) ||
                   (
                     await Promise.all(

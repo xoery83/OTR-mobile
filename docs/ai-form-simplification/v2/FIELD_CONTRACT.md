@@ -24,6 +24,10 @@
 
 当前字段 snapshot 是共同起点，**不是把现有未实现能力冻结成永久限制**。A 若为已批准多对象或必需 Manual 能力补充字段/接口，应先写出字段→普通 Save→读回的最小 delta，更新共同版本，B 同步采纳后再改输出。B 不得因模型输出格式反向强迫 A 改表单。
 
+## Phase A 实现增量
+
+手动航程新增 owning 接口 `SET_FLIGHT_JOURNEY`，独立保存有序 Flight Item ID。原 P2–P5 表单字段及 Provider 映射继续使用 `OTR-AI-FORM-FIELDS-V2-2026-11-21.1`。P5 采用已存在的 UNKNOWN 服务身份格式。具体版本及读回见[Phase A 手动合同](PHASE_A_MANUAL_CONTRACT.md)。
+
 ## 输出与保存的边界
 
 - Provider 输出仅是当前 family 的临时对象与字段建议，不携带 canonical Item/Person/Booking 写入权；未知字段省略，model-null 不代表用户清除。

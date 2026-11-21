@@ -1665,6 +1665,7 @@ function LocalTripContent({
             >
               <SafeAreaProvider style={styles.manualModal}>
                 <ManualItineraryContent
+                  multiple
                   localOnly={guest === true}
                   key={`${selected.id}:${generation}:${itemStart}`}
                   tripId={selected.id}

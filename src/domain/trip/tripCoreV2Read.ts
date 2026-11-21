@@ -6,6 +6,7 @@ import { canonicalCoreJson, type Json } from "./tripCoreV2Json";
 import type { ImportHash } from "./flightImportReview";
 const kinds = [
   "ORDER",
+  "FLIGHT_JOURNEY",
   "ITEM",
   "BOOKING",
   "ENTITLEMENT",
@@ -68,19 +69,21 @@ export const coreReadRecordSchema = z
     const schema =
       r.kind === "ORDER"
         ? f.trip_person_ordinary_ordersSchema
-        : r.kind === "ITEM"
-          ? itemBody
-          : r.kind === "BOOKING"
-            ? bookingBody
-            : r.kind === "ENTITLEMENT"
-              ? f.trip_entitlementsSchema
-              : r.kind === "DOCUMENT"
-                ? f.trip_operational_documentsSchema
-                : r.kind === "INSTRUCTION"
-                  ? f.trip_instruction_entriesSchema
-                  : r.kind === "PERSON_BINDING"
-                    ? corePersonBindingSchema
-                    : relationBodies;
+        : r.kind === "FLIGHT_JOURNEY"
+          ? f.trip_flight_journeysSchema
+          : r.kind === "ITEM"
+            ? itemBody
+            : r.kind === "BOOKING"
+              ? bookingBody
+              : r.kind === "ENTITLEMENT"
+                ? f.trip_entitlementsSchema
+                : r.kind === "DOCUMENT"
+                  ? f.trip_operational_documentsSchema
+                  : r.kind === "INSTRUCTION"
+                    ? f.trip_instruction_entriesSchema
+                    : r.kind === "PERSON_BINDING"
+                      ? corePersonBindingSchema
+                      : relationBodies;
     if (!schema.safeParse(r.body).success)
       c.addIssue({ code: "custom", message: "INVALID_READ_RECORD" });
   });
@@ -103,6 +106,7 @@ export const coreReadManifestSchema = z.strictObject({
   ...scope,
   projectionVersion: z.literal(2),
   ordinaryOrderVersion: z.literal(1).optional(),
+  flightJourneyVersion: z.literal(1).optional(),
   actorPersonBindingHash: f.coreHash,
   participatingRosterHash: f.coreHash,
   generatedAt: z.string().datetime({ precision: undefined }),
@@ -116,7 +120,7 @@ export const coreReadManifestSchema = z.strictObject({
       }),
     )
     .min(7)
-    .max(8),
+    .max(9),
   pages: z
     .array(
       z.strictObject({
@@ -164,7 +168,9 @@ export async function makeCoreReadCollection(
     throw new Error("COLLECTION_TOO_LARGE");
   const roster = [];
   for (const kind of kinds.filter(
-    (k) => k !== "ORDER" || header.ordinaryOrderVersion === 1,
+    (k) =>
+      (k !== "ORDER" || header.ordinaryOrderVersion === 1) &&
+      (k !== "FLIGHT_JOURNEY" || header.flightJourneyVersion === 1),
   )) {
     const rows = records.filter((r) => r.kind === kind);
     const entries = await Promise.all(
@@ -289,6 +295,9 @@ export async function validateCoreReadCollection(
       actorPersonBindingHash: manifest.actorPersonBindingHash,
       participatingRosterHash: manifest.participatingRosterHash,
       generatedAt: manifest.generatedAt,
+      ...(manifest.flightJourneyVersion === 1
+        ? { flightJourneyVersion: 1 as const }
+        : {}),
       ...(manifest.ordinaryOrderVersion === 1
         ? { ordinaryOrderVersion: 1 as const }
         : {}),
@@ -299,7 +308,7 @@ export async function validateCoreReadCollection(
     canonicalCoreJson(rebuilt.manifest.rosters as Json) !==
       canonicalCoreJson(manifest.rosters as Json) ||
     new Set(manifest.rosters.map((r) => r.kind)).size !==
-      (manifest.ordinaryOrderVersion === 1 ? 8 : 7) ||
+      7 + (manifest.ordinaryOrderVersion ?? 0) + (manifest.flightJourneyVersion ?? 0) ||
     records.some((r, i) => i > 0 && recordOrder(records[i - 1], r) >= 0)
   )
     throw new Error("CORE_READ_ROSTER_MISMATCH");
@@ -322,6 +331,8 @@ export async function validateCoreReadCollection(
       bindings.push(binding);
     } else {
       if (r.kind === "ORDER" && manifest.ordinaryOrderVersion !== 1)
+        throw new Error("CORE_READ_VERSION_MISMATCH");
+      if (r.kind === "FLIGHT_JOURNEY" && manifest.flightJourneyVersion !== 1)
         throw new Error("CORE_READ_VERSION_MISMATCH");
       const table = f.coreKindTables[r.kind];
       const childTables =

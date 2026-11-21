@@ -9,6 +9,7 @@ import type { CoreGraph, CoreRow } from "./tripCoreV2Mutation";
 import { canonicalCoreJson, type Json } from "./tripCoreV2Json";
 export const coreTableKeys: Record<CoreTable, readonly string[]> = {
   trip_person_ordinary_orders: ["id"],
+  trip_flight_journeys: ["id"],
   itinerary_events: ["id"],
   itinerary_transport_endpoints: ["event_id", "role"],
   trip_endpoint_details: ["event_id", "role"],
@@ -108,5 +109,17 @@ function validateGraph(
         throw new Error("INVALID_CORRECTION_CHAIN");
     }
   }
+  const members = new Set<string>();
+  const flights = new Set(
+    graph.itinerary_events
+      .filter((row) => row.experience_family === "P2")
+      .map((row) => row.id),
+  );
+  for (const journey of graph.trip_flight_journeys)
+    for (const itemId of journey.member_item_ids as string[]) {
+      if (members.has(itemId) || !flights.has(itemId))
+        throw new Error("INVALID_FLIGHT_JOURNEY");
+      members.add(itemId);
+    }
   return graph;
 }

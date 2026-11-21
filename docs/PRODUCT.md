@@ -1,5 +1,12 @@
 # OTR Mobile 2.0 Product Scope
 
+## Phase A Manual Create
+
+P2 Flight, P3 Stay, P4 Rental and P5 Transport support multiple same-type items in
+one manual form session. Each item retains its own identity and ordinary save result.
+A user can explicitly group P2 flights in a persistent ordered Flight Journey. The
+group is separate from each flight and from a commercial Booking.
+
 ## Authorized DayHeader presentation (2026-10-27)
 
 Owner approved four tap-to-cycle DayHeader styles with one device-local preference

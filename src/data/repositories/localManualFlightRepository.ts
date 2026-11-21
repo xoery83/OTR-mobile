@@ -1,6 +1,7 @@
 import {
   createFormalManualFlightPersistence,
   type FormalManualFlightOptions,
+  type ManualFlightJourneyDraft,
   type FormalManualFlightSaved,
 } from "./manualFlightFormalPersistence";
 import { z } from "zod";
@@ -57,6 +58,7 @@ type Core = Pick<
   | "readAcceptedSnapshotWithinTransaction"
   | "manualReadSnapshot"
   | "commitManualBatch"
+  | "retainedReceipt"
 >;
 export type ManualFlightRead = CoreFlightDayProjection["items"][number];
 export type ManualFlightSaved = {
@@ -146,6 +148,32 @@ export function createLocalManualFlightRepository(
     return { status: "LOCAL_COMMITTED", itemId: draft.itemId, receipt };
   }
   return {
+    async journeyDraft(tripId: string, itemId?: string) {
+      try {
+        return (await formal?.journeyDraft(tripId, itemId)) ?? null;
+      } catch (error) {
+        if (error instanceof Error && error.message === "MANUAL_FLIGHT_FORMAL_CLOSED")
+          return null;
+        throw error;
+      }
+    },
+    async saveJourney(
+      draft: ManualFlightJourneyDraft,
+      itemIds: readonly string[],
+      isCurrent: () => boolean,
+    ) {
+      if (!formal) throw Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+      return formal.saveJourney(draft, itemIds, isCurrent);
+    },
+    async readJourney(tripId: string, itemId: string) {
+      try {
+        return (await formal?.readJourney(tripId, itemId)) ?? null;
+      } catch (error) {
+        if (error instanceof Error && error.message === "MANUAL_FLIGHT_FORMAL_CLOSED")
+          return null;
+        throw error;
+      }
+    },
     async createDraft(
       tripId: string,
       itemId?: string,

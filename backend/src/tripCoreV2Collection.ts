@@ -23,6 +23,7 @@ export function coreActorReadRecords(
   ordinaryOrderVersion?: 1,
   localDocumentMetadata = false,
   excludedItemIds: ReadonlySet<string> = new Set(),
+  flightJourneyVersion?: 1,
 ): CoreReadRecord[] {
   const redact = (row: Record<string, unknown>) => {
     const copy = structuredClone(row);
@@ -60,6 +61,9 @@ export function coreActorReadRecords(
     for (const row of graph[table]) {
       if (
         (kind === "ORDER" && ordinaryOrderVersion !== 1) ||
+        (kind === "FLIGHT_JOURNEY" &&
+          (flightJourneyVersion !== 1 ||
+            (row.member_item_ids as string[]).some((id) => excludedItemIds.has(id)))) ||
         (kind === "ITEM" && excludedItemIds.has(row.id as string)) ||
         (kind === "INSTRUCTION" && excludedItemIds.has(row.event_id as string)) ||
         !coreCanRead(graph, actor, kind as CoreKind, row) ||
@@ -160,6 +164,7 @@ export async function buildCoreActorCollection(
   ordinaryOrderVersion?: 1,
   localDocumentMetadata = false,
   excludedItemIds: ReadonlySet<string> = new Set(),
+  flightJourneyVersion?: 1,
 ) {
   if (!actor.active) throw new Error("NOT_VISIBLE");
   const records = coreActorReadRecords(
@@ -171,6 +176,7 @@ export async function buildCoreActorCollection(
     ordinaryOrderVersion,
     localDocumentMetadata,
     excludedItemIds,
+    flightJourneyVersion,
   );
   const sorted = [...bindings].sort((a, b) => a.person_id.localeCompare(b.person_id));
   for (const { revision, ...body } of sorted)
@@ -180,6 +186,7 @@ export async function buildCoreActorCollection(
     records,
     {
       ...state,
+      ...(flightJourneyVersion === 1 ? { flightJourneyVersion: 1 as const } : {}),
       ...(ordinaryOrderVersion === 1 ? { ordinaryOrderVersion: 1 as const } : {}),
       actorAccountId: actor.accountId,
       tripId: actor.tripId,

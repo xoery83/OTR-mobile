@@ -49,7 +49,6 @@ export function FlightEnrichmentAction({
   const styles = useThemedStyles(createStyles);
   const network = useNetworkState();
   const online = network.isConnected === true && network.isInternetReachable !== false;
-  const [lookupEpoch, setLookupEpoch] = useState(0);
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -114,7 +113,6 @@ export function FlightEnrichmentAction({
             snapshot.current.generation === getAccountGeneration()
           ) {
             lookup.current = repo;
-            setLookupEpoch((previous) => previous + 1);
             setSuggestions(null);
             setCapability({ tripId, generation, enabled });
             setStatus((previous) => (previous === "loading" ? "manual" : previous));
@@ -222,37 +220,6 @@ export function FlightEnrichmentAction({
   const valid =
     requestSchema.shape.flightNumber.safeParse(identity.split(":")[0]).success &&
     requestSchema.shape.departureLocalDate.safeParse(value.departureDate).success;
-  const latestFind = useRef(find);
-  useLayoutEffect(() => {
-    latestFind.current = find;
-  });
-  useEffect(() => {
-    if (
-      editing ||
-      disabled ||
-      !online ||
-      !available ||
-      !eligible ||
-      !valid ||
-      status === "loading" ||
-      attempted.current.has(identity)
-    )
-      return;
-    const timer = setTimeout(() => {
-      void latestFind.current();
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [
-    editing,
-    disabled,
-    online,
-    available,
-    eligible,
-    valid,
-    identity,
-    status,
-    lookupEpoch,
-  ]);
   if (!online || !available || (!eligible && !suggestions)) return null;
   const heldForReview =
     !!suggestions &&

@@ -2123,6 +2123,7 @@ function TripContent({
           <SafeAreaProvider style={{ flex: 1 }}>
             {insertion ? (
               <ManualItineraryContent
+                multiple
                 localOnly={guest}
                 tripId={requested}
                 generation={generation}

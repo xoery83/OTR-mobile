@@ -1,3 +1,10 @@
+# Phase A Manual P2–P5 candidate — 21 November 2026 NZDT
+
+- Isolated branch `codex/phase-a-manual-multi-object` is based on remote Main `31e20eef` and shared V2 documentation `065c4599`. [Client and Backend contract, evidence and Native integration](ai-form-simplification/v2/PHASE_A_MANUAL_CONTRACT.md).
+- P3–P5 manual Create retains independent drafts, local outcomes and original retries. P2 adds an author-scoped ordered Flight Journey through one ordinary Core operation and a negotiated collection. SQLite 82 and PostgreSQL `20261121000100` are candidate schema changes.
+- Isolated Client/HTTP/PostgreSQL E2E passed three P2 flights, six P3–P5 items, P3–P5 edits, lost response/receipt-first recovery, CAS, cold SQLite readback, reorder and detach. Existing P3 mixed-save fixture now changes Place and tests the actual revisions. P5 creates use the existing UNKNOWN identity descriptor and legacy edits omit absent optional identity fields.
+- Isolated iOS Release build, install and startup smoke passed. Signed-in simulator forms, native SQLite opening and Shared DEV write/readback remain owned by Native. No hosted activation, Main merge or production operation from this branch. See the existing [Beta tracker](BETA_PRODUCT_ACCEPTANCE.md) for the integration delta.
+
 # Unified Beta delivery — 21 November 2026 NZDT
 
 Native is the sole Beta Delivery Lead. Ordinary approved fixes may merge/push Main after checks and actual journey verification. Protected authority/financial contracts and publication retain existing gates. Unique backlog: `docs/BETA_PRODUCT_ACCEPTANCE.md`.
