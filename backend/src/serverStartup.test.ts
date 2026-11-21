@@ -386,3 +386,47 @@ it("bounds normalized Enrichment paths before buffering or Auth", async () => {
   ).toBe(413);
   expect(fixtures.validateAccessToken).not.toHaveBeenCalled();
 });
+
+it("bounds chunked AI POSTs on the real HTTP mount before Provider dispatch", async () => {
+  vi.stubEnv("OTR_DEV_AI_FORM_PROVIDER_ENABLED", "1");
+  vi.stubEnv("OTR_DEV_DEEPSEEK_API_KEY", "fixture-only");
+  fixtures.createGateway.mockReturnValue({
+    validateAccessToken: fixtures.validateAccessToken,
+    canWriteTrip: vi.fn(async () => true),
+  } as unknown as DevBackendGateway);
+  const providerFetch = vi.spyOn(globalThis, "fetch");
+  const { startDevBackend } = await import("./serverStartup");
+  const base = await address(startDevBackend());
+  const response = await new Promise<{
+    status: number;
+    body: { error: { code: string; execution: string } };
+  }>((resolve, reject) => {
+    const request = httpRequest(
+      `${base}/v2/trips/${input.tripId}/flight-enrichment`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer valid",
+          "Content-Type": "application/json",
+          "Transfer-Encoding": "chunked",
+        },
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () =>
+          resolve({ status: response.statusCode!, body: JSON.parse(Buffer.concat(chunks).toString()) }),
+        );
+        response.on("error", reject);
+      },
+    );
+    request.on("error", reject);
+    request.write("x".repeat(8192));
+    request.end("x");
+  });
+  expect(response).toEqual({
+    status: 413,
+    body: { error: { code: "REQUEST_TOO_LARGE", execution: "NOT_STARTED" } },
+  });
+  expect(providerFetch).not.toHaveBeenCalled();
+});

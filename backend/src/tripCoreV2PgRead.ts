@@ -1,7 +1,7 @@
 import { readReviewedP1Gate, readCoreGate, type CoreGateMode } from "./tripSustainedGate";
 import { isReviewedP1Gate, normalManualCapabilities } from "./tripNormalP1Policy";
 import { z } from "zod";
-import { coreUuid } from "../../src/domain/trip/tripCoreV2";
+import { coreUuid, itinerary_eventsSchema } from "../../src/domain/trip/tripCoreV2";
 import { authorizedTripVersionFromCollection } from "../../src/domain/trip/tripAuthorizedVersion";
 import {
   coreClosedCapabilities,
@@ -12,6 +12,7 @@ import { corePersonBindingSchema } from "../../src/domain/trip/tripCoreV2Read";
 import { projectCoreItem } from "../../src/domain/trip/tripCoreV2Views";
 import {
   coreCanManage,
+  emptyCoreGraph,
   type CoreActor,
   type CoreGraph,
 } from "../../src/domain/trip/tripCoreV2Mutation";
@@ -88,6 +89,11 @@ export async function requireCoreReadActor(lease: CorePgLease, actorAccountId: s
     throw new Error("CORE_CAPABILITY_CLOSED");
   return actor;
 }
+
+const advisoryItemSchema = itinerary_eventsSchema.pick({
+  id: true, trip_id: true, owner_account_id: true, visibility: true, participation_mode: true,
+  experience_family: true, semantic_revision: true,
+});
 
 export function createCorePgReader(
   connection: CorePgConnection,
@@ -232,6 +238,61 @@ export function createCorePgReader(
     });
   }
   return {
+    async advisoryAccess(actorAccountId: string, tripId: string, itemId?: string) {
+      coreUuid.parse(actorAccountId);
+      coreUuid.parse(tripId);
+      if (itemId !== undefined) coreUuid.parse(itemId);
+      if (!gateMode?.sustainedDev) throw new Error("CORE_ADVISORY_ACCESS_UNAVAILABLE");
+      return connection.withLease(async (lease) => {
+        await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+        try {
+          await setCoreReadIdentity(lease, actorAccountId, tripId);
+          await lease.query(
+            "SELECT set_config('otr.core.manual_compat','READ',true),set_config('statement_timeout','5000ms',true),set_config('lock_timeout','1000ms',true)",
+          );
+          // This read also checks ordinary actor/Trip scope, including removal.
+          const lifecycle = await readCoreLifecycleState(lease, actorAccountId, tripId);
+          let access: { item: { family: string; revision: number } | null } | null = null;
+          if (lifecycle.tripState === "ACTIVE") {
+            access = { item: null };
+            if (itemId && !lifecycle.deletedItemIds.includes(itemId)) {
+              const actor = await lockCorePgActor(lease, actorAccountId, tripId);
+              const row = (
+                await lease.query(
+                  `SELECT i.id,i.trip_id,i.owner_account_id,i.visibility,i.participation_mode,
+                     i.experience_family,i.semantic_revision::float8,
+                     EXISTS(SELECT 1 FROM public.trip_item_visibility_people v
+                       WHERE v.trip_id=i.trip_id AND v.item_id=i.id AND v.person_id=$3::uuid) AS selected
+                   FROM public.itinerary_events i
+                   WHERE i.trip_id=$1::uuid AND i.id=$2::uuid AND i.business_contract_version=2`,
+                  [tripId, itemId, actor.personId],
+                )
+              ).rows[0];
+              if (row) {
+                const { selected, ...columns } = row;
+                const item = advisoryItemSchema.parse(columns);
+                const graph = emptyCoreGraph();
+                if (selected === true && actor.personId)
+                  graph.trip_item_visibility_people.push({ item_id: itemId, person_id: actor.personId });
+                if (item.id === itemId && coreCanManage(graph, actor, "ITEM", item))
+                  access.item = { family: item.experience_family, revision: item.semantic_revision };
+              }
+            }
+          }
+          await lease.query("COMMIT");
+          return access;
+        } catch (error) {
+          try {
+            await lease.query("ROLLBACK");
+          } catch {
+            lease.retire();
+            throw new Error("CORE_ADVISORY_ACCESS_UNAVAILABLE");
+          }
+          if (error instanceof Error && error.message === "NOT_VISIBLE") return null;
+          throw error;
+        }
+      });
+    },
     async betaCapabilityContext(actorAccountId: string, tripId: string) {
       if (!gateMode?.betaLifecycle) throw new Error("CORE_CAPABILITY_CLOSED");
       const s = await snapshot(

@@ -56,3 +56,9 @@ Every journey records PASS / BUG / BLOCKED / TODO and an actual source/build/env
 Execution order: BETA08 authoritative Hosted revoke boundary; BETA14 same-Google MCP→SharedDEV→iPhone; BETA09 one real-material Analyze→Review→Confirm→Save using existing Provider; BETA11 normal two-account Invite/Join; remaining Build27 matrix/P2 visibility/Cancel/probe cleanup. Track BETA15 actual failure concurrently; preserve all prior PASS/UNKNOWN.
 
 Independent integration candidates (not Native daily coding ownership): Phase A P2–P5 Manual Multi-Object, prioritized foundational integration candidate; Phase B/C AI Form and Flight Enrichment, independent and do not consume P0 resources. Native owns final Main compatibility and Beta user acceptance. Candidate SHA/actual readiness pending owning-lane handoff; no invented completion or scope expansion.
+
+BETA-04 AI Form integration delta（21 Nov，Phase B 候选）
+
+(1) Data Ownership：原件 Local-private，材料表示与建议 Transient。 (2) Local Storage：B 无 SQLite/附件持久路径。 (3) Sync/Backend Contract：B 提供默认关闭的 `/v2` advisory DTO，A/Core 沿普通 Save；C owns Draft/原件关联。 (4) Conflict/Offline Behavior：旧写意图和回执沿原路径；AI 短请求可失败并保留手动编辑。 (5) Evidence：B 定向合同测试及 DEV Provider 小样本通过；Hosted Auth、Native、普通 Save 和 readback 仍待集成。 (6) Remaining Integration Delta：A/Core 的多对象/Journey；C 的显式点击、页图、Draft 与 Documents；Native 协调合并和端到端资格。 [Phase B 合同与证据](ai-form-simplification/v2/PHASE_B_BACKEND.md)
+
+BETA-04 Phase B 定向修复已验证建议权限、输出隔离与 Flight 证据角色。Native 协调 Hosted 的正常账户、跨账户和撤权验证，含 MCP Layer1 关闭、目标可见性和过期 revision。A 的原收据／独立读回／冷恢复验收及 C Draft/Documents 消费仍为集成项。 [Phase B 审计计数与衔接](ai-form-simplification/v2/PHASE_B_INTEGRATION.md)

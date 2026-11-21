@@ -8,7 +8,7 @@ import {
   type CoreActor,
 } from "../../src/domain/trip/tripCoreV2Mutation";
 import { createCorePgReader } from "./tripCoreV2PgRead";
-import type { CorePgConnection } from "./tripCoreV2PgStorage";
+import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 import { createTripDocumentOriginalRead } from "./tripDocumentOriginalRead";
 
 function fixture() {
@@ -479,4 +479,71 @@ it("rolls back failed combined setup before exposing any Actor or graph", async 
     "SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
     "ROLLBACK",
   ]);
+});
+
+it("qualifies only the selected advisory Item under ordinary scope without lifecycle or write flags", async () => {
+  const f = fixture();
+  const itemId = randomUUID();
+  const personId = randomUUID();
+  const other = randomUUID();
+  const row = {
+    id: itemId,
+    trip_id: f.actor.tripId,
+    owner_account_id: other,
+    visibility: "SELECTED_PERSONS",
+    participation_mode: "WHOLE_GROUP",
+    experience_family: "P2",
+    semantic_revision: 3,
+    selected: true,
+  };
+  const actor = { ...f.actor, personId, canManageShared: true };
+  let lifecycle = { tripState: "ACTIVE", deletedItemIds: [] as string[] };
+  let revoked = false;
+  const query = vi.fn<CorePgLease["query"]>(async (sql) => {
+    if (sql.startsWith("SELECT session_user")) return { rows: [f.identity] };
+    if (sql.includes("trip_core_item_lifecycle_states")) {
+      if (revoked) throw Error("NOT_VISIBLE");
+      return { rows: [{ result: lifecycle }] };
+    }
+    if (sql.includes("trip_core_lock_actor_scope")) return { rows: [{ actor }] };
+    if (sql.includes("FROM public.itinerary_events i")) return { rows: [row] };
+    return { rows: [] };
+  });
+  const reader = createCorePgReader(
+    {
+      async withLease(work) {
+        return work({ ...f.lease, query });
+      },
+    },
+    async () => "unused",
+    undefined,
+    { sustainedDev: true },
+  );
+  const check = (id?: string) =>
+    reader.advisoryAccess(f.actor.accountId, f.actor.tripId, id);
+  await expect(check()).resolves.toEqual({ item: null });
+  expect(query).toHaveBeenCalledTimes(6);
+  query.mockClear();
+  await expect(check(itemId)).resolves.toEqual({ item: { family: "P2", revision: 3 } });
+  expect(query).toHaveBeenCalledTimes(8);
+  expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(
+    /activation_gate|capabilities|SET LOCAL ROLE|UNION ALL/,
+  );
+
+  row.visibility = "PRIVATE";
+  await expect(check(itemId)).resolves.toEqual({ item: null });
+  row.visibility = "SELECTED_PERSONS";
+  row.selected = false;
+  await expect(check(itemId)).resolves.toEqual({ item: null });
+  row.selected = true;
+  row.trip_id = other;
+  await expect(check(itemId)).resolves.toEqual({ item: null });
+  row.trip_id = f.actor.tripId;
+  lifecycle = { tripState: "ACTIVE", deletedItemIds: [itemId] };
+  await expect(check(itemId)).resolves.toEqual({ item: null });
+  lifecycle = { tripState: "ARCHIVED", deletedItemIds: [] };
+  await expect(check()).resolves.toBeNull();
+  revoked = true;
+  await expect(check(itemId)).resolves.toBeNull();
+  expect(query).toHaveBeenLastCalledWith("ROLLBACK");
 });
