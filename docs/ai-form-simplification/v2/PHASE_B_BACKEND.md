@@ -14,7 +14,7 @@
 
 ## 接口合同
 
-两路均为 `POST`、`Content-Type: application/json`、普通账户的 `Authorization: Bearer …`。从路径取 Trip，服务端核对 `canWriteTrip`。Edit 必须提供 `targetItemId` 和已读 `targetRevision`。Core Item snapshot 核对目标、family、revision 和 `canEdit`，缺权限或缺资格接口时关闭。提交模型前重新检查；发起 Flight 第二步前再次检查。正常账户的认证失败沿既有 HTTP 认证错误。
+两路均为 `POST`、`Content-Type: application/json`、普通账户的 `Authorization: Bearer …`。从路径取 Trip，服务端核对 `canWriteTrip`。Edit 必须提供 `targetItemId` 和已读 `targetRevision`。上传和解码完成后、第一次 Provider 派发前，Core advisory reader 核对 Trip 撤权与生命周期，Edit 另核对目标 ACL、family 和 revision。Flight 在同一个有界请求内复用这次权限决定。正常账户的认证失败沿既有 HTTP 认证错误。
 
 `/v2/trips/:tripId/form-assist`
 
@@ -38,7 +38,7 @@
 
 材料使用一次请求内唯一的 `id` 和简短 `label`。TEXT 带 `text`。PDF 带标准 base64 `data`。IMAGE 带 `mediaType` 和标准 base64 `data`。PDF_PAGE 另带原 PDF 的 1-based `page`，由宿主明确选择和光栅化。允许 PNG/JPEG/GIF/WebP 输入，复用已有限制格式、解码和去元数据的沙箱。文本 PDF 来源回传所处理页码。损坏、加密、无法完整抽取文字的扫描 PDF 或超限材料会失败，供用户转换成明确选中的页图重试。后端只向 DeepSeek 发送受限文本与规范化图像。
 
-`/v2/trips/:tripId/flight-enrichment` 使用相同的版本、requestId、formId 与 binding。其余字段为 `trigger: "USER_CLICK"`、规范化 `flightNumber`、本地 `departureDate`，以及可选 `originCode`/`destinationCode`。仅在用户点击时生成新请求。Backend 验证触发声明，物理点击由 Native 宿主保证。查询只使用航班号、日期和机场代码，固定一次 Search。有可用来源时最多一次 JSON 提取。使用摘要/检索片段控制证据大小。保留文献链接、检索时间与逐字段直接引文。只有单航段且同一引文包含查询航班号、确切日期和字段值时，该字段才可成为非 uncertain 建议。泛航线时刻、航段歧义或日期不明的检索值保留为参考。仅日期不同的历史记录也可以提供路线参考。
+`/v2/trips/:tripId/flight-enrichment` 使用相同的版本、requestId、formId 与 binding。其余字段为 `trigger: "USER_CLICK"`、规范化 `flightNumber`、本地 `departureDate`，以及可选 `originCode`/`destinationCode`。仅在用户点击时生成新请求。Backend 验证触发声明，物理点击由 Native 宿主保证。查询只使用航班号、日期和机场代码，固定一次 Search。有可用来源时最多一次 JSON 提取。使用摘要/检索片段控制证据大小。保留文献链接、检索时间与逐字段直接引文。只有明确标注出发／到达角色的完整片段，同时证实单一航班、请求的本地出发日期与该字段值时，才可成为非 uncertain 建议。泛航线时刻、航段歧义或日期不明的检索值保留为参考。仅日期不同的历史记录也可以提供路线参考。
 
 两个响应都回显版本、字段合同、requestId、formId、mode、family，返回 `sources`、`objects`、`coverage`、`issues`。每个对象含请求内 `ref`、`sourceIds`、`fields`、`uncertainFields`、`observations`。Flight 对象另外含 `quotes`。以实际存在的键处理未知值；无值的键省略，空结果用 `objects: []`。覆盖是针对本次送检材料的抽取状态。模型提取值仍需用户核对。来源 ID 独立绑定已送检资料或检索来源，不能指向任意外链。
 
@@ -58,10 +58,12 @@
 - Form JSON 最多 24 MiB，Flight 8 KiB，最多五份材料。上传图片每份 12 MiB，规范化提交图 2 MiB，原 PDF 10 MiB（现有 decoder 上限），累计 UTF-8 文本 32 KiB；Provider 响应 128 KiB，每次最多 32 个对象。客户端为超量材料保留未选部分，可明确拆分本次范围。
 - 同账户同时 1 个、每分钟 6 个、全进程同时 2 个。HTTP 请求阶段共享 45 秒信号，Search 独立 5 秒，单 Provider HTTP 最长 30 秒，解码器保留自己的受限进程超时。商业用量和价格不影响成功响应。
 - `400` 协议/JSON，`403` 权限，`405` method，`409` Edit revision，`413` 资源大小，`422` 材料无法解码，`429` 本进程繁忙/基础限速，`502` 上游 HTTP/包络/输出失败，`503` 服务或权限查询不可用，`504` Provider 超时。标记 `NOT_STARTED` 或 `MAY_HAVE_STARTED`。上游 401 映射为 502；客户端不能据此刷新会话并重发。
-- Schema 拒绝错误 family/字段/来源、无效时间、空白、截断或多余身份键。超限/无效输出整份拒绝。没有自动调用补救。requestId 只做关联；并发请求会拒绝，顺序重传可再次计入 Provider 执行。取消和进程丢失无法证明未发出；客户端不自动重传 POST。显式重试用新 ID。
+- 外壳/截断错误整份拒绝。有效外壳内按来源隔离对象、逐字段校验，无效项有保留兄弟时返回 `PARTIAL` 和 `INVALID_PROVIDER_OUTPUT`。全部无效返回错误，明确的有效空结果才返回 `NO_MATCH`。没有自动调用补救。requestId 只做关联；并发请求会拒绝，顺序重传可再次计入 Provider 执行。取消和进程丢失无法证明未发出；客户端不自动重传 POST。显式重试用新 ID。
 - Phase C 必须在收到响应时重新核对会话、表单目标及编辑基线，只应用允许的字段，不将 Flight 的 `uncertainFields` 自动回填。原件持久化、Documents 关联、字段冲突和普通 Save 的职责由原消费者继续履行。
 
-## 实际 DEV 证据
+## 初始候选的实际 DEV 证据
+
+权限简化、局部隔离及新版 Flight 投影的验收见 [Phase B 集成修复](PHASE_B_INTEGRATION.md)。
 
 在已运行 DEV Backend 容器中通过标准输入执行一次性候选 bundle。密钥留在原有注入环境，使用合成预订资料加一条公开查询，并调用候选本身的 decoder、DeepSeek transport 和输出校验。没有部署候选、读取/写入业务记录或使用 Production。两轮共 12 次请求，Flight 诊断再用 2 次，共 14 次。重复的 Flight Schema 拒绝保留为真实失败；第三次成功，说明模型输出仍可能不稳定。成功响应、调用次数、毫秒数及 fixture 哈希见 [DEV evidence](PHASE_B_DEV_EVIDENCE.json)。
 

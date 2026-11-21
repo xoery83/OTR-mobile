@@ -104,7 +104,7 @@ export type CoreHttpConnection = {
       Pick<
         ReturnType<typeof createCorePgReader>,
         "capabilities" | "authorizedVersion" | "items" | "itemSnapshot" |
-        "itemLifecycle" | "people" | "betaCapabilityContext"
+        "itemLifecycle" | "people" | "betaCapabilityContext" | "advisoryAccess"
       >
     >;
   commands: CoreCommandStorage;

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
+import { flightCitation } from "./aiFormFlightEvidence";
 import { createAiFormProvider } from "./aiFormProvider";
 import { flightRequest, formRequest, outputFields } from "./aiFormProviderContracts";
 import type { CoreHttpConnection } from "./tripCoreV2Http";
@@ -220,7 +221,12 @@ it("searches once and cites only exact web evidence linked to the requested serv
     departureDate: "2026-11-20",
     originTerminal: "1",
   });
-  expect(result.objects[0].uncertainFields).toEqual(["originTerminal"]);
+  expect(result.objects[0].uncertainFields).toEqual([
+    "originCode",
+    "departureDate",
+    "originTerminal",
+  ]);
+  expect(result.coverage).toBe("PARTIAL");
   expect(result.sources[0].url).toBe("https://example.com/nz1");
   expect(send.mock.calls.map(([call]) => new URL(call.url).pathname)).toEqual([
     "/v1/tools/search",
@@ -260,16 +266,10 @@ it("mounts default-closed and checks ordinary auth, Trip write, family and revis
     ),
     canWriteTrip: vi.fn(async (_id: string, targetTrip: string) => targetTrip === trip),
   } as unknown as DevBackendGateway;
-  const itemSnapshot = vi.fn().mockResolvedValue({
-    item: {
-      itemId: item,
-      tripId: trip,
-      itemRevision: 7,
-      family: "P3",
-      capabilities: { canEdit: true },
-    },
-  });
-  const coreConnection = { read: { itemSnapshot } } as unknown as CoreHttpConnection;
+  const advisoryAccess = vi
+    .fn()
+    .mockResolvedValue({ item: { revision: 7, family: "P3" } });
+  const coreConnection = { read: { advisoryAccess } } as unknown as CoreHttpConnection;
   const req = (data: object, token = "normal", tripId = trip) =>
     new Request(`https://localhost/v2/trips/${tripId}/form-assist`, {
       method: "POST",
@@ -294,11 +294,233 @@ it("mounts default-closed and checks ordinary auth, Trip write, family and revis
     (await handler(req({ ...edit, binding: { ...edit.binding, targetRevision: 6 } })))
       .status,
   ).toBe(409);
+  advisoryAccess.mockResolvedValueOnce(null);
+  expect((await handler(req(form))).status).toBe(403);
+  advisoryAccess.mockResolvedValueOnce({ item: null });
+  expect((await handler(req(edit))).status).toBe(403);
   expect(send).not.toHaveBeenCalled();
+  vi.mocked(gateway.validateAccessToken).mockClear();
+  vi.mocked(gateway.canWriteTrip).mockClear();
+  advisoryAccess.mockClear();
   send.mockResolvedValueOnce(reply(completion([object({ title: "Stay" })])));
   const response = await handler(req(edit));
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toContain("no-store");
-  expect(itemSnapshot).toHaveBeenLastCalledWith(actor, trip, item);
+  expect(advisoryAccess).toHaveBeenCalledExactlyOnceWith(actor, trip, item);
+  expect(gateway.validateAccessToken).toHaveBeenCalledTimes(1);
+  expect(gateway.canWriteTrip).toHaveBeenCalledExactlyOnceWith(actor, trip);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("keeps valid source-bound fields and siblings while rejecting malformed facts", async () => {
+  const { send, provider } = setup();
+  const good = object({ title: "Other stay" });
+  send.mockResolvedValueOnce(
+    reply(
+      completion([
+        {
+          ...object({
+            title: "Stay",
+            startDate: "2026-02-30",
+            endTime: "12:00",
+            checkInInstruction: "code",
+          }),
+          uncertainFields: ["startDate"],
+          observations: [
+            { label: "Breakfast", value: "Included", sourceIds: ["s1"] },
+            { label: "Invented", value: "Bad", sourceIds: ["unbound"] },
+          ],
+        },
+        object({ title: "Unbound stay" }, "unbound"),
+        good,
+      ]),
+    ),
+  );
+  const result = await provider.form(formRequest.parse(form), signal, allow);
+  expect(result).toMatchObject({
+    coverage: "PARTIAL",
+    issues: ["INVALID_PROVIDER_OUTPUT"],
+    objects: [
+      {
+        ref: "o1",
+        fields: { title: "Stay" },
+        uncertainFields: [],
+        observations: [{ label: "Breakfast", value: "Included", sourceIds: ["s1"] }],
+      },
+      { ref: "o3", ...good },
+    ],
+  });
+  expect(result.objects[0].fields).toEqual({ title: "Stay" });
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it("isolates rental leaves and Flight arrival dependencies without changing shared paths", async () => {
+  const { send, provider } = setup();
+  const edit = formRequest.parse({
+    ...form,
+    family: "P4",
+    binding: { mode: "EDIT", targetItemId: item, targetRevision: 7 },
+  });
+  send.mockResolvedValueOnce(
+    reply(
+      completion([
+        object({
+          rentalDetails: { supplier: "Valid", reservedCategory: null, orSimilar: true },
+        }),
+      ]),
+    ),
+  );
+  expect((await provider.form(edit, signal, allow)).objects[0].fields).toEqual({
+    rentalDetails: { supplier: "Valid" },
+  });
+  const formP2 = formRequest.parse({ ...form, family: "P2" });
+  send.mockResolvedValueOnce(
+    reply(
+      completion([
+        object({
+          departureDate: "2026-11-20",
+          arrivalTime: "01:00",
+          arrivalDate: null,
+        }),
+      ]),
+    ),
+  );
+  expect(await provider.form(formP2, signal, allow)).toMatchObject({
+    coverage: "PARTIAL",
+    objects: [{ fields: { departureDate: "2026-11-20" } }],
+  });
+});
+
+it("checks Flight departure and arrival roles independently and preserves grounded sibling fields", async () => {
+  const { send, provider } = setup();
+  const authorize = vi.fn(allow);
+  const quote =
+    "NZ1 | Departure date: 2026-11-20 | Departure airport: JFK | Departure time: 19:25 | Arrival airport: AKL | Arrival date: 2026-11-22 | Arrival time: 07:30";
+  const field = (field: string, value: unknown) => ({
+    field,
+    value,
+    sourceId: "S1",
+    quote,
+  });
+  send.mockResolvedValueOnce(
+    reply({
+      results: [
+        { url: "https://example.com/nz1", title: "NZ1", summary: quote, snippet: "" },
+      ],
+    }),
+  );
+  send.mockResolvedValueOnce(
+    reply(
+      completion([
+        {
+          fields: [
+            field("departureDate", "2026-11-20"),
+            field("arrivalDate", "2026-11-22"),
+            field("departureTime", "07:30"),
+            field("arrivalTime", "07:30"),
+            field("originCode", "AKL"),
+            field("destinationCode", "AKL"),
+            field("arrivalZone", null),
+          ],
+        },
+      ]),
+    ),
+  );
+  const result = await provider.flight(flightRequest.parse(flight), signal, authorize);
+  expect(result.coverage).toBe("PARTIAL");
+  expect(result.objects[0].fields).toEqual({
+    departureDate: "2026-11-20",
+    arrivalDate: "2026-11-22",
+    arrivalTime: "07:30",
+    destinationCode: "AKL",
+  });
+  expect(result.objects[0].uncertainFields).toEqual([]);
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("reports fixed Flight failure stages and never repairs with a Provider retry", async () => {
+  const { send, provider } = setup();
+  const input = flightRequest.parse(flight);
+  send.mockResolvedValueOnce(reply({}, 503));
+  await expect(provider.flight(input, signal, allow)).rejects.toMatchObject({
+    stage: "SEARCH",
+  });
+  const search = {
+    results: [
+      { url: "https://example.com/nz1", title: "NZ1", summary: "NZ1", snippet: "" },
+    ],
+  };
+  const malformedJson = completion([]);
+  malformedJson.choices[0].message.content = " ";
+  for (const [payload, stage] of [
+    [completion([], "length"), "COMPLETION"],
+    [malformedJson, "JSON_PARSE"],
+    [
+      {
+        ...malformedJson,
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: '{"objects":[],"coverage":"COMPLETE","extra":true}' },
+          },
+        ],
+      },
+      "SCHEMA",
+    ],
+    [
+      completion([
+        {
+          fields: [
+            { field: "departureTime", value: "07:30", sourceId: "S1", quote: "07:30" },
+          ],
+        },
+      ]),
+      "EVIDENCE_PROJECTION",
+    ],
+  ] as const) {
+    send.mockResolvedValueOnce(reply(search)).mockResolvedValueOnce(reply(payload));
+    await expect(provider.flight(input, signal, allow)).rejects.toMatchObject({
+      stage,
+      execution: "MAY_HAVE_STARTED",
+    });
+  }
+  expect(send).toHaveBeenCalledTimes(9);
+});
+
+it("retains usable Search sources beside malformed ones without declaring complete coverage", async () => {
+  const { send, provider } = setup();
+  send.mockResolvedValueOnce(
+    reply({
+      results: [
+        {
+          url: "https://example.com/nz1",
+          title: "NZ1",
+          summary: "NZ1 from JFK to AKL",
+          snippet: "",
+        },
+        { url: "missing-url", title: "Bad", summary: null },
+      ],
+    }),
+  );
+  send.mockResolvedValueOnce(reply(completion([])));
+  const result = await provider.flight(flightRequest.parse(flight), signal, allow);
+  expect(result).toMatchObject({
+    coverage: "PARTIAL",
+    issues: ["INVALID_PROVIDER_OUTPUT"],
+    objects: [],
+    sources: [{ url: "https://example.com/nz1" }],
+  });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("holds clipped or mixed-service Flight evidence as reference", () => {
+  const input = flightRequest.parse(flight);
+  const record = "Flight NZ1 | Departure date: 2026-11-20";
+  const clipped = record + " | Departure time: 19:25";
+  const mixed = record + " | NZ2 | Departure time: 19:25";
+  expect(
+    flightCitation(input, "departureTime", "19:25", clipped, clipped + " unconfirmed"),
+  ).toBe("REFERENCE");
+  expect(flightCitation(input, "departureTime", "19:25", mixed, mixed)).toBe("REFERENCE");
 });

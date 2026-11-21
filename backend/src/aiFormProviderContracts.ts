@@ -160,6 +160,7 @@ export function outputFields(family: Family, mode: FormRequest["binding"]["mode"
       return p5;
   }
 }
-export const rentalFieldPaths = Object.keys(rentalDetails.shape).map(
+export const rentalDetailFields = rentalDetails.shape;
+export const rentalFieldPaths = Object.keys(rentalDetailFields).map(
   (key) => "rentalDetails." + key,
 );

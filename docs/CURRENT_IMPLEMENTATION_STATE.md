@@ -47,3 +47,4 @@ MCP final handoff received: Owner-final MCP candidatea397a88b was merged withNat
 - 独立 Backend 候选基于共同设计 `065c4599`／远端 Main `31e20eef`，字段合同 `OTR-AI-FORM-FIELDS-V2-2026-11-21.1`。两个 `/v2` advisory 路由默认关闭。合同、字段矩阵和交接见 [Phase B Backend](ai-form-simplification/v2/PHASE_B_BACKEND.md)。
 - **SYNC_CONTRACT_PASS**（Backend DTO/Auth 定向回归）；**DEV_PROVIDER_SAMPLE_PASS**（P2–P5 文本、两页 PDF、PNG 和公开 Flight Search 成功样本；保留两次 Flight Schema 拒绝）。[实际证据](ai-form-simplification/v2/PHASE_B_DEV_EVIDENCE.json)。
 - **CLOUD_PENDING**（候选未部署；Hosted 正常账户和 Item access 的新路由尚未实测）。Native/C 接管明确点击、扫描 PDF 页图、Draft 回填与 Documents。A/Core 保留多项普通保存与 P2 Journey 闭环。
+- Owner 已批准的 Phase B 集成修复见 [权限计数、局部隔离、Flight 回放及 C 接线合同](ai-form-simplification/v2/PHASE_B_INTEGRATION.md)。A 固定 `1d8853eb`；可在合成环境接线，Hosted 资格仍为 **CLOUD_PENDING**。

@@ -9,7 +9,14 @@ import {
 
 export function aiFormFailure(error: AiFormError, requestId?: string) {
   return Response.json(
-    { error: { code: error.code, execution: error.execution, requestId } },
+    {
+      error: {
+        code: error.code,
+        execution: error.execution,
+        requestId,
+        stage: error.stage,
+      },
+    },
     {
       status: error.status,
       headers: { "Cache-Control": "private, no-store", Vary: "Authorization" },
@@ -101,7 +108,6 @@ export function createAiFormHttp(provider: AiFormProvider) {
           if (!input.success) throw new AiFormError(400, "AI_REQUEST_INVALID");
           requestId = input.data.requestId;
           const check = () => authorize("P2", input.data.binding);
-          await check();
           return Response.json(await provider.flight(input.data, signal, check), {
             headers: { "Cache-Control": "private, no-store", Vary: "Authorization" },
           });
@@ -110,7 +116,6 @@ export function createAiFormHttp(provider: AiFormProvider) {
         if (!input.success) throw new AiFormError(400, "AI_REQUEST_INVALID");
         requestId = input.data.requestId;
         const check = () => authorize(input.data.family, input.data.binding);
-        await check();
         return Response.json(await provider.form(input.data, signal, check), {
           headers: { "Cache-Control": "private, no-store", Vary: "Authorization" },
         });

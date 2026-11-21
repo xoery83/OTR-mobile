@@ -2763,7 +2763,8 @@ export function createDevBackendHandler({
           accountProfileBootstrapPort,
         );
       } else if (aiFormPath.test(url.pathname)) {
-        const [, tripId, action] = aiFormPath.exec(url.pathname)!;
+        const [, rawTripId, action] = aiFormPath.exec(url.pathname)!;
+        const tripId = rawTripId.toLowerCase();
         route = "/v2/trips/:tripId/" + action;
         if (request.method !== "POST")
           response = aiFormFailure(new AiFormError(405, "METHOD_NOT_ALLOWED"));
@@ -2773,42 +2774,21 @@ export function createDevBackendHandler({
           response = aiFormFailure(new AiFormError(503, "AI_PROVIDER_UNAVAILABLE"));
         else {
           const actor = await authenticateNormalAccount(request, gateway);
-          if (!(await gateway.canWriteTrip(actor.id, tripId))) {
-            response = aiFormFailure(new AiFormError(403, "TRIP_FORBIDDEN"));
-          } else {
-            response = await aiFormHttp(
-              request,
-              action,
-              actor.id,
-              async (family, binding) => {
-                const current = await gateway.validateAccessToken(getBearerToken(request));
-                if (!current || !isNormalAccount(current) || current.id !== actor.id)
-                  throw new AiFormError(403, "AI_ACCESS_CHANGED");
-                if (!(await gateway.canWriteTrip(actor.id, tripId)))
-                  throw new AiFormError(403, "TRIP_FORBIDDEN");
-                if (binding.mode !== "EDIT") return;
-                const read = coreConnection?.read?.itemSnapshot;
-                if (!read) throw new AiFormError(503, "AI_EDIT_ACCESS_UNAVAILABLE");
-                let item;
-                try {
-                  ({ item } = await read(actor.id, tripId, binding.targetItemId));
-                } catch (error) {
-                  if (error instanceof Error && error.message === "NOT_VISIBLE")
-                    throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
-                  throw new AiFormError(503, "AI_EDIT_ACCESS_UNAVAILABLE");
-                }
-                if (
-                  !item.capabilities.canEdit ||
-                  item.tripId !== tripId ||
-                  item.itemId !== binding.targetItemId ||
-                  item.family !== family
-                )
-                  throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
-                if (item.itemRevision !== binding.targetRevision)
-                  throw new AiFormError(409, "AI_EDIT_STALE");
-              },
+          response = await aiFormHttp(request, action, actor.id, async (family, binding) => {
+            const read = coreConnection?.read?.advisoryAccess;
+            if (!read) throw new AiFormError(503, "AI_ACCESS_UNAVAILABLE");
+            if (!(await gateway.canWriteTrip(actor.id, tripId)))
+              throw new AiFormError(403, "TRIP_FORBIDDEN");
+            const access = await read(
+              actor.id, tripId, binding.mode === "EDIT" ? binding.targetItemId.toLowerCase() : undefined,
             );
-          }
+            if (!access) throw new AiFormError(403, "TRIP_FORBIDDEN");
+            if (binding.mode !== "EDIT") return;
+            if (!access.item || access.item.family !== family)
+              throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
+            if (access.item.revision !== binding.targetRevision)
+              throw new AiFormError(409, "AI_EDIT_STALE");
+          });
         }
       } else if (
         /^\/v1\/trips\/[^/]+\/flight-enrichment(?:\/capabilities)?$/.test(url.pathname)
