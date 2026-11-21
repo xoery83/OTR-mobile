@@ -1,3 +1,6 @@
+import { AiFormError, type AiFormProvider } from "./aiFormProvider";
+import { aiFormFailure, createAiFormHttp } from "./aiFormHttp";
+import { aiFormPath } from "./aiFormProviderContracts";
 import type { UniversalV3Execution } from "./universalV3Execution";
 import { universalV3IntakeBoundary, universalV3IntakePath, type UniversalV3Intake } from "./universalV3Intake";
 import { sourcePngPreparationBoundary, type SourcePngPreparationForRequest } from "./sourcePngPreparationHttp";
@@ -709,6 +712,7 @@ export type BackendDependencies = {
   universalOriginalSourcePort?: ReturnType<
     typeof createUniversalOriginalSourceConnection
   >;
+  aiFormProvider?: AiFormProvider;
   flightEnrichmentService?: ReturnType<typeof createFlightEnrichmentService>;
   flightEnrichmentEnabled?: boolean;
   flightEnrichmentAvailable?: Parameters<typeof createFlightEnrichmentBoundary>[0]["available"];
@@ -2621,6 +2625,7 @@ export function createDevBackendHandler({
   universalV3Intake,
   universalV3Execution,
   universalRuntimeForRequest,
+  aiFormProvider,
   flightEnrichmentService,
   flightEnrichmentEnabled = false,
   flightEnrichmentAvailable,
@@ -2642,6 +2647,7 @@ export function createDevBackendHandler({
   log,
   now = Date.now,
 }: BackendDependencies) {
+  const aiFormHttp = aiFormProvider && createAiFormHttp(aiFormProvider);
   const selfTripNicknameHttp = selfTripNicknamePort
     ? createSelfTripNicknameHttpHandler(gateway, selfTripNicknamePort)
     : undefined;
@@ -2756,6 +2762,54 @@ export function createDevBackendHandler({
           actor,
           accountProfileBootstrapPort,
         );
+      } else if (aiFormPath.test(url.pathname)) {
+        const [, tripId, action] = aiFormPath.exec(url.pathname)!;
+        route = "/v2/trips/:tripId/" + action;
+        if (request.method !== "POST")
+          response = aiFormFailure(new AiFormError(405, "METHOD_NOT_ALLOWED"));
+        else if (!uuidPattern.test(tripId) || url.search)
+          response = aiFormFailure(new AiFormError(400, "AI_REQUEST_INVALID"));
+        else if (!aiFormHttp)
+          response = aiFormFailure(new AiFormError(503, "AI_PROVIDER_UNAVAILABLE"));
+        else {
+          const actor = await authenticateNormalAccount(request, gateway);
+          if (!(await gateway.canWriteTrip(actor.id, tripId))) {
+            response = aiFormFailure(new AiFormError(403, "TRIP_FORBIDDEN"));
+          } else {
+            response = await aiFormHttp(
+              request,
+              action,
+              actor.id,
+              async (family, binding) => {
+                const current = await gateway.validateAccessToken(getBearerToken(request));
+                if (!current || !isNormalAccount(current) || current.id !== actor.id)
+                  throw new AiFormError(403, "AI_ACCESS_CHANGED");
+                if (!(await gateway.canWriteTrip(actor.id, tripId)))
+                  throw new AiFormError(403, "TRIP_FORBIDDEN");
+                if (binding.mode !== "EDIT") return;
+                const read = coreConnection?.read?.itemSnapshot;
+                if (!read) throw new AiFormError(503, "AI_EDIT_ACCESS_UNAVAILABLE");
+                let item;
+                try {
+                  ({ item } = await read(actor.id, tripId, binding.targetItemId));
+                } catch (error) {
+                  if (error instanceof Error && error.message === "NOT_VISIBLE")
+                    throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
+                  throw new AiFormError(503, "AI_EDIT_ACCESS_UNAVAILABLE");
+                }
+                if (
+                  !item.capabilities.canEdit ||
+                  item.tripId !== tripId ||
+                  item.itemId !== binding.targetItemId ||
+                  item.family !== family
+                )
+                  throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
+                if (item.itemRevision !== binding.targetRevision)
+                  throw new AiFormError(409, "AI_EDIT_STALE");
+              },
+            );
+          }
+        }
       } else if (
         /^\/v1\/trips\/[^/]+\/flight-enrichment(?:\/capabilities)?$/.test(url.pathname)
       ) {

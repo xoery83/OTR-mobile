@@ -1,0 +1,448 @@
+{
+  "date": "2026-11-21 NZDT",
+  "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+  "environment": "DEV in-process Provider harness with existing server-held key",
+  "callsAttempted": 14,
+  "samples": {
+    "P2": "Synthetic QA701 AKL terminal 2 to WLG with local clocks, and independent QA702 WLG to CHC without clocks.",
+    "P3": "Two-page synthetic PDF. Harbour House with a permitted window only, and South Wharf Lodge with planned arrival 19:00 and Twin room.",
+    "P4": "Synthetic screenshot with a different pickup and return location, supplier and booked class.",
+    "P5": "Synthetic ferry with time-only arrival and a cutoff, plus independent booked cable car.",
+    "Flight": "NZ1 JFK to AKL, requested departure local date 2026-11-20, public search only."
+  },
+  "fixtureSha256": {
+    "stay.pdf": "3a65562d2063f75e5afd9b2ec64d37791fe78448fce59a8506e7bccce9271b5c",
+    "rental.png": "a4ac389313511ba4c2ee673064a0a4e2107ee129337e04fa88565f3b5d7cb718"
+  },
+  "firstProbe": [
+    {
+      "id": "phase-b-dev-1",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1221
+    },
+    {
+      "id": "phase-b-dev-2",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1753
+    },
+    {
+      "id": "phase-b-dev-3",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 2134
+    },
+    {
+      "id": "phase-b-dev-4",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1853
+    },
+    {
+      "id": "phase-b-dev-5",
+      "calls": [
+        {
+          "endpoint": "/v1/tools/search",
+          "status": 200
+        },
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 4023,
+      "error": "AI_OUTPUT_INVALID"
+    }
+  ],
+  "currentFormResults": [
+    {
+      "id": "phase-b-dev-1",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1259,
+      "result": {
+        "version": "otr.form-assist/1",
+        "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+        "requestId": "phase-b-dev-1",
+        "formId": "qa-phase-b",
+        "mode": "CREATE",
+        "family": "P2",
+        "coverage": "COMPLETE",
+        "sources": [
+          {
+            "id": "s1",
+            "label": "synthetic flight",
+            "kind": "TEXT"
+          }
+        ],
+        "objects": [
+          {
+            "ref": "o1",
+            "fields": {
+              "flightNumberLiteral": "QA701",
+              "departureDate": "2026-12-10",
+              "originCode": "AKL",
+              "originName": "Auckland Airport",
+              "originTerminal": "2",
+              "departureTime": "09:05",
+              "destinationCode": "WLG",
+              "destinationName": "Wellington Airport",
+              "arrivalDate": "2026-12-10",
+              "arrivalTime": "10:10"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": []
+          },
+          {
+            "ref": "o2",
+            "fields": {
+              "flightNumberLiteral": "QA702",
+              "departureDate": "2026-12-11",
+              "originCode": "WLG",
+              "destinationCode": "CHC",
+              "destinationName": "Christchurch Airport"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": []
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "id": "phase-b-dev-2",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1163,
+      "result": {
+        "version": "otr.form-assist/1",
+        "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+        "requestId": "phase-b-dev-2",
+        "formId": "qa-phase-b",
+        "mode": "CREATE",
+        "family": "P3",
+        "coverage": "COMPLETE",
+        "sources": [
+          {
+            "id": "s1",
+            "label": "synthetic stay.pdf",
+            "kind": "PDF_TEXT",
+            "pages": [1, 2]
+          }
+        ],
+        "objects": [
+          {
+            "ref": "o1",
+            "fields": {
+              "title": "Harbour House",
+              "location": "10 Test Quay, Auckland",
+              "startDate": "2026-12-12",
+              "endDate": "2026-12-14"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": [
+              {
+                "label": "Permitted check-in window",
+                "value": "15:00 to 21:00",
+                "sourceIds": ["s1"]
+              }
+            ]
+          },
+          {
+            "ref": "o2",
+            "fields": {
+              "title": "South Wharf Lodge",
+              "location": "20 Example Road, Wellington",
+              "startDate": "2026-12-15",
+              "endDate": "2026-12-16",
+              "startTime": "19:00"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": [
+              {
+                "label": "Room",
+                "value": "Twin",
+                "sourceIds": ["s1"]
+              }
+            ]
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "id": "phase-b-dev-3",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1502,
+      "result": {
+        "version": "otr.form-assist/1",
+        "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+        "requestId": "phase-b-dev-3",
+        "formId": "qa-phase-b",
+        "mode": "CREATE",
+        "family": "P4",
+        "coverage": "COMPLETE",
+        "sources": [
+          {
+            "id": "s1",
+            "label": "synthetic rental.png",
+            "kind": "IMAGE"
+          }
+        ],
+        "objects": [
+          {
+            "ref": "o1",
+            "fields": {
+              "title": "Harbour Car Hire",
+              "startDate": "2026-12-16",
+              "startTime": "09:30",
+              "endDate": "2026-12-18",
+              "endTime": "14:00",
+              "pickupLocation": "Auckland Airport Rental Centre",
+              "returnLocation": "Wellington Ferry Terminal"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": [
+              {
+                "label": "Booked category",
+                "value": "Compact SUV",
+                "sourceIds": ["s1"]
+              },
+              {
+                "label": "Agency",
+                "value": "Harbour Rentals",
+                "sourceIds": ["s1"]
+              }
+            ]
+          }
+        ],
+        "issues": []
+      }
+    },
+    {
+      "id": "phase-b-dev-4",
+      "calls": [
+        {
+          "endpoint": "/chat/completions",
+          "status": 200,
+          "model": "deepseek-flash",
+          "finish": "stop"
+        }
+      ],
+      "ms": 1096,
+      "result": {
+        "version": "otr.form-assist/1",
+        "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+        "requestId": "phase-b-dev-4",
+        "formId": "qa-phase-b",
+        "mode": "CREATE",
+        "family": "P5",
+        "coverage": "COMPLETE",
+        "sources": [
+          {
+            "id": "s1",
+            "label": "synthetic transport",
+            "kind": "TEXT"
+          }
+        ],
+        "objects": [
+          {
+            "ref": "o1",
+            "fields": {
+              "transportType": "FERRY",
+              "title": "Strait Test Service",
+              "departureDate": "2026-12-18",
+              "departureTime": "16:00",
+              "departureLocation": "Wellington Terminal",
+              "arrivalTime": "19:30",
+              "arrivalLocation": "Picton"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": [
+              {
+                "label": "Boarding cutoff",
+                "value": "15:40",
+                "sourceIds": ["s1"]
+              }
+            ]
+          },
+          {
+            "ref": "o2",
+            "fields": {
+              "title": "Hill Test Service",
+              "departureDate": "2026-12-19",
+              "departureLocation": "Lambton Quay"
+            },
+            "sourceIds": ["s1"],
+            "uncertainFields": [],
+            "observations": [
+              {
+                "label": "Transport type",
+                "value": "Cable Car",
+                "sourceIds": ["s1"]
+              }
+            ]
+          }
+        ],
+        "issues": []
+      }
+    }
+  ],
+  "currentFlightFirstAttempt": {
+    "id": "phase-b-dev-5",
+    "calls": [
+      {
+        "endpoint": "/v1/tools/search",
+        "status": 200
+      },
+      {
+        "endpoint": "/chat/completions",
+        "status": 200,
+        "model": "deepseek-flash",
+        "finish": "stop"
+      }
+    ],
+    "ms": 3984,
+    "error": "AI_OUTPUT_INVALID"
+  },
+  "currentFlightRetry": {
+    "id": "phase-b-dev-5",
+    "calls": [
+      {
+        "endpoint": "/v1/tools/search",
+        "status": 200
+      },
+      {
+        "endpoint": "/chat/completions",
+        "status": 200,
+        "model": "deepseek-flash",
+        "finish": "stop"
+      }
+    ],
+    "ms": 2008,
+    "result": {
+      "version": "otr.form-assist/1",
+      "fieldContract": "OTR-AI-FORM-FIELDS-V2-2026-11-21.1",
+      "requestId": "phase-b-dev-5",
+      "formId": "qa-phase-b",
+      "mode": "CREATE",
+      "family": "P2",
+      "coverage": "COMPLETE",
+      "sources": [
+        {
+          "id": "S1",
+          "kind": "WEB",
+          "url": "https://2lnr.com/routes/jfk-akl",
+          "observedAt": "2026-11-21T02:09:52.637Z"
+        },
+        {
+          "id": "S2",
+          "kind": "WEB",
+          "url": "https://www.flightaware.com/live/flight/ANZ1/history/20261120/0035Z/KJFK/NZAA",
+          "observedAt": "2026-11-21T02:09:52.637Z"
+        },
+        {
+          "id": "S3",
+          "kind": "WEB",
+          "url": "https://simpleflying.com/jfk-air-new-zealand-new-terminal-one/#1",
+          "observedAt": "2026-11-21T02:09:52.637Z"
+        },
+        {
+          "id": "S4",
+          "kind": "WEB",
+          "url": "https://www.explera.co.nz/pt/blog/2026-10-23-new-york-auckland-nonstop-flights-us-east-coast-groups/",
+          "observedAt": "2026-11-21T02:09:52.637Z"
+        },
+        {
+          "id": "S5",
+          "kind": "WEB",
+          "url": "http://info.flightmapper.net/zh-TW/route/United_Airlines_UA_JFK_AKL",
+          "observedAt": "2026-11-21T02:09:52.637Z"
+        }
+      ],
+      "objects": [
+        {
+          "ref": "o2",
+          "fields": {
+            "flightNumberLiteral": "NZ1",
+            "originCode": "JFK",
+            "destinationCode": "AKL"
+          },
+          "sourceIds": ["S2"],
+          "uncertainFields": ["flightNumberLiteral", "originCode", "destinationCode"],
+          "observations": [],
+          "quotes": [
+            {
+              "field": "flightNumberLiteral",
+              "sourceId": "S2",
+              "text": "NZ1 (ANZ1) 新西兰航空公司 航班跟踪和历史数据 2026年 11月 19日 (KJFK-AKL / NZAA)"
+            },
+            {
+              "field": "originCode",
+              "sourceId": "S2",
+              "text": "JFK New York, NY"
+            },
+            {
+              "field": "destinationCode",
+              "sourceId": "S2",
+              "text": "AKL Auckland, New Zealand"
+            }
+          ]
+        }
+      ],
+      "issues": ["WEB_REFERENCE"]
+    }
+  }
+}

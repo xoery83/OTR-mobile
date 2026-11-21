@@ -41,3 +41,9 @@ Do not copy/reset SQLite, Session or Keychain; no Production or real Nelson chan
 Evidence: `docs/ops/prebeta-user-journey-20261121/BUILD24_RECOVERY_AND_CURRENCY_WIRING.json`, `CURRENCY_ACCOUNT_SCOPE_REVIEW.json`, `CORE_AND_LABEL_COMPATIBILITY.json`, `CAPABILITY_PROFILE_RESTORE.json`; Root2 original independent readbacks under its native-prebeta-receipt-20261121 directory. Keep code, deployment, server verification and device acceptance distinct.
 
 MCP final handoff received: Owner-final MCP candidatea397a88b was merged withNative2c32f931 and safely pushed asMain2f4c123e by MC; this supersedes the earlier candidate hold. Unique backlog now includes BETA14 ordinary-account/physical acceptance, BETA15 Consent lease15001ms/7071ms occasional503, BETA16 Apple Web OAuth secret TODO (NativeApplePASS separate). Preserve Primary Email QA and original unknown operations. Do not revert current4388a Hosted configuration.
+
+## AI Form V2 Phase B — 21 November 2026 NZDT
+
+- 独立 Backend 候选基于共同设计 `065c4599`／远端 Main `31e20eef`，字段合同 `OTR-AI-FORM-FIELDS-V2-2026-11-21.1`。两个 `/v2` advisory 路由默认关闭。合同、字段矩阵和交接见 [Phase B Backend](ai-form-simplification/v2/PHASE_B_BACKEND.md)。
+- **SYNC_CONTRACT_PASS**（Backend DTO/Auth 定向回归）；**DEV_PROVIDER_SAMPLE_PASS**（P2–P5 文本、两页 PDF、PNG 和公开 Flight Search 成功样本；保留两次 Flight Schema 拒绝）。[实际证据](ai-form-simplification/v2/PHASE_B_DEV_EVIDENCE.json)。
+- **CLOUD_PENDING**（候选未部署；Hosted 正常账户和 Item access 的新路由尚未实测）。Native/C 接管明确点击、扫描 PDF 页图、Draft 回填与 Documents。A/Core 保留多项普通保存与 P2 Journey 闭环。

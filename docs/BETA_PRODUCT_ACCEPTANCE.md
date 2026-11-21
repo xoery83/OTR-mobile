@@ -48,3 +48,7 @@ MCP evidence: [Shared DEV handoff](ops/prebeta-user-journey-20261121/MCP_SHARED_
 ## Completion contract
 
 Every journey records PASS / BUG / BLOCKED / TODO and an actual source/build/environment. Local, queue, Backend receipt, independent readback and device recovery are separate facts. Fixed IDs survive UNKNOWN and retries. No ordinary user should need internal technical concepts to finish a task. Runtime release and Main handoff do not themselves prove product PASS. Final delivery includes Main SHA, actual journey evidence, deferred items/reasons and a Beta/TestFlight recommendation, with publication still Owner-controlled.
+
+BETA-04 AI Form integration delta（21 Nov，Phase B 候选）
+
+(1) Data Ownership：原件 Local-private，材料表示与建议 Transient。 (2) Local Storage：B 无 SQLite/附件持久路径。 (3) Sync/Backend Contract：B 提供默认关闭的 `/v2` advisory DTO，A/Core 沿普通 Save；C owns Draft/原件关联。 (4) Conflict/Offline Behavior：旧写意图和回执沿原路径；AI 短请求可失败并保留手动编辑。 (5) Evidence：B 定向合同测试及 DEV Provider 小样本通过；Hosted Auth、Native、普通 Save 和 readback 仍待集成。 (6) Remaining Integration Delta：A/Core 的多对象/Journey；C 的显式点击、页图、Draft 与 Documents；Native 协调合并和端到端资格。 [Phase B 合同与证据](ai-form-simplification/v2/PHASE_B_BACKEND.md)
