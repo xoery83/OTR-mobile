@@ -1,3 +1,4 @@
+import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
 import { FormScanEntry } from "./SyntheticFormScan";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
 import {
@@ -33,15 +34,27 @@ import {
   type FlightSegmentDraft,
 } from "./manualFlightFormFields";
 import { readTripPreparationSetupRepository } from "@/data/repositories/tripPreparationSetupRepository";
+function validJourneyRows(
+  rows: readonly FlightSegmentDraft[],
+  members: readonly string[],
+) {
+  return rows.every(
+    (row) => sparseFlightSavePlan([row], members.includes(row.key)).kind === "READY",
+  );
+}
+
 export function ManualFlightForm({
   tripId,
   initialDate,
   tripStartDate,
   itemId,
   expectedRevision,
+  expectedJourney,
+  journeyMode,
   onDirtyChange,
   onSavingChange,
   onSaved,
+  onSegmentSaved,
   saveActionRef,
   onSaveEnabledChange,
   isIntentCurrent,
@@ -51,9 +64,12 @@ export function ManualFlightForm({
   tripStartDate?: string | null;
   itemId?: string;
   expectedRevision?: number;
+  expectedJourney?: { id: string; revision: number };
+  journeyMode?: "CREATE" | "EDIT";
   onDirtyChange(dirty: boolean): void;
   onSavingChange(saving: boolean): void;
   onSaved(itemId: string): Promise<void>;
+  onSegmentSaved?(itemId: string): void;
   saveActionRef?: RefObject<(() => void) | null>;
   onSaveEnabledChange?(enabled: boolean): void;
   isIntentCurrent?(): boolean;
@@ -73,7 +89,10 @@ export function ManualFlightForm({
     [saving, setSaving] = useState(false),
     [attemptStarted, setAttemptStarted] = useState(false),
     [loadAttempt, setLoadAttempt] = useState(0),
-    [error, setError] = useState<Error | null>(null);
+    [error, setError] = useState<Error | null>(null),
+    [journeyMembers, setJourneyMembers] = useState<readonly string[] | null>(null),
+    [savedSegments, setSavedSegments] = useState<ReadonlySet<string>>(new Set()),
+    [failedSegments, setFailedSegments] = useState<ReadonlySet<string>>(new Set());
   const pickers = useRef(new Set<string>());
   const fields = useRef(initial),
     nextKey = useRef(1),
@@ -85,12 +104,23 @@ export function ManualFlightForm({
     attemptLocked = useRef(false),
     generation = useRef(getAccountGeneration()),
     lease = useRef<symbol | null>(null);
+  const journey = useRef<ManualFlightJourneyDraft | null>(null);
+  const segmentDrafts = useRef(new Map<string, ManualFlightDraft>());
+  const savedItems = useRef(new Map<string, string>());
+  const originalSegments = useRef(new Map<string, string>());
   const current = () =>
     alive.current &&
     generation.current === getAccountGeneration() &&
     (isIntentCurrent?.() ?? true);
   const mutable = () =>
     current() && !busy.current && !attemptLocked.current && (!itemId || readyRef.current);
+  const canSaveFields = useCallback(
+    (rows: readonly FlightSegmentDraft[]) =>
+      journey.current && (rows.length > 1 || journeyMode === "EDIT")
+        ? validJourneyRows(rows, journey.current.memberIds)
+        : sparseFlightSavePlan(rows, Boolean(itemId)).kind === "READY",
+    [itemId, journeyMode],
+  );
   const publish = (next: FlightSegmentDraft[]) => {
     if (!mutable()) return;
     fields.current = next;
@@ -98,9 +128,7 @@ export function ManualFlightForm({
     setError(null);
     onDirtyChange(true);
     onSaveEnabledChange?.(
-      readyRef.current &&
-        !pickers.current.size &&
-        sparseFlightSavePlan(next, Boolean(itemId)).kind === "READY",
+      readyRef.current && !pickers.current.size && canSaveFields(next),
     );
   };
   useLayoutEffect(() => {
@@ -121,7 +149,52 @@ export function ManualFlightForm({
       try {
         const repo = await readLocalManualFlightRepository();
         if (!active()) return;
-        if (itemId) {
+        if (journeyMode) {
+          const grouping = await repo
+            .journeyDraft(tripId, journeyMode === "EDIT" ? itemId : undefined)
+            .catch((reason: unknown) => {
+              if (journeyMode === "EDIT") throw reason;
+              return null;
+            });
+          if (!active()) return;
+          journey.current = grouping;
+          setJourneyMembers(grouping?.memberIds ?? null);
+          if (journeyMode === "EDIT") {
+            if (
+              !grouping ||
+              grouping.id !== expectedJourney?.id ||
+              grouping.revision !== expectedJourney.revision
+            )
+              throw new Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+            const reads = await Promise.all(
+              grouping.memberIds.map((id) =>
+                repo.readForForm(
+                  tripId,
+                  id,
+                  id === itemId ? expectedRevision : undefined,
+                ),
+              ),
+            );
+            for (const read of reads) {
+              if (!active()) return;
+              const identity = await repo.createDraft(
+                tripId,
+                read.itemId,
+                Number(read.itemRevision),
+              );
+              if (identity.persistence !== "FORMAL_MANUAL")
+                throw new Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+              segmentDrafts.current.set(read.itemId, identity);
+            }
+            if (!active()) return;
+            fields.current = reads.map(flightSegmentFromRead);
+            originalSegments.current = new Map(
+              fields.current.map((row) => [row.key, JSON.stringify(row)]),
+            );
+            setSegments(fields.current);
+          }
+        }
+        if (itemId && journeyMode !== "EDIT") {
           const read = await repo.readForForm(tripId, itemId, expectedRevision);
           if (!active()) return;
           fields.current = [flightSegmentFromRead(read)];
@@ -132,18 +205,20 @@ export function ManualFlightForm({
             Number(read.itemRevision),
           );
           if (!active()) return;
-        } else {
+        } else if (!itemId) {
           const identity = await repo.createDraft(tripId);
           if (!active()) return;
           draft.current = identity;
+          segmentDrafts.current.set("flight-1", identity);
+          if (identity.persistence !== "FORMAL_MANUAL") {
+            journey.current = null;
+            setJourneyMembers(null);
+          }
         }
         repository.current = repo;
         readyRef.current = true;
         setReady(true);
-        onSaveEnabledChange?.(
-          !pickers.current.size &&
-            sparseFlightSavePlan(fields.current, Boolean(itemId)).kind === "READY",
-        );
+        onSaveEnabledChange?.(!pickers.current.size && canSaveFields(fields.current));
         const setup = await readTripPreparationSetupRepository()
           .then((source) => source.read(tripId))
           .catch(() => null);
@@ -163,7 +238,7 @@ export function ManualFlightForm({
     };
     // Callbacks report status; only the guarded Trip/Item/explicit retry changes the read intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripId, itemId, expectedRevision, loadAttempt]);
+  }, [tripId, itemId, expectedRevision, expectedJourney, loadAttempt, journeyMode]);
   const save = useCallback(async () => {
     const repo = repository.current,
       identity = draft.current,
@@ -173,15 +248,17 @@ export function ManualFlightForm({
       generation.current === getAccountGeneration() &&
       (isIntentCurrent?.() ?? true) &&
       lease.current === owner;
-    const plan = sparseFlightSavePlan(fields.current, Boolean(itemId));
+    const grouping = journey.current;
+    const rows = fields.current;
+    const groupSave = grouping && (rows.length > 1 || journeyMode === "EDIT");
     if (
       !repo ||
-      !identity ||
+      (!identity && !groupSave) ||
       !readyRef.current ||
       busy.current ||
       pickers.current.size > 0 ||
       !active() ||
-      plan.kind !== "READY"
+      !canSaveFields(rows)
     )
       return;
     busy.current = true;
@@ -191,22 +268,70 @@ export function ManualFlightForm({
     onSavingChange(true);
     setError(null);
     try {
-      const result = await repo.save(identity, plan.fields, active);
-      if (active() && result.status === "LOCAL_COMMITTED") await onSaved(result.itemId);
+      if (!groupSave) {
+        const plan = sparseFlightSavePlan(rows, Boolean(itemId));
+        if (!identity || plan.kind !== "READY") return;
+        const result = await repo.save(identity, plan.fields, active);
+        if (active() && result.status === "LOCAL_COMMITTED") await onSaved(result.itemId);
+        return;
+      }
+      const failures = new Set<string>();
+      for (const row of rows) {
+        if (!active()) return;
+        if (
+          savedItems.current.has(row.key) ||
+          originalSegments.current.get(row.key) === JSON.stringify(row)
+        )
+          continue;
+        try {
+          const existing = segmentDrafts.current.get(row.key);
+          const target = existing ?? (await repo.createDraft(tripId));
+          if (!active()) return;
+          if (target.persistence !== "FORMAL_MANUAL")
+            throw new Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+          segmentDrafts.current.set(row.key, target);
+          const plan = sparseFlightSavePlan([row], grouping.memberIds.includes(row.key));
+          if (plan.kind !== "READY") throw new Error("MANUAL_FLIGHT_INVALID");
+          const result = await repo.save(target, plan.fields, active);
+          if (!active()) return;
+          savedItems.current.set(row.key, result.itemId);
+          setSavedSegments(new Set(savedItems.current.keys()));
+          onSegmentSaved?.(result.itemId);
+        } catch {
+          failures.add(row.key);
+        }
+      }
+      if (!active()) return;
+      setFailedSegments(failures);
+      if (failures.size) return;
+      const memberIds = rows.map((row) => savedItems.current.get(row.key) ?? row.key);
+      if (
+        memberIds.length !== grouping.memberIds.length ||
+        memberIds.some((id, index) => id !== grouping.memberIds[index])
+      )
+        await repo.saveJourney(grouping, memberIds.length > 1 ? memberIds : [], active);
+      if (active()) await onSaved(memberIds[0]);
     } catch (reason) {
       if (active()) setError(reason instanceof Error ? reason : new Error());
     } finally {
       busy.current = false;
       if (active()) {
-        onSaveEnabledChange?.(
-          !pickers.current.size &&
-            sparseFlightSavePlan(fields.current, Boolean(itemId)).kind === "READY",
-        );
+        onSaveEnabledChange?.(!pickers.current.size && canSaveFields(fields.current));
         setSaving(false);
         onSavingChange(false);
       }
     }
-  }, [itemId, onSaved, onSavingChange, isIntentCurrent, onSaveEnabledChange]);
+  }, [
+    itemId,
+    journeyMode,
+    tripId,
+    onSaved,
+    onSegmentSaved,
+    onSavingChange,
+    isIntentCurrent,
+    onSaveEnabledChange,
+    canSaveFields,
+  ]);
   useLayoutEffect(() => {
     if (!saveActionRef) return;
     const action = () => void save();
@@ -225,32 +350,51 @@ export function ManualFlightForm({
       readyRef.current &&
         !busy.current &&
         !pickers.current.size &&
-        sparseFlightSavePlan(fields.current, Boolean(itemId)).kind === "READY",
+        canSaveFields(fields.current),
     );
   };
-  const plan = sparseFlightSavePlan(segments, Boolean(itemId));
+  const supportsJourney = journeyMembers !== null;
+  const plan =
+    journeyMembers && (segments.length > 1 || journeyMode === "EDIT")
+      ? {
+          kind: validJourneyRows(segments, journeyMembers)
+            ? ("READY" as const)
+            : ("INVALID" as const),
+        }
+      : sparseFlightSavePlan(segments, Boolean(itemId));
+  const canAdd =
+    !journeyMembers ||
+    new Set([...journeyMembers, ...segments.map((row) => row.key)]).size < 31;
   const frozen = saving || attemptStarted || Boolean(itemId && !ready);
   const remove = (key: string) => {
     if (!mutable() || fields.current.length < 2) return;
-    Alert.alert(t("manualFlight.removeTitle"), t("manualFlight.removeHint"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("manualFlight.removeFlight"),
-        style: "destructive",
-        onPress: () => {
-          if (mutable() && fields.current.length > 1) {
-            for (const token of pickers.current)
-              if (token.startsWith(`${key}:`)) pickers.current.delete(token);
-            setPicking(pickers.current.size > 0);
-            publish(fields.current.filter((segment) => segment.key !== key));
-          }
+    Alert.alert(
+      t("manualFlight.removeTitle"),
+      t(
+        journey.current?.memberIds.includes(key)
+          ? "manualFlight.detachHint"
+          : "manualFlight.removeHint",
+      ),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("manualFlight.removeFlight"),
+          style: "destructive",
+          onPress: () => {
+            if (mutable() && fields.current.length > 1) {
+              for (const token of pickers.current)
+                if (token.startsWith(`${key}:`)) pickers.current.delete(token);
+              setPicking(pickers.current.size > 0);
+              publish(fields.current.filter((segment) => segment.key !== key));
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
   return (
     <View style={styles.form}>
-      <FormScanEntry disabled={frozen || saving || picking} />
+      {journeyMode !== "EDIT" && <FormScanEntry disabled={frozen || saving || picking} />}
       {itemId && !ready ? (
         <UiText style={styles.meta}>
           {t(error ? "manualFlight.readUnavailable" : "dayFeed.loading")}
@@ -261,6 +405,15 @@ export function ManualFlightForm({
             {segments.length > 1 ? (
               <UiText style={styles.segmentTitle}>
                 {t("manualFlight.segment", { number: index + 1 })}
+              </UiText>
+            ) : null}
+            {savedSegments.has(segment.key) || failedSegments.has(segment.key) ? (
+              <UiText style={styles.meta}>
+                {t(
+                  savedSegments.has(segment.key)
+                    ? "manualFlight.legSaved"
+                    : "manualFlight.legFailed",
+                )}
               </UiText>
             ) : null}
             <FlightSegmentFields
@@ -311,6 +464,25 @@ export function ManualFlightForm({
                 )
               }
             />
+            {supportsJourney && index > 0 && (
+              <UiButton
+                label={t("manualFlight.moveEarlier")}
+                variant="text"
+                disabled={frozen}
+                onPress={() => {
+                  if (!mutable()) return;
+                  const next = [...fields.current];
+                  const position = next.findIndex((row) => row.key === segment.key);
+                  if (position > 0) {
+                    [next[position - 1], next[position]] = [
+                      next[position],
+                      next[position - 1],
+                    ];
+                    publish(next);
+                  }
+                }}
+              />
+            )}
             {segments.length > 1 ? (
               <UiButton
                 label={t("manualFlight.removeFlight")}
@@ -323,11 +495,13 @@ export function ManualFlightForm({
         ))
       )}
       <UiButton
-        label={t("manualFlight.addFlight")}
+        label={t(
+          supportsJourney ? "manualFlight.addToJourney" : "manualFlight.addFlight",
+        )}
         variant="text"
-        disabled={frozen}
+        disabled={frozen || !canAdd}
         onPress={() => {
-          if (mutable())
+          if (mutable() && canAdd)
             publish([
               ...fields.current,
               emptyFlightSegment(`flight-${++nextKey.current}`, initialDate ?? ""),
@@ -355,11 +529,13 @@ export function ManualFlightForm({
             {t(
               error.message === "LOCAL_CLAIM_COVERAGE_UNKNOWN"
                 ? "manualFlight.claimUnavailable"
-                : itemId
-                  ? "manualFlight.readUnavailable"
-                  : !ready
-                    ? "manualFlight.loadUnavailable"
-                    : "manualFlight.saveUnavailable",
+                : attemptStarted && supportsJourney
+                  ? "manualFlight.journeySaveFailed"
+                  : itemId
+                    ? "manualFlight.readUnavailable"
+                    : !ready
+                      ? "manualFlight.loadUnavailable"
+                      : "manualFlight.saveUnavailable",
             )}
           </UiText>
           {!ready ? (
@@ -393,6 +569,8 @@ export function ManualFlightEditor({
   tripStartDate,
   itemId,
   expectedRevision,
+  expectedJourney,
+  journeyMode,
   onClose,
   onSaved,
   registerDismissHandler,
@@ -403,6 +581,8 @@ export function ManualFlightEditor({
   tripStartDate?: string | null;
   itemId?: string;
   expectedRevision?: number;
+  expectedJourney?: { id: string; revision: number };
+  journeyMode?: "CREATE" | "EDIT";
   onClose(): void;
   onSaved(itemId: string): void;
   registerDismissHandler?: (handler: () => void) => () => void;
@@ -413,7 +593,8 @@ export function ManualFlightEditor({
   const closed = useRef(false);
   const dirty = useRef(false),
     busy = useRef(false),
-    alive = useRef(true);
+    alive = useRef(true),
+    partiallySaved = useRef<string | null>(null);
   const [saving, setSaving] = useState(false),
     [canSave, setCanSave] = useState(false);
   const saveAction = useRef<(() => void) | null>(null);
@@ -433,20 +614,29 @@ export function ManualFlightEditor({
       onClose();
       return;
     }
-    Alert.alert(t("actionIsland.unsavedTitle"), t("actionIsland.unsavedHint"), [
-      { text: t("actionIsland.stay"), style: "cancel" },
-      {
-        text: t("actionIsland.discard"),
-        style: "destructive",
-        onPress: () => {
-          if (current() && !busy.current) {
-            closed.current = true;
-            saveAction.current = null;
-            onClose();
-          }
+    Alert.alert(
+      t("actionIsland.unsavedTitle"),
+      t(
+        partiallySaved.current
+          ? "tripCreate.draftsPartialDismiss"
+          : "actionIsland.unsavedHint",
+      ),
+      [
+        { text: t("actionIsland.stay"), style: "cancel" },
+        {
+          text: t("actionIsland.discard"),
+          style: "destructive",
+          onPress: () => {
+            if (current() && !busy.current) {
+              closed.current = true;
+              saveAction.current = null;
+              if (partiallySaved.current) onSaved(partiallySaved.current);
+              else onClose();
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
   return (
     <ManualEditorPresentation
@@ -457,7 +647,13 @@ export function ManualFlightEditor({
       <SafeAreaProvider style={styles.body}>
         <SheetHeader
           category="form"
-          title={t(itemId ? "manualFlight.editFlight" : "manualFlight.newFlight")}
+          title={t(
+            journeyMode === "EDIT"
+              ? "manualFlight.editJourney"
+              : itemId
+                ? "manualFlight.editFlight"
+                : "manualFlight.newFlight",
+          )}
           rightLabel={t("ui.save")}
           rightDisabled={!canSave || saving}
           onRight={() => saveAction.current?.()}
@@ -476,6 +672,11 @@ export function ManualFlightEditor({
             key={JSON.stringify([tripId, itemId ?? null])}
             itemId={itemId}
             expectedRevision={expectedRevision}
+            expectedJourney={expectedJourney}
+            journeyMode={journeyMode}
+            onSegmentSaved={(id) => {
+              partiallySaved.current ??= id;
+            }}
             isIntentCurrent={current}
             saveActionRef={saveAction}
             onSaveEnabledChange={setCanSave}

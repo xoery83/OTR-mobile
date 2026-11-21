@@ -13,8 +13,9 @@ import {
 import {
   readLocalManualFlightRepository,
   type ManualFlightRead,
+  type LocalManualFlightRepository,
 } from "@/data/repositories/localManualFlightRepository";
-import { UiText } from "@/ui/controls";
+import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -43,20 +44,21 @@ export function P2Detail() {
     item: ManualFlightRead;
     editable: boolean;
     generation: number;
+    journey?: Awaited<ReturnType<LocalManualFlightRepository["readJourney"]>>;
   } | null>(null);
-  const [editing, setEditing] = useState(false),
+  const [editing, setEditing] = useState<"SINGLE" | "JOURNEY" | null>(null),
     [revision, setRevision] = useState(0),
     [failed, setFailed] = useState(false);
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const { reportManualOutcome } = useTripView();
-  useDetailCloudRefresh(tripId, generation, editing, setRevision);
+  useDetailCloudRefresh(tripId, generation, editing !== null, setRevision);
   useFocusEffect(
     useCallback(() => {
       let active = true;
       setState((previous) => (previous ? { ...previous, editable: false } : null));
       setFailed(false);
-      setEditing(false);
+      setEditing(null);
       void (async () => {
         try {
           const repository = await readLocalManualFlightRepository();
@@ -70,8 +72,11 @@ export function P2Detail() {
           } catch {
             /* Owning repository denies accepted/Source edits; readonly details remain. */
           }
+          const journey = params.importJobId
+            ? null
+            : await repository.readJourney(tripId, itemId).catch(() => null);
           if (active && generation === getAccountGeneration())
-            setState({ item, editable, generation });
+            setState({ item, editable, generation, journey });
         } catch {
           if (active && generation === getAccountGeneration()) {
             setState(null);
@@ -132,7 +137,7 @@ export function P2Detail() {
           icon="square.and.pencil"
           accessibilityLabel={t("manualFlight.editFlight")}
           disabled={!visible?.editable}
-          onPress={() => setEditing(true)}
+          onPress={() => setEditing("SINGLE")}
         />
       </Stack.Toolbar>
       <NavigationContentFrame>
@@ -143,23 +148,44 @@ export function P2Detail() {
         >
           {visible && segment ? (
             <FlightJourneyView
-              single={{
-                id: visible.item.itemId,
-                flight: { authored: segment },
-                ...(flightAirportTargets({ authored: segment })
-                  ? {
-                      map: () =>
-                        openFlightAirport(
-                          flightAirportTargets({ authored: segment })!.map,
-                        ),
-                      navigate: () =>
-                        openFlightAirport(
-                          flightAirportTargets({ authored: segment })!.navigate,
-                        ),
-                    }
-                  : {}),
-                pending: visible.item.localState === "PENDING",
-              }}
+              {...(visible.journey
+                ? {
+                    manualJourney: {
+                      legs: visible.journey.items.map((flight) => ({
+                        id: flight.itemId,
+                        flight: { authored: flightSegmentFromRead(flight) },
+                        pending: flight.localState === "PENDING",
+                        ...(flight.itemId === itemId
+                          ? {}
+                          : {
+                              onOpen: () =>
+                                router.push({
+                                  pathname: "/p2-detail",
+                                  params: { tripId, itemId: flight.itemId },
+                                }),
+                            }),
+                      })),
+                    },
+                  }
+                : {
+                    single: {
+                      id: visible.item.itemId,
+                      flight: { authored: segment },
+                      ...(flightAirportTargets({ authored: segment })
+                        ? {
+                            map: () =>
+                              openFlightAirport(
+                                flightAirportTargets({ authored: segment })!.map,
+                              ),
+                            navigate: () =>
+                              openFlightAirport(
+                                flightAirportTargets({ authored: segment })!.navigate,
+                              ),
+                          }
+                        : {}),
+                      pending: visible.item.localState === "PENDING",
+                    },
+                  })}
               facts={{
                 participation,
                 ...(typeof visible.item.description === "string"
@@ -188,6 +214,13 @@ export function P2Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible?.journey?.editable ? (
+            <UiButton
+              label={t("manualFlight.editJourney")}
+              variant="text"
+              onPress={() => setEditing("JOURNEY")}
+            />
+          ) : null}
           {visible ? (
             <LocalItemImportOriginals
               tripId={tripId}
@@ -198,17 +231,23 @@ export function P2Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
-      {editing && visible?.editable ? (
+      {visible &&
+      ((editing === "SINGLE" && visible.editable) ||
+        (editing === "JOURNEY" && visible.journey?.editable)) ? (
         <ManualFlightEditor
           embedded={false}
           tripId={tripId}
           itemId={itemId}
           expectedRevision={Number(visible.item.itemRevision)}
+          journeyMode={editing === "JOURNEY" ? "EDIT" : undefined}
+          expectedJourney={
+            editing === "JOURNEY" ? (visible.journey ?? undefined) : undefined
+          }
           initialDate={null}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditing(null)}
           onSaved={(id) => {
             if (generation !== getAccountGeneration()) return;
-            setEditing(false);
+            setEditing(null);
             reportManualOutcome(tripId, generation, id);
             setRevision((value) => value + 1);
           }}

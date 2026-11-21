@@ -1,3 +1,4 @@
+import type { ManualDraftSlot } from "./ManualCreateDrafts";
 import { retainGuestStayEditor } from "./guestStayEditorLease";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
 import { useEffect, useLayoutEffect, useCallback, useRef, useState } from "react";
@@ -153,6 +154,7 @@ export function P3StayEditor({
   tripId,
   embedded = false,
   registerDismissHandler,
+  draftSlot,
   itemId,
   initialDate,
   tripStartDate,
@@ -168,6 +170,7 @@ export function P3StayEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  draftSlot?: ManualDraftSlot;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -434,7 +437,10 @@ export function P3StayEditor({
         guestLease.current.release();
         guestLease.current = null;
       }
-      if (current()) onSaved(result.itemId);
+      if (current()) {
+        onSaved(result.itemId);
+        return result.itemId;
+      }
     } catch (error) {
       if (current()) {
         const code = error instanceof Error ? error.message : "";
@@ -473,6 +479,19 @@ export function P3StayEditor({
     status === "LOADING" ||
     status === "UNAVAILABLE" ||
     (frozen && status !== "ERROR");
+  useLayoutEffect(() => {
+    if (!draftSlot) return;
+    return draftSlot.register({
+      save: () => (saveDisabled ? Promise.resolve(undefined) : save()),
+      dirty: () =>
+        frozenRef.current ||
+        (fieldsRef.current !== null &&
+          JSON.stringify(fieldsRef.current) !== initialRef.current),
+    });
+  });
+  useLayoutEffect(() => {
+    draftSlot?.report(!saveDisabled);
+  }, [draftSlot, saveDisabled]);
   return (
     <ManualEditorPresentation
       embedded={embedded}
@@ -480,16 +499,18 @@ export function P3StayEditor({
       onClose={() => close()}
     >
       <SafeAreaProvider style={styles.body}>
-        <SheetHeader
-          title={t(itemId ? "tripCreate.editStay" : "tripCreate.newStay")}
-          category="form"
-          rightLabel={t("ui.save")}
-          rightDisabled={saveDisabled}
-          onRight={() => void save()}
-          leftLabel={t("common.cancel")}
-          leftDisabled={saving}
-          onLeft={() => close()}
-        />
+        {!draftSlot && (
+          <SheetHeader
+            title={t(itemId ? "tripCreate.editStay" : "tripCreate.newStay")}
+            category="form"
+            rightLabel={t("ui.save")}
+            rightDisabled={saveDisabled}
+            onRight={() => void save()}
+            leftLabel={t("common.cancel")}
+            leftDisabled={saving}
+            onLeft={() => close()}
+          />
+        )}
         <KeyboardAvoidingView
           style={styles.body}
           behavior={Platform.OS === "ios" ? "padding" : undefined}

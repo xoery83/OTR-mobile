@@ -150,10 +150,12 @@ const projection = (table: CoreTable) =>
 export async function readCorePgGraph(
   lease: CorePgLease,
   trip: string,
+  flightJourney = false,
 ): Promise<CoreGraph> {
   const graph = emptyCoreGraph();
   const tables = (Object.keys(coreTableSchemas) as CoreTable[]).filter(
-    (table) => table !== "expense_links",
+    (table) =>
+      table !== "expense_links" && (table !== "trip_flight_journeys" || flightJourney),
   );
   const reads = tables.map((table) => {
     const legacy = table === "itinerary_events" || table === "itinerary_reservations";
@@ -594,9 +596,17 @@ function createCorePgStorageOnLease(
             actor.accountId,
             actor.tripId,
             gateMode,
-            "runtime_enabled,enabled_commands",
+            gateMode?.flightJourney
+              ? "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes"
+              : "runtime_enabled,enabled_commands",
           );
-          return r?.runtime_enabled ? (r.enabled_commands as CoreCommandName[]) : [];
+          if (!r?.runtime_enabled) return [];
+          const commands = r.enabled_commands as CoreCommandName[];
+          return gateMode?.flightJourney &&
+            !scope.managedMcp &&
+            normalManualCapabilities(r, gateMode.betaLifecycle)?.families.includes("P2")
+            ? [...commands, "SET_FLIGHT_JOURNEY"]
+            : commands;
         },
         async readLockedGraph(command) {
           await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
@@ -624,7 +634,11 @@ function createCorePgStorageOnLease(
           await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
             "otr-core2-trip:" + actor.tripId,
           ]);
-          locked = await readCorePgGraph(lease, actor.tripId);
+          locked = await readCorePgGraph(
+            lease,
+            actor.tripId,
+            command.command === "SET_FLIGHT_JOURNEY",
+          );
           await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
           if (gateMode?.betaLifecycle)
             locked.expense_links = (
@@ -639,8 +653,30 @@ function createCorePgStorageOnLease(
             command.admission.mode === "REVIEWED_SOURCE";
           const activation = sourceP1
             ? await readReviewedP1Gate(lease, actor.accountId, actor.tripId)
-            : await readCoreGate(lease, actor.accountId, actor.tripId, gateMode);
+            : await readCoreGate(
+                lease,
+                actor.accountId,
+                actor.tripId,
+                gateMode,
+                gateMode?.flightJourney
+                  ? "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes"
+                  : undefined,
+              );
           const manual = normalManualCapabilities(activation, gateMode?.betaLifecycle);
+          if (command.command === "SET_FLIGHT_JOURNEY") {
+            if (
+              !gateMode?.flightJourney ||
+              scope.managedMcp ||
+              !manual?.families.includes("P2")
+            )
+              throw new Error("CORE_CAPABILITY_CLOSED");
+            if (collision) throw new Error("REVISION_CONFLICT");
+            await lease.query(
+              "SELECT set_config('otr.core.command','SET_FLIGHT_JOURNEY',true),set_config('otr.core.family','P2',true),set_config('otr.core.admission','MANUAL',true),set_config('otr.core.flight_journey_id',$1,true)",
+              [command.target.id],
+            );
+            return;
+          }
           const normal = manual !== null;
           const localMetadata = command.command === "CREATE_DOCUMENT_METADATA";
           const documentLink = command.command === "RECONCILE_ITEM_DOCUMENTS";
@@ -939,7 +975,11 @@ function createCorePgStorageOnLease(
           let graph = locked;
           if (!graph) {
             await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
-            graph = await readCorePgGraph(lease, actor.tripId);
+            graph = await readCorePgGraph(
+              lease,
+              actor.tripId,
+              receipt.command === "SET_FLIGHT_JOURNEY",
+            );
             await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
           }
           for (const v of receipt.targetVector) {
@@ -1017,6 +1057,7 @@ function createCorePgStorageOnLease(
             receipt.command.includes("FLIGHT") &&
             receipt.command !== "CREATE_SPARSE_FLIGHT" &&
             receipt.command !== "SET_AUTHORED_FLIGHT_DETAILS" &&
+            receipt.command !== "SET_FLIGHT_JOURNEY" &&
             (!admission ||
               !(await admission.canReadSourceReceipt(lease, actor, receipt.operationId)))
           )

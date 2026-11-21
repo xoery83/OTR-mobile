@@ -1,3 +1,4 @@
+import { unknownP5Identity } from "@/domain/trip/p5Identity";
 import { hasAcceptedManualCreate } from "./acceptedManualCreate";
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
@@ -118,7 +119,9 @@ function serviceFor(snapshot: Snapshot, itemId: string) {
   if (rows.length !== 1) throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
   return serviceSchema.parse(
     Object.fromEntries(
-      Object.keys(serviceSchema.shape).map((key) => [key, rows[0][key]]),
+      Object.keys(serviceSchema.shape)
+        .filter((key) => rows[0][key] !== undefined)
+        .map((key) => [key, rows[0][key]]),
     ),
   );
 }
@@ -392,12 +395,7 @@ export function createManualTransportRepository(
               service_key: state.serviceKey,
               transport_subtype: fields.transportType,
               attribution: "UNSPECIFIED" as const,
-              operator_namespace: "NAME" as const,
-              operator_issuer: "",
-              operator_value: "",
-              operator_literal: "",
-              service_number: "",
-              service_literal: "",
+              ...unknownP5Identity(),
               codeshare_operating_key: null,
             };
         const service = { ...storedService, transport_subtype: fields.transportType };

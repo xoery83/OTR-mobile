@@ -1,3 +1,4 @@
+import type { ManualDraftSlot } from "./ManualCreateDrafts";
 import { FormScanEntry } from "./SyntheticFormScan";
 import { AppIcon } from "@/components/AppIcon";
 import { readLocalTripRepository } from "@/data/repositories/tripRepository";
@@ -131,6 +132,7 @@ export function P4RentalEditor({
   tripId,
   embedded = false,
   registerDismissHandler,
+  draftSlot,
   itemId,
   initialDate,
   tripStartDate,
@@ -143,6 +145,7 @@ export function P4RentalEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  draftSlot?: ManualDraftSlot;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -353,7 +356,10 @@ export function P4RentalEditor({
     setStatus("READY");
     try {
       const result = await source.repository.save(source.draft, attempt);
-      if (current()) onSaved(result.itemId);
+      if (current()) {
+        onSaved(result.itemId);
+        return result.itemId;
+      }
     } catch (error) {
       if (current()) {
         const code = error instanceof Error ? error.message : "";
@@ -397,6 +403,21 @@ export function P4RentalEditor({
     !!fields.returnLocation.trim() &&
     fields.endDate >= fields.startDate &&
     !(fields.endDate === fields.startDate && fields.endTime < fields.startTime);
+  const saveDisabled =
+    !valid || saving || status === "UNAVAILABLE" || (frozen && status !== "ERROR");
+  useLayoutEffect(() => {
+    if (!draftSlot) return;
+    return draftSlot.register({
+      save: () => (saveDisabled ? Promise.resolve(undefined) : save()),
+      dirty: () =>
+        frozenRef.current ||
+        (fieldsRef.current !== null &&
+          JSON.stringify(fieldsRef.current) !== initialRef.current),
+    });
+  });
+  useLayoutEffect(() => {
+    draftSlot?.report(!saveDisabled);
+  }, [draftSlot, saveDisabled]);
   return (
     <ManualEditorPresentation
       embedded={embedded}
@@ -404,18 +425,18 @@ export function P4RentalEditor({
       onClose={() => close()}
     >
       <SafeAreaProvider style={styles.body}>
-        <SheetHeader
-          title={t(itemId ? "tripCreate.editRental" : "tripCreate.newRental")}
-          category="form"
-          rightLabel={t("ui.save")}
-          rightDisabled={
-            !valid || saving || status === "UNAVAILABLE" || (frozen && status !== "ERROR")
-          }
-          onRight={() => void save()}
-          leftLabel={t("common.cancel")}
-          leftDisabled={saving}
-          onLeft={() => close()}
-        />
+        {!draftSlot && (
+          <SheetHeader
+            title={t(itemId ? "tripCreate.editRental" : "tripCreate.newRental")}
+            category="form"
+            rightLabel={t("ui.save")}
+            rightDisabled={saveDisabled}
+            onRight={() => void save()}
+            leftLabel={t("common.cancel")}
+            leftDisabled={saving}
+            onLeft={() => close()}
+          />
+        )}
         <KeyboardAvoidingView
           style={styles.body}
           behavior={Platform.OS === "ios" ? "padding" : undefined}

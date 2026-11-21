@@ -1,5 +1,10 @@
 import type { CorePgLease } from "./tripCoreV2PgStorage";
-export type CoreGateMode = { sustainedDev?: true; reviewedP1?: true; betaLifecycle?: true };
+export type CoreGateMode = {
+  sustainedDev?: true;
+  reviewedP1?: true;
+  betaLifecycle?: true;
+  flightJourney?: true;
+};
 export async function readCoreGate(
   lease: CorePgLease,
   actor: string,

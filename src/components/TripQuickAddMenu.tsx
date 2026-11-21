@@ -199,6 +199,7 @@ export function TripQuickAddMenu({
           openedScope?.tripId === tripId &&
           openedScope?.generation === generation ? (
             <ManualItineraryContent
+              multiple
               localOnly={localOnly}
               key={`${tripId}:${generation}`}
               tripId={tripId}

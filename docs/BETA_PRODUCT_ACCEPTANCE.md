@@ -35,6 +35,10 @@ Ledger acceptance focus (Owner clarification, 21 November): reuse the existing e
 
 MCP evidence: [Shared DEV handoff](ops/prebeta-user-journey-20261121/MCP_SHARED_DEV_HANDOFF.md). Owner-final candidatea397 was merged/pushed as2f4c123e by MC; Native now owns follow-up.
 
+## Phase A integration delta
+
+Native owns the new P2–P5 multi-object Shared DEV qualification. The isolated Client/HTTP/PostgreSQL candidate passed original receipt, independent readback and cold SQLite recovery for its synthetic scope. P2 needs negotiated reader, SQLite 82, hosted schema and reviewed exact guards. Closure requires the normal simulator flows on a new synthetic Trip, original SERVER_ACCEPTED receipts and independent SERVER_VERIFIED readback, with the same Item IDs and group order after restart. [Phase A contract and data checklist](ai-form-simplification/v2/PHASE_A_MANUAL_CONTRACT.md).
+
 ## Current fixes retained for integration
 
 - Local-First drafts:3d585cbf, unchanged authorization/target/retry fences;196+17 focused checks and independent NO_BLOCKER.

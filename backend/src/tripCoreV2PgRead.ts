@@ -103,6 +103,7 @@ export function createCorePgReader(
     includeDeleted = false,
     includeRoster = false,
     includeCapabilities = false,
+    flightJourneyVersion?: 1,
   ) {
     coreUuid.parse(actorAccountId);
     coreUuid.parse(tripId);
@@ -126,7 +127,20 @@ export function createCorePgReader(
         ).rows[0];
         if (!state) throw new Error("CORE_READ_UNAVAILABLE");
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
-        const graph = await readCorePgGraph(lease, tripId);
+        const readFlightJourney =
+          flightJourneyVersion === 1 &&
+          gateMode?.flightJourney === true &&
+          normalManualCapabilities(
+            await readCoreGate(
+              lease,
+              actorAccountId,
+              tripId,
+              gateMode,
+              "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes",
+            ),
+            gateMode.betaLifecycle,
+          )?.families.includes("P2");
+        const graph = await readCorePgGraph(lease, tripId, readFlightJourney === true);
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
         const expenseRelations = gateMode?.betaLifecycle
           ? await readCoreExpenseRelations(lease, actorAccountId, tripId)
@@ -187,6 +201,7 @@ export function createCorePgReader(
           ordinaryOrderVersion,
           localDocumentMetadata,
           excluded,
+          readFlightJourney ? 1 : undefined,
         );
         const roster = includeRoster
           ? await readRosterRows(lease, actorAccountId, tripId)
@@ -410,7 +425,15 @@ export function createCorePgReader(
               (await allowed());
           }
           const gate = enabled
-            ? await readCoreGate(lease, actorAccountId, tripId, gateMode)
+            ? await readCoreGate(
+                lease,
+                actorAccountId,
+                tripId,
+                gateMode,
+                gateMode?.flightJourney
+                  ? "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes"
+                  : undefined,
+              )
             : undefined;
           const manual = normalManualCapabilities(gate, gateMode?.betaLifecycle);
           const normal = manual !== null;
@@ -440,7 +463,9 @@ export function createCorePgReader(
                 enabledCommands: reviewedP2
                   ? ["CREATE_SPARSE_FLIGHT"]
                   : normal && !reviewedP3 && !reviewedP4 && !reviewedP5 && !reviewedP6
-                    ? manual!.commands
+                    ? gateMode?.flightJourney && manual!.families.includes("P2")
+                      ? [...manual!.commands, "SET_FLIGHT_JOURNEY"]
+                      : manual!.commands
                     : ["CREATE_ITEM"],
                 enabledFamilies: reviewedP2
                   ? ["P2"]
@@ -495,16 +520,38 @@ export function createCorePgReader(
       tripId: string,
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
+      flightJourneyVersion?: 1,
     ) {
-      return (await snapshot(actorAccountId, tripId, ordinaryOrderVersion, localDocumentMetadata)).collection;
+      return (
+        await snapshot(
+          actorAccountId,
+          tripId,
+          ordinaryOrderVersion,
+          localDocumentMetadata,
+          false,
+          false,
+          false,
+          flightJourneyVersion,
+        )
+      ).collection;
     },
     async authorizedVersion(
       actorAccountId: string,
       tripId: string,
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
+      flightJourneyVersion?: 1,
     ) {
-      const { collection } = await snapshot(actorAccountId, tripId, ordinaryOrderVersion, localDocumentMetadata);
+      const { collection } = await snapshot(
+        actorAccountId,
+        tripId,
+        ordinaryOrderVersion,
+        localDocumentMetadata,
+        false,
+        false,
+        false,
+        flightJourneyVersion,
+      );
       return authorizedTripVersionFromCollection(
         collection,
         actorAccountId,
