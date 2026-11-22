@@ -17,6 +17,7 @@ import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repos
 import { createTripRepository } from "./tripRepository";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { coreDefaults } from "../../domain/trip/tripCoreV2";
+import { canonicalCoreJson } from "../../domain/trip/tripCoreV2Json";
 import {
   localTestHash,
   localTestStamp,
@@ -39,7 +40,12 @@ afterEach(() => {
   }
   for (const p of folders.splice(0)) rmSync(p, { recursive: true, force: true });
 });
-function fixture(path = ":memory:", initialize = true, accountId = randomUUID()) {
+function fixture(
+  path = ":memory:",
+  initialize = true,
+  accountId = randomUUID(),
+  hash = localTestHash,
+) {
   const sql = new DatabaseSync(path);
   connections.push(sql);
   sql.exec("PRAGMA foreign_keys=ON");
@@ -85,7 +91,7 @@ function fixture(path = ":memory:", initialize = true, accountId = randomUUID())
   const core = createTripCoreV2Repository(
     db,
     identity,
-    localTestHash,
+    hash,
     () => localTestStamp,
   );
   const trips = createTripRepository(db, identity, core, () => localTestStamp);
@@ -323,6 +329,29 @@ describe("normal local Core commit is durable authority, never accepted mirror",
     const current = await reopened.core.captureContext(tripId);
     expect(await reopened.core.combinedSnapshot(current)).toEqual(initial);
     expect(await reopened.core.commitLocal(current, env)).toEqual(first);
+  });
+  it("replays an existing receipt created before the Journey table was in the result graph", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-local-core-pre-journey-"));
+    folders.push(folder);
+    const path = join(folder, "trip.sqlite");
+    const legacyHash: typeof localTestHash = async (bytes) => {
+      const encoded = new TextDecoder().decode(bytes);
+      if (!encoded.startsWith('["otr-local-core-result-v1",')) return localTestHash(bytes);
+      const [domain, body] = JSON.parse(encoded);
+      const { trip_flight_journeys: journeys, ...graph } = body.graph;
+      expect(journeys).toEqual([]);
+      return localTestHash(new TextEncoder().encode(canonicalCoreJson([domain, { ...body, graph }])));
+    };
+    const old = fixture(path, true, randomUUID(), legacyHash);
+    const { tripId, context } = await create(old);
+    const envelope = await prepared(old, context);
+    const saved = await old.core.commitLocal(context, envelope);
+    old.sql.close();
+
+    const current = fixture(path, false, old.accountId);
+    const snapshot = await current.core.combinedSnapshot(await current.core.captureContext(tripId));
+    expect(snapshot?.receipts).toEqual(saved.receipts);
+    expect(snapshot?.graph.itinerary_events[0].id).toBe(saved.receipts[0].target.id);
   });
   it("queue failure and account ABA roll back header/slots/queue atomically, retry exact works", async () => {
     for (const kind of ["queue", "aba"]) {

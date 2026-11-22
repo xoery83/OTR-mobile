@@ -435,17 +435,22 @@ export function createLocalCoreCommitRepository(
         depsActor(ready),
         String(header.created_at),
       );
-      const digest = await localHash(
-        "otr-local-core-result-v1",
-        mutationResultBody(mutation),
-        hash,
-      );
       if (
         mutation.changed.find((y) => y.kind === x.target.kind && y.id === x.target.id)
-          ?.committedRevision !== receipt.localRevision ||
-        digest !== receipt.resultDigest
+          ?.committedRevision !== receipt.localRevision
       )
         throw new Error("LOCAL_RESULT_MISMATCH");
+      const result = mutationResultBody(mutation);
+      if ((await localHash("otr-local-core-result-v1", result, hash)) !== receipt.resultDigest) {
+        // Receipts written before Journey support did not include its empty bucket.
+        const { trip_flight_journeys: journeys, ...legacyGraph } = result.graph;
+        if (
+          journeys?.length !== 0 ||
+          (await localHash("otr-local-core-result-v1", { ...result, graph: legacyGraph }, hash)) !==
+            receipt.resultDigest
+        )
+          throw new Error("LOCAL_RESULT_MISMATCH");
+      }
       current = mutation.graph;
       receipts.push(receipt);
       applied.add(x.slotId);
