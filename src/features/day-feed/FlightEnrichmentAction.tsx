@@ -89,14 +89,19 @@ export function FlightEnrichmentAction({
   });
   const bytes = JSON.stringify(value);
   useLayoutEffect(() => {
-    if (snapshot.current.bytes !== bytes || snapshot.current.tripId !== tripId)
+    if (
+      snapshot.current.bytes !== bytes ||
+      snapshot.current.tripId !== tripId ||
+      snapshot.current.generation !== generation
+    )
       snapshot.current = {
         ...snapshot.current,
         bytes,
         tripId,
+        generation,
         revision: snapshot.current.revision + 1,
       };
-  }, [bytes, tripId]);
+  }, [bytes, tripId, generation]);
   const lookup = useRef<Awaited<
     ReturnType<typeof readFlightEnrichmentRepository>
   > | null>(null);

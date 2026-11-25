@@ -755,3 +755,22 @@ it("clears a retired Trip's displayed source before checking the next Trip capab
   expect(render()).not.toContain("synthetic-flight-schedule");
   expect(apply).not.toHaveBeenCalled();
 });
+
+it("requalifies a mounted unattempted draft after account generation changes", async () => {
+  editing = true;
+  render();
+  await flush();
+  render();
+  expect(state.find).not.toHaveBeenCalled();
+  state.generation++;
+  render();
+  await flush();
+  render();
+  const find = state.nodes.find((node) => node.label === "flightLookup.find");
+  expect(find).toBeDefined();
+  expect(find.disabled).toBe(false);
+  find.onPress();
+  await flush();
+  expect(state.find).toHaveBeenCalledTimes(1);
+  expect(state.factory).toHaveBeenCalledTimes(2);
+});
