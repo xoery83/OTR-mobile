@@ -21,7 +21,7 @@ vi.mock("react", async (original) => ({
         ? mock.request
         : initial === false
           ? mock.expanded
-          : initial,
+          : typeof initial === "function" ? initial() : initial,
     vi.fn(),
   ],
 }));
@@ -111,7 +111,7 @@ it("keeps saved results visible beside review and explicit unknown outcomes", ()
   expect(result).toContain("Existing tour");
   expect(result).toContain("Needs Review · 1");
   expect(result).toContain("Some save outcomes are still unknown");
-  expect([...mock.buttons.keys()]).toEqual(["Continue review"]);
+  expect([...mock.buttons.keys()]).toEqual(["Retry", "Continue review"]);
   mock.buttons.get("Continue review")?.();
   expect(props.onReview).toHaveBeenCalledExactlyOnceWith("original-job");
 });
@@ -127,6 +127,7 @@ it("separates an explicitly abstained candidate from save failure and retains th
   const result = render();
   expect(result).toContain("Not created · 1");
   expect(result).toContain("Save failed · 1");
+  expect(result).toContain("Overall result not yet confirmed");
   expect(result).toContain("Submitted text");
   expect(result).not.toContain("Needs Review");
 });
@@ -165,4 +166,22 @@ it("puts expanded recorded events immediately under the disclosure", () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("keeps confirmed rows and a read-only Retry after a later read fails", () => {
+  mock.readback = { state: "REVIEW_READY", items: [saved] };
+  mock.request = "failed";
+  const result = render();
+  expect(result).toContain("Harbour walk");
+  expect(result).toContain("Couldn’t check import results");
+  expect([...mock.buttons.keys()]).toEqual(["Retry"]);
+});
+it("shows Waiting and Processing distinctly and can check the original uncertain batch", () => {
+  mock.readback = { state: "WAITING_INPUT", items: [] };
+  expect(render()).toContain("Waiting to analyze");
+  mock.readback = { state: "PROCESSING", items: [] };
+  expect(render()).toContain("Analyzing");
+  mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
+  expect(render()).toContain("Outcome not yet confirmed");
+  expect([...mock.buttons.keys()]).toEqual(["Retry"]);
 });

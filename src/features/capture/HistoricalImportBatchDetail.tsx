@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
-import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { ApiClientError } from "@/data/api/client";
+import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import type { projectCaptureActivity } from "@/domain/capture/captureActivityProjection";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
@@ -15,7 +16,9 @@ import { captureActivityTime } from "./CaptureActivity";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 
 type Reader = Awaited<ReturnType<typeof localItemImportOriginals>>;
-type Readback = Awaited<ReturnType<Reader["batchResults"]>>;
+type BatchResult = Awaited<ReturnType<Reader["batchResults"]>>;
+type Readback = Omit<BatchResult, "items"> &
+  Pick<Extract<BatchResult, { state: "REVIEW_READY" }>, "items">;
 type Input = CaptureJobReadModel["inputs"][number];
 type FactKind = ReturnType<
   typeof projectCaptureActivity
@@ -55,6 +58,8 @@ export function HistoricalImportBatchDetail({
   onReview?(jobId: string): void;
 }) {
   const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined;
+  const [generation] = useState(getAccountGeneration);
+  const activeGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const [revision, setRevision] = useState(0);
   const [details, setDetails] = useState(false);
   const [request, setRequest] = useState<"loading" | "loaded" | "failed">(
@@ -62,6 +67,7 @@ export function HistoricalImportBatchDetail({
   );
   const checking = request === "loading";
   const [readback, setReadback] = useState<Readback | null>(null);
+  const priorReadback = useRef<Readback | null>(null);
   const [retainedTripName, setRetainedTripName] = useState<string>();
   const currentRef = useRef(isCurrent);
   useLayoutEffect(() => {
@@ -71,8 +77,7 @@ export function HistoricalImportBatchDetail({
     styles = useThemedStyles(createStyles);
 
   useEffect(() => {
-    if (!tripId || tripName) return;
-    const generation = getAccountGeneration();
+    if (!tripId || tripName || activeGeneration !== generation) return;
     let active = true;
     void import("@/data/auth/localTripAccess")
       .then(async ({ readLocalTripRepository }) =>
@@ -86,11 +91,10 @@ export function HistoricalImportBatchDetail({
     return () => {
       active = false;
     };
-  }, [tripId, tripName]);
+  }, [tripId, tripName, activeGeneration, generation]);
 
   useEffect(() => {
-    if (!tripId) return;
-    const generation = getAccountGeneration();
+    if (!tripId || activeGeneration !== generation) return;
     let active = true;
     const current = () =>
       active && currentRef.current() && generation === getAccountGeneration();
@@ -101,19 +105,42 @@ export function HistoricalImportBatchDetail({
         if (!current()) return;
         const reader = await localItemImportOriginals(tripId, undefined, generation);
         if (!current()) return;
-        const result = await reader.batchResults(model.batch.jobId, model.batch.batchId);
+        const previous = priorReadback.current?.items ?? [];
+        const result = await reader.batchResults(
+          model.batch.jobId,
+          model.batch.batchId,
+          previous.map(({ itemId }) => itemId),
+        );
         if (current()) {
-          setReadback(result);
+          const allowed = new Set("retainedItemIds" in result ? result.retainedItemIds : undefined);
+          const next = allowed.size
+            ? { ...result, items: previous.filter(({ itemId }) => allowed.has(itemId)) }
+            : result;
+          priorReadback.current = next;
+          setReadback(next);
           setRequest("loaded");
         }
       })
-      .catch(() => {
-        if (current()) setRequest("failed");
+      .catch((error: unknown) => {
+        if (!current()) return;
+        if (
+          (error instanceof ApiClientError && [401, 403, 404].includes(error.status ?? 0)) ||
+          (error instanceof Error && "code" in error && error.code === "NOT_FOUND") ||
+          (error instanceof Error &&
+            ["CORE_ACCESS_REVOKED", "DOCUMENTS_SCOPE_MISMATCH", "IMPORT_ORIGINAL_SCOPE_CHANGED",
+              "Account changed during Ledger request."].includes(error.message))
+        ) {
+          priorReadback.current = null;
+          setReadback(null);
+        }
+        setRequest("failed");
       });
     return () => {
       active = false;
     };
-  }, [model.batch.batchId, model.batch.jobId, revision, tripId]);
+  }, [model, revision, tripId, activeGeneration, generation]);
+
+  if (activeGeneration !== generation) return null;
 
   const items = readback?.items ?? [];
   const observations = Object.values(readback?.observations ?? {});
@@ -132,17 +159,23 @@ export function HistoricalImportBatchDetail({
   const notCreated = readback?.planned?.abstained ?? 0;
   const failures = rejected.size;
   const verifiedCount = items.filter(({ action }) => action).length;
+  const uncertain = readback?.state === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN");
   const status = verifiedCount
     ? "capture.history.partial"
     : checking
       ? "capture.ux.submitted"
       : request === "failed"
         ? "capture.history.resultsUnavailable"
-        : readback?.state === "PROCESSING"
-          ? "capture.activityStatus.analyzing"
-          : reviewCount
-            ? "capture.activityStatus.attention"
-            : "capture.history.batchUnconfirmed";
+        : uncertain
+          ? "capture.history.outcomeUnknown"
+          : readback?.state === "PROCESSING"
+            ? "capture.activityStatus.analyzing"
+            : readback?.state === "WAITING_INPUT"
+              ? "capture.activityStatus.waiting"
+              : reviewCount || readback?.state === "NEEDS_ACTION"
+                ? "capture.activityStatus.attention"
+                : "capture.history.batchUnconfirmed";
+  const canCheckAgain = !!tripId && (request === "failed" || (request === "loaded" && uncertain));
   const sources = [
     ...new Set(model.inputs.map((input) => sourceLabel(input.acquisitionSource))),
   ];
@@ -159,7 +192,7 @@ export function HistoricalImportBatchDetail({
       observations.includes("PENDING") && "capture.activityStatus.applying",
       observations.includes("ITEM_VERIFIED_RELATION_PENDING") &&
         "capture.activityStatus.association",
-      observations.includes("OUTCOME_UNKNOWN") &&
+      uncertain &&
         verifiedCount > 0 &&
         "capture.history.someUnknown",
     ] as const
@@ -275,27 +308,28 @@ export function HistoricalImportBatchDetail({
             {t("capture.history.saveFailures", { count: failures })}
           </UiText>
         ) : null}
-        {!items.length && !reviewCount && !notCreated && !failures ? (
+        {canCheckAgain ? (
           <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
-            {request === "failed" ? (
-              <UiButton
-                label={t("capture.history.retryOriginal")}
-                variant="text"
-                onPress={() => {
-                  if (!isCurrent()) return;
-                  setRequest("loading");
-                  setRevision((n) => n + 1);
-                }}
-              />
-            ) : (
-              <UiText style={styles.meta}>
-                {t(
-                  checking
-                    ? "capture.history.checkingResults"
-                    : "capture.history.noVerifiedResults",
-                )}
-              </UiText>
-            )}
+            {request === "failed" && verifiedCount ? (
+              <UiText style={styles.meta}>{t("capture.history.resultsUnavailable")}</UiText>
+            ) : null}
+            <UiButton
+              label={t("capture.history.retryOriginal")}
+              variant="text"
+              onPress={() => {
+                if (!isCurrent()) return;
+                setRequest("loading");
+                setRevision((n) => n + 1);
+              }}
+            />
+          </View>
+        ) : !items.length && !reviewCount && !notCreated && !failures ? (
+          <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
+            <UiText style={styles.meta}>
+              {t(checking
+                ? "capture.history.checkingResults"
+                : "capture.history.noVerifiedResults")}
+            </UiText>
           </View>
         ) : null}
       </UiSection>

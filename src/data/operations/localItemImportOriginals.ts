@@ -292,7 +292,7 @@ export async function localItemImportOriginals(
       }
       return result;
     },
-    async batchResults(jobId: string, batchId: string) {
+    async batchResults(jobId: string, batchId: string, previousResultIds: readonly string[] = []) {
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const { getDefaultCaptureSubmissionRepository } =
         await import("./defaultCaptureSubmission");
@@ -313,8 +313,21 @@ export async function localItemImportOriginals(
       const capability = await transport.localFirstCapability(scope, batchId);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const execution = capability.localFirst ? capability.existing : null;
-      if (execution?.state !== "REVIEW_READY")
-        return { state: execution?.state ?? "UNAVAILABLE", items: [] };
+      if (execution?.state !== "REVIEW_READY") {
+        const prior = new Set(previousResultIds);
+        const snapshot = prior.size && execution ? await repository.acceptedSnapshot(scope) : null;
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+        const retainedItemIds = snapshot?.actor.accountId === scope.accountId &&
+          snapshot.actor.tripId === scope.tripId
+          ? snapshot.graph.itinerary_events.flatMap((item) =>
+              typeof item.id === "string" && prior.has(item.id) &&
+              item.trip_id === scope.tripId && !item.hidden_at &&
+              coreCanRead(snapshot.graph, snapshot.actor, "ITEM", item)
+                ? [item.id] : [],
+            )
+          : [];
+        return { state: execution?.state ?? "UNAVAILABLE", items: [], ...(retainedItemIds.length ? { retainedItemIds } : {}) };
+      }
       const { readRetainedUniversalV3Results } = await import("./universalV3Activity");
       const retained = await readRetainedUniversalV3Results(model, execution.candidates);
       let planned: { abstained: number; needsReview: number } | undefined;

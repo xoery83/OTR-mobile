@@ -435,6 +435,16 @@ it("reads same-Batch results through the existing GET and formal Receipt project
     state: "OUTCOME_UNKNOWN",
     items: [],
   });
+  const retained = randomUUID(), hidden = randomUUID();
+  h.snapshot!.graph.itinerary_events = [
+    { id: retained, trip_id: trip, visibility: "GROUP", owner_account_id: account },
+    { id: hidden, trip_id: trip, visibility: "GROUP", owner_account_id: account, hidden_at: "2026-11-29" },
+  ];
+  expect(await scoped.batchResults(jobId, batchId, [retained, hidden])).toMatchObject({
+    state: "OUTCOME_UNKNOWN", items: [], retainedItemIds: [retained],
+  });
+  h.snapshot = null;
+  expect(await scoped.batchResults(jobId, batchId, [retained])).not.toHaveProperty("retainedItemIds");
   expect(h.pending).not.toHaveBeenCalled();
   expect(h.read).not.toHaveBeenCalled();
 });
