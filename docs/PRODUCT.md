@@ -7,6 +7,10 @@ one manual form session. Each item retains its own identity and ordinary save re
 A user can explicitly group P2 flights in a persistent ordered Flight Journey. The
 group is separate from each flight and from a commercial Booking.
 
+A signed-in user with permission can create a flight or edit a permitted flight
+in an existing synchronized Trip on any device. An offline Trip still submits
+its original Trip creation before submitting its dependent flight items.
+
 ## Authorized DayHeader presentation (2026-10-27)
 
 Owner approved four tap-to-cycle DayHeader styles with one device-local preference

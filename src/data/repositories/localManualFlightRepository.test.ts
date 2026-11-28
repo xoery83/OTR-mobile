@@ -882,7 +882,7 @@ it("formal P2 refuses stale open drafts, changed account, closed intent and old 
   expect((await closed.createDraft(normal.tripId)).persistence).toBeUndefined();
 });
 
-async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = false) {
+async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = false, sparseOnly = false) {
   const { repo, tripId } = await normalFormalTrip(f),
     draft = await repo.createDraft(tripId);
   await repo.save(draft, formalFields(), () => true);
@@ -903,7 +903,7 @@ async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = fals
     await import("../../../backend/src/tripCoreV2Collection");
   let graph = emptyCoreGraph();
   const commands = (await f.core.pending(ctx)).map((x) => x.command);
-  for (const command of commands) {
+  for (const command of sparseOnly ? commands.slice(0, 1) : commands) {
     const result = await executeCoreCommandV2(
       {
         withLockedCommand: async (_scope, work) =>
@@ -967,7 +967,7 @@ async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = fals
       )
       .run(randomUUID(), draft.operationId);
   }
-  return { repo, tripId, itemId: draft.itemId };
+  return { repo, tripId, itemId: draft.itemId, bundle };
 }
 it("accepted same-Creator SPARSE edit requires completed immutable MANUAL SparseCreate proof and remains SPARSE", async () => {
   const f = fixture(),
@@ -1004,6 +1004,95 @@ it("accepted same-Creator SPARSE edit requires completed immutable MANUAL Sparse
     "MANUAL_FLIGHT_READ_CHANGED",
   );
 });
+it("opens and saves an accepted P2 after a clean device cold start without either Create journal", async () => {
+  const author = fixture();
+  const { tripId, itemId, bundle } = await acceptedFormalFlight(author);
+  const folder = mkdtempSync(join(tmpdir(), "otr-p2-clean-device-"));
+  directories.push(folder);
+  const path = join(folder, "local.sqlite");
+  const newDevice = fixture(path, true, author.accountId);
+  await newDevice.core.refresh(await newDevice.core.captureContext(tripId), {
+    collection: async () => bundle,
+  });
+  newDevice.close();
+
+  const cold = fixture(path, false, author.accountId);
+  const repo = createLocalManualFlightRepository(cold.core, cold.account, randomUUID, {
+    database: cold.db,
+    scope: (accountId) => ({
+      accountId, newTripsFrom: "1970-01-01T00:00:00.000Z",
+      acceptedCloudTrip: true, journeyEnabled: false,
+    }),
+  });
+  expect(cold.sql.prepare("SELECT count(*) AS count FROM local_trip_containers").get()?.count).toBe(0);
+  expect(cold.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
+  expect(await repo.journeyDraft(tripId)).toBeNull();
+  const item = await repo.readForForm(tripId, itemId);
+  const edit = await repo.createDraft(tripId, itemId, Number(item.itemRevision));
+  const fields = { ...formalFields(), flightNumberLiteral: "NZ127" };
+  const result = await repo.save(edit, fields, () => true);
+  expect(await repo.save(edit, fields, () => true)).toEqual(result);
+  expect(flightSegmentFromRead(await repo.readForForm(tripId, itemId)).flightNumberLiteral).toBe("NZ127");
+  const create = await repo.createDraft(tripId);
+  const createFields = {
+    ...formalFields(),
+    participation: { mode: "SELF" as const, people: [], selfPersonId: null },
+  };
+  const created = await repo.save(create, createFields, () => true);
+  expect(await repo.save(create, createFields, () => true)).toEqual(created);
+  const ctx = await cold.core.captureContext(tripId);
+  const queued = await cold.core.pending(ctx);
+  const accepted = await cold.core.acceptedSnapshot(ctx);
+  expect(queued.find(({ command }) => command.command === "CREATE_SPARSE_FLIGHT")?.command.payload).toMatchObject({
+    participation: { selfPersonId: accepted?.actor.personId },
+  });
+  expect(queued.map(({ command }) => [command.command, command.target.id, command.baseVector[0].revision])).toEqual([
+    ["SET_AUTHORED_FLIGHT_DETAILS", itemId, 2],
+    ["SET_ITEM_PARTICIPATION", itemId, 3],
+    ["CREATE_SPARSE_FLIGHT", create.itemId, null],
+    ["SET_AUTHORED_FLIGHT_DETAILS", create.itemId, 1],
+  ]);
+  await expect(repo.createDraft(tripId, itemId, 2)).rejects.toThrow("MANUAL_FLIGHT_READ_CHANGED");
+  await cold.core.revoke(ctx, 2);
+  await expect(repo.createDraft(tripId)).rejects.toThrow("CORE_ACCESS_REVOKED");
+  await expect(repo.save(edit, fields, () => true)).rejects.toThrow("CORE_ACCESS_REVOKED");
+  cold.switchAccount();
+  await expect(repo.save(edit, fields, () => true)).rejects.toThrow("LOCAL_MANUAL_ACCOUNT_CHANGED");
+});
+
+it("edits a synchronized sparse P2 that has only its original date and number", async () => {
+  const author = fixture();
+  const { tripId, itemId, bundle } = await acceptedFormalFlight(author, false, true);
+  const reader = fixture(":memory:", true, author.accountId);
+  await reader.core.refresh(await reader.core.captureContext(tripId), {
+    collection: async () => bundle,
+  });
+  const repo = createLocalManualFlightRepository(reader.core, reader.account, randomUUID, {
+    database: reader.db,
+    scope: (accountId) => ({ accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true }),
+  });
+  const draft = await repo.createDraft(tripId, itemId, 1);
+  await repo.save(draft, formalFields(), () => true);
+  expect((await repo.readForForm(tripId, itemId)).itemRevision).toBeGreaterThan(1);
+});
+
+it("existing Trip without an active linked Person cannot enter normal P2 creation", async () => {
+  const author = fixture();
+  const { tripId, bundle } = await acceptedFormalFlight(author);
+  const reader = fixture(":memory:", true, author.accountId);
+  await reader.core.refresh(await reader.core.captureContext(tripId), {
+    collection: async () => bundle,
+  });
+  reader.sql.prepare("UPDATE trip_core_person_bindings SET active=0 WHERE account_id=? AND trip_id=?")
+    .run(reader.accountId, tripId);
+  const repo = createLocalManualFlightRepository(reader.core, reader.account, randomUUID, {
+    database: reader.db,
+    scope: (accountId) => ({ accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true }),
+  });
+  await expect(repo.createDraft(tripId)).rejects.toThrow("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+  expect(reader.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
+});
+
 it.each(["Source", "Qualified", "Creator", "Service", "ActiveBooking"])(
   "accepted P2 %s never receives Manual Edit permission",
   async (kind) => {

@@ -97,6 +97,48 @@ it("selects only new V2 owning Trip roots, skips unknown/old payloads individual
   expect(f.deps.runP1).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("orders normal P2 behind its offline Trip only when the owning parent is ready (%s)", async (parentReady) => {
+  const f = fixture();
+  const itemId = randomUUID();
+  const operationId = randomUUID();
+  const command = {
+    contractVersion: 2,
+    intentVersion: 2,
+    operationId,
+    tripId: f.tripId,
+    command: "CREATE_SPARSE_FLIGHT",
+    target: { kind: "ITEM", id: itemId },
+    baseVector: [{ kind: "ITEM", id: itemId, revision: null }],
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+    payload: {
+      ...coreDefaults("member"),
+      flightNumberLiteral: "NZ127",
+      departureDate: "2026-11-02",
+    },
+  };
+  f.deps.database.getAllAsync.mockResolvedValueOnce([{
+    id: operationId,
+    idempotency_key: operationId,
+    trip_id: f.tripId,
+    entity_id: itemId,
+    entity_type: "TRIP_CORE_V2",
+    operation_type: "CORE_V2_COMMAND",
+    payload_json: JSON.stringify(command),
+  }]);
+  f.deps.participantsReady.mockResolvedValue(true);
+  if (!parentReady)
+    f.deps.recoverTripReadback.mockRejectedValueOnce(Error("parent unavailable"));
+  await f.run();
+  expect(f.deps.runCreate).toHaveBeenCalledOnce();
+  expect(f.deps.recoverTripReadback).toHaveBeenCalledWith(f.tripId, f.operationId);
+  if (parentReady) {
+    expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({ accountId: f.accountId, tripId: f.tripId, operationId });
+    expect(f.deps.recoverTripReadback.mock.invocationCallOrder[0]).toBeLessThan(f.deps.runP1.mock.invocationCallOrder[0]);
+  } else {
+    expect(f.deps.runP1).not.toHaveBeenCalled();
+  }
+});
+
 it("fences Account changes before continuing any Metadata/Core call", async () => {
   const f = fixture();
   f.deps.runCreate.mockImplementation(async () => {
@@ -971,22 +1013,28 @@ it("retained IN_FLIGHT intent reaches receipt recovery even if queue attempt cou
   expect(f.deps.isManualItem).not.toHaveBeenCalled();
 });
 
-it.each(["P3", "P4"] as const)(
+it.each(["P2", "P3", "P4"] as const)(
   "cloud-only own %s finite edit commands use the original normal queue",
   async (family) => {
-    for (const commandType of [
-      "SET_ITEM_TEXT",
-      family === "P3" ? "SET_STAY_DETAILS" : "SET_RENTAL_DETAILS",
-    ]) {
+    const detailCommand = {
+      P2: "SET_AUTHORED_FLIGHT_DETAILS",
+      P3: "SET_STAY_DETAILS",
+      P4: "SET_RENTAL_DETAILS",
+    } as const;
+    for (const commandType of ["SET_ITEM_TEXT", detailCommand[family]]) {
       const f = fixture(),
         operationId = randomUUID(),
         itemId = randomUUID();
       const payload =
         commandType === "SET_ITEM_TEXT"
-          ? { title: "Own accepted edit", description: null }
+          ? family === "P2"
+            ? { description: "Own accepted edit" }
+            : { title: "Own accepted edit", description: null }
           : family === "P3"
             ? { details: { property_name: "Own lodge" }, rooms: [] }
-            : { details: { supplier: "Own rental" }, places: {} };
+            : family === "P4"
+              ? { details: { supplier: "Own rental" }, places: {} }
+              : { patch: { flightNumberLiteral: "NZ127" } };
       const command = {
         contractVersion: 2,
         intentVersion: 2,

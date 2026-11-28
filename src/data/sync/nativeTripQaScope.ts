@@ -198,15 +198,19 @@ export function nativeTripAuthoredCloudTravelers(accountId: string | null) {
   );
 }
 
-// Dormant explicit Native opt-in. This never enables Backend authority or upgrades retained journals.
+// Standalone P2 uses normal Cloud Sync. Journey remains on its existing explicit rollout.
 export function nativeTripQaFormalManualFlightScope(accountId: string) {
   const scope = readConfiguration(accountId);
-  return process.env.EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED === "true" &&
+  const journeyEnabled = process.env.EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED === "true";
+  const acceptedCloudTrip = isGeneralAccountCloudSyncEnabled();
+  return (acceptedCloudTrip || journeyEnabled) &&
     scope?.version === 2 &&
     scope.accountId === accountId &&
     scopeEnabled(scope)
     ? {
         accountId,
+        journeyEnabled,
+        acceptedCloudTrip,
         newTripsFrom: new Date(
           Math.max(
             Date.parse(scope.normal.newTripsFrom),

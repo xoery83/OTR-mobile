@@ -3,7 +3,7 @@ import { resolveCoreInstructionParentForSubmit } from "@/domain/trip/tripCoreIns
 import { createAccountProfileRepository } from "../auth/accountProfileRepository";
 import { coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
 import type { AccountRequestContext } from "../auth/accountRequestContext";
-import { hasAcceptedManualCreate } from "../repositories/acceptedManualCreate";
+import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCreate";
 import {
   isReviewedSourceCreate,
   isNormalManualCreate,
@@ -20,7 +20,10 @@ import { createUuid } from "@/domain/localId";
 import { createTripNormalReadbackRepository } from "../repositories/tripNormalReadbackRepository";
 import { structuredTripMetadataSnapshotSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { createTripMetadataTransport } from "./tripMetadataTransport";
-import { createTripMetadataRepository, readServerParentMetadataEditBase } from "../repositories/tripMetadataRepository";
+import {
+  createTripMetadataRepository,
+  readServerParentMetadataEditBase,
+} from "../repositories/tripMetadataRepository";
 import {
   normalTripReadbackTrigger,
   createNormalTripSyncWake,
@@ -405,7 +408,8 @@ export function createNativeNormalTripSyncRunner(
                 !isManualAcceptedEditCommand(command) &&
                 !isManualInstructionEditCommand(command) &&
                 !isManualLocalDocumentCommand(command) &&
-                !isNormalManualCreate(command) && !isNormalImportCoreCommand(command)
+                !isNormalManualCreate(command) &&
+                !isNormalImportCoreCommand(command)
               )
                 throw Error("TRIP_CREATE_LOCAL_MISSING");
               // Owning Core readback installs the cloud Trip's accepted graph; no local Create is invented.
@@ -450,7 +454,12 @@ export function createNativeNormalTripSyncRunner(
               ) &&
               graph.trip_flight_intents.find((intent) => intent.event_id === itemId)
                 ?.qualification === "SPARSE" &&
-              (await hasAcceptedManualCreate(database, context, itemId, "P2"))
+              (await hasAcceptedManualFlightCreate(
+                database,
+                context,
+                itemId,
+                item.field_state,
+              ))
             );
           return !!item;
         },

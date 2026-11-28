@@ -687,6 +687,19 @@ it("formal Manual P2 requires explicit flag and matching sustained normal scope;
   expect(nativeTripQaFormalManualFlightScope(a)).toBeNull();
 });
 
+it("normal standalone P2 needs neither explicit QA config nor a P2-specific flag", () => {
+  sustainedScope();
+  vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
+  vi.stubEnv("EXPO_PUBLIC_OTR_NORMAL_CLOUD_SYNC_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED", "false");
+  expect(nativeTripQaFormalManualFlightScope(a)).toEqual({
+    accountId: a,
+    newTripsFrom: "1970-01-01T00:00:00.000Z",
+    acceptedCloudTrip: true,
+    journeyEnabled: false,
+  });
+});
+
 it("formal P2 uses max of existing normal cutoff and its frozen cohort without changing P1 scope", () => {
   sustainedScope();
   vi.stubEnv("EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED", "true");

@@ -1,9 +1,35 @@
 import type { AccountRequestContext } from "../auth/accountRequestContext";
+import { coreFieldState } from "@/domain/trip/tripCoreV2";
 import type { CoreDatabase } from "./tripCoreV2Repository";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
+// A clean device has the accepted Item but no local Create journal. Core still
+// checks its own original receipt on submit. Any known local Create keeps the
+// stronger existing receipt check, including Reviewed Source and Import history.
+export async function hasAcceptedManualFlightCreate(
+  database: Pick<CoreDatabase, "getAllAsync" | "getFirstAsync">,
+  context: AccountRequestContext,
+  itemId: string,
+  fieldState: unknown,
+) {
+  if (await hasAcceptedManualCreate(database, context, itemId, "P2")) return true;
+  const fields = coreFieldState.safeParse(fieldState);
+  const title = fields.data?.["itinerary_events.title"];
+  if (title?.origin !== "MANUAL" || !title.protected || title.state !== "KNOWN")
+    return false;
+  return !(await database.getFirstAsync(
+    `SELECT 1 FROM trip_core_pending_intents
+     WHERE account_id=? AND trip_id=?
+       AND json_extract(canonical_intent_text,'$.command')='CREATE_SPARSE_FLIGHT'
+       AND json_extract(canonical_intent_text,'$.target.id')=?`,
+    context.accountId,
+    context.tripId,
+    itemId,
+  ));
+}
+
 // Retained exact Create provenance; caller owns transaction, Actor and revision fences.
 export async function hasAcceptedManualCreate(
   database: Pick<CoreDatabase, "getAllAsync">,

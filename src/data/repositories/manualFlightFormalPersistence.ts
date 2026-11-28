@@ -2,6 +2,7 @@ import { createUuid } from "@/domain/localId";
 import {
   coreUuid,
   coreDefaults,
+  coreParticipationSchema,
   flightJourneyMembersSchema,
   trip_flight_journeysSchema,
 } from "@/domain/trip/tripCoreV2";
@@ -28,7 +29,10 @@ import {
   localManualDraftScope,
   readLocalManualSnapshotWithinTransaction,
 } from "./tripLocalManualReadRepository";
-import { hasAcceptedManualCreate } from "./acceptedManualCreate";
+import {
+  hasAcceptedManualCreate,
+  hasAcceptedManualFlightCreate,
+} from "./acceptedManualCreate";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import type {
   ManualFlightDraft,
@@ -50,6 +54,8 @@ export type ManualFlightJourneyDraft = Readonly<{
 export type FormalManualFlightScope = {
   accountId: string;
   newTripsFrom: string;
+  journeyEnabled?: boolean;
+  acceptedCloudTrip?: boolean;
 };
 export type FormalManualFlightOptions = {
   database: CoreDatabase;
@@ -90,15 +96,19 @@ export function createFormalManualFlightPersistence(
       attempt?: { fields: string; commands: Command[] };
     }
   >();
-  async function scope(ctx: AccountRequestContext) {
+  async function scope(ctx: AccountRequestContext, journey = false) {
     await assertAccountRequestContext(ctx, account);
     const enabled = options.scope(ctx.accountId);
     if (
       !enabled ||
       enabled.accountId !== ctx.accountId ||
+      (journey && enabled.journeyEnabled === false) ||
       !Number.isFinite(Date.parse(enabled.newTripsFrom))
     )
       throw Error("MANUAL_FLIGHT_FORMAL_CLOSED");
+    return enabled;
+  }
+  async function requireLocalCreate(ctx: AccountRequestContext, newTripsFrom: string) {
     const row = await database.getFirstAsync<{
       id: string;
       created_at: string;
@@ -129,19 +139,32 @@ export function createFormalManualFlightPersistence(
       row.entity_id !== ctx.tripId ||
       row.idempotency_key !== row.create_operation_id ||
       !Number.isFinite(Date.parse(row.created_at)) ||
-      Date.parse(row.created_at) < Date.parse(enabled.newTripsFrom)
+      Date.parse(row.created_at) < Date.parse(newTripsFrom)
     )
       throw Error("MANUAL_FLIGHT_FORMAL_CLOSED");
     await assertAccountRequestContext(ctx, account);
   }
-  async function current(ctx: AccountRequestContext) {
-    await scope(ctx);
+  async function current(ctx: AccountRequestContext, journey = false) {
+    const enabled = await scope(ctx, journey);
+    const accepted = await core.readAcceptedSnapshotWithinTransaction(ctx);
+    if (
+      accepted &&
+      (!accepted.actor.active ||
+        !accepted.actor.personId ||
+        accepted.actor.accountId !== ctx.accountId ||
+        accepted.actor.tripId !== ctx.tripId)
+    )
+      throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+    // Journey keeps the existing gate and parent contract. A standalone cloud Trip
+    // already has an accepted parent; only provisional Trips need the local CREATE.
+    if (!accepted || journey || !enabled.acceptedCloudTrip)
+      await requireLocalCreate(ctx, enabled.newTripsFrom);
     const value = await readLocalManualSnapshotWithinTransaction(
       database,
       account,
       core,
       ctx,
-      await core.readAcceptedSnapshotWithinTransaction(ctx),
+      accepted,
     );
     if (!value) throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     return value;
@@ -150,6 +173,7 @@ export function createFormalManualFlightPersistence(
     snapshot: Snapshot,
     ctx: AccountRequestContext,
     itemId: string,
+    journey = false,
   ) {
     const row = snapshot.graph.itinerary_events.find((r) => r.id === itemId);
     if (
@@ -182,7 +206,10 @@ export function createFormalManualFlightPersistence(
       ));
     if (
       !pendingCreate &&
-      !(snapshot.cert && (await hasAcceptedManualCreate(database, ctx, itemId, "P2")))
+      !(snapshot.cert &&
+        (journey
+          ? await hasAcceptedManualCreate(database, ctx, itemId, "P2")
+          : await hasAcceptedManualFlightCreate(database, ctx, itemId, row.field_state)))
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     return row;
@@ -216,7 +243,9 @@ export function createFormalManualFlightPersistence(
     return item
       ? json({
           item,
-          details: detailsFor(snapshot, itemId),
+          details: item.temporal_shape === "TRANSPORT"
+            ? detailsFor(snapshot, itemId)
+            : snapshot.graph.trip_flight_intents.find((flight) => flight.event_id === itemId),
           participants: snapshot.graph.trip_item_participants
             .filter((row) => row.item_id === itemId && row.active)
             .map((row) => row.person_id)
@@ -335,11 +364,12 @@ export function createFormalManualFlightPersistence(
   return {
     async journeyDraft(tripId: string, itemId?: string) {
       const ctx = await core.captureContext(tripId);
-      if (!options.scope(ctx.accountId)) return null;
+      const enabled = options.scope(ctx.accountId);
+      if (!enabled || enabled.journeyEnabled === false) return null;
       return withAccountApplyGate(async () => {
         let draft: ManualFlightJourneyDraft | null = null;
         await database.withTransactionAsync(async () => {
-          const snapshot = await current(ctx);
+          const snapshot = await current(ctx, true);
           if (snapshot.cert?.flight_journey_version !== 1) return;
           const row = itemId ? journeyFor(snapshot, itemId) : null;
           if (itemId && !row) return;
@@ -365,7 +395,7 @@ export function createFormalManualFlightPersistence(
       const itemIds = flightJourneyMembersSchema.parse(memberIds);
       return core.commitManualBatch(ctx, async () => {
         if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
-        const snapshot = await current(ctx);
+        const snapshot = await current(ctx, true);
         if (snapshot.cert?.flight_journey_version !== 1)
           throw Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
         if (state.attempt && json(state.attempt.payload) !== json({ itemIds }))
@@ -376,7 +406,7 @@ export function createFormalManualFlightPersistence(
               ?.member_item_ids ?? null,
           ) === json(itemIds);
         const result = async () => {
-          if (!isCurrent() || !matches(await current(ctx)))
+          if (!isCurrent() || !matches(await current(ctx, true)))
             throw Error("MANUAL_FLIGHT_JOURNEY_PROJECTION_MISMATCH");
           return draft.id;
         };
@@ -426,7 +456,8 @@ export function createFormalManualFlightPersistence(
     },
     async readJourney(tripId: string, itemId: string) {
       const ctx = await core.captureContext(tripId);
-      if (!options.scope(ctx.accountId)) return null;
+      const enabled = options.scope(ctx.accountId);
+      if (!enabled || enabled.journeyEnabled === false) return null;
       return withAccountApplyGate(async () => {
         let result: {
           id: string;
@@ -435,7 +466,7 @@ export function createFormalManualFlightPersistence(
           editable: boolean;
         } | null = null;
         await database.withTransactionAsync(async () => {
-          const snapshot = await current(ctx);
+          const snapshot = await current(ctx, true);
           const row = journeyFor(snapshot, itemId);
           if (!row) return;
           const items = row.member_item_ids.map((id) =>
@@ -451,7 +482,7 @@ export function createFormalManualFlightPersistence(
           const editableGroup = await Promise.all(
             row.member_item_ids.map(async (id) => {
               try {
-                await editable(snapshot, ctx, id);
+                await editable(snapshot, ctx, id, true);
                 return true;
               } catch {
                 return false;
@@ -548,6 +579,12 @@ export function createFormalManualFlightPersistence(
       return core.commitManualBatch(ctx, async () => {
         if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
         const snapshot = await current(ctx);
+        const bindSelf = (value: unknown) => {
+          const participation = coreParticipationSchema.parse(value);
+          return snapshot.cert && participation.mode === "SELF" && participation.selfPersonId === null
+            ? { ...participation, selfPersonId: snapshot.actor.personId }
+            : participation;
+        };
         const prior = await retained(ctx, draft);
         if (prior) {
           const details = prior.find((c) => c.command === "SET_AUTHORED_FLIGHT_DETAILS")!;
@@ -578,7 +615,8 @@ export function createFormalManualFlightPersistence(
           )?.payload as { participation?: unknown };
           if (
             fields.participation &&
-            json(participation?.participation) !== json(fields.participation)
+            json(participation?.participation) !== json(fields.participation) &&
+            json(participation?.participation) !== json(bindSelf(fields.participation))
           )
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
           await editable(snapshot, ctx, draft.itemId);
@@ -623,7 +661,7 @@ export function createFormalManualFlightPersistence(
         });
         if (details.origin.time.local_date !== fields.departureDate)
           throw Error("MANUAL_FLIGHT_DATE_MISMATCH");
-        const participation =
+        const participation = bindSelf(
           fields.participation ??
           (row
             ? {
@@ -634,7 +672,8 @@ export function createFormalManualFlightPersistence(
                   .sort(),
                 selfPersonId: row.self_person_id,
               }
-            : coreDefaults("member").participation);
+            : coreDefaults("member").participation),
+        );
         const payloads =
           draft.expectedRevision === undefined
             ? [
