@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import type { DayQuery } from "@/domain/trip/dayReadModel";
 import type { CoreDayRow } from "@/domain/trip/tripCoreV2Day";
 import type { composeDayStream } from "./composition";
+import type { P1MoveInteraction } from "./P1Row";
 import type { Depth } from "./presentation";
 
 export type DayFeedQuery = DayQuery & { coreRows?: readonly CoreDayRow[] };
@@ -14,6 +15,7 @@ export type DayRowRendererProps = {
   onDepth: (depth: Depth) => void;
   withinMarker?: ReactNode;
   nextFocused?: boolean;
+  p1Move?: P1MoveInteraction;
 };
 export type DayRowRenderer = (props: DayRowRendererProps) => ReactNode | null;
 export type RendererContribution<T> = Readonly<{

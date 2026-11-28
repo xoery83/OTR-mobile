@@ -3,6 +3,9 @@ import type { CoreBoundaryView } from "@/domain/trip/tripCoreV2Day";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
 import type { MoveItem, MoveProposal } from "./p1MoveTypes";
 type Item = LocalManualRead["items"][number];
+export const acceptedP1MoveRowKey = (itemId: string, date: string) =>
+  `accepted-p1:${itemId}:${date}`;
+
 export function p1CivilMoveItem(item: Item | undefined) {
   if (!item) return undefined;
   const schedule = item.schedule as { start?: CoreBoundaryView; end?: CoreBoundaryView };

@@ -10,7 +10,7 @@ import { localStayMoveItem } from "./localStayPresentation";
 import { stayMoveProposal } from "./bookingReadPresentation";
 import type { DayListHandle } from "./WindowedDayList";
 import { useP1Move } from "./useP1Move";
-import { p1CivilMoveItem, p1CivilDuration, p1CivilProposal } from "./p1CivilMove";
+import { acceptedP1MoveRowKey, p1CivilMoveItem, p1CivilDuration, p1CivilProposal } from "./p1CivilMove";
 import type { PlacementRow } from "./p1MoveCursor";
 type Read = Awaited<ReturnType<Awaited<ReturnType<typeof readTripDayFeed>>["trip"]>>;
 export function useP1CivilMove(
@@ -29,7 +29,7 @@ export function useP1CivilMove(
     read.observed.projection.version === 2
       ? read.observed.projection
       : null;
-  const items = (
+  const localItems = (
     read?.scope.generation === generation &&
     read.localManual?.scope.tripId === tripId &&
     read.localManual.scope.accountId === read.scope.accountId &&
@@ -37,12 +37,26 @@ export function useP1CivilMove(
       ? read.localManual.items
       : []
   ).filter((item) => item.family === "P1" || item.family === "P3");
+  const localIds = new Set(localItems.map((item) => item.itemId));
+  const acceptedItems = (projection?.items ?? []).filter(
+    (item) =>
+      item.tripId === tripId &&
+      !localIds.has(item.itemId) &&
+      !projection?.source.localTargetIds?.includes(item.itemId) &&
+      item.localState !== "PENDING" &&
+      typeof item.itemRevision === "number" &&
+      Number.isSafeInteger(item.itemRevision) &&
+      item.itemRevision > 0 &&
+      !!p1CivilMoveItem(item),
+  );
+  const items = [...localItems, ...acceptedItems];
   const key = JSON.stringify([
     tripId,
     generation,
     read?.scope.accountId,
     read?.localManual?.source.fingerprint,
     projection?.source,
+    acceptedItems.map((item) => [item.itemId, item.itemRevision]),
   ]);
   const liveKey = useRef(key);
   useLayoutEffect(() => {
@@ -162,6 +176,11 @@ export function useP1CivilMove(
     prepared?.key === key;
   const rows: PlacementRow[] = dates.flatMap((date) => [
     { key: `day:${date}`, date, itemId: "", minute: null },
+    ...acceptedItems.flatMap((item) =>
+      p1CivilMoveItem(item)?.date === date
+        ? [{ key: acceptedP1MoveRowKey(item.itemId, date), date, itemId: item.itemId, minute: null }]
+        : [],
+    ),
     ...(read?.localManual?.rows(date) ?? []).map((row) => ({
       key: `local:${JSON.stringify(row.rowKey)}`,
       date,
