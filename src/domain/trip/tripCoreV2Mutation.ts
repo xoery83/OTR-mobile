@@ -1960,6 +1960,7 @@ function executeCoreMutation(
         throw new Error("REVISION_CONFLICT");
       requireBase("ITEM", p.targetId);
       const item = root("ITEM", p.targetId, true);
+      if (item.owner_account_id !== actor.accountId) throw new Error("NOT_VISIBLE");
       if (deletedItemIds.has(p.targetId)) throw new Error("ITEM_DELETED");
       const existing = g.expense_links.find((row) => row.id === q.target.id);
       if (

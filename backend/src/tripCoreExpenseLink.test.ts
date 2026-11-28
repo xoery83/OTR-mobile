@@ -87,7 +87,7 @@ function fixture() {
           await validateCoreReceipt(receipt, hash);
           if (mutation) graph = mutation.graph;
           saved.set(scope.operationId, receipt);
-          commit(receipt);
+          commit(receipt, mutation);
           return scope.operationId;
         },
       }),
@@ -167,6 +167,8 @@ it("keeps same-state link requests NO_CHANGE and fences stale Item or Expense ba
   const noop = await f.execute(f.command("LINK_EXPENSE", true));
   if (noop.projection !== "FULL") throw Error("FULL required");
   expect(noop.receipt.outcome).toBe("NO_CHANGE");
+  expect(f.commit).toHaveBeenLastCalledWith(noop.receipt, null);
+  expect(f.graph.itinerary_events[0].semantic_revision).toBe(2);
   const stale = await f.execute(f.command("UNLINK_EXPENSE", true, 1));
   if (stale.projection !== "FULL") throw Error("FULL required");
   expect(stale.receipt.outcome).toBe("CONFLICT");
@@ -188,7 +190,9 @@ it("does not upgrade an old pending payload or bypass Item visibility", async ()
   expect(rejected.receipt.errorCode).toBe("OWNING_CAPABILITY_REQUIRED");
   expect(f.proof).not.toHaveBeenCalled();
   f.graph.itinerary_events[0].owner_account_id = randomUUID();
-  f.graph.itinerary_events[0].visibility = "PRIVATE";
+  // Shared management stays insufficient for the Ledger edge's own Item requirement.
+  f.actor.canManageShared = true;
+  f.graph.itinerary_events[0].visibility = "GROUP";
   const invisible = await f.execute();
   if (invisible.projection !== "FULL") throw Error("FULL required");
   expect(invisible.receipt.errorCode).toBe("NOT_VISIBLE");

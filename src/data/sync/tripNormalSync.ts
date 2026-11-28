@@ -117,7 +117,12 @@ export async function normalTripReadbackTrigger(
 export const cloudSourceP1QueueSql = `SELECT op.*,intent.state AS intent_state FROM sync_operations op
        LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
        JOIN trip_core_pending_intents intent ON intent.queue_operation_id=op.id AND intent.account_id=op.owner_user_id AND intent.trip_id=op.trip_id
-       WHERE op.owner_user_id=? AND op.created_at>=? AND trip.create_operation_id IS NULL
+       WHERE op.owner_user_id=? AND (
+         (op.created_at>=? AND trip.create_operation_id IS NULL)
+         OR CASE WHEN json_valid(intent.canonical_intent_text) THEN
+           json_extract(intent.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE')
+           ELSE 0 END
+       )
        AND op.entity_type='TRIP_CORE_V2' AND op.operation_type='CORE_V2_COMMAND'
        AND op.status NOT IN ('FAILED','CONFLICT') AND (op.status<>'COMPLETED' OR (intent.state='APPLIED' AND intent.reconciled_revision IS NULL))
        ORDER BY op.created_at,op.id`;
@@ -216,6 +221,12 @@ export function cloudManualP6EditCommand(operation: Row): CoreCommand | null {
 export function normalManualQueueCommand(operation: Row) {
   return cloudCommand(operation, true);
 }
+export function expenseRelationItem(command: CoreCommand): string | null {
+  return (command.command === "LINK_EXPENSE" || command.command === "UNLINK_EXPENSE") &&
+    isNormalManualCoreCommand(command)
+    ? (command.payload as { targetId: string }).targetId
+    : null;
+}
 function cloudCommand(
   operation: Row,
   manual: boolean,
@@ -231,6 +242,7 @@ function cloudCommand(
       command.tripId !== operation.trip_id ||
       command.target.id !== operation.entity_id ||
       (command.target.kind !== "ITEM" &&
+        !expenseRelationItem(command) &&
         !isManualLocalDocumentCommand(command) &&
         !(instruction && isManualInstructionEditCommand(command))) ||
       !(manual
@@ -266,6 +278,7 @@ type Deps = {
     itemId: string,
     family: "P1" | "P2" | "P3" | "P4" | "P5" | "P6",
   ): Promise<boolean>;
+  isAcceptedExpenseItem?(tripId: string, itemId: string): Promise<boolean>;
   participantsReady(tripId: string, command: CoreCommand): Promise<boolean>;
   // Separate integration switch, default absent/closed. Never a business capability.
   instructionSubmissionEnabled?(): boolean;
@@ -398,6 +411,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             } catch {
               continue;
             }
+            // Relation commands use the accepted Core collection queue below.
+            if (expenseRelationItem(command)) continue;
             const instruction = isManualInstructionEditCommand(command);
             const recoveringInstruction =
               instruction &&
@@ -531,6 +546,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       const command =
         manual ?? (adopted.manualOnly ? null : cloudSourceP1Command(operation));
       if (!command) continue;
+      const expenseItem = expenseRelationItem(command);
       try {
         // Retained attempts reach receipt/status recovery even after the target disappears.
         const recovering =
@@ -538,7 +554,9 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           ((operation.attempt_count ?? 0) > 0 ||
             operation.intent_state === "IN_FLIGHT" ||
             (!!instruction && instructionNeedsReceiptRecovery(operation)));
-        if (instruction && !recovering) {
+        if (expenseItem && !recovering) {
+          if (!(await deps.isAcceptedExpenseItem?.(operation.trip_id, expenseItem))) continue;
+        } else if (instruction && !recovering) {
           const parent = await deps.resolveInstructionParent?.(
             operation.trip_id,
             instruction,
@@ -561,7 +579,9 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           for (const family of acceptedEditFamilies) {
             if (
               isManualAcceptedEditCommand(command, family) &&
-              (await deps.isManualItem(operation.trip_id, command.target.id, family))
+              (await deps.isManualItem(
+                operation.trip_id, command.target.id, family,
+              ))
             ) {
               eligible = true;
               break;

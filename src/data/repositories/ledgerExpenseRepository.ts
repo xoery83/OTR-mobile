@@ -297,6 +297,30 @@ const dateCompletionOperation = "LEDGER_COMPLETE_ECONOMIC_DATE";
 const deleteOperation = "LEDGER_DELETE_EXPENSE";
 const restoreOperation = "LEDGER_RESTORE_EXPENSE";
 
+export async function readLedgerExpenseLinkChoices(
+  database: LedgerExpenseDatabase,
+  accountId: string,
+  tripId: string,
+  personId: string,
+) {
+  return database.getAllAsync<{ expenseId: string; title: string; expenseRevision: number }>(
+    `SELECT e.server_id AS expenseId, e.title, e.server_revision AS expenseRevision
+     FROM ledger_expenses e
+     JOIN ledger_actor_context a ON a.journey_id=e.journey_id AND a.user_id=?
+     WHERE e.journey_id=? AND a.member_id=? AND e.server_id IS NOT NULL
+       AND e.server_revision>0 AND e.sync_status='SYNCED' AND e.deleted_at IS NULL
+       AND e.business_status='ACCEPTED'
+       AND (e.local_owner_user_id IS NULL OR e.local_owner_user_id=a.user_id)
+       AND (a.role='owner' OR (a.role='group_member' AND a.member_id=e.creator_member_id))
+       AND NOT EXISTS (
+         SELECT 1 FROM ledger_settlements s WHERE s.journey_id=e.journey_id
+           AND s.correction_source_expense_id IN (e.id,e.server_id)
+       )
+     ORDER BY e.occurred_at DESC, e.id`,
+    accountId, tripId, personId,
+  );
+}
+
 export function createLedgerExpenseRepository(
   database: LedgerExpenseDatabase,
   getActiveUserId: () => Promise<string> = defaultGetActiveUserId,

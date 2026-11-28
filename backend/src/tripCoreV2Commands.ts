@@ -368,7 +368,10 @@ export async function executeCoreCommandV2(
       }
       const receiptOnly =
         outcome === "NO_CHANGE" &&
-        (command.command === "SET_FLIGHT_JOURNEY" || isManualItemDocumentUnlink(command));
+        (command.command === "SET_FLIGHT_JOURNEY" ||
+          isManualItemDocumentUnlink(command) ||
+          command.command === "LINK_EXPENSE" ||
+          command.command === "UNLINK_EXPENSE");
       const domainReceiptId = await tx.commit(
         receiptOnly ? null : mutation,
         receipt,

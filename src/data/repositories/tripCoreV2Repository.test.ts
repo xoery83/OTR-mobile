@@ -1,5 +1,5 @@
 import { advanceAccountGeneration } from "../auth/accountGeneration";
-import { isManualAcceptedEditCommand } from "../sync/tripNormalSync";
+import { isManualAcceptedEditCommand, normalManualQueueCommand } from "../sync/tripNormalSync";
 import { coreAccessLossSchema } from "../../domain/trip/tripCoreMemberAccess";
 import { subscribeLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
 import {
@@ -159,6 +159,139 @@ async function collection(
     localDocumentMetadata,
   );
 }
+it("queues expense relations with fresh CAS, and uses the owning Item rather than the link as the sync target proof", async () => {
+  const f = fixture();
+  const ctx = await f.repo.captureContext(trip);
+  const expenseId = randomUUID(), secondExpense = randomUUID();
+  const activity = () => ({
+    ...sparse(), command: "CREATE_ITEM",
+    payload: { family: "P1", core: { title: "QA P1" },
+      schedule: { start: coreDateBoundary("2026-11-02") }, ...coreDefaults("organizer") },
+  });
+  const accepted = applyCoreCommand(emptyCoreGraph(), activity(), actor, stamp).graph;
+  const epoch = randomUUID();
+  async function install(graph: ReturnType<typeof emptyCoreGraph>, revision: number) {
+    const bundle = await buildCoreActorCollection(graph, actor,
+      { epoch, revision, accessRevision: 1, generatedAt: stamp },
+      [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+      hash, [], [expenseId]);
+    await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+  }
+  function seedLedger(sql: DatabaseSync) {
+    sql.prepare(`INSERT INTO ledger_actor_context
+      (user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'owner','{}',?)`)
+      .run(account, trip, person, stamp);
+    for (const id of [expenseId, secondExpense]) {
+      sql.prepare(`INSERT INTO ledger_expenses
+        (id,server_id,journey_id,creator_member_id,payer_member_id,title,category,occurred_at,
+        original_amount_minor,original_currency,original_scale,business_status,revision,server_revision,
+        sync_status,created_at,updated_at)
+        VALUES(?,?,?,?,?,'QA expense','transport',?,12345,'NZD',2,'ACCEPTED',1,1,'SYNCED',?,?)`)
+        .run("local-" + id, id, trip, person, person, stamp, stamp, stamp);
+    }
+  }
+  seedLedger(f.sql);
+  await install(accepted, 1);
+  const initial = { itemRevision: 1, accessRevision: 1, expenseId, expenseRevision: 1, linkId: null };
+  expect(await f.repo.readExpenseItemChoices(await f.repo.captureContext(randomUUID()), item)).toBeNull();
+  const blocked = structuredClone(accepted);
+  blocked.itinerary_events[0].status = "cancelled";
+  await install(blocked, 2);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toBeNull();
+  await install(accepted, 3);
+  await expect(f.repo.enqueueExpenseItemRelation(ctx, item, { ...initial, expenseRevision: 2 }))
+    .rejects.toThrow("CORE_EXPENSE_LINK_STALE");
+  const operationId = await f.repo.enqueueExpenseItemRelation(ctx, item, initial);
+  const pending = await f.repo.pending(ctx, operationId);
+  const command = pending[0].command;
+  const linkId = command.target.id;
+  expect(command).toMatchObject({ operationId, command: "LINK_EXPENSE", target: { kind: "EXPENSE_LINK" },
+    baseVector: [{ kind: "EXPENSE_LINK", id: linkId, revision: null }, { kind: "ITEM", id: item, revision: 1 }] });
+  expect(normalManualQueueCommand({ id: operationId, trip_id: trip, entity_id: linkId,
+    entity_type: "TRIP_CORE_V2", operation_type: "CORE_V2_COMMAND",
+    idempotency_key: operationId, payload_json: JSON.stringify(command) })).toEqual(command);
+  await expect(f.repo.enqueueExpenseItemRelation(ctx, item, initial)).rejects.toThrow("CORE_EXPENSE_LINK_PENDING");
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({ pending: operationId });
+
+  const proof = { actorAccountId: account, tripId: trip, linkId, expenseId, itemId: item, expenseRevision: 1 };
+  const linked = applyCoreCommand(accepted, command, actor, stamp, false, undefined, false, undefined, undefined, proof);
+  expect(linked.graph.expense_links).toMatchObject([{ id: linkId, expense_id: expenseId, target_id: item }]);
+  f.sql.prepare("UPDATE trip_core_pending_intents SET state='CONFLICT' WHERE operation_id=?")
+    .run(operationId);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+    pending: null, needsReview: true,
+  });
+  const folder = mkdtempSync(join(tmpdir(), "otr-r15-"));
+  folders.push(folder);
+  const path = join(folder, "cold.sqlite");
+  const clean = fixture(path);
+  seedLedger(clean.sql);
+  const financialRows = clean.sql.prepare("SELECT * FROM ledger_expenses ORDER BY id").all();
+  const cleanCtx = await clean.repo.captureContext(trip);
+  const readback = await buildCoreActorCollection(linked.graph, actor,
+    { epoch, revision: 2, accessRevision: 1, generatedAt: stamp },
+    [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+    hash, [], [expenseId]);
+  await clean.repo.install(await clean.repo.beginRefresh(cleanCtx, 1), readback.manifest, readback.pages);
+  await expect(clean.repo.enqueueExpenseItemRelation(cleanCtx, item, { ...initial, linkId }))
+    .rejects.toThrow("CORE_EXPENSE_LINK_STALE");
+  const unlinkId = await clean.repo.enqueueExpenseItemRelation(cleanCtx, item, { ...initial, linkId, itemRevision: 2 });
+  const unlink = (await clean.repo.pending(cleanCtx, unlinkId))[0].command;
+  expect(unlink).toMatchObject({ command: "UNLINK_EXPENSE", target: { id: linkId },
+    baseVector: [{ kind: "EXPENSE_LINK", id: linkId, revision: 1 }, { kind: "ITEM", id: item, revision: 2 }] });
+  const secondItem = randomUUID();
+  let graph = applyCoreCommand(linked.graph, {
+    ...activity(), target: { kind: "ITEM", id: secondItem },
+    baseVector: [{ kind: "ITEM", id: secondItem, revision: null }],
+  }, actor, stamp).graph;
+  for (const [nextItem, nextExpense, itemRevision] of [
+    [secondItem, expenseId, 1], [item, secondExpense, 2],
+  ] as const) {
+    const nextLink = randomUUID();
+    const next = { ...command, operationId: randomUUID(), target: { kind: "EXPENSE_LINK", id: nextLink },
+      baseVector: [{ kind: "EXPENSE_LINK", id: nextLink, revision: null },
+        { kind: "ITEM", id: nextItem, revision: itemRevision }],
+      payload: { expenseId: nextExpense, targetKind: "ITEM", targetId: nextItem, expectedExpenseRevision: 1 } };
+    graph = applyCoreCommand(graph, next, actor, stamp, false, undefined, false, undefined, undefined,
+      { ...proof, linkId: nextLink, expenseId: nextExpense, itemId: nextItem }).graph;
+  }
+  expect(graph.expense_links.filter((row) => row.expense_id === expenseId)).toHaveLength(2);
+  expect(graph.expense_links.filter((row) => row.target_id === item)).toHaveLength(2);
+  const updatedUnlink = { ...unlink, baseVector: [{ kind: "EXPENSE_LINK", id: linkId, revision: 1 },
+    { kind: "ITEM", id: item, revision: 3 }] };
+  const beforeUnlink = await buildCoreActorCollection(graph, actor,
+    { epoch, revision: 3, accessRevision: 1, generatedAt: stamp },
+    [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+    hash, [], [expenseId, secondExpense]);
+  await clean.repo.install(await clean.repo.beginRefresh(cleanCtx, 1), beforeUnlink.manifest, beforeUnlink.pages);
+  const acceptedMany = await clean.repo.acceptedSnapshot(cleanCtx);
+  expect(acceptedMany?.graph.expense_links).toEqual(expect.arrayContaining([
+    expect.objectContaining({ expense_id: expenseId, target_id: item }),
+    expect.objectContaining({ expense_id: expenseId, target_id: secondItem }),
+    expect.objectContaining({ expense_id: secondExpense, target_id: item }),
+  ]));
+
+  const removed = applyCoreCommand(graph, updatedUnlink, actor, stamp, false,
+    undefined, false, undefined, undefined, proof).graph;
+  expect(removed.expense_links).toEqual(graph.expense_links.filter((row) => row.id !== linkId));
+  const independent = await buildCoreActorCollection(removed, actor,
+    { epoch, revision: 4, accessRevision: 1, generatedAt: stamp },
+    [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+    hash, [], [expenseId, secondExpense]);
+  await clean.repo.install(await clean.repo.beginRefresh(cleanCtx, 1), independent.manifest, independent.pages);
+  clean.sql.close();
+  const reopened = fixture(path, false);
+  const cold = await reopened.repo.acceptedSnapshot(cleanCtx);
+  expect(cold?.graph.expense_links).toHaveLength(2);
+  expect(cold?.graph.expense_links).toEqual(expect.arrayContaining([
+    expect.objectContaining({ expense_id: expenseId, target_id: secondItem }),
+    expect.objectContaining({ expense_id: secondExpense, target_id: item }),
+  ]));
+  expect(reopened.sql.prepare("SELECT * FROM ledger_expenses ORDER BY id").all()).toEqual(financialRows);
+  await reopened.repo.revoke(cleanCtx, 2);
+  await expect(reopened.repo.readExpenseItemChoices(cleanCtx, item)).rejects.toThrow();
+});
+
 describe("Core SQLite54 account partition and durable offline foundation", () => {
   it("rejects stale generations, invalid certificates and duplicate accepted actor bindings for connections", async () => {
     const f = fixture(),

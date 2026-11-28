@@ -1,9 +1,10 @@
+import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { coreDateBoundary } from "@/domain/trip/tripCoreV2Temporal";
 import { coreDefaults, corePlaceSchema } from "@/domain/trip/tripCoreV2";
-import { createNormalTripSyncWake } from "./tripNormalSync";
+import { cloudSourceP1QueueSql, createNormalTripSyncWake } from "./tripNormalSync";
 function fixture() {
   const accountId = randomUUID(),
     tripId = randomUUID(),
@@ -40,6 +41,7 @@ function fixture() {
     runMetadata: vi.fn().mockResolvedValue({}),
     runPerson: vi.fn().mockResolvedValue({}),
     runP1: vi.fn().mockResolvedValue({}),
+    isAcceptedExpenseItem: vi.fn(async (_trip: string, _item: string) => false),
     isManualItem: vi.fn().mockResolvedValue(false),
     participantsReady: vi.fn().mockResolvedValue(false),
   };
@@ -1386,4 +1388,67 @@ it("selects the independent Flight Journey operation from the original Trip queu
     operationId,
   });
   expect(f.deps.isManualItem).not.toHaveBeenCalled();
+});
+
+it.each(["LINK_EXPENSE", "UNLINK_EXPENSE", "RETAINED"] as const)(
+  "wakes the original %s relation using the owning Item for new admission",
+  async (variant) => {
+    const f = fixture();
+    const operationId = randomUUID(), itemId = randomUUID(), linkId = randomUUID();
+    const recovering = variant === "RETAINED";
+    const unlink = variant === "UNLINK_EXPENSE";
+    const command = {
+      contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
+      command: unlink ? "UNLINK_EXPENSE" : "LINK_EXPENSE",
+      target: { kind: "EXPENSE_LINK", id: linkId },
+      baseVector: [{ kind: "EXPENSE_LINK", id: linkId, revision: unlink ? 1 : null },
+        { kind: "ITEM", id: itemId, revision: unlink ? 2 : 1 }],
+      admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+      payload: { expenseId: randomUUID(), targetKind: "ITEM", targetId: itemId, expectedExpenseRevision: 1 },
+    };
+    f.deps.database.getAllAsync.mockReset().mockResolvedValueOnce([]).mockResolvedValue([{
+      ...f.create, id: operationId, entity_id: linkId, idempotency_key: operationId,
+      entity_type: "TRIP_CORE_V2", operation_type: "CORE_V2_COMMAND",
+      payload_json: JSON.stringify(command), attempt_count: recovering ? 1 : 0,
+      intent_state: recovering ? "IN_FLIGHT" : "PENDING",
+    }]);
+    f.deps.isAcceptedExpenseItem.mockImplementation(async (_trip, id) => !recovering && id === itemId);
+    f.deps.participantsReady.mockResolvedValue(!recovering);
+    await f.run();
+    expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({
+      accountId: f.accountId, tripId: f.tripId, operationId,
+    });
+    expect(f.deps.isManualItem).not.toHaveBeenCalled();
+    if (recovering) expect(f.deps.isAcceptedExpenseItem).not.toHaveBeenCalled();
+    else expect(f.deps.isAcceptedExpenseItem).toHaveBeenCalledWith(f.tripId, itemId);
+  },
+);
+
+it("selects accepted relation work on an older Trip without admitting other old commands", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE local_trip_containers(account_id, id, create_operation_id);
+      CREATE TABLE sync_operations(id, owner_user_id, trip_id, created_at, entity_type, operation_type, status);
+      CREATE TABLE trip_core_pending_intents(queue_operation_id, account_id, trip_id, state, reconciled_revision, canonical_intent_text);
+      INSERT INTO local_trip_containers VALUES('actor','old','old-create');
+    `);
+    const row = db.prepare(
+      "INSERT INTO sync_operations VALUES (?,?,'old','2026-10-01','TRIP_CORE_V2','CORE_V2_COMMAND','PENDING')",
+    );
+    const intent = db.prepare(
+      "INSERT INTO trip_core_pending_intents VALUES (?,?,'old','BLOCKED',NULL,?)",
+    );
+    for (const [id, actor, command] of [
+      ["link", "actor", "LINK_EXPENSE"], ["unlink", "actor", "UNLINK_EXPENSE"],
+      ["other", "actor", "SET_ITEM_TEXT"], ["foreign", "foreign", "LINK_EXPENSE"],
+    ]) {
+      row.run(id, actor);
+      intent.run(id, actor, JSON.stringify({ command }));
+    }
+    const selected = db.prepare(cloudSourceP1QueueSql).all("actor", "2026-11-01");
+    expect(selected.map((r) => r.id)).toEqual(["link", "unlink"]);
+  } finally {
+    db.close();
+  }
 });

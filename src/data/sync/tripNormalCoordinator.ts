@@ -1,7 +1,6 @@
 import { createTripInstructionCorrectionLifecycle } from "./tripInstructionCorrectionLifecycle";
 import { resolveCoreInstructionParentForSubmit } from "@/domain/trip/tripCoreInstructionParent";
 import { createAccountProfileRepository } from "../auth/accountProfileRepository";
-import { coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCreate";
 import {
@@ -32,6 +31,7 @@ import {
   isManualLocalDocumentCommand,
   cloudManualCreatePerson,
   acceptedEditFamilies,
+  expenseRelationItem,
   type NormalTripSyncScope,
 } from "./tripNormalSync";
 import { createNativeTripCreateSyncRunner } from "./tripCreateCoordinator";
@@ -44,6 +44,7 @@ import {
 import { createSyncOperationRepository } from "./syncOperationRepository";
 import { createCoreV2Transport } from "../api/tripCoreV2Transport";
 import { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
+import { acceptedEditableCoreItem } from "@/domain/trip/tripCoreV2Views";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { p1SharedParticipantsReady } from "./p1SharedParticipantQualification";
@@ -86,23 +87,11 @@ export function createNativeNormalTripSyncRunner(
     const acceptedEditableItem = async (
       context: AccountRequestContext,
       itemId: string,
-      family: (typeof acceptedEditFamilies)[number],
+      family?: (typeof acceptedEditFamilies)[number],
     ) => {
       const snapshot = await core.acceptedSnapshot(context);
       await assertAccountRequestContext(account, requireActiveUserId);
-      const item = snapshot?.graph.itinerary_events.find((row) => row.id === itemId);
-      return snapshot?.certificate &&
-        item?.experience_family === family &&
-        item.owner_account_id === context.accountId &&
-        item.hidden_at === null &&
-        item.status !== "cancelled" &&
-        item.status !== "skipped" &&
-        snapshot.actor.active &&
-        snapshot.actor.accountId === context.accountId &&
-        snapshot.actor.tripId === context.tripId &&
-        coreCanManage(snapshot.graph, snapshot.actor, "ITEM", item)
-        ? item
-        : null;
+      return acceptedEditableCoreItem(snapshot, context, itemId, family);
     };
     const instructionParent = async (
       tripId: string,
@@ -285,7 +274,14 @@ export function createNativeNormalTripSyncRunner(
               );
               await assertAccountRequestContext(account, requireActiveUserId);
               const createPerson = cloudManualCreatePerson(command);
-              if (isManualInstructionEditCommand(command)) {
+              const expenseItem = expenseRelationItem(command);
+              if (expenseItem) {
+                const item = await acceptedEditableItem(context, expenseItem);
+                if (!item || !command.baseVector.some(
+                  (base) => base.kind === "ITEM" && base.id === expenseItem &&
+                    base.revision === item.semantic_revision,
+                )) throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
+              } else if (isManualInstructionEditCommand(command)) {
                 const parent = await instructionParent(context.tripId, command);
                 if (
                   !parent ||
@@ -463,15 +459,18 @@ export function createNativeNormalTripSyncRunner(
             );
           return !!item;
         },
+        isAcceptedExpenseItem: async (tripId, itemId) =>
+          !!(await acceptedEditableItem(await core.captureContext(tripId), itemId)),
         participantsReady: async (tripId, command) => {
           const context = await core.captureContext(tripId);
           const instruction = isManualInstructionEditCommand(command)
             ? await instructionParent(tripId, command)
             : null;
           if (isManualInstructionEditCommand(command) && !instruction) return false;
+          const expenseItemId = expenseRelationItem(command);
           const pending = await core.pending(
             context,
-            instruction ? undefined : command.operationId,
+            instruction || expenseItemId ? undefined : command.operationId,
           );
           const index = pending.findIndex(
             (intent) => intent.command.operationId === command.operationId,
@@ -492,6 +491,9 @@ export function createNativeNormalTripSyncRunner(
                 (intent) =>
                   (intent.command.target.id === command.target.id ||
                     journeyItems?.has(intent.command.target.id) ||
+                    (expenseItemId && intent.command.baseVector.some(
+                      (base) => base.kind === "ITEM" && base.id === expenseItemId,
+                    )) ||
                     (instruction &&
                       intent.command.baseVector.some(
                         (base) =>

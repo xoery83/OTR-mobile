@@ -47,7 +47,7 @@ import {
   type CoreGraph,
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreMirrorKey, validateCoreGraph } from "../../domain/trip/tripCoreV2Graph";
-import { projectCoreItem } from "../../domain/trip/tripCoreV2Views";
+import { acceptedEditableCoreItem, projectCoreItem } from "../../domain/trip/tripCoreV2Views";
 import type { CoreReadTransport } from "../api/tripCoreV2Transport";
 import { projectCoreDay } from "../../domain/trip/tripCoreV2Day";
 import type { ImportHash } from "../../domain/trip/flightImportReview";
@@ -57,6 +57,7 @@ import {
 } from "../sync/syncOperationRepository";
 import { announceLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
 import { readLocalManualSnapshotWithinTransaction } from "./tripLocalManualReadRepository";
+import { readLedgerExpenseLinkChoices } from "./ledgerExpenseRepository";
 // Private negative replay fence. Never hydrate from a DTO or persisted claim.
 const correctionModuleIncarnation = createUuid();
 export type CoreCorrectionClaim = Readonly<{
@@ -737,6 +738,95 @@ export function createTripCoreV2Repository(
     await assertContext(ctx);
     announceLedgerQueueWorkAvailable();
     return result!;
+  }
+  async function expenseChoicesWithinTransaction(ctx: AccountRequestContext, itemId: string) {
+    const snapshot = await acceptedWithinTransaction(ctx);
+    const item = acceptedEditableCoreItem(snapshot, ctx, itemId);
+    if (!snapshot || !item || !snapshot.actor.personId) return null;
+    const expenses = await readLedgerExpenseLinkChoices(
+      database, ctx.accountId, ctx.tripId, snapshot.actor.personId,
+    );
+    const links = snapshot.graph.expense_links.filter((row) =>
+      row.journey_id === ctx.tripId && row.type === "ITINERARY_EVENT" && row.target_id === itemId);
+    const latest = await database.getFirstAsync<{
+      operation_id: string;
+      state: string;
+      reconciled_revision: number | null;
+    }>(
+      `SELECT operation_id,state,reconciled_revision FROM trip_core_pending_intents
+       WHERE account_id=? AND trip_id=?
+         AND json_extract(canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE')
+         AND json_extract(canonical_intent_text,'$.payload.targetId')=?
+       ORDER BY (reconciled_revision IS NULL AND state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')) DESC,
+         created_at DESC,operation_id DESC LIMIT 1`,
+      ctx.accountId, ctx.tripId, itemId,
+    );
+    await assertContext(ctx);
+    return {
+      itemRevision: Number(item.semantic_revision),
+      accessRevision: snapshot.certificate.access_revision,
+      pending: latest && latest.reconciled_revision === null &&
+        ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(latest.state)
+        ? latest.operation_id : null,
+      needsReview: latest?.state === "CONFLICT" || latest?.state === "REVIEW",
+      choices: expenses.map((expense) => {
+        const link = links.find((row) => row.expense_id === expense.expenseId);
+        return { ...expense, linkId: typeof link?.id === "string" ? link.id : null };
+      }),
+    };
+  }
+  async function readExpenseItemChoices(ctx: AccountRequestContext, itemId: string) {
+    coreUuid.parse(itemId);
+    return withAccountApplyGate(async () => {
+      let result!: Awaited<ReturnType<typeof expenseChoicesWithinTransaction>>;
+      await database.withTransactionAsync(async () => {
+        result = await expenseChoicesWithinTransaction(ctx, itemId);
+      });
+      return result;
+    });
+  }
+  async function enqueueExpenseItemRelation(
+    ctx: AccountRequestContext,
+    itemId: string,
+    expected: { itemRevision: number; accessRevision: number; expenseId: string;
+      expenseRevision: number; linkId: string | null },
+  ) {
+    coreUuid.parse(itemId);
+    coreUuid.parse(expected.expenseId);
+    return withAccountApplyGate(async () => {
+      let operationId: string | null = null;
+      await database.withTransactionAsync(async () => {
+        const state = await expenseChoicesWithinTransaction(ctx, itemId);
+        const expense = state?.choices.find((choice) => choice.expenseId === expected.expenseId);
+        if (!state || !expense ||
+            state.itemRevision !== expected.itemRevision ||
+            state.accessRevision !== expected.accessRevision ||
+            expense.expenseRevision !== expected.expenseRevision ||
+            expense.linkId !== expected.linkId)
+          throw Error("CORE_EXPENSE_LINK_STALE");
+        if (state.pending) throw Error("CORE_EXPENSE_LINK_PENDING");
+        const linkId = expense.linkId ?? createUuid();
+        const saved = await enqueueWithinTransaction(ctx, {
+          contractVersion: 2,
+          intentVersion: 2,
+          operationId: createUuid(),
+          tripId: ctx.tripId,
+          command: expense.linkId ? "UNLINK_EXPENSE" : "LINK_EXPENSE",
+          target: { kind: "EXPENSE_LINK", id: linkId },
+          baseVector: [
+            { kind: "EXPENSE_LINK", id: linkId, revision: expense.linkId ? 1 : null },
+            { kind: "ITEM", id: itemId, revision: state.itemRevision },
+          ],
+          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+          payload: { expenseId: expense.expenseId, targetKind: "ITEM", targetId: itemId,
+            expectedExpenseRevision: expense.expenseRevision },
+        });
+        operationId = saved.operationId;
+      });
+      await assertContext(ctx);
+      if (!operationId) throw Error("CORE_EXPENSE_LINK_UNAVAILABLE");
+      return operationId;
+    }, () => announceLedgerQueueWorkAvailable());
   }
   async function enqueueConfirmedItemDocuments(
     ctx: AccountRequestContext,
@@ -2723,6 +2813,8 @@ export function createTripCoreV2Repository(
     resume,
     enqueue,
     enqueueConfirmedItemDocuments,
+    readExpenseItemChoices,
+    enqueueExpenseItemRelation,
     readP1DocumentLinkChoices,
     enqueueP1DocumentLink,
     commitManualBatch,

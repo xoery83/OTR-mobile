@@ -1,6 +1,7 @@
 import { upgradeLegacyP5Identity } from "./p5Identity";
 import {
   coreCanRead,
+  coreCanManage,
   type CoreActor,
   type CoreGraph,
   type CoreRow,
@@ -12,6 +13,29 @@ import {
   type CoreDayRow,
 } from "./tripCoreV2Day";
 import { coreStoredBoundary } from "./tripCoreV2Temporal";
+
+export function acceptedEditableCoreItem(
+  snapshot: { graph: CoreGraph; actor: CoreActor; certificate: unknown } | null,
+  context: { accountId: string; tripId: string },
+  itemId: string,
+  family?: string,
+) {
+  const item = snapshot?.graph.itinerary_events.find((row) => row.id === itemId);
+  return snapshot?.certificate &&
+    item &&
+    item.trip_id === context.tripId &&
+    (family === undefined || item.experience_family === family) &&
+    item.owner_account_id === context.accountId &&
+    item.hidden_at === null &&
+    item.status !== "cancelled" &&
+    item.status !== "skipped" &&
+    snapshot.actor.active &&
+    snapshot.actor.accountId === context.accountId &&
+    snapshot.actor.tripId === context.tripId &&
+    coreCanManage(snapshot.graph, snapshot.actor, "ITEM", item)
+    ? item
+    : null;
+}
 
 const select = (row: CoreRow | undefined, fields: readonly string[]) =>
   Object.fromEntries(
