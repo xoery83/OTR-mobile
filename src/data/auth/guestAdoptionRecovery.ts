@@ -30,7 +30,7 @@ const transitionSchema = binding.extend({
   checkpoint: z.enum(["PUBLISH_REQUESTED", "CANCELLED"]),
   preparationSha256: digest,
 });
-export type GuestRecoveryCheckpoint = "prepared" | "publish-requested" | "cancelled" | "cancellation-receipt";
+export type GuestRecoveryCheckpoint = "prepared" | "publish-requested" | "cancelled" | "cancellation-receipt" | "capture-mapped" | "capture-restored";
 export type GuestRecoveryFiles = {
   listAttempts(): Promise<string[]>;
   read(adoptionId: string, checkpoint: GuestRecoveryCheckpoint): Promise<string | null>;
@@ -92,12 +92,16 @@ export function createGuestAdoptionRecovery(deps: {
   async function read(adoptionId: string, targetAccountId?: string) {
     coreUuid.parse(adoptionId);
     if (targetAccountId !== undefined) coreUuid.parse(targetAccountId);
-    const [raw, publish, cancel, cancellation] = await Promise.all([
+    const [raw, publish, cancel, cancellation, captureMapped, captureRestored] = await Promise.all([
       deps.files.read(adoptionId, "prepared"),
       deps.files.read(adoptionId, "publish-requested"),
       deps.files.read(adoptionId, "cancelled"),
       deps.files.read(adoptionId, "cancellation-receipt"),
+      deps.files.read(adoptionId, "capture-mapped"),
+      deps.files.read(adoptionId, "capture-restored"),
     ]);
+    if (captureMapped !== null || captureRestored !== null)
+      throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
     if (raw === null) {
       if (publish !== null || cancel !== null || cancellation !== null)
         throw Error("GUEST_ADOPTION_RECOVERY_ORPHAN");

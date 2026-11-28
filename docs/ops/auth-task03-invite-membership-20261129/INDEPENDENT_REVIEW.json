@@ -1,0 +1,39 @@
+{
+  "verdict": "SCOPED_SOURCE_AND_ISOLATED_LOCAL_PASS",
+  "base": "b760596b9",
+  "scope": "Task03 exact Claim own-Person guard, reused v4 removal checkpoint and Core repeated denial no-op changes",
+  "pins": {
+    "src/features/people/claimResolutionController.ts": "898372110a9fa646f027faf7dde37c553e852235cc0ad5229f04a63b594a5a0a",
+    "src/features/people/claimResolutionController.test.ts": "612998c46592889accabfa47b2775e87c43653ceaa089caddcfd2ee82f9eddf8",
+    "src/data/repositories/memberClaimAttemptRepository.ts": "6d90138144ca21c3b600d00a25b5557bbb707faaf172d169c965b514935a92c7",
+    "src/data/repositories/memberRemovalAttempt.test.ts": "52da0fb96a8cac459c1521f3bdb0537c9adc91c9b5e2cb59746a699ae7e562f3",
+    "src/data/repositories/tripCoreV2Repository.ts": "52e4c40a20678e680b5bfc1ede9848dde623b0490a305ae0a27dc34289b15b64",
+    "src/data/repositories/tripCoreV2Repository.test.ts": "4dd8ec57ff575d3fe8202d41d3a8573050ed61e20c9796d86edbf3198ac76c15"
+  },
+  "findings": [],
+  "independentValidation": {
+    "command": "npx vitest run --configLoader runner src/features/people/claimResolutionController.test.ts src/data/repositories/memberRemovalAttempt.test.ts src/data/repositories/tripCoreV2Repository.test.ts",
+    "result": "142 passed across3files; Core suite uses actual isolated SQLite"
+  },
+  "checked": [
+    "CONSENT original command establishes claimant requirement even when history reader is unavailable; mismatched connected Person keeps LINKED original receipt and blocks verified state/clear until certified own-Person read succeeds",
+    "v4 uses existing account/trip secure slot, retains original before dispatch, rejects competing versions/archived IDs, validates full original-bound Receipt/hash, archives before deleting active slot; UNKNOWN/absent recovery never resubmits",
+    "Concurrent removal intent attempts dispatch once; postcommit local receipt save failure preserves original for receipt recovery; stale Account generation rejects result apply; default removal capability stays closed",
+    "Core repeated deny no-op requires account/trip stored scope already revoked with equal or greater access revision, read inside same Account gate/SQLite transaction; first/higher denial preserves fencing and queue-blocking behavior",
+    "No GuestTask02 changes inspected or modified; existing Owner authority/transport/server permissions are unchanged and not newly qualified by this local review"
+  ],
+  "limits": [
+    "Removal transport/authority outcomes in checkpoint tests are mocks; no MemberRemoval Hosted/Native E2E or server authorization is proved",
+    "Core owning writer final review remains separate",
+    "No Hosted, PG or device actions performed; no source modified"
+  ],
+  "incrementalValidation": {
+    "scope": "Only two new memberRemovalAttempt tests; five previously reviewed files hash-identical",
+    "command": "npx vitest run --configLoader runner src/data/repositories/memberRemovalAttempt.test.ts",
+    "result": "7 passed; original142-suite evidence retained, previously removal5",
+    "details": [
+      "Actual temporary disk storage with repository re-instantiation retains UNKNOWN original and archives recovered receipt without second mutation dispatch; not a new OS process",
+      "Wrong Trip/self removal reject before storage/dispatch; B scoped slot hides A original and cannot recover using A context"
+    ]
+  }
+}

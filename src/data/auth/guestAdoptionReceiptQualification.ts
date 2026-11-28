@@ -87,6 +87,22 @@ export async function qualifyGuestAdoptionReceiptForRecovery(
   if (preparation.drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
   if (receipt.preparationSha256 !== checkpoint.sha256)
     throw Error("GUEST_ADOPTION_RECEIPT_PREPARATION_MISMATCH");
+  await verifyGuestAdoptionReceiptCoverage(source, receipt, hash);
+
+  return Object.freeze({
+    receipt,
+    authority: "NONE" as const,
+    nextAction: "VERIFY_PUBLISHED_READBACK" as const,
+  });
+}
+
+// Shared Trip/Person/P1 coverage only; callers validate their own versioned provenance.
+export async function verifyGuestAdoptionReceiptCoverage(
+  source: Pick<Awaited<ReturnType<typeof verifyGuestSourceCheckpoint>>, "trips">,
+  receipt: Pick<Extract<import("@/domain/auth/guestAdoptionReceipt").GuestAdoptionReceipt, { outcome: "PUBLISHED" }>, "trips">,
+  hash: (bytes: Uint8Array) => Promise<string>,
+) {
+  const canonical = (value: unknown) => canonicalCoreJson(value as Json);
   const fail = () => {
     throw Error("GUEST_ADOPTION_RECEIPT_COVERAGE_MISMATCH");
   };
@@ -159,9 +175,4 @@ export async function qualifyGuestAdoptionReceiptForRecovery(
         fail();
     }
   }
-  return Object.freeze({
-    receipt,
-    authority: "NONE" as const,
-    nextAction: "VERIFY_PUBLISHED_READBACK" as const,
-  });
 }

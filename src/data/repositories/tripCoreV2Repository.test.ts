@@ -807,6 +807,29 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
     await expect(f.repo.beginRefresh(ctx, 1)).rejects.toThrow("CORE_ACCESS_REVOKED");
     expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
   });
+  it("does not advance the revoked scope again for identical or older self-denial evidence", async () => {
+    const f = fixture(), ctx = await f.repo.captureContext(trip);
+    const bundle = await collection();
+    await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+    await f.repo.enqueue(ctx, sparse());
+    await f.repo.revoke(ctx, 8);
+    const snapshot = () => ({
+      scope: f.sql.prepare("SELECT * FROM trip_core_scopes WHERE account_id=? AND trip_id=?").get(account, trip),
+      queue: f.sql.prepare("SELECT * FROM sync_operations WHERE owner_user_id=? AND trip_id=?").all(account, trip),
+    });
+    const denied = snapshot();
+    await f.repo.revoke(ctx, 8);
+    await f.repo.revoke(ctx, 7);
+    expect(snapshot()).toEqual(denied);
+    await expect(f.repo.readGraph(ctx)).rejects.toThrow("CORE_ACCESS_REVOKED");
+    await f.repo.revoke(ctx, 9);
+    expect(snapshot().scope).toMatchObject({
+      revoked: 1, access_revision: 9,
+      refresh_generation: Number(denied.scope?.refresh_generation) + 1,
+    });
+    const other = await f.repo.captureContext(randomUUID());
+    await expect(f.repo.beginRefresh(other, 1)).resolves.toBeDefined();
+  });
   it("never treats missing or damaged pages as absence", async () => {
     const f = fixture(),
       ctx = await f.repo.captureContext(trip),

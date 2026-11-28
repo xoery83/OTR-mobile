@@ -6,11 +6,16 @@ import {
   readCaptureDraftPreview,
   retainCaptureDraftSelection,
   saveCaptureDraft,
+  adoptCaptureDraft,
 } from "./captureDraftRepository";
+import { captureAccountRequestContext } from "../auth/accountRequestContext";
+import { advanceAccountGeneration } from "../auth/accountGeneration";
 
 const storage = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   root: "file:///app/Documents",
+  onBytes: null as ((uri: string) => void) | null,
+  beforeMove: null as ((source: string, destination: string) => void) | null,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => randomUUID() }));
 vi.mock("expo-file-system", () => {
@@ -46,6 +51,7 @@ vi.mock("expo-file-system", () => {
       );
     }
     async bytes() {
+      storage.onBytes?.(this.uri);
       if (!this.exists) throw Error("missing");
       return storage.files.get(this.uri)!.slice();
     }
@@ -59,6 +65,7 @@ vi.mock("expo-file-system", () => {
       storage.files.set(next.uri, storage.files.get(this.uri)!.slice());
     }
     move(next: File, options: { overwrite: boolean }) {
+      storage.beforeMove?.(this.uri, next.uri);
       if (next.exists && !options.overwrite) throw Error("exists");
       storage.files.set(next.uri, storage.files.get(this.uri)!);
       storage.files.delete(this.uri);
@@ -89,6 +96,111 @@ const other = "20000000-0000-4000-8000-000000000002";
 beforeEach(() => {
   storage.files.clear();
   storage.root = "file:///app/Documents";
+  storage.onBytes = null; storage.beforeMove = null;
+});
+
+async function adoption() {
+  let accountId = other;
+  const account = async () => accountId;
+  const target = { ...owner, accountId };
+  const context = await captureAccountRequestContext(owner.tripPrior, account);
+  const assertSourceGuest = vi.fn(async () => {}); // Synthetic frozen-source Auth capability.
+  const auth = { context, account, assertSourceGuest };
+  return { target, auth, run: () => adoptCaptureDraft(owner, target, auth),
+    switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
+}
+
+it("adopts the existing draft and original store without new formats, changed staging IDs or source deletion", async () => {
+  const { selection } = await draft(), a = await adoption();
+  const before = [...storage.files].filter(([path]) => path.includes(owner.accountId)).map(([path, bytes]) => [path, [...bytes]]);
+  const restored = (await a.run())!;
+  expect(restored.editorText).toBe("Additional note"); expect(restored.items[0].stagingId).toBe(1);
+  expect(restored.items[0]).toMatchObject({ draftOriginal: selection.draftOriginal, availability: "unverified" });
+  expect(await readCaptureDraftPreview(a.target.accountId, restored.items[0])).toEqual({ text: "Original travel text" });
+  expect([...storage.files].filter(([path]) => path.includes(owner.accountId)).map(([path, bytes]) => [path, [...bytes]])).toEqual(before);
+  const exact = new Map(storage.files); await a.run(); expect(storage.files).toEqual(exact);
+  expect((await readCaptureDraft(owner))?.items[0].stagingId).toBe(restored.items[0].stagingId);
+});
+
+it.each(["optional-file-metadata", "clipboard-placeholder"])("keeps raw schema1 metadata instead of treating the UI projection as the source: %s", async kind => {
+  const { staging, selection } = await draft(), a = await adoption();
+  if (kind === "clipboard-placeholder") {
+    staging.stagePastedImages([{ token: "temporary-only", uri: "file:///paste/old.png", byteSize: 5,
+      mimeType: "image/png", source: "clipboard", representation: "item-provider" }], () => {});
+    saveCaptureDraft(owner, staging.getDraftSnapshot());
+  }
+  const path = [...storage.files.keys()].find(p => p.includes(owner.accountId) && p.endsWith(".json"))!;
+  const raw = JSON.parse(new TextDecoder().decode(storage.files.get(path)!));
+  if (kind === "optional-file-metadata") { delete raw.items[0].name; delete raw.items[0].typeHint; }
+  else raw.items.find((i: { source: string }) => i.source === "clipboard").name = " Original clipboard name ";
+  storage.files.set(path, new TextEncoder().encode(JSON.stringify(raw)));
+  const sourceBytes = storage.files.get(path)!.slice();
+  const restored = (await a.run())!;
+  const targetPath = [...storage.files.keys()].find(p => p.includes(a.target.accountId) && p.endsWith(".json"))!;
+  expect(JSON.parse(new TextDecoder().decode(storage.files.get(targetPath)!))).toEqual({ ...raw, owner: a.target });
+  expect(storage.files.get(path)).toEqual(sourceBytes);
+  if (kind === "optional-file-metadata") expect(restored.items[0]).toMatchObject({ draftOriginal: selection.draftOriginal });
+  else expect(restored.items.find(i => i.source === "clipboard")).toMatchObject({ availability: "unavailable", token: "", temporaryUri: "" });
+  const exact = new Map(storage.files); await a.run(); expect(storage.files).toEqual(exact);
+});
+
+it("retries a local draft-save interruption using the same original hashes and existing storage", async () => {
+  await draft(); const a = await adoption(); let fail = true;
+  storage.beforeMove = (_source, target) => { if (fail && target.includes(a.target.accountId) && target.endsWith(".json")) {
+    fail = false; throw Error("INTERRUPTED_DRAFT_SAVE");
+  } };
+  await expect(a.run()).rejects.toThrow("INTERRUPTED_DRAFT_SAVE");
+  expect(await readCaptureDraft(a.target)).toBeNull();
+  expect((await readCaptureDraft(owner))?.editorText).toBe("Additional note");
+  expect((await a.run())?.items).toHaveLength(1);
+  const retained = [...storage.files.keys()].filter(path => path.includes(`import-originals/${a.target.accountId}/`));
+  expect(retained).toHaveLength(1);
+});
+
+it("does not install a magic-input record rejected by the existing normal reader", async () => {
+  await draft(); const a = await adoption();
+  const path = [...storage.files.keys()].find(p => p.includes(owner.accountId) && p.endsWith(".json"))!;
+  const raw = JSON.parse(new TextDecoder().decode(storage.files.get(path)!));
+  raw.items = [{ stagingId: 1, source: "magic_input" }]; // Missing required text, despite generic item shape.
+  storage.files.set(path, new TextEncoder().encode(JSON.stringify(raw)));
+  await expect(a.run()).rejects.toThrow("CAPTURE_DRAFT_INVALID");
+  expect(await readCaptureDraft(a.target)).toBeNull();
+  expect([...storage.files.keys()].some(p => p.includes(a.target.accountId))).toBe(false);
+});
+
+it.each(["source", "target"])("does not overwrite %s edited during the copy", async edit => {
+  const { staging } = await draft(), a = await adoption(); let changed = false;
+  storage.onBytes = path => {
+    if (changed || !path.includes(`import-originals/${owner.accountId}/`)) return;
+    changed = true; staging.setEditorText("Newer user draft");
+    saveCaptureDraft(edit === "source" ? owner : a.target, staging.getDraftSnapshot());
+  };
+  await expect(a.run()).rejects.toThrow(edit === "source" ? "SOURCE_CHANGED" : "TARGET_CONFLICT");
+  expect((await readCaptureDraft(edit === "source" ? owner : a.target))?.editorText).toBe("Newer user draft");
+  expect((await readCaptureDraft(edit === "source" ? a.target : owner))?.editorText ?? "Additional note").toBe("Additional note");
+});
+
+it("keeps a conflicting target fallback and refuses a wrong target/Trip scope", async () => {
+  const { staging } = await draft(), a = await adoption();
+  staging.setEditorText("Target private draft"); saveCaptureDraft(a.target, staging.getDraftSnapshot());
+  staging.setEditorText("Latest target"); saveCaptureDraft(a.target, staging.getDraftSnapshot());
+  const path = [...storage.files.keys()].find(p => p.includes(a.target.accountId) && p.endsWith(".json"))!;
+  storage.files.set(path, new TextEncoder().encode("{interrupted"));
+  await expect(a.run()).rejects.toThrow("TARGET_CONFLICT");
+  expect((await readCaptureDraft(a.target))?.editorText).toBe("Target private draft");
+  await expect(adoptCaptureDraft(owner, { ...a.target, accountId: randomUUID() }, a.auth)).rejects.toThrow("ADOPTION_SCOPE");
+  await expect(adoptCaptureDraft(owner, { ...a.target, tripPrior: randomUUID() }, a.auth)).rejects.toThrow("ADOPTION_SCOPE");
+});
+
+it("fences Account changes, missing originals and revoked source ownership before installing any target draft", async () => {
+  const { selection } = await draft(), a = await adoption(); let changed = false;
+  storage.onBytes = path => { if (!changed && path.includes(`import-originals/${owner.accountId}/`)) { changed = true; a.switch(); } };
+  await expect(a.run()).rejects.toThrow(); expect(await readCaptureDraft(a.target)).toBeNull();
+  storage.onBytes = null; const b = await adoption(); storage.files.delete(selection.temporaryUri!);
+  await expect(b.run()).rejects.toThrow("FILE_UNAVAILABLE"); expect(await readCaptureDraft(b.target)).toBeNull();
+  b.auth.assertSourceGuest.mockRejectedValueOnce(Error("SOURCE_NOT_GUEST"));
+  await expect(b.run()).rejects.toThrow("SOURCE_NOT_GUEST");
+  expect((await readCaptureDraft(owner))?.items[0]).toMatchObject({ availability: "unavailable" });
 });
 async function draft() {
   storage.files.set(

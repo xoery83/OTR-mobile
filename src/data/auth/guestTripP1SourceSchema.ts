@@ -93,6 +93,23 @@ export async function verifyGuestSourceCheckpoint(
   )
     fail();
 
+  await verifyGuestTripP1Records(source);
+  return source;
+}
+
+export const guestTripP1RecordsSchema = sourceSchema.pick({
+  sourceGuestLocalId: true,
+  totals: true,
+  trips: true,
+});
+
+// Business identity checks shared by explicitly different source envelopes.
+export async function verifyGuestTripP1Records(
+  source: z.infer<typeof guestTripP1RecordsSchema>,
+) {
+  const fail = () => {
+    throw Error("GUEST_ADOPTION_RECOVERY_SOURCE_PIN");
+  };
   const operations = new Set<string>(),
     queue = new Set<string>(),
     people = new Set<string>();

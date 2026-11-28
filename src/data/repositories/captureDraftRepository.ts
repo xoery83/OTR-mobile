@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 import { z } from "zod";
 import { randomUUID } from "expo-crypto";
+import { assertAccountRequestContext, withAccountApplyGate, type AccountScope } from "../auth/accountRequestContext";
 import {
   importOriginalUri,
   readImportOriginal,
@@ -76,11 +77,7 @@ export async function retainCaptureDraftSelection(
   };
 }
 
-export function saveCaptureDraft(
-  owner: CaptureDraftOwner,
-  snapshot: CaptureDraftSnapshot,
-) {
-  const { directory, file, previous } = record(owner);
+export function saveCaptureDraft(owner: CaptureDraftOwner, snapshot: CaptureDraftSnapshot) {
   const value = draftSchema.parse({
     version: 1,
     owner,
@@ -98,12 +95,18 @@ export function saveCaptureDraft(
           },
     ),
   });
+  writePersistedDraft(value);
+}
+
+function writePersistedDraft(value: z.infer<typeof draftSchema>) {
+  const owner = value.owner;
+  const { directory, file, previous } = record(owner);
   directory.create({ idempotent: true, intermediates: true });
   const pending = new File(directory, `.pending-${randomUUID()}`);
   try {
     pending.create({ overwrite: false });
     pending.write(JSON.stringify(value));
-    if (!snapshot.items.length && !snapshot.editorText) {
+    if (!value.items.length && !value.editorText) {
       // Clear All must not resurrect the prior draft through the fallback.
       pending.copySync(previous, { overwrite: true });
     } else if (file.exists) {
@@ -205,6 +208,72 @@ export async function readCaptureDraft(
     selecting: false,
     error: null,
   };
+}
+
+// Local-only Guest handoff. Reuses the normal draft and original stores; never submits.
+// Auth supplies the frozen Guest lease and the verified target Account scope.
+export async function adoptCaptureDraft(
+  sourceInput: CaptureDraftOwner,
+  targetInput: CaptureDraftOwner,
+  auth: { context: AccountScope; account(): Promise<string>; assertSourceGuest(): Promise<void> },
+): Promise<CaptureDraftSnapshot | null> {
+  const source = ownerSchema.parse(sourceInput), target = ownerSchema.parse(targetInput);
+  const context = Object.freeze({ ...auth.context });
+  if (source.accountId === target.accountId || target.accountId !== context.accountId || source.tripPrior !== target.tripPrior)
+    throw Error("CAPTURE_DRAFT_ADOPTION_SCOPE");
+  async function current() {
+    await assertAccountRequestContext(context, auth.account);
+    await auth.assertSourceGuest();
+    await assertAccountRequestContext(context, auth.account);
+  }
+  function stored(owner: CaptureDraftOwner) {
+    const { file, previous } = record(owner);
+    let failure: unknown;
+    for (const candidate of [file, previous]) {
+      if (!candidate.exists) continue;
+      try {
+        if (candidate.size > 48 * 1024 * 1024) throw Error("CAPTURE_DRAFT_INVALID");
+        const value = draftSchema.parse(JSON.parse(candidate.textSync()));
+        if (value.owner.accountId !== owner.accountId || value.owner.tripPrior !== owner.tripPrior)
+          throw Error("CAPTURE_DRAFT_OWNER_MISMATCH");
+        return value;
+      } catch (error) { failure = error; }
+    }
+    if (failure) throw failure;
+    return null;
+  }
+  await current();
+  const original = stored(source);
+  if (!original) return null;
+  if (new Set(original.items.map(item => item.stagingId)).size !== original.items.length ||
+      original.items.some(item => item.source === "magic_input" && item.text === undefined))
+    throw Error("CAPTURE_DRAFT_INVALID");
+  // Preserve schema1's stored fields exactly, not readCaptureDraft's lossy UI projection.
+  const expected = draftSchema.parse({ ...original, owner: target });
+  // Partial original copies are harmless and idempotent; the draft is installed only after all verify.
+  for (const item of original.items) {
+    if (!item.original || item.source === "clipboard") continue;
+    const bytes = await readImportOriginal(source.accountId, item.original.sha256, item.original.byteCount);
+    await current();
+    if (!bytes) throw Error("CAPTURE_DRAFT_FILE_UNAVAILABLE");
+    await retainImportOriginal(target.accountId, item.original.sha256, bytes);
+    await current();
+  }
+  await withAccountApplyGate(async () => {
+    await current();
+    // No await between the final stored-field comparison and normal synchronous save.
+    if (JSON.stringify(stored(source)) !== JSON.stringify(original)) throw Error("CAPTURE_DRAFT_SOURCE_CHANGED");
+    const existing = stored(target);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(expected) &&
+        (existing.items.length || existing.editorText || existing.tripTarget))
+      throw Error("CAPTURE_DRAFT_TARGET_CONFLICT");
+    if (!existing || JSON.stringify(existing) !== JSON.stringify(expected)) writePersistedDraft(expected);
+    if (JSON.stringify(stored(target)) !== JSON.stringify(expected)) throw Error("CAPTURE_DRAFT_RESTORE_UNCONFIRMED");
+  });
+  await current();
+  const restored = await readCaptureDraft(target);
+  await current();
+  return restored;
 }
 
 export async function readCaptureDraftPreview(accountId: string, item: CaptureDraftItem) {

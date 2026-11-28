@@ -116,7 +116,10 @@ export function createClaimResolutionController(context: AccountRequestContext, 
     if (linked) {
       const read = refreshed ?? await certifiedPeople();
       const target = read.accepted.people.filter(person => person.personId === original.receipt!.effects.linkedPersonId && person.connected);
-      const claimant = model.getSnapshot().view?.snapshot.claimantAccountId === context.accountId;
+      // Consent's original command already proves this Actor is the claimant.
+      // A temporarily unavailable history view must not weaken the own-Person readback check.
+      const claimant = original.original.kind === "CONSENT_TO_RESOLUTION" ||
+        model.getSnapshot().view?.snapshot.claimantAccountId === context.accountId;
       const own = read.accepted.people.filter(person => person.isCurrentActor);
       if (target.length !== 1 || (claimant && (!target[0].isCurrentActor || own.length !== 1)))
         throw Error("CLAIM_RESOLUTION_MEMBER_READ_REQUIRED");

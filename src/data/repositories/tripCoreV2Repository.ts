@@ -2344,8 +2344,14 @@ export function createTripCoreV2Repository(
       throw new Error("INVALID_ACCESS_REVISION");
     await withAccountApplyGate(async () => {
       await assertContext(ctx);
-      ttrFence(database, ctx, true);
       await database.withTransactionAsync(async () => {
+        const prior = await database.getFirstAsync<{ revoked: number; access_revision: number }>(
+          "SELECT revoked,access_revision FROM trip_core_scopes WHERE account_id=? AND trip_id=?",
+          ctx.accountId, ctx.tripId,
+        );
+        // The first verified denial fences access; repeated evidence is already applied.
+        if (prior?.revoked === 1 && prior.access_revision >= accessRevision) return;
+        ttrFence(database, ctx, true);
         await database.runAsync(
           "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,?,1) ON CONFLICT(account_id,trip_id) DO UPDATE SET revoked=1,refresh_generation=refresh_generation+1,access_revision=MAX(access_revision,excluded.access_revision)",
           ctx.accountId,

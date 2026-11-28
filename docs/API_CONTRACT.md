@@ -1,3 +1,39 @@
+## Auth Task02 simplification — local repository changes, 29 November 2026
+
+No new network route, version or service. Capture recovery/4 now uses the existing
+Trip/P1 draft entry codec rather than requiring `drafts=[]`; old envelope meanings
+and hashes are retained. These are unsubmitted local drafts, not published Trip
+shells, authority grants or permission to replay pending operations.
+
+`captureDraftRepository.adoptCaptureDraft(sourceOwner,targetOwner,auth)` reuses
+the ordinary draft/schema1 and original store. Auth must provide a real frozen
+Guest guard and verified current target Account scope. Trip IDs do not change.
+Originals are hash-verified; the final source/target persisted-field comparison
+and existing atomic save have no intervening await. Target conflicts fail closed,
+identical recovery is a no-op, Guest source stays intact, and clipboard remains
+an unavailable placeholder. Runtime UI projections are not persisted CAS proof.
+
+The private Capture recovery composition no longer requalifies publication inside
+every local binding read or repeats completed destination verification. It still
+checks before target writes and completion; immutable acknowledgements and current
+Account/Trip access remain mandatory. No normal App/bootstrap mounting is added.
+
+## Guest Adoption post-publication local recovery — Auth Task01, 29 November 2026
+
+`createGuestCaptureAdoptionRecovery` is an unmounted Auth repository composition,
+not a new HTTP endpoint, sync engine or Session authority. `prepare` requires
+frozen source2/full-partition owning proofs; `resume` accepts only its existing
+recovery/4 checkpoint and requalifies the original PUBLISHED receipt2/plan before
+MAPPED, separate Capture restore and independent readback/RESTORED. The original
+receipt2 inventory is bound through preparation/partition digests; the adapter
+selects the exact existing local checkpoint DTO instead of forwarding extra keys.
+
+Completed acknowledgements select verify-only recovery; missing target data is an
+integrity error, never implicit recreation. UNKNOWN/cancelled/inconsistent history
+retains source and checkpoint. `LOCAL_READY/authority:NONE` cannot install Session,
+release Guest, grant permissions, create Source/Task/Document/Submit or publish.
+Actual v2 server authority/full partition and typed retainedRecovery remain closed.
+
 <!-- Import capability context repair, 28 October 2026 -->
 Reviewed Source dispatch may read existing `GET /v2/trips/:tripId/core/capabilities?operationId=<uuid>`
 for its exact durable operation. The normal authenticated Actor and Trip remain authoritative;
@@ -1538,6 +1574,23 @@ The optional `CoreHttpConnection.memberAccess` owns this branch. It is absent by
 Native validates the self-scoped observation and uses its own AccountRequestContext with the existing repository revoke transaction; Owner receipts cannot be installed under another Account. Original UNKNOWNs keep their operation/intent and are queried only;404/503 is not NoCommit.
 
 Definitions, exact closed installation/rollback renderer and acceptance boundaries: `docs/ops/core-member-revoke-20261104/CONTRACT.md`. This is Source-only: no protected Schema/EXEC installation, runtime activation, real member mutation or Native-device E2E is implied.
+
+
+### Auth local removal recovery and self-denial idempotence — 29 November 2026
+
+The existing Account/Trip attempt store reuses historical private slot variant4
+for original `REVOKE_LINKED_MEMBER_ACCESS` commands and exact validated receipts.
+Optional normal removal transport is absent by default. Persist before the initial
+POST; recover via original-operation GET only;404 does not authorize retry or
+clearing UNKNOWN. Archive a formal receipt before clearing active state. This adds
+no server wire version, route, authority, table or Member Removal UI.
+
+Existing self ACCESS_LOSS application is idempotent: within the same Account gate
+and SQLite transaction, an already-revoked scope with stored accessRevision at
+least the observed value needs no generation/fence/queue write. First and higher
+denials retain the existing revoke path. This is not regrant or epoch ordering.
+See `docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md` for evidence and
+remaining normal Native/Hosted qualifications.
 
 
 ### P5 legacy Manual compatibility — 21 November 2026

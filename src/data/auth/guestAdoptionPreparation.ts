@@ -62,6 +62,21 @@ export async function verifyGuestAdoptionDrafts(
     })
     .strip()
     .parse(input);
+  return verifyDraftEntries(value, value.schemaId === "otr.auth.guest-adoption-recovery/1");
+}
+
+// Reuse existing draft snapshots in both old recovery envelopes and the Capture partition.
+// No new draft format, persistence or executable operation is introduced.
+export const guestAdoptionDraftEntriesSchema = preparationFields.pick({
+  sourceGuestLocalId: true, tripIds: true, drafts: true,
+});
+export async function verifyGuestAdoptionDraftEntries(input: unknown) {
+  return verifyDraftEntries(guestAdoptionDraftEntriesSchema.strip().parse(input), false);
+}
+async function verifyDraftEntries(
+  value: z.infer<typeof guestAdoptionDraftEntriesSchema>,
+  p1Only: boolean,
+) {
   if (
     new Set(value.tripIds).size !== value.tripIds.length ||
     new Set(value.drafts.map((entry) => entry.id)).size !== value.drafts.length
@@ -69,7 +84,7 @@ export async function verifyGuestAdoptionDrafts(
     throw Error("GUEST_ADOPTION_RECOVERY_DUPLICATE");
   for (const entry of value.drafts) {
     const body = (
-      value.schemaId === "otr.auth.guest-adoption-recovery/1"
+      p1Only
         ? draft
         : z.union([draft, guestTripDraftSnapshotSchema])
     ).parse(JSON.parse(entry.canonicalText));
