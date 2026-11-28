@@ -78,8 +78,10 @@ export function createGuestCaptureAdoptionRecovery(deps: {
     ...deps.capture, context, getAccountId: deps.getAccountId, assertCurrent: current,
     async qualifyMapped() {
       await current();
-      const { preparation } = await checkpoint.read();
-      const mapped = await checkpoint.recordMapped(undefined);
+      // Private Capture instance: resume/recordRestored has just requalified publication.
+      // Re-reading local immutable binding here avoids another identical network qualification.
+      const { preparation, mapped } = await checkpoint.read();
+      if (!mapped) throw Error("GUEST_CAPTURE_MAPPING_REQUIRED");
       await current();
       return { preparation, mapped };
     },
@@ -88,16 +90,18 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   async function resume() {
     await current();
     const saved = await checkpoint.read();
-    await checkpoint.recordMapped(undefined);
-    await current();
     // After a completed acknowledgement, a missing/changed target is an integrity failure.
     // Before it, a lost local COMMIT response may safely reconcile only the original fixed IDs.
-    const observed = saved.restored ? await capture.verifyDestination() : await capture.restore();
-    await current();
+    if (!saved.restored) {
+      await checkpoint.recordMapped(undefined);
+      await current();
+      await capture.restore();
+      await current();
+    }
+    // This already requalifies publication, performs the independent destination read,
+    // and compares any existing immutable acknowledgement. Do not repeat that full read.
     const restored = await checkpoint.recordRestored(undefined);
     await current();
-    if (canonicalGuestCapture(observed) !== canonicalGuestCapture(restored))
-      throw Error("GUEST_CAPTURE_RECOVERY_READBACK_CHANGED");
     return Object.freeze({ status: "LOCAL_READY" as const, authority: "NONE" as const,
       sourceRetained: true as const, restored });
   }

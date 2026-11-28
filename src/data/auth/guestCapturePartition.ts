@@ -3,6 +3,7 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { guestSourceCheckpointSchema } from "./guestTripP1SourceSchema";
+import { guestAdoptionDraftEntriesSchema, verifyGuestAdoptionDraftEntries } from "./guestAdoptionPreparation";
 
 export const guestCaptureBindingSchema = z.strictObject({
   sourceGuestLocalId: coreUuid,
@@ -23,7 +24,7 @@ export const guestCapturePreparationSchema = guestCaptureBindingSchema.extend({
   partition: guestSourceCheckpointSchema,
   source: guestSourceCheckpointSchema,
   tripIds: z.array(coreUuid),
-  drafts: z.array(z.never()).length(0),
+  drafts: guestAdoptionDraftEntriesSchema.shape.drafts,
 });
 export type GuestCapturePreparation = z.infer<typeof guestCapturePreparationSchema>;
 export const guestCapturePartitionProofSchema = guestCaptureBindingSchema.extend({
@@ -61,6 +62,7 @@ export async function readGuestCapturePreparation(input: unknown) {
       canonicalGuestCapture(preparation.source) !== canonicalGuestCapture(partition.serverProjection) ||
       new Set(preparation.tripIds).size !== preparation.tripIds.length)
     throw Error("GUEST_CAPTURE_PARTITION_BINDING");
+  await verifyGuestAdoptionDraftEntries(preparation);
   const expected = guestCapturePartitionProofSchema.parse({
     ...binding,
     inventorySha256: partition.inventorySha256,

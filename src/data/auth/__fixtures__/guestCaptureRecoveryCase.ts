@@ -28,7 +28,7 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
   target.exec("PRAGMA foreign_keys=ON"); source.exec("PRAGMA query_only=ON");
   const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
   let accountId = options.accountId ?? original.preparation.targetAccountId;
-  let writes = 0, checkpointWrites = 0;
+  let writes = 0, checkpointWrites = 0, publicationReads = 0, sourceReads = 0;
   const database: LocalCaptureDatabase = serializeDatabaseTransactions({
     async getFirstAsync<T>(sql: string, ...args: unknown[]) { return (target.prepare(sql).get(...args as never[]) ?? null) as T | null; },
     async getAllAsync<T>(sql: string, ...args: unknown[]) { return target.prepare(sql).all(...args as never[]) as T[]; },
@@ -67,7 +67,7 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
   const owner = createGuestCaptureAdoptionRecovery({
     binding: scope, context, getAccountId, files,
     assertCurrent: async () => {}, // Explicit synthetic source-freeze capability; no producer is mounted.
-    readOriginalPublication: async () => { await options.onPublication?.(); return { receipt: data.receipt, planSha256: data.planSha256 }; },
+    readOriginalPublication: async () => { publicationReads++; await options.onPublication?.(); return { receipt: data.receipt, planSha256: data.planSha256 }; },
     qualification: {
       qualifyRegistry: async () => ({ ...scope, inventorySha256: original.preparation.inventorySha256,
         sqliteVersion: projection.sqliteVersion, registrySha256: projection.registrySha256,
@@ -84,6 +84,7 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
         if (!original.preparation.tripIds.includes(tripId)) throw Error("SYNTHETIC_TRIP_NOT_READABLE");
       },
       async sourceBytes(id) {
+        sourceReads++;
         const row = source.prepare("SELECT bytes FROM local_capture_payloads WHERE account_id=? AND id=?")
           .get(scope.sourceGuestLocalId, id) as { bytes: Uint8Array } | undefined;
         if (!row) throw Error("SOURCE_ORIGINAL_MISSING");
@@ -96,6 +97,7 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
   });
   return { owner, target, source, files, context,
     get writes() { return writes; }, get checkpointWrites() { return checkpointWrites; },
+    get publicationReads() { return publicationReads; }, get sourceReads() { return sourceReads; },
     switchAccount(id: string) { accountId = id; },
     close() { target.close(); source.close(); } };
 }

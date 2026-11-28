@@ -1,3 +1,30 @@
+## Auth Task02 — completion and simplification, 29 November 2026
+
+Continues accepted `fce5f1f79` in the same Auth worktree. No new worktree,
+version, service, queue or persistence layer. Recovery now performs two necessary
+publication reads on first target restore, one on completed recovery; completed
+BLOB readback occurs once. Current/Trip checks and immutable receipt/checkpoint
+bindings remain. `recovery/4.drafts` reuses existing Trip/P1 snapshot codecs instead
+of requiring an empty list. Raw fields, IDs and operation identity survive disk
+and new-process recovery. Legacy schema1 still accepts only its original P1 type.
+
+Existing `captureDraftRepository.adoptCaptureDraft` reuses draft/schema1, normal
+atomic save/previous fallback and original hash store. It copies only explicitly
+confirmed Guest→target private ownership; no Submit or Source/Task creation. It
+retains source, handles partial-copy retry, rejects user edits/foreign Account and
+keeps raw optional metadata/clipboard placeholders without copying capabilities.
+
+18 recovery/SQLite/process tests PASS; 16 Capture Draft tests plus final missing-
+text guard 1 PASS; affected legacy recovery32 PASS. Full typecheck/scoped lint
+PASS; independent scoped reviewPASS after two source-CAS/validation fixes.
+Details: `docs/ops/auth-task02-guest-adoption-20261129/HANDOFF.md`.
+
+Whole Adoption remains PARTIAL. Pending/attempted data and typed P2–P6/Ledger
+coverage, current target Reader/Person mappings, complete source accounting and
+normal login/Session wiring remain unaccepted. Normal Save/Sync/Reader must be
+reused; no new v3/issuer/platform is authorized by this work. No Native/Hosted/SQL/
+formal adoption/Provider/Main action; no Guest source release. Beta/TestFlight NO GO.
+
 ## Auth Task01 Guest Adoption — isolated delivery, 29 November 2026
 
 Independent Auth branch based on GitHub Main `9d2751dda116a7e223eb7a21a643d198bff30b6c`.

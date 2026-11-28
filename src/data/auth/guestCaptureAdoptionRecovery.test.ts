@@ -106,6 +106,12 @@ it("restores nonempty TEXT/PDF/PNG, original IDs, raw bytes and batch associatio
   const cold = s.child();
   expect(cold.pid).not.toBe(process.pid); expect(cold.status).toBe("LOCAL_READY");
   expect(cold.writes).toBe(0); expect(cold.checkpointWrites).toBe(0); expect(cold.restored).toEqual(result.restored);
+  expect(o.publicationReads).toBe(2); // Before target writes, then before completion: no inner duplicate fetches.
+  expect(o.sourceReads).toBe(6); // Transaction plus independent readback, once each for three materials.
+  const before = { publication: o.publicationReads, source: o.sourceReads, writes: o.writes };
+  await o.owner.resume();
+  expect(o.publicationReads - before.publication).toBe(1);
+  expect(o.sourceReads - before.source).toBe(3); expect(o.writes).toBe(before.writes);
   await s.unchangedSource();
   if (process.env.OTR_AUTH_RECOVERY_EVIDENCE) writeFileSync(process.env.OTR_AUTH_RECOVERY_EVIDENCE, JSON.stringify({
     scope: "ISOLATED_REAL_SQLITE_AND_NEW_PROCESS_WITH_SYNTHETIC_AUTHORITY", main: "9d2751dda116a7e223eb7a21a643d198bff30b6c",
@@ -121,6 +127,60 @@ it("restores nonempty TEXT/PDF/PNG, original IDs, raw bytes and batch associatio
     producerEnabled: false, hostedCalls: 0, sessionInstall: false, actualServerPublicationVerified: false,
     fullPartitionQualification: "SYNTHETIC_ONLY_NOT_PRODUCT_ELIGIBILITY",
   }, null, 2));
+});
+
+it("retains existing P1/Trip draft formats with raw fields, item IDs and Create operation across process recovery", async () => {
+  const s = await sample(), tripId = s.f.preparation.tripIds[0];
+  const fields = { title: "  未提交 Å  ", startDate: "2026-", startTime: null, endDate: null, endTime: null,
+    location: " 原始地点 ", description: " 原始备注 ",
+    participation: { mode: "SELF", people: [], selfPersonId: s.f.core.body.trips[0].creator.personId } };
+  const newTrip = randomUUID(), operationId = randomUUID();
+  const snapshots = [
+    { schemaId: "otr.auth.guest-p1-draft/1", tripId, itemId: randomUUID(), mode: "CREATE",
+      fields, initialFields: fields, firstAttempt: null, placeSelection: null },
+    { schemaId: "otr.auth.guest-trip-draft/1", draftId: randomUUID(), tripId: newTrip, mode: "CREATE",
+      value: { operation: { tripId: newTrip, operationId }, name: " 未提交旅行 ", start: "2026-", end: "",
+        destinations: [], selfNickname: " 原文 ", knownSelfName: "", travelers: [] } },
+  ];
+  const drafts = await Promise.all(snapshots.map(async snapshot => {
+    const canonicalText = canonicalGuestCapture(snapshot);
+    return { id: "itemId" in snapshot ? snapshot.itemId! : snapshot.draftId!, canonicalText,
+      sha256: await guestCaptureDigest(canonicalText), bytes: Buffer.byteLength(canonicalText) };
+  }));
+  s.data.preparation = { ...s.f.preparation, drafts };
+  const { receiptSha256: _sha, ...body } = s.receipt;
+  body.preparationSha256 = await guestCaptureDigest(canonicalGuestCapture(s.data.preparation));
+  const receipt = { ...body, receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body as Json, hash) };
+  s.data.receipt = receipt; s.data.status = { ...s.data.status as object,
+    receipt: { receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 } };
+  const o = await s.connect(); await o.owner.prepare(s.data.preparation); await o.owner.resume();
+  expect((await o.owner.read()).preparation.drafts).toEqual(drafts);
+  const raw = JSON.parse(readFileSync(s.checkpointFile("prepared"), "utf8"));
+  expect(raw.drafts.map((d: { canonicalText: string }) => JSON.parse(d.canonicalText))).toEqual(snapshots);
+  expect(JSON.parse(raw.drafts[1].canonicalText).value.operation.operationId).toBe(operationId);
+  // Use the same retained case, not Task01's initial empty-draft child fixture.
+  const caseFile = join(s.f.directory, "draft-case.json"); writeFileSync(caseFile, JSON.stringify(s.data));
+  const result = JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "scripts/auth/guest-capture-recovery-isolated-child.ts", caseFile],
+    { cwd: process.cwd(), env: { ...process.env, OTR_SYNTHETIC_RECOVERY_CHILD: "1" }, encoding: "utf8", timeout: 30000 }));
+  expect(result.writes).toBe(0); expect(result.checkpointWrites).toBe(0);
+  expect(JSON.parse(readFileSync(s.checkpointFile("prepared"), "utf8")).drafts).toEqual(drafts);
+  await s.unchangedSource();
+});
+
+it.each(["hash", "id", "trip", "duplicate", "pending-attempt"])("rejects invalid existing draft entry without dropping it: %s", async kind => {
+  const s = await sample();
+  const fields = { title: " 原文 ", startDate: "", startTime: null, endDate: null, endTime: null,
+    location: null, description: null, participation: { mode: "SELF", people: [], selfPersonId: s.f.core.body.trips[0].creator.personId } };
+  const id = randomUUID();
+  const snapshot = { schemaId: "otr.auth.guest-p1-draft/1", tripId: kind === "trip" ? randomUUID() : s.f.preparation.tripIds[0],
+    itemId: id, mode: "CREATE", fields, initialFields: fields,
+    firstAttempt: kind === "pending-attempt" ? { operationId: randomUUID() } : null, placeSelection: null };
+  const canonicalText = canonicalGuestCapture(snapshot);
+  const entry = { id: kind === "id" ? randomUUID() : id, canonicalText,
+    sha256: kind === "hash" ? "a".repeat(64) : await guestCaptureDigest(canonicalText), bytes: Buffer.byteLength(canonicalText) };
+  const o = await s.connect();
+  await expect(o.owner.prepare({ ...s.f.preparation, drafts: kind === "duplicate" ? [entry, entry] : [entry] })).rejects.toThrow();
+  expect(o.writes).toBe(0); expect(o.checkpointWrites).toBe(0); await s.unchangedSource();
 });
 
 it.each([1, 4, 12])("keeps original MAPPED after transactional failure at write %i; a new process resumes the same IDs once", async failAtWrite => {

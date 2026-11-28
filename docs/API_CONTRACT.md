@@ -1,3 +1,23 @@
+## Auth Task02 simplification — local repository changes, 29 November 2026
+
+No new network route, version or service. Capture recovery/4 now uses the existing
+Trip/P1 draft entry codec rather than requiring `drafts=[]`; old envelope meanings
+and hashes are retained. These are unsubmitted local drafts, not published Trip
+shells, authority grants or permission to replay pending operations.
+
+`captureDraftRepository.adoptCaptureDraft(sourceOwner,targetOwner,auth)` reuses
+the ordinary draft/schema1 and original store. Auth must provide a real frozen
+Guest guard and verified current target Account scope. Trip IDs do not change.
+Originals are hash-verified; the final source/target persisted-field comparison
+and existing atomic save have no intervening await. Target conflicts fail closed,
+identical recovery is a no-op, Guest source stays intact, and clipboard remains
+an unavailable placeholder. Runtime UI projections are not persisted CAS proof.
+
+The private Capture recovery composition no longer requalifies publication inside
+every local binding read or repeats completed destination verification. It still
+checks before target writes and completion; immutable acknowledgements and current
+Account/Trip access remain mandatory. No normal App/bootstrap mounting is added.
+
 ## Guest Adoption post-publication local recovery — Auth Task01, 29 November 2026
 
 `createGuestCaptureAdoptionRecovery` is an unmounted Auth repository composition,
