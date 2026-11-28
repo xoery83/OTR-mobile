@@ -1,3 +1,31 @@
+## Auth Task01 Guest Adoption — isolated delivery, 29 November 2026
+
+Independent Auth branch based on GitHub Main `9d2751dda116a7e223eb7a21a643d198bff30b6c`.
+New `createGuestCaptureAdoptionRecovery` composes the fixed source2/receipt2
+qualifier, immutable checkpoint and Capture custody transaction. Actual local
+SQLite/disk/new-process recovery passes for nonempty TEXT/PDF/PNG with fixed IDs
+and original receipts; the v2 publication→checkpoint inventory DTO mismatch is
+repaired at the adapter without relaxing the frozen schema.
+
+12 new tests and independent 12-test review PASS; current-Main Capture compatibility
+16 PASS; legacy recovery 31 existing plus 1 exact historical new-file guard PASS.
+Full TypeScript/scoped lint/diff check PASS. Source DB and original draft
+bytes remain unchanged. Current-Account mismatch, UNKNOWN/cancellation/corrupted
+bytes/unqualified retainedRecovery fail closed. Completed target loss never
+causes automatic reconstruction. No Native/runtime/producer/Session installation
+or Hosted operation. Frozen prerequisites are separately committed at `0ca68f718`.
+
+Whole Adoption remains BLOCKED: real full-census/registry/source-freeze/intent
+readers; typed draft/pending/historical recovery codecs; preflight2/staged
+composite3/PUBLISHED status2+receipt2 and real target Trip/Person/P1 readback.
+Profile remote writes are unchanged. `LOCAL_READY` is local custody only, not
+permission to install an Account or release/delete the Guest source.
+
+Next authorized step is Native review/integration of the unmounted candidate
+plus the exact Core/Capture ports listed in
+`docs/ops/auth-task01-guest-adoption-20261129/HANDOFF.md`.
+This task ends after concentrated handoff; Beta/TestFlight remains NO GO.
+
 ## Bottom Sheet presentation defaults · 25 November 2026 NZDT
 
 The owner approved removing the environment switches for all 16 ordinary Sheet

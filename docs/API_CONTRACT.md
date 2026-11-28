@@ -1,3 +1,19 @@
+## Guest Adoption post-publication local recovery — Auth Task01, 29 November 2026
+
+`createGuestCaptureAdoptionRecovery` is an unmounted Auth repository composition,
+not a new HTTP endpoint, sync engine or Session authority. `prepare` requires
+frozen source2/full-partition owning proofs; `resume` accepts only its existing
+recovery/4 checkpoint and requalifies the original PUBLISHED receipt2/plan before
+MAPPED, separate Capture restore and independent readback/RESTORED. The original
+receipt2 inventory is bound through preparation/partition digests; the adapter
+selects the exact existing local checkpoint DTO instead of forwarding extra keys.
+
+Completed acknowledgements select verify-only recovery; missing target data is an
+integrity error, never implicit recreation. UNKNOWN/cancelled/inconsistent history
+retains source and checkpoint. `LOCAL_READY/authority:NONE` cannot install Session,
+release Guest, grant permissions, create Source/Task/Document/Submit or publish.
+Actual v2 server authority/full partition and typed retainedRecovery remain closed.
+
 <!-- Import capability context repair, 28 October 2026 -->
 Reviewed Source dispatch may read existing `GET /v2/trips/:tripId/core/capabilities?operationId=<uuid>`
 for its exact durable operation. The normal authenticated Actor and Trip remain authoritative;

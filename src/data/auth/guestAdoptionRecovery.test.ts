@@ -649,3 +649,17 @@ it("rejects another Account actor inside a Trip Edit baseline before creating re
   );
   expect(existsSync(f.path(input.adoptionId))).toBe(false);
 });
+
+it("permits only the two frozen Capture checkpoint filenames through the existing native immutable store", async () => {
+  const f = fixture(), id = randomUUID();
+  for (const name of ["capture-mapped", "capture-restored"] as const) {
+    const bytes = JSON.stringify({ original: name });
+    await f.files.create(id, name, bytes);
+    expect(await f.files.read(id, name)).toBe(bytes);
+    await expect(f.files.create(id, name, "replacement")).rejects.toThrow();
+    expect(await f.files.read(id, name)).toBe(bytes);
+  }
+  expect(await f.files.listAttempts()).toEqual([id]);
+  await expect(f.open().read(id)).rejects.toThrow("CAPTURE_VERSION_REQUIRED");
+  await expect(f.files.read(id, "other-checkpoint" as never)).rejects.toThrow("CHECKPOINT_NAME");
+});
