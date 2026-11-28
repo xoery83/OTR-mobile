@@ -214,6 +214,7 @@ export function documentReadFailure(error: unknown, offline: boolean) {
   if (
     [
       "DOCUMENTS_TRIP_ACCESS",
+      "CORE_ACCESS_REVOKED",
       "DOCUMENT_ACCESS_CHANGED",
       "DOCUMENTS_SCOPE_MISMATCH",
     ].includes(code)

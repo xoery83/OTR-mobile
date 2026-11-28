@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -32,6 +33,7 @@ import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import {
@@ -682,11 +684,32 @@ function DocumentDirectory({
     () => alive.current && generation === getAccountGeneration() && current.current(),
     [generation],
   );
+  const [accessVersion, setAccessVersion] = useState(0);
+  const accessRevision = useRef(0);
+  const readScope = useMemo(
+    () => Symbol(JSON.stringify([visible, generation, accountId, tripId, scope, searchScope, accessVersion])),
+    [visible, generation, accountId, tripId, scope, searchScope, accessVersion],
+  );
+  const currentReadScope = useRef(readScope);
+  useLayoutEffect(() => {
+    currentReadScope.current = readScope;
+  }, [readScope]);
+  const [qualifiedScope, setQualifiedScope] = useState<symbol>();
+  const rowsQualified = qualifiedScope === readScope;
+  useLayoutEffect(
+    () => subscribeLedgerOperationalSyncCompletion((event) => {
+      if (event.generation !== generation || event.accountId !== accountId ||
+          !(searching && searchScope === "ALL" ? event.journeyIds.length : tripId && event.journeyIds.includes(tripId))) return;
+      accessRevision.current++;
+      setAccessVersion(accessRevision.current);
+    }),
+    [accountId, generation, searchScope, searching, tripId],
+  );
   useEffect(() => {
     alive.current = true;
     if (!visible) return;
     let canceled = false;
-    const valid = () => !canceled && active();
+    const valid = () => !canceled && active() && readScope === currentReadScope.current && accessVersion === accessRevision.current;
     void (async () => {
       await Promise.resolve();
       if (!valid()) return;
@@ -717,6 +740,8 @@ function DocumentDirectory({
         }
         const key = directoryTrip ?? "PERSONAL_INBOX";
         const cached = pages.current.get(key) ?? { rows: [], done: false, page: -1 };
+        const privateAccessLost = (error: unknown) =>
+          directoryTrip && error instanceof Error && error.message === "DOCUMENTS_TRIP_ACCESS";
         if (!cached.done && cached.page !== page) {
           try {
             const next = await repository.list(context, directoryScope, {
@@ -735,18 +760,15 @@ function DocumentDirectory({
             cached.done = next.length < 30;
             cached.page = page;
           } catch (error) {
-            // Accepted Core and private Capture retain independent authorities.
-            if (
-              directoryTrip &&
-              error instanceof Error &&
-              error.message === "DOCUMENTS_TRIP_ACCESS"
-            )
-              cached.done = true;
-            else throw error;
+            if (!privateAccessLost(error)) throw error;
+            if (!valid()) return [];
+            cached.rows = [];
+            cached.page = -1;
+            cached.before = undefined;
           }
+          if (!valid()) return [];
           pages.current.set(key, cached);
         }
-        const legacy = cached.rows;
         const originals: DocumentListEntry[] = [];
         if (directoryTrip) {
           const { localItemImportOriginals } =
@@ -763,9 +785,22 @@ function DocumentDirectory({
             })),
           );
         }
+        if (!valid()) return [];
+        // Core and retained Capture have independent read authority.
+        if (cached.rows.length) {
+          try {
+            await repository.assertDirectoryAccess(context, directoryScope);
+          } catch (error) {
+            if (!privateAccessLost(error)) throw error;
+            if (!valid()) return [];
+            pages.current.delete(key);
+            cached.rows = [];
+          }
+        }
+        if (!valid()) return [];
         return mergeDocumentRows(
           originals,
-          legacy.map((doc) => captureDocumentRow(doc, t("capture.ai.submittedText"))),
+          cached.rows.map((doc) => captureDocumentRow(doc, t("capture.ai.submittedText"))),
         ).map((row) => ({ ...row, tripId: directoryTrip, tripTitle: title }));
       };
       const directory = searching ? searchScope : scope;
@@ -779,6 +814,7 @@ function DocumentDirectory({
         }
       } else result = await readDirectory(directory === "TRIP" ? tripId : null);
       if (valid()) {
+        setQualifiedScope(readScope);
         setHasMore([...pages.current.values()].some((entry) => !entry.done));
         setRows(
           result.sort(
@@ -804,6 +840,8 @@ function DocumentDirectory({
     generation,
     scope,
     visible,
+    readScope,
+    accessVersion,
     refresh,
     addedFileVersion,
     active,
@@ -819,7 +857,7 @@ function DocumentDirectory({
     [],
   );
   const openDetail = (entry: DocumentListEntry, information = false) => {
-    if (!active()) return;
+    if (!active() || !rowsQualified || readScope !== currentReadScope.current || accessVersion !== accessRevision.current) return;
     const params = {
       documentId: entry.id,
       origin: entry.origin,
@@ -1007,7 +1045,13 @@ function DocumentDirectory({
           </UiText>
         ) : (
           filtered.slice(0, limit).map((entry) => (
-            <View key={`${entry.origin}:${entry.id}`} style={styles.row}>
+            <View
+              key={`${entry.origin}:${entry.id}`}
+              style={[styles.row, visible && !rowsQualified && styles.unqualified]}
+              pointerEvents={rowsQualified ? "auto" : "none"}
+              accessibilityElementsHidden={!rowsQualified}
+              importantForAccessibility={rowsQualified ? "auto" : "no-hide-descendants"}
+            >
               <Pressable
                 style={styles.rowMain}
                 accessibilityRole="button"
@@ -1103,6 +1147,7 @@ function DocumentDirectory({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
+    unqualified: { opacity: 0 },
     addFiles: {
       position: "absolute",
       borderRadius: visual.radius.pill,

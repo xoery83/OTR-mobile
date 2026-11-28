@@ -171,6 +171,7 @@ export function createImportDocumentsRepository(
     return document;
   }
   return {
+    assertDirectoryAccess: authorize,
     async readBatchMaterial(
       context: AccountRequestContext,
       scope: ImportDocumentScope,
