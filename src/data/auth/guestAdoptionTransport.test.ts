@@ -524,3 +524,23 @@ it("rejects a preparation for another target before uploading its source", async
   );
   expect(f.wire).not.toHaveBeenCalled();
 });
+
+it("queries the retained Core Operation with the provisional target and keeps Guest installed", async () => {
+  const f = await fixture();
+  const read = f.transport.targetReads;
+  const tripId = randomUUID();
+  const operationId = randomUUID();
+  const context = { ...read.scope, tripId };
+  f.wire.mockImplementationOnce(async (url, init) => {
+    expect(String(url)).toBe(
+      `https://api.example.test/v2/trips/${tripId}/core/operations/${operationId}`,
+    );
+    expect(init?.method).toBe("GET");
+    return Response.json({ error: { code: "NOT_FOUND", message: "Not found." } }, { status: 404 });
+  });
+  await expect(read.core.receipt(context, operationId)).resolves.toBeNull();
+  await expect(read.core.receipt({ ...context, accountId: randomUUID() }, operationId))
+    .rejects.toThrow("GUEST_ADOPTION_TARGET_MISMATCH");
+  expect(f.wire).toHaveBeenCalledOnce();
+  await f.assertGuest();
+});

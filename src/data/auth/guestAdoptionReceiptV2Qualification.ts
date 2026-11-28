@@ -66,7 +66,7 @@ export async function qualifyGuestAdoptionReceiptV2ForRecovery(
       status.receipt.receiptId !== receipt.receiptId || status.receipt.receiptSha256 !== receipt.receiptSha256 ||
       canonical(reread) !== canonical(receipt)) throw Error("GUEST_ADOPTION_V2_PUBLICATION_MISMATCH");
   await assertCurrent();
-  return Object.freeze({ receipt, authority: "NONE" as const, nextAction: "VERIFY_PUBLISHED_READBACK" as const,
+  return Object.freeze({ receipt, source, authority: "NONE" as const, nextAction: "VERIFY_PUBLISHED_READBACK" as const,
     publication: Object.freeze({ ...expected, schemaId: "otr.auth.guest-adoption-receipt/2" as const,
       outcome: "PUBLISHED" as const, preparationSha256: receipt.preparationSha256, planSha256: receipt.planSha256,
       receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 }) });

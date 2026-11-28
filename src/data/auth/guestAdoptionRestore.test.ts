@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
-import { fixture } from "../../../backend/src/guestAdoptionCompositePlan.fixture";
+import { fixture, seal } from "../../../backend/src/guestAdoptionCompositePlan.fixture";
+import { executeCoreCommandV2 } from "../../../backend/src/tripCoreV2Commands";
+import { verifyGuestAdoptionRetainedCore } from "./guestAdoptionRetainedCore";
+import { tripImportCatalogSchemas } from "../api/tripImportCatalogContracts";
+import importCatalog from "../repositories/__fixtures__/tripImportCatalogs.json";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 import { applyCoreCommand, emptyCoreGraph } from "@/domain/trip/tripCoreV2Mutation";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
@@ -14,7 +18,7 @@ import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
 import { getAccountGeneration } from "./accountGeneration";
 import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
-import { restoreGuestAdoption } from "./guestAdoptionRestore";
+import { restoreGuestAdoption, restoreGuestAdoptionV2 } from "./guestAdoptionRestore";
 vi.mock("./authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
 const databases: DatabaseSync[] = [];
@@ -190,6 +194,9 @@ async function setup() {
     owner,
     graph,
     collection,
+    command,
+    receipt,
+    actor,
   };
 }
 it("restores the normal Discovery/Core caches without manufacturing a local Trip or queue", async () => {
@@ -376,3 +383,158 @@ it.each(["unchanged", "certificate", "revoked", "person", "item", "refresh-gener
     );
   },
 );
+
+it("installs the same normal Core cache from the verified v2 original publication", async () => {
+  const f = await setup();
+  const old = JSON.parse(f.checkpoint.canonicalText);
+  const previous = JSON.parse(old.source.canonicalText);
+  const { sourceTablesSha256: _tables, ...records } = previous;
+  const { contractVersion: _version, ...binding } = f.expected;
+  const expected = { contractVersion: 2, ...binding };
+  const source = seal({
+    ...records, ...binding,
+    schemaId: "otr.auth.guest-trip-p1-source/2",
+    capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
+    coverage: "SERVER_TRIP_PERSON_P1_ONLY",
+    sqliteVersion: 83,
+    registrySha256: "c".repeat(64),
+  });
+  const manifest = seal({ synthetic: true });
+  const partition = seal({
+    ...binding, schemaId: "otr.auth.guest-adoption-partition/1",
+    serverProjection: source, captureManifest: manifest,
+  });
+  const checkpoint = seal({ ...old, source, partition, schemaId: "otr.auth.guest-adoption-recovery/4" });
+  const { receiptSha256: _legacyHash, ...legacy } = f.receipt;
+  const body = { ...legacy, ...expected, schemaId: "otr.auth.guest-adoption-receipt/2",
+    preparationSha256: checkpoint.sha256 };
+  const receipt = { ...body,
+    receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body, hash) };
+  const status = { ...expected, status: "PUBLISHED", nextAction: "READ_PUBLICATION_RECEIPT",
+    receipt: { receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 } };
+  const ports = {
+    assertCurrent: async () => {},
+    qualifyPartition: async () => ({ ...binding, serverProjectionSha256: source.sha256,
+      manifestSha256: manifest.sha256, tripIds: [f.tripId] }),
+    qualifyRegistry: async () => ({ ...binding, sqliteVersion: 83,
+      registrySha256: "c".repeat(64), projectionSha256: source.sha256 }),
+    readAuthenticatedPublication: vi.fn(async () => ({ status, receipt })),
+  };
+  const reads = f.transport.targetReads;
+  const recover = () => restoreGuestAdoptionV2(
+    f.database, reads, checkpoint, expected, { receipt, planSha256: receipt.planSha256 }, ports);
+  for (let run = 0; run < 2; run++) expect((await recover()).authority).toBe("NONE");
+  const repo = createTripCoreV2Repository(f.database, reads.account, hash);
+  const accepted = await repo.acceptedSnapshot({ ...reads.scope, tripId: f.tripId });
+  expect(accepted?.actor.personId).toBe(f.owner);
+  expect(accepted?.graph.itinerary_events[0].id).toBe(f.command.target.id);
+  expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual({ n: 0 });
+  expect(f.transport.status).not.toHaveBeenCalled();
+});
+
+async function retainedFixture() {
+  const f = await setup();
+  const domainReceiptId = randomUUID();
+  const response = await executeCoreCommandV2({
+    withLockedCommand: async (_scope, work) => work({
+      actor: f.actor,
+      async readReceipt() { return null; },
+      async hasLegacyOperation() { return false; },
+      async canReadReceipt() { return true; },
+      async enabledCommands() { return ["CREATE_ITEM"]; },
+      async readLockedGraph() { return emptyCoreGraph(); },
+      async verifyAdmission() {},
+      async lifecycleGraphHash() { return undefined; },
+      async commit() { return domainReceiptId; },
+    }),
+  }, f.accountId, f.tripId, f.command, hash, () => f.receipt.recordedAt);
+  const context = { ...f.transport.targetReads.scope, tripId: f.tripId };
+  const retained = {
+    targetAccountId: f.accountId, tripId: f.tripId, ownerPersonId: f.owner,
+    operationId: f.command.operationId, itemId: f.command.target.id,
+    intentSha256: await coreHashValue("otr-trip-core-intent-v2", f.command, hash),
+  };
+  const reads = {
+    account: f.transport.targetReads.account,
+    core: {
+      receipt: vi.fn<typeof f.transport.targetReads.core.receipt>().mockResolvedValue(response),
+      collection: vi.fn<typeof f.transport.targetReads.core.collection>().mockResolvedValue(f.collection),
+    },
+  };
+  return { ...f, context, retained, reads, response, domainReceiptId };
+}
+
+it("recovers the exact Core operation using only original Receipt and independent Reader", async () => {
+  const f = await retainedFixture();
+  const recover = () => verifyGuestAdoptionRetainedCore(f.context, f.retained, f.reads);
+  expect(await recover()).toMatchObject({ domainReceiptId: f.domainReceiptId });
+  expect(await recover()).toMatchObject({ domainReceiptId: f.domainReceiptId });
+  expect(f.reads.core.receipt.mock.calls).toEqual([
+    [f.context, f.retained.operationId], [f.context, f.retained.operationId],
+  ]);
+  expect(f.reads.core.collection).toHaveBeenCalledTimes(2);
+  expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual({ n: 0 });
+});
+
+it.each(["wrong-account", "wrong-trip", "missing", "wrong-digest", "wrong-person", "revoked"] as const)(
+  "keeps recovery incomplete for %s without another operation", async (kind) => {
+    const f = await retainedFixture();
+    if (kind === "wrong-account") f.retained.targetAccountId = randomUUID();
+    if (kind === "wrong-trip") f.retained.tripId = randomUUID();
+    if (kind === "missing") f.reads.core.receipt.mockResolvedValue(null);
+    if (kind === "wrong-digest") f.retained.intentSha256 = "e".repeat(64);
+    if (kind === "wrong-person") f.retained.ownerPersonId = randomUUID();
+    if (kind === "revoked") f.reads.core.collection.mockRejectedValue(Error("NOT_VISIBLE"));
+    await expect(verifyGuestAdoptionRetainedCore(f.context, f.retained, f.reads)).rejects.toThrow();
+    expect(f.reads.core.receipt.mock.calls.length).toBeLessThanOrEqual(1);
+    if (kind !== "wrong-person" && kind !== "revoked")
+      expect(f.reads.core.collection).not.toHaveBeenCalled();
+  },
+);
+
+it("requires the retained original Source and active Item/Document relation in both normal Readers", async () => {
+  const f = await retainedFixture();
+  const storedRepresentation = importCatalog.trip_source_representations.find(
+    (row) => row.source_id === importCatalog.trip_sources[0].id && row.role === "ORIGINAL",
+  )!;
+  const original = {
+    documentId: randomUUID(), sourceId: storedRepresentation.source_id,
+    representationId: storedRepresentation.id, sha256: storedRepresentation.payload_sha256!,
+  };
+  f.graph.trip_operational_documents.push({
+    id: original.documentId, trip_id: f.tripId, revision: 1,
+    owner_account_id: f.accountId, visibility: "PRIVATE", hidden_at: null,
+    created_at: f.receipt.recordedAt, updated_at: f.receipt.recordedAt, field_state: {},
+    title: "Synthetic original", media_type: "text/plain", byte_size: storedRepresentation.byte_count!,
+    sha256: original.sha256, custody: "PRIVATE_SOURCE_REFERENCE", source_representation_id: original.representationId,
+    storage_object_key: null, content_version: 1, ticket_face_index: null, qr_region: null, custody_receipt_id: randomUUID(),
+  });
+  const edge = {
+    trip_id: f.tripId, item_id: f.retained.itemId, document_id: original.documentId, active: true,
+    linked_by: f.accountId, linked_at: f.receipt.recordedAt,
+  };
+  f.graph.trip_item_document_links.push(edge);
+  const collection = () => buildCoreActorCollection(
+    f.graph, f.actor, {
+      epoch: f.collection.manifest.epoch, revision: f.collection.manifest.revision,
+      accessRevision: f.collection.manifest.accessRevision, generatedAt: f.collection.manifest.generatedAt,
+    },
+    [{ person_id: f.owner, account_id: f.accountId, active: true, participating: true, revision: 1 }],
+    hash, [original.documentId],
+  );
+  f.reads.core.collection.mockImplementation(collection);
+  const snapshot = {
+    ...Object.fromEntries(Object.keys(tripImportCatalogSchemas).map((key) => [key, []])),
+    version: 2, actor_account_id: f.accountId, trip_id: f.tripId,
+    trip_sources: [{ ...importCatalog.trip_sources[0], acquired_by: f.accountId, trip_id: f.tripId }],
+    trip_source_representations: [storedRepresentation],
+  };
+  const catalog = { readUniversal: vi.fn(async () => JSON.stringify(snapshot)) };
+  const run = () => verifyGuestAdoptionRetainedCore(f.context, { ...f.retained, original }, f.reads, catalog);
+  expect(await run()).toMatchObject({ domainReceiptId: f.domainReceiptId });
+  expect(catalog.readUniversal).toHaveBeenCalledOnce();
+  snapshot.trip_sources[0].acquired_by = randomUUID();
+  await expect(run()).rejects.toThrow("GUEST_ADOPTION_SOURCE_READBACK_MISMATCH");
+  edge.active = false;
+  await expect(run()).rejects.toThrow("GUEST_ADOPTION_DOCUMENT_READBACK_MISMATCH");
+});

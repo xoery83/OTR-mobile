@@ -233,6 +233,16 @@ export function createGuestAdoptionTransport(
           await assertGuest();
           return result;
         },
+        async receipt(context: AccountRequestContext, operationId: string) {
+          if (
+            context.accountId !== targetScope.accountId ||
+            context.generation !== targetScope.generation
+          )
+            throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+          const result = await core.receipt(context, operationId);
+          await assertGuest();
+          return result;
+        },
       },
     },
     async preflight(

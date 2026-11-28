@@ -10,8 +10,16 @@ import { qualifyGuestAdoptionReceiptForRecovery } from "./guestAdoptionReceiptQu
 import { guestAdoptionPreparationSchema } from "./guestAdoptionPreparation";
 import {
   guestSourceCheckpointSchema,
+  guestTripP1RecordsSchema,
   verifyGuestSourceCheckpoint,
 } from "./guestTripP1SourceSchema";
+import type { z } from "zod";
+import type { GuestAdoptionReceipt } from "@/domain/auth/guestAdoptionReceipt";
+import type { GuestAdoptionReceiptV2 } from "@/domain/auth/guestAdoptionReceiptV2";
+import {
+  qualifyGuestAdoptionReceiptV2ForRecovery,
+  type GuestAdoptionV2RecoveryPorts,
+} from "./guestAdoptionReceiptV2Qualification";
 import { guestAdoptionStatusRequestSchema } from "@/domain/auth/guestAdoptionStatus";
 import { prepareCoreCacheTransitionCheck } from "../repositories/tripCoreTransitionQualification";
 import type { AccountTransitionLease } from "./accountRequestContext";
@@ -45,6 +53,36 @@ export async function restoreGuestAdoption(
     JSON.parse(pinnedCheckpoint.canonicalText),
   );
   const source = await verifyGuestSourceCheckpoint(preparation.source!, preparation);
+  return restorePublishedCore(database, reads, receipt, source);
+}
+
+export async function restoreGuestAdoptionV2(
+  database: CoreDatabase,
+  reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
+  checkpoint: unknown,
+  expected: unknown,
+  original: { receipt: unknown; planSha256: string },
+  ports: GuestAdoptionV2RecoveryPorts,
+) {
+  const { receipt, source } = await qualifyGuestAdoptionReceiptV2ForRecovery(
+    original.receipt,
+    checkpoint,
+    expected,
+    original.planSha256,
+    tripCoreSha256Hex,
+    ports,
+  );
+  return restorePublishedCore(database, reads, receipt, source);
+}
+
+async function restorePublishedCore(
+  database: CoreDatabase,
+  reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
+  receipt: Extract<GuestAdoptionReceipt | GuestAdoptionReceiptV2, { outcome: "PUBLISHED" }>,
+  source: z.infer<typeof guestTripP1RecordsSchema>,
+) {
+  if (reads.scope.accountId !== receipt.targetAccountId)
+    throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
   await reads.ensureProfile();
   const discovery = createTripDiscoveryRepository(database, reads.account);
   await refreshTripDiscovery(reads.account, reads.discovery, {
@@ -70,7 +108,7 @@ export async function restoreGuestAdoption(
           !snapshot.graph.itinerary_events.some(
             (row) =>
               row.id === command.target.id &&
-              row.owner_account_id === expected.targetAccountId,
+              row.owner_account_id === receipt.targetAccountId,
           ),
       )
     )
