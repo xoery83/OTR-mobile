@@ -1,3 +1,5 @@
+import { guestAdoptionReceiptV2RequestSchema } from "../../src/data/api/guestAdoptionContracts";
+import { guestAdoptionStatusV2RequestSchema, guestAdoptionStatusV2ResultSchema, validateGuestAdoptionReceiptV2 } from "../../src/domain/auth/guestAdoptionReceiptV2";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   guestAdoptionStatusRequestSchema,
@@ -18,8 +20,11 @@ import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 // component evidence. The normal Account HTTP boundary must authenticate the actor.
 export function createGuestAdoptionTerminalPg(
   connection: CorePgConnection,
+  allowV2 = false,
 ): GuestAdoptionStatusPort &
   GuestAdoptionReceiptPort & {
+    readStatusV2(actor: string, input: unknown, signal: AbortSignal): Promise<unknown>;
+    readReceiptV2(actor: string, input: unknown, signal: AbortSignal): Promise<unknown>;
     cancel(
       actorAccountId: string,
       request: GuestAdoptionStatusRequest,
@@ -102,48 +107,50 @@ export function createGuestAdoptionTerminalPg(
         );
       });
     },
-    async readStatus(actorAccountId, raw, signal) {
-      const actor = coreUuid.parse(actorAccountId),
-        request = guestAdoptionStatusRequestSchema.parse(raw);
-      if (request.targetAccountId !== actor)
-        throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
-      return transaction(signal, false, async (lease) => {
-        const result = guestAdoptionStatusResultSchema.parse(
-          (
-            await lease.query(
-              "SELECT otr_auth_guest_composite.status($1::uuid,$2::jsonb) AS result",
-              [actor, JSON.stringify(request)],
-            )
-          ).rows[0]?.result,
-        );
-        for (const key of Object.keys(request) as (keyof typeof request)[])
-          if (result[key] !== request[key])
-            throw Error("GUEST_ADOPTION_STATUS_UNVERIFIED");
-        return result;
-      });
+    readStatus: (actor, input, signal) => readStatus(actor, input, signal),
+    readReceipt: (actor, input, signal) => readReceipt(actor, input, signal),
+    async readStatusV2(actor, input, signal) {
+      if (!allowV2) throw Error("GUEST_ADOPTION_V2_OWNING_PORT_CLOSED");
+      return readStatus(actor, input, signal, true);
     },
-    async readReceipt(actorAccountId, raw, signal) {
-      const actor = coreUuid.parse(actorAccountId),
-        request = guestAdoptionReceiptRequestSchema.parse(raw);
-      if (request.targetAccountId !== actor)
-        throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
-      const { receiptId, receiptSha256, ...binding } = request;
-      return transaction(signal, false, async (lease) => {
-        const row = (
-          await lease.query(
-            "SELECT otr_auth_guest_composite.receipt($1::uuid,$2::jsonb,$3::uuid,$4::text) AS result",
-            [actor, JSON.stringify(binding), receiptId, receiptSha256],
-          )
-        ).rows[0]?.result;
-        const receipt = await validateGuestAdoptionReceipt(
-          row,
-          binding,
-          tripCoreSha256Hex,
-        );
-        if (receipt.receiptId !== receiptId || receipt.receiptSha256 !== receiptSha256)
-          throw Error("GUEST_ADOPTION_RECEIPT_UNVERIFIED");
-        return receipt;
-      });
+    async readReceiptV2(actor, input, signal) {
+      if (!allowV2) throw Error("GUEST_ADOPTION_V2_OWNING_PORT_CLOSED");
+      return readReceipt(actor, input, signal, true);
     },
   };
+
+  async function readStatus(account: string, raw: unknown, signal: AbortSignal, v2 = false) {
+    const actor = coreUuid.parse(account);
+    const request = (v2 ? guestAdoptionStatusV2RequestSchema : guestAdoptionStatusRequestSchema).parse(raw);
+    if (request.targetAccountId !== actor) throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+    return transaction(signal, false, async (lease) => {
+      const value = (
+        await lease.query("SELECT otr_auth_guest_composite.status($1::uuid,$2::jsonb) AS result",
+          [actor, JSON.stringify(request)])
+      ).rows[0]?.result;
+      const result = (v2 ? guestAdoptionStatusV2ResultSchema : guestAdoptionStatusResultSchema).parse(value);
+      for (const key of Object.keys(request) as (keyof typeof request)[])
+        if (result[key] !== request[key]) throw Error("GUEST_ADOPTION_STATUS_UNVERIFIED");
+      return result;
+    });
+  }
+
+  async function readReceipt(account: string, raw: unknown, signal: AbortSignal, v2 = false) {
+    const actor = coreUuid.parse(account);
+    const request = (v2 ? guestAdoptionReceiptV2RequestSchema : guestAdoptionReceiptRequestSchema).parse(raw);
+    if (request.targetAccountId !== actor) throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+    const { receiptId, receiptSha256, ...binding } = request;
+    return transaction(signal, false, async (lease) => {
+      const row = (
+        await lease.query("SELECT otr_auth_guest_composite.receipt($1::uuid,$2::jsonb,$3::uuid,$4::text) AS result",
+          [actor, JSON.stringify(binding), receiptId, receiptSha256])
+      ).rows[0]?.result;
+      const receipt = await (binding.contractVersion === 2
+        ? validateGuestAdoptionReceiptV2(row, binding, tripCoreSha256Hex)
+        : validateGuestAdoptionReceipt(row, binding, tripCoreSha256Hex));
+      if (receipt.receiptId !== receiptId || receipt.receiptSha256 !== receiptSha256)
+        throw Error("GUEST_ADOPTION_RECEIPT_UNVERIFIED");
+      return receipt;
+    });
+  }
 }

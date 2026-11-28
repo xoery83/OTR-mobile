@@ -1,6 +1,19 @@
+import {
+  guestCaptureRecoveryFixture,
+  cleanupGuestCaptureFixture,
+} from "../../src/data/auth/__fixtures__/guestCaptureRecoverySqlite";
+import { readGuestCaptureCanonical, readGuestCapturePreparation } from "../../src/data/auth/guestCapturePartition";
+import { guestTripP1ProjectionV2Schema } from "../../src/data/auth/guestTripP1ProjectionV2";
+import { createGuestCaptureAdoptionCheckpoint } from "../../src/data/auth/guestCaptureAdoptionCheckpoint";
+import { createGuestAdoptionV2Publication } from "../../src/data/auth/guestAdoptionV2Publication";
+import type { GuestRecoveryFiles } from "../../src/data/auth/guestAdoptionRecovery";
+import { coreHashValue, validateCoreReadCollection } from "../../src/domain/trip/tripCoreV2Read";
+import { validateGuestAdoptionReceiptV2, type GuestAdoptionReceiptV2 } from "../../src/domain/auth/guestAdoptionReceiptV2";
+import { tripCoreSha256Hex as hash } from "../../src/data/repositories/tripCoreSha256";
+import { buildCoreActorCollection } from "./tripCoreV2Collection";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { fixture, draftEntries } from "./guestAdoptionCompositePlan.fixture";
+import { fixture, draftEntries, seal } from "./guestAdoptionCompositePlan.fixture";
 import {
   executeGuestAdoptionComposite,
   type GuestAdoptionCompositeTransaction,
@@ -13,17 +26,20 @@ import {
   tripMetadataRevisionedSnapshotSchema,
 } from "../../src/domain/trip/tripMetadataV2Contract";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); cleanupGuestCaptureFixture(); });
 const canonical = (v: unknown) => canonicalCoreJson(v as Json);
-async function harness(change?: (f: ReturnType<typeof fixture>) => void, drafts = false) {
-  const f = fixture();
+async function harness(
+  change?: (f: ReturnType<typeof fixture>) => void,
+  drafts = false,
+  f = fixture(),
+  actor: string = f.user.id,
+) {
   change?.(f);
   const entries = drafts ? draftEntries(f) : [];
   f.grant.resources.liveDrafts = entries.length;
   const checkpoint = await f.source(entries),
     staging = { grant: f.grant, preparationSha256: checkpoint.sha256 };
-  const actor = f.user.id,
-    owner = randomUUID(),
+  const owner = randomUUID(),
     calls: string[] = [];
   let state = {
     trips: {} as Record<string, ReturnType<typeof tripCreateWireResultSchema.parse>>,
@@ -470,4 +486,140 @@ it.each([
   await expect(h.run()).rejects.toThrow("READBACK_MISMATCH");
   expect(Object.keys(h.state().trips)).toHaveLength(0);
   expect(h.state().graph.itinerary_events).toHaveLength(0);
+});
+
+it("first v2 publication executes the frozen Core records once and retains the existing Capture original", async () => {
+  const original = await guestCaptureRecoveryFixture("MIXED_PENDING");
+  const target = original.preparation.targetAccountId;
+  const draft = draftEntries(original.core)[0];
+  original.preparation.drafts = [draft];
+  const checkpoint = seal(original.preparation);
+  original.mapped.preparationSha256 = checkpoint.sha256;
+  const qualified = await readGuestCapturePreparation(await readGuestCaptureCanonical(checkpoint));
+  const { sourceGuestLocalId, adoptionId, targetAccountId, inventorySha256 } = qualified.preparation;
+  const binding = { sourceGuestLocalId, adoptionId, targetAccountId };
+  const projection = guestTripP1ProjectionV2Schema.parse(qualified.projection);
+  const ports = {
+    qualifyPartition: vi.fn(async () => qualified.expected),
+    qualifyRegistry: vi.fn(async () => ({
+      ...binding, inventorySha256, sqliteVersion: projection.sqliteVersion,
+      registrySha256: projection.registrySha256, projectionSha256: original.projection.sha256,
+    })),
+  };
+  // This uses the real Core executor and immutable checkpoint on synthetic owning
+  // ports. The separate PostgreSQL fixture exercises the formal receipt journal.
+  Object.assign(original.core.grant, binding, { inventorySha256 });
+  const h = await harness(undefined, false, original.core, target);
+  const user = { ...original.core.user, id: target };
+  const resources = {
+    trips: 1, people: 1, items: 1, liveDrafts: 1, files: original.manifest.payloads.length,
+    fileBytes: original.manifest.payloads.reduce((sum, item) => sum + item.byteCount, 0),
+  };
+  const request = { ...binding, contractVersion: 2 as const, inventorySha256, resources };
+  const grant = { ...original.core.grant, ...request, expiresAt: new Date(Date.now() + 60000).toISOString() };
+  const files = new Map<string, string>([["prepared", checkpoint.canonicalText]]);
+  const checkpointFiles: GuestRecoveryFiles = {
+    async listAttempts() { return [adoptionId]; },
+    async read(_id, name) { return files.get(name) ?? null; },
+    async create(_id, name, value) {
+      if (files.has(name)) throw Error("IMMUTABLE");
+      files.set(name, value);
+    },
+  };
+  const local = () => createGuestCaptureAdoptionCheckpoint({
+    binding, files: checkpointFiles, async assertCurrent() {},
+  });
+  const planSha256 = "b".repeat(64);
+  const unavailable = Error("RESPONSE_LOST");
+  let terminal: Extract<GuestAdoptionReceiptV2, { outcome: "PUBLISHED" }> | undefined;
+  let ready = false;
+  const { resources: _resources, ...expected } = request;
+  const transport = {
+    preflight: vi.fn(async () => ({
+      ...grant, status: "GRANTED" as const,
+    })),
+    stage: vi.fn(async () => ({
+      ...binding, inventorySha256, contractVersion: 2 as const, status: "STAGED" as const,
+      grantId: grant.grantId, preparationSha256: checkpoint.sha256, planSha256,
+    })),
+    publish: vi.fn(async () => {
+      const execution = await executeGuestAdoptionComposite(
+        user, { grant, preparationSha256: checkpoint.sha256 }, checkpoint,
+        h.transaction, undefined, ports,
+      );
+      const trip = execution.plan.source.trips[0];
+      const op = trip.coreIntents[0];
+      const core = h.state().receipts[op.command.operationId];
+      const coreReceipt = JSON.parse(core.receiptText);
+      const body = {
+        ...expected,
+        schemaId: "otr.auth.guest-adoption-receipt/2",
+        receiptId: randomUUID(), grantId: grant.grantId, policyVersion: grant.policyVersion,
+        recordedAt: coreReceipt.committedAt, outcome: "PUBLISHED",
+        preparationSha256: checkpoint.sha256, planSha256, executionSha256: execution.sha256,
+        trips: [{
+          tripId: trip.create.tripId, createOperationId: trip.create.operationId,
+          sourceCreatorPersonId: trip.creator.personId, ownerPersonId: h.owner,
+          ledgerSnapshotSha256: "1".repeat(64),
+          personMappings: [{ sourcePersonId: trip.creator.personId, targetPersonId: h.owner }],
+          operations: [
+            { kind: "TRIP_CREATE", queueId: trip.create.operationId, operationId: trip.create.operationId,
+              owningReceiptSha256: "2".repeat(64), domainReceiptId: null, sourceIntentSha256: null, mappedIntentSha256: null },
+            { kind: "CORE", queueId: op.command.operationId, operationId: op.command.operationId,
+              owningReceiptSha256: coreReceipt.receiptSha256, domainReceiptId: core.domainReceiptId,
+              sourceIntentSha256: op.sha256, mappedIntentSha256: coreReceipt.intentSha256 },
+          ],
+        }],
+      };
+      const receipt = await validateGuestAdoptionReceiptV2({
+        ...body, receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body, hash),
+      }, expected, hash);
+      if (receipt.outcome !== "PUBLISHED") throw Error("TEST_RECEIPT_MISMATCH");
+      terminal = receipt;
+      throw unavailable;
+    }),
+    status: vi.fn(async () => ready && terminal ? ({
+      ...expected, status: "PUBLISHED" as const, nextAction: "READ_PUBLICATION_RECEIPT" as const,
+      receipt: { receiptId: terminal.receiptId, receiptSha256: terminal.receiptSha256 },
+    }) : ({
+      ...expected, status: "IN_PROGRESS" as const, nextAction: "QUERY_SERVER_STATUS" as const,
+    })),
+    receipt: vi.fn(async () => {
+      if (!terminal) throw Error("NOT_USED");
+      return terminal;
+    }),
+  };
+  const attempt = () => createGuestAdoptionV2Publication(local(), transport, async () => {});
+  await expect(attempt().publish(request, target)).rejects.toThrow(unavailable);
+  expect(h.state().graph.itinerary_events).toEqual([
+    expect.objectContaining({ id: original.core.body.trips[0].coreIntents[0].command.target.id,
+      owner_account_id: target, self_person_id: h.owner }),
+  ]);
+  expect(ports.qualifyPartition).toHaveBeenCalledOnce();
+  await expect(attempt().publish(request, target)).rejects.toThrow("GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN");
+  expect(transport.publish).toHaveBeenCalledOnce();
+  expect(transport.preflight).toHaveBeenCalledOnce();
+  expect(transport.stage).toHaveBeenCalledOnce();
+  expect(files.get("prepared")).toBe(checkpoint.canonicalText);
+  ready = true;
+  const recovered = await attempt().recover();
+  expect(recovered).toEqual(terminal);
+  expect(await attempt().publish(request, target)).toEqual(terminal);
+  expect(transport.publish).toHaveBeenCalledOnce();
+  const tripId = recovered.trips[0].tripId;
+  const bundle = await buildCoreActorCollection(h.state().graph, {
+    accountId: target, tripId, active: true, canManageShared: false,
+    personId: h.owner, personIds: [h.owner],
+  }, { epoch: randomUUID(), revision: 1, accessRevision: 1, generatedAt: recovered.recordedAt }, [
+    { person_id: h.owner, account_id: target, active: true, participating: true, revision: 1 },
+  ], hash);
+  const verified = await validateCoreReadCollection(bundle.manifest, bundle.pages, target, tripId, hash);
+  expect(verified.bindings[0].person_id).toBe(h.owner);
+  expect(verified.graph.itinerary_events[0].id).toBe(h.state().graph.itinerary_events[0].id);
+  Object.assign(original.mapped, { planSha256: recovered.planSha256,
+    receiptId: recovered.receiptId, receiptSha256: recovered.receiptSha256 });
+  const firstRestore = await original.owner().restore();
+  original.reopen();
+  expect(await original.owner().verifyDestination()).toEqual(firstRestore);
+  expect(original.bytes.size).toBeGreaterThan(0);
 });

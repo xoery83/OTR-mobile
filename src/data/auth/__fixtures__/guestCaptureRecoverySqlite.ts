@@ -1,3 +1,4 @@
+import type { GuestCapturePreparation } from "../guestCapturePartition";
 // Test-only adaptation of Capture38c5f290 fixture; valid source2 uses existing Core records.
 import { fixture as coreFixture } from "../../../../backend/src/guestAdoptionCompositePlan.fixture";
 import { createHash, randomUUID } from "node:crypto";
@@ -345,7 +346,7 @@ export async function guestCaptureRecoveryFixture(mode?: "MIXED_PENDING" | "PEND
     serverProjection: projection,
     captureManifest: material,
   });
-  const preparation = {
+  const preparation: GuestCapturePreparation = {
     schemaId: "otr.auth.guest-adoption-recovery/4",
     sourceKind: "GUEST",
     checkpoint: "PREPARED",

@@ -1,13 +1,11 @@
 import { z } from "zod";
-import { prepareGuestAdoptionCompositePlan } from "./guestAdoptionCompositePlan";
-import { prepareGuestAdoptionCompositeIdentity } from "./guestAdoptionCompositeIdentity";
+import { prepareGuestAdoptionCompositePlan, type GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
+import { mapGuestAdoptionCompositeIdentity } from "./guestAdoptionCompositeIdentity";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 import type { TripCreatePort } from "./tripCreate";
 import type { TripPersonCloudCreatePort } from "./tripPersonCloudCreateHttp";
 import type { TripMetadataV2Port } from "./tripMetadataV2";
 import { executeCoreCommandV2, type CoreCommandStorage } from "./tripCoreV2Commands";
-import { guestAdoptionPreparationSchema } from "../../src/data/auth/guestAdoptionPreparation";
-import { verifyGuestSourceCheckpoint } from "../../src/data/auth/guestTripP1SourceSchema";
 import { tripCreateWireResultSchema } from "../../src/domain/trip/tripCreateWireContract";
 import {
   personCloudCreateSchema,
@@ -56,6 +54,7 @@ export async function executeGuestAdoptionComposite(
   checkpoint: unknown,
   transaction?: GuestAdoptionCompositeTransaction,
   signal?: AbortSignal,
+  ports?: GuestAdoptionPrepublishPorts,
 ) {
   if (!isNormalAccount(user)) throw Error("NORMAL_ACCOUNT_REQUIRED");
   if (!transaction) throw Error("GUEST_ADOPTION_COMPOSITE_CLOSED");
@@ -64,14 +63,12 @@ export async function executeGuestAdoptionComposite(
     trustedUser,
     owningStaging,
     checkpoint,
+    ports,
   );
-  const sealed = JSON.parse(plan.canonicalText);
-  const preparation = guestAdoptionPreparationSchema.parse(
-    JSON.parse(sealed.preparation.canonicalText),
-  );
-  if (preparation.drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-  if (!preparation.source) throw Error("GUEST_ADOPTION_SOURCE_REQUIRED");
-  const source = await verifyGuestSourceCheckpoint(preparation.source, preparation);
+  const { source, grant, input: preparation } = plan;
+  // v2 drafts stay in the original checkpoint for the existing local restore.
+  if (grant.contractVersion === 1 && preparation.drafts.length)
+    throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
   if (
     source.trips.some((trip) =>
       trip.deferredMetadata.some(
@@ -85,16 +82,16 @@ export async function executeGuestAdoptionComposite(
     adoptionId: preparation.adoptionId,
     sourceGuestLocalId: preparation.sourceGuestLocalId,
     inventorySha256: preparation.inventorySha256,
-    grantId: sealed.grant.grantId,
+    grantId: grant.grantId,
     planSha256: plan.sha256,
   });
   const current = async () => {
     if (signal?.aborted) throw Error("GUEST_ADOPTION_EXECUTION_ABORTED");
-    if (Date.parse(sealed.grant.expiresAt) <= Date.now())
+    if (Date.parse(grant.expiresAt) <= Date.now())
       throw Error("GUEST_ADOPTION_GRANT_EXPIRED");
     await transaction.assertCurrent(binding);
     if (signal?.aborted) throw Error("GUEST_ADOPTION_EXECUTION_ABORTED");
-    if (Date.parse(sealed.grant.expiresAt) <= Date.now())
+    if (Date.parse(grant.expiresAt) <= Date.now())
       throw Error("GUEST_ADOPTION_GRANT_EXPIRED");
   };
   async function checked<T>(work: () => Promise<T>) {
@@ -124,12 +121,7 @@ export async function executeGuestAdoptionComposite(
     if (canonical(receipt) !== canonical(readback)) fail();
     created.push(readback);
   }
-  const identity = await prepareGuestAdoptionCompositeIdentity(
-    trustedUser,
-    { grant: sealed.grant, preparationSha256: sealed.preparation.sha256 },
-    sealed.preparation,
-    created,
-  );
+  const identity = await mapGuestAdoptionCompositeIdentity(plan, created);
   await current();
   const mapped = JSON.parse(identity.canonicalText).trips as {
     tripId: string;
@@ -308,5 +300,5 @@ export async function executeGuestAdoptionComposite(
   });
   const sha256 = await tripCoreSha256Hex(new TextEncoder().encode(canonicalText));
   await current();
-  return Object.freeze({ canonicalText, sha256, authority: "NONE" as const });
+  return Object.freeze({ canonicalText, sha256, authority: "NONE" as const, plan });
 }

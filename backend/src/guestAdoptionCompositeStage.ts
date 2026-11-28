@@ -1,4 +1,4 @@
-import { prepareGuestAdoptionCompositePlan } from "./guestAdoptionCompositePlan";
+import { prepareGuestAdoptionCompositePlan, type GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
 import type { AuthenticatedAccount } from "./authAccountQualification";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
 
@@ -10,11 +10,13 @@ export async function stageGuestAdoptionComposite(
   owningStaging: unknown,
   preparedCheckpoint: unknown,
   signal?: AbortSignal,
+  ports?: GuestAdoptionPrepublishPorts,
 ) {
   const plan = await prepareGuestAdoptionCompositePlan(
     user,
     owningStaging,
     preparedCheckpoint,
+    ports,
   );
   const sealed = JSON.parse(plan.canonicalText) as {
     grant: {
@@ -69,7 +71,7 @@ export async function stageGuestAdoptionComposite(
         commitAttempted = true;
         await lease.query("COMMIT");
         assertActive();
-        return plan;
+        return { canonicalText: plan.canonicalText, sha256: plan.sha256, authority: plan.authority };
       } catch (error) {
         if (active) await lease.query("ROLLBACK").catch(retire);
         throw error;

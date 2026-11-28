@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { prepareGuestAdoptionCompositePlan } from "./guestAdoptionCompositePlan";
+import { prepareGuestAdoptionCompositePlan, type GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
 import type { AuthenticatedAccount } from "./authAccountQualification";
-import { guestAdoptionPreparationSchema } from "../../src/data/auth/guestAdoptionPreparation";
-import { verifyGuestSourceCheckpoint } from "../../src/data/auth/guestTripP1SourceSchema";
 import { tripCreateWireResultSchema } from "../../src/domain/trip/tripCreateWireContract";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import { mapGuestAdoptionCommandIdentity } from "../../src/domain/auth/guestAdoptionIdentityMapping";
@@ -18,15 +16,19 @@ export async function prepareGuestAdoptionCompositeIdentity(
   owningStaging: unknown,
   checkpoint: unknown,
   owningTripCreateReadbacks: unknown,
+  ports?: GuestAdoptionPrepublishPorts,
 ) {
+  // Snapshot readbacks before asynchronous plan qualification.
   const receipts = z.array(tripCreateWireResultSchema).parse(owningTripCreateReadbacks);
-  const plan = await prepareGuestAdoptionCompositePlan(user, owningStaging, checkpoint);
-  const sealed = JSON.parse(plan.canonicalText);
-  const preparation = guestAdoptionPreparationSchema.parse(
-    JSON.parse(sealed.preparation.canonicalText),
-  );
-  if (!preparation.source) throw Error("GUEST_ADOPTION_IDENTITY_SOURCE_REQUIRED");
-  const source = await verifyGuestSourceCheckpoint(preparation.source, preparation);
+  const plan = await prepareGuestAdoptionCompositePlan(user, owningStaging, checkpoint, ports);
+  return mapGuestAdoptionCompositeIdentity(plan, receipts);
+}
+
+export async function mapGuestAdoptionCompositeIdentity(
+  plan: Awaited<ReturnType<typeof prepareGuestAdoptionCompositePlan>>,
+  receipts: z.infer<typeof tripCreateWireResultSchema>[],
+) {
+  const { source, input: preparation, grant } = plan;
   const fail = () => {
     throw Error("GUEST_ADOPTION_IDENTITY_READBACK_MISMATCH");
   };
@@ -93,7 +95,7 @@ export async function prepareGuestAdoptionCompositeIdentity(
     }
     trips.push({ tripId, createReceipt: receipt, mappings, intents });
   }
-  if (Date.parse(sealed.grant.expiresAt) <= Date.now())
+  if (Date.parse(grant.expiresAt) <= Date.now())
     throw Error("GUEST_ADOPTION_GRANT_EXPIRED");
   // Drafts stay in the exact original plan; these saved-intent maps do not qualify restore.
   const canonicalText = canonical({
@@ -103,7 +105,7 @@ export async function prepareGuestAdoptionCompositeIdentity(
     trips,
   });
   const sha256 = await tripCoreSha256Hex(new TextEncoder().encode(canonicalText));
-  if (Date.parse(sealed.grant.expiresAt) <= Date.now())
+  if (Date.parse(grant.expiresAt) <= Date.now())
     throw Error("GUEST_ADOPTION_GRANT_EXPIRED");
   return Object.freeze({
     canonicalText,

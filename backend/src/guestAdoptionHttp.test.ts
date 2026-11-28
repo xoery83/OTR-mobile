@@ -292,3 +292,22 @@ it("bounds stage source bytes and rejects malformed input before the owning port
   expect(guestAdoptionBodyLimit("/v1/auth/guest-adoptions/stage")).toBe(1048576);
   expect(guestAdoptionBodyLimit("/v1/auth/guest-adoptions/publish")).toBe(8192);
 });
+
+it("uses the same authenticated endpoints for v2 status and rejects unqualified or foreign requests", async () => {
+  const h = await harness();
+  const binding = { ...h.binding, contractVersion: 2 };
+  const headers = { "X-OTR-Guest-Adoption-Version": "2" };
+  const v2 = vi.fn(async () => ({ ...binding, status: "IN_PROGRESS", nextAction: "QUERY_SERVER_STATUS" }));
+  expect((await guestAdoptionHttpBoundary(h.request("status", binding, headers), h.f.user, h.ports))?.status).toBe(503);
+  const ports = { ...h.ports, v2 };
+  const good = await guestAdoptionHttpBoundary(h.request("status", binding, headers), h.f.user, ports);
+  expect(good?.status).toBe(200);
+  expect(await good?.json()).toMatchObject({ contractVersion: 2, status: "IN_PROGRESS" });
+  expect((await guestAdoptionHttpBoundary(
+    h.request("status", { ...binding, targetAccountId: randomUUID() }, headers),
+    h.f.user, ports,
+  ))?.status).toBe(403);
+  expect((await guestAdoptionHttpBoundary(h.request("status", h.binding, headers), h.f.user, ports))?.status).toBe(400);
+  expect(v2).toHaveBeenCalledOnce();
+  expect(h.ports.readStatus).not.toHaveBeenCalled();
+});

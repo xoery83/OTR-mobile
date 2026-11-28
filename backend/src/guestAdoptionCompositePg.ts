@@ -4,6 +4,7 @@ import type { CorePgTransactionContext } from "./tripCoreV2PgStorage";
 import { withTripPgStorageOnTransaction } from "./tripCreatePgStorage";
 import { withTripMetadataV2PgStorageOnTransaction } from "./tripMetadataV2PgStorage";
 import { withTripPersonCloudCreateOnTransaction } from "./tripPersonCloudCreatePg";
+import type { GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
 import { executeGuestAdoptionComposite } from "./guestAdoptionCompositeExecute";
 import { coreUuid, coreHash } from "../../src/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
@@ -17,6 +18,7 @@ export async function executeGuestAdoptionCompositePgOnTransaction(
   expectedPlanSha256: string,
   context: CorePgTransactionContext,
   signal?: AbortSignal,
+  ports?: GuestAdoptionPrepublishPorts,
 ) {
   if (!isNormalAccount(user)) throw Error("NORMAL_ACCOUNT_REQUIRED");
   const actor = coreUuid.parse(user.id);
@@ -101,6 +103,7 @@ export async function executeGuestAdoptionCompositePgOnTransaction(
             },
           },
           signal,
+          ports,
         ),
       ),
     ),

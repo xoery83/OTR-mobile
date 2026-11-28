@@ -25,6 +25,13 @@ export const guestAdoptionPreflightGrantSchema = z.strictObject({
   policyVersion: z.string().min(1).max(128),
   expiresAt: z.iso.datetime(),
 });
+export const guestAdoptionPreflightV2RequestSchema = guestAdoptionPreflightRequestSchema.extend({
+  contractVersion: z.literal(2),
+});
+export const guestAdoptionPreflightV2GrantSchema = guestAdoptionPreflightGrantSchema.extend({
+  contractVersion: z.literal(2),
+});
+
 export type GuestAdoptionPreflightRequest = z.infer<
   typeof guestAdoptionPreflightRequestSchema
 >;

@@ -5,6 +5,8 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import {
   guestAdoptionPreflightRequestSchema,
   guestAdoptionPreflightGrantSchema,
+  guestAdoptionPreflightV2RequestSchema,
+  guestAdoptionPreflightV2GrantSchema,
   type GuestAdoptionPreflightRequest,
 } from "@/domain/auth/guestAdoptionPreflight";
 import {
@@ -22,6 +24,11 @@ import {
 import { tripCoreSha256Hex } from "@/data/repositories/tripCoreSha256";
 import {
   guestAdoptionTargetConfirmationHeader,
+  guestAdoptionContractVersionHeader,
+  guestAdoptionStageV2RequestSchema,
+  guestAdoptionStageV2ResultSchema,
+  guestAdoptionPublicationV2RequestSchema,
+  guestAdoptionReceiptV2RequestSchema,
   guestAdoptionStageRequestSchema,
   guestAdoptionStageResultSchema,
   guestAdoptionPublicationRequestSchema,
@@ -29,6 +36,13 @@ import {
 import { createAccountProfileRepository } from "./accountProfileRepository";
 import { createTripDiscoveryTransport } from "@/data/sync/tripDiscoveryTransport";
 import { createCoreV2Transport } from "@/data/api/tripCoreV2Transport";
+import {
+  guestAdoptionReceiptV2Schema,
+  guestAdoptionStatusV2RequestSchema,
+  guestAdoptionStatusV2ResultSchema,
+  validateGuestAdoptionReceiptV2,
+} from "@/domain/auth/guestAdoptionReceiptV2";
+import { readGuestCaptureCanonical, readGuestCapturePreparation } from "./guestCapturePartition";
 import { guestAdoptionPreparationSchema } from "./guestAdoptionPreparation";
 import type { AccountRequestContext } from "./accountRequestContext";
 import type { LocalSession } from "@/domain/auth/localSession";
@@ -243,6 +257,88 @@ export function createGuestAdoptionTransport(
           await assertGuest();
           return result;
         },
+      },
+    },
+    v2: {
+      async preflight(raw: unknown, confirmedTargetAccountId: string) {
+        if (confirmedTargetAccountId !== binding.targetAccountId)
+          throw Error("GUEST_ADOPTION_TARGET_CONFIRMATION_REQUIRED");
+        const request = guestAdoptionPreflightV2RequestSchema.parse(raw);
+        assertBinding(request);
+        await assertGuest();
+        const result = await client.post("/v1/auth/guest-adoptions/preflight", request,
+          guestAdoptionPreflightV2GrantSchema, {
+            [guestAdoptionContractVersionHeader]: "2",
+            "Idempotency-Key": binding.adoptionId,
+            [guestAdoptionTargetConfirmationHeader]: confirmedTargetAccountId,
+          });
+        await assertGuest();
+        if (canonical(guestAdoptionPreflightV2RequestSchema.strip().parse(result)) !== canonical(request) ||
+          Date.parse(result.expiresAt) <= Date.now())
+          throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
+        return result;
+      },
+      async stage(raw: unknown) {
+        const request = guestAdoptionStageV2RequestSchema.parse(raw);
+        assertBinding(request.grant);
+        const { preparation } = await readGuestCapturePreparation(
+          await readGuestCaptureCanonical(request.preparation),
+        );
+        assertBinding(preparation);
+        if (preparation.inventorySha256 !== request.grant.inventorySha256)
+          throw Error("GUEST_ADOPTION_PREPARATION_CORRUPT");
+        await assertGuest();
+        const result = await client.post("/v1/auth/guest-adoptions/stage", request,
+          guestAdoptionStageV2ResultSchema, {
+            [guestAdoptionContractVersionHeader]: "2", "Idempotency-Key": binding.adoptionId,
+          });
+        await assertGuest();
+        assertBinding(result);
+        if (result.inventorySha256 !== request.grant.inventorySha256 ||
+          result.grantId !== request.grant.grantId || result.preparationSha256 !== request.preparation.sha256)
+          throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
+        return result;
+      },
+      // The controller must pin the original publication before this one first call.
+      // After any uncertainty it calls status/receipt, without replaying publish.
+      async publish(raw: unknown) {
+        const request = guestAdoptionPublicationV2RequestSchema.parse(raw);
+        assertBinding(request);
+        await assertGuest();
+        const result = await publicationClient.post("/v1/auth/guest-adoptions/publish", request,
+          guestAdoptionReceiptV2Schema, {
+            [guestAdoptionContractVersionHeader]: "2", "Idempotency-Key": binding.adoptionId,
+          });
+        const { planSha256, ...expected } = request;
+        const receipt = await validateGuestAdoptionReceiptV2(result, expected, tripCoreSha256Hex);
+        await assertGuest();
+        if (receipt.outcome !== "PUBLISHED" || receipt.planSha256 !== planSha256)
+          throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
+        return receipt;
+      },
+      async status(raw: unknown) {
+        const request = guestAdoptionStatusV2RequestSchema.parse(raw);
+        assertBinding(request);
+        await assertGuest();
+        const result = await client.post("/v1/auth/guest-adoptions/status", request,
+          guestAdoptionStatusV2ResultSchema, { [guestAdoptionContractVersionHeader]: "2" });
+        await assertGuest();
+        if (canonical(guestAdoptionStatusV2RequestSchema.strip().parse(result)) !== canonical(request))
+          throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
+        return result;
+      },
+      async receipt(raw: unknown) {
+        const request = guestAdoptionReceiptV2RequestSchema.parse(raw);
+        assertBinding(request);
+        await assertGuest();
+        const result = await receiptClient.post("/v1/auth/guest-adoptions/receipt", request,
+          guestAdoptionReceiptV2Schema, { [guestAdoptionContractVersionHeader]: "2" });
+        const { receiptId, receiptSha256, ...expected } = request;
+        const receipt = await validateGuestAdoptionReceiptV2(result, expected, tripCoreSha256Hex);
+        await assertGuest();
+        if (receipt.receiptId !== receiptId || receipt.receiptSha256 !== receiptSha256)
+          throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
+        return receipt;
       },
     },
     async preflight(

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { coreHash, coreUuid } from "../../src/domain/trip/tripCoreV2";
-import { guestAdoptionPublicationRequestSchema } from "../../src/data/api/guestAdoptionContracts";
+import { guestAdoptionPublicationRequestSchema, guestAdoptionPublicationV2RequestSchema } from "../../src/data/api/guestAdoptionContracts";
 import { validateGuestAdoptionReceipt } from "../../src/domain/auth/guestAdoptionReceipt";
-import { qualifyGuestAdoptionReceiptForRecovery } from "../../src/data/auth/guestAdoptionReceiptQualification";
+import { validateGuestAdoptionReceiptV2, guestAdoptionStatusV2ResultSchema } from "../../src/domain/auth/guestAdoptionReceiptV2";
+import type { GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
+import { verifyGuestAdoptionReceiptCoverage, qualifyGuestAdoptionReceiptForRecovery } from "../../src/data/auth/guestAdoptionReceiptQualification";
 import { tripCoreSha256Hex } from "../../src/data/repositories/tripCoreSha256";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 import {
@@ -19,16 +21,19 @@ export async function publishGuestAdoptionPg(
   user: AuthenticatedAccount,
   rawRequest: unknown,
   signal: AbortSignal,
+  ports?: GuestAdoptionPrepublishPorts,
 ) {
   if (!isNormalAccount(user)) throw Error("NORMAL_ACCOUNT_REQUIRED");
   const actor = coreUuid.parse(user.id),
-    request = guestAdoptionPublicationRequestSchema.parse(rawRequest);
+    request = z.union([guestAdoptionPublicationRequestSchema, guestAdoptionPublicationV2RequestSchema]).parse(rawRequest);
   const trustedUser = Object.freeze({
     id: actor,
     accountClass: "NORMAL_ACCOUNT" as const,
   });
   if (request.targetAccountId !== actor) throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
   const { planSha256, ...binding } = request;
+  if (binding.contractVersion === 2 && !ports)
+    throw Error("GUEST_ADOPTION_V2_OWNING_PORT_CLOSED");
   let active = true,
     commitAttempted = false;
   let retire: (() => void) | undefined;
@@ -67,22 +72,21 @@ export async function publishGuestAdoptionPg(
         ).rows[0]?.result;
         if (existing === undefined) throw Error("GUEST_ADOPTION_PUBLICATION_UNVERIFIED");
         if (existing !== null) {
-          const receipt = await validateGuestAdoptionReceipt(
-            existing,
-            binding,
-            tripCoreSha256Hex,
-          );
+          const receipt = await (binding.contractVersion === 2
+            ? validateGuestAdoptionReceiptV2(existing, binding, tripCoreSha256Hex)
+            : validateGuestAdoptionReceipt(existing, binding, tripCoreSha256Hex));
           if (receipt.outcome !== "PUBLISHED" || receipt.planSha256 !== planSha256)
             throw Error("GUEST_ADOPTION_PUBLICATION_UNVERIFIED");
           current();
           return receipt;
         }
-        await executeGuestAdoptionCompositePgOnTransaction(
+        const execution = await executeGuestAdoptionCompositePgOnTransaction(
           trustedUser,
           binding.adoptionId,
           planSha256,
           context,
           signal,
+          ports,
         );
         const locked = z
           .strictObject({ planText: z.string(), planSha256: coreHash })
@@ -113,6 +117,26 @@ export async function publishGuestAdoptionPg(
             [actor, JSON.stringify(binding)],
           )
         ).rows[0]?.result;
+        if (binding.contractVersion === 2) {
+          const receipt = await validateGuestAdoptionReceiptV2(rawReceipt, binding, tripCoreSha256Hex);
+          const terminal = guestAdoptionStatusV2ResultSchema.parse(status);
+          if (
+            receipt.outcome !== "PUBLISHED" ||
+            terminal.status !== "PUBLISHED" ||
+            terminal.adoptionId !== binding.adoptionId ||
+            terminal.sourceGuestLocalId !== binding.sourceGuestLocalId ||
+            terminal.targetAccountId !== actor ||
+            terminal.inventorySha256 !== binding.inventorySha256 ||
+            terminal.receipt.receiptId !== receipt.receiptId ||
+            terminal.receipt.receiptSha256 !== receipt.receiptSha256 ||
+            receipt.planSha256 !== execution.plan.sha256 ||
+            receipt.preparationSha256 !== z.object({ sha256: coreHash }).parse(checkpoint).sha256
+          )
+            throw Error("GUEST_ADOPTION_PUBLICATION_UNVERIFIED");
+          await verifyGuestAdoptionReceiptCoverage(execution.plan.source, receipt, tripCoreSha256Hex);
+          current();
+          return receipt;
+        }
         const qualified = await qualifyGuestAdoptionReceiptForRecovery(
           rawReceipt,
           checkpoint,

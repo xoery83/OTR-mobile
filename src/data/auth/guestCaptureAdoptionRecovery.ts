@@ -1,3 +1,5 @@
+import { createGuestAdoptionV2Publication } from "./guestAdoptionV2Publication";
+import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
 import { createGuestCaptureRestore } from "../repositories/guestCaptureRestore";
 import { qualifyGuestAdoptionReceiptV2ForRecovery, type GuestAdoptionV2RecoveryPorts } from "./guestAdoptionReceiptV2Qualification";
@@ -12,8 +14,8 @@ import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 type CaptureDependencies = Parameters<typeof createGuestCaptureRestore>[0];
 type Binding = ReturnType<typeof guestCaptureBindingSchema.parse>;
 
-// Explicit post-publication local recovery only. No preflight, publish, Session install,
-// Guest deletion or automatic Submit. Normal composition must supply the real owning ports.
+// The optional publisher uses the same frozen checkpoint and provisional Account.
+// Session installation remains with the existing Auth transition.
 export function createGuestCaptureAdoptionRecovery(deps: {
   binding: Binding;
   context: AccountRequestContext;
@@ -22,7 +24,8 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   assertCurrent(): Promise<void>;
   files: GuestRecoveryFiles;
   qualification: Omit<GuestAdoptionV2RecoveryPorts, "assertCurrent">;
-  readOriginalPublication(preparation: GuestCapturePreparation): Promise<{
+  transport?: ReturnType<typeof createGuestAdoptionTransport>["v2"];
+  readOriginalPublication?(preparation: GuestCapturePreparation): Promise<{
     receipt: unknown; planSha256: string;
   }>;
   source: {
@@ -36,7 +39,8 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   if (context.accountId !== binding.targetAccountId || binding.sourceGuestLocalId === binding.targetAccountId)
     throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
   const { qualifyPartition: qualifyWholePartition, qualifyRegistry, readAuthenticatedPublication } = deps.qualification;
-  if (!qualifyWholePartition || !qualifyRegistry || !readAuthenticatedPublication)
+  if (!qualifyWholePartition || !qualifyRegistry || !readAuthenticatedPublication ||
+      (!deps.readOriginalPublication && !deps.transport))
     throw Error("GUEST_CAPTURE_RECOVERY_OWNING_PORT_CLOSED");
   const sourceScope = Object.freeze({ ...deps.source.scope });
   const qualifyPartition: NonNullable<GuestAdoptionV2RecoveryPorts["qualifyPartition"]> = async input => {
@@ -66,7 +70,9 @@ export function createGuestCaptureAdoptionRecovery(deps: {
     },
     async qualifyPublication({ preparation }) {
       await current();
-      const original = await deps.readOriginalPublication(preparation);
+      const original = publication
+        ? await publication.recover().then((receipt) => ({ receipt, planSha256: receipt.planSha256 }))
+        : await deps.readOriginalPublication!(preparation);
       await current();
       const canonicalText = canonicalGuestCapture(preparation);
       const qualified = await qualifyGuestAdoptionReceiptV2ForRecovery(original.receipt, {
@@ -78,12 +84,15 @@ export function createGuestCaptureAdoptionRecovery(deps: {
       await current();
       // Receipt v2 carries inventory; the frozen local publication DTO binds it via
       // preparationSha256/partitionSha256 and deliberately has no extra wire key.
-      const { inventorySha256: _inventory, ...publication } = qualified.publication;
-      return publication;
+      const { inventorySha256: _inventory, ...proof } = qualified.publication;
+      return proof;
     },
     // Capture owns the target transaction. Auth never hides a write inside this readback callback.
     verifyDestination: async () => capture.verifyDestination(),
   });
+  const publication = deps.transport
+    ? createGuestAdoptionV2Publication(checkpoint, deps.transport, current)
+    : undefined;
   capture = createGuestCaptureRestore({
     ...deps.capture, context, getAccountId: deps.getAccountId, assertCurrent: current,
     async qualifyMapped() {
@@ -119,6 +128,7 @@ export function createGuestCaptureAdoptionRecovery(deps: {
     // The caller must already hold all Guest writers frozen. Unsupported partitions remain closed.
     prepare: checkpoint.prepare,
     read: checkpoint.read,
+    publication,
     resume() {
       if (pending) return pending;
       const work = resume();

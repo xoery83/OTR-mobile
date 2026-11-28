@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
+import { noteGuestPublicationRequested } from "./guestPublicationHold";
+import { guestAdoptionPublicationV2RequestSchema } from "../api/guestAdoptionContracts";
 import { withAccountApplyGate } from "./accountRequestContext";
 import type { GuestRecoveryFiles, GuestRecoveryCheckpoint } from "./guestAdoptionRecovery";
 import {
@@ -33,6 +35,10 @@ export const guestCaptureMappedSchema = publicationFields.extend({
 export const guestCaptureRestoredSchema = guestCaptureMappedSchema.extend({
   checkpoint: z.literal("CAPTURE_RESTORED"),
   destinationMetadataSha256: coreHash,
+});
+const requestedSchema = guestAdoptionPublicationV2RequestSchema.extend({
+  checkpoint: z.literal("PUBLISH_REQUESTED"),
+  preparationSha256: coreHash,
 });
 type Mapped = z.infer<typeof guestCaptureMappedSchema>;
 type Prepared = Awaited<ReturnType<typeof readGuestCapturePreparation>>;
@@ -110,6 +116,18 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       return { prepared, mapped: await readMapped(prepared) };
     });
   }
+  async function readPublicationRequest(prepared: Awaited<ReturnType<typeof load>>) {
+    const raw = await deps.files.read(id, "publish-requested");
+    if (raw === null) return null;
+    noteGuestPublicationRequested(binding.sourceGuestLocalId);
+    const value = requestedSchema.parse(JSON.parse(raw));
+    assertBinding(value);
+    if (canonical(value) !== raw || value.preparationSha256 !== prepared.preparationSha256 ||
+        value.inventorySha256 !== prepared.preparation.inventorySha256)
+      throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+    const { checkpoint: _checkpoint, preparationSha256: _hash, ...request } = value;
+    return request;
+  }
   const api = {
     // Readback is recovery material only; it does not issue a fresh authority proof.
     read: () => pinned(async () => {
@@ -137,6 +155,32 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
         return { preparation: result.preparation, preparationSha256: await guestCaptureDigest(canonical(result.preparation)) };
       });
     },
+    publicationRequest: () => pinned(async () => readPublicationRequest(await load())),
+    beginPublication(input: unknown, preparationSha256: string) {
+      const request = guestAdoptionPublicationV2RequestSchema.parse(input);
+      assertBinding(request);
+      return pinned(async () => {
+        const prepared = await load();
+        if (prepared.preparationSha256 !== preparationSha256 ||
+            prepared.preparation.inventorySha256 !== request.inventorySha256)
+          throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+        const prior = await readPublicationRequest(prepared);
+        if (prior) {
+          if (canonical(prior) !== canonical(request)) throw Error("GUEST_CAPTURE_IMMUTABLE_CONFLICT");
+          return false;
+        }
+        if (await readMapped(prepared)) throw Error("GUEST_CAPTURE_ALREADY_PUBLISHED");
+        const value = requestedSchema.parse({ ...request, checkpoint: "PUBLISH_REQUESTED", preparationSha256 });
+        const text = canonical(value);
+        await deps.assertCurrent();
+        noteGuestPublicationRequested(binding.sourceGuestLocalId);
+        // An uncertain create means read-only recovery. Only the successful creator can send.
+        await deps.files.create(id, "publish-requested", text);
+        if (await deps.files.read(id, "publish-requested") !== text)
+          throw Error("GUEST_CAPTURE_WRITE_UNCONFIRMED");
+        return true;
+      });
+    },
     async recordMapped(evidence: unknown) {
       if (!deps.qualifyPublication) throw Error("GUEST_CAPTURE_OWNING_PORT_CLOSED");
       const { prepared } = await mappedSnapshot();
@@ -154,7 +198,11 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
         manifestSha256: prepared.partition.captureManifest.sha256,
       });
       return pinned(async () => {
-        if ((await load()).raw !== prepared.raw) throw Error("GUEST_CAPTURE_ORIGINAL_CHANGED");
+        const current = await load();
+        if (current.raw !== prepared.raw) throw Error("GUEST_CAPTURE_ORIGINAL_CHANGED");
+        const requested = await readPublicationRequest(current);
+        if (requested && requested.planSha256 !== mapped.planSha256)
+          throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
         await immutable("capture-mapped", mapped);
         return mapped;
       });
