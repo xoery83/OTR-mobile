@@ -17,6 +17,7 @@ import {
   localImportDocumentId,
   universalP1Identity,
 } from "../../domain/trip/universalImportIdentity";
+import { getAccountGeneration } from "../auth/accountGeneration";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { universalV3Candidate } from "../api/universalV3Contracts";
 import { type CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
@@ -736,12 +737,11 @@ export function applyUniversalV3Batch(
   intent: import("../repositories/importSubmissionRepository").ImportSubmission | null,
   unknown: ReadonlySet<string>,
 ) {
-  const key = `${model.batch.accountId}:${model.batch.batchId}:${intent?.confirmed}:${JSON.stringify(intent?.resolutions ?? {})}`;
+  const generation = getAccountGeneration();
+  const key = `${generation}:${model.batch.accountId}:${model.batch.batchId}:${intent?.confirmed}:${JSON.stringify(intent?.resolutions ?? {})}`;
   const existing = applyingBatches.get(key);
   if (existing) return existing;
   const work = (async () => {
-    const { getAccountGeneration } = await import("../auth/accountGeneration");
-    const generation = getAccountGeneration();
     if (
       intent &&
       (intent.accountId !== model.batch.accountId ||
@@ -758,14 +758,21 @@ export function applyUniversalV3Batch(
         throw Error("UNIVERSAL_V3_REVIEW_CONTEXT");
       const resolution = intent?.resolutions[row.candidate.candidateId];
       const candidate = resolution?.candidate ?? row.candidate;
-      let observed = await owner.check(candidate);
+      const otherUnknown = row.members.some(
+        (id) => id !== candidate.candidateId && unknown.has(id),
+      );
+      const hasUnknown = otherUnknown || unknown.has(candidate.candidateId);
+      let observed: (typeof observations)[string];
+      try {
+        observed = await owner.check(candidate);
+      } catch {
+        // An unread original cannot authorize dispatch or stop unrelated rows.
+        observed = "OUTCOME_UNKNOWN";
+      }
+      if (generation !== getAccountGeneration())
+        throw Error("UNIVERSAL_V3_REVIEW_CONTEXT");
       const decision = resolution?.decision ?? row.decision;
-      if (
-        intent?.confirmed &&
-        decision &&
-        observed === "UNCONFIRMED" &&
-        !unknown.has(candidate.candidateId)
-      ) {
+      if (intent?.confirmed && decision && observed === "UNCONFIRMED" && !hasUnknown) {
         try {
           observed = resolution?.manual
             ? await owner.confirm(candidate, decision, true)
@@ -774,8 +781,10 @@ export function applyUniversalV3Batch(
           observed = "REVIEW_REQUIRED";
         }
       }
+      if (generation !== getAccountGeneration())
+        throw Error("UNIVERSAL_V3_REVIEW_CONTEXT");
       observations[candidate.candidateId] =
-        observed !== "VERIFIED" && unknown.has(candidate.candidateId)
+        otherUnknown || (hasUnknown && observed !== "VERIFIED")
           ? "OUTCOME_UNKNOWN"
           : observed;
     }

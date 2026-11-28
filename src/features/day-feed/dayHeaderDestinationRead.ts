@@ -32,17 +32,8 @@ export function dayHeaderDestinationRead(
 }
 type Area = { identity: string; label: string };
 function acceptedArea(item: Item): Area | null {
-  const place = item.place,
-    refs = place?.spatialProvenanceRefs;
-  // Coordinates qualify navigation, not a city; only the reviewed owning input can qualify these fields.
-  if (
-    !place ||
-    refs?.source !== "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1" ||
-    refs.acceptance !== "USER_CONFIRMED_SAVE" ||
-    !Number.isSafeInteger(place.locationInputRevision) ||
-    refs.input_revision !== String(place.locationInputRevision)
-  )
-    return null;
+  const place = item.place;
+  if (!place) return null;
   const locality = place.acceptedAddressLocality?.trim(),
     region = place.acceptedAddressRegion?.trim(),
     country = place.acceptedAddressCountry?.trim();

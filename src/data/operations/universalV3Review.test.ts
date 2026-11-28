@@ -894,47 +894,56 @@ it("Slice 3 confirmed batch continues every independent eligible row and never d
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(status[candidates[2].candidateId]).toBe("OUTCOME_UNKNOWN");
 });
-it("Slice 3 one failed plan cannot hold a separate eligible plan or broaden the original scope", async () => {
-  const f = fixture();
-  const second = { ...f.candidate, candidateId: randomUUID() };
-  const owner = {
-    check: vi.fn(async () => "UNCONFIRMED" as const),
-    confirm: vi
-      .fn()
-      .mockRejectedValueOnce(Error("REVISION_CONFLICT"))
-      .mockResolvedValueOnce("PENDING"),
-  } as unknown as Awaited<ReturnType<typeof openUniversalV3Review>>;
-  const intent = {
-    version: 1 as const,
-    accountId: f.actor.accountId,
-    tripId: f.actor.tripId,
-    batchId: f.model.batch.batchId,
-    confirmed: true,
-    confirmBeforeSave: false,
-    resolutions: {},
-  };
-  const rows = [f.candidate, second].map((candidate) => ({
-    candidate,
-    members: [candidate.candidateId],
-    disposition: "NEW" as const,
-    decision: { action: "NEW" as const },
-  }));
-  expect(
-    await applyUniversalV3Batch(f.model, owner, rows, intent, new Set()),
-  ).toMatchObject({
-    [f.candidate.candidateId]: "REVIEW_REQUIRED",
-    [second.candidateId]: "PENDING",
-  });
-  await expect(
-    applyUniversalV3Batch(
-      f.model,
-      owner,
-      rows,
-      { ...intent, tripId: randomUUID() },
-      new Set(),
-    ),
-  ).rejects.toThrow("CONTEXT");
-});
+it.each(["confirm", "read", "member UNKNOWN"] as const)(
+  "one candidate failure (%s) preserves the independent plan and original scope",
+  async (failure) => {
+    const f = fixture();
+    const second = { ...f.candidate, candidateId: randomUUID() };
+    const check = vi.fn(async () => "UNCONFIRMED" as const);
+    const confirm = vi.fn().mockResolvedValue("PENDING");
+    if (failure === "read") check.mockRejectedValueOnce(Error("RECEIPT_UNAVAILABLE"));
+    if (failure === "confirm") confirm.mockRejectedValueOnce(Error("REVISION_CONFLICT"));
+    const owner = { check, confirm } as unknown as Awaited<
+      ReturnType<typeof openUniversalV3Review>
+    >;
+    const intent = {
+      version: 1 as const,
+      accountId: f.actor.accountId,
+      tripId: f.actor.tripId,
+      batchId: f.model.batch.batchId,
+      confirmed: true,
+      confirmBeforeSave: false,
+      resolutions: {},
+    };
+    const rows = [f.candidate, second].map((candidate) => ({
+      candidate,
+      members: [candidate.candidateId],
+      disposition: "NEW" as const,
+      decision: { action: "NEW" as const },
+    }));
+    const groupedMember = randomUUID();
+    rows[0].members.push(groupedMember);
+    const unknown = new Set(failure === "member UNKNOWN" ? [groupedMember] : []);
+    expect(
+      await applyUniversalV3Batch(f.model, owner, rows, intent, unknown),
+    ).toMatchObject({
+      [f.candidate.candidateId]:
+        failure === "confirm" ? "REVIEW_REQUIRED" : "OUTCOME_UNKNOWN",
+      [second.candidateId]: "PENDING",
+    });
+    expect(confirm).toHaveBeenCalledTimes(failure === "confirm" ? 2 : 1);
+    expect(confirm).toHaveBeenLastCalledWith(second, { action: "NEW" });
+    await expect(
+      applyUniversalV3Batch(
+        f.model,
+        owner,
+        rows,
+        { ...intent, tripId: randomUUID() },
+        new Set(),
+      ),
+    ).rejects.toThrow("CONTEXT");
+  },
+);
 
 it("Slice 3 receipt readback uses one owning connection at a time", async () => {
   const f = fixture(),

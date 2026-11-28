@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { createCoreP1Renderer } from "./coreP1Renderer";
+import type { P1MoveInteraction } from "./P1Row";
 import { composeDayStream } from "./composition";
 import {
   applyCoreCommand,
@@ -65,9 +66,11 @@ function read() {
 function rendered(
   projection: ReturnType<typeof read>["projection"],
   row: ReturnType<typeof read>["row"],
+  p1Move?: P1MoveInteraction,
 ) {
   const element = createCoreP1Renderer(projection)({
     row,
+    p1Move,
     container: undefined,
     context: "TODAY",
     depth: "F",
@@ -138,4 +141,30 @@ it("forwards the owning insert callback with the actual Item/date and clock", ()
   expect(props.insertionToday).toBe(date);
   props.onInsert("AFTER");
   expect(onInsert).toHaveBeenCalledWith(projection.items[0].itemId, "AFTER", date);
+});
+
+
+it("arms and measures only a start occurrence accepted by the owning move interaction", () => {
+  const { projection, row } = read();
+  const eventId = projection.items[0].itemId;
+  const move: P1MoveInteraction = {
+    canMove: vi.fn(() => true),
+    start: vi.fn(),
+    wrapRow: vi.fn((_key, _date, content) => content),
+    wrapClock: vi.fn((_key, _date, _minute, content) => content),
+  };
+  const props = rendered(projection, row, move);
+  expect(props.moveGesture).toBeDefined();
+  expect(move.canMove).toHaveBeenCalledWith(eventId);
+  props.moveGesture.start({ x: 12, y: 36 });
+  expect(move.start).toHaveBeenCalledWith(eventId, { x: 12, y: 36 });
+  expect(move.wrapRow).toHaveBeenCalledWith(`accepted-p1:${eventId}:${date}`, date, expect.anything());
+
+  const end = composeDayStream(
+    projection.query("2027-01-17", "UTC"),
+    "2027-01-17T12:00:00Z",
+    { occurrenceFocus: true },
+  ).rows.find((candidate) => candidate.item.roles.includes("END"))!;
+  expect(rendered(projection, end, move).moveGesture).toBeUndefined();
+  expect(rendered(projection, row, { ...move, canMove: () => false }).moveGesture).toBeUndefined();
 });

@@ -184,7 +184,7 @@ export function CaptureProgress({
       {useHistoricalDetail ? (
         model && activity && !error && isCurrent ? (
           <HistoricalImportBatchDetail
-          key={`${model.batch.accountId}:${model.batch.jobId}:${trip ?? ""}`}
+          key={JSON.stringify([model.batch.accountId, model.batch.batchId, model.batch.jobId, trip])}
           model={model}
           activity={activity}
           tripName={historicalTripName}

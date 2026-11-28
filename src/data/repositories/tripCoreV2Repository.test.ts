@@ -47,7 +47,7 @@ import {
   type CoreActor,
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
-import { coreDefaults } from "../../domain/trip/tripCoreV2";
+import { coreDefaults, corePlaceSchema } from "../../domain/trip/tripCoreV2";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
@@ -287,6 +287,72 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       ),
     ).rejects.toThrow("APPLY_FAILED");
     expect(await f.repo.acceptedSnapshot(context)).toBeNull();
+  });
+  it("uses a saved structured stay area after authorized Core read and SQLite reopen", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-n29-place-"));
+    folders.push(folder);
+    const path = join(folder, "local.sqlite");
+    const warm = fixture(path);
+    const context = await warm.repo.captureContext(trip);
+    const place = corePlaceSchema.parse({
+      ...Object.fromEntries(Object.keys(corePlaceSchema.shape).map((key) => [key, null])),
+      accepted_address: "Synthetic Auckland stay",
+      accepted_address_locality: "Auckland",
+      accepted_address_region: "Auckland Region",
+      accepted_address_country: "New Zealand",
+      accepted_latitude: -36.85,
+      accepted_longitude: 174.76,
+      location_input_revision: 1,
+      spatial_provenance_refs: { source: "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1" },
+    });
+    const graph = applyCoreCommand(
+      emptyCoreGraph(),
+      {
+        ...sparse(),
+        command: "CREATE_ITEM",
+        payload: {
+          family: "P3",
+          core: { title: "Synthetic stay" },
+          schedule: {
+            start: coreDateBoundary("2026-12-14"),
+            end: coreDateBoundary("2026-12-17"),
+          },
+          ...coreDefaults("organizer"),
+          place,
+        },
+      },
+      actor,
+      stamp,
+    ).graph;
+    const bundle = await collection(true, graph);
+    expect(
+      bundle.pages.flatMap((page) => page.records).find((record) => record.id === item),
+    ).toMatchObject({ body: { ...place, spatial_provenance_refs: null } });
+    await warm.repo.install(
+      await warm.repo.beginRefresh(context, bundle.manifest.revision),
+      bundle.manifest,
+      bundle.pages,
+    );
+    warm.sql.close();
+    const cold = fixture(path, false);
+    const { createCoreP6DayFeedReader } = await import("./tripCoreV2P6DayFeedRepository");
+    const observed = await createCoreP6DayFeedReader(cold.repo)(trip);
+    expect(observed?.projection.items[0]?.place).toMatchObject({
+      acceptedAddress: "Synthetic Auckland stay",
+      acceptedAddressLocality: "Auckland",
+      acceptedAddressRegion: "Auckland Region",
+      acceptedAddressCountry: "New Zealand",
+      latitude: -36.85,
+      longitude: 174.76,
+    });
+    const { resolveDayHeaderDestination } =
+      await import("../../features/day-feed/dayHeaderDestinationRead");
+    expect(
+      resolveDayHeaderDestination(
+        { accountId: account, tripId: trip, generation: 1, items: observed?.projection.items ?? [] },
+        "2026-12-15",
+      ),
+    ).toEqual({ kind: "single", source: "stay", label: "Auckland" });
   });
   it("pulls another client's P3 Create/Edit/Skip, survives SQLite reopen and preserves a competing local intent", async () => {
     const folder = mkdtempSync(join(tmpdir(), "otr-downstream-p3-"));
@@ -3580,4 +3646,213 @@ it("retains explicit null for an optional nullable field and still rejects malfo
   await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
   f.sql.exec("UPDATE trip_core_itinerary_events SET field_state='{'");
   await expect(f.repo.readGraph(ctx)).rejects.toThrow(SyntaxError);
+});
+
+it("reconciles one explicit MANUAL document unlink and preserves other edges across reopen", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-r14-unlink-"));
+  folders.push(folder);
+  const path = join(folder, "core.db");
+  const local = fixture(path);
+  const ctx = await local.repo.captureContext(trip);
+  const otherItem = randomUUID();
+  const a = localImportDocumentId(account, trip, "a".repeat(64));
+  const b = localImportDocumentId(account, trip, "b".repeat(64));
+  let graph = emptyCoreGraph();
+  for (const id of [item, otherItem]) {
+    graph = applyCoreCommand(
+      graph,
+      {
+        ...sparse(),
+        command: "CREATE_ITEM",
+        target: { kind: "ITEM", id },
+        baseVector: [{ kind: "ITEM", id, revision: null }],
+        payload: {
+          family: "P1",
+          core: { title: "Retained plan" },
+          schedule: { start: coreDateBoundary("2026-12-14") },
+          ...coreDefaults("member"),
+        },
+      },
+      actor,
+      stamp,
+    ).graph;
+  }
+  for (const [id, digest] of [
+    [a, "a"],
+    [b, "b"],
+  ]) {
+    graph = applyCoreCommand(
+      graph,
+      {
+        ...sparse(),
+        command: "CREATE_DOCUMENT_METADATA",
+        target: { kind: "DOCUMENT", id },
+        baseVector: [{ kind: "DOCUMENT", id, revision: null }],
+        payload: {
+          title: digest + ".pdf",
+          media_type: "application/pdf",
+          sha256: digest.repeat(64),
+          byte_size: 16,
+        },
+      },
+      actor,
+      stamp,
+    ).graph;
+  }
+  const relation = (id: string, docs: string[], revision: number, remove = false) => ({
+    ...sparse(),
+    command: "RECONCILE_ITEM_DOCUMENTS",
+    target: { kind: "ITEM", id },
+    baseVector: [
+      ...[...docs].sort().map((doc) => ({ kind: "DOCUMENT", id: doc, revision: 1 })),
+      { kind: "ITEM", id, revision },
+    ],
+    payload: remove ? { add: [], remove: docs } : { add: docs, remove: [] },
+  });
+  graph = applyCoreCommand(graph, relation(item, [a], 1), actor, stamp).graph;
+  graph = applyCoreCommand(graph, relation(item, [b], 2), actor, stamp).graph;
+  expect(
+    graph.trip_item_document_links.filter((edge) => edge.item_id === item && edge.active),
+  ).toHaveLength(2);
+  graph = applyCoreCommand(graph, relation(otherItem, [a], 1), actor, stamp).graph;
+  const command = relation(item, [a], 3, true);
+  const { validateCoreCommand, isNormalManualCoreCommand } =
+    await import("../../domain/trip/tripCoreV2Commands");
+  const { isManualLocalDocumentCommand } = await import("../sync/tripNormalSync");
+  expect(isNormalManualCoreCommand(validateCoreCommand(command))).toBe(true);
+  expect(isManualLocalDocumentCommand(validateCoreCommand(command))).toBe(true);
+  expect(() =>
+    validateCoreCommand({
+      ...command,
+      admission: { ...command.admission, mode: "IMPORT" },
+    }),
+  ).toThrow("SCOPE_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, active: false }, stamp),
+  ).toThrow("TRIP_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, tripId: randomUUID() }, stamp),
+  ).toThrow("TRIP_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, accountId: randomUUID() }, stamp),
+  ).toThrow("NOT_VISIBLE");
+  expect(() =>
+    applyCoreCommand(graph, relation(item, [a], 1, true), actor, stamp),
+  ).toThrow("REVISION_CONFLICT");
+  const crossTrip = structuredClone(graph);
+  crossTrip.trip_operational_documents.find((doc) => doc.id === a)!.trip_id = randomUUID();
+  expect(() => applyCoreCommand(crossTrip, command, actor, stamp)).toThrow("NOT_VISIBLE");
+  const initial = await collection(true, graph, true);
+  await local.repo.install(
+    await local.repo.beginRefresh(ctx, 1),
+    initial.manifest,
+    initial.pages,
+  );
+  await local.repo.enqueue(ctx, command);
+  await local.repo.enqueue(ctx, command);
+  local.sql.close();
+
+  const reopened = fixture(path, false);
+  const current = await reopened.repo.captureContext(trip);
+  const [entry] = await reopened.repo.pending(current);
+  expect(entry.command.operationId).toBe(command.operationId);
+  expect(await reopened.repo.pending(current)).toHaveLength(1);
+  const before = graph;
+  const receipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+  let committed = 0,
+    graphWrites = 0;
+  const storage: CoreCommandStorage = {
+    withLockedCommand: async (scope, work) =>
+      work({
+        actor,
+        readReceipt: async () => receipts.get(scope.operationId) ?? null,
+        hasLegacyOperation: async () => false,
+        canReadReceipt: async () => true,
+        enabledCommands: async () => ["RECONCILE_ITEM_DOCUMENTS"],
+        readLockedGraph: async () => graph,
+        verifyAdmission: async () => {},
+        lifecycleGraphHash: async () => undefined,
+        async commit(mutation, receipt) {
+          if (mutation) {
+            graph = mutation.graph;
+            graphWrites++;
+          }
+          committed++;
+          const domainReceiptId = randomUUID();
+          receipts.set(scope.operationId, {
+            domainReceiptId,
+            receiptText: JSON.stringify(receipt),
+          });
+          return domainReceiptId;
+        },
+      }),
+  };
+  const save = () =>
+    executeCoreCommandV2(storage, account, trip, entry.command, hash, () => stamp);
+  const receipt = await save();
+  if (receipt.projection !== "FULL") throw Error("expected full unlink receipt");
+  expect(receipt.receipt).toMatchObject({
+    outcome: "APPLIED",
+    result: {
+      retiredEdges: [
+        {
+          relation: "trip_item_document_links",
+          parent: { kind: "ITEM", id: item },
+          child: { kind: "DOCUMENT", id: a },
+        },
+      ],
+    },
+  });
+  expect(await save()).toEqual(receipt); // original operation recovery after lost response
+  expect(committed).toBe(1);
+  expect(
+    await executeCoreCommandV2(
+      storage,
+      account,
+      trip,
+      relation(item, [a], 4, true),
+      hash,
+      () => stamp,
+    ),
+  ).toMatchObject({ receipt: { outcome: "NO_CHANGE", result: { retiredEdges: [] } } });
+  expect(graphWrites).toBe(1);
+  expect(graph.trip_operational_documents).toEqual(before.trip_operational_documents);
+  expect(graph.itinerary_events.find((row) => row.id === otherItem)).toEqual(
+    before.itinerary_events.find((row) => row.id === otherItem),
+  );
+  const observed = await collection(true, graph, true, {
+    epoch: initial.manifest.epoch,
+    revision: 2,
+    accessRevision: 1,
+    generatedAt: stamp,
+  });
+  await reopened.repo.applyReceipt(current, receipt.receipt);
+  await reopened.repo.install(
+    await reopened.repo.beginRefresh(current, 1),
+    observed.manifest,
+    observed.pages,
+  );
+  reopened.sql.close();
+
+  const cold = fixture(path, false);
+  const coldContext = await cold.repo.captureContext(trip);
+  expect(await cold.repo.retainedReceipt(coldContext, entry.command)).toEqual(
+    receipt.receipt,
+  );
+  const read = (await cold.repo.acceptedSnapshot(coldContext))!;
+  const { projectCoreItem } = await import("../../domain/trip/tripCoreV2Views");
+  expect(
+    projectCoreItem(read.graph, read.actor, item)?.documentSummaries.map((doc) => doc.id),
+  ).toEqual([b]);
+  expect(
+    projectCoreItem(read.graph, read.actor, otherItem)?.documentSummaries.map(
+      (doc) => doc.id,
+    ),
+  ).toEqual([a]);
+  expect(
+    read.graph.trip_item_document_links
+      .filter((e) => e.document_id === a && e.active)
+      .map((e) => e.item_id),
+  ).toEqual([otherItem]);
+  expect(read.graph.trip_operational_documents).toHaveLength(2);
 });

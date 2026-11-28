@@ -3,6 +3,11 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
+import { UiFormRow } from "@/ui/forms";
+import {
+  observeLedgerExpenseTripItems,
+  type selectExpenseTripItems,
+} from "@/data/operations/ledgerExpenseTripItems";
 import { MoneyText } from "./MoneyText";
 import {
   refreshLedgerFxSnapshotCache,
@@ -19,7 +24,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { getDefaultLedgerExpenseRepository } from "@/data/repositories/defaultLedgerExpenseRepository";
@@ -61,8 +66,34 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
+  const navigation = useNavigation();
   const largeText = useWindowDimensions().fontScale > 2;
   const [expense, setExpense] = useState<LedgerExpense | null>(null);
+  const linkedTripId = expense?.id === id && !expense.deletedAt &&
+    expense.status !== "DELETED" ? expense.journeyId : null;
+  const linkedServerId = linkedTripId ? expense?.serverId : null;
+  const [linkedItems, setLinkedItems] = useState<{
+    tripId: string;
+    serverId: string;
+    items: ReturnType<typeof selectExpenseTripItems>;
+    resolve: ReturnType<typeof observeLedgerExpenseTripItems>["resolve"];
+  } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      setLinkedItems(null);
+      if (!linkedTripId || !linkedServerId) return;
+      const reader = observeLedgerExpenseTripItems(
+        id,
+        linkedTripId,
+        generation,
+        (items) => setLinkedItems(items.length
+          ? { tripId: linkedTripId, serverId: linkedServerId, items, resolve: reader.resolve }
+          : null),
+        linkedServerId,
+      );
+      return reader.dispose;
+    }, [id, linkedTripId, linkedServerId, generation]),
+  );
   const openExpenseDate = useOpenExpenseDateConfirmation(expense?.journeyId, id);
   const [syncResult, setSyncResult] = useState<ExpenseOperationResult | null>(null);
   const [blockingResult, setBlockingResult] = useState<ExpenseOperationResult | null>(
@@ -606,6 +637,30 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
             </View>
           ) : null}
         </View>
+        {linkedItems && linkedItems.tripId === linkedTripId &&
+        linkedItems.serverId === linkedServerId ? (
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.label}>
+              {t("expense.linkedTripItems")}
+            </Text>
+            {linkedItems.items.map((item) => (
+              <UiFormRow
+                key={item.id}
+                label={item.title}
+                value=""
+                onPress={() => {
+                  void linkedItems.resolve(item.id).then((current) => {
+                    if (!current || !navigation.isFocused() || generation !== getAccountGeneration()) return;
+                    router.push({
+                      pathname: `/${current.family.toLowerCase()}-detail` as "/p1-detail",
+                      params: { tripId: linkedItems.tripId, itemId: current.id },
+                    });
+                  }).catch(() => undefined);
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
         <View style={styles.section}>
           {expense.description?.trim() ? (
             <View style={styles.notes}>

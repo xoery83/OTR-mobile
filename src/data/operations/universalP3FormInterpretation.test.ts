@@ -339,6 +339,24 @@ it("does not guess invalid dates, local clocks, null clears or an inverted range
   expect(f.run()!.candidates[0].fields).not.toHaveProperty("endDate");
 });
 
+it("keeps evidenced dates when a same-day clock pair conflicts", () => {
+  const f = fixture();
+  f.fields[2].raw = f.fields[1].raw;
+  f.fields.push(
+    { ...f.fields[0], path: "check_in.time", raw: "20:00" },
+    { ...f.fields[0], path: "check_out.time", raw: "09:00" },
+  );
+  const c = f.run()!.candidates[0];
+  expect(c.fields).toMatchObject({
+    startDate: f.fields[1].raw,
+    endDate: f.fields[2].raw,
+  });
+  expect(c.fields).not.toHaveProperty("startTime");
+  expect(c.fields).not.toHaveProperty("endTime");
+  expect(c.evidence.startTime?.[0].raw).toBe("20:00");
+  expect(c.unsupported).toContainEqual({ field: "endTime", state: "NEEDS_INPUT" });
+});
+
 it("preserves pixel locators and rejects unknown source aliases", () => {
   const f = fixture();
   f.fields[0] = {

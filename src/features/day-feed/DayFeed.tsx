@@ -521,6 +521,7 @@ function AcceptedDayFeed({
         depth={mode}
         onDepth={(next) => (mode === "I" ? close() : change(row.focusKey, next))}
         withinMarker={withinMarker}
+        p1Move={presentation?.p1Move}
       />
     ) : (
       fallback

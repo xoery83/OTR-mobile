@@ -1,3 +1,8 @@
+## R22/R23 Import Delivery Task 01 — 29 November 2026 NZDT
+
+- Existing Import candidate reconciled with verified Main `1909b5448`. Isolated receipt-read failures per item, fenced grouped UNKNOWN across Results and Exception Review, and kept evidenced P3 dates through clock conflicts. Original Save and recovery paths retained.
+- 278 focused tests, historical B1 receipt replay, UI guard, scoped lint and independent re-review passed. Full types are dependency-limited. [Remaining scope and Native handoff](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_01.md). No fresh Hosted/Provider/device execution. Beta/TestFlight **NO GO**.
+
 ## Lane C S14 / R22 / R23 — 25 November 2026 NZDT
 
 - Short branch from46869603 repairs a reproduced stale Account-generation snapshot in mounted Flight Enrichment.49 focused tests, scoped types/lint/UI guard pass. Local mocked-provider proof only; independent source/visual review and Native integration pending.

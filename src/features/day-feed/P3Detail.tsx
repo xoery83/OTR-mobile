@@ -1,3 +1,4 @@
+import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { createP3SourceScanPort } from "@/native/p3FormScan";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
@@ -228,6 +229,7 @@ export function P3Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
           {visible ? (
             <LocalItemImportOriginals
               tripId={tripId}

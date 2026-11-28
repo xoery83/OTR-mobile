@@ -626,7 +626,11 @@ function SummarySection({
         </UiText>
         <UiText style={styles.heroLabel}>
           {balanceMinor === undefined
-            ? t("settlement.preparingBalance")
+            ? t(
+                settlement.message === "Settlement preview failed."
+                  ? "ledger.balanceUnavailable"
+                  : "settlement.preparingBalance",
+              )
             : settlementPositionLabel(balanceMinor)}
         </UiText>
         <View style={styles.heroAmountRow}>

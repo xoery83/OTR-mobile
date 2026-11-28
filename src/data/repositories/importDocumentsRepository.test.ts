@@ -273,6 +273,8 @@ it("retains explicit Files originals in their local directories across process r
       "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)",
     )
     .run(trip.accountId, trip.tripId);
+  await expect(docs.assertDirectoryAccess(trip, "TRIP")).rejects.toThrow("DOCUMENTS_TRIP_ACCESS");
+  await expect(docs.assertDirectoryAccess(inbox, "PERSONAL_INBOX")).resolves.toBeUndefined();
   await expect(docs.list(trip, "TRIP")).rejects.toThrow("DOCUMENTS_TRIP_ACCESS");
   expect(await docs.list(inbox, "PERSONAL_INBOX")).toHaveLength(1);
 });

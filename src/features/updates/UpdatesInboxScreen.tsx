@@ -32,6 +32,7 @@ import { useTripView } from "@/features/day-feed/TripViewContext";
 import { UiButton, UiText } from "@/ui/controls";
 import { UiChoiceChip, UiTextInput } from "@/ui/forms";
 import { formatUiDate, t, translate } from "@/ui/locale";
+import { useBottomShellHeight } from "@/ui/useBottomShellHeight";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -69,6 +70,7 @@ export function UpdatesInboxScreen(props: UpdatesInboxProps = {}) {
 function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesInboxProps & { generation: number }) {
   const sheetScroll = useSheetScrollDismissal();
   const locale = useUiLocale();
+  const bottomShellHeight = useBottomShellHeight();
   const { fontScale } = useWindowDimensions();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
@@ -232,11 +234,16 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
       };
     }, [load]),
   );
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async () => {
     if (!active.current || generation !== getAccountGeneration()) return;
-    void load();
     setRefreshKey((value) => value + 1);
+    await load();
   }, [generation, load]);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullToRefresh = () => {
+    setPullRefreshing(true);
+    void refresh().finally(() => setPullRefreshing(false));
+  };
   useLayoutEffect(() => {
     bindRefresh?.(refresh);
     return () => bindRefresh?.(null);
@@ -290,7 +297,10 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
     intakeCards.filter((card) => card.unread && card.sourceState !== "UNAVAILABLE")
       .length ?? 0;
   return (
-    <SafeAreaView edges={["bottom", "left", "right"]} style={styles.root}>
+    <SafeAreaView
+      edges={bottomShellHeight ? ["left", "right"] : ["bottom", "left", "right"]}
+      style={[styles.root, { paddingBottom: bottomShellHeight }]}
+    >
       <View style={styles.filters}>
         {activityId ? (
           <UiButton
@@ -350,7 +360,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         refreshControl={bindRefresh ? undefined : (
-          <RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} />
+          <RefreshControl refreshing={pullRefreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
         )}
       >
         <ImportUpdatesSection

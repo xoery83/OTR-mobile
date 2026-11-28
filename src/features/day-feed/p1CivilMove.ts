@@ -1,20 +1,34 @@
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
 import type { CoreBoundaryView } from "@/domain/trip/tripCoreV2Day";
+import { sparseBoundaryPatchSchema } from "@/domain/trip/tripCoreSparseFields";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
 import type { MoveItem, MoveProposal } from "./p1MoveTypes";
 type Item = LocalManualRead["items"][number];
+export const acceptedP1MoveRowKey = (itemId: string, date: string) =>
+  `accepted-p1:${itemId}:${date}`;
+
+const validCivilZone = (zone: string | null | undefined) =>
+  zone == null || sparseBoundaryPatchSchema.safeParse({ zone_id: zone }).success;
+
 export function p1CivilMoveItem(item: Item | undefined) {
   if (!item) return undefined;
   const schedule = item.schedule as { start?: CoreBoundaryView; end?: CoreBoundaryView };
   const start = schedule.start,
     end = schedule.end;
-  // The normal editor can change unresolved civil clocks. It cannot preserve qualified instants.
+  // Named civil clocks use the normal Edit path and do not imply an instant.
   if (
     item.family !== "P1" ||
     item.hidden ||
     ["cancelled", "skipped"].includes(String(item.status)) ||
     !start?.localDate ||
-    [start, end].some((b) => b?.zoneId || b?.instant || b?.comparable) ||
+    [start, end].some(
+      (b) =>
+        b &&
+        (b.instant ||
+          b.comparable ||
+          b.basis === "SOURCE_INSTANT" ||
+          !validCivilZone(b.zoneId)),
+    ) ||
     (!start.localTime && end?.localTime)
   )
     return undefined;
@@ -26,7 +40,7 @@ export function p1CivilMoveItem(item: Item | undefined) {
     time: start.localTime?.slice(0, 5) ?? null,
     endDate: end?.localDate ?? null,
     endTime: end?.localTime?.slice(0, 5) ?? null,
-    zone: null,
+    zone: start.zoneId ?? null,
     instant: null,
     endInstant: null,
   };
@@ -52,7 +66,6 @@ export function p1CivilProposal(
   }
   if (
     item.availability !== "AVAILABLE" ||
-    item.zone ||
     item.instant ||
     item.endInstant ||
     !Number.isInteger(minute) ||
@@ -85,7 +98,7 @@ export function p1CivilProposal(
     endTime: end?.slice(11, 16) ?? null,
     instant: null,
     endInstant: null,
-    zone: null,
+    zone: item.zone ?? null,
     precision: "MINUTE",
     durationMinutes: duration,
   };

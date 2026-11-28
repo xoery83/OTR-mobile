@@ -17,6 +17,13 @@ const ui = vi.hoisted(() => ({
   slots: [] as unknown[],
   cursor: 0,
   effect: null as null | (() => (() => void) | void),
+  mounted: false,
+  pendingEffects: new Map<number, {
+    setup: () => (() => void) | void;
+    deps: unknown[] | undefined;
+    cleanup?: (() => void) | void;
+    dirty: boolean;
+  }>(),
   cleanup: null as null | (() => void),
   focus: null as null | (() => (() => void) | void),
   focusCleanup: null as null | (() => void),
@@ -41,6 +48,14 @@ vi.mock("@/data/operations/defaultCaptureSubmission", () => ({
   createDefaultCaptureSubmissionSession: ui.createSession,
   createDefaultCaptureRecoveryAction: ui.createRecovery,
 }));
+function flushEffects() {
+  for (const effect of ui.pendingEffects.values()) {
+    if (!effect.dirty) continue;
+    effect.cleanup?.();
+    effect.cleanup = effect.setup();
+    effect.dirty = false;
+  }
+}
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useRef(initial: unknown) {
@@ -59,8 +74,26 @@ vi.mock("react", async (original) => ({
       },
     ];
   },
-  useEffect(effect: () => (() => void) | void) {
-    ui.effect = effect;
+  useEffect(setup: () => (() => void) | void, deps?: unknown[]) {
+    const index = ui.cursor++;
+    const previous = ui.pendingEffects.get(index);
+    if (!previous || !deps || deps.length !== previous.deps?.length ||
+        deps.some((dep, position) => !Object.is(dep, previous.deps?.[position]))) {
+      ui.pendingEffects.set(index, { setup, deps, cleanup: previous?.cleanup, dirty: true });
+    }
+    ui.effect = () => {
+      ui.mounted = true;
+      flushEffects();
+      return () => {
+        ui.mounted = false;
+        for (const effect of ui.pendingEffects.values()) {
+          effect.cleanup?.();
+          effect.cleanup = undefined;
+          effect.dirty = true;
+        }
+      };
+    };
+    if (ui.mounted) queueMicrotask(() => { if (ui.mounted) flushEffects(); });
   },
   useSyncExternalStore(_subscribe: unknown, snapshot: () => unknown) {
     return snapshot();
@@ -77,6 +110,10 @@ const navigation = {
   setParams: ui.setParams,
   isFocused: () => ui.focused,
   getParent: () => undefined,
+  getState: () => ({
+    routes: [{ key: "capture-test", name: "capture" }, { key: "other-test", name: "other" }],
+    index: ui.focused ? 0 : 1,
+  }),
 };
 vi.mock("expo-router", () => ({
   useNavigation: () => navigation,
@@ -108,6 +145,11 @@ vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "button", UiSection: "section" }));
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: ui.session }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+// The Node harness renders route logic and reads props, without mounting native chrome.
+vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
+vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "capture-test" }) }));
+vi.mock("./CaptureActivity", () => ({ CaptureActivity: function CaptureActivity() { return null; }, captureJobTitle: vi.fn() }));
+vi.mock("./CaptureProgress", () => ({ CaptureProgress: function CaptureProgress() { return null; } }));
 vi.mock("@/features/day-feed/LocalItemImportOriginals", () => ({
   LocalItemImportOriginals: () => null,
 }));
@@ -144,8 +186,10 @@ beforeEach(() => {
   ui.cleanup?.();
   ui.focusCleanup?.();
   ui.slots = [];
+  ui.pendingEffects.clear();
   ui.cursor = 0;
   ui.effect = null;
+  ui.mounted = false;
   ui.cleanup = null;
   ui.focus = null;
   ui.focusCleanup = null;
@@ -346,6 +390,7 @@ it("late reopen cannot replace newer Job, expose after Account/Trip invalidation
   for (const boundary of ["newer", "account", "trip", "hide", "replay"] as const) {
     ui.cleanup?.();
     ui.slots = [];
+    ui.pendingEffects.clear();
     ui.cursor = 0;
     let valid = true;
     const scope = () => valid;
@@ -438,6 +483,7 @@ it("mounted retained composer includes editor once, blocks unsupported submissio
   expect(staging.resume({ accountId: "other", tripPrior: null }, () => true)).toBe(false);
   expect(staging.resume(owner, () => true)).toBe(true);
   ui.slots = [];
+  ui.pendingEffects.clear();
   composer = draw();
   ui.cleanup = ui.effect?.() ?? null;
   expect(draw().count).toBe(1);
@@ -555,6 +601,7 @@ it("reviewer: a submitted Files roster is not restored as a new unsubmitted draf
   ui.cleanup = null;
   expect(staging.resume(owner, () => true)).toBe(true);
   ui.slots = [];
+  ui.pendingEffects.clear();
   draw();
   ui.cleanup = ui.effect!() ?? null;
   expect(draw().count).toBe(0);
@@ -607,6 +654,7 @@ it("retained C3 failed acknowledgement retries the same owning session, while cl
   ui.cleanup = null;
   expect(staging.resume(owner, () => true)).toBe(true);
   ui.slots = [];
+  ui.pendingEffects.clear();
   draw();
   ui.cleanup = ui.effect!() ?? null;
   expect(draw().count).toBe(0);
@@ -690,6 +738,8 @@ it("same-sheet Active Imports inspection preserves the unsubmitted composer draf
       accountId: "A",
     });
   };
+  // A reopened history Job keeps the actual Progress mounted inside the history viewport.
+  const progress = () => (draw().props as any).content?.props.children?.[0]?.props.children;
   const initial = draw();
   ui.cleanup = ui.effect!() ?? null;
   staging.setEditorText("Keep this original draft");
@@ -705,10 +755,11 @@ it("same-sheet Active Imports inspection preserves the unsubmitted composer draf
   });
   (draw().props as any).content.props.onOpenJob("history-job");
   await vi.waitFor(() =>
-    expect((draw().props as any).content?.props.model?.batch.jobId).toBe("history-job"),
+    expect(progress()?.props.model?.batch.jobId).toBe("history-job"),
   );
   expect(staging.getDraftSnapshot().editorText).toBe("Keep this original draft");
-  (draw().props as any).content.props.onNewImport();
+  expect(progress().type.name).toBe("CaptureProgress");
+  progress().props.onNewImport();
   expect((draw().props as any).snapshot.editorText).toBe("Keep this original draft");
   expect(ui.createSession).not.toHaveBeenCalled();
 });

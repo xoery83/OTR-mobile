@@ -17,13 +17,15 @@ import {
   type TextInput,
 } from "react-native";
 import { useNetworkState } from "expo-network";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { AppIcon } from "@/components/AppIcon";
 import {
   searchRecentRepository,
   type RecentSearch,
 } from "@/data/repositories/searchRecentRepository";
 import { searchRows, filterSearchRows } from "./searchPresentation";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -91,15 +93,18 @@ export function TripSearchScreen() {
   return (
     <SearchContent
       key={JSON.stringify([generation, params.entry, params.tripId])}
+      generation={generation}
       entry={parameter(params.entry)}
       currentTripId={parameter(params.tripId) ?? null}
     />
   );
 }
 function SearchContent({
+  generation,
   entry,
   currentTripId,
 }: {
+  generation: number;
   entry?: string;
   currentTripId: string | null;
 }) {
@@ -114,8 +119,10 @@ function SearchContent({
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const [recents, setRecents] = useState<RecentSearch[]>([]);
   const [recentError, setRecentError] = useState(false);
+  const navigation = useNavigation();
   const list = useRef<FlatList<SearchResult>>(null);
   const offset = useRef(0);
+  const returnOffset = useRef<number | null>(null);
   const searchInput = useRef<TextInput>(null);
   const [page, setPage] = useState<SearchPage | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -130,6 +137,19 @@ function SearchContent({
     pageRef.current = page;
     detailRef.current = detail;
   }, [page, detail]);
+  const restoreOffset = useCallback(() => {
+    if (navigation.isFocused() && pageRef.current?.results.length) {
+      list.current?.scrollToOffset({
+        offset: returnOffset.current ?? offset.current,
+        animated: false,
+      });
+    }
+  }, [navigation]);
+  useFocusEffect(useCallback(() => {
+    if (returnOffset.current === null) return;
+    const frame = requestAnimationFrame(restoreOffset);
+    return () => cancelAnimationFrame(frame);
+  }, [restoreOffset]));
   const [historyRequest] = useState(createLatestRequest);
   useEffect(() => {
     const id = historyRequest.begin();
@@ -146,6 +166,7 @@ function SearchContent({
   const { resumeView } = useTripView();
   const load = useCallback(
     async (more = false) => {
+      if (generation !== getAccountGeneration()) return;
       if (!input.query.trim()) {
         setPage(null);
         setBusy(false);
@@ -203,8 +224,9 @@ function SearchContent({
             [...(previous?.proofs ?? []), ...next.proofs].map((p) => [p.tripId, p]),
           ).values(),
         ];
-        if (!(await repository.validate(proofs, next)) || !request.isCurrent(id))
-          throw new Error("SEARCH_STALE");
+        const valid = await repository.validate(proofs, next);
+        if (generation !== getAccountGeneration() || !request.isCurrent(id)) return;
+        if (!valid) throw new Error("SEARCH_STALE");
         setPage({
           ...next,
           proofs,
@@ -227,7 +249,7 @@ function SearchContent({
         if (request.isCurrent(id)) setBusy(false);
       }
     },
-    [input.query, input.tripId, request, opener, setDetail],
+    [generation, input.query, input.tripId, request, opener, setDetail],
   );
   useEffect(() => {
     request.cancel();
@@ -291,6 +313,7 @@ function SearchContent({
     };
   }, [load, request, opener]);
   const open = async (result: SearchResult) => {
+    if (generation !== getAccountGeneration()) return;
     const current = pageRef.current,
       proof = current?.proofs.find((p) => p.tripId === result.tripId),
       id = opener.begin();
@@ -312,6 +335,7 @@ function SearchContent({
         setUnavailable(true);
         return;
       }
+      if (resolved.kind !== "ITEM") returnOffset.current = offset.current || null;
       Keyboard.dismiss();
       void remember();
       if (resolved.kind === "TRIP")
@@ -342,6 +366,7 @@ function SearchContent({
     : ["ALL", "TRIPS", "ITINERARY"];
   const count = (category: SearchCategory) => filterSearchRows(allRows, category).length;
   const updateRecents = async (operation: () => Promise<RecentSearch[]>) => {
+    if (generation !== getAccountGeneration()) return;
     const id = historyRequest.begin();
     try {
       const next = await operation();
@@ -362,18 +387,19 @@ function SearchContent({
     opener.cancel();
     setDetail(null);
     setUnavailable(false);
+    returnOffset.current = null;
     offset.current = 0;
     list.current?.scrollToOffset({ offset: 0, animated: false });
     setInput((value) => ({ ...value, query }));
   };
   const changeCategory = (category: SearchCategory) => {
     opener.cancel();
+    returnOffset.current = null;
     offset.current = 0;
     list.current?.scrollToOffset({ offset: 0, animated: false });
     setInput((value) => ({ ...value, category }));
   };
-  const restoreOffset = () =>
-    list.current?.scrollToOffset({ offset: offset.current, animated: false });
+  const scopedRecents = recents.filter((row) => row.tripId === input.tripId);
   const scopeName = visiblePage?.results.find(
     (row) => row.tripId === input.tripId,
   )?.tripName;
@@ -447,12 +473,12 @@ function SearchContent({
         <ScrollView style={styles.home} keyboardShouldPersistTaps="handled">
           <View style={styles.recentHeading}>
             <Text style={styles.section}>{t("comprehensiveSearch.recents")}</Text>
-            {recents.length ? (
+            {scopedRecents.length ? (
               <UiButton
                 label={t("comprehensiveSearch.clearRecents")}
                 variant="text"
                 onPress={() => {
-                  void updateRecents(() => searchRecentRepository.clear());
+                  void updateRecents(() => searchRecentRepository.clear(input.tripId));
                 }}
               />
             ) : null}
@@ -460,38 +486,36 @@ function SearchContent({
           {recentError ? (
             <Text style={styles.note}>{t("comprehensiveSearch.recentUnavailable")}</Text>
           ) : null}
-          {!recents.some((row) => row.tripId === input.tripId) ? (
+          {!scopedRecents.length ? (
             <Text style={styles.note}>{t("comprehensiveSearch.noRecents")}</Text>
           ) : null}
-          {recents
-            .filter((row) => row.tripId === input.tripId)
-            .map((row) => (
-              <View key={JSON.stringify(row)} style={styles.recentRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={row.query}
-                  style={styles.recentQuery}
-                  onPress={() => editQuery(row.query)}
-                >
-                  <AppIcon name="clock" color={colors.textSecondary} />
-                  <Text style={styles.recentText} numberOfLines={2}>
-                    {row.query}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("comprehensiveSearch.removeRecent", {
-                    query: row.query,
-                  })}
-                  style={styles.iconTarget}
-                  onPress={() => {
-                    void updateRecents(() => searchRecentRepository.remove(row));
-                  }}
-                >
-                  <AppIcon name="xmark" color={colors.textSecondary} size={16} />
-                </Pressable>
-              </View>
-            ))}
+          {scopedRecents.map((row) => (
+            <View key={JSON.stringify(row)} style={styles.recentRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={row.query}
+                style={styles.recentQuery}
+                onPress={() => editQuery(row.query)}
+              >
+                <AppIcon name="clock" color={colors.textSecondary} />
+                <Text style={styles.recentText} numberOfLines={2}>
+                  {row.query}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("comprehensiveSearch.removeRecent", {
+                  query: row.query,
+                })}
+                style={styles.iconTarget}
+                onPress={() => {
+                  void updateRecents(() => searchRecentRepository.remove(row));
+                }}
+              >
+                <AppIcon name="xmark" color={colors.textSecondary} size={16} />
+              </Pressable>
+            </View>
+          ))}
           <Text style={styles.section}>{t("comprehensiveSearch.browse")}</Text>
           {categories
             .filter((category) => category !== "ALL")
@@ -518,8 +542,19 @@ function SearchContent({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           scrollEventThrottle={16}
+          onScrollBeginDrag={() => {
+            if (navigation.isFocused()) returnOffset.current = null;
+          }}
+          onScrollToTop={() => {
+            if (navigation.isFocused()) {
+              returnOffset.current = null;
+              offset.current = 0;
+            }
+          }}
           onScroll={(event) => {
-            offset.current = event.nativeEvent.contentOffset.y;
+            // A late native measurement can report zero even after the first restore.
+            if (returnOffset.current === null)
+              offset.current = event.nativeEvent.contentOffset.y;
           }}
           onContentSizeChange={restoreOffset}
           contentContainerStyle={styles.results}
@@ -609,6 +644,23 @@ function SearchContent({
           zone={detail.zone}
           services={detail.services}
           renderer={createCoreExperienceRenderer(detail.projection)}
+          presentation={
+            detail.projection.items.some(
+              (item) => item.itemId === detail.itemId && item.family === "P6",
+            )
+              ? {
+                  renderImmersiveHeader: (onClose) => (
+                    <SafeAreaView edges={["top", "left", "right"]} style={styles.immersiveDismiss}>
+                      <OverlayDismissAction
+                        label={t("common.close")}
+                        color={colors.textPrimary}
+                        onPress={onClose}
+                      />
+                    </SafeAreaView>
+                  ),
+                }
+              : undefined
+          }
           directItem={{
             itemId: detail.itemId,
             onClose: () => {
@@ -625,6 +677,7 @@ function SearchContent({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
+    immersiveDismiss: { alignItems: "flex-start", paddingHorizontal: visual.space.heading },
     controls: {
       paddingHorizontal: visual.space.page,
       paddingVertical: visual.space.heading,

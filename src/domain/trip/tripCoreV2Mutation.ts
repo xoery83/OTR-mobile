@@ -9,7 +9,7 @@ import {
 } from "./localCoreAuthority";
 import { validateCoreGraph, validateLocalCoreGraph } from "./tripCoreV2Graph";
 import * as f from "./tripCoreV2";
-import { validateCoreCommand } from "./tripCoreV2Commands";
+import { isManualItemDocumentUnlink, validateCoreCommand } from "./tripCoreV2Commands";
 import {
   coreDateBoundary,
   coreStoredBoundary,
@@ -1623,6 +1623,21 @@ function executeCoreMutation(
     }
     case "RECONCILE_ITEM_DOCUMENTS": {
       const r = target();
+      if (p.remove.length) {
+        if (!isManualItemDocumentUnlink(q)) throw new Error("INVALID_LINK");
+        requireBase("DOCUMENT", p.remove[0]);
+        const document = root("DOCUMENT", p.remove[0], true);
+        const edge = g.trip_item_document_links.find(
+          (x) => x.trip_id === actor.tripId && x.item_id === r.id && x.document_id === document.id,
+        );
+        // Mirror the existing MANUAL relationship writer's custody and ownership fence.
+        if (
+          r.owner_account_id !== actor.accountId || r.business_contract_version !== 2 ||
+          document.owner_account_id !== actor.accountId || document.custody !== "LOCAL_ONLY" ||
+          document.visibility !== "PRIVATE" || (edge && edge.linked_by !== actor.accountId)
+        ) throw new Error("NOT_VISIBLE");
+        if (!edge?.active) break;
+      }
       relation(
         "trip_item_document_links",
         "ITEM",

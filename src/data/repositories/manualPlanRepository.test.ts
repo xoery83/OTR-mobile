@@ -697,7 +697,7 @@ async function acceptedPlanFixture(
   withPerson = false,
   family: "P1" | "P3" | "P4" = "P1",
   fileBacked = false,
-  sourceTemporalProof = false,
+  sourceTemporalProof: boolean | "named-civil" = false,
 ) {
   const f = await fixture(true, fileBacked);
   const repo =
@@ -804,7 +804,16 @@ async function acceptedPlanFixture(
       .run(request.operationId);
     personId = request.personId;
   }
-  if (sourceTemporalProof)
+  if (sourceTemporalProof === "named-civil")
+    Object.assign(graph.itinerary_events[0], {
+      semantic_revision: 2,
+      start_zone_id: "Pacific/Auckland",
+      start_local_time: "10:00",
+      start_clock_precision: -1,
+      start_quality: "ESTIMATED",
+      temporal_shape: "POINT",
+    });
+  if (sourceTemporalProof === true)
     Object.assign(graph.itinerary_events[0], {
       start_local_time: "10:00:30",
       start_clock_precision: 0,
@@ -825,7 +834,7 @@ async function acceptedPlanFixture(
     snapshot.actor,
     {
       epoch: randomUUID(),
-      revision: 1,
+      revision: Number(graph.itinerary_events[0].semantic_revision),
       accessRevision: 1,
       generatedAt: "2026-10-20T00:00:00.000Z",
     },
@@ -856,6 +865,9 @@ async function acceptedPlanFixture(
     ...f,
     itemId: draft.itemId,
     personId,
+    acceptedGraph: graph,
+    acceptedActor: snapshot.actor,
+    acceptedEpoch: bundle.manifest.epoch,
     revision: Number(graph.itinerary_events[0].semantic_revision),
   };
 }
@@ -906,6 +918,123 @@ it("reopens reconciled accepted self-Creator P1 at its actual revision and saves
     baseVector: [{ id: f.itemId, revision: f.revision }],
   });
 });
+it("uses the owning Edit queue and original Core receipt for a named civil move", async () => {
+  const f = await acceptedPlanFixture(false, false, "P1", false, "named-civil");
+  const repo = f.repo();
+  const context = await f.core.captureContext(f.tripId);
+  const actor = f.acceptedActor;
+  const draft = await repo.read(f.tripId, f.itemId, f.revision);
+  const { p1CivilProposal } = await import("../../features/day-feed/p1CivilMove");
+  const proposal = p1CivilProposal(
+    {
+      availability: "AVAILABLE",
+      date: draft.fields.startDate!,
+      time: draft.fields.startTime,
+      zone: "Pacific/Auckland",
+    },
+    "2026-09-27",
+    150,
+  );
+  expect(proposal).toMatchObject({ status: "READY", time: "02:30", instant: null });
+  const fields = {
+    ...draft.fields,
+    startDate: proposal.date!,
+    startTime: proposal.time!,
+  };
+  const saved = await repo.save(draft, fields);
+  expect(await repo.save(draft, fields)).toEqual(saved);
+  const [pending] = await f.core.pending(context);
+  expect(pending.command).toMatchObject({
+    operationId: saved.operationIds[0],
+    command: "SET_ITEM_SCHEDULE",
+    target: { kind: "ITEM", id: f.itemId },
+    baseVector: [{ id: f.itemId, revision: f.revision }],
+    payload: {
+      schedule: {
+        start: {
+          local_date: "2026-09-27",
+          local_time: "02:30",
+          zone_id: "Pacific/Auckland",
+          civil_resolution: "PENDING",
+          instant: null,
+          interpretation_key: null,
+        },
+      },
+    },
+  });
+
+  const { executeCoreCommandV2 } =
+    await import("../../../backend/src/tripCoreV2Commands");
+  const hash = async (bytes: Uint8Array) =>
+    createHash("sha256").update(bytes).digest("hex");
+  let graph = f.acceptedGraph;
+  const receipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+  let commits = 0;
+  const storage: import("../../../backend/src/tripCoreV2Commands").CoreCommandStorage = {
+    withLockedCommand: async (scope, work) =>
+      work({
+        actor,
+        readReceipt: async () => receipts.get(scope.operationId) ?? null,
+        hasLegacyOperation: async () => false,
+        canReadReceipt: async () => true,
+        enabledCommands: async () => ["SET_ITEM_SCHEDULE"],
+        readLockedGraph: async () => graph,
+        verifyAdmission: async () => {},
+        lifecycleGraphHash: async () => undefined,
+        commit: async (mutation, receipt) => {
+          if (mutation) graph = mutation.graph;
+          ++commits;
+          const domainReceiptId = randomUUID();
+          receipts.set(scope.operationId, {
+            domainReceiptId,
+            receiptText: JSON.stringify(receipt),
+          });
+          return domainReceiptId;
+        },
+      }),
+  };
+  const run = (command = pending.command, account = f.originalAccount) =>
+    executeCoreCommandV2(storage, account, f.tripId, command, hash);
+  const result = await run();
+  expect(result).toMatchObject({ projection: "FULL", receipt: { outcome: "APPLIED" } });
+  expect(await run()).toEqual(result);
+  expect(commits).toBe(1);
+  const stale = { ...pending.command, operationId: randomUUID() };
+  await expect(run(stale, randomUUID())).rejects.toThrow("NOT_VISIBLE");
+  expect(await run(stale)).toMatchObject({
+    receipt: { outcome: "CONFLICT", errorCode: "REVISION_CONFLICT" },
+  });
+  const { buildCoreActorCollection } =
+    await import("../../../backend/src/tripCoreV2Collection");
+  const collection = await buildCoreActorCollection(
+    graph,
+    actor,
+    {
+      epoch: f.acceptedEpoch,
+      revision: f.revision + 1,
+      accessRevision: 1,
+      generatedAt: "2026-10-20T00:00:00Z",
+    },
+    [],
+    hash,
+  );
+  const before = f.acceptedGraph.itinerary_events[0];
+  expect(
+    collection.pages.flatMap((p) => p.records).find((r) => r.id === f.itemId),
+  ).toMatchObject({
+    revision: f.revision + 1,
+    body: {
+      start_local_date: "2026-09-27",
+      start_local_time: "02:30:00",
+      start_zone_id: "Pacific/Auckland",
+      planned_start: null,
+      description: before.description,
+      participation_mode: before.participation_mode,
+      authored_label: before.authored_label,
+    },
+  });
+});
+
 it("rejects accepted P1 stale revision and missing immutable manual Create provenance", async () => {
   const f = await acceptedPlanFixture(),
     repo = f.repo();

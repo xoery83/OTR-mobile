@@ -39,7 +39,7 @@ import { FlightRows } from "./FlightRows";
 import { flightPresentation } from "./presentation";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
 import { uiPalette } from "@/ui/palette";
-import { timeRailWidth } from "./visualTokens";
+import { FlightFidelityGrid } from "./FlightFidelityGrid";
 import { faroeNegativeFixtures, syntheticDate } from "./faroeNegative.test.fixtures";
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup: (node: ReactNode) => string;
@@ -59,6 +59,8 @@ const state = vi.hoisted(() => ({
   layouts: [] as (readonly unknown[] | undefined)[],
   memos: [] as { deps: readonly unknown[]; value: unknown }[],
   scrollTo: vi.fn(),
+  nativeOffset: 0,
+  modelNativeGeometry: false,
   platform: "ios",
   effects: [] as (() => unknown)[],
 }));
@@ -102,6 +104,11 @@ vi.mock("react", async (original) => ({
       state.memos[i] = { deps, value: create() };
     return state.memos[i].value;
   },
+  useImperativeHandle: (ref: { current: unknown } | ((value: unknown) => void) | undefined, create: () => unknown) => {
+    if (!state.modelNativeGeometry || !ref) return;
+    if (typeof ref === "function") ref(create());
+    else ref.current = create();
+  },
   useRef: (initial: unknown) => {
     const i = state.refCursor++;
     return (state.refs[i] ??= { current: initial });
@@ -112,7 +119,7 @@ vi.mock("react-native", async () => {
   const primitive = (props: Record<string, any>) => {
     state.nodes.push(props);
     if (props.onPress) state.presses.push(props);
-    if (typeof props.ref === "function") props.ref({ measureInWindow: (callback: (...v: number[]) => void) => callback(0, 0, 375, 100) });
+    if (typeof props.ref === "function") props.ref({ measureInWindow: (callback: (...v: number[]) => void) => callback(0, state.modelNativeGeometry ? -state.nativeOffset : 0, 375, state.modelNativeGeometry ? 500 : 100) });
     else if (props.ref) props.ref.current = { scrollTo: state.scrollTo };
     return createElement(
       "div",
@@ -164,7 +171,7 @@ vi.mock("expo-sqlite", () => ({
   }),
 }));
 vi.mock("@react-native-community/datetimepicker", () => ({ default: () => null }));
-vi.mock("@/components/SheetHeader", () => ({ SheetHeader: () => null }));
+vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "safe-area" }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/features/flexible-native-gallery/Gallery", () => ({
   FlexibleRenderer: () => null,
@@ -193,6 +200,8 @@ const poi = {
   status: "planned",
   boundaries: [boundary("START", "00"), boundary("END", "01")],
 } as DayEvent;
+const poiRowLabel = () =>
+  t("fidelity.rowTimes", { title: poi.title, start: "00:00", end: "01:00" });
 const flight = {
   ...poi,
   id: "flight",
@@ -216,6 +225,37 @@ const render = (node: ReactNode) => {
   state.effects = [];
   return renderToStaticMarkup(node);
 };
+// Give the real WindowedDayList one visible, measured row and a native offset.
+function modelNativeDayScroll(y: number) {
+  const list = state.nodes.find((n) => n.onViewableItemsChanged)!;
+  state.nativeOffset = y;
+  list.onScroll({ nativeEvent: { contentOffset: { y } } });
+  list.onViewableItemsChanged({
+    viewableItems: [{ item: list.data[0], index: 0, isViewable: true }],
+  });
+}
+function renderNativeDay(element: ReactNode) {
+  const html = render(element);
+  for (const effect of state.effects) effect();
+  return html;
+}
+function modelNativeFrames() {
+  const frames = new Map<number, () => void>();
+  let frameId = 0;
+  state.modelNativeGeometry = true;
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+    frames.set(++frameId, callback);
+    return frameId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  return () => {
+    for (const id of [...frames.keys()]) {
+      const frame = frames.get(id);
+      frames.delete(id);
+      frame?.();
+    }
+  };
+}
 afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   state.instant = "2026-10-10T00:30:00Z";
@@ -225,6 +265,8 @@ beforeEach(() => {
   state.memos = [];
   state.layouts = [];
   state.scrollTo.mockClear();
+  state.modelNativeGeometry = false;
+  state.nativeOffset = 0;
   state.platform = "ios";
   state.cursor = 0;
   state.scale = 1;
@@ -236,30 +278,30 @@ it("composes actual production P1/P2/NOW without any supplemental fixture fields
     createElement(DayFeed, { projection, date: "2026-10-10", zone: "UTC", services: {} }),
   );
   expect(html).toContain(poi.title);
-  expect(html).toContain('data-testid="flight-browse-geometry"');
+  expect(html).toContain('data-testid="flight-fidelity-grid"');
   expect(html).toContain('data-testid="now-within"');
   expect(html).not.toMatch(/fixtureDocument|synthetic|Booking|Boarding pass/);
 });
-it("P1 Browse, Focus, Immersive and close dispatch the correct depth", () => {
+it("P1 Browse, Focus, Immersive and Back dispatch the correct depth", () => {
   const onDepth = vi.fn();
   render(createElement(P1Row, { event: poi, depth: "B", onDepth }));
-  state.presses.find((p) => p.accessibilityLabel === poi.title)!.onPress();
+  state.presses.find((p) => p.accessibilityLabel === poiRowLabel())!.onPress();
   expect(onDepth).toHaveBeenLastCalledWith("F");
   render(createElement(P1Row, { event: poi, depth: "F", onDepth }));
   state.presses.find((p) => p.accessibilityLabel === t("p1r.richerDetails"))!.onPress();
   expect(onDepth).toHaveBeenLastCalledWith("I");
   render(createElement(P1Row, { event: poi, depth: "I", onDepth }));
-  state.presses.find((p) => p.accessibilityLabel === t("common.close"))!.onPress();
+  state.presses.find((p) => p.children?.props?.children === t("common.back"))!.onPress();
   expect(onDepth).toHaveBeenLastCalledWith("F");
 });
 it("NOW ticks never set Focus and explicit collapse remains deselected", () => {
   const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
   render(createElement(DayFeed, props));
-  state.presses.find((p) => p.accessibilityLabel === poi.title)!.onPress();
+  state.presses.find((p) => p.accessibilityLabel === poiRowLabel())!.onPress();
   expect(render(createElement(DayFeed, props))).toContain(
     'data-testid="focus-selected-region"',
   );
-  state.presses.find((p) => p.accessibilityLabel === poi.title)!.onPress();
+  state.presses.find((p) => p.accessibilityLabel === poiRowLabel())!.onPress();
   const html = render(createElement(DayFeed, props));
   expect(html).not.toContain('data-testid="focus-selected-region"');
   expect(html).toContain('data-testid="now-within"');
@@ -326,14 +368,11 @@ it("F1 A1/A3/TC13: mixed historical P1/P2 keeps order, identities and planned st
       services: f.services,
     }),
   );
-  const positions = [f.before.title, f.segment.title, f.after.title].map((label, i) =>
-    state.presses.findIndex(
-      (p, n) =>
-        p.accessibilityLabel === label &&
-        (i !== 2 ||
-          n > state.presses.findIndex((a) => a.accessibilityLabel === f.segment.title)),
-    ),
-  );
+  const positions = [
+    t("fidelity.rowTime", { title: f.before.title, time: "08:00" }),
+    f.segment.title,
+    t("fidelity.rowTime", { title: f.after.title, time: "14:00" }),
+  ].map((label) => state.presses.findIndex((p) => p.accessibilityLabel === label));
   expect(positions.every((n) => n >= 0)).toBe(true);
   expect(positions[0]).toBeLessThan(positions[1]);
   expect(positions[1]).toBeLessThan(positions[2]);
@@ -357,17 +396,17 @@ it("F1 A1/A2/B7: Browse is compact and P1/P2 Focus retains the subtle theme outl
       createElement(P1Row, { event: f.before, depth: "B", onDepth: vi.fn() }),
     );
     expect(html).not.toContain('data-testid="focus-selected-region"');
-    expect(state.nodes.find((n) => n.children === f.before.title)?.numberOfLines).toBe(2);
+    expect(state.nodes.find((n) => [n.children].flat()[0] === f.before.title)?.numberOfLines).toBe(2);
     html = render(
       createElement(P1Row, { event: f.before, depth: "F", onDepth: vi.fn() }),
     );
     expect(html).toContain("Synthetic quay");
     expect(
-      state.nodes.find((n) => n.testID === "focus-selected-region")!.style,
+      Object.assign({}, ...state.nodes.find((n) => n.testID === "focus-selected-region")!.style),
     ).toMatchObject({ borderWidth: 1, borderColor: uiPalette(scheme).separator });
-    expect(
-      state.nodes.find((n) => n.children === f.before.title)?.numberOfLines,
-    ).toBeUndefined();
+    const focusTitle = state.nodes.find((n) => [n.children].flat()[0] === f.before.title);
+    expect(focusTitle).toBeDefined();
+    expect(focusTitle!.numberOfLines).toBeUndefined();
     state.hooks = [];
     const props = {
       projection: f.day,
@@ -391,31 +430,24 @@ it("F1 A1/A2/B7: Browse is compact and P1/P2 Focus retains the subtle theme outl
 });
 it("F1 A3/B5: P1/P2 rails share width for normal and enlarged text", () => {
   const f = faroeNegativeFixtures();
+  const clockWidth = () => state.nodes
+    .map((node) => Object.assign({}, ...[node.style].flat().filter(Boolean)))
+    .find((style) => style.flexShrink === 0 && style.paddingTop === 2)?.width;
+  const widths = [];
   for (const scale of [1, 2.4]) {
     state.scale = scale;
     state.hooks = [];
     render(createElement(P1Row, { event: f.before, depth: "B", onDepth: vi.fn() }));
-    expect(
-      state.nodes.some(
-        (n) =>
-          Array.isArray(n.style) &&
-          n.style.some((s: Record<string, any>) => s?.width === timeRailWidth(scale)),
-      ),
-    ).toBe(true);
+    const p1Width = clockWidth();
+    expect(p1Width).toBeGreaterThan(0);
     state.hooks = [];
-    render(
-      createElement(FlightRows, {
-        fixture: flightPresentation(f.segment, [f.services[f.segment.id][0]])!,
-      }),
-    );
-    expect(
-      state.nodes.some(
-        (n) =>
-          Array.isArray(n.style) &&
-          n.style.some((s: Record<string, any>) => s?.width === timeRailWidth(scale)),
-      ),
-    ).toBe(true);
+    render(createElement(FlightFidelityGrid, {
+      flight: flightPresentation(f.segment, [f.services[f.segment.id][0]])!,
+    }));
+    expect(clockWidth()).toBe(p1Width);
+    widths.push(p1Width);
   }
+  expect(widths[1]).toBeGreaterThan(widths[0]);
 });
 it("F1 A4/TC16/TC22/B2: dangling Ledger hints and blank amounts never become financial rows", () => {
   const f = faroeNegativeFixtures();
@@ -473,19 +505,14 @@ it("F1 B7: long multilingual title keeps full identity and unbounded Focus in bo
     state.scheme = scheme;
     state.scale = 2.4;
     state.hooks = [];
-    render(createElement(P1Row, { event: f.before, depth: "F", onDepth: vi.fn() }));
-    const title = state.nodes.find((n) => n.children === f.before.title)!;
+    const html = render(createElement(P1Row, { event: f.before, depth: "F", onDepth: vi.fn() }));
+    const title = state.nodes.find((n) => [n.children].flat()[0] === f.before.title)!;
     expect(title.numberOfLines).toBeUndefined();
-    expect(state.presses.some((p) => p.accessibilityLabel === f.before.title)).toBe(true);
-    title.onTextLayout({ nativeEvent: { lines: [{}, {}, {}] } });
-    render(createElement(P1Row, { event: f.before, depth: "F", onDepth: vi.fn() }));
-    expect(
-      state.nodes.some(
-        (n) =>
-          Array.isArray(n.style) &&
-          n.style.some((s: Record<string, any>) => s?.position === "relative"),
-      ),
-    ).toBe(true);
+    expect(html).toContain(f.before.title);
+    expect(state.presses.some((p) => p.accessibilityLabel ===
+      t("fidelity.rowTime", { title: f.before.title, time: "08:00" }),
+    )).toBe(true);
+    expect(state.nodes.some((n) => n.style?.flex === 1 && n.style?.minWidth === 0)).toBe(true);
   }
 });
 it("F1 B7/TC17: unavailable Flight optional labels and the empty detail row are omitted", () => {
@@ -616,27 +643,26 @@ it("F1-R1: incomplete Browse retains accepted Compact A three-row geometry", () 
 });
 
 it("Immersive dismissal restores nonzero scroll and keeps manual Focus/date across NOW ticks and enrichment", () => {
+  const flushFrames = modelNativeFrames();
   const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
-  render(createElement(DayFeed, props));
-  state.nodes
-    .find((n) => n.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 293.33 } } });
+  renderNativeDay(createElement(DayFeed, props));
+  modelNativeDayScroll(293.33);
   state.presses
     .find(
       (p) =>
         p.accessibilityLabel === flight.title &&
-        p.accessibilityHint === t("p1r.focusHint"),
+        p.accessibilityHint === t("flight.focusHint"),
     )!
     .onPress();
-  render(createElement(DayFeed, props));
+  renderNativeDay(createElement(DayFeed, props));
   state.presses
     .find(
       (p) =>
         p.accessibilityLabel === flight.title &&
-        p.accessibilityHint === t("p1r.immersiveHint"),
+        p.accessibilityHint === t("flight.immersiveHint"),
     )!
     .onPress();
-  render(createElement(DayFeed, props));
+  renderNativeDay(createElement(DayFeed, props));
   const modal = state.nodes.find((n) => n.onDismiss)!;
   expect(modal.visible).toBe(true);
   state.instant = "2026-10-10T03:00:00Z";
@@ -650,14 +676,16 @@ it("Immersive dismissal restores nonzero scroll and keeps manual Focus/date acro
       })),
     },
   };
-  render(createElement(DayFeed, enriched));
+  renderNativeDay(createElement(DayFeed, enriched));
   state.presses.find((p) => p.accessibilityLabel === t("common.close"))!.onPress();
   modal.onDismiss();
-  const html = render(createElement(DayFeed, enriched));
+  state.nativeOffset = 0;
+  const html = renderNativeDay(createElement(DayFeed, enriched));
+  flushFrames();
   expect(state.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 293.33, animated: false });
   expect(state.nodes.some((n) => n.onDismiss)).toBe(false);
   expect(
-    state.presses.filter((p) => p.accessibilityHint === t("p1r.immersiveHint")),
+    state.presses.filter((p) => p.accessibilityHint === t("flight.immersiveHint")),
   ).toHaveLength(1);
   expect(html).toContain('data-testid="now-within"');
   expect(props.date).toBe("2026-10-10");
@@ -665,39 +693,40 @@ it("Immersive dismissal restores nonzero scroll and keeps manual Focus/date acro
 it("switching Focus between P1/P2 never leaves two active Focus rows", () => {
   const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
   render(createElement(DayFeed, props));
-  state.presses.find((p) => p.accessibilityLabel === poi.title)!.onPress();
-  render(createElement(DayFeed, props));
+  state.presses.find((p) => p.accessibilityLabel === poiRowLabel())!.onPress();
+  expect(render(createElement(DayFeed, props))).toContain('data-testid="focus-selected-region"');
   state.presses
     .find(
       (p) =>
         p.accessibilityLabel === flight.title &&
-        p.accessibilityHint === t("p1r.focusHint"),
+        p.accessibilityHint === t("flight.focusHint"),
     )!
     .onPress();
   const html = render(createElement(DayFeed, props));
   expect(html).not.toContain('data-testid="focus-selected-region"');
   expect(
-    state.presses.filter((p) => p.accessibilityHint === t("p1r.immersiveHint")),
+    state.presses.filter((p) => p.accessibilityHint === t("flight.immersiveHint")),
   ).toHaveLength(1);
 });
 it("Android restores the captured offset even without a native Modal dismissal event", () => {
   state.platform = "android";
-  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
-  try {
-    const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
-    render(createElement(DayFeed, props));
-    state.nodes
-      .find((n) => n.onScroll)!
-      .onScroll({ nativeEvent: { contentOffset: { y: 120 } } });
-    state.presses.find((p) => p.accessibilityLabel === flight.title)!.onPress();
-    render(createElement(DayFeed, props));
-    state.presses.find((p) => p.accessibilityLabel === flight.title)!.onPress();
-    render(createElement(DayFeed, props));
-    state.nodes.find((n) => n.onRequestClose)!.onRequestClose();
-    expect(state.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 120, animated: false });
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  const flushFrames = modelNativeFrames();
+  const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
+  const draw = () => renderNativeDay(createElement(DayFeed, props));
+  draw();
+  modelNativeDayScroll(120);
+  state.presses.find((p) => p.accessibilityLabel === flight.title)!.onPress();
+  draw();
+  state.presses.find((p) => p.accessibilityLabel === flight.title)!.onPress();
+  draw();
+  const modal = state.nodes.find((n) => n.onRequestClose && n.visible);
+  expect(modal).toBeDefined();
+  modal!.onRequestClose();
+  flushFrames();
+  state.nativeOffset = 0;
+  draw();
+  flushFrames();
+  expect(state.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 120, animated: false });
 });
 
 it("v2 qualified unknown clocks and names omit empty rows in Browse, large Focus and Immersive", () => {
@@ -745,23 +774,28 @@ it("v2 qualified unknown clocks and names omit empty rows in Browse, large Focus
 it("DL1 uses production NOW/P1 and retains Trip/date/Focus across Immersive and nonzero scroll return", () => {
   state.instant = "2040-01-01T00:00:00Z"; // The fixture clock owns only this explicit input.
   const fixture = getFixtureCatalog()[0];
-  let html = render(createElement(DayFeedLabScreen));
+  const flushFrames = modelNativeFrames();
+  let html = renderNativeDay(createElement(DayFeedLabScreen));
   expect(html).toContain('data-testid="now-within"');
-  state.nodes
-    .find((n) => n.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 320 } } });
-  state.presses
-    .find((p) => p.accessibilityLabel === fixture.projection.events[0].title)!
-    .onPress();
-  render(createElement(DayFeedLabScreen));
+  modelNativeDayScroll(320);
+  const focusedCandidates = state.presses.filter(
+    (p) =>
+      p.accessibilityLabel?.startsWith(fixture.projection.events[0].title) &&
+      p.accessibilityHint === t("p1r.focusHint"),
+  );
+  expect(focusedCandidates).toHaveLength(1);
+  focusedCandidates[0].onPress();
+  renderNativeDay(createElement(DayFeedLabScreen));
   state.presses.find((p) => p.accessibilityLabel === t("p1r.richerDetails"))!.onPress();
-  html = render(createElement(DayFeedLabScreen));
+  html = renderNativeDay(createElement(DayFeedLabScreen));
   expect(html).toContain(fixture.id);
   expect(html).toContain("2027-01-15");
-  state.presses.find((p) => p.accessibilityLabel === t("common.close"))!.onPress();
-  const onDismiss = state.nodes.find((n) => n.onDismiss)!.onDismiss;
-  html = render(createElement(DayFeedLabScreen));
+  const onDismiss = state.nodes.find((n) => n.onDismiss && n.visible)!.onDismiss;
+  state.presses.find((p) => p.children?.props?.children === t("common.back"))!.onPress();
   onDismiss();
+  state.nativeOffset = 0;
+  html = renderNativeDay(createElement(DayFeedLabScreen));
+  flushFrames();
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 320, animated: false });
   expect(html).toContain('data-testid="focus-selected-region"');
   expect(html).toContain(fixture.id);
@@ -799,7 +833,7 @@ it("DL1 controls switch bounded dates and Trips using the same P2 renderer in ei
     html = render(createElement(DayFeedLabScreen));
     expect(html).toContain("day-lab-faroe");
     expect(html).toContain("2027-01-15");
-    expect(html).toContain('data-testid="flight-browse-geometry"');
+    expect(html).toContain('data-testid="flight-fidelity-grid"');
     expect(html).toContain(getFixtureCatalog()[1].projection.events[2].title);
   }
 });
@@ -857,7 +891,7 @@ it("DL2 source selection uses one Feed, retains fixture context and withholds pr
   await vi.waitFor(() => {
     const html = render(createElement(DayFeedLabScreen));
     expect(html).toContain(coreTrip);
-    expect(html).toContain('data-testid="flight-browse-geometry"');
+    expect(html).toContain('data-testid="flight-fidelity-grid"');
     expect(html).not.toContain("day-lab-nelson");
   });
   state.presses.find((p) => p.accessibilityLabel === f.segment.title)!.onPress();
@@ -909,28 +943,29 @@ it("DL4 Stay renderer uses shared Focus/Immersive, typed details and nonzero scr
     query: stay.query,
     renderer: stay.renderer,
   };
-  let html = render(createElement(DayFeed, props));
+  const flushFrames = modelNativeFrames();
+  let html = renderNativeDay(createElement(DayFeed, props));
   const title = stay.projection.events[0].title;
   expect(html).toContain(title);
   expect(html).not.toContain(t("dayLab.stayInstructions"));
-  state.nodes
-    .find((n) => n.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 217 } } });
+  modelNativeDayScroll(217);
   state.presses.find((p) => p.accessibilityLabel === title)!.onPress();
-  html = render(createElement(DayFeed, props));
+  html = renderNativeDay(createElement(DayFeed, props));
   expect(html).toContain(t("p3.role.base"));
   expect(html).not.toContain(t("dayLab.stayInstructions"));
   state.presses.find((p) => p.accessibilityLabel === t("p1r.richerDetails"))!.onPress();
-  html = render(createElement(DayFeed, props));
+  html = renderNativeDay(createElement(DayFeed, props));
   expect(state.nodes.some((n) => n.contentInsetAdjustmentBehavior === "automatic")).toBe(
     true,
   );
   const onDismiss = state.nodes.find((n) => n.onDismiss)!.onDismiss;
   state.presses.find((p) => p.accessibilityLabel === t("common.close"))!.onPress();
-  render(createElement(DayFeed, props));
   onDismiss();
+  state.nativeOffset = 0;
+  renderNativeDay(createElement(DayFeed, props));
+  flushFrames();
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 217, animated: false });
-  expect(render(createElement(DayFeed, { ...props, renderer: () => null }))).toContain(
+  expect(renderNativeDay(createElement(DayFeed, { ...props, renderer: () => null }))).toContain(
     title,
   );
 });
@@ -1313,42 +1348,48 @@ it("G2 Flexible empty header opens Immersive directly; Choice and Item share Foc
     instant: fixture.instant,
     ports: fixture.ports,
   };
-  let html = render(createElement(DayFeed, props));
+  const flushFrames = modelNativeFrames();
+  const draw = () => renderNativeDay(createElement(DayFeed, props));
+  const itemLabel = t("fidelity.rowTimes", {
+    title: t("dayLab.flexibleItem"),
+    start: "14:00",
+    end: "15:00",
+  });
+  let html = draw();
   expect(html).toContain(t("dayLab.flexibleEmpty"));
   expect(html).toContain(t("dayLab.flexibleChoices"));
   expect(html.match(/flexible-block-row/g)).toHaveLength(3);
-  expect(
-    state.presses.filter((p) => p.accessibilityLabel === t("dayLab.flexibleItem")),
-  ).toHaveLength(1);
-  state.nodes
-    .find((node) => node.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 188 } } });
+  expect(state.presses.filter((p) => p.accessibilityLabel === itemLabel)).toHaveLength(1);
+  modelNativeDayScroll(188);
   state.presses
     .find((p) => p.accessibilityLabel === t("dayLab.flexibleEmpty"))!
     .onPress();
-  render(createElement(DayFeed, props));
+  draw();
   expect(state.nodes.find((node) => node.onDismiss)?.visible).toBe(true);
   state.presses.find((p) => p.accessibilityLabel === t("common.close"))!.onPress();
   const dismiss = state.nodes.find((node) => node.onDismiss)!.onDismiss;
-  render(createElement(DayFeed, props));
+  draw();
+  state.nativeOffset = 0;
   dismiss();
+  draw();
+  flushFrames();
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 188, animated: false });
   state.presses
     .find((p) => p.accessibilityLabel === t("dayLab.flexibleMyChoice"))!
     .onPress();
-  render(createElement(DayFeed, props));
+  draw();
   expect(
     state.presses.find((p) => p.accessibilityLabel === t("dayLab.flexibleMyChoice"))
       ?.accessibilityState?.selected,
   ).toBe(true);
-  state.presses.find((p) => p.accessibilityLabel === t("dayLab.flexibleItem"))!.onPress();
-  render(createElement(DayFeed, props));
+  state.presses.find((p) => p.accessibilityLabel === itemLabel)!.onPress();
+  draw();
   expect(
     state.presses.find((p) => p.accessibilityLabel === t("dayLab.flexibleMyChoice"))
       ?.accessibilityState?.selected,
   ).toBe(false);
   state.presses.find((p) => p.accessibilityLabel === t("flexible.group"))!.onPress();
-  html = render(createElement(DayFeed, props));
+  html = draw();
   expect(html).toContain(t("dayLab.flexibleGroupChoice"));
   expect(html).not.toContain(t("dayLab.flexibleMyChoice"));
 });
@@ -1493,58 +1534,70 @@ it("renders suggested mode distinctly and synthetic permitted availability witho
 
 it("dispatches current synthetic TTR intent to owning Sheet Content and keeps Trip/date on close", async () => {
   vi.stubGlobal("__DEV__", true);
-  render(createElement(DayFeedLabScreen));
+  const draw = () => renderNativeDay(createElement(DayFeedLabScreen));
+  draw();
   state.presses
     .find((press) => press.accessibilityLabel.startsWith(t("dayLab.trip")))!
     .onPress();
-  render(createElement(DayFeedLabScreen));
+  draw();
   state.presses
     .find((press) => press.accessibilityLabel === t("dayLab.ttr.DRIVING_PENDING"))!
     .onPress();
-  let html = render(createElement(DayFeedLabScreen));
+  let html = draw();
   const fixture = ttrLabFixture("DRIVING_PENDING");
   expect(html).toContain(fixture.id);
-  for (const effect of state.effects) effect();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  html = render(createElement(DayFeedLabScreen));
+  html = draw();
   state.presses
     .find((press) => press.accessibilityLabel?.includes(t("ttr.route.PENDING")))!
     .onPress();
-  html = render(createElement(DayFeedLabScreen));
+  html = draw();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  html = render(createElement(DayFeedLabScreen));
+  html = draw();
   expect(html).toContain(t("ttr.lab.noMode"));
   expect(html).toContain(t("ttr.lab.confirm"));
   state.nodes.find((node) => node.onRequestClose && node.visible)!.onRequestClose();
-  html = render(createElement(DayFeedLabScreen));
+  html = draw();
   expect(html).toContain(fixture.id);
   expect(html).toContain(fixture.selectedDate);
   expect(html).not.toContain(t("ttr.lab.noMode"));
 });
 
-it("rejects a queued old TTR tap after switching A to B to A", () => {
+it("rejects a queued old TTR tap after switching A to B to A", async () => {
+  vi.stubGlobal("__DEV__", true);
+  const draw = () => renderNativeDay(createElement(DayFeedLabScreen));
   const select = (name: string) => {
     state.presses
       .find((press) => press.accessibilityLabel.startsWith(t("dayLab.trip")))!
       .onPress();
-    render(createElement(DayFeedLabScreen));
+    draw();
     state.presses.find((press) => press.accessibilityLabel === name)!.onPress();
-    render(createElement(DayFeedLabScreen));
+    draw();
   };
-  render(createElement(DayFeedLabScreen));
+  draw();
   select(t("dayLab.ttr.DRIVING_PENDING"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  draw();
   const oldTap = state.presses.find((press) =>
     press.accessibilityLabel?.includes(t("ttr.route.PENDING")),
   )!.onPress;
   select(t("dayLab.ttr.WALKING_NO_ETA"));
   select(t("dayLab.ttr.DRIVING_PENDING"));
   oldTap();
-  const html = render(createElement(DayFeedLabScreen));
+  draw();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const html = draw();
   expect(html).toContain(t("dayLab.ttr.DRIVING_PENDING"));
-  expect(html).not.toContain(t("ttr.lab.noMode"));
+  expect(html).not.toContain(t("ttr.lab.title"));
+  state.presses
+    .find((press) => press.accessibilityLabel?.includes(t("ttr.route.PENDING")))!
+    .onPress();
+  draw();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(draw()).toContain(t("ttr.lab.noMode"));
 });
 
-function reactiveFeed() {
+function reactiveFeed(renderFeed = render) {
   const fixture = flexibleReactiveContribution();
   const seen: FlexibleBlockRendererProps[] = [];
   const Renderer = (props: FlexibleBlockRendererProps) => {
@@ -1564,23 +1617,21 @@ function reactiveFeed() {
   };
   const draw = () => {
     seen.length = 0;
-    return render(createElement(DayFeed, props));
+    return renderFeed(createElement(DayFeed, props));
   };
   const latest = () => seen.at(-1)!;
   return { fixture, props, draw, latest };
 }
 
 it("suspends Choice Focus, blocks background interaction, replaces snapshots without remounting and restores Focus/scroll", () => {
-  const { draw, latest } = reactiveFeed();
+  const flushFrames = modelNativeFrames();
+  const { draw, latest } = reactiveFeed(renderNativeDay);
   draw();
   state.presses
     .find((press) => press.accessibilityLabel === t("dayLab.flexibleMyChoice"))!
     .onPress();
   draw();
-  state.nodes
-    .find((node) => node.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 271 } } });
-  const originalRefs = [...state.refs];
+  modelNativeDayScroll(271);
   state.presses
     .find((press) => press.accessibilityLabel === t("dayLab.snapshotBlock"))!
     .onPress();
@@ -1592,6 +1643,7 @@ it("suspends Choice Focus, blocks background interaction, replaces snapshots wit
       (node) => node.pointerEvents === "none" && node.accessibilityElementsHidden,
     ),
   ).toBe(true);
+  const originalRefs = [...state.refs];
   const snapshot = latest().flexibleSnapshot!;
   expect(
     latest().onReplaceFlexibleSnapshot!(flexibleFixtureUpdate(snapshot, "COPY")),
@@ -1603,7 +1655,10 @@ it("suspends Choice Focus, blocks background interaction, replaces snapshots wit
   latest().onClose();
   const dismiss = state.nodes.find((node) => node.onDismiss)!.onDismiss;
   draw();
+  state.nativeOffset = 0;
   dismiss();
+  draw();
+  flushFrames();
   expect(latest().block.focusedChoiceKey).toContain("garden");
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 271, animated: false });
 });
@@ -1639,7 +1694,7 @@ it("clears deleted/hidden suspended Focus and deleted Block Immersive without lo
 });
 
 it("accepts rapid revisions and rejects stale callbacks across Account/Trip/date/generation and A→B→A", () => {
-  const { draw, latest, props, fixture } = reactiveFeed();
+  const { draw, latest, props, fixture } = reactiveFeed(renderNativeDay);
   draw();
   const publish = latest().onReplaceFlexibleSnapshot!;
   const first = flexibleFixtureUpdate(latest().flexibleSnapshot!, "COPY");
@@ -1692,12 +1747,13 @@ it("feature-owned local expansion selects one resource while Feed Focus stays su
 });
 
 it("consumes host prop replacements, preserves Item Focus through My/Group and clears lost Item access without resurrection", () => {
-  const { draw, latest, props, fixture } = reactiveFeed();
+  const { draw, latest, props, fixture } = reactiveFeed(renderNativeDay);
   draw();
   const title = fixture.projection.events.find(
     (event) => event.id === "reactive-item",
   )!.title;
-  state.presses.find((press) => press.accessibilityLabel === title)!.onPress();
+  const label = t("fidelity.rowTime", { title, time: "14:00" });
+  state.presses.find((press) => press.accessibilityLabel === label)!.onPress();
   expect(draw()).toContain('data-testid="focus-selected-region"');
   latest().onChoiceScopeIntent("GROUP");
   expect(draw()).toContain('data-testid="focus-selected-region"');
@@ -1736,21 +1792,20 @@ it("same-day Rental Return retains its own Focus/Immersive endpoint and nonzero 
     renderer: fixture.renderer,
     services: fixture.services,
   };
-  const draw = () => render(createElement(DayFeed, props));
+  const flushFrames = modelNativeFrames();
+  const draw = () => renderNativeDay(createElement(DayFeed, props));
   draw();
-  const title = t("p4Lab.actualA");
-  state.nodes
-    .find((node) => node.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 281 } } });
+  const title = `${t("p4Lab.actualA")} · QA-P4-001`;
+  modelNativeDayScroll(281);
   const vehicleRows = state.presses.filter((press) => press.accessibilityLabel === title);
   expect(vehicleRows).toHaveLength(2);
   vehicleRows[1].onPress();
   draw();
   expect(
-    state.presses.filter((press) => press.accessibilityLabel === t("p1r.richerDetails")),
+    state.presses.filter((press) => press.accessibilityLabel === t("p4.details")),
   ).toHaveLength(1);
   state.presses
-    .find((press) => press.accessibilityLabel === t("p1r.richerDetails"))!
+    .find((press) => press.accessibilityLabel === t("p4.details"))!
     .onPress();
   draw();
   const immersive = state.nodes.find(
@@ -1762,11 +1817,13 @@ it("same-day Rental Return retains its own Focus/Immersive endpoint and nonzero 
   state.presses
     .find((press) => press.accessibilityLabel === t("common.close"))!
     .onPress();
-  draw();
   dismiss();
+  state.nativeOffset = 0;
+  draw();
+  flushFrames();
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 281, animated: false });
   expect(
-    state.presses.filter((press) => press.accessibilityLabel === t("p1r.richerDetails")),
+    state.presses.filter((press) => press.accessibilityLabel === t("p4.details")),
   ).toHaveLength(1);
 });
 
@@ -1846,6 +1903,10 @@ it("production renderer chain opens both same-day roles into one Rental detail w
   );
   expect(rows).toHaveLength(2);
   for (const index of [0, 1]) {
+    state.hooks = [];
+    state.refs = [];
+    state.memos = [];
+    state.layouts = [];
     draw();
     state.presses
       .filter((press) => press.accessibilityLabel === "Contract Rental")
@@ -1853,11 +1914,11 @@ it("production renderer chain opens both same-day roles into one Rental detail w
     draw();
     expect(
       state.presses.filter(
-        (press) => press.accessibilityLabel === t("p1r.richerDetails"),
+        (press) => press.accessibilityLabel === t("p4.details"),
       ),
     ).toHaveLength(1);
     state.presses
-      .find((press) => press.accessibilityLabel === t("p1r.richerDetails"))!
+      .find((press) => press.accessibilityLabel === t("p4.details"))!
       .onPress();
     draw();
     html = renderToStaticMarkup(
@@ -1868,7 +1929,11 @@ it("production renderer chain opens both same-day roles into one Rental detail w
     expect(html).toContain("09:00");
     expect(html).toContain("18:00");
     expect(html).not.toContain(t("p4.booking"));
-    expect(html).not.toContain(t("p4.addExpense"));
+    for (const label of [t("fidelity.addExpense"), t("fidelity.linkExpense")]) {
+      expect(
+        state.presses.find((press) => press.accessibilityLabel === label)?.disabled,
+      ).toBe(true);
+    }
     expect(html).not.toContain(t("p4.edit"));
     state.presses
       .find((press) => press.accessibilityLabel === t("common.close"))!
@@ -1887,15 +1952,14 @@ it("production renderer chain opens both same-day roles into one Rental detail w
 
 it("normal P1 first body tap visibly focuses, richer details opens and closes into the same focused scroll", () => {
   const props = { projection, date: "2026-10-10", zone: "UTC", services: {} };
-  const draw = () => render(createElement(DayFeed, props));
+  const flushFrames = modelNativeFrames();
+  const draw = () => renderNativeDay(createElement(DayFeed, props));
   draw();
-  state.nodes
-    .find((node) => node.onScroll)!
-    .onScroll({ nativeEvent: { contentOffset: { y: 172 } } });
+  modelNativeDayScroll(172);
   state.presses
     .find(
       (press) =>
-        press.accessibilityLabel === poi.title &&
+        press.accessibilityLabel === poiRowLabel() &&
         press.accessibilityHint === t("p1r.focusHint"),
     )!
     .onPress();
@@ -1907,10 +1971,14 @@ it("normal P1 first body tap visibly focuses, richer details opens and closes in
   const dismiss = state.nodes.find((node) => node.onDismiss)!.onDismiss;
   expect(state.nodes.find((node) => node.onDismiss)!.visible).toBe(true);
   state.presses
-    .find((press) => press.accessibilityLabel === t("common.close"))!
+    .find((press) => press.children?.props?.children === t("common.back"))!
     .onPress();
   expect(draw()).toContain('data-testid="focus-selected-region"');
+  expect(state.scrollTo).not.toHaveBeenCalled();
   dismiss();
+  state.nativeOffset = 0;
+  draw();
+  flushFrames();
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 172, animated: false });
 });
 
@@ -1932,10 +2000,12 @@ it("P1 displays known estimated minute and named place without presenting a reso
     ],
   };
   const html = render(createElement(P1Row, { event, depth: "B", onDepth: () => {} }));
-  expect(html).toContain("09:15");
+  expect(html).toContain(t("fidelity.estimatedClockRail", { time: "09:15" }));
+  expect(html).toContain(t("fidelity.estimatedClock", { time: "09:15" }));
   expect(html).toContain("Named temple");
-  expect(html).toContain(t("p6.plannedUnresolved"));
-  expect(html.split("09:15")).toHaveLength(2);
+  expect(html).not.toContain(">09:15<");
+  expect(render(createElement(P1Row, { event, depth: "I", onDepth: () => {} })))
+    .toContain(t("fidelity.estimatedClock", { time: "09:15" }));
 });
 
 it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without guessed airport/time facts", () => {
@@ -1977,7 +2047,7 @@ it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without
       itemsForLocalDate({ ...projection, events: [sparse] }, date, zone),
   } as unknown as CoreFlightDayProjection;
   const before = JSON.stringify([sparse, facts]);
-  const browse = render(
+  const draw = () => render(
     createElement(DayFeed, {
       projection: p,
       date: "2026-10-10",
@@ -1985,11 +2055,8 @@ it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without
       services: {},
     }),
   );
-  expect(browse).toContain("flight-sparse-summary");
-  const read = flightPresentation(sparse, [], facts)!;
-  for (const options of [{}, { focused: true }, { immersive: true }]) {
-    state.hooks = [];
-    const html = render(createElement(FlightRows, { fixture: read, ...options }));
+  const checkSparse = (html: string) => {
+    expect(html).toContain('data-testid="flight-fidelity-grid"');
     expect(html).toContain("ZZ2701");
     expect(html).toContain(
       formatUiDate(new Date("2026-10-10T12:00:00Z"), {
@@ -2000,7 +2067,7 @@ it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without
       }),
     );
     expect(html).not.toContain(t("flight.unknownAirport"));
-    expect(html).not.toMatch(/undefined|NaN/);
+    expect(html).not.toMatch(/undefined|NaN|\b\d{1,2}:\d{2}\b/);
     expect(
       state.nodes.some((n) =>
         ["duration", "arrival-time", "flight-origin", "flight-destination"].includes(
@@ -2008,6 +2075,16 @@ it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without
         ),
       ),
     ).toBe(false);
-  }
+  };
+  checkSparse(draw());
+  state.presses.find((p) =>
+    p.accessibilityLabel === sparse.title && p.accessibilityHint === t("flight.focusHint"),
+  )!.onPress();
+  checkSparse(draw());
+  state.presses.find((p) =>
+    p.accessibilityLabel === sparse.title && p.accessibilityHint === t("flight.immersiveHint"),
+  )!.onPress();
+  checkSparse(draw());
+  expect(state.nodes.some((node) => node.onDismiss && node.visible)).toBe(true);
   expect(JSON.stringify([sparse, facts])).toBe(before);
 });

@@ -2,6 +2,7 @@ import { createElement } from "react";
 import type { CoreFlightDayProjection } from "@/domain/trip/tripCoreV2DayFeed";
 import { bindRenderer } from "./rendererContribution";
 import { P1Row } from "./P1Row";
+import { acceptedP1MoveRowKey } from "./p1CivilMove";
 import type { P1ReadFacts } from "./p1ReadPresentation";
 
 // Consume the existing actor-filtered Core projection; missing associations grant no actions.
@@ -54,8 +55,16 @@ export function createCoreP1Renderer(
     version: "day-feed-renderer/1",
     family: "P1",
     facts,
-    render: ({ row, depth, onDepth, context, nextFocused, withinMarker, facts }) =>
-      createElement(P1Row, {
+    render: ({ row, depth, onDepth, context, nextFocused, withinMarker, facts, p1Move }) => {
+      const event = row.item.event;
+      const start = row.item.roles.includes("START")
+        ? event.boundaries.find((boundary) => boundary.role === "START")
+        : undefined;
+      const date = start?.local_date;
+      const clockTime = start?.local_time;
+      const move = date && depth !== "I" && p1Move?.canMove(event.id) ? p1Move : undefined;
+      const rowKey = date ? acceptedP1MoveRowKey(event.id, date) : null;
+      const content = createElement(P1Row, {
         event: row.item.event,
         depth,
         onDepth,
@@ -72,11 +81,24 @@ export function createCoreP1Renderer(
             }
           : undefined,
         withinMarker,
+        moveGesture: move ? { start: (point) => move.start(event.id, point) } : undefined,
+        wrapMoveClock: move && rowKey && date && clockTime
+          ? (role, clock) => role === "PRIMARY"
+            ? move.wrapClock(
+                `${rowKey}:PRIMARY`,
+                date,
+                Number(clockTime.slice(0, 2)) * 60 + Number(clockTime.slice(3, 5)),
+                clock,
+              )
+            : clock
+          : undefined,
         hideDivider: nextFocused,
         occurrence:
           row.item.roles.includes("END") && !row.item.roles.includes("START")
             ? "END"
             : "START",
-      }),
+      });
+      return move && rowKey && date ? move.wrapRow(rowKey, date, content) : content;
+    },
   });
 }

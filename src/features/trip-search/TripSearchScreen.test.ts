@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   actions: [] as any[],
   input: null as any,
   list: null as any,
+  onFocus: undefined as undefined | (() => void),
+  focused: true,
   scroll: vi.fn(),
   offline: false,
   recents: { list: vi.fn(), record: vi.fn(), remove: vi.fn(), clear: vi.fn() },
@@ -77,6 +79,7 @@ vi.mock("react-native", async () => {
     AppState: { addEventListener: () => ({ remove: vi.fn() }) },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "div" }));
 vi.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: !state.offline }),
 }));
@@ -86,6 +89,8 @@ vi.mock("@/data/repositories/searchRecentRepository", () => ({
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => state.params,
+  useNavigation: () => ({ isFocused: () => state.focused }),
+  useFocusEffect: (effect: () => void) => { state.onFocus = effect; },
   router: { push: state.push },
   Stack: { Screen: () => null },
 }));
@@ -175,6 +180,7 @@ beforeEach(() => {
   state.params = { entry: "HOME", tripId: "trip" };
   state.generation = 1;
   state.offline = false;
+  state.focused = true;
   state.recents.list.mockResolvedValue([]);
   state.recents.record.mockResolvedValue([]);
   state.recents.clear.mockResolvedValue([]);
@@ -228,7 +234,7 @@ it("fresh normal resolution uses existing directItem overlay; close preserves qu
     kind: "ITEM",
     itemId: "item",
     proof,
-    projection: { version: 2 },
+    projection: { version: 2, items: [] },
     date: "2027-01-27",
     zone: "Pacific/Auckland",
     services: {},
@@ -242,6 +248,7 @@ it("fresh normal resolution uses existing directItem overlay; close preserves qu
     generation: 1,
   });
   expect(state.direct.directItem.itemId).toBe("item");
+  expect(state.direct.presentation).toBeUndefined();
   state.direct.directItem.onClose();
   render();
   expect(state.direct).toBeNull();
@@ -297,7 +304,7 @@ it("a delayed earlier Item tap cannot replace the latest detail or reopen after 
       kind: "ITEM",
       itemId: "later",
       proof,
-      projection: { version: 2 },
+      projection: { version: 2, items: [] },
       date: "2027-01-27",
       zone: "Pacific/Auckland",
       services: {},
@@ -313,7 +320,7 @@ it("a delayed earlier Item tap cannot replace the latest detail or reopen after 
     kind: "ITEM",
     itemId: "item",
     proof,
-    projection: { version: 2 },
+    projection: { version: 2, items: [] },
     date: "2027-01-27",
     zone: "Pacific/Auckland",
     services: {},
@@ -369,7 +376,7 @@ it("restores the exact scroll after Immersive Close while retaining query and se
     kind: "ITEM",
     itemId: "item",
     proof,
-    projection: { version: 2 },
+    projection: { version: 2, items: [{ itemId: "item", family: "P6" }] },
     date: "2027-01-27",
     zone: "Pacific/Auckland",
     services: {},
@@ -380,7 +387,9 @@ it("restores the exact scroll after Immersive Close while retaining query and se
   state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
   await state.actions.find((p) => p.label === "Museum").onPress();
   render();
-  state.direct.directItem.onClose();
+  const header = state.direct.presentation.renderImmersiveHeader(state.direct.directItem.onClose);
+  expect(header.props.children.props.label).toBe("Close");
+  header.props.children.props.onPress();
   render();
   expect(state.scroll).toHaveBeenLastCalledWith({ offset: 678, animated: false });
   expect(state.input.value).toBe("Museum");
@@ -401,6 +410,64 @@ it("opens a local P1 through its existing detail stack without selecting the Tri
   });
   expect(state.select).not.toHaveBeenCalled();
   expect(state.input.value).toBe("Museum");
+});
+it("restores the pre-navigation position when the native stack resets the covered search list", async () => {
+  state.reader.resolve.mockResolvedValue({
+    kind: "LOCAL_ITEM",
+    family: "P1",
+    tripId: "trip",
+    itemId: "item",
+  });
+  await query();
+  state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
+  await state.actions.find((action) => action.label === "Museum").onPress();
+  expect(state.push).toHaveBeenCalledOnce();
+  state.focused = false;
+  state.list.onScrollBeginDrag();
+  state.list.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
+  state.focused = true;
+  state.onFocus?.();
+  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 678, animated: false });
+  state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
+  state.list.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
+  state.list.onContentSizeChange();
+  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 678, animated: false });
+  state.list.onScrollBeginDrag();
+  state.list.onScroll({ nativeEvent: { contentOffset: { y: 320 } } });
+  state.list.onContentSizeChange();
+  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 320, animated: false });
+
+  await state.actions.find((action) => action.label === "Museum").onPress();
+  state.focused = false;
+  state.list.onScrollToTop();
+  state.focused = true;
+  state.onFocus?.();
+  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 320, animated: false });
+  state.list.onScrollToTop();
+  state.list.onContentSizeChange();
+  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+});
+it("offers Clear only for the current scope and sends that scope to the repository", async () => {
+  const global = { query: "Tokyo", tripId: null };
+  state.recents.list.mockResolvedValue([global]);
+  render();
+  state.effects[0]();
+  await Promise.resolve();
+  expect(render()).not.toContain("Clear recent searches");
+
+  state.recents.list.mockResolvedValue([global, { query: "Museum", tripId: "trip" }]);
+  state.recents.clear.mockResolvedValue([global]);
+  state.effects[0]();
+  await Promise.resolve();
+  expect(render()).toContain("Clear recent searches");
+  const clear = state.actions.find((p) => p.label === "Clear recent searches").onPress;
+  clear();
+  await Promise.resolve();
+  expect(state.recents.clear).toHaveBeenCalledWith("trip");
+  expect(render()).not.toContain("Clear recent searches");
+  state.generation += 1;
+  clear();
+  expect(state.recents.clear).toHaveBeenCalledTimes(1);
 });
 it("does not save typed prefixes; Return or opened results commit a scoped recent search", async () => {
   await query();
@@ -451,6 +518,24 @@ it("a completed older query cannot overwrite a later query or its counts", async
   expect(state.actions.find((p) => p.label === "All (1)")).toBeDefined();
 });
 
+it("does not publish a synthetic old-account result when validation finishes after a switch", async () => {
+  let finish!: (value: boolean) => void;
+  state.reader.validate.mockReturnValueOnce(new Promise<boolean>((resolve) => {
+    finish = resolve;
+  }));
+  render();
+  state.input.onChangeText("Museum");
+  render();
+  state.effects[1]();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(state.reader.validate).toHaveBeenCalledTimes(1);
+
+  state.generation += 1;
+  finish(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render()).not.toContain("Original Trip");
+  expect(state.list.data).toEqual([]);
+});
 it("an old periodic permission check cannot clear a newer query after an async failure", async () => {
   await query();
   let reject!: (error: Error) => void;
