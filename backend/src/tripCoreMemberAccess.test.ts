@@ -83,3 +83,25 @@ it("keeps the loss reader closed when composition is absent, without inferring r
   expect(response.status).toBe(503);
   expect(await response.json()).not.toHaveProperty("state", "ACCESS_REVOKED");
 });
+
+it("routes only a strict Organizer change through the normal Member Core boundary", async () => {
+  const prior = command();
+  const organizer = {
+    ...prior,
+    command: "SET_TRIP_ORGANIZER",
+    payload: { ...prior.payload, enabled: true },
+  };
+  const post = (body: unknown) =>
+    coreHttpBoundary(
+      new Request(`https://dev.invalid/v2/trips/${trip}/core/commands`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      actor,
+      async () => true,
+    );
+  expect((await post(organizer)).status).toBe(503);
+  expect((await post({ ...organizer, payload: { ...prior.payload, enabled: "true" } })).status).toBe(400);
+  expect((await post({ ...organizer, payload: { ...organizer.payload, role: "owner" } })).status).toBe(400);
+});

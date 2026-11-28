@@ -3,6 +3,11 @@
 - P1/P3–P6 normal edit recognizes valid accepted creation history of any supported source. Clean devices use their authorized accepted state. Existing Operation integrity checks, current Actor/Trip/Item, CAS and original recovery remain. P2 authored details still have a server-side same-device-independent but Manual-origin receipt restriction requiring Root1 contract work.
 - Cloud-only metadata Edit and Save reuse the existing retained authorized server parent and confirmed v3 baseline offline. Sync keeps the original CAS/Operation and fresh readback. Older caches without a retained parent need one normal read. See the [Decision Register](trip/audits/G1_OWNER_DECISION_REGISTER.md). No C0, Hosted, Provider or release execution. Beta/TestFlight **NO GO**.
 
+## R03 Trip Owner and Organizer — 29 November 2026 NZDT
+
+- Isolated Owner-only grant/revoke Organizer reuses existing Membership, Member Core transaction, access generation, roster and receipt. Legacy creator and admin labels confer no management. Delegated Organizer is scoped to approved Everyone Item authority in Core; Member Revoke remains Owner-only.
+- Person v2 source is current and default closed. Native and formal DEV verification plus delegated Person/Invite/Metadata and qualified ordinary Item writes remain open. [R03 handoff](ops/r03-trip-authority-20261129/HANDOFF.md). Beta/TestFlight **NO GO**.
+
 ## Legacy product restrictions · 29 November 2026 NZDT
 
 - P5 manually created transport items can open for Edit from an accepted snapshot on another device even if that device never held the original Create journal. The existing Core field metadata must still show surviving Manual authorship from creation revision 1. Later Source/Provider renames do not qualify. Local receipt checks, access and CAS are unchanged.

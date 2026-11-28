@@ -49,6 +49,61 @@ function fixture() {
     );
   return { actor, trip, request, receipt, port, canRead, post, get };
 }
+it("keeps existing-Owner v2 closed without an explicitly qualified owning port", async () => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = {
+    ...common,
+    version: 2,
+    expectedEpoch: randomUUID(),
+    expectedAccessRevision: 1,
+  };
+  const response = await tripPersonCloudCreateBoundary(
+    f.post(request),
+    f.actor,
+    f.canRead,
+    f.port,
+  );
+  expect(response.status).toBe(503);
+  expect(f.port.create).not.toHaveBeenCalled();
+});
+
+it("binds v2 to the authenticated actor and exact request while keeping its original GET readable", async () => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = {
+    ...common,
+    version: 2 as const,
+    expectedEpoch: randomUUID(),
+    expectedAccessRevision: 2,
+  };
+  const receipt = { ...f.receipt, receiptVersion: 2 as const, request };
+  const port = {
+    existingOwnerV2: true as const,
+    create: vi.fn(async () => receipt),
+    receipt: vi.fn(async () => receipt),
+  };
+  const created = await tripPersonCloudCreateBoundary(
+    f.post(request),
+    f.actor,
+    f.canRead,
+    port,
+  );
+  expect(created.status).toBe(201);
+  expect(port.create).toHaveBeenCalledWith(f.actor, request);
+  // Closing new writes does not close original-operation recovery.
+  const read = await tripPersonCloudCreateBoundary(f.get(), f.actor, f.canRead, {
+    ...port,
+    existingOwnerV2: undefined,
+  });
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual(receipt);
+  f.canRead.mockResolvedValue(false);
+  expect(
+    (await tripPersonCloudCreateBoundary(f.get(), f.actor, f.canRead, port)).status,
+  ).toBe(403);
+});
+
 it("uses the authenticated Actor and exact authored request, without granting an Account connection", async () => {
   const f = fixture();
   const result = await tripPersonCloudCreateBoundary(

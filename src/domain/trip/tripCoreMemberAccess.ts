@@ -12,9 +12,9 @@ export const coreAccessReferenceSchema = z.strictObject({
 });
 const target = z.strictObject({ kind: z.literal("TRIP_ACCESS"), id: coreUuid });
 // Access generations are not Item, Person or participation revisions.
-export const coreMemberRevokeCommandSchema = coreCommandSchema
+const memberAccessCommandSchema = coreCommandSchema
+  .omit({ command: true })
   .extend({
-    command: z.literal("REVOKE_LINKED_MEMBER_ACCESS"),
     target,
     baseVector: z.tuple([target.extend({ revision: coreRevision })]),
     admission: z.strictObject({
@@ -32,14 +32,25 @@ export const coreMemberRevokeCommandSchema = coreCommandSchema
     if (q.target.id !== q.tripId || q.baseVector[0].id !== q.tripId)
       c.addIssue({ code: "custom", message: "MEMBER_REVOKE_TRIP_VECTOR_MISMATCH" });
   });
+export const coreMemberRevokeCommandSchema = memberAccessCommandSchema.safeExtend({
+  command: z.literal("REVOKE_LINKED_MEMBER_ACCESS"),
+});
+export const coreOrganizerCommandSchema = memberAccessCommandSchema.safeExtend({
+  command: z.literal("SET_TRIP_ORGANIZER"),
+  payload: memberAccessCommandSchema.shape.payload.extend({ enabled: z.boolean() }),
+});
+export type CoreMemberAccessCommand =
+  | z.infer<typeof coreMemberRevokeCommandSchema>
+  | z.infer<typeof coreOrganizerCommandSchema>;
 export type CoreMemberRevokeCommand = z.infer<typeof coreMemberRevokeCommandSchema>;
 export function validateCoreOwningCommand(raw: unknown) {
-  return (raw as { command?: unknown } | null)?.command === "REVOKE_LINKED_MEMBER_ACCESS"
-    ? coreMemberRevokeCommandSchema.parse(raw)
-    : validateCoreCommand(raw);
+  const command = (raw as { command?: unknown } | null)?.command;
+  if (command === "SET_TRIP_ORGANIZER") return coreOrganizerCommandSchema.parse(raw);
+  if (command === "REVOKE_LINKED_MEMBER_ACCESS")
+    return coreMemberRevokeCommandSchema.parse(raw);
+  return validateCoreCommand(raw);
 }
-export const coreMemberRevokeReceiptSchema = coreReceiptSchema.extend({
-  command: z.literal("REVOKE_LINKED_MEMBER_ACCESS"),
+const memberAccessReceiptSchema = coreReceiptSchema.extend({
   targetVector: z.tuple([
     target.extend({
       baseRevision: coreRevision,
@@ -55,16 +66,28 @@ export const coreMemberRevokeReceiptSchema = coreReceiptSchema.extend({
     })
     .nullable(),
 });
+export const coreMemberRevokeReceiptSchema = memberAccessReceiptSchema.extend({
+  command: z.literal("REVOKE_LINKED_MEMBER_ACCESS"),
+});
+const coreOrganizerReceiptSchema = memberAccessReceiptSchema.extend({
+  command: z.literal("SET_TRIP_ORGANIZER"),
+});
+export type CoreMemberAccessReceipt =
+  CoreMemberRevokeReceipt | z.infer<typeof coreOrganizerReceiptSchema>;
 export type CoreMemberRevokeReceipt = z.infer<typeof coreMemberRevokeReceiptSchema>;
-export async function validateCoreMemberRevokeReceipt(
+export async function validateCoreMemberAccessReceipt(
   raw: unknown,
   actor: string,
   trip: string,
   operation: string,
   hash: ImportHash,
-  command?: CoreMemberRevokeCommand,
-): Promise<CoreMemberRevokeReceipt> {
-  const r = coreMemberRevokeReceiptSchema.parse(raw),
+  command?: CoreMemberAccessCommand,
+): Promise<CoreMemberAccessReceipt> {
+  const schema =
+    (raw as { command?: unknown } | null)?.command === "SET_TRIP_ORGANIZER"
+      ? coreOrganizerReceiptSchema
+      : coreMemberRevokeReceiptSchema;
+  const r = schema.parse(raw),
     { receiptSha256, ...body } = r;
   const v = r.targetVector[0],
     t = r.accessTransition;
@@ -104,7 +127,9 @@ export async function validateCoreMemberRevokeReceipt(
     throw Error("MEMBER_REVOKE_RECEIPT_BINDING_MISMATCH");
   if (
     command &&
-    (r.intentSha256 !== (await coreHashValue("otr-trip-core-intent-v2", command, hash)) ||
+    (r.command !== command.command ||
+      r.intentSha256 !==
+        (await coreHashValue("otr-trip-core-intent-v2", command, hash)) ||
       command.tripId !== trip ||
       command.operationId !== operation ||
       v.baseRevision !== command.baseVector[0].revision ||
@@ -116,6 +141,19 @@ export async function validateCoreMemberRevokeReceipt(
     throw Error("MEMBER_REVOKE_RECEIPT_BINDING_MISMATCH");
   return r;
 }
+export async function validateCoreMemberRevokeReceipt(
+  raw: unknown,
+  actor: string,
+  trip: string,
+  operation: string,
+  hash: ImportHash,
+  command?: CoreMemberRevokeCommand,
+): Promise<CoreMemberRevokeReceipt> {
+  return coreMemberRevokeReceiptSchema.parse(
+    await validateCoreMemberAccessReceipt(raw, actor, trip, operation, hash, command),
+  );
+}
+
 export const coreAccessLossSchema = z.strictObject({
   schemaId: z.literal("otr.trip.core-access-loss/1"),
   accountId: coreUuid,

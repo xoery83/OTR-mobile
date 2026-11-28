@@ -75,11 +75,58 @@ it("uses only fixed owning SQL entrypoints and preserves exact request binding",
   ).toBe(true);
   expect(f.query).toHaveBeenCalledWith("COMMIT");
 });
+it("does not send v2 to SQL until the owning implementation is explicitly qualified", async () => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = {
+    ...common,
+    version: 2 as const,
+    expectedEpoch: randomUUID(),
+    expectedAccessRevision: 1,
+  };
+  await expect(f.port.create(f.actor, request)).rejects.toMatchObject({
+    status: 503,
+    code: "PERSON_CREATE_V2_CLOSED",
+  });
+  expect(f.query).not.toHaveBeenCalled();
+});
+
+it("uses the same SQL command and receipt for v2 and does not substitute operation IDs", async () => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = {
+    ...common,
+    version: 2 as const,
+    expectedEpoch: randomUUID(),
+    expectedAccessRevision: 4,
+  };
+  const old = f.result() as Record<string, unknown>;
+  f.setResult({ ...old, receiptVersion: 2, request });
+  const port = createTripPersonCloudCreatePgPort(
+    { withLease: (work) => work(f.lease) },
+    { existingOwnerV2: true },
+  );
+  const result = await port.create(f.actor, request);
+  expect(f.query).toHaveBeenCalledWith(
+    "SELECT public.trip_person_cloud_create_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) AS result",
+    [f.actor, request.tripId, request.operationId, JSON.stringify(request)],
+  );
+  expect(await f.port.receipt(f.actor, request.tripId, request.operationId)).toEqual(
+    result,
+  );
+  f.fail("40001");
+  await expect(port.create(f.actor, request)).rejects.toMatchObject({
+    status: 409,
+    code: "PERSON_CREATE_STALE",
+  });
+  expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
+});
 it.each([
   ["42501", 403],
   ["23505", 409],
   ["22023", 400],
   ["XX000", 503],
+  ["40001", 503],
 ])("maps %s to safe typed status %s and rolls back", async (code, status) => {
   const f = fixture();
   f.fail(code as string);

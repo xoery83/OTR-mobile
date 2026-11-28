@@ -1,6 +1,6 @@
 import { localPersonNameSlotSchema } from "./localTripPerson";
 import { z } from "zod";
-import { coreUuid, coreText } from "./tripCoreV2";
+import { coreUuid, coreText, coreRevision } from "./tripCoreV2";
 export const personCloudCreateKind = "TRIP_PERSON_CLOUD_CREATE";
 export const personCloudCreateSchema = z.strictObject({
   version: z.literal(1),
@@ -37,6 +37,43 @@ export const personCloudCreateReceiptSchema = z
       c.addIssue({ code: "custom", message: "PERSON_RECEIPT_BINDING" });
   });
 export type PersonCloudCreateReceipt = z.infer<typeof personCloudCreateReceiptSchema>;
+
+// Existing-Trip requests use current server Owner authority, never a fabricated parent.
+export const personCloudCreateV2Schema = personCloudCreateSchema
+  .omit({
+    tripCreateOperationId: true,
+  })
+  .extend({
+    version: z.literal(2),
+    expectedEpoch: coreUuid,
+    expectedAccessRevision: coreRevision,
+  });
+export const personCloudCreateCommandSchema = z.discriminatedUnion("version", [
+  personCloudCreateSchema,
+  personCloudCreateV2Schema,
+]);
+export type PersonCloudCreateCommand = z.infer<typeof personCloudCreateCommandSchema>;
+export const personCloudCreateV2ReceiptSchema = z
+  .strictObject({
+    ...personCloudCreateReceiptSchema.shape,
+    receiptVersion: z.literal(2),
+    request: personCloudCreateV2Schema,
+  })
+  .superRefine((r, c) => {
+    if (
+      r.person.personId !== r.request.personId ||
+      r.person.tripId !== r.request.tripId ||
+      r.person.displayName !== r.request.displayName
+    )
+      c.addIssue({ code: "custom", message: "PERSON_RECEIPT_BINDING" });
+  });
+export const personCloudCreateCommandReceiptSchema = z.discriminatedUnion(
+  "receiptVersion",
+  [personCloudCreateReceiptSchema, personCloudCreateV2ReceiptSchema],
+);
+export type PersonCloudCreateCommandReceipt = z.infer<
+  typeof personCloudCreateCommandReceiptSchema
+>;
 
 export const authoredCloudTravelersSchema = z.strictObject({
   dataOwnership: z.literal("CLOUD_SHARED_AUTHORED"),

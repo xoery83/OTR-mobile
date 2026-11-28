@@ -1,7 +1,7 @@
 import {
-  personCloudCreateSchema,
-  personCloudCreateReceiptSchema,
-  type PersonCloudCreate,
+  personCloudCreateCommandSchema,
+  personCloudCreateCommandReceiptSchema,
+  type PersonCloudCreateCommand,
 } from "../../src/domain/trip/tripPersonCloudCreate";
 import {
   PersonCloudCreateError,
@@ -13,14 +13,16 @@ type PersonQuery = (
   actor: string,
   trip: string,
   operation: string,
-  request?: PersonCloudCreate,
-) => Promise<ReturnType<typeof personCloudCreateReceiptSchema.parse> | null>;
+  request?: PersonCloudCreateCommand,
+) => Promise<ReturnType<typeof personCloudCreateCommandReceiptSchema.parse> | null>;
 
-function classify(error: unknown): never {
+function classify(error: unknown, existingOwnerV2 = false): never {
   if (error instanceof PersonCloudCreateError) throw error;
   const code = (error as { code?: string })?.code;
   if (code === "42501") throw new PersonCloudCreateError(403, "PERSON_CREATE_FORBIDDEN");
   if (code === "23505") throw new PersonCloudCreateError(409, "PERSON_CREATE_COLLISION");
+  if (existingOwnerV2 && code === "40001")
+    throw new PersonCloudCreateError(409, "PERSON_CREATE_STALE");
   if (["22023", "22P02"].includes(code ?? ""))
     throw new PersonCloudCreateError(400, "PERSON_CREATE_INVALID");
   throw new PersonCloudCreateError(503, "PERSON_CREATE_UNAVAILABLE");
@@ -39,7 +41,7 @@ async function queryPersonOnLease(
         : [actor, trip, operation],
     )
   ).rows[0]?.result;
-  const result = raw === null ? null : personCloudCreateReceiptSchema.parse(raw);
+  const result = raw === null ? null : personCloudCreateCommandReceiptSchema.parse(raw);
   if (
     result &&
     (result.actorAccountId !== actor ||
@@ -53,10 +55,16 @@ async function queryPersonOnLease(
   if (request && !result) throw new PersonCloudCreateError(503, "PERSON_RECEIPT_MISSING");
   return result;
 }
-function personStorage(run: PersonQuery): TripPersonCloudCreatePort {
+function personStorage(
+  run: PersonQuery,
+  existingOwnerV2 = false,
+): TripPersonCloudCreatePort {
   return {
+    ...(existingOwnerV2 ? { existingOwnerV2: true as const } : {}),
     async create(actor, request) {
-      const parsed = personCloudCreateSchema.parse(request);
+      const parsed = personCloudCreateCommandSchema.parse(request);
+      if (parsed.version === 2 && !existingOwnerV2)
+        throw new PersonCloudCreateError(503, "PERSON_CREATE_V2_CLOSED");
       return (await run(actor, parsed.tripId, parsed.operationId, parsed))!;
     },
     receipt(actor, trip, operation) {
@@ -66,6 +74,7 @@ function personStorage(run: PersonQuery): TripPersonCloudCreatePort {
 }
 export function createTripPersonCloudCreatePgPort(
   connection: CorePgConnection,
+  options: { existingOwnerV2?: true } = {},
 ): TripPersonCloudCreatePort {
   return personStorage(async (...args) => {
     try {
@@ -81,9 +90,9 @@ export function createTripPersonCloudCreatePgPort(
         }
       });
     } catch (error) {
-      classify(error);
+      classify(error, args[3]?.version === 2);
     }
-  });
+  }, options.existingOwnerV2 === true);
 }
 
 // Internal composition only: the caller owns the transaction and SQL authorization.
@@ -148,7 +157,7 @@ export async function withTripPersonCloudCreateOnTransaction<T>(
     return result;
   }
   const bounded: TripPersonCloudCreatePort = Object.freeze({
-    create: (actor: string, request: PersonCloudCreate) =>
+    create: (actor: string, request: PersonCloudCreateCommand) =>
       run(() => port.create(actor, request)),
     receipt: (actor: string, trip: string, operation: string) =>
       run(() => port.receipt(actor, trip, operation)),

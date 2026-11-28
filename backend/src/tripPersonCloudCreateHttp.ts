@@ -5,19 +5,23 @@ import {
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import {
-  personCloudCreateSchema,
-  personCloudCreateReceiptSchema,
-  type PersonCloudCreate,
-  type PersonCloudCreateReceipt,
+  personCloudCreateCommandSchema,
+  personCloudCreateCommandReceiptSchema,
+  type PersonCloudCreateCommand,
+  type PersonCloudCreateCommandReceipt,
 } from "../../src/domain/trip/tripPersonCloudCreate";
 
 export type TripPersonCloudCreatePort = {
-  create(actor: string, request: PersonCloudCreate): Promise<PersonCloudCreateReceipt>;
+  existingOwnerV2?: true;
+  create(
+    actor: string,
+    request: PersonCloudCreateCommand,
+  ): Promise<PersonCloudCreateCommandReceipt>;
   receipt(
     actor: string,
     trip: string,
     operation: string,
-  ): Promise<PersonCloudCreateReceipt | null>;
+  ): Promise<PersonCloudCreateCommandReceipt | null>;
 };
 export class PersonCloudCreateError extends Error {
   constructor(
@@ -68,14 +72,16 @@ export async function tripPersonCloudCreateBoundary(
       } finally {
         boundary.close();
       }
-      const parsed = personCloudCreateSchema.safeParse(raw);
+      const parsed = personCloudCreateCommandSchema.safeParse(raw);
       if (
         !parsed.success ||
         parsed.data.tripId !== trip.data ||
         request.headers.get("Idempotency-Key") !== parsed.data.operationId
       )
         return failure(400, "PERSON_CREATE_INVALID");
-      const result = personCloudCreateReceiptSchema.parse(
+      if (parsed.data.version === 2 && port.existingOwnerV2 !== true)
+        return failure(503, "PERSON_CREATE_V2_CLOSED");
+      const result = personCloudCreateCommandReceiptSchema.parse(
         await port.create(actor, parsed.data),
       );
       if (
@@ -96,7 +102,7 @@ export async function tripPersonCloudCreateBoundary(
       if (!(await canReadTrip(actor, trip.data)))
         return failure(403, "PERSON_CREATE_FORBIDDEN");
       if (!found) return failure(404, "PERSON_CREATE_NOT_FOUND");
-      const result = personCloudCreateReceiptSchema.parse(found);
+      const result = personCloudCreateCommandReceiptSchema.parse(found);
       if (
         result.actorAccountId !== actor ||
         result.request.tripId !== trip.data ||

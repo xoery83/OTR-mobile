@@ -4,10 +4,11 @@ import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
 import {
   coreMemberRevokeCommandSchema,
-  validateCoreMemberRevokeReceipt,
+  coreOrganizerCommandSchema,
+  validateCoreMemberAccessReceipt,
   coreAccessLossSchema,
-  type CoreMemberRevokeCommand,
-  type CoreMemberRevokeReceipt,
+  type CoreMemberAccessCommand,
+  type CoreMemberAccessReceipt,
   type CoreAccessLoss,
 } from "../../src/domain/trip/tripCoreMemberAccess";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
@@ -15,13 +16,13 @@ import type { CorePgConnection } from "./tripCoreV2PgStorage";
 export type CoreMemberReceiptProjection = {
   projection: "FULL";
   domainReceiptId: string;
-  receipt: CoreMemberRevokeReceipt;
+  receipt: CoreMemberAccessReceipt;
 };
 export type CoreMemberAccessPort = {
   execute(
     actor: string,
     trip: string,
-    command: CoreMemberRevokeCommand,
+    command: CoreMemberAccessCommand,
   ): Promise<CoreMemberReceiptProjection>;
   readOperation(
     actor: string,
@@ -74,7 +75,7 @@ export function createCoreMemberAccessPort(
     actor: string,
     trip: string,
     operation: string,
-    command?: CoreMemberRevokeCommand,
+    command?: CoreMemberAccessCommand,
   ) {
     const p = raw as CoreMemberReceiptProjection;
     if (!p || p.projection !== "FULL") throw Error("CORE_RECEIPT_SCOPE_MISMATCH");
@@ -82,7 +83,7 @@ export function createCoreMemberAccessPort(
     return {
       projection: "FULL" as const,
       domainReceiptId: p.domainReceiptId,
-      receipt: await validateCoreMemberRevokeReceipt(
+      receipt: await validateCoreMemberAccessReceipt(
         p.receipt,
         actor,
         trip,
@@ -94,7 +95,9 @@ export function createCoreMemberAccessPort(
   }
   return {
     execute: async (actor, trip, input) => {
-      const command = coreMemberRevokeCommandSchema.parse(input);
+      const command = input.command === "SET_TRIP_ORGANIZER"
+        ? coreOrganizerCommandSchema.parse(input)
+        : coreMemberRevokeCommandSchema.parse(input);
       if (command.tripId !== trip) throw Error("NOT_VISIBLE");
       return transact(
         actor,

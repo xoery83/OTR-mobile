@@ -2,7 +2,7 @@ import { sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
 import {
   validateCoreOwningCommand,
   coreAccessLossSchema,
-  validateCoreMemberRevokeReceipt,
+  validateCoreMemberAccessReceipt,
 } from "../../src/domain/trip/tripCoreMemberAccess";
 import type { CoreMemberAccessPort } from "./tripCoreMemberAccess";
 import type { ManagedWriteAdmission } from "./managedWriteAdmission";
@@ -231,7 +231,7 @@ export async function coreHttpBoundary(
       );
       if (member) {
         coreUuid.parse(member.domainReceiptId);
-        const verified = await validateCoreMemberRevokeReceipt(
+        const verified = await validateCoreMemberAccessReceipt(
           member.receipt,
           actor,
           trip,
@@ -292,13 +292,13 @@ export async function coreHttpBoundary(
       if (unsupportedVersion(input, "contractVersion"))
         return failure(426, "UNSUPPORTED_CLIENT");
       const q = validateCoreOwningCommand(input);
-      if (q.command === "REVOKE_LINKED_MEMBER_ACCESS") {
+      if (q.command === "REVOKE_LINKED_MEMBER_ACCESS" || q.command === "SET_TRIP_ORGANIZER") {
         if (managedWriteAdmission) return failure(403, "MCP_WRITE_ADMISSION_CLOSED");
         if (q.tripId !== trip) return failure(404, "NOT_VISIBLE");
         if (!connection?.memberAccess) return failure(503, "CORE_CAPABILITY_CLOSED");
         const result = await connection.memberAccess.execute(actor, trip, q);
         coreUuid.parse(result.domainReceiptId);
-        const verified = await validateCoreMemberRevokeReceipt(
+        const verified = await validateCoreMemberAccessReceipt(
           result.receipt,
           actor,
           trip,

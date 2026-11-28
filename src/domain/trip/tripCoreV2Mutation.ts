@@ -33,6 +33,7 @@ export type CoreActor = {
   tripId: string;
   active: boolean;
   canManageShared: boolean;
+  delegatedOrganizer?: boolean;
   personId: string | null;
   personIds: readonly string[];
 };
@@ -95,8 +96,10 @@ export function coreCanManage(
     coreCanRead(g, actor, kind, row) &&
     (row.owner_account_id === actor.accountId ||
       (row.visibility !== "PRIVATE" &&
-        actor.canManageShared &&
-        (kind !== "ITEM" || row.participation_mode === "WHOLE_GROUP")))
+        (kind === "ITEM"
+          ? row.participation_mode === "WHOLE_GROUP" &&
+            (actor.canManageShared || actor.delegatedOrganizer === true)
+          : actor.canManageShared)))
   );
 }
 const rev = (row: CoreRow, kind: f.CoreKind) =>
