@@ -15,6 +15,8 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { readLocalTripRepository } from "@/data/auth/localTripAccess";
+import { aiFormEnabled } from "./AiFormAction";
+import { ManualCreateDrafts } from "./ManualCreateDrafts";
 import { ManualFlightEditor } from "./ManualFlightForm";
 import { P1PlanEditor } from "./P1PlanEditor";
 import { P3StayEditor } from "./P3StayEditor";
@@ -26,6 +28,7 @@ import { manualItineraryTypes } from "./manualItineraryTypes";
 export type ManualItineraryFamily = "P2" | "P1" | "P3" | "P4" | "P5" | "P6";
 export type ManualItineraryProps = {
   localOnly?: boolean;
+  multiple?: boolean;
   tripId: string;
   generation: number;
   initialDate: string | null;
@@ -45,6 +48,7 @@ export function isManualItineraryFamily(id: string, localOnly = false): id is Ma
 export function ManualItineraryContent({
   hostedFamily,
   localOnly = false,
+  multiple = false,
   tripId,
   generation,
   initialDate,
@@ -96,13 +100,48 @@ export function ManualItineraryContent({
       if (generation === getAccountGeneration()) onSaved(id);
     },
   };
+  if (
+    (multiple || aiFormEnabled) &&
+    !localOnly &&
+    (family === "P3" || family === "P4" || family === "P5")
+  )
+    return (
+      <View style={styles.body}>
+        <ManualCreateDrafts
+          {...props}
+          generation={generation}
+          title={t(
+            family === "P3"
+              ? "tripCreate.newStay"
+              : family === "P4"
+                ? "tripCreate.newRental"
+                : "tripCreate.newTransport",
+          )}
+          renderDraft={(slot) =>
+            family === "P3" ? (
+              <P3StayEditor {...slot} sourceScan={createP3SourceScanPort()} />
+            ) : family === "P4" ? (
+              <P4RentalEditor {...slot} />
+            ) : (
+              <P5TransportEditor {...slot} />
+            )
+          }
+        />
+      </View>
+    );
   const editor =
     family === "P2" ? (
-      <ManualFlightEditor {...props} />
+      <ManualFlightEditor
+        {...props}
+        journeyMode={multiple || (aiFormEnabled && !localOnly) ? "CREATE" : undefined}
+      />
     ) : family === "P1" ? (
       <P1PlanEditor {...props} initialStartTime={initialStartTime} />
     ) : family === "P3" ? (
-      <P3StayEditor {...props} sourceScan={localOnly ? undefined : createP3SourceScanPort()} />
+      <P3StayEditor
+        {...props}
+        sourceScan={localOnly ? undefined : createP3SourceScanPort()}
+      />
     ) : family === "P4" ? (
       <P4RentalEditor {...props} />
     ) : family === "P5" ? (

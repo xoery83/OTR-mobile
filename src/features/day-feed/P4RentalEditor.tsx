@@ -1,5 +1,10 @@
 import { SheetScrollView } from "@/components/SheetScrollView";
-import { HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
+import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
+import { AiAdditionalDrafts } from "./AiAdditionalDrafts";
+import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
+import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
+import type { ManualDraftSlot } from "./ManualCreateDrafts";
 import { FormScanEntry } from "./SyntheticFormScan";
 import { AppIcon } from "@/components/AppIcon";
 import { readLocalTripRepository } from "@/data/repositories/tripRepository";
@@ -144,6 +149,7 @@ export function P4RentalEditor({
   tripId,
   embedded = false,
   registerDismissHandler,
+  draftSlot,
   itemId,
   initialDate,
   tripStartDate,
@@ -156,6 +162,7 @@ export function P4RentalEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  draftSlot?: ManualDraftSlot;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -169,7 +176,7 @@ export function P4RentalEditor({
 }) {
   useUiLocale();
   const hostedIntent = useContext(HostedManualEditorIntent);
-  const FormScroll = hostedIntent ? SheetScrollView : ScrollView;
+  const FormScroll = useContext(HostedManualEditorContext) ? SheetScrollView : ScrollView;
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const [sameReturnLocation, setSameReturnLocation] = useState(
@@ -188,6 +195,13 @@ export function P4RentalEditor({
     opened ? structuredClone(opened.draft.fields) : null,
   );
   const fieldsRef = useRef(fields);
+  const originals = useRef<ManualFormOriginal[]>([]);
+  const touched = useRef(new Set<string>());
+  const consumedSuggestion = useRef<FormSuggestion | undefined>(undefined);
+  const [additionalSuggestions, setAdditionalSuggestions] = useState<FormSuggestion[]>(
+    [],
+  );
+
   const initialRef = useRef(opened ? JSON.stringify(opened.draft.fields) : "");
   const busyRef = useRef(false);
   const frozenRef = useRef(false);
@@ -259,6 +273,21 @@ export function P4RentalEditor({
     identity.current.opened === opened;
   const change = (next: Partial<ManualRentalFields>) => {
     if (!current() || frozenRef.current || busyRef.current || !fieldsRef.current) return;
+    for (const key of Object.keys(next)) {
+      if (key === "rentalDetails") {
+        const detail = (next as Partial<ManualRentalFields>).rentalDetails;
+        if (detail)
+          for (const [field, value] of Object.entries(detail)) {
+            if (
+              value !==
+              (fieldsRef.current as ManualRentalFields).rentalDetails[
+                field as keyof typeof detail
+              ]
+            )
+              touched.current.add(`rentalDetails.${field}`);
+          }
+      } else touched.current.add(key);
+    }
     const value = { ...fieldsRef.current, ...next };
     if (sameReturnRef.current && next.pickupLocation !== undefined)
       value.returnLocation = next.pickupLocation;
@@ -335,11 +364,62 @@ export function P4RentalEditor({
     // A selection supplies authored address text, never a qualified Core Place proof.
     change({ [target]: text });
   };
+  const applyAdvice = (
+    patch: Partial<ManualRentalFields>,
+    suggestion?: FormSuggestion,
+  ) => {
+    if (!current() || busyRef.current || frozenRef.current || !fieldsRef.current) return;
+    if (suggestion) {
+      originals.current.push(
+        ...suggestion.originals.filter(
+          (original) => !originals.current.includes(original),
+        ),
+      );
+    }
+    if (
+      patch.returnLocation !== undefined &&
+      patch.returnLocation !== (patch.pickupLocation ?? fieldsRef.current?.pickupLocation)
+    ) {
+      sameReturnRef.current = false;
+      setSameReturnLocation(false);
+    }
+    if (Object.keys(patch).length) change(patch);
+  };
+  useLayoutEffect(() => {
+    const suggestion = draftSlot?.suggestion;
+    const value = fieldsRef.current;
+    if (
+      !suggestion ||
+      consumedSuggestion.current === suggestion ||
+      !value ||
+      !source ||
+      !current()
+    )
+      return;
+    consumedSuggestion.current = suggestion;
+    const object = { ...suggestion.object };
+    if ("rentalDetails" in object.fields) {
+      const { rentalDetails, ...fields } = object.fields;
+      object.fields = fields;
+    }
+    applyAdvice(planFormPopulation(value, object, touched.current).blank, suggestion);
+  });
+  const aiBinding =
+    source?.draft.mode === "EDIT"
+      ? source.draft.baseRevision
+        ? {
+            mode: "EDIT" as const,
+            targetItemId: source.draft.itemId,
+            targetRevision: source.draft.baseRevision,
+          }
+        : null
+      : { mode: "CREATE" as const };
   const close = (then = onClose) => {
     if (!current() || busyRef.current) return;
     const dirty =
       fieldsRef.current !== null &&
-      JSON.stringify(fieldsRef.current) !== initialRef.current;
+      (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+        originals.current.length > 0);
     if (!dirty && !frozenRef.current) {
       if (!hostedIntent) closedRef.current = true;
       then();
@@ -370,8 +450,18 @@ export function P4RentalEditor({
     setFrozen(true);
     setStatus("READY");
     try {
-      const result = await source.repository.save(source.draft, attempt);
-      if (current()) onSaved(result.itemId);
+      const result = originals.current.length
+        ? await source.repository.save(
+            source.draft,
+            attempt,
+            undefined,
+            originals.current,
+          )
+        : await source.repository.save(source.draft, attempt);
+      if (current()) {
+        onSaved(result.itemId);
+        return result.itemId;
+      }
     } catch (error) {
       if (current()) {
         const code = error instanceof Error ? error.message : "";
@@ -412,6 +502,22 @@ export function P4RentalEditor({
     !!fields.returnLocation.trim() &&
     fields.endDate >= fields.startDate &&
     !(fields.endDate === fields.startDate && fields.endTime < fields.startTime);
+  const saveDisabled =
+    !valid || saving || status === "UNAVAILABLE" || (frozen && status !== "ERROR");
+  useLayoutEffect(() => {
+    if (!draftSlot) return;
+    return draftSlot.register({
+      save: () => (saveDisabled ? Promise.resolve(undefined) : save()),
+      dirty: () =>
+        frozenRef.current ||
+        (fieldsRef.current !== null &&
+          (JSON.stringify(fieldsRef.current) !== initialRef.current ||
+            originals.current.length > 0)),
+    });
+  });
+  useLayoutEffect(() => {
+    draftSlot?.report(!saveDisabled);
+  }, [draftSlot, saveDisabled]);
   return (
     <ManualEditorPresentation
       embedded={embedded}
@@ -419,18 +525,18 @@ export function P4RentalEditor({
       onClose={() => close()}
     >
       <SafeAreaProvider style={styles.body}>
-        <ManualEditorHeader
-          title={t(itemId ? "tripCreate.editRental" : "tripCreate.newRental")}
-          category="form"
-          rightLabel={t("ui.save")}
-          rightDisabled={
-            !valid || saving || status === "UNAVAILABLE" || (frozen && status !== "ERROR")
-          }
-          onRight={() => void save()}
-          leftLabel={t("common.cancel")}
-          leftDisabled={saving}
-          onLeft={() => close()}
-        />
+        {!draftSlot && (
+          <ManualEditorHeader
+            title={t(itemId ? "tripCreate.editRental" : "tripCreate.newRental")}
+            category="form"
+            rightLabel={t("ui.save")}
+            rightDisabled={saveDisabled}
+            onRight={() => void save()}
+            leftLabel={t("common.cancel")}
+            leftDisabled={saving}
+            onLeft={() => close()}
+          />
+        )}
         <KeyboardAvoidingView
           style={styles.body}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -478,9 +584,39 @@ export function P4RentalEditor({
                   />
                 ) : null}
                 <View style={styles.form}>
-                  <FormScanEntry
-                    disabled={saving || frozen || status === "UNAVAILABLE"}
-                  />
+                  <AiDraftReferences suggestion={draftSlot?.suggestion} rentalCreate />
+                  {aiFormEnabled && aiBinding ? (
+                    <AiFormAction
+                      key={JSON.stringify([tripId, generation, aiBinding])}
+                      tripId={tripId}
+                      family="P4"
+                      binding={aiBinding}
+                      disabled={saving || frozen || status !== "READY"}
+                      fields={() => fieldsRef.current}
+                      isCurrent={() =>
+                        current() && !busyRef.current && !frozenRef.current
+                      }
+                      apply={applyAdvice}
+                      touched={() => touched.current}
+                      additional={
+                        draftSlot?.addSuggestions ??
+                        (itemId ? setAdditionalSuggestions : undefined)
+                      }
+                    />
+                  ) : (
+                    <FormScanEntry
+                      disabled={saving || frozen || status === "UNAVAILABLE"}
+                    />
+                  )}
+                  {additionalSuggestions.length > 0 && (
+                    <AiAdditionalDrafts
+                      tripId={tripId}
+                      generation={generation}
+                      suggestions={additionalSuggestions}
+                      onClose={() => setAdditionalSuggestions([])}
+                      renderDraft={(props) => <P4RentalEditor {...props} />}
+                    />
+                  )}
                   <View style={styles.field}>
                     <Text style={styles.caption}>{t("tripCreate.rentalName")}</Text>
                     <UiTextInput

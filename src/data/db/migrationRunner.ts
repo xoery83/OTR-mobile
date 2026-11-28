@@ -52,7 +52,7 @@ export async function runMigrations(database: MigrationDatabase) {
   }
 }
 
-export async function getSchemaVersion(database: MigrationDatabase) {
+export async function getSchemaVersion(database: Pick<MigrationDatabase, "getFirstAsync">) {
   const migration = await database.getFirstAsync<{ id: number }>(
     "SELECT MAX(id) AS id FROM schema_migrations",
   );

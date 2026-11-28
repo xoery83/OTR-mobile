@@ -113,7 +113,7 @@ export type CoreHttpConnection = {
       Pick<
         ReturnType<typeof createCorePgReader>,
         "capabilities" | "authorizedVersion" | "items" | "itemSnapshot" |
-        "itemLifecycle" | "people" | "betaCapabilityContext"
+        "itemLifecycle" | "people" | "betaCapabilityContext" | "advisoryAccess"
       >
     >;
   commands: CoreCommandStorage;
@@ -275,11 +275,16 @@ export async function coreHttpBoundary(
           (command) =>
             (command !== "SET_AUTHORED_FLIGHT_DETAILS" ||
               request.headers.get("X-OTR-Core-Authored-Flight") === "1") &&
+            (command !== "SET_FLIGHT_JOURNEY" ||
+              request.headers.get("X-OTR-Core-Flight-Journey") === "1") &&
             (command !== "CREATE_DOCUMENT_METADATA" ||
               request.headers.get("X-OTR-Core-Local-Document") === "1"),
         ),
       });
-      response.headers.set("Vary", "Authorization, X-OTR-Core-Authored-Flight, X-OTR-Core-Local-Document, X-OTR-Core-Import");
+      response.headers.set(
+        "Vary",
+        "Authorization, X-OTR-Core-Authored-Flight, X-OTR-Core-Local-Document, X-OTR-Core-Import, X-OTR-Core-Flight-Journey",
+      );
       return response;
     }
     if (path === "commands" && request.method === "POST") {
@@ -471,6 +476,7 @@ export async function coreHttpBoundary(
           trip,
           orderVersion === "1" ? 1 : undefined,
           request.headers.get("X-OTR-Core-Local-Document") === "1",
+          request.headers.get("X-OTR-Core-Flight-Journey") === "1" ? 1 : undefined,
         ),
       );
       if (
@@ -491,6 +497,7 @@ export async function coreHttpBoundary(
         trip,
         orderVersion === "1" ? 1 : undefined,
         request.headers.get("X-OTR-Core-Local-Document") === "1",
+        request.headers.get("X-OTR-Core-Flight-Journey") === "1" ? 1 : undefined,
       );
       await validateCoreReadCollection(
         result.manifest,

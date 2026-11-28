@@ -12,8 +12,7 @@ const decision = z.discriminatedUnion("action", [
     revision: z.number().int().positive(),
   }),
 ]);
-export const importSubmissionSchema = z.object({
-  version: z.literal(1),
+const submissionFields = {
   accountId: z.uuid(),
   tripId: z.uuid(),
   batchId: z.uuid(),
@@ -29,7 +28,11 @@ export const importSubmissionSchema = z.object({
       }),
     )
     .default({}),
-});
+};
+export const importSubmissionSchema = z.discriminatedUnion("version", [
+  z.object({ ...submissionFields, version: z.literal(1) }),
+  z.object({ ...submissionFields, version: z.literal(2) }),
+]);
 export type ImportSubmission = z.infer<typeof importSubmissionSchema>;
 export function importConfirmBeforeSave() {
   const configured = process.env.EXPO_PUBLIC_OTR_IMPORT_CONFIRM_BEFORE_SAVE;
@@ -81,7 +84,7 @@ export async function retainImportSubmission(model: CaptureJobReadModel) {
   const confirmBeforeSave = importConfirmBeforeSave();
   const record = importSubmissionSchema.parse({
     ...scope,
-    version: 1,
+    version: 2,
     confirmBeforeSave,
     confirmed: !confirmBeforeSave,
   });
@@ -103,6 +106,7 @@ async function editImportSubmission(
     next.tripId !== prior.tripId ||
     next.batchId !== prior.batchId ||
     next.confirmBeforeSave !== prior.confirmBeforeSave ||
+    next.version !== prior.version ||
     (prior.confirmed && !next.confirmed)
   )
     throw Error("IMPORT_SUBMISSION_SCOPE");

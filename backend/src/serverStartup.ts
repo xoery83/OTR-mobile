@@ -1,3 +1,5 @@
+import { aiFormDevKey, createAiFormProvider } from "./aiFormProvider";
+import { aiFormPath } from "./aiFormProviderContracts";
 import { Readable } from "node:stream";
 import { universalV3IntakePath } from "./universalV3Intake";
 import { UNIVERSAL_PREPARE_MAX_BODY_BYTES } from "../../src/data/api/universalImportContracts";
@@ -160,6 +162,13 @@ export function startDevBackend(
     sourcePngPreparationForRequest: startOptions.sourcePngPreparationForRequest,
     sourcePdfV2ForRequest: startOptions.sourcePdfV2ForRequest,
     universalOriginalSourcePort: startOptions.universalOriginalSourcePort,
+    aiFormProvider:
+      process.env.OTR_DEV_AI_FORM_PROVIDER_ENABLED === "1" &&
+      new URL(environment.OTR_DEV_SUPABASE_URL).origin ===
+        "https://tuqigdxrvrerfewsxqgm.supabase.co" &&
+      aiFormDevKey(process.env)
+        ? createAiFormProvider({ key: () => aiFormDevKey(process.env) })
+        : undefined,
     flightEnrichmentService: startOptions.flightEnrichmentService,
     flightEnrichmentEnabled: startOptions.flightEnrichmentEnabled,
     flightEnrichmentAvailable: startOptions.flightEnrichmentAvailable,
@@ -186,6 +195,8 @@ export function startDevBackend(
       const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
+      const aiFormPost = incoming.method === "POST" && aiFormPath.test(incomingUrl.pathname);
+      const streamBody = v3File || aiFormPost;
       const chunks: Buffer[] = [];
       const textSourceRoute =
         /^\/v2\/trips\/[^/]+\/(?:sources\/(?:acquire|runs\/publish)|universal-source-originals\/(?:acquire|result))(?:\?|$)/.test(
@@ -225,7 +236,7 @@ export function startDevBackend(
       const universalPrepare = incoming.method === "POST" &&
         /^\/v2\/import-batches\/[^/]+\/interpretations\/prepare$/.test(retainedUrl.pathname);
       let byteCount = 0;
-      for await (const chunk of v3File ? [] : incoming) {
+      for await (const chunk of streamBody ? [] : incoming) {
         byteCount += chunk.length;
         if (claimResolutionRoute && (byteCount > 8192 || (incoming.method === "GET" && byteCount > 0))) {
           outgoing.statusCode = incoming.method === "GET" ? 400 : 413;
@@ -319,20 +330,28 @@ export function startDevBackend(
         chunks.push(Buffer.from(chunk));
       }
       const body = Buffer.concat(chunks);
+      // For a rejected AI upload, cancel the reader without destroying the response socket.
+      const requestBody = aiFormPost
+        ? Readable.from(incoming.iterator({ destroyOnReturn: false }), { objectMode: false })
+        : incoming;
       const request = new Request(
         `http://${incoming.headers.host ?? "127.0.0.1"}${incoming.url ?? "/"}`,
         {
           method: incoming.method,
           headers: incoming.headers as HeadersInit,
-          body: v3File
-            ? (Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>)
+          body: streamBody
+            ? (Readable.toWeb(requestBody) as unknown as ReadableStream<Uint8Array>)
             : body.length ? body : undefined,
-          ...(v3File ? { duplex: "half" } as const : {}),
+          ...(streamBody ? { duplex: "half" } as const : {}),
           signal: controller.signal,
         },
       );
       const response = await handle(request);
       if (outgoing.destroyed) return;
+      if (aiFormPost && !incoming.readableEnded) {
+        outgoing.setHeader("Connection", "close");
+        void request.body?.cancel().catch(() => {});
+      }
 
       outgoing.statusCode = response.status;
       response.headers.forEach((value, key) => outgoing.setHeader(key, value));

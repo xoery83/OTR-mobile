@@ -304,7 +304,7 @@ export function UniversalV3Activity({
         owner ??= await openUniversalV3Review(model, submitted ? "IMPORT" : "MANUAL");
         if (!current()) return;
         setReview(owner);
-        const plan = owner.batch(result.candidates);
+        const plan = owner.batch(result.candidates, submitted?.version === 2 ? "CANDIDATE" : undefined);
         if (!current()) return;
         setRows(plan);
         const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown);

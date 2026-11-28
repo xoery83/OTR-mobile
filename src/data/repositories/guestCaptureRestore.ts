@@ -29,6 +29,7 @@ import {
   type LocalCaptureDependencies,
 } from "./localCaptureInboxRepository";
 import { createCaptureSubmissionTransactionStore } from "./captureSubmissionRepository";
+import { hasGuestCaptureRecoveryRows } from "./guestCaptureSourceProof";
 
 type Mapped = z.infer<typeof guestCaptureMappedSchema>;
 // Trusted composition owns publication/partition qualification. This factory is intentionally unmounted.
@@ -60,25 +61,16 @@ export function createGuestCaptureRestore(deps: {
     for (const batch of manifest.batches) {
       if ((await deps.readSubmissionIntent(batch.destination)) !== null)
         throw Error("GUEST_CAPTURE_EXECUTABLE_INTENT");
-      if (
-        await db.getFirstAsync(
-          "SELECT 1 FROM intelligence_continuations WHERE account_id=? AND import_id=?",
-          context.accountId,
-          batch.destination.batchId,
-        )
-      )
-        throw Error("GUEST_CAPTURE_EXECUTABLE_INTENT");
     }
-    for (const capture of manifest.captures) {
-      if (
-        await db.getFirstAsync(
-          "SELECT 1 FROM local_capture_source_bindings WHERE account_id=? AND capture_id=?",
-          context.accountId,
-          capture.destination.id,
-        )
-      )
-        throw Error("GUEST_CAPTURE_EXECUTABLE_INTENT");
-    }
+    if (
+      await hasGuestCaptureRecoveryRows(db, {
+        accountId: context.accountId,
+        batchIds: manifest.batches.map((b) => b.destination.batchId),
+        captureIds: manifest.captures.map((c) => c.destination.id),
+        inputIds: manifest.inputs.map((i) => i.destinationDeclaration.id),
+      })
+    )
+      throw Error("GUEST_CAPTURE_EXECUTABLE_INTENT");
   }
   async function qualified() {
     await current();
@@ -152,9 +144,9 @@ export function createGuestCaptureRestore(deps: {
           revision: expected.destinationFinalRevision,
           contentSha256: expected.source.contentSha256,
           contentByteCount: expected.source.contentByteCount,
-          state: "ACCEPTED",
-          pendingReason: null,
-          failureCode: null,
+          state: expected.source.state,
+          pendingReason: expected.source.pendingReason,
+          failureCode: expected.source.failureCode,
           captureId: expected.destinationCaptureId,
           payloadId: expected.destinationPayloadId,
           captureRevision: expected.destinationAcceptedCaptureRevision,
@@ -295,18 +287,23 @@ export function createGuestCaptureRestore(deps: {
           declaration.declaredContentType,
           declaration.continuesFromInputId,
         );
-        await db.runAsync(
-          `UPDATE capture_submission_inputs SET row_revision=2,acceptance_state='ACCEPTED',pending_reason=NULL,
-          content_sha256=?,content_byte_count=CAST(? AS INTEGER),capture_id=?,accepted_payload_id=?,accepted_capture_revision=1,accepted_at=?
+        if (i.destinationFinalRevision === 2)
+          await db.runAsync(
+            `UPDATE capture_submission_inputs SET row_revision=2,acceptance_state=?,pending_reason=?,failure_code=?,
+          content_sha256=?,content_byte_count=CAST(? AS INTEGER),capture_id=?,accepted_payload_id=?,accepted_capture_revision=CAST(? AS INTEGER),accepted_at=?
           WHERE account_id=? AND input_id=? AND row_revision=1 AND acceptance_state='PENDING' AND pending_reason='READ'`,
-          i.source.contentSha256,
-          i.source.contentByteCount,
-          i.destinationCaptureId,
-          i.destinationPayloadId,
-          i.destinationAcceptedAt,
-          context.accountId,
-          declaration.id,
-        );
+            i.source.state,
+            i.source.pendingReason,
+            i.source.failureCode,
+            i.source.contentSha256,
+            i.source.contentByteCount,
+            i.destinationCaptureId,
+            i.destinationPayloadId,
+            i.destinationAcceptedCaptureRevision,
+            i.destinationAcceptedAt,
+            context.accountId,
+            declaration.id,
+          );
       }
     }
     for (const c of m.captures)
@@ -331,6 +328,16 @@ export function createGuestCaptureRestore(deps: {
               "SELECT 1 FROM local_capture_inbox WHERE account_id=? AND id=?",
               context.accountId,
               c.destination.id,
+            )
+          )
+            hasDestination = true;
+        }
+        for (const b of manifest.batches) {
+          if (
+            await db.getFirstAsync(
+              "SELECT 1 FROM capture_submission_batches WHERE account_id=? AND batch_id=?",
+              context.accountId,
+              b.destination.batchId,
             )
           )
             hasDestination = true;

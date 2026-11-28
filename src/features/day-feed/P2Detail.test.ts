@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { P2Detail } from "./P2Detail";
 import { lightPalette } from "@/ui/palette";
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => () => false }));
+vi.mock("./LinkedItemExpenses", () => ({ LinkedItemExpenses: () => null }));
 vi.mock("./LocalItemImportOriginals", () => ({ LocalItemImportOriginals: () => null }));
 vi.mock("./useDetailCloudRefresh", () => ({ useDetailCloudRefresh: vi.fn() }));
 const state = vi.hoisted(() => ({
@@ -80,6 +81,7 @@ vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: async () => ({
     readForForm: state.read,
     createDraft: state.draft,
+    readJourney: async () => null,
   }),
 }));
 vi.mock("./P1Row", () => ({

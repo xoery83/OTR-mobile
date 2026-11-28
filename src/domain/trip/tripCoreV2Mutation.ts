@@ -65,6 +65,14 @@ export function coreCanRead(
   if (!actor.active || row.trip_id !== actor.tripId) return false;
   if (kind === "ORDER")
     return row.owner_account_id === actor.accountId && row.person_id === actor.personId;
+  if (kind === "FLIGHT_JOURNEY")
+    return (
+      row.owner_account_id === actor.accountId &&
+      (row.member_item_ids as string[]).every((id) => {
+        const item = g.itinerary_events.find((x) => x.id === id);
+        return item && coreCanRead(g, actor, "ITEM", item);
+      })
+    );
   if (kind === "INSTRUCTION") {
     const parent = g.itinerary_events.find((x) => x.id === row.event_id);
     if (!parent || !coreCanRead(g, actor, "ITEM", parent)) return false;
@@ -97,7 +105,10 @@ export function coreGraphHashText(g: CoreGraph): string {
   // Caller selects the authorized closed lifecycle subgraph before hashing.
   return canonicalCoreJson(
     Object.fromEntries(
-      Object.entries(g).filter(([table]) => table !== "trip_person_ordinary_orders"),
+      Object.entries(g).filter(
+        ([table]) =>
+          table !== "trip_person_ordinary_orders" && table !== "trip_flight_journeys",
+      ),
     ) as unknown as Json,
   );
 }
@@ -322,7 +333,7 @@ function executeCoreMutation(
       r.owner_account_id !== actor.accountId
     )
       throw new Error("SCOPE_NOT_AUTHORIZED");
-    if (k === "ORDER") throw new Error("SCOPE_NOT_AUTHORIZED");
+    if (k === "ORDER" || k === "FLIGHT_JOURNEY") throw new Error("SCOPE_NOT_AUTHORIZED");
     const [t, key] = aclTables[k];
     g[t] = g[t].filter((x) => x[key] !== r.id);
     for (const id of acl.people)
@@ -1066,6 +1077,36 @@ function executeCoreMutation(
         throw new Error("INVALID_AGGREGATE");
       touch("ITEM", r);
       mark("ITEM", r, p);
+      break;
+    }
+    case "SET_FLIGHT_JOURNEY": {
+      const itemIds = p.itemIds as string[];
+      const existing = g.trip_flight_journeys.find((row) => row.id === q.target.id);
+      if (!existing && !itemIds.length) throw new Error("INVALID_FLIGHT_JOURNEY");
+      const oldIds = (existing?.member_item_ids ?? []) as string[];
+      for (const id of new Set([...oldIds, ...itemIds])) {
+        requireBase("ITEM", id);
+        const item = root("ITEM", id, true);
+        if (
+          item.experience_family !== "P2" ||
+          (itemIds.includes(id) && (item.hidden_at !== null || deletedItemIds.has(id)))
+        )
+          throw new Error("INVALID_FLIGHT_JOURNEY");
+      }
+      if (
+        g.trip_flight_journeys.some(
+          (row) =>
+            row.id !== q.target.id &&
+            (row.member_item_ids as string[]).some((id) => itemIds.includes(id)),
+        )
+      )
+        throw new Error("FLIGHT_JOURNEY_CONFLICT");
+      if (q.baseVector.length !== usedBases.size) throw new Error("INVALID_BASE_VECTOR");
+      if (existing && canonicalCoreJson(oldIds) === canonicalCoreJson(itemIds)) break;
+      const row =
+        existing ?? create("FLIGHT_JOURNEY", q.target.id, { visibility: "PRIVATE" });
+      touch("FLIGHT_JOURNEY", row);
+      mark("FLIGHT_JOURNEY", row, { member_item_ids: itemIds });
       break;
     }
     case "SET_ORDINARY_ORDER": {

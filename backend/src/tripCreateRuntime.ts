@@ -207,6 +207,9 @@ export async function loadDevTripCreateRuntime(
           undefined,
           {
             sustainedDev: true,
+            ...(environment.OTR_DEV_MANUAL_FLIGHT_JOURNEY_ENABLED === "1"
+              ? { flightJourney: true as const }
+              : {}),
             ...(enableLifecycle ? { betaLifecycle: true as const } : {}),
             ...(readUniversalP1 ? { reviewedP1: true as const } : {}),
           },

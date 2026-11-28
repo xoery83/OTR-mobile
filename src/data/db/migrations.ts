@@ -1,3 +1,5 @@
+import { coreFlightJourneyMigration } from "./migrations/coreFlightJourney";
+import { manualFormDocumentsMigration } from "./migrations/manualFormDocuments";
 import { tripCoreTransportIdentityMigration } from "./migrations/tripCoreTransportIdentity";
 import { privateAccountProfileMigration } from "./privateAccountProfileMigration";
 import { captureV3PhotoDecisionsMigration } from "./migrations/captureV3PhotoDecisions";
@@ -1745,4 +1747,6 @@ export const migrations: Migration[] = [
   { id: 79, name: "server_parent_metadata_confirmations", sql: serverParentMetadataConfirmationsSql },
   privateAccountProfileMigration,
   tripCoreTransportIdentityMigration,
+  coreFlightJourneyMigration,
+  manualFormDocumentsMigration,
 ];

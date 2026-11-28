@@ -14,6 +14,7 @@ import {
 } from "../guestCapturePartition";
 import {
   submissionRequestSchema,
+  type InputDeclaration,
   canonicalSubmission,
 } from "@/domain/capture/captureSubmission";
 import {
@@ -28,7 +29,7 @@ const hash = async (bytes: Uint8Array) =>
 const cleanups: (() => void)[] = [];
 export const cleanupGuestCaptureFixture = () => cleanups.splice(0).forEach((fn) => fn());
 
-export async function guestCaptureRecoveryFixture() {
+export async function guestCaptureRecoveryFixture(mode?: "MIXED_PENDING" | "PENDING_ONLY") {
   const directory = mkdtempSync(join(tmpdir(), "guest-capture-restore-"));
   const path = join(directory, "target.sqlite");
   let sql = new DatabaseSync(path);
@@ -109,7 +110,8 @@ export async function guestCaptureRecoveryFixture() {
     ],
   };
   const bytes = new Map<string, Uint8Array>();
-  const declarations = fixtureManifest.materials.map((file, ordinal: number) => ({
+  const materials = mode === "PENDING_ONLY" ? [] : fixtureManifest.materials;
+  const declarations = materials.map<InputDeclaration>((file, ordinal: number) => ({
     id: randomUUID(),
     itemKey: randomUUID(),
     ordinal,
@@ -124,6 +126,19 @@ export async function guestCaptureRecoveryFixture() {
     declaredContentType: file.mediaType,
     continuesFromInputId: null,
   }));
+  if (mode) {
+    for (const kind of ["TEXT", "FILE", "IMAGE"] as const)
+      declarations.push({
+        id: randomUUID(),
+        itemKey: randomUUID(),
+        ordinal: declarations.length,
+        acquisitionSource: "files",
+        kind,
+        originalFilename: null,
+        declaredContentType: null,
+        continuesFromInputId: null,
+      });
+  }
   const batchId = randomUUID();
   const sourceBatch = submissionRequestSchema.parse({
     formatVersion: 2,
@@ -159,6 +174,34 @@ export async function guestCaptureRecoveryFixture() {
     inputs = [],
     documents = [];
   for (const [index, declaration] of sourceBatch.inputs.entries()) {
+    if (index >= materials.length) {
+      const stage = index - materials.length;
+      const pinned = stage === 1 ? fixtureManifest.materials[1] : null;
+      const digest = await guestCaptureDigest(JSON.stringify(declaration));
+      inputs.push({
+        sourceBatchId: sourceBatch.batchId,
+        destinationBatchId: sourceBatch.batchId,
+        source: {
+          ...declaration,
+          revision: stage === 0 ? 1 : 2,
+          contentSha256: pinned?.sha256 ?? null,
+          contentByteCount: pinned?.value.length ?? null,
+          state: stage === 2 ? "FAILED" : "PENDING",
+          pendingReason: stage === 0 ? "READ" : stage === 1 ? "RECOVER_COMMIT" : null,
+          failureCode: stage === 2 ? "READER_FAILURE" : null,
+          captureId: null, payloadId: null, captureRevision: null, acceptedAt: null,
+          continuedIn: [], continuesFromJobId: null,
+        },
+        destinationDeclaration: declaration,
+        sourceDeclarationSha256: digest,
+        destinationDeclarationSha256: digest,
+        destinationInitialRevision: 1,
+        destinationFinalRevision: stage === 0 ? 1 : 2,
+        destinationCaptureId: null, destinationPayloadId: null,
+        destinationAcceptedCaptureRevision: null, destinationAcceptedAt: null,
+      });
+      continue;
+    }
     const payloadId = "payload-" + randomUUID(),
       captureId = "capture-" + randomUUID();
     const value = fixtureManifest.materials[index].value;
@@ -182,7 +225,7 @@ export async function guestCaptureRecoveryFixture() {
       createdAt: now,
       tripId,
       state: "ASSIGNED",
-      revision: 7,
+      revision: 6,
       byteCount: value.length,
       sha256: digest,
     };

@@ -199,6 +199,7 @@ export function P4Detail() {
           {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
           {visible ? (
             <LocalItemImportOriginals
+              includeManual
               tripId={tripId}
               itemId={itemId}
               generation={generation}

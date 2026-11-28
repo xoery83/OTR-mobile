@@ -467,6 +467,14 @@ export function createNativeNormalTripSyncRunner(
           const index = pending.findIndex(
             (intent) => intent.command.operationId === command.operationId,
           );
+          const journeyItems =
+            command.command === "SET_FLIGHT_JOURNEY"
+              ? new Set(
+                  command.baseVector
+                    .filter(({ kind }) => kind === "ITEM")
+                    .map(({ id }) => id),
+                )
+              : null;
           if (
             index < 0 ||
             pending
@@ -474,6 +482,7 @@ export function createNativeNormalTripSyncRunner(
               .some(
                 (intent) =>
                   (intent.command.target.id === command.target.id ||
+                    journeyItems?.has(intent.command.target.id) ||
                     (instruction &&
                       intent.command.baseVector.some(
                         (base) =>

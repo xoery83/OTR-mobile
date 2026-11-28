@@ -1,3 +1,25 @@
+## R05 Guest Adoption Capture Delivery Task 01 — 29 November 2026 NZDT
+
+- Frozen Capture source verified against actual SQLite. Mixed or Pending-only intake recovers on fixed Job/Batch/Input IDs using the existing Auth v2 checkpoints. Existing drafts and originals stay in their normal stores.
+- Attempted/UNKNOWN work and formal Source/Document/Item links require owning receipt and authorized readback before full R05 closure. [Capture validation and Auth, Root1 and Native V2 handoff](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_03.md). Beta/TestFlight **NO GO**.
+
+## Import Delivery Task 02 — 29 November 2026 NZDT
+
+- P2–P5 frozen AI Form composed into current Import/Native hosted source; TYPE_SCOPED P1/P6 attachments **NOT REQUIRED — Owner Product Decision**. UNIVERSAL and ordinary attachment scope retained.
+- Mixed projection keeps valid fields and originals. v2 new submissions keep independent same-Booking Items; v1 preserves original grouping and operation recovery. [Handoff, test scope and remaining gates](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_02.md). Beta/TestFlight **NO GO**.
+
+## R22/R23 Import Delivery Task 01 — 29 November 2026 NZDT
+
+- Existing Import candidate reconciled with verified Main `1909b5448`. Isolated receipt-read failures per item, fenced grouped UNKNOWN across Results and Exception Review, and kept evidenced P3 dates through clock conflicts. Original Save and recovery paths retained.
+- 278 focused tests, historical B1 receipt replay, UI guard, scoped lint and independent re-review passed. Full types are dependency-limited. [Remaining scope and Native handoff](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_01.md). No fresh Hosted/Provider/device execution. Beta/TestFlight **NO GO**.
+
+## Lane C S14 / R22 / R23 — 25 November 2026 NZDT
+
+- Short branch from46869603 repairs a reproduced stale Account-generation snapshot in mounted Flight Enrichment.49 focused tests, scoped types/lint/UI guard pass. Local mocked-provider proof only; independent source/visual review and Native integration pending.
+- Single-TEXT BETA09 evidence is reused. Existing V3 mixed Intake/Materials/Review contracts checked. R22 AI Form V2 source remains frozenfbbc0157 and is absent from this Main tree; Native integration is separate.
+- Proposed next workload and budget gaps are explicit in docs/ops/lane-c-s14-r22-r23-20261125/STATUS.json. No Provider/Hosted/device/Main action. Weekly subscription exhaustion stops without credits fallback.
+
+
 ## Auth Task03 — Invite, Membership and Revocation, 29 November 2026
 
 Focused candidate on accepted Task02 branch; compared current Main `5537b4432`.

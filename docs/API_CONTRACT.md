@@ -1600,3 +1600,9 @@ Descriptor-free P5 NAME service commands retain the existing legal exact-empty s
 ### Native Settlement response display labels — 2026-11-21
 
 Existing unnamed canonical People may produce empty display labels in Settlement read/preview/finalized/adjustment/coverage responses. Native preserves these exact strings and all Member IDs, money and digests; only presentation uses the existing localized Traveller fallback. Response label bounds remain 200 characters. Financial write-input name, UUID, amount, precision, authorization and digest validation are unchanged; historical Expense names are not copied into Person records.
+
+## P2–P5 AI Form and Flight Search candidate
+
+The default-closed DEV candidate defines two advisory POST routes under
+`/v2/trips/:tripId`. Request and response shapes, field permissions, errors, and
+limits are specified in the [Phase B Backend contract](ai-form-simplification/v2/PHASE_B_BACKEND.md).

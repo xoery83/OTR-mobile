@@ -1,0 +1,74 @@
+{
+  "eventId": "LANE-C-S14-R22-R23-20261125-01",
+  "sourceBase": "468696034a80837a058819136a057cfdb6d4a06e",
+  "nativeBetaDeliveryLead": true,
+  "implementation": {
+    "R23": "Fixed a reproduced stale Account generation snapshot in mounted Flight Enrichment; existing capability authorization and old-response fences retained.",
+    "R22": "AI Form V2 remains separate frozen candidate fbbc01573e91ad30eed22fc43cba5e0ccb0f6d8d; its implementation paths are absent from this Main base.",
+    "S14": "Existing V3 Intake/Materials/Review implementation reused; exact three-material S14 fixture is retained, no new parsing pipeline."
+  },
+  "functionalAcceptance": {
+    "R23": "LOCAL_PASS: regression fails before fix and passes after fix; 49 focused Flight/identity/recovery tests PASS; mocked providers only.",
+    "S14": "LOCAL_CONTRACT_PASS: 67 current-Main Intake/Materials/Review tests PASS. Actual new mixed user journey remains pending.",
+    "singleText": "Reuse Main BETA09 original ef88ec6e batch / c5353917 task, PUBLISHED, one DeepSeek call, 579 tokens, original Create/Link APPLIED and Native cold evidence. No repeat.",
+    "historicalMultiFormat": "Existing B1 six-format provider and Review/Save receipts retained as historical evidence, not a new S14 execution."
+  },
+  "independentVisualAcceptance": "NOT_RUN; no layout/copy change, no new visual PASS claimed",
+  "independentSourceReview": "PENDING",
+  "mainIntegration": "CANDIDATE_ONLY; no Main merge/push or deployment",
+  "remainingExternalDependency": [
+    "Native compatibility integration of the selected frozen AI Form implementation and current normal consumers",
+    "Root2 current runtime flags, actual normal Account/Trip and original operation/reservation status qualification",
+    "Applicable per-step rate/model/tool schedule, reconciled remaining balance and finite total USD ceiling",
+    "Authorized real mixed Import and AI Form/Flight Review/Save journeys plus independent visual acceptance"
+  ],
+  "executionDraft": {
+    "readyForOwnerApproval": false,
+    "accountId": null,
+    "tripId": null,
+    "startsAt": null,
+    "sendCutoff": null,
+    "closesAt": null,
+    "rateVersion": null,
+    "verifiedRemainingUSD": null,
+    "maximumTotalUSD": null,
+    "proposedDispatchCaps": {
+      "mixedV3Interpretation": 1,
+      "P2Form": 1,
+      "P3Form": 1,
+      "P4Form": 1,
+      "P5Form": 1,
+      "flightSearch": 1,
+      "flightCompletion": 1
+    },
+    "maximumProposedDispatches": 7,
+    "codeBounds": {
+      "V3Inputs": 5,
+      "V3TextIncludingPromptBytes": 32768,
+      "V3OutputTokens": 4096,
+      "frozenAiFormOutputTokens": 8192,
+      "legacyFlightTargetUSD": "0.010000000"
+    },
+    "budgetMeaning": "Legacy Flight target is an existing code plan, not verified balance, actual charge or a total authorization for these seven steps.",
+    "recovery": "Reconcile each original request, attempt, reservation and immutable result/usage receipt. UNKNOWN preserves original identity and prohibits fresh dispatch or replacement IDs.",
+    "subscription": "Stop on weekly subscription exhaustion; no credits fallback. Remaining subscription amount is not available in the inspected source evidence."
+  },
+  "actualThisTurn": {
+    "providerCalls": 0,
+    "hostedWrites": 0,
+    "permissionChanges": 0,
+    "deployments": 0,
+    "deviceActions": 0
+  },
+  "validation": {
+    "flightSuites": 5,
+    "flightTestsPassed": 49,
+    "mixedImportSuites": 3,
+    "mixedImportTestsPassed": 67,
+    "typecheck": "SCOPED_PASS",
+    "eslint": "SCOPED_PASS",
+    "uiGuard": "PASS",
+    "diffCheck": "PASS",
+    "redRegression": "New mounted Account-generation test fails on original baseline and passes after repair."
+  }
+}

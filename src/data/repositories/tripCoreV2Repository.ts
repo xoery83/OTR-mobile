@@ -138,6 +138,7 @@ export type CoreAcceptedCertificate = {
   roster_hash: string;
   manifest_sha256: string;
   ordinary_order_version: number;
+  flight_journey_version?: number;
 };
 export type CoreAcceptedPeopleConnections = {
   certificate: CoreAcceptedCertificate;
@@ -264,8 +265,9 @@ export function createTripCoreV2Repository(
     const accepted = await database.getFirstAsync<{
       access_revision: number;
       ordinary_order_version: number;
+      flight_journey_version?: number;
     }>(
-      "SELECT access_revision,ordinary_order_version FROM trip_core_read_certificates WHERE account_id=? AND trip_id=?",
+      "SELECT * FROM trip_core_read_certificates WHERE account_id=? AND trip_id=?",
       ctx.accountId,
       ctx.tripId,
     );
@@ -274,8 +276,9 @@ export function createTripCoreV2Repository(
       return graph;
     for (const [table, schema] of Object.entries(coreTableSchemas)) {
       if (
-        table === "trip_person_ordinary_orders" &&
-        accepted?.ordinary_order_version !== 1
+        (table === "trip_person_ordinary_orders" &&
+          accepted?.ordinary_order_version !== 1) ||
+        (table === "trip_flight_journeys" && accepted?.flight_journey_version !== 1)
       )
         continue;
       const rows = await database.getAllAsync<Record<string, unknown>>(
@@ -390,7 +393,7 @@ export function createTripCoreV2Repository(
         complete: number;
       }
     >(
-      "SELECT epoch,revision,access_revision,applied_generation,actor_person_binding_hash,roster_hash,manifest_sha256,ordinary_order_version,business_version,read_version,temporal_version,complete FROM trip_core_read_certificates WHERE account_id=? AND trip_id=?",
+      "SELECT * FROM trip_core_read_certificates WHERE account_id=? AND trip_id=?",
       ctx.accountId,
       ctx.tripId,
     );
@@ -1850,6 +1853,7 @@ export function createTripCoreV2Repository(
       commands: readonly unknown[];
       result(): Promise<T>;
     }>,
+    originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
   ): Promise<T> {
     return withAccountApplyGate(async () => {
       await assertContext(ctx);
@@ -1864,12 +1868,16 @@ export function createTripCoreV2Repository(
           (c) =>
             c.command === "APPEND_INSTRUCTION" || c.command === "CORRECT_INSTRUCTION",
         );
+        const journey = commands.some((c) => c.command === "SET_FLIGHT_JOURNEY");
+        if (journey && (commands.length !== 1 || commands[0].tripId !== ctx.tripId))
+          throw new Error("MANUAL_BATCH_INVALID");
         if (!instructions && commands.length > 5) throw new Error("MANUAL_BATCH_INVALID");
         const toEnqueue = instructions
           ? await validateManualInstructionsWithinTransaction(ctx, commands)
           : commands;
         if (
           !instructions &&
+          !journey &&
           (commands.some(
             (c) =>
               c.tripId !== ctx.tripId ||
@@ -1896,7 +1904,7 @@ export function createTripCoreV2Repository(
             new Set(commands.map((c) => c.target.id)).size > 1)
         )
           throw new Error("MANUAL_BATCH_INVALID");
-        if (!instructions && commands.length) {
+        if (!instructions && !journey && commands.length) {
           const isCreation = (c: (typeof commands)[number]) =>
             c.command === "CREATE_ITEM" || c.command === "CREATE_SPARSE_FLIGHT";
           const creation = commands.find(isCreation);
@@ -1950,6 +1958,11 @@ export function createTripCoreV2Repository(
         for (const command of toEnqueue) await enqueueWithinTransaction(ctx, command);
         queued = toEnqueue.length > 0;
         result = await prepared.result();
+        if (originals?.length) {
+          const itemId = coreUuid.parse((result as { itemId?: unknown }).itemId);
+          const { linkManualFormOriginals } = await import("./manualFormDocuments");
+          await linkManualFormOriginals(database, ctx, itemId, originals);
+        }
         await assertContext(ctx);
       });
       await assertContext(ctx);
@@ -2070,8 +2083,10 @@ export function createTripCoreV2Repository(
           throw new Error("CORE_READ_EPOCH_OR_REVISION_MISMATCH");
         for (const [table, schema] of Object.entries(coreTableSchemas)) {
           if (
-            table === "trip_person_ordinary_orders" &&
-            validated.manifest.ordinaryOrderVersion !== 1
+            (table === "trip_person_ordinary_orders" &&
+              validated.manifest.ordinaryOrderVersion !== 1) ||
+            (table === "trip_flight_journeys" &&
+              validated.manifest.flightJourneyVersion !== 1)
           )
             continue;
           await database.runAsync(
@@ -2111,7 +2126,7 @@ export function createTripCoreV2Repository(
             binding.participating ? 1 : 0,
           );
         await database.runAsync(
-          "INSERT INTO trip_core_read_certificates(account_id,trip_id,epoch,revision,access_revision,applied_generation,actor_person_binding_hash,roster_hash,manifest_sha256,business_version,read_version,temporal_version,complete,ordinary_order_version) VALUES(?,?,?,?,?,?,?,?,?,2,2,1,1,?) ON CONFLICT(account_id,trip_id) DO UPDATE SET epoch=excluded.epoch,revision=excluded.revision,access_revision=excluded.access_revision,applied_generation=excluded.applied_generation,actor_person_binding_hash=excluded.actor_person_binding_hash,roster_hash=excluded.roster_hash,manifest_sha256=excluded.manifest_sha256,ordinary_order_version=excluded.ordinary_order_version",
+          "INSERT INTO trip_core_read_certificates(account_id,trip_id,epoch,revision,access_revision,applied_generation,actor_person_binding_hash,roster_hash,manifest_sha256,business_version,read_version,temporal_version,complete,ordinary_order_version,flight_journey_version) VALUES(?,?,?,?,?,?,?,?,?,2,2,1,1,?,?) ON CONFLICT(account_id,trip_id) DO UPDATE SET epoch=excluded.epoch,revision=excluded.revision,access_revision=excluded.access_revision,applied_generation=excluded.applied_generation,actor_person_binding_hash=excluded.actor_person_binding_hash,roster_hash=excluded.roster_hash,manifest_sha256=excluded.manifest_sha256,ordinary_order_version=excluded.ordinary_order_version,flight_journey_version=excluded.flight_journey_version",
           ctx.accountId,
           ctx.tripId,
           m.epoch,
@@ -2122,6 +2137,7 @@ export function createTripCoreV2Repository(
           m.participatingRosterHash,
           m.manifestSha256,
           m.ordinaryOrderVersion ?? 0,
+          m.flightJourneyVersion ?? 0,
         );
         const receiptRows = await database.getAllAsync<{
           operation_id: string;

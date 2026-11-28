@@ -375,13 +375,13 @@ afterEach(() => {
   for (const cleanup of state.cleanup) cleanup?.();
   vi.useRealTimers();
 });
-it("Create automatically queries once after stable number/date and capability", async () => {
+it("Create requires an explicit lookup even after the date and flight number stabilize", async () => {
   render();
   await flush();
   render();
-  await vi.advanceTimersByTimeAsync(599);
+  await vi.advanceTimersByTimeAsync(2500);
   expect(state.find).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
+  state.nodes[0].onPress();
   await flush();
   render();
   expect(state.find).toHaveBeenCalledTimes(1);
@@ -401,12 +401,13 @@ it("Edit with partial details remains explicit, preserving known fields", async 
   expect(state.find).toHaveBeenCalledTimes(1);
   expect(state.find.mock.calls[0][0].knownFields.departureAirport).toBe("AKL");
 });
-it("account switch before the automatic timer cannot dispatch an old account request", async () => {
+it("account switch before tapping cannot dispatch an old account request", async () => {
   render();
   await flush();
   render();
   state.generation++;
-  await vi.advanceTimersByTimeAsync(1000);
+  state.nodes[0].onPress();
+  await flush();
   expect(state.find).not.toHaveBeenCalled();
 });
 it.each(["NO_RESULT", "AMBIGUOUS", "TIMEOUT"])(
@@ -423,7 +424,7 @@ it.each(["NO_RESULT", "AMBIGUOUS", "TIMEOUT"])(
     render();
     await flush();
     render();
-    await vi.advanceTimersByTimeAsync(600);
+    state.nodes[0].onPress();
     await flush();
     render();
     expect(apply).not.toHaveBeenCalled();
@@ -432,7 +433,7 @@ it.each(["NO_RESULT", "AMBIGUOUS", "TIMEOUT"])(
     expect(state.find).toHaveBeenCalledTimes(1);
   },
 );
-it("a capability-closed account never dispatches automatic lookup", async () => {
+it("a capability-closed account never offers lookup", async () => {
   state.available = false;
   render();
   await flush();
@@ -565,7 +566,7 @@ it("UNKNOWN remains explicit after Cancel and never starts another request for t
   render();
   await flush();
   render();
-  await vi.advanceTimersByTimeAsync(600);
+  state.nodes[0].onPress();
   await flush();
   let html = render();
   expect(html).toContain("flightLookup.unknown");
@@ -754,4 +755,23 @@ it("clears a retired Trip's displayed source before checking the next Trip capab
   await flush();
   expect(render()).not.toContain("synthetic-flight-schedule");
   expect(apply).not.toHaveBeenCalled();
+});
+
+it("requalifies a mounted unattempted draft after account generation changes", async () => {
+  editing = true;
+  render();
+  await flush();
+  render();
+  expect(state.find).not.toHaveBeenCalled();
+  state.generation++;
+  render();
+  await flush();
+  render();
+  const find = state.nodes.find((node) => node.label === "flightLookup.find");
+  expect(find).toBeDefined();
+  expect(find.disabled).toBe(false);
+  find.onPress();
+  await flush();
+  expect(state.find).toHaveBeenCalledTimes(1);
+  expect(state.factory).toHaveBeenCalledTimes(2);
 });

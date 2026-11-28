@@ -64,3 +64,56 @@ it("retains no candidates for abstention and rejects invalid source membership",
     ),
   ).toEqual([]);
 });
+
+it("keeps evidenced mixed-material items even when an optional field is unsupported", () => {
+  const mixed = {
+    ...manifest,
+    files: files.map((file, index) => ({
+      ...file,
+      mediaType: (["text/plain", "image/png", "application/pdf"] as const)[index],
+    })),
+  };
+  const result = projectUniversalV3Candidates(
+    {
+      items: [
+        {
+          kind: "P1",
+          subtype: "ACTIVITY",
+          inputs: [0, 1],
+          fields: {
+            "activity.name": "Museum",
+            "activity.date": "2026-12-10",
+            "invented.optional": "discard",
+          },
+        },
+        {
+          kind: "P3",
+          subtype: "ACCOMMODATION",
+          inputs: [2],
+          fields: { "property.name": "Hotel" },
+        },
+        {
+          kind: "P6",
+          subtype: "ACTIVITY",
+          inputs: [1],
+          fields: { "invented.optional": "discard" },
+        },
+      ],
+    },
+    mixed,
+  );
+  expect(result).toEqual([
+    {
+      kind: "P1",
+      subtype: "ACTIVITY",
+      documentIds: [files[0].documentId, files[1].documentId],
+      fields: { "activity.name": "Museum", "activity.date": "2026-12-10" },
+    },
+    {
+      kind: "P3",
+      subtype: "ACCOMMODATION",
+      documentIds: [files[2].documentId],
+      fields: { "property.name": "Hotel" },
+    },
+  ]);
+});

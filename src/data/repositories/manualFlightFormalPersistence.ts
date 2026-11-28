@@ -1,5 +1,10 @@
 import { createUuid } from "@/domain/localId";
-import { coreUuid, coreDefaults } from "@/domain/trip/tripCoreV2";
+import {
+  coreUuid,
+  coreDefaults,
+  flightJourneyMembersSchema,
+  trip_flight_journeysSchema,
+} from "@/domain/trip/tripCoreV2";
 import {
   coreDateBoundary,
   coreStoredBoundary,
@@ -28,6 +33,7 @@ import { tripCoreSha256Hex } from "./tripCoreSha256";
 import type {
   ManualFlightDraft,
   ManualFlightFields,
+  ManualFlightRead,
 } from "./localManualFlightRepository";
 
 type Core = ReturnType<typeof createTripCoreV2Repository>;
@@ -35,6 +41,12 @@ type Snapshot = NonNullable<
   Awaited<ReturnType<typeof readLocalManualSnapshotWithinTransaction>>
 >;
 type Command = ReturnType<typeof validateCoreCommand>;
+export type ManualFlightJourneyDraft = Readonly<{
+  id: string;
+  operationId: string;
+  revision: number | null;
+  memberIds: readonly string[];
+}>;
 export type FormalManualFlightScope = {
   accountId: string;
   newTripsFrom: string;
@@ -61,6 +73,7 @@ export function createFormalManualFlightPersistence(
     | "manualReadSnapshot"
     | "commitManualBatch"
     | "combinedSnapshot"
+    | "retainedReceipt"
   >,
   account: () => Promise<string>,
   options: FormalManualFlightOptions,
@@ -306,7 +319,161 @@ export function createFormalManualFlightPersistence(
     itemId: draft.itemId,
     operationIds: ids(draft),
   });
+  const journeys = new WeakMap<
+    ManualFlightJourneyDraft,
+    {
+      context: AccountRequestContext;
+      attempt?: Command;
+    }
+  >();
+  function journeyFor(snapshot: Snapshot, itemId: string) {
+    const row = snapshot.graph.trip_flight_journeys.find((candidate) =>
+      (candidate.member_item_ids as string[]).includes(itemId),
+    );
+    return row ? trip_flight_journeysSchema.parse(row) : null;
+  }
   return {
+    async journeyDraft(tripId: string, itemId?: string) {
+      const ctx = await core.captureContext(tripId);
+      if (!options.scope(ctx.accountId)) return null;
+      return withAccountApplyGate(async () => {
+        let draft: ManualFlightJourneyDraft | null = null;
+        await database.withTransactionAsync(async () => {
+          const snapshot = await current(ctx);
+          if (snapshot.cert?.flight_journey_version !== 1) return;
+          const row = itemId ? journeyFor(snapshot, itemId) : null;
+          if (itemId && !row) return;
+          draft = Object.freeze({
+            id: row?.id ?? newId(),
+            operationId: newId(),
+            revision: row?.revision ?? null,
+            memberIds: Object.freeze([...(row?.member_item_ids ?? [])]),
+          });
+          journeys.set(draft, { context: ctx });
+        });
+        return draft as ManualFlightJourneyDraft | null;
+      });
+    },
+    async saveJourney(
+      draft: ManualFlightJourneyDraft,
+      memberIds: readonly string[],
+      isCurrent: () => boolean,
+    ) {
+      const state = journeys.get(draft);
+      if (!state) throw Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+      const ctx = state.context;
+      const itemIds = flightJourneyMembersSchema.parse(memberIds);
+      return core.commitManualBatch(ctx, async () => {
+        if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
+        const snapshot = await current(ctx);
+        if (snapshot.cert?.flight_journey_version !== 1)
+          throw Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
+        if (state.attempt && json(state.attempt.payload) !== json({ itemIds }))
+          throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
+        const matches = (value: Snapshot) =>
+          json(
+            value.graph.trip_flight_journeys.find((row) => row.id === draft.id)
+              ?.member_item_ids ?? null,
+          ) === json(itemIds);
+        const result = async () => {
+          if (!isCurrent() || !matches(await current(ctx)))
+            throw Error("MANUAL_FLIGHT_JOURNEY_PROJECTION_MISMATCH");
+          return draft.id;
+        };
+        if (state.attempt) {
+          const receipt = await core.retainedReceipt(ctx, state.attempt);
+          if (receipt && !["APPLIED", "NO_CHANGE"].includes(receipt.outcome))
+            throw Error("MANUAL_FLIGHT_JOURNEY_CONFLICT");
+          if (
+            receipt ||
+            snapshot.operations.some((row) => row.operationId === draft.operationId)
+          )
+            return { commands: [], result };
+        }
+        const command =
+          state.attempt ??
+          validateCoreCommand({
+            contractVersion: 2,
+            intentVersion: 2,
+            operationId: draft.operationId,
+            tripId: ctx.tripId,
+            command: "SET_FLIGHT_JOURNEY",
+            target: { kind: "FLIGHT_JOURNEY", id: draft.id },
+            baseVector: [
+              { kind: "FLIGHT_JOURNEY", id: draft.id, revision: draft.revision },
+              ...[...new Set([...draft.memberIds, ...itemIds])].sort().map((id) => ({
+                kind: "ITEM",
+                id,
+                revision: snapshot.graph.itinerary_events.find((row) => row.id === id)
+                  ?.semantic_revision,
+              })),
+            ],
+            admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+            payload: { itemIds },
+          });
+        applyCoreCommand(
+          snapshot.graph,
+          command,
+          snapshot.actor,
+          new Date().toISOString(),
+          false,
+          undefined,
+          true,
+        );
+        state.attempt = command;
+        return { commands: [command], result };
+      });
+    },
+    async readJourney(tripId: string, itemId: string) {
+      const ctx = await core.captureContext(tripId);
+      if (!options.scope(ctx.accountId)) return null;
+      return withAccountApplyGate(async () => {
+        let result: {
+          id: string;
+          revision: number;
+          items: ManualFlightRead[];
+          editable: boolean;
+        } | null = null;
+        await database.withTransactionAsync(async () => {
+          const snapshot = await current(ctx);
+          const row = journeyFor(snapshot, itemId);
+          if (!row) return;
+          const items = row.member_item_ids.map((id) =>
+            projectCoreItem(
+              snapshot.graph,
+              snapshot.actor,
+              id,
+              {},
+              snapshot.predictedIds.has(id) ? "PENDING" : undefined,
+            ),
+          );
+          if (items.some((item) => !item || item.hidden || item.family !== "P2")) return;
+          const editableGroup = await Promise.all(
+            row.member_item_ids.map(async (id) => {
+              try {
+                await editable(snapshot, ctx, id);
+                return true;
+              } catch {
+                return false;
+              }
+            }),
+          );
+          await assertAccountRequestContext(ctx, account);
+          result = {
+            id: row.id,
+            revision: row.revision,
+            items: items as ManualFlightRead[],
+            editable: editableGroup.every(Boolean),
+          };
+        });
+        return result as {
+          id: string;
+          revision: number;
+          items: ManualFlightRead[];
+          editable: boolean;
+        } | null;
+      });
+    },
     async createDraft(
       tripId: string,
       itemId?: string,
@@ -373,6 +540,7 @@ export function createFormalManualFlightPersistence(
       draft: ManualFlightDraft,
       fields: ManualFlightFields,
       isCurrent: () => boolean,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ) {
       const ctx = await core.captureContext(draft.tripId);
       if (ctx.accountId !== draft.accountId) throw Error("LOCAL_MANUAL_ACCOUNT_CHANGED");
@@ -542,7 +710,7 @@ export function createFormalManualFlightPersistence(
             return result(draft);
           },
         };
-      });
+      }, originals);
     },
     async readPending(tripId: string, itemId: string) {
       const ctx = await core.captureContext(tripId);

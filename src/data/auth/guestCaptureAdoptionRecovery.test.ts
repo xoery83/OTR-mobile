@@ -17,8 +17,8 @@ const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).dig
 const opened: { close(): void }[] = [];
 afterEach(() => { opened.splice(0).forEach(o => o.close()); cleanupGuestCaptureFixture(); });
 
-async function sample() {
-  const f = await guestCaptureRecoveryFixture();
+async function sample(mode?: Parameters<typeof guestCaptureRecoveryFixture>[0]) {
+  const f = await guestCaptureRecoveryFixture(mode);
   const sourcePath = join(f.directory, "source.sqlite");
   const source = new DatabaseSync(sourcePath);
   source.exec("PRAGMA foreign_keys=ON");
@@ -26,14 +26,47 @@ async function sample() {
   for (const p of f.manifest.payloads) source.prepare(
     "INSERT INTO local_capture_payloads(account_id,id,byte_count,sha256,bytes) VALUES(?,?,CAST(? AS INTEGER),?,?)",
   ).run(f.mapped.sourceGuestLocalId, p.sourcePayloadId, p.byteCount, p.sha256, f.bytes.get(p.sourcePayloadId)!);
+  source.exec("CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
+  for (const m of migrations) source.prepare("INSERT INTO schema_migrations VALUES(?,?,?)")
+    .run(m.id, m.name, "2026-11-29T00:00:00Z");
   for (const c of f.manifest.captures) {
     const s = c.source;
     source.prepare(`INSERT INTO local_capture_inbox(account_id,id,payload_id,kind,original_filename,declared_content_type,created_at,trip_id,state,revision)
-      VALUES(?,?,?,?,?,?,?,?,?,1)`).run(s.accountId, s.id, s.payloadId, s.kind, s.originalFilename, s.declaredContentType, s.createdAt, s.tripId, s.state);
-    // Build the pinned source rev7 through the actual identity/revision triggers.
-    for (let revision = 2; revision <= s.revision; revision++) source.prepare(
+      VALUES(?,?,?,?,?,?,?,NULL,'INBOX',1)`).run(s.accountId, s.id, s.payloadId, s.kind, s.originalFilename, s.declaredContentType, s.createdAt);
+    if (s.revision > 1) {
+      const assign = source.prepare("UPDATE local_capture_inbox SET trip_id=?,state=?,revision=revision+1 WHERE account_id=? AND id=?");
+      assign.run(s.tripId, "ASSIGNED", s.accountId, s.id);
+      assign.run(null, "INBOX", s.accountId, s.id);
+    }
+  }
+  for (const b of f.manifest.batches) {
+    const q = b.source;
+    source.prepare(`INSERT INTO capture_submission_batches(account_id,batch_id,job_id,submission_key,context_id,format_version,manifest_version,
+      created_at,context_json,manifest_json,request_sha256,manifest_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(q.accountId,q.batchId,q.jobId,q.submissionKey,q.context.id,BigInt(q.formatVersion),BigInt(q.manifestVersion),
+        q.createdAt,JSON.stringify(q.context),JSON.stringify(q.inputs),b.sourceRequestSha256,b.sourceManifestSha256);
+    for (const i of f.manifest.inputs.filter(i => i.sourceBatchId === q.batchId)) {
+      const x = i.source;
+      source.prepare(`INSERT INTO capture_submission_inputs(account_id,input_id,batch_id,item_key,ordinal,declaration_sha256,
+        acquisition_source,kind,original_filename,declared_content_type,continues_from_input_id,row_revision,acceptance_state,pending_reason)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,1,'PENDING','READ')`)
+        .run(q.accountId,x.id,q.batchId,x.itemKey,BigInt(x.ordinal),i.sourceDeclarationSha256,x.acquisitionSource,
+          x.kind,x.originalFilename,x.declaredContentType,x.continuesFromInputId);
+      for (let rev = 2; rev < x.revision; rev++) source.prepare(
+        "UPDATE capture_submission_inputs SET row_revision=row_revision+1 WHERE account_id=? AND input_id=?",
+      ).run(q.accountId,x.id);
+      if (x.revision > 1) source.prepare(`UPDATE capture_submission_inputs SET row_revision=row_revision+1,
+        acceptance_state=?,pending_reason=?,failure_code=?,content_sha256=?,content_byte_count=?,capture_id=?,
+        accepted_payload_id=?,accepted_capture_revision=?,accepted_at=? WHERE account_id=? AND input_id=?`)
+        .run(x.state,x.pendingReason,x.failureCode,x.contentSha256,
+          x.contentByteCount === null ? null : BigInt(x.contentByteCount),x.captureId,x.payloadId,
+          x.captureRevision === null ? null : BigInt(x.captureRevision),x.acceptedAt,q.accountId,x.id);
+    }
+  }
+  for (const { source: s } of f.manifest.captures) {
+    for (let revision = 4; revision <= s.revision; revision++) source.prepare(
       "UPDATE local_capture_inbox SET trip_id=?,state=?,revision=revision+1 WHERE account_id=? AND id=?",
-    ).run(revision % 2 ? s.tripId : null, revision % 2 ? "ASSIGNED" : "INBOX", s.accountId, s.id);
+    ).run(revision % 2 === 0 ? s.tripId : null, revision % 2 === 0 ? "ASSIGNED" : "INBOX", s.accountId, s.id);
   }
   source.close();
   // Non-executable source recovery material is retained byte-for-byte, not silently migrated or discarded.
@@ -62,7 +95,7 @@ async function sample() {
       ] }] };
   const receipt = { ...receiptBody, receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", receiptBody as Json, hash) };
   const data: RecoveryCase = { sourcePath, targetPath: f.targetPath, checkpointRoot: join(f.directory, "checkpoints"),
-    preparation: f.preparation, receipt, planSha256: receipt.planSha256,
+    sourceGeneration: f.manifest.sourceGeneration, preparation: f.preparation, receipt, planSha256: receipt.planSha256,
     status: { ...expected, status: "PUBLISHED", nextAction: "READ_PUBLICATION_RECEIPT",
       receipt: { receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 } } };
   const casePath = join(f.directory, "case.json");
@@ -276,4 +309,100 @@ it("keeps an unrelated Account's same-ID payload and Capture private and unchang
   expect(o.target.prepare("SELECT count(*) n FROM local_capture_inbox WHERE account_id=?").get(otherAccount)?.n).toBe(1);
   expect(o.target.prepare("SELECT count(*) n FROM local_capture_inbox WHERE account_id=?").get(s.f.mapped.targetAccountId)?.n).toBe(3);
   await s.unchangedSource();
+});
+
+it.each(["MIXED_PENDING", "PENDING_ONLY"] as const)("recovers exact original intake facts across a process restart: %s", async mode => {
+  const s = await sample(mode), o = await s.connect({ failAtWrite: 2 });
+  await o.owner.prepare(s.data.preparation);
+  await expect(o.owner.resume()).rejects.toThrow("INJECTED_TARGET_WRITE_FAILURE");
+  expect(o.target.prepare("SELECT count(*) n FROM capture_submission_inputs").get()?.n).toBe(0);
+  const recovered = s.child();
+  expect(recovered.pid).not.toBe(process.pid);
+  expect(recovered.status).toBe("LOCAL_READY");
+  expect(o.target.prepare("SELECT job_id, batch_id, submission_key FROM capture_submission_batches").get()).toEqual({
+    job_id: s.f.manifest.batches[0].source.jobId,
+    batch_id: s.f.manifest.batches[0].source.batchId,
+    submission_key: s.f.manifest.batches[0].source.submissionKey,
+  });
+  expect(o.target.prepare(`SELECT input_id, item_key, row_revision, acceptance_state, pending_reason, failure_code, content_sha256, content_byte_count,
+    capture_id FROM capture_submission_inputs ORDER BY ordinal`).all()).toEqual(s.f.manifest.inputs.map(i => ({
+      input_id: i.source.id, item_key: i.source.itemKey, row_revision: i.destinationFinalRevision,
+      acceptance_state: i.source.state, pending_reason: i.source.pendingReason, failure_code: i.source.failureCode,
+      content_sha256: i.source.contentSha256, content_byte_count: i.source.contentByteCount, capture_id: i.destinationCaptureId,
+    })));
+  expect(o.target.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
+  expect(s.child()).toMatchObject({ status: "LOCAL_READY", writes: 0, checkpointWrites: 0 });
+  await s.unchangedSource();
+});
+
+it.each(["PENDING", "UNKNOWN"] as const)("retains an attempted %s operation in the frozen source and blocks a custody-only restore", async status => {
+  const s = await sample("MIXED_PENDING");
+  const intent = { jobId: s.f.manifest.batches[0].source.jobId, operationId: randomUUID(), status };
+  const original = JSON.stringify(intent);
+  const o = await s.connect({ sourceIntent: intent });
+  await expect(o.owner.prepare(s.data.preparation)).rejects.toThrow("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+  expect(o.writes).toBe(0);
+  expect(o.checkpointWrites).toBe(0);
+  expect(JSON.stringify(intent)).toBe(original);
+  await s.unchangedSource();
+});
+
+it("rejects a cross-account source binding before qualification", async () => {
+  const s = await sample("PENDING_ONLY"), o = await s.connect({ sourceForeignOwner: true });
+  await expect(o.owner.prepare(s.data.preparation)).rejects.toThrow("GUEST_CAPTURE_SOURCE_SCOPE");
+  expect(o.writes).toBe(0);
+  expect(o.checkpointWrites).toBe(0);
+  await s.unchangedSource();
+});
+
+it.each(["SOURCE", "TARGET"] as const)("retains the original PDF UNKNOWN handoff and fences %s recovery", async side => {
+  const s = await sample("MIXED_PENDING");
+  const capture = s.f.manifest.captures.find(c => c.source.declaredContentType === "application/pdf")!;
+  const operationId = randomUUID();
+  const record = JSON.stringify({ operationId, jobId: s.f.manifest.batches[0].source.jobId });
+  const o = await s.connect();
+  let owner = o;
+  if (side === "TARGET") {
+    await o.owner.prepare(s.data.preparation);
+    await o.owner.resume();
+  }
+  const path = side === "SOURCE" ? s.data.sourcePath : s.data.targetPath;
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA foreign_keys=ON");
+  const c = side === "SOURCE" ? capture.source : capture.destination;
+  db.prepare(`INSERT INTO capture_pdf_source_handoffs(account_id,trip_id,capture_id,capture_revision,request_json,state)
+    VALUES(?,?,?,?,?,'UNKNOWN')`).run(c.accountId,c.tripId,c.id,c.revision,record);
+  db.close();
+  if (side === "SOURCE") {
+    owner = await s.connect();
+    const before = await hash(readFileSync(path));
+    await expect(owner.owner.prepare(s.data.preparation)).rejects.toThrow("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+    expect(owner.checkpointWrites).toBe(0);
+    expect(await hash(readFileSync(path))).toBe(before);
+    expect(owner.target.prepare("SELECT count(*) n FROM local_capture_inbox").get()?.n).toBe(0);
+  } else {
+    owner = await s.connect();
+    await expect(owner.owner.resume()).rejects.toThrow("GUEST_CAPTURE_EXECUTABLE_INTENT");
+    await s.unchangedSource();
+  }
+  expect(owner.writes).toBe(0);
+  const rows = side === "SOURCE" ? owner.source : owner.target;
+  expect(rows.prepare("SELECT request_json, state FROM capture_pdf_source_handoffs").get()).toEqual({
+    request_json: record, state: "UNKNOWN",
+  });
+  expect(owner.target.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
+});
+
+it("rejects a frozen source payload missing from the manifest without writing or dropping the staged bytes", async () => {
+  const s = await sample("PENDING_ONLY"), db = new DatabaseSync(s.data.sourcePath);
+  const bytes = new TextEncoder().encode("raw staged material");
+  db.prepare("INSERT INTO local_capture_payloads(account_id,id,byte_count,sha256,bytes) VALUES(?,?,?,?,?)")
+    .run(s.f.mapped.sourceGuestLocalId, randomUUID(), BigInt(bytes.length), await hash(bytes), bytes);
+  db.close();
+  const before = await hash(readFileSync(s.data.sourcePath));
+  const o = await s.connect();
+  await expect(o.owner.prepare(s.data.preparation)).rejects.toThrow("GUEST_CAPTURE_SOURCE_COVERAGE");
+  expect(o.writes).toBe(0);
+  expect(o.checkpointWrites).toBe(0);
+  expect(await hash(readFileSync(s.data.sourcePath))).toBe(before);
 });

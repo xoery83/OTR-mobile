@@ -10,6 +10,7 @@ const finiteSnapshot = z
   .strictObject({
     kind: z.enum([
       "ORDER",
+      "FLIGHT_JOURNEY",
       "ITEM",
       "BOOKING",
       "ENTITLEMENT",

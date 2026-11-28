@@ -26,6 +26,7 @@ import { reopenDefaultCaptureJob } from "@/data/operations/defaultCaptureSubmiss
 import { requireAdoptedUserId } from "@/data/auth/authRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import {
+  applyUniversalV3Batch,
   readUniversalV3ReviewExecution,
   completeUniversalV3RequiredFields,
   openUniversalV3Review,
@@ -107,20 +108,18 @@ export function ImportExceptionReviewScreen({
           batch,
           submission ? "IMPORT" : "MANUAL",
         );
-        const plan = review.batch(state.candidates);
+        const plan = review.batch(state.candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
         const unknown = await readV3UnknownCandidates(
           batch,
-          plan.map((row) => row.candidate.candidateId),
+          plan.flatMap((row) => row.members),
         );
-        const observations: Record<string, V3SaveObservation> = {};
-        for (const row of plan) {
-          const id = row.candidate.candidateId;
-          const observed = await review.check(
-            submission?.resolutions[id]?.candidate ?? row.candidate,
-          );
-          observations[id] =
-            observed !== "VERIFIED" && unknown.has(id) ? "OUTCOME_UNKNOWN" : observed;
-        }
+        const observations = await applyUniversalV3Batch(
+          batch,
+          review,
+          plan,
+          submission ? { ...submission, confirmed: false } : null,
+          unknown,
+        );
         if (!active || !current()) return;
         setModel(batch);
         setOwner(review);
@@ -189,8 +188,11 @@ export function ImportExceptionReviewScreen({
       durable();
       setPersisting(false);
       if (record.confirmed) {
-        const unknown = await readV3UnknownCandidates(model, [id]);
-        const status = unknown.has(id)
+        const row = rows.find(({ candidate }) => candidate.candidateId === id);
+        if (!row) throw Error("IMPORT_REVIEW_CONTEXT");
+        const unknown = await readV3UnknownCandidates(model, row.members);
+        if (!current()) return;
+        const status = unknown.size
           ? "OUTCOME_UNKNOWN"
           : manual
             ? await owner.confirm(candidate, decision, true)

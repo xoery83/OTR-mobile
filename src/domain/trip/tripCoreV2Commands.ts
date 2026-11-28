@@ -271,6 +271,7 @@ const ticketLink = f.trip_entitlement_item_linksSchema
 const typedId = z.strictObject({
   kind: z.enum([
     "ORDER",
+    "FLIGHT_JOURNEY",
     "ITEM",
     "BOOKING",
     "ENTITLEMENT",
@@ -283,6 +284,7 @@ const typedId = z.strictObject({
 const lifecycle = { graphHash: f.coreHash };
 export const corePayloadSchemas = {
   SET_ORDINARY_ORDER: ordinaryOrderPayload,
+  SET_FLIGHT_JOURNEY: z.strictObject({ itemIds: f.flightJourneyMembersSchema }),
   CREATE_ITEM: createItem,
   CREATE_SPARSE_FLIGHT: z.strictObject({
     flightNumberLiteral: f.coreText(255).refine((s) => s.trim().length > 0),
@@ -517,6 +519,7 @@ const commands = Object.keys(corePayloadSchemas) as [
 export const coreVectorEntrySchema = z.strictObject({
   kind: z.enum([
     "ORDER",
+    "FLIGHT_JOURNEY",
     "ITEM",
     "BOOKING",
     "ENTITLEMENT",
@@ -548,28 +551,35 @@ export function validateCoreCommand(input: unknown): CoreCommand {
   const q = coreCommandSchema.parse(input);
   const payload = corePayloadSchemas[q.command].parse(q.payload);
   const expectedKind =
-    q.command === "SET_ORDINARY_ORDER"
-      ? "ORDER"
-      : q.command.includes("BOOKING")
-        ? "BOOKING"
-        : q.command.includes("ENTITLEMENT")
-          ? "ENTITLEMENT"
-          : q.command === "CREATE_DOCUMENT" || q.command === "CREATE_DOCUMENT_METADATA"
-            ? "DOCUMENT"
-            : q.command === "APPEND_INSTRUCTION" || q.command === "CORRECT_INSTRUCTION"
-              ? "INSTRUCTION"
-              : q.command === "LINK_EXPENSE" || q.command === "UNLINK_EXPENSE"
-                ? "EXPENSE_LINK"
-                : q.command === "AUTHORIZE_DOCUMENT_COPY"
-                  ? "DOCUMENT"
-                  : ["HIDE_OBJECT", "RESTORE_OBJECT", "SET_OBJECT_VISIBILITY"].includes(
-                        q.command,
-                      )
-                    ? q.target.kind
-                    : "ITEM";
+    q.command === "SET_FLIGHT_JOURNEY"
+      ? "FLIGHT_JOURNEY"
+      : q.command === "SET_ORDINARY_ORDER"
+        ? "ORDER"
+        : q.command.includes("BOOKING")
+          ? "BOOKING"
+          : q.command.includes("ENTITLEMENT")
+            ? "ENTITLEMENT"
+            : q.command === "CREATE_DOCUMENT" || q.command === "CREATE_DOCUMENT_METADATA"
+              ? "DOCUMENT"
+              : q.command === "APPEND_INSTRUCTION" || q.command === "CORRECT_INSTRUCTION"
+                ? "INSTRUCTION"
+                : q.command === "LINK_EXPENSE" || q.command === "UNLINK_EXPENSE"
+                  ? "EXPENSE_LINK"
+                  : q.command === "AUTHORIZE_DOCUMENT_COPY"
+                    ? "DOCUMENT"
+                    : ["HIDE_OBJECT", "RESTORE_OBJECT", "SET_OBJECT_VISIBILITY"].includes(
+                          q.command,
+                        )
+                      ? q.target.kind
+                      : "ITEM";
   if (
     q.target.kind === "ORDER" &&
     (q.command !== "SET_ORDINARY_ORDER" || q.admission.mode !== "MANUAL")
+  )
+    throw new Error("SCOPE_NOT_AUTHORIZED");
+  if (
+    q.target.kind === "FLIGHT_JOURNEY" &&
+    (q.command !== "SET_FLIGHT_JOURNEY" || q.admission.mode !== "MANUAL")
   )
     throw new Error("SCOPE_NOT_AUTHORIZED");
   if (q.target.kind !== expectedKind) throw new Error("INVALID_TARGET_KIND");
@@ -583,6 +593,11 @@ export function validateCoreCommand(input: unknown): CoreCommand {
   if (
     q.baseVector.some((x) => x.kind === "SOURCE") &&
     q.command !== "AUTHORIZE_DOCUMENT_COPY"
+  )
+    throw new Error("INVALID_BASE_VECTOR");
+  if (
+    q.baseVector.some((x) => x.kind === "FLIGHT_JOURNEY") &&
+    q.command !== "SET_FLIGHT_JOURNEY"
   )
     throw new Error("INVALID_BASE_VECTOR");
   const a = q.admission;
@@ -742,6 +757,8 @@ export function isManualItemDocumentUnlink(command: CoreCommand) {
 
 export function isNormalManualCoreCommand(command: CoreCommand, family?: string) {
   if (command.admission.mode !== "MANUAL") return false;
+  if (command.command === "SET_FLIGHT_JOURNEY")
+    return family === undefined || family === "P2";
   if (command.command === "LINK_EXPENSE" || command.command === "UNLINK_EXPENSE")
     return (
       command.target.kind === "EXPENSE_LINK" &&

@@ -152,16 +152,15 @@ function value(key: Key, raw: string): string {
   return text;
 }
 
-function invalidRange(fields: Partial<Record<Key, string>>): boolean {
-  return !!(
-    fields.startDate &&
-    fields.endDate &&
-    (fields.endDate < fields.startDate ||
-      (fields.endDate === fields.startDate &&
-        fields.startTime &&
-        fields.endTime &&
-        fields.endTime < fields.startTime))
-  );
+function invalidRange(fields: Partial<Record<Key, string>>) {
+  if (!fields.startDate || !fields.endDate) return null;
+  if (fields.endDate < fields.startDate) return "DATE";
+  return fields.endDate === fields.startDate &&
+    fields.startTime &&
+    fields.endTime &&
+    fields.endTime < fields.startTime
+    ? "CLOCK"
+    : null;
 }
 
 // Pure advisory adapter over an existing owning result. No acquisition, dispatch or Save port.
@@ -253,8 +252,13 @@ export function projectUniversalP3FormInterpretation(input: {
           unsupported.push({ field: key, state: "NEEDS_INPUT" });
         }
       }
-      if (invalidRange(fields)) {
-        for (const key of ["startDate", "endDate", "startTime", "endTime"] as const) {
+      const range = invalidRange(fields);
+      if (range) {
+        const affected =
+          range === "DATE"
+            ? (["startDate", "endDate", "startTime", "endTime"] as const)
+            : (["startTime", "endTime"] as const);
+        for (const key of affected) {
           if (fields[key] !== undefined) {
             delete fields[key];
             unsupported.push({ field: key, state: "NEEDS_INPUT" });

@@ -1,7 +1,7 @@
 import { readReviewedP1Gate, readCoreGate, type CoreGateMode } from "./tripSustainedGate";
 import { isReviewedP1Gate, normalManualCapabilities } from "./tripNormalP1Policy";
 import { z } from "zod";
-import { coreUuid } from "../../src/domain/trip/tripCoreV2";
+import { coreUuid, itinerary_eventsSchema } from "../../src/domain/trip/tripCoreV2";
 import { authorizedTripVersionFromCollection } from "../../src/domain/trip/tripAuthorizedVersion";
 import {
   coreClosedCapabilities,
@@ -12,6 +12,7 @@ import { corePersonBindingSchema } from "../../src/domain/trip/tripCoreV2Read";
 import { projectCoreItem } from "../../src/domain/trip/tripCoreV2Views";
 import {
   coreCanManage,
+  emptyCoreGraph,
   type CoreActor,
   type CoreGraph,
 } from "../../src/domain/trip/tripCoreV2Mutation";
@@ -89,6 +90,11 @@ export async function requireCoreReadActor(lease: CorePgLease, actorAccountId: s
   return actor;
 }
 
+const advisoryItemSchema = itinerary_eventsSchema.pick({
+  id: true, trip_id: true, owner_account_id: true, visibility: true, participation_mode: true,
+  experience_family: true, semantic_revision: true,
+});
+
 export function createCorePgReader(
   connection: CorePgConnection,
   hash: ImportHash,
@@ -103,6 +109,7 @@ export function createCorePgReader(
     includeDeleted = false,
     includeRoster = false,
     includeCapabilities = false,
+    flightJourneyVersion?: 1,
   ) {
     coreUuid.parse(actorAccountId);
     coreUuid.parse(tripId);
@@ -126,7 +133,20 @@ export function createCorePgReader(
         ).rows[0];
         if (!state) throw new Error("CORE_READ_UNAVAILABLE");
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
-        const graph = await readCorePgGraph(lease, tripId);
+        const readFlightJourney =
+          flightJourneyVersion === 1 &&
+          gateMode?.flightJourney === true &&
+          normalManualCapabilities(
+            await readCoreGate(
+              lease,
+              actorAccountId,
+              tripId,
+              gateMode,
+              "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes",
+            ),
+            gateMode.betaLifecycle,
+          )?.families.includes("P2");
+        const graph = await readCorePgGraph(lease, tripId, readFlightJourney === true);
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
         const expenseRelations = gateMode?.betaLifecycle
           ? await readCoreExpenseRelations(lease, actorAccountId, tripId)
@@ -187,6 +207,7 @@ export function createCorePgReader(
           ordinaryOrderVersion,
           localDocumentMetadata,
           excluded,
+          readFlightJourney ? 1 : undefined,
         );
         const roster = includeRoster
           ? await readRosterRows(lease, actorAccountId, tripId)
@@ -217,6 +238,61 @@ export function createCorePgReader(
     });
   }
   return {
+    async advisoryAccess(actorAccountId: string, tripId: string, itemId?: string) {
+      coreUuid.parse(actorAccountId);
+      coreUuid.parse(tripId);
+      if (itemId !== undefined) coreUuid.parse(itemId);
+      if (!gateMode?.sustainedDev) throw new Error("CORE_ADVISORY_ACCESS_UNAVAILABLE");
+      return connection.withLease(async (lease) => {
+        await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+        try {
+          await setCoreReadIdentity(lease, actorAccountId, tripId);
+          await lease.query(
+            "SELECT set_config('otr.core.manual_compat','READ',true),set_config('statement_timeout','5000ms',true),set_config('lock_timeout','1000ms',true)",
+          );
+          // This read also checks ordinary actor/Trip scope, including removal.
+          const lifecycle = await readCoreLifecycleState(lease, actorAccountId, tripId);
+          let access: { item: { family: string; revision: number } | null } | null = null;
+          if (lifecycle.tripState === "ACTIVE") {
+            access = { item: null };
+            if (itemId && !lifecycle.deletedItemIds.includes(itemId)) {
+              const actor = await lockCorePgActor(lease, actorAccountId, tripId);
+              const row = (
+                await lease.query(
+                  `SELECT i.id,i.trip_id,i.owner_account_id,i.visibility,i.participation_mode,
+                     i.experience_family,i.semantic_revision::float8,
+                     EXISTS(SELECT 1 FROM public.trip_item_visibility_people v
+                       WHERE v.trip_id=i.trip_id AND v.item_id=i.id AND v.person_id=$3::uuid) AS selected
+                   FROM public.itinerary_events i
+                   WHERE i.trip_id=$1::uuid AND i.id=$2::uuid AND i.business_contract_version=2`,
+                  [tripId, itemId, actor.personId],
+                )
+              ).rows[0];
+              if (row) {
+                const { selected, ...columns } = row;
+                const item = advisoryItemSchema.parse(columns);
+                const graph = emptyCoreGraph();
+                if (selected === true && actor.personId)
+                  graph.trip_item_visibility_people.push({ item_id: itemId, person_id: actor.personId });
+                if (item.id === itemId && coreCanManage(graph, actor, "ITEM", item))
+                  access.item = { family: item.experience_family, revision: item.semantic_revision };
+              }
+            }
+          }
+          await lease.query("COMMIT");
+          return access;
+        } catch (error) {
+          try {
+            await lease.query("ROLLBACK");
+          } catch {
+            lease.retire();
+            throw new Error("CORE_ADVISORY_ACCESS_UNAVAILABLE");
+          }
+          if (error instanceof Error && error.message === "NOT_VISIBLE") return null;
+          throw error;
+        }
+      });
+    },
     async betaCapabilityContext(actorAccountId: string, tripId: string) {
       if (!gateMode?.betaLifecycle) throw new Error("CORE_CAPABILITY_CLOSED");
       const s = await snapshot(
@@ -410,7 +486,15 @@ export function createCorePgReader(
               (await allowed());
           }
           const gate = enabled
-            ? await readCoreGate(lease, actorAccountId, tripId, gateMode)
+            ? await readCoreGate(
+                lease,
+                actorAccountId,
+                tripId,
+                gateMode,
+                gateMode?.flightJourney
+                  ? "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes"
+                  : undefined,
+              )
             : undefined;
           const manual = normalManualCapabilities(gate, gateMode?.betaLifecycle);
           const normal = manual !== null;
@@ -440,7 +524,9 @@ export function createCorePgReader(
                 enabledCommands: reviewedP2
                   ? ["CREATE_SPARSE_FLIGHT"]
                   : normal && !reviewedP3 && !reviewedP4 && !reviewedP5 && !reviewedP6
-                    ? manual!.commands
+                    ? gateMode?.flightJourney && manual!.families.includes("P2")
+                      ? [...manual!.commands, "SET_FLIGHT_JOURNEY"]
+                      : manual!.commands
                     : ["CREATE_ITEM"],
                 enabledFamilies: reviewedP2
                   ? ["P2"]
@@ -495,16 +581,38 @@ export function createCorePgReader(
       tripId: string,
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
+      flightJourneyVersion?: 1,
     ) {
-      return (await snapshot(actorAccountId, tripId, ordinaryOrderVersion, localDocumentMetadata)).collection;
+      return (
+        await snapshot(
+          actorAccountId,
+          tripId,
+          ordinaryOrderVersion,
+          localDocumentMetadata,
+          false,
+          false,
+          false,
+          flightJourneyVersion,
+        )
+      ).collection;
     },
     async authorizedVersion(
       actorAccountId: string,
       tripId: string,
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
+      flightJourneyVersion?: 1,
     ) {
-      const { collection } = await snapshot(actorAccountId, tripId, ordinaryOrderVersion, localDocumentMetadata);
+      const { collection } = await snapshot(
+        actorAccountId,
+        tripId,
+        ordinaryOrderVersion,
+        localDocumentMetadata,
+        false,
+        false,
+        false,
+        flightJourneyVersion,
+      );
       return authorizedTripVersionFromCollection(
         collection,
         actorAccountId,

@@ -63,17 +63,17 @@ export const guestCaptureHandoffSchema = z.strictObject({
       sourceDeclarationSha256: coreHash,
       destinationDeclarationSha256: coreHash,
       destinationInitialRevision: z.literal(1),
-      destinationFinalRevision: z.literal(2),
-      destinationCaptureId: captureIdSchema,
-      destinationPayloadId: captureIdSchema,
-      destinationAcceptedCaptureRevision: z.literal(1),
-      destinationAcceptedAt: z.iso.datetime(),
+      destinationFinalRevision: z.union([z.literal(1), z.literal(2)]),
+      destinationCaptureId: captureIdSchema.nullable(),
+      destinationPayloadId: captureIdSchema.nullable(),
+      destinationAcceptedCaptureRevision: z.literal(1).nullable(),
+      destinationAcceptedAt: z.iso.datetime().nullable(),
     }),
   ),
   prospectiveDocuments: z.array(
     z.strictObject({
       sourceCaptureId: captureIdSchema,
-      destinationCaptureId: captureIdSchema,
+      destinationCaptureId: captureIdSchema.nullable(),
       destinationTripId: coreUuid,
       sha256: coreHash,
       destinationDocumentId: coreUuid,
@@ -93,7 +93,7 @@ export async function validateGuestCaptureHandoff(
   hash: (bytes: Uint8Array) => Promise<string>,
 ) {
   const m = guestCaptureHandoffSchema.parse(raw);
-  if (m.sourceGuestLocalId === m.targetAccountId || !m.captures.length) fail();
+  if (m.sourceGuestLocalId === m.targetAccountId) fail();
   const digest = (text: string) => hash(new TextEncoder().encode(text));
   const same = (a: unknown, b: unknown) =>
     captureHandoffJson(a) === captureHandoffJson(b);
@@ -118,7 +118,9 @@ export async function validateGuestCaptureHandoff(
   unique(m.captures.map((p) => p.destination.id));
   unique(m.batches.map((p) => p.source.batchId));
   unique(m.inputs.map((p) => p.source.id));
-  unique(m.inputs.map((p) => p.destinationCaptureId));
+  unique(
+    m.inputs.flatMap((p) => (p.destinationCaptureId ? [p.destinationCaptureId] : [])),
+  );
   unique(
     m.batches.flatMap((b) => [
       b.source.batchId,
@@ -215,26 +217,39 @@ export async function validateGuestCaptureHandoff(
       )
         fail();
       inputFactsSchema.strip().parse(i.source);
-      if (
-        i.source.state !== "ACCEPTED" ||
-        i.source.captureId === null ||
-        !same(i.source.acceptedAt, i.destinationAcceptedAt)
-      )
-        fail();
-      const c = m.captures.find((v) => v.source.id === i.source.captureId);
-      if (
-        !c ||
-        c.destination.id !== i.destinationCaptureId ||
-        c.destination.payloadId !== i.destinationPayloadId ||
-        i.source.payloadId !== c.source.payloadId ||
-        i.source.captureRevision! > c.source.revision ||
-        i.source.contentSha256 !== c.source.sha256 ||
-        i.source.contentByteCount !== c.source.byteCount ||
-        declaration.kind !== c.source.kind ||
-        declaration.originalFilename !== c.source.originalFilename ||
-        declaration.declaredContentType !== c.source.declaredContentType
-      )
-        fail();
+      if (i.source.state === "ACCEPTED") {
+        const c = m.captures.find((v) => v.source.id === i.source.captureId);
+        if (
+          i.destinationFinalRevision !== 2 ||
+          i.destinationAcceptedCaptureRevision !== 1 ||
+          i.source.acceptedAt !== i.destinationAcceptedAt ||
+          !c ||
+          c.destination.id !== i.destinationCaptureId ||
+          c.destination.payloadId !== i.destinationPayloadId ||
+          i.source.payloadId !== c.source.payloadId ||
+          i.source.captureRevision! > c.source.revision ||
+          i.source.contentSha256 !== c.source.sha256 ||
+          i.source.contentByteCount !== c.source.byteCount ||
+          declaration.kind !== c.source.kind ||
+          declaration.originalFilename !== c.source.originalFilename ||
+          declaration.declaredContentType !== c.source.declaredContentType
+        )
+          fail();
+      } else {
+        const initial =
+          i.source.state === "PENDING" &&
+          i.source.pendingReason === "READ" &&
+          i.source.contentSha256 === null &&
+          i.source.revision === 1;
+        if (
+          i.destinationFinalRevision !== (initial ? 1 : 2) ||
+          i.destinationCaptureId !== null ||
+          i.destinationPayloadId !== null ||
+          i.destinationAcceptedCaptureRevision !== null ||
+          i.destinationAcceptedAt !== null
+        )
+          fail();
+      }
       if (declaration.continuesFromInputId !== null) {
         if (!earlier.has(declaration.continuesFromInputId)) fail();
         const predecessor = m.inputs.find(

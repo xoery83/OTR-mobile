@@ -1,3 +1,4 @@
+import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
 import { createGuestCaptureRestore } from "../repositories/guestCaptureRestore";
 import { qualifyGuestAdoptionReceiptV2ForRecovery, type GuestAdoptionV2RecoveryPorts } from "./guestAdoptionReceiptV2Qualification";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
@@ -24,15 +25,24 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   readOriginalPublication(preparation: GuestCapturePreparation): Promise<{
     receipt: unknown; planSha256: string;
   }>;
+  source: {
+    database: Parameters<typeof verifyFrozenGuestCaptureSource>[0];
+    scope: Parameters<typeof verifyFrozenGuestCaptureSource>[3];
+  };
   capture: Omit<CaptureDependencies, "context" | "getAccountId" | "assertCurrent" | "qualifyMapped">;
 }) {
   const binding = guestCaptureBindingSchema.parse(deps.binding);
   const context = Object.freeze({ ...deps.context });
   if (context.accountId !== binding.targetAccountId || binding.sourceGuestLocalId === binding.targetAccountId)
     throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
-  const { qualifyPartition, qualifyRegistry, readAuthenticatedPublication } = deps.qualification;
-  if (!qualifyPartition || !qualifyRegistry || !readAuthenticatedPublication)
+  const { qualifyPartition: qualifyWholePartition, qualifyRegistry, readAuthenticatedPublication } = deps.qualification;
+  if (!qualifyWholePartition || !qualifyRegistry || !readAuthenticatedPublication)
     throw Error("GUEST_CAPTURE_RECOVERY_OWNING_PORT_CLOSED");
+  const sourceScope = Object.freeze({ ...deps.source.scope });
+  const qualifyPartition: NonNullable<GuestAdoptionV2RecoveryPorts["qualifyPartition"]> = async input => {
+    await verifyFrozenGuestCaptureSource(deps.source.database, deps.capture.storage, input.manifest, sourceScope);
+    return qualifyWholePartition(input);
+  };
   async function current() {
     await assertAccountRequestContext(context, deps.getAccountId);
     await deps.assertCurrent();

@@ -279,7 +279,8 @@ export function createCoreV2SyncWorker(
         }
         const family = isInstruction
           ? instructionFamily
-          : command.command === "CREATE_SPARSE_FLIGHT"
+          : command.command === "CREATE_SPARSE_FLIGHT" ||
+              command.command === "SET_FLIGHT_JOURNEY"
             ? "P2"
             : command.command === "CREATE_ITEM"
               ? (command.payload as { family: string }).family
@@ -306,7 +307,42 @@ export function createCoreV2SyncWorker(
           )
             throw new SyncDependencyError("CORE_FAMILY_CLOSED");
         }
-        if (command.command === "RECONCILE_ITEM_DOCUMENTS" && ["MANUAL", "IMPORT"].includes(command.admission.mode)) {
+        if (command.command === "SET_FLIGHT_JOURNEY") {
+          const ready = async () => {
+            const state = await repository.acceptedSnapshot(context);
+            return (
+              state?.certificate.flight_journey_version === 1 &&
+              command.baseVector.every((base) => {
+                if (base.kind === "ITEM")
+                  return state.graph.itinerary_events.some(
+                    (item) =>
+                      item.id === base.id &&
+                      Number(item.semantic_revision) >= Number(base.revision),
+                  );
+                if (base.kind === "FLIGHT_JOURNEY")
+                  return (
+                    base.revision === null ||
+                    state.graph.trip_flight_journeys.some(
+                      (journey) =>
+                        journey.id === base.id &&
+                        Number(journey.revision) >= Number(base.revision),
+                    )
+                  );
+                return false;
+              })
+            );
+          };
+          if (!(await ready())) {
+            if (transport.collection)
+              await repository.refresh(context, { collection: transport.collection });
+            if (!(await ready()))
+              throw new SyncDependencyError("CORE_FLIGHT_JOURNEY_DEPENDENCY_PENDING");
+          }
+        }
+        if (
+          command.command === "RECONCILE_ITEM_DOCUMENTS" &&
+          ["MANUAL", "IMPORT"].includes(command.admission.mode)
+        ) {
           const ready = async () => {
             const state = await repository.acceptedSnapshot(context);
             return !!state && command.baseVector.every((base) => {

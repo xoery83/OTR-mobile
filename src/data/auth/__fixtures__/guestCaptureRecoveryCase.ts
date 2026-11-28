@@ -9,15 +9,16 @@ import type { GuestRecoveryFiles } from "../guestAdoptionRecovery";
 import { captureAccountRequestContext } from "../accountRequestContext";
 import { createGuestCaptureAdoptionRecovery } from "../guestCaptureAdoptionRecovery";
 import { readGuestCapturePreparation } from "../guestCapturePartition";
-import { validateGuestCaptureHandoff } from "@/domain/capture/guestCaptureHandoff";
 
 export type RecoveryCase = {
   sourcePath: string; targetPath: string; checkpointRoot: string;
-  preparation: unknown; receipt: unknown; status: unknown; planSha256: string;
+  sourceGeneration: number; preparation: unknown; receipt: unknown; status: unknown; planSha256: string;
 };
 export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: {
   failAtWrite?: number; failCompletion?: "BEFORE" | "AFTER"; accountId?: string;
   corruptSource?: boolean;
+  sourceForeignOwner?: boolean;
+  sourceIntent?: { jobId: string; operationId: string; status: "UNKNOWN" | "PENDING" };
   loseCommitResponse?: boolean;
   onPublication?: () => Promise<void>;
 } = {}) {
@@ -45,6 +46,17 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
       if (options.loseCommitResponse) throw Error("INJECTED_COMMIT_RESPONSE_LOST");
     },
   });
+  const sourceDatabase: LocalCaptureDatabase = {
+    async getFirstAsync<T>(sql: string, ...args: unknown[]) { return (source.prepare(sql).get(...args as never[]) ?? null) as T | null; },
+    async getAllAsync<T>(sql: string, ...args: unknown[]) { return source.prepare(sql).all(...args as never[]) as T[]; },
+    async runAsync() { throw Error("SOURCE_READ_ONLY"); },
+    async withTransactionAsync(work) {
+      source.exec("BEGIN");
+      try { await work(); }
+      finally { source.exec("ROLLBACK"); }
+    },
+  };
+  const storage = { sha256: hash, newId: () => { throw Error("NO_NEW_IDS"); }, now: () => { throw Error("NO_NEW_CLOCK"); } };
   const files: GuestRecoveryFiles = {
     async listAttempts() { return existsSync(data.checkpointRoot) ? readdirSync(data.checkpointRoot) : []; },
     async read(id, name) {
@@ -68,18 +80,24 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
     binding: scope, context, getAccountId, files,
     assertCurrent: async () => {}, // Explicit synthetic source-freeze capability; no producer is mounted.
     readOriginalPublication: async () => { publicationReads++; await options.onPublication?.(); return { receipt: data.receipt, planSha256: data.planSha256 }; },
+    source: {
+      database: sourceDatabase,
+      scope: {
+        accountId: options.sourceForeignOwner ? original.preparation.targetAccountId : scope.sourceGuestLocalId,
+        generation: data.sourceGeneration,
+        assertFrozen: async () => {},
+        readSubmissionIntent: async batch => options.sourceIntent?.jobId === batch.jobId ? options.sourceIntent : null,
+      },
+    },
     qualification: {
       qualifyRegistry: async () => ({ ...scope, inventorySha256: original.preparation.inventorySha256,
         sqliteVersion: projection.sqliteVersion, registrySha256: projection.registrySha256,
         projectionSha256: original.partition.serverProjection.sha256 }),
-      qualifyPartition: async input => {
-        await validateGuestCaptureHandoff(input.manifest, hash);
-        return structuredClone(original.expected); // Fixed synthetic whole-census proof, not production eligibility.
-      },
+      qualifyPartition: async () => structuredClone(original.expected), // Synthetic whole-census authority.
       readAuthenticatedPublication: async () => ({ receipt: data.receipt, status: data.status }),
     },
     capture: {
-      database, storage: { sha256: hash, newId: () => { throw Error("NO_NEW_IDS"); }, now: () => { throw Error("NO_NEW_CLOCK"); } },
+      database, storage,
       assertTripReadable: async tripId => {
         if (!original.preparation.tripIds.includes(tripId)) throw Error("SYNTHETIC_TRIP_NOT_READABLE");
       },
