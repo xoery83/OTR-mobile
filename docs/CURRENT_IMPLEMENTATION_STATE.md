@@ -1,3 +1,8 @@
+## Legacy product restrictions · 29 November 2026 NZDT
+
+- P5 manually created transport items can open for Edit from an accepted snapshot on another device even if that device never held the original Create journal. The existing Core field metadata must still show surviving Manual authorship from creation revision 1. Later Source/Provider renames do not qualify. Local receipt checks, access and CAS are unchanged.
+- The eight-module source review and owning follow-ups are recorded in the [Decision Register](trip/audits/G1_OWNER_DECISION_REGISTER.md#legacy-product-restrictions--29-november-2026-nzdt). No C0, Hosted, Provider or release execution. Beta/TestFlight **NO GO**.
+
 ## P2 normal save on an existing Trip · 29 November 2026 NZDT
 
 - Standalone P2 reuses normal Account Cloud Sync and the accepted Core Actor/Trip on an existing synchronized Trip. An offline provisional Trip still requires its original local CREATE. A synchronized sparse Item can open on a clean device from its accepted authored state. The Core submit path still owns Item permissions, source rules, CAS and immutable receipts.

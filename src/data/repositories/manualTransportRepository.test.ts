@@ -24,16 +24,19 @@ vi.mock("../files/tripPhotoFileStore", () => ({
 }));
 const opened: DatabaseSync[] = [];
 afterEach(() => opened.splice(0).forEach((s) => s.close()));
-async function fixture(structured = false) {
+async function fixture(
+  structured = false,
+  originalAccount = randomUUID(),
+  createLocalTrip = true,
+) {
   const sql = new DatabaseSync(":memory:");
   opened.push(sql);
   sql.exec("PRAGMA foreign_keys=ON");
   for (const m of migrations) sql.exec(m.sql);
-  let accountId = randomUUID(),
+  let accountId = originalAccount,
     failAt = 0,
     inserts = 0,
     aba = false;
-  const originalAccount = accountId;
   const database: CoreDatabase = serializeDatabaseTransactions({
     async getFirstAsync<T>(q: string, ...args: unknown[]) {
       const result = sql.prepare(q).get(...(args as never[])) ?? null;
@@ -73,15 +76,17 @@ async function fixture(structured = false) {
   );
   const trips = createTripRepository(database, identity, core, clock);
   const tripId = randomUUID();
-  await trips.createTrip({
-    tripId,
-    operationId: randomUUID(),
-    name: "Winter trip",
-    ...(structured ? { syncFormatVersion: 2 as const, destinations: [] } : {}),
-    destination: null,
-    startDate: "2026-12-30",
-    endDate: "2027-04-28",
-  });
+  if (createLocalTrip) {
+    await trips.createTrip({
+      tripId,
+      operationId: randomUUID(),
+      name: "Winter trip",
+      ...(structured ? { syncFormatVersion: 2 as const, destinations: [] } : {}),
+      destination: null,
+      startDate: "2026-12-30",
+      endDate: "2027-04-28",
+    });
+  }
   const repo = () => createManualTransportRepository(database, identity, core, clock);
   const read = createTripLocalManualReader(database, identity, core);
   const days = createTripDayFeedReader({
@@ -604,7 +609,11 @@ it("serializes competing saves of one opaque draft without acknowledging differe
   expect((await f.repo().read(f.tripId, d.itemId)).fields.title).toBe(first.title);
 });
 
-async function acceptedTransportFixture(foreignOwner = false) {
+async function acceptedTransportFixture(
+  foreignOwner = false,
+  origin: "MANUAL" | "SOURCE" | "PROVIDER" = "MANUAL",
+  renamed = false,
+) {
   const f = await fixture(true),
     repo = f.repo(),
     draft = await repo.createDraft(f.tripId);
@@ -622,7 +631,7 @@ async function acceptedTransportFixture(foreignOwner = false) {
   const command = (await f.core.pending(context))[0].command;
   const { executeCoreCommandV2 } =
     await import("../../../backend/src/tripCoreV2Commands");
-  const { emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
+  const { applyCoreCommand, emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
   const { buildCoreActorCollection } =
     await import("../../../backend/src/tripCoreV2Collection");
   const hash = async (bytes: Uint8Array) =>
@@ -657,7 +666,24 @@ async function acceptedTransportFixture(foreignOwner = false) {
   f.sql
     .prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?")
     .run(saved.operationIds[0]);
-  if (foreignOwner) graph.itinerary_events[0].owner_account_id = randomUUID();
+  const item = graph.itinerary_events[0];
+  if (foreignOwner) item.owner_account_id = randomUUID();
+  if (origin !== "MANUAL") {
+    item.field_state = Object.fromEntries(
+      Object.entries(item.field_state as Record<string, object>).map(([field, state]) => [
+        field, { ...state, origin, protected: false },
+      ]),
+    );
+  }
+  if (renamed) {
+    graph = applyCoreCommand(graph, {
+      ...command,
+      operationId: randomUUID(),
+      command: "SET_ITEM_TEXT",
+      baseVector: [{ kind: "ITEM", id: draft.itemId, revision: 1 }],
+      payload: { title: "Renamed after creation" },
+    }, snapshot.actor, "2026-10-20T01:00:00.000Z").graph;
+  }
 
   const bundle = await buildCoreActorCollection(
     graph,
@@ -680,7 +706,7 @@ async function acceptedTransportFixture(foreignOwner = false) {
     hash,
   );
   await f.core.refresh(context, { collection: async () => bundle });
-  return { ...f, itemId: draft.itemId };
+  return { ...f, itemId: draft.itemId, bundle };
 }
 it("reopens receipted accepted P5 at the same ID/revision and saves normal transport details", async () => {
   const f = await acceptedTransportFixture(),
@@ -707,6 +733,36 @@ it("reopens receipted accepted P5 at the same ID/revision and saves normal trans
     ["SET_TRANSPORT_DETAILS", f.itemId, 2],
   ]);
 });
+it.each([
+  ["MANUAL", false], ["MANUAL", true],
+  ["SOURCE", false], ["SOURCE", true], ["PROVIDER", true],
+] as const)(
+  "qualifies a clean device only for a manually created P5 (%s, renamed=%s)",
+  async (origin, renamed) => {
+    const original = await acceptedTransportFixture(false, origin, renamed);
+    const revision = renamed ? 2 : 1;
+    const clean = await fixture(true, original.originalAccount, false);
+    const context = await clean.core.captureContext(original.tripId);
+    await clean.core.refresh(context, { collection: async () => original.bundle });
+    expect(clean.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
+    expect(clean.sql.prepare("SELECT count(*) AS count FROM local_trip_containers").get()?.count).toBe(0);
+    const repo = clean.repo();
+    if (origin !== "MANUAL") {
+      await expect(repo.read(original.tripId, original.itemId, revision)).rejects.toThrow("MANUAL_TRANSPORT_UNAVAILABLE");
+      expect(count(clean.sql)).toBe(0);
+      return;
+    }
+    const edit = await repo.read(original.tripId, original.itemId, revision);
+    const changed = { ...edit.fields, title: "Train on a second device" };
+    const saved = await repo.save(edit, changed);
+    expect(await repo.save(edit, changed)).toEqual(saved);
+    expect(saved.itemId).toBe(original.itemId);
+    expect((await clean.core.pending(context)).map(({ command }) => [command.command, command.baseVector[0].revision])).toEqual([
+      ["SET_ITEM_TEXT", revision],
+    ]);
+  },
+);
+
 it.each([
   "owner",
   "receipt",

@@ -3,7 +3,7 @@ import { resolveCoreInstructionParentForSubmit } from "@/domain/trip/tripCoreIns
 import { createAccountProfileRepository } from "../auth/accountProfileRepository";
 import { coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
 import type { AccountRequestContext } from "../auth/accountRequestContext";
-import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCreate";
+import { hasAcceptedManualTransportCreate } from "../repositories/acceptedManualCreate";
 import {
   isReviewedSourceCreate,
   isNormalManualCreate,
@@ -454,11 +454,12 @@ export function createNativeNormalTripSyncRunner(
               ) &&
               graph.trip_flight_intents.find((intent) => intent.event_id === itemId)
                 ?.qualification === "SPARSE" &&
-              (await hasAcceptedManualFlightCreate(
+              (await hasAcceptedManualTransportCreate(
                 database,
                 context,
                 itemId,
                 item.field_state,
+                "P2",
               ))
             );
           return !!item;

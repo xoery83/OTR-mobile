@@ -5,27 +5,32 @@ import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
-// A clean device has the accepted Item but no local Create journal. Core still
-// checks its own original receipt on submit. Any known local Create keeps the
-// stronger existing receipt check, including Reviewed Source and Import history.
-export async function hasAcceptedManualFlightCreate(
+// Use accepted field provenance on a clean device. For P5, only fields authored
+// at creation count: a later manual edit to a Source title cannot qualify the Item.
+// Known local Creates must still pass the original receipt check.
+export async function hasAcceptedManualTransportCreate(
   database: Pick<CoreDatabase, "getAllAsync" | "getFirstAsync">,
   context: AccountRequestContext,
   itemId: string,
   fieldState: unknown,
+  family: "P2" | "P5",
 ) {
-  if (await hasAcceptedManualCreate(database, context, itemId, "P2")) return true;
+  if (await hasAcceptedManualCreate(database, context, itemId, family)) return true;
   const fields = coreFieldState.safeParse(fieldState);
-  const title = fields.data?.["itinerary_events.title"];
-  if (title?.origin !== "MANUAL" || !title.protected || title.state !== "KNOWN")
-    return false;
+  const manual = (field: { origin: string; protected: boolean; state: string } | undefined) =>
+    field?.origin === "MANUAL" && field.protected && field.state === "KNOWN";
+  const authored = family === "P5"
+    ? Object.values(fields.data ?? {}).some((field) => field.changed_revision === 1 && manual(field))
+    : manual(fields.data?.["itinerary_events.title"]);
+  if (!authored) return false;
   return !(await database.getFirstAsync(
     `SELECT 1 FROM trip_core_pending_intents
      WHERE account_id=? AND trip_id=?
-       AND json_extract(canonical_intent_text,'$.command')='CREATE_SPARSE_FLIGHT'
+       AND json_extract(canonical_intent_text,'$.command')=?
        AND json_extract(canonical_intent_text,'$.target.id')=?`,
     context.accountId,
     context.tripId,
+    family === "P2" ? "CREATE_SPARSE_FLIGHT" : "CREATE_ITEM",
     itemId,
   ));
 }

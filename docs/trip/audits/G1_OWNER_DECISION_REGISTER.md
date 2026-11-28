@@ -16,6 +16,21 @@ N29 is the reference example. The Day Header uses ordinary saved structured Plac
 
 Each work-package report includes a short **Simplification** section covering unnecessary complexity found, any removal or consolidation and its effect on code, interfaces, dependencies or interactions, and protections retained. If there was no finding, record that directly. Native maintains this decision and the shared engineering guidance.
 
+## Legacy product restrictions · 29 November 2026 NZDT
+
+Scope was the ordinary Beta product path on Main `ce08a120`. The global convergence decision applies. No roles, protected rollout approvals or product scope changed. A is fixed, B is retained for a business reason, and C needs an owning capability or release qualification. No new D decision was identified.
+
+| Product path | Finding and disposition |
+| --- | --- |
+| P1–P6 Create/Edit | **A** P5 Manual Edit accepts certified creation-time Manual field metadata on a device without a local Create journal, using the existing P2 helper and normal queue. An existing local Create still requires its valid receipt. A later manual rename of a Source or Provider Item does not qualify it. P1/P3/P4/P6 already have an accepted-item path and P2 was fixed by `ce08a120`. **B** Keep Actor/Item rights, CAS, provisional parent dependency and original Operation recovery. **C** If all creation-time metadata is gone and there is no local receipt, only existing authoritative Core provenance can qualify that P5. Journey remains separately protected. |
+| Trip Create/Edit | **B** The original local CREATE orders an unsynced Trip's dependent edits. An existing cloud Trip can use the owning server parent on another device. **C** Cold cloud-only edit still obtains the authorized server parent and confirmed v3 revision online. Root1 to confirm whether existing persisted authorized parent facts can support offline editing and unchanged CAS. Root2 to verify the normal Hosted capability before any migration or activation. |
+| Documents | **B** Contract-v2 binary preview is available by Native capability. Explicit testing of unversioned binaries stays protected, as do original byte checks, owner/account/Trip scopes and close on access loss. **C** Hosted rename, move, permission changes and unlink still need their exact admitted production runs. |
+| Ledger / Settlement | **B** The expense queue links to local Trip CREATE only for a provisional Trip. Keep monetary revision/FX and payment or link receipt checks for mutations and recovery. **C** Real Settlement and R15 link/unlink still need approved service capability and original readback. |
+| Import / AI Form | **B** Preserve original v1/v2 Job/Operation identity and reviewed source rules. **C** P2–P5 AI Form and Universal controls depend on owning admission, Provider budget, and real review/terminal evidence. P1/P6 TYPE_SCOPED remains NOT REQUIRED. Ordinary attachments and eligible Universal paths remain in scope. |
+| Search | **B** Local search and recents work without network. Account/Trip/Day isolation, accepted projection and trustworthy time are product conditions, as is the eight-entry recents cap. No device, account allowlist or date-cohort qualification found. |
+| People / Membership | **B** Ordinary authorized read is independent of the person who created the Trip. Original claim/removal receipts, current owner/target authority and loss of access protect identity and privacy. **C** R07/R08 normal Hosted invite/claim/revoke chain needs the existing owning authority and exact real readback. |
+| Sync / Data Health | **B** Normal Cloud Sync uses the active Account. Historical dates and allowlists remain on explicit QA profiles. Preserve account fences, ordered dependencies, immutable originals and receipt-only recovery protections. **C** The old Journey QA profile still selects more than one eligible Trip in C0. Root2 and Native retain the closed R10/N25 window until exact eligible execution exists. |
+
 ## Owner decision · Import form attachment scope
 
 **TYPE_SCOPED附件识别仅支持 P2–P5。P1/P6 为 NOT REQUIRED — Owner Product Decision。**

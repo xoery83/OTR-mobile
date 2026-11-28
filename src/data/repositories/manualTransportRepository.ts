@@ -1,5 +1,5 @@
 import { unknownP5Identity } from "@/domain/trip/p5Identity";
-import { hasAcceptedManualCreate } from "./acceptedManualCreate";
+import { hasAcceptedManualTransportCreate } from "./acceptedManualCreate";
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
 import {
@@ -232,7 +232,13 @@ export function createManualTransportRepository(
           ) &&
           !(
             snapshot.cert &&
-            (await hasAcceptedManualCreate(database, context, itemId!, "P5"))
+            (await hasAcceptedManualTransportCreate(
+              database,
+              context,
+              itemId!,
+              row.field_state,
+              "P5",
+            ))
           )
         )
           throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
