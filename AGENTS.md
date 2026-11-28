@@ -196,6 +196,25 @@ Do not opportunistically implement adjacent future features.
 
 If unrelated cleanup is discovered, record it rather than expanding the task unless it blocks correctness.
 
+### Beta convergence — simplify within each work package
+
+Start with the approved user need. Check existing capabilities, remove unnecessary
+restrictions, reuse the owning path, and make the smallest adequate fix. Add an
+interface or architecture only if those options fail. Apply simplification within
+the current work package and preserve approved product behavior.
+
+Keep identity and business authorization, Account and Trip isolation, privacy and
+revocation, data integrity and concurrency, Operation idempotency and recovery,
+financial accuracy, AI Provider cost controls, and necessary sync and offline
+behavior. Obtain Owner review for product semantics or necessary safety boundary
+changes. Protected execution and release authorization still apply.
+
+Add a short **Simplification** section to the existing work-package report. Record
+what was unnecessary, what changed, what protections remain, and any reduction in
+code, interfaces, dependencies, or user steps. If there was no finding, say so.
+See the [Owner Decision Register](docs/trip/audits/G1_OWNER_DECISION_REGISTER.md)
+for the approved decision and N29 example.
+
 ## 8. Do Not Repeat Stable Architecture Rules In Every Output
 
 Stable rules are already documented.

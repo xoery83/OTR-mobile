@@ -1,5 +1,19 @@
 # G1 — Owner material decisions
 
+## Owner decision · 2026-11-29 (Pacific/Auckland) · Beta convergence
+
+**Approved and effective for every OTR development agent.** Product needs govern technical complexity. Prioritize complete features, simple interactions, local-first behavior, reliable data, maintainability, and reasonable operating cost.
+
+For every remaining work package, establish the user need and check existing capabilities first. Remove unnecessary restrictions, reuse the owning path, and make the smallest adequate fix. Add an interface or architecture only when those options are insufficient. Consider obsolete gates and legacy paths, duplicate readers and models, redundant calls and confirmations, forced network dependencies, and proofs beyond the business need. Apply findings within current work packages. Changes to product semantics or necessary safety boundaries require an Owner decision.
+
+Preserve approved functionality, authentication, business authorization, Account and Trip isolation, privacy and revocation, data integrity, concurrency control, Operation idempotency and recovery, financial accuracy, AI Provider cost controls, and necessary sync and offline recovery. Existing protected execution and Beta/TestFlight release authorization still apply.
+
+N29 is the reference example. The Day Header uses ordinary saved structured Place data through the existing Core/SQLite path. Apple server verification, location issuance or signatures, App Attest, and extra user confirmation are outside the approved display requirement. Keep the approved header modes, accommodation priority, and fallback when the structured city is unavailable.
+
+Each work-package report includes a short **Simplification** section covering unnecessary complexity found, any removal or consolidation and its effect on code, interfaces, dependencies or interactions, and protections retained. If there was no finding, record that directly. Native maintains this decision and the shared engineering guidance.
+
+## Historical G0/G1 register
+
 Date: 2026-10-11 (Pacific/Auckland). Status: **G0/G1 audit complete; proposed changes require Owner Review.**
 
 Implementation baseline: canonical main `5076174`, `/Users/xoery/Project/otr-mobile`. Paths below are relative to that checkout unless marked **chat-only**. Source inspected directly; no live database accessed. IMPLEMENTED describes the named capability, not blanket product readiness. Tests, runtime wiring, historical DEV evidence and real-file E2E are separate dimensions. This audit authorizes no implementation or activation.
