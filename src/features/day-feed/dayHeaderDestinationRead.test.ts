@@ -29,12 +29,6 @@ const stay = (
       acceptedAddressLocality: city,
       acceptedAddressRegion: region,
       acceptedAddressCountry: "New Zealand",
-      locationInputRevision: 1,
-      spatialProvenanceRefs: {
-        source: "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1",
-        acceptance: "USER_CONFIRMED_SAVE",
-        input_revision: "1",
-      },
     },
   }) as any;
 const read = (items: any[]) => ({
@@ -56,7 +50,7 @@ it.each(["2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30"])(
 it("does not extend a Stay to unrelated empty days", () => {
   expect(resolveDayHeaderDestination(read([stay()]), "2026-10-31")).toEqual(none);
 });
-it("resolves same-day check-out/check-in with verified different identities and collapses the same city", () => {
+it("resolves same-day check-out/check-in with different structured area identities and collapses the same city", () => {
   const from = stay("first", "2026-10-26", "2026-10-28", "Auckland", "Auckland"),
     to = stay("second", "2026-10-28", "2026-10-30");
   expect(resolveDayHeaderDestination(read([from, to]), "2026-10-28")).toEqual({
@@ -88,7 +82,7 @@ it("keeps overlapping conflicting cities unresolved, including homonyms in diffe
     ),
   ).toEqual(none);
 });
-it("never promotes POI/address text, draft metadata or stale geography", () => {
+it("never infers a city from address text, coordinates, or an incomplete area", () => {
   const qualified = stay();
   for (const place of [
     {
@@ -98,14 +92,6 @@ it("never promotes POI/address text, draft metadata or stale geography", () => {
       latitude: 1,
       longitude: 2,
     },
-    {
-      ...qualified.place,
-      spatialProvenanceRefs: {
-        ...qualified.place.spatialProvenanceRefs,
-        acceptance: "UNACCEPTED_PROVIDER_DRAFT",
-      },
-    },
-    { ...qualified.place, locationInputRevision: 2 },
     { ...qualified.place, acceptedAddressCountry: undefined },
   ])
     expect(
@@ -155,7 +141,7 @@ const plan = (id = "plan", city = "Auckland", date = "2026-11-05") => ({
   family: "P1",
   title: "Harbour Walk QA",
 });
-it("uses reviewed P1 locality for its own day like P3 without reading street text", () => {
+it("uses ordinary saved P1 locality for its own day like P3 without reading street text", () => {
   expect(resolveDayHeaderDestination(read([plan()]), "2026-11-05")).toEqual({
     kind: "single",
     source: "activity",
@@ -191,7 +177,6 @@ it("keeps a qualified Stay base ahead of P1 and refuses conflicting or private a
         acceptedAddress: "181 Westhaven Dr, Auckland",
       },
     },
-    { place: { ...plan().place, locationInputRevision: 2 } },
   ])
     expect(
       resolveDayHeaderDestination(read([{ ...plan(), ...change }]), "2026-11-05"),

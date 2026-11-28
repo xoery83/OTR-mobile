@@ -47,7 +47,7 @@ import {
   type CoreActor,
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
-import { coreDefaults } from "../../domain/trip/tripCoreV2";
+import { coreDefaults, corePlaceSchema } from "../../domain/trip/tripCoreV2";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
@@ -287,6 +287,72 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       ),
     ).rejects.toThrow("APPLY_FAILED");
     expect(await f.repo.acceptedSnapshot(context)).toBeNull();
+  });
+  it("uses a saved structured stay area after authorized Core read and SQLite reopen", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-n29-place-"));
+    folders.push(folder);
+    const path = join(folder, "local.sqlite");
+    const warm = fixture(path);
+    const context = await warm.repo.captureContext(trip);
+    const place = corePlaceSchema.parse({
+      ...Object.fromEntries(Object.keys(corePlaceSchema.shape).map((key) => [key, null])),
+      accepted_address: "Synthetic Auckland stay",
+      accepted_address_locality: "Auckland",
+      accepted_address_region: "Auckland Region",
+      accepted_address_country: "New Zealand",
+      accepted_latitude: -36.85,
+      accepted_longitude: 174.76,
+      location_input_revision: 1,
+      spatial_provenance_refs: { source: "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1" },
+    });
+    const graph = applyCoreCommand(
+      emptyCoreGraph(),
+      {
+        ...sparse(),
+        command: "CREATE_ITEM",
+        payload: {
+          family: "P3",
+          core: { title: "Synthetic stay" },
+          schedule: {
+            start: coreDateBoundary("2026-12-14"),
+            end: coreDateBoundary("2026-12-17"),
+          },
+          ...coreDefaults("organizer"),
+          place,
+        },
+      },
+      actor,
+      stamp,
+    ).graph;
+    const bundle = await collection(true, graph);
+    expect(
+      bundle.pages.flatMap((page) => page.records).find((record) => record.id === item),
+    ).toMatchObject({ body: { ...place, spatial_provenance_refs: null } });
+    await warm.repo.install(
+      await warm.repo.beginRefresh(context, bundle.manifest.revision),
+      bundle.manifest,
+      bundle.pages,
+    );
+    warm.sql.close();
+    const cold = fixture(path, false);
+    const { createCoreP6DayFeedReader } = await import("./tripCoreV2P6DayFeedRepository");
+    const observed = await createCoreP6DayFeedReader(cold.repo)(trip);
+    expect(observed?.projection.items[0]?.place).toMatchObject({
+      acceptedAddress: "Synthetic Auckland stay",
+      acceptedAddressLocality: "Auckland",
+      acceptedAddressRegion: "Auckland Region",
+      acceptedAddressCountry: "New Zealand",
+      latitude: -36.85,
+      longitude: 174.76,
+    });
+    const { resolveDayHeaderDestination } =
+      await import("../../features/day-feed/dayHeaderDestinationRead");
+    expect(
+      resolveDayHeaderDestination(
+        { accountId: account, tripId: trip, generation: 1, items: observed?.projection.items ?? [] },
+        "2026-12-15",
+      ),
+    ).toEqual({ kind: "single", source: "stay", label: "Auckland" });
   });
   it("pulls another client's P3 Create/Edit/Skip, survives SQLite reopen and preserves a competing local intent", async () => {
     const folder = mkdtempSync(join(tmpdir(), "otr-downstream-p3-"));
