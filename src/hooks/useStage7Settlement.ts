@@ -1,9 +1,11 @@
 import { ApiClientError } from "@/data/api/client";
 import { databaseErrorDiagnostic } from "@/data/db/databaseErrorDiagnostic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countSettlementLoad } from "./settlementLoadMetrics";
 import { useNetworkState } from "expo-network";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
+import { requireActiveUserId } from "@/data/auth/authRepository";
 import { recoverMissingSettlementEconomicDates } from "@/data/health/defaultDataHealthCoordinator";
 
 import type {
@@ -116,6 +118,8 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
     useState<SettlementAdjustmentPreviewResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const preparation = useRef<{ journeyId: string } | null>(null);
+  const [preparingJourney, setPreparingJourney] = useState<string | null>(null);
   const [refreshDiagnostic, setRefreshDiagnostic] = useState<string | null>(null);
   const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [actorMemberId, setActorMemberId] = useState<string | null>(
@@ -146,8 +150,19 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
     [activeJourneyId],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     activeJourneyRef.current = activeJourneyId;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active || preparation.current) return;
+      setPreparingJourney(null);
+      setMessage(null);
+    });
+    return () => {
+      active = false;
+      activeJourneyRef.current = undefined;
+      preparation.current = null;
+    };
   }, [activeJourneyId]);
 
   useEffect(() => {
@@ -447,11 +462,11 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
     reviewMode,
   ]);
 
-  const matchesActiveJourney =
-    loadedJourneyId === activeJourneyId && accountGeneration === getAccountGeneration();
+  const matchesAccount = accountGeneration === getAccountGeneration();
+  const matchesActiveJourney = loadedJourneyId === activeJourneyId && matchesAccount;
 
   return {
-    busy,
+    busy: busy || (matchesAccount && preparingJourney === activeJourneyId),
     updating,
     confirmationVerified: matchesActiveJourney && confirmationVerified,
     refresh,
@@ -461,7 +476,7 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
     finalized: matchesActiveJourney ? finalized : null,
     lineage: matchesActiveJourney ? lineage : [],
     adjustmentPreview: matchesActiveJourney ? adjustmentPreview : null,
-    message,
+    message: matchesAccount ? message : null,
     refreshDiagnostic: matchesActiveJourney ? refreshDiagnostic : null,
     confirmationError,
     preview: matchesActiveJourney ? preview : null,
@@ -512,43 +527,63 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
       }
     },
     async prepare() {
-      if (!activeJourneyId) return;
+      if (
+        !activeJourneyId ||
+        activeJourneyId !== activeJourneyRef.current ||
+        accountGeneration !== getAccountGeneration() ||
+        preparation.current?.journeyId === activeJourneyId
+      ) {
+        return;
+      }
       const operationJourneyId = activeJourneyId;
+      const request = { journeyId: operationJourneyId };
+      preparation.current = request;
       const projectionGeneration = projectionRequest.begin();
-      setBusy(true);
+      const isCurrent = () =>
+        preparation.current === request &&
+        operationJourneyId === activeJourneyRef.current &&
+        accountGeneration === getAccountGeneration() &&
+        projectionRequest.isCurrent(projectionGeneration);
+
+      setPreparingJourney(operationJourneyId);
       setMessage(null);
       try {
-        if (isOrganizer) {
+        if (matchesActiveJourney && isOrganizer) {
+          const context = await captureAccountRequestContext(
+            operationJourneyId,
+            requireActiveUserId,
+          );
+          if (!isCurrent()) return;
           await recoverMissingSettlementEconomicDates(operationJourneyId).catch(
             () => undefined,
           );
-          const rates = await preflightSettlementFx(operationJourneyId, true);
-          if (operationJourneyId === activeJourneyRef.current) {
-            setUnavailableExpenseIds(rates.unavailable);
-            setPendingPublicationExpenseIds(rates.pendingPublication);
-          }
+          if (!isCurrent()) return;
+          const rates = await preflightSettlementFx(operationJourneyId, true, context);
+          if (!isCurrent()) return;
+          setUnavailableExpenseIds(rates.unavailable);
+          setPendingPublicationExpenseIds(rates.pendingPublication);
         }
         await refreshJourneyLedger(operationJourneyId);
+        if (!isCurrent()) return;
         const display = await loadEstimatedSettlement(operationJourneyId);
+        if (!isCurrent()) return;
         setDisplayPreview(display);
         const next = await previewSettlement(
           operationJourneyId,
           new Date().toISOString(),
         );
+        if (!isCurrent()) return;
         const currentDisplay = await verifyCurrentSettlementSource(
           operationJourneyId,
           next,
         );
-        if (
-          operationJourneyId === activeJourneyRef.current &&
-          projectionRequest.isCurrent(projectionGeneration)
-        ) {
-          setPreview(next);
-          setDisplayPreview(currentDisplay);
-          if (actorMemberId)
-            setSummaryProjection(currentSettlementSummaryProjection(next, actorMemberId));
-        }
+        if (!isCurrent()) return;
+        setPreview(next);
+        setDisplayPreview(currentDisplay);
+        if (actorMemberId)
+          setSummaryProjection(currentSettlementSummaryProjection(next, actorMemberId));
       } catch (error) {
+        if (!isCurrent()) return;
         setPreview(null);
         setMessage(
           error instanceof Error &&
@@ -560,7 +595,10 @@ export function useStage7Settlement(journeyId?: string, reviewMode = false) {
               : "Settlement preview failed.",
         );
       } finally {
-        setBusy(false);
+        if (preparation.current === request) {
+          preparation.current = null;
+          setPreparingJourney(null);
+        }
       }
     },
     async finalize(ready: Stage7Preview) {
