@@ -13,6 +13,11 @@
 - Standalone P2 reuses normal Account Cloud Sync and the accepted Core Actor/Trip on an existing synchronized Trip. An offline provisional Trip still requires its original local CREATE. A synchronized sparse Item can open on a clean device from its accepted authored state. The Core submit path still owns Item permissions, source rules, CAS and immutable receipts.
 - No new environment switch, endpoint, schema, queue, or proof. Journey uses its original rollout and local parent requirements. R10/N25 DEV execution remains pending a safe exact-Trip path. No C0 activation or protected writes. Beta/TestFlight **NO GO**.
 
+## R13 Document management — 29 November 2026 NZDT
+
+- Isolated Trip Document display-name candidate reuses normal Manual Core, queue, Receipt and Reader. Original bytes and relationships are retained. Native and formal DEV acceptance pending.
+- Existing copy export remains available. Directory membership and in-app original grant/revoke are separate owning gaps. Advanced Safe Remove UI and cloud original sync remain deferred. [R13 handoff](ops/r13-document-management-20261129/HANDOFF.md). Beta/TestFlight **NO GO**.
+
 ## R05 Guest Adoption Capture Delivery Task 01 — 29 November 2026 NZDT
 
 - Frozen Capture source verified against actual SQLite. Mixed or Pending-only intake recovers on fixed Job/Batch/Input IDs using the existing Auth v2 checkpoints. Existing drafts and originals stay in their normal stores.

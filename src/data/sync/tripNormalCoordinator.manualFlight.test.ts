@@ -44,7 +44,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
   }),
 }));
 vi.mock("../repositories/acceptedManualCreate", () => ({
-  hasAcceptedManualCreate: f.proven,
+  hasAcceptedManualFlightCreate: f.proven,
 }));
 vi.mock("./tripNormalSync", () => ({
   createNormalTripSyncWake: (deps: any) => {

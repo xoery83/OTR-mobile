@@ -547,9 +547,23 @@ export const coreCommandSchema = z.strictObject({
   payload: z.unknown(),
 });
 export type CoreCommand = z.infer<typeof coreCommandSchema>;
+const documentTitlePatch = z.strictObject({
+  title: f.trip_operational_documentsSchema.shape.title,
+});
+
+export function isManualDocumentTitleEdit(command: CoreCommand) {
+  const base = command.baseVector[0];
+  return command.command === "SET_ITEM_TEXT" && command.admission.mode === "MANUAL" &&
+    command.target.kind === "DOCUMENT" && command.baseVector.length === 1 &&
+    base.kind === "DOCUMENT" && base.id === command.target.id && base.revision !== null &&
+    documentTitlePatch.safeParse(command.payload).success;
+}
+
 export function validateCoreCommand(input: unknown): CoreCommand {
   const q = coreCommandSchema.parse(input);
-  const payload = corePayloadSchemas[q.command].parse(q.payload);
+  const documentTitle = q.command === "SET_ITEM_TEXT" && q.target.kind === "DOCUMENT";
+  if (documentTitle && !isManualDocumentTitleEdit(q)) throw Error("SCOPE_NOT_AUTHORIZED");
+  const payload = (documentTitle ? documentTitlePatch : corePayloadSchemas[q.command]).parse(q.payload);
   const expectedKind =
     q.command === "SET_FLIGHT_JOURNEY"
       ? "FLIGHT_JOURNEY"
@@ -559,7 +573,7 @@ export function validateCoreCommand(input: unknown): CoreCommand {
           ? "BOOKING"
           : q.command.includes("ENTITLEMENT")
             ? "ENTITLEMENT"
-            : q.command === "CREATE_DOCUMENT" || q.command === "CREATE_DOCUMENT_METADATA"
+            : q.command === "CREATE_DOCUMENT" || q.command === "CREATE_DOCUMENT_METADATA" || documentTitle
               ? "DOCUMENT"
               : q.command === "APPEND_INSTRUCTION" || q.command === "CORRECT_INSTRUCTION"
                 ? "INSTRUCTION"
@@ -757,6 +771,7 @@ export function isManualItemDocumentUnlink(command: CoreCommand) {
 
 export function isNormalManualCoreCommand(command: CoreCommand, family?: string) {
   if (command.admission.mode !== "MANUAL") return false;
+  if (isManualDocumentTitleEdit(command)) return family === undefined;
   if (command.command === "SET_FLIGHT_JOURNEY")
     return family === undefined || family === "P2";
   if (command.command === "LINK_EXPENSE" || command.command === "UNLINK_EXPENSE")

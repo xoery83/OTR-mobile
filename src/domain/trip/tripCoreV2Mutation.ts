@@ -1069,6 +1069,14 @@ function executeCoreMutation(
     }
     case "SET_ITEM_TEXT": {
       const r = target();
+      if (q.target.kind === "DOCUMENT") {
+        if (r.owner_account_id !== actor.accountId || r.hidden_at !== null)
+          throw Error("NOT_VISIBLE");
+        if (r.title === p.title) break;
+        touch("DOCUMENT", r);
+        mark("DOCUMENT", r, { title: p.title });
+        break;
+      }
       if (
         q.admission.mode === "MANUAL" &&
         r.experience_family === "P2" &&

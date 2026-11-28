@@ -9,6 +9,7 @@ import {
 import {
   validateCoreCommand,
   isManualItemDocumentUnlink,
+  isManualDocumentTitleEdit,
   type CoreCommand,
   type CoreCommandName,
 } from "../../src/domain/trip/tripCoreV2Commands";
@@ -199,7 +200,11 @@ export async function executeCoreCommandV2(
       } catch (error) {
         if (error instanceof ZodError) errorCode = "INVALID_FACT";
         else {
-          if (!(error instanceof Error) || !terminalErrors.has(error.message))
+          if (
+            !(error instanceof Error) ||
+            !terminalErrors.has(error.message) ||
+            (error.message === "NOT_VISIBLE" && isManualDocumentTitleEdit(command))
+          )
             throw error;
           errorCode = error.message;
         }
@@ -370,6 +375,7 @@ export async function executeCoreCommandV2(
         outcome === "NO_CHANGE" &&
         (command.command === "SET_FLIGHT_JOURNEY" ||
           isManualItemDocumentUnlink(command) ||
+          isManualDocumentTitleEdit(command) ||
           command.command === "LINK_EXPENSE" ||
           command.command === "UNLINK_EXPENSE");
       const domainReceiptId = await tx.commit(

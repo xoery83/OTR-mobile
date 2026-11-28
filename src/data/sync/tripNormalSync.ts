@@ -13,6 +13,7 @@ import {
   isReviewedSourceCreate,
   isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
+  isManualDocumentTitleEdit,
   isNormalImportCoreCommand,
   isNormalManualCreate,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -121,6 +122,8 @@ export const cloudSourceP1QueueSql = `SELECT op.*,intent.state AS intent_state F
          (op.created_at>=? AND trip.create_operation_id IS NULL)
          OR CASE WHEN json_valid(intent.canonical_intent_text) THEN
            json_extract(intent.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE')
+           OR (json_extract(intent.canonical_intent_text,'$.command')='SET_ITEM_TEXT'
+               AND json_extract(intent.canonical_intent_text,'$.target.kind')='DOCUMENT')
            ELSE 0 END
        )
        AND op.entity_type='TRIP_CORE_V2' AND op.operation_type='CORE_V2_COMMAND'
@@ -154,7 +157,7 @@ function cloudManualInstructionCommand(operation: Row): CoreCommand | null {
 }
 
 export function isManualLocalDocumentCommand(command: CoreCommand) {
-  if (isManualItemDocumentUnlink(command)) return true;
+  if (isManualItemDocumentUnlink(command) || isManualDocumentTitleEdit(command)) return true;
   if (!["MANUAL", "IMPORT"].includes(command.admission.mode)) return false;
   if (command.command === "CREATE_DOCUMENT_METADATA")
     return command.target.kind === "DOCUMENT";
@@ -413,6 +416,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             }
             // Relation commands use the accepted Core collection queue below.
             if (expenseRelationItem(command)) continue;
+            if (isManualDocumentTitleEdit(command)) continue; // Accepted-document queue below.
             const instruction = isManualInstructionEditCommand(command);
             const recoveringInstruction =
               instruction &&

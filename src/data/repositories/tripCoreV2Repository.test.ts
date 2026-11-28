@@ -24,7 +24,7 @@ import { coreClosedCapabilities } from "../../domain/trip/tripCoreV2Commands";
 import { ApiClientError } from "../api/client";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it, expect, vi } from "vitest";
@@ -4067,4 +4067,168 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
       .map((e) => e.item_id),
   ).toEqual([otherItem]);
   expect(read.graph.trip_operational_documents).toHaveLength(2);
+});
+
+it("renames an accepted Trip Document through the durable Manual queue and cold Reader", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-r13-rename-"));
+  folders.push(folder);
+  const path = join(folder, "core.db");
+  const original = Buffer.from("Synthetic reservation\nCheck in after 15:00\n");
+  const originalPath = join(folder, "reservation.txt");
+  writeFileSync(originalPath, original);
+  const digest = createHash("sha256").update(original).digest("hex");
+  const documentId = localImportDocumentId(account, trip, digest);
+  let graph = applyCoreCommand(emptyCoreGraph(), sparse(), actor, stamp).graph;
+  graph = applyCoreCommand(
+    graph,
+    {
+      ...sparse(),
+      command: "CREATE_DOCUMENT_METADATA",
+      target: { kind: "DOCUMENT", id: documentId },
+      baseVector: [{ kind: "DOCUMENT", id: documentId, revision: null }],
+      payload: {
+        title: "reservation.txt",
+        media_type: "text/plain",
+        byte_size: original.length,
+        sha256: digest,
+      },
+    },
+    actor,
+    stamp,
+  ).graph;
+  graph = applyCoreCommand(
+    graph,
+    {
+      ...sparse(),
+      command: "RECONCILE_ITEM_DOCUMENTS",
+      target: { kind: "ITEM", id: item },
+      baseVector: [
+        { kind: "DOCUMENT", id: documentId, revision: 1 },
+        { kind: "ITEM", id: item, revision: 1 },
+      ],
+      payload: { add: [documentId], remove: [] },
+    },
+    actor,
+    stamp,
+  ).graph;
+  const before = structuredClone(graph);
+  const local = fixture(path);
+  const ctx = await local.repo.captureContext(trip);
+  const initial = await collection(true, graph, true);
+  await local.repo.install(
+    await local.repo.beginRefresh(ctx, 1),
+    initial.manifest,
+    initial.pages,
+  );
+  const expected = { documentRevision: 1, accessRevision: 1 };
+  await expect(
+    local.repo.enqueueDocumentRename(
+      ctx,
+      documentId,
+      { ...expected, accessRevision: 0 },
+      "Hotel",
+    ),
+  ).rejects.toThrow("CORE_DOCUMENT_TITLE_STALE");
+  await local.repo.enqueueDocumentRename(ctx, documentId, expected, "  Hotel  ");
+  await expect(
+    local.repo.enqueueDocumentRename(ctx, documentId, expected, "Hotel"),
+  ).rejects.toThrow("CORE_DOCUMENT_TITLE_PENDING");
+  const [entry] = await local.repo.pending(ctx);
+  const command = entry.command;
+  expect(command.payload).toEqual({ title: "Hotel" });
+  const { validateCoreCommand } = await import("../../domain/trip/tripCoreV2Commands");
+  expect(() =>
+    validateCoreCommand({ ...command, payload: { title: "Hotel", sha256: digest } }),
+  ).toThrow("SCOPE_NOT_AUTHORIZED");
+  expect(() =>
+    validateCoreCommand({
+      ...command,
+      admission: { ...command.admission, mode: "IMPORT" },
+    }),
+  ).toThrow("SCOPE_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, active: false }, stamp),
+  ).toThrow("TRIP_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, tripId: randomUUID() }, stamp),
+  ).toThrow("TRIP_NOT_AUTHORIZED");
+  expect(() =>
+    applyCoreCommand(graph, command, { ...actor, accountId: randomUUID() }, stamp),
+  ).toThrow("NOT_VISIBLE");
+  const receipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+  let writes = 0;
+  const storage: CoreCommandStorage = {
+    withLockedCommand: async (scope, work) =>
+      work({
+        actor,
+        readReceipt: async () => receipts.get(scope.operationId) ?? null,
+        hasLegacyOperation: async () => false,
+        canReadReceipt: async () => true,
+        enabledCommands: async () => ["SET_ITEM_TEXT"],
+        readLockedGraph: async () => graph,
+        verifyAdmission: async () => {},
+        lifecycleGraphHash: async () => undefined,
+        async commit(mutation, receipt) {
+          if (mutation) {
+            graph = mutation.graph;
+            writes++;
+          }
+          const domainReceiptId = randomUUID();
+          receipts.set(scope.operationId, {
+            domainReceiptId,
+            receiptText: JSON.stringify(receipt),
+          });
+          return domainReceiptId;
+        },
+      }),
+  };
+  const run = (input: unknown) =>
+    executeCoreCommandV2(storage, account, trip, input, hash, () => stamp);
+  const result = await run(command);
+  if (result.projection !== "FULL") throw Error("expected full rename receipt");
+  expect(result.receipt.outcome).toBe("APPLIED");
+  expect(await run(command)).toEqual(result);
+  expect(await run({ ...command, operationId: randomUUID() })).toMatchObject({
+    receipt: { outcome: "CONFLICT" },
+  });
+  expect(
+    await run({
+      ...command,
+      operationId: randomUUID(),
+      baseVector: [{ kind: "DOCUMENT", id: documentId, revision: 2 }],
+    }),
+  ).toMatchObject({ receipt: { outcome: "NO_CHANGE" } });
+  expect(writes).toBe(1);
+  expect(graph.trip_item_document_links).toEqual(before.trip_item_document_links);
+  expect(graph.itinerary_events).toEqual(before.itinerary_events);
+  const observed = await collection(true, graph, true, {
+    epoch: initial.manifest.epoch,
+    revision: 2,
+    accessRevision: 1,
+    generatedAt: stamp,
+  });
+  await local.repo.applyReceipt(ctx, result.receipt);
+  await local.repo.install(
+    await local.repo.beginRefresh(ctx, 1),
+    observed.manifest,
+    observed.pages,
+  );
+  local.sql.close();
+
+  const cold = fixture(path, false);
+  const coldContext = await cold.repo.captureContext(trip);
+  expect(await cold.repo.retainedReceipt(coldContext, command)).toEqual(result.receipt);
+  const snapshot = (await cold.repo.acceptedSnapshot(coldContext))!;
+  expect(snapshot.graph.trip_operational_documents[0]).toMatchObject({
+    id: documentId,
+    title: "Hotel",
+    revision: 2,
+    sha256: digest,
+    byte_size: original.length,
+  });
+  expect(snapshot.graph.trip_item_document_links).toEqual(
+    before.trip_item_document_links,
+  );
+  expect(readFileSync(originalPath)).toEqual(original);
+  cold.sql.close();
 });

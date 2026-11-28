@@ -1524,3 +1524,60 @@ it("rechecks Journey scope at actual admission after capability expiry", async (
     expect(f.queries.some((q) => q.sql.includes("set_config('otr.core.flight_journey_id'"))).toBe(false);
   } finally { clock.mockRestore(); }
 });
+
+it("sets a title-only document scope for ordinary Manual Core, subject to the current owner and gate", async () => {
+  const f = fixture(undefined, true, { sustainedDev: true });
+  const query = f.lease.query;
+  let open = true;
+  f.lease.query = async (sql, params) =>
+    sql.includes("trip_sustained_core_capabilities")
+      ? {
+          rows: [
+            {
+              runtime_enabled: open,
+              enabled_commands: [
+                ...normalP1Commands,
+                "CREATE_DOCUMENT_METADATA",
+                "RECONCILE_ITEM_DOCUMENTS",
+              ],
+              enabled_families: ["P1"],
+              enabled_admission_modes: ["MANUAL"],
+            },
+          ],
+        }
+      : query(sql, params);
+  const document = {
+    id: randomUUID(),
+    trip_id: trip,
+    owner_account_id: actor,
+    hidden_at: null,
+  };
+  const rename = validateCoreCommand({
+    ...command(),
+    command: "SET_ITEM_TEXT",
+    target: { kind: "DOCUMENT", id: document.id },
+    baseVector: [{ kind: "DOCUMENT", id: document.id, revision: 1 }],
+    payload: { title: "Reservation" },
+  });
+  const graph = emptyCoreGraph();
+  graph.trip_operational_documents = [document];
+  const admit = () =>
+    f.storage.withLockedCommand(
+      {
+        actorAccountId: actor,
+        tripId: trip,
+        operationId: operation,
+        baseVector: rename.baseVector,
+      },
+      (tx) => tx.verifyAdmission(rename, "a".repeat(64), graph),
+    );
+  await expect(admit()).resolves.toBeUndefined();
+  expect(
+    f.queries.filter(({ sql }) => sql.includes("otr.core.document_title_target")),
+  ).toEqual([expect.objectContaining({ params: [document.id] })]);
+  document.owner_account_id = randomUUID();
+  await expect(admit()).rejects.toThrow("NOT_VISIBLE");
+  document.owner_account_id = actor;
+  open = false;
+  await expect(admit()).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+});

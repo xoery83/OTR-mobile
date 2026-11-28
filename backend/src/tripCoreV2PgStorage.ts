@@ -35,6 +35,7 @@ import {
   isNormalImportCoreCommand,
   isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
+  isManualDocumentTitleEdit,
 } from "../../src/domain/trip/tripCoreV2Commands";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type {
@@ -671,6 +672,23 @@ function createCorePgStorageOnLease(
                   : undefined,
               );
           const manual = normalManualCapabilities(activation, gateMode?.betaLifecycle);
+          if (isManualDocumentTitleEdit(command)) {
+            if (scope.managedMcp || !gateMode?.sustainedDev || activation?.runtime_enabled !== true ||
+                !manual?.commands.includes("SET_ITEM_TEXT") ||
+                !manual.commands.includes("CREATE_DOCUMENT_METADATA"))
+              throw Error("CORE_CAPABILITY_CLOSED");
+            const document = graph.trip_operational_documents.find((row) => row.id === command.target.id);
+            if (!document || document.trip_id !== actor.tripId ||
+                document.owner_account_id !== actor.accountId || document.hidden_at !== null)
+              throw Error("NOT_VISIBLE");
+            await lease.query(
+              "SELECT set_config('otr.core.command','SET_ITEM_TEXT',true),set_config('otr.core.admission','MANUAL',true),set_config('otr.core.document_title_target',$1,true)",
+              [command.target.id],
+            );
+            if (collision) throw Error("REVISION_CONFLICT");
+            return;
+          }
+
           if (command.command === "SET_FLIGHT_JOURNEY") {
             if (
               !canWriteFlightJourney(gateMode, actor.accountId, actor.tripId) ||

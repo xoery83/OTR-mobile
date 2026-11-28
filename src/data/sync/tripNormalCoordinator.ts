@@ -5,6 +5,7 @@ import type { AccountRequestContext } from "../auth/accountRequestContext";
 import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCreate";
 import {
   isReviewedSourceCreate,
+  isManualDocumentTitleEdit,
   isNormalManualCreate,
   isNormalImportCoreCommand,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -281,6 +282,15 @@ export function createNativeNormalTripSyncRunner(
                   (base) => base.kind === "ITEM" && base.id === expenseItem &&
                     base.revision === item.semantic_revision,
                 )) throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
+              } else if (isManualDocumentTitleEdit(command)) {
+                const snapshot = await core.acceptedSnapshot(context);
+                const document = snapshot?.graph.trip_operational_documents.find((row) => row.id === command.target.id);
+                await assertAccountRequestContext(account, requireActiveUserId);
+                if (!snapshot || !document || document.trip_id !== context.tripId ||
+                    document.owner_account_id !== context.accountId || document.hidden_at !== null ||
+                    !coreCanManage(snapshot.graph, snapshot.actor, "DOCUMENT", document) ||
+                    document.revision !== command.baseVector[0].revision)
+                  throw Error("CORE_DOCUMENT_TITLE_STALE");
               } else if (isManualInstructionEditCommand(command)) {
                 const parent = await instructionParent(context.tripId, command);
                 if (
@@ -387,13 +397,15 @@ export function createNativeNormalTripSyncRunner(
             (item) => item.command.operationId === target.operationId,
           );
           if (intent?.state === "APPLIED") {
-            const row = await database.getFirstAsync<{
-              create_operation_id: string;
-            }>(
-              "SELECT create_operation_id FROM local_trip_containers WHERE account_id=? AND id=?",
-              account.accountId,
-              target.tripId,
-            );
+            const row = isManualDocumentTitleEdit(intent.command)
+              ? null
+              : await database.getFirstAsync<{
+                  create_operation_id: string;
+                }>(
+                  "SELECT create_operation_id FROM local_trip_containers WHERE account_id=? AND id=?",
+                  account.accountId,
+                  target.tripId,
+                );
             await assertAccountRequestContext(account, requireActiveUserId);
             if (row?.create_operation_id)
               await recoverReadback(target.tripId, row.create_operation_id);
@@ -504,7 +516,7 @@ export function createNativeNormalTripSyncRunner(
           )
             return false;
           // The private SELF create is bound to the accepted Person at submit.
-          if (cloudManualCreatePerson(command)) return true;
+          if (cloudManualCreatePerson(command) || isManualDocumentTitleEdit(command)) return true;
           return p1SharedParticipantsReady(
             command,
             await persons.listTripPersons(tripId),

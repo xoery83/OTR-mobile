@@ -1450,5 +1450,64 @@ it("selects accepted relation work on an older Trip without admitting other old 
     expect(selected.map((r) => r.id)).toEqual(["link", "unlink"]);
   } finally {
     db.close();
+});
+
+it("selects only exact document Rename operations on an older Trip and recovers the original queue ID", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { cloudSourceP1QueueSql } = await import("./tripNormalSync");
+  const f = fixture();
+  const sql = new DatabaseSync(":memory:");
+  try {
+    sql.exec(`
+      CREATE TABLE sync_operations(id,owner_user_id,trip_id,created_at,entity_id,entity_type,operation_type,idempotency_key,payload_json,status,attempt_count);
+      CREATE TABLE local_trip_containers(account_id,id,create_operation_id);
+      CREATE TABLE trip_core_pending_intents(queue_operation_id,account_id,trip_id,state,reconciled_revision,canonical_intent_text);
+    `);
+    const document = randomUUID();
+    const rename = {
+      contractVersion: 2,
+      intentVersion: 2,
+      operationId: f.operationId,
+      tripId: f.tripId,
+      command: "SET_ITEM_TEXT",
+      target: { kind: "DOCUMENT", id: document },
+      baseVector: [{ kind: "DOCUMENT", id: document, revision: 1 }],
+      admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+      payload: { title: "Hotel" },
+    };
+    const insert = (owner: string, operation: string, intent: unknown) => {
+      const payload = JSON.stringify(intent);
+      sql
+        .prepare(
+          "INSERT INTO sync_operations VALUES(?,?,?,?,?,'TRIP_CORE_V2','CORE_V2_COMMAND',?,?,'PENDING',1)",
+        )
+        .run(operation, owner, f.tripId, "2026-10-01", document, operation, payload);
+      sql
+        .prepare("INSERT INTO trip_core_pending_intents VALUES(?,?,?,'IN_FLIGHT',null,?)")
+        .run(operation, owner, f.tripId, payload);
+    };
+    sql
+      .prepare("INSERT INTO local_trip_containers VALUES(?,?,?)")
+      .run(f.accountId, f.tripId, randomUUID());
+    insert(f.accountId, f.operationId, rename);
+    insert(randomUUID(), randomUUID(), rename);
+    insert(f.accountId, randomUUID(), {
+      command: "SET_ITEM_TEXT",
+      target: { kind: "ITEM" },
+    });
+    const rows = sql.prepare(cloudSourceP1QueueSql).all(f.accountId, "2026-10-24");
+    expect(rows.map((row) => row.id)).toEqual([f.operationId]);
+    f.deps.database.getAllAsync
+      .mockReset()
+      .mockImplementation(async (query) => (query === cloudSourceP1QueueSql ? rows : []));
+    await f.run();
+    expect(f.deps.participantsReady).not.toHaveBeenCalled();
+    expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({
+      accountId: f.accountId,
+      tripId: f.tripId,
+      operationId: f.operationId,
+    });
+  } finally {
+    sql.close();
   }
 });

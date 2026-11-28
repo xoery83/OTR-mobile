@@ -828,6 +828,45 @@ export function createTripCoreV2Repository(
       return operationId;
     }, () => announceLedgerQueueWorkAvailable());
   }
+  async function enqueueDocumentRename(
+    ctx: AccountRequestContext,
+    documentId: string,
+    expected: { documentRevision: number; accessRevision: number },
+    title: string,
+  ) {
+    coreUuid.parse(documentId);
+    return withAccountApplyGate(async () => {
+      let result!: Awaited<ReturnType<typeof enqueueWithinTransaction>>;
+      await database.withTransactionAsync(async () => {
+        const snapshot = await acceptedWithinTransaction(ctx);
+        const document = snapshot?.graph.trip_operational_documents.find((row) => row.id === documentId);
+        if (!snapshot || !document || document.trip_id !== ctx.tripId ||
+            document.owner_account_id !== ctx.accountId || document.hidden_at !== null ||
+            !coreCanManage(snapshot.graph, snapshot.actor, "DOCUMENT", document) ||
+            document.revision !== expected.documentRevision ||
+            snapshot.certificate.access_revision !== expected.accessRevision)
+          throw Error("CORE_DOCUMENT_TITLE_STALE");
+        if ((await pending(ctx)).some(({command, state, reconciled_revision}) =>
+          command.target.kind === "DOCUMENT" && command.target.id === documentId &&
+          reconciled_revision === null && ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(state)))
+          throw Error("CORE_DOCUMENT_TITLE_PENDING");
+        result = await enqueueWithinTransaction(ctx, {
+          contractVersion: 2,
+          intentVersion: 2,
+          operationId: createUuid(),
+          tripId: ctx.tripId,
+          command: "SET_ITEM_TEXT",
+          target: { kind: "DOCUMENT", id: documentId },
+          baseVector: [{ kind: "DOCUMENT", id: documentId, revision: expected.documentRevision }],
+          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+          payload: { title: title.trim() },
+        });
+      });
+      await assertContext(ctx);
+      return result;
+    }, () => announceLedgerQueueWorkAvailable());
+  }
+
   async function enqueueConfirmedItemDocuments(
     ctx: AccountRequestContext,
     inputs: readonly unknown[],
@@ -2815,6 +2854,7 @@ export function createTripCoreV2Repository(
     enqueueConfirmedItemDocuments,
     readExpenseItemChoices,
     enqueueExpenseItemRelation,
+    enqueueDocumentRename,
     readP1DocumentLinkChoices,
     enqueueP1DocumentLink,
     commitManualBatch,
