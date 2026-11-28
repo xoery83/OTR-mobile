@@ -52,7 +52,8 @@ export async function refreshCoreDownstream(
     c.access_revision === m.accessRevision &&
     c.roster_hash === m.participatingRosterHash &&
     c.actor_person_binding_hash === m.actorPersonBindingHash &&
-    c.ordinary_order_version === (m.ordinaryOrderVersion ?? 0)
+    c.ordinary_order_version === (m.ordinaryOrderVersion ?? 0) &&
+    (c.flight_journey_version ?? 0) === (m.flightJourneyVersion ?? 0)
   )
     return false;
   await core.refresh(context, { collection: async () => result });

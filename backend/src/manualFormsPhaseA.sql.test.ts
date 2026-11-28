@@ -158,7 +158,10 @@ it.skipIf(!fixture)(
         withLease: async <T>(work: (lease: typeof pg.lease) => Promise<T>) =>
           work(pg.lease),
       };
-      const gate = { flightJourney: true as const };
+      const gate = {
+        flightJourney: true as const,
+        flightJourneyWriteScope: { accountId, tripId, closesAt: Date.now() + 120_000 },
+      };
       const storage = createCorePgStorage(connection, hash, undefined, gate);
       const reader = createCorePgReader(connection, hash, undefined, gate);
       const http = {

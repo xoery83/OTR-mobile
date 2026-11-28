@@ -1,4 +1,9 @@
-import { readReviewedP1Gate, readCoreGate, type CoreGateMode } from "./tripSustainedGate";
+import {
+  canWriteFlightJourney,
+  readReviewedP1Gate,
+  readCoreGate,
+  type CoreGateMode,
+} from "./tripSustainedGate";
 import { isReviewedP1Gate, normalManualCapabilities } from "./tripNormalP1Policy";
 import { z } from "zod";
 import { coreUuid, itinerary_eventsSchema } from "../../src/domain/trip/tripCoreV2";
@@ -132,10 +137,10 @@ export function createCorePgReader(
           )
         ).rows[0];
         if (!state) throw new Error("CORE_READ_UNAVAILABLE");
-        await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
         const readFlightJourney =
           flightJourneyVersion === 1 &&
-          gateMode?.flightJourney === true &&
+          (gateMode?.flightJourneyRead === true ||
+            canWriteFlightJourney(gateMode, actorAccountId, tripId)) &&
           normalManualCapabilities(
             await readCoreGate(
               lease,
@@ -144,8 +149,9 @@ export function createCorePgReader(
               gateMode,
               "runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes",
             ),
-            gateMode.betaLifecycle,
+            gateMode?.betaLifecycle,
           )?.families.includes("P2");
+        await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
         const graph = await readCorePgGraph(lease, tripId, readFlightJourney === true);
         await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
         const expenseRelations = gateMode?.betaLifecycle
@@ -524,7 +530,7 @@ export function createCorePgReader(
                 enabledCommands: reviewedP2
                   ? ["CREATE_SPARSE_FLIGHT"]
                   : normal && !reviewedP3 && !reviewedP4 && !reviewedP5 && !reviewedP6
-                    ? gateMode?.flightJourney && manual!.families.includes("P2")
+                    ? canWriteFlightJourney(gateMode, actorAccountId, tripId) && manual!.families.includes("P2")
                       ? [...manual!.commands, "SET_FLIGHT_JOURNEY"]
                       : manual!.commands
                     : ["CREATE_ITEM"],

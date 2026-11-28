@@ -244,6 +244,60 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       "Account changed",
     );
   });
+  it("installs Journey negotiation changes even when business revisions are unchanged", async () => {
+    const f = fixture();
+    const context = await f.repo.captureContext(trip);
+    const graph = applyCoreCommand(emptyCoreGraph(), sparse(), actor, stamp).graph;
+    const state = {
+      epoch: randomUUID(),
+      revision: 1,
+      accessRevision: 1,
+      generatedAt: stamp,
+    };
+    const bindings = [
+      {
+        person_id: person,
+        account_id: account,
+        active: true,
+        participating: true,
+        revision: 1,
+      },
+    ];
+    const read = (journey?: 1) =>
+      buildCoreActorCollection(
+        graph,
+        actor,
+        state,
+        bindings,
+        hash,
+        [],
+        [],
+        [],
+        undefined,
+        false,
+        new Set(),
+        journey,
+      );
+    const { refreshCoreDownstream } = await import("../sync/tripDownstreamCoordinator");
+    const { authorizedTripVersionFromCollection } =
+      await import("../../domain/trip/tripAuthorizedVersion");
+    const tokens: string[] = [];
+    for (const journey of [undefined, 1, undefined] as const) {
+      const bundle = await read(journey);
+      tokens.push(
+        (await authorizedTripVersionFromCollection(bundle, account, trip, hash)).token,
+      );
+      const transport = { collection: async () => bundle };
+      expect(await refreshCoreDownstream(f.repo, context, transport)).toBe(true);
+      expect(
+        (await f.repo.acceptedSnapshot(context))?.certificate.flight_journey_version ?? 0,
+      ).toBe(journey ?? 0);
+      expect(await refreshCoreDownstream(f.repo, context, transport)).toBe(false);
+    }
+    expect(tokens[0]).not.toBe(tokens[1]);
+    expect(tokens[0]).toBe(tokens[2]);
+  });
+
   it("versioned downstream derives its token from the exact applied collection", async () => {
     const f = fixture();
     const context = await f.repo.captureContext(trip);

@@ -1440,3 +1440,87 @@ it("explicit v1 transport SQL keeps identity_state instead of silently dropping 
     )?.sql,
   ).toContain('"identity_state"');
 });
+
+it("persists a Journey NO_CHANGE receipt once and recovers it by the same Operation", async () => {
+  const a = {
+    accountId: actor,
+    tripId: trip,
+    active: true,
+    canManageShared: false,
+    personId: null,
+    personIds: [],
+  };
+  const when = "2026-11-29T00:00:00Z";
+  const items = [randomUUID(), randomUUID()];
+  const graph = items.reduce(
+    (before, item) =>
+      applyCoreCommand(before, {
+        ...command(),
+        target: { kind: "ITEM", id: item },
+        baseVector: [{ kind: "ITEM", id: item, revision: null }],
+      }, a, when).graph,
+    emptyCoreGraph(),
+  );
+  const journey = randomUUID();
+  const create = {
+    ...command(),
+    command: "SET_FLIGHT_JOURNEY",
+    target: { kind: "FLIGHT_JOURNEY", id: journey },
+    baseVector: [
+      { kind: "FLIGHT_JOURNEY", id: journey, revision: null },
+      ...items.slice().sort().map((item) => ({ kind: "ITEM", id: item, revision: 1 })),
+    ],
+    payload: { itemIds: items },
+  };
+  const created = applyCoreCommand(graph, create, a, when).graph;
+  const noChange = {
+    ...create,
+    operationId: randomUUID(),
+    baseVector: create.baseVector.map((entry) => ({ ...entry, revision: 1 })),
+  };
+  const receiptId = randomUUID();
+  let retained: Awaited<ReturnType<CoreCommandTransaction["readReceipt"]>> = null;
+  const commit = vi.fn<CoreCommandTransaction["commit"]>(async (_mutation, receipt) => {
+    retained = { domainReceiptId: receiptId, receiptText: JSON.stringify(receipt) };
+    return receiptId;
+  });
+  const tx: CoreCommandTransaction = {
+    actor: a,
+    readReceipt: async () => retained,
+    hasLegacyOperation: async () => false,
+    canReadReceipt: async () => true,
+    enabledCommands: async () => retained ? [] : ["SET_FLIGHT_JOURNEY"],
+    readLockedGraph: async () => created,
+    verifyAdmission: vi.fn(),
+    lifecycleGraphHash: async () => undefined,
+    commit,
+  };
+  const run = (next = noChange) =>
+    executeCoreCommandV2({ withLockedCommand: async (_scope, work) => work(tx) },
+      actor, trip, next, hash, () => when);
+  const first = await run();
+  expect(first).toMatchObject({ domainReceiptId: receiptId, receipt: { outcome: "NO_CHANGE" } });
+  expect(commit.mock.calls[0][0]).toBeNull();
+  expect(await run()).toEqual(first);
+  await expect(run({ ...noChange, payload: { itemIds: [items[1], items[0]] } }))
+    .rejects.toThrow("OPERATION_REUSE_MISMATCH");
+  expect(commit).toHaveBeenCalledOnce();
+});
+
+it("rechecks Journey scope at actual admission after capability expiry", async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    const f = await manualSparseFixture();
+    const mode = { flightJourney: true as const, flightJourneyRead: true as const,
+      flightJourneyWriteScope: { accountId: actor, tripId: trip, closesAt: now + 1 } };
+    const storage = createCorePgStorage({ withLease: (work) => work(f.lease) }, hash, undefined, mode);
+    await storage.withLockedCommand(commandScope(), async (tx) => {
+      expect(await tx.enabledCommands()).toContain("SET_FLIGHT_JOURNEY");
+      clock.mockReturnValue(now + 1);
+      await expect(tx.verifyAdmission({ command: "SET_FLIGHT_JOURNEY" } as never,
+        "a".repeat(64), emptyCoreGraph())).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+    });
+    expect(f.queries.some((q) => q.sql.includes("set_config('otr.core.flight_journey_id'"))).toBe(false);
+  } finally { clock.mockRestore(); }
+});

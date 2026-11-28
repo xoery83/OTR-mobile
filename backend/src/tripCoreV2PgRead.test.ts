@@ -1,3 +1,4 @@
+import { normalP2SparseCommands } from "./tripNormalP1Policy";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { coreDateBoundary } from "../../src/domain/trip/tripCoreV2Temporal";
@@ -546,4 +547,172 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   revoked = true;
   await expect(check(itemId)).resolves.toBeNull();
   expect(query).toHaveBeenLastCalledWith("ROLLBACK");
+});
+
+function journeyReadFixture(mode: Parameters<typeof createCorePgReader>[3]) {
+  const f = fixture();
+  f.actor.personId = randomUUID();
+  f.actor.personIds = [f.actor.personId];
+  const memberIds = [randomUUID(), randomUUID()];
+  for (const id of memberIds) {
+    const result = applyCoreCommand(
+      f.graph,
+      {
+        contractVersion: 2,
+        intentVersion: 2,
+        operationId: randomUUID(),
+        tripId: f.actor.tripId,
+        command: "CREATE_SPARSE_FLIGHT",
+        target: { kind: "ITEM", id },
+        baseVector: [{ kind: "ITEM", id, revision: null }],
+        admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+        payload: {
+          flightNumberLiteral: "NZ9001",
+          departureDate: "2026-11-23",
+          ...coreDefaults("member"),
+        },
+      },
+      f.actor,
+      "2026-11-21T00:00:00Z",
+    );
+    Object.assign(f.graph, result.graph);
+  }
+  const journey = {
+    id: randomUUID(),
+    trip_id: f.actor.tripId,
+    revision: 1,
+    owner_account_id: f.actor.accountId,
+    visibility: "PRIVATE" as const,
+    hidden_at: null,
+    field_state: {},
+    created_at: "2026-11-21T00:00:00Z",
+    updated_at: "2026-11-21T00:00:00Z",
+    member_item_ids: memberIds,
+  };
+  f.graph.trip_flight_journeys = [journey];
+  const base = f.lease.query.getMockImplementation()!;
+  f.lease.query.mockImplementation(async (sql) => {
+    if (sql.includes("FROM public.trip_core_activation_gate"))
+      return {
+        rows: [
+          {
+            runtime_enabled: true,
+            enabled_commands: [...normalP2SparseCommands],
+            enabled_families: ["P1", "P2", "P3", "P4", "P5", "P6"],
+            enabled_admission_modes: ["MANUAL"],
+          },
+        ],
+      } as any;
+    if (sql.includes("to_jsonb(facts)"))
+      return {
+        rows: Object.entries(f.graph)
+          .filter(([table]) => sql.includes(`FROM public."${table}"`))
+          .flatMap(([core_table, rows]) => rows.map((fact) => ({ core_table, fact }))),
+      } as any;
+    return base(sql);
+  });
+  return {
+    ...f,
+    journey,
+    reader: createCorePgReader(
+      f.connection,
+      async (b) => createHash("sha256").update(b).digest("hex"),
+      undefined,
+      mode,
+    ),
+  };
+}
+
+it.each([
+  [{}, false, false],
+  [{ flightJourney: true }, true, true],
+  [{ flightJourney: true }, false, false],
+  [{ flightJourneyRead: true }, true, false],
+] as const)(
+  "keeps Journey read and write qualification independent: %j",
+  async (mode, visible, writable) => {
+    const selected: NonNullable<Parameters<typeof createCorePgReader>[3]> = { ...mode };
+    const f = journeyReadFixture(selected);
+    if (writable) selected.flightJourneyWriteScope = {
+      accountId: f.actor.accountId, tripId: f.actor.tripId, closesAt: Date.now() + 60000,
+    };
+    const records = (
+      await f.reader.collection(f.actor.accountId, f.actor.tripId, undefined, false, 1)
+    ).pages.flatMap((p) => p.records);
+    expect(records.some((r) => r.id === f.journey.id)).toBe(visible);
+    const capabilities = await f.reader.capabilities(f.actor.accountId, f.actor.tripId);
+    if (writable) expect(capabilities.enabledCommands).toContain("SET_FLIGHT_JOURNEY");
+    else expect(capabilities.enabledCommands).not.toContain("SET_FLIGHT_JOURNEY");
+    expect(
+      f.lease.query.mock.calls.some(([sql]) =>
+        sql.includes('FROM public."trip_flight_journeys"'),
+      ),
+    ).toBe(visible);
+    if (visible) {
+      const version = await f.reader.authorizedVersion(
+        f.actor.accountId,
+        f.actor.tripId,
+        undefined,
+        false,
+        1,
+      );
+      f.journey.revision++;
+      expect(
+        await f.reader.authorizedVersion(
+          f.actor.accountId,
+          f.actor.tripId,
+          undefined,
+          false,
+          1,
+        ),
+      ).not.toEqual(version);
+    }
+  },
+);
+
+it.each(["collection", "authorizedVersion"] as const)(
+  "%s reads sustained Journey qualification as Gateway and graph as Writer",
+  async (method) => {
+    const f = journeyReadFixture({ sustainedDev: true, flightJourneyRead: true });
+    const base = f.lease.query.getMockImplementation()!;
+    let role = "otr_trip_core_v2_gateway";
+    f.lease.query.mockImplementation(async (sql) => {
+      if (sql.startsWith("SET LOCAL ROLE ")) role = sql.slice("SET LOCAL ROLE ".length);
+      if (sql.includes("trip_sustained_core_read_scope_allowed"))
+        return { rows: [{ allowed: true }] } as any;
+      if (sql.includes("trip_sustained_core_capabilities")) {
+        if (role !== "otr_trip_core_v2_gateway")
+          throw Object.assign(Error("DENIED"), { code: "42501" });
+        return base("SELECT * FROM public.trip_core_activation_gate");
+      }
+      if (sql.includes("to_jsonb(facts)")) expect(role).toBe("otr_trip_core_v2_writer");
+      return base(sql);
+    });
+    await expect(
+      f.reader[method](f.actor.accountId, f.actor.tripId, undefined, false, 1),
+    ).resolves.toBeDefined();
+    expect(role).toBe("otr_trip_core_v2_gateway");
+  },
+);
+
+it("read-only Journey recovery retains negotiation, ownership, member visibility and revoked actor checks", async () => {
+  const f = journeyReadFixture({ flightJourneyRead: true });
+  const records = async (header?: 1) =>
+    (
+      await f.reader.collection(
+        f.actor.accountId,
+        f.actor.tripId,
+        undefined,
+        false,
+        header,
+      )
+    ).pages.flatMap((p) => p.records);
+  expect((await records()).some((r) => r.kind === "FLIGHT_JOURNEY")).toBe(false);
+  f.journey.owner_account_id = randomUUID();
+  expect((await records(1)).some((r) => r.kind === "FLIGHT_JOURNEY")).toBe(false);
+  f.journey.owner_account_id = f.actor.accountId;
+  f.graph.itinerary_events[0].owner_account_id = randomUUID();
+  expect((await records(1)).some((r) => r.kind === "FLIGHT_JOURNEY")).toBe(false);
+  f.actor.active = false;
+  await expect(records(1)).rejects.toThrow("NOT_VISIBLE");
 });

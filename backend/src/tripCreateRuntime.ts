@@ -1,3 +1,4 @@
+import { readFlightJourneyWriteScope } from "./tripSustainedGate";
 import { composeClaimResolutionPg, composeClaimOriginPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
 import { createDirectedClaimResolutionSqlEffects, createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { composeDirectedInviteReader } from "./tripDirectedInviteReadPg";
@@ -208,7 +209,15 @@ export async function loadDevTripCreateRuntime(
           {
             sustainedDev: true,
             ...(environment.OTR_DEV_MANUAL_FLIGHT_JOURNEY_ENABLED === "1"
-              ? { flightJourney: true as const }
+              ? {
+                  flightJourney: true as const,
+                  flightJourneyWriteScope: readFlightJourneyWriteScope(
+                    environment.OTR_DEV_MANUAL_FLIGHT_JOURNEY_WRITE_SCOPE,
+                  ),
+                }
+              : {}),
+            ...(environment.OTR_DEV_MANUAL_FLIGHT_JOURNEY_READ_ENABLED === "1"
+              ? { flightJourneyRead: true as const }
               : {}),
             ...(enableLifecycle ? { betaLifecycle: true as const } : {}),
             ...(readUniversalP1 ? { reviewedP1: true as const } : {}),

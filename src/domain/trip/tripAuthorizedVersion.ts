@@ -49,6 +49,9 @@ export async function authorizedTripVersionFromCollection(
         readVersion: snapshot.manifest.readVersion,
         projectionVersion: snapshot.manifest.projectionVersion,
         ordinaryOrderVersion: snapshot.manifest.ordinaryOrderVersion ?? 0,
+        ...(snapshot.manifest.flightJourneyVersion === 1
+          ? { flightJourneyVersion: 1 }
+          : {}),
         records,
       },
       hash,

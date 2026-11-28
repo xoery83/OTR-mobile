@@ -1,4 +1,9 @@
-import { readReviewedP1Gate, readCoreGate, type CoreGateMode } from "./tripSustainedGate";
+import {
+  canWriteFlightJourney,
+  readReviewedP1Gate,
+  readCoreGate,
+  type CoreGateMode,
+} from "./tripSustainedGate";
 import { isReviewedP1Gate, normalManualCapabilities } from "./tripNormalP1Policy";
 import { randomUUID } from "node:crypto";
 import {
@@ -603,9 +608,9 @@ function createCorePgStorageOnLease(
           );
           if (!r?.runtime_enabled) return [];
           const commands = r.enabled_commands as CoreCommandName[];
-          return gateMode?.flightJourney &&
+          return canWriteFlightJourney(gateMode, actor.accountId, actor.tripId) &&
             !scope.managedMcp &&
-            normalManualCapabilities(r, gateMode.betaLifecycle)?.families.includes("P2")
+            normalManualCapabilities(r, gateMode?.betaLifecycle)?.families.includes("P2")
             ? [...commands, "SET_FLIGHT_JOURNEY"]
             : commands;
         },
@@ -668,7 +673,7 @@ function createCorePgStorageOnLease(
           const manual = normalManualCapabilities(activation, gateMode?.betaLifecycle);
           if (command.command === "SET_FLIGHT_JOURNEY") {
             if (
-              !gateMode?.flightJourney ||
+              !canWriteFlightJourney(gateMode, actor.accountId, actor.tripId) ||
               scope.managedMcp ||
               !manual?.families.includes("P2")
             )
@@ -955,6 +960,12 @@ function createCorePgStorageOnLease(
         },
         async canReadReceipt(receipt) {
           if (!actor.active) return false;
+          if (
+            receipt.command === "SET_FLIGHT_JOURNEY" &&
+            !gateMode?.flightJourneyRead &&
+            !canWriteFlightJourney(gateMode, actor.accountId, actor.tripId)
+          )
+            return false;
           const privateProof = (value: unknown): boolean => {
             if (!value || typeof value !== "object") return false;
             return Object.entries(value).some(

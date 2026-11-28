@@ -367,7 +367,8 @@ export async function executeCoreCommandV2(
         if (!admitted) throw Error("MCP_WRITE_ADMISSION_DENIED");
       }
       const receiptOnly =
-        outcome === "NO_CHANGE" && isManualItemDocumentUnlink(command);
+        outcome === "NO_CHANGE" &&
+        (command.command === "SET_FLIGHT_JOURNEY" || isManualItemDocumentUnlink(command));
       const domainReceiptId = await tx.commit(
         receiptOnly ? null : mutation,
         receipt,
