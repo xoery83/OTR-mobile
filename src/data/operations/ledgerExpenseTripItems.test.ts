@@ -4,6 +4,8 @@ import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository"
 import {
   observeLedgerExpenseTripItems,
   readLedgerExpenseTripItems,
+  readLedgerItemExpenses,
+  observeLedgerItemExpenses,
   selectExpenseTripItems,
 } from "./ledgerExpenseTripItems";
 
@@ -11,6 +13,7 @@ const port = vi.hoisted(() => ({
   captureContext: vi.fn(),
   acceptedSnapshot: vi.fn(),
   getExpense: vi.fn(),
+  listExpensesForJourney: vi.fn(),
   assertScope: vi.fn(),
   subscribe: vi.fn(),
 }));
@@ -180,5 +183,54 @@ it("returns only the most recent tapped relation when reads overlap", async () =
   await expect(observer.resolve("stay")).resolves.toMatchObject({ id: "stay" });
   firstRead.resolve(fixture());
   await expect(first).resolves.toBeUndefined();
+  observer.dispose();
+});
+
+const linkedItem = "bbe04c86-2720-440e-a0f4-d24724300f6f";
+const linkedExpense = (id: string, serverId: string, minor: number) => ({
+  id, serverId, journeyId: tripId, title: id, status: "ACCEPTED",
+  deletedAt: null, original: { minor, currency: "NZD", scale: 2 },
+});
+function reverseFixture() {
+  const snapshot = fixture();
+  snapshot.graph.itinerary_events[0].id = linkedItem;
+  snapshot.graph.expense_links.push(
+    ...["server-one", "server-two", "server-one"].map(expense_id => ({
+      expense_id, target_id: linkedItem, type: "ITINERARY_EVENT", journey_id: tripId,
+    })),
+    { expense_id: "not-authorized", target_id: linkedItem, type: "RECEIPT", journey_id: tripId },
+    { expense_id: "from-another-trip", target_id: linkedItem, type: "ITINERARY_EVENT", journey_id: "foreign" },
+  );
+  port.acceptedSnapshot.mockResolvedValue(snapshot);
+  port.listExpensesForJourney.mockResolvedValue([
+    linkedExpense("local-one", "server-one", 2450),
+    linkedExpense("local-two", "server-two", 1260),
+    linkedExpense("duplicate", "server-one", 2450),
+    linkedExpense("wrong-type", "not-authorized", 100),
+    linkedExpense("wrong-trip", "from-another-trip", 100),
+  ]);
+  return snapshot;
+}
+it("joins authorized accepted relationships to scoped ledger rows once by server identity", async () => {
+  reverseFixture();
+  await expect(readLedgerItemExpenses(linkedItem, tripId, 4)).resolves.toEqual([
+    { id: "local-one", title: "local-one", original: { minor: 2450, currency: "NZD", scale: 2 } },
+    { id: "local-two", title: "local-two", original: { minor: 1260, currency: "NZD", scale: 2 } },
+  ]);
+});
+it("clears linked expenses on same Trip invalidation and denies old taps", async () => {
+  reverseFixture();
+  port.subscribe.mockReturnValue(vi.fn());
+  const publish = vi.fn(), observer = observeLedgerItemExpenses(linkedItem, tripId, 4, publish);
+  await vi.waitFor(() => expect(publish.mock.lastCall?.[0]).toHaveLength(2));
+  const pending = Promise.withResolvers<CoreAcceptedSnapshot>();
+  port.acceptedSnapshot.mockReturnValueOnce(pending.promise);
+  const click = observer.resolve("local-one");
+  await vi.waitFor(() => expect(port.acceptedSnapshot).toHaveBeenCalledTimes(3));
+  port.acceptedSnapshot.mockResolvedValue(null);
+  port.subscribe.mock.calls[0][0]({ generation: 4, journeyIds: [tripId] });
+  expect(publish.mock.lastCall?.[0]).toEqual([]);
+  pending.resolve(fixture());
+  await expect(click).resolves.toBeUndefined();
   observer.dispose();
 });

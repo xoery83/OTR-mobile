@@ -81,12 +81,71 @@ export async function readLedgerExpenseTripItems(
   return selectExpenseTripItems(snapshot, scope, expense.serverId);
 }
 
+export function selectItemExpenseIds(
+  snapshot: CoreAcceptedSnapshot | null,
+  scope: AccountRequestContext,
+  itemId: string,
+) {
+  if (snapshot?.actor.accountId !== scope.accountId || snapshot.actor.tripId !== scope.tripId)
+    return new Set<string>();
+  const { graph, actor } = snapshot;
+  const item = graph.itinerary_events.find((row) => row.id === itemId && row.trip_id === scope.tripId);
+  if (!item || item.hidden_at || !coreCanRead(graph, actor, "ITEM", item))
+    return new Set<string>();
+  return new Set(graph.expense_links.flatMap((link) =>
+    link.journey_id === scope.tripId && link.target_id === itemId &&
+    link.type === "ITINERARY_EVENT" && typeof link.expense_id === "string"
+      ? [link.expense_id] : [],
+  ));
+}
+
+export async function readLedgerItemExpenses(itemId: string, tripId: string, generation: number) {
+  if (!coreUuid.safeParse(tripId).success || !coreUuid.safeParse(itemId).success) return [];
+  const core = createTripCoreV2Repository(
+    await readInitializedDatabase(), requireAdoptedUserId, tripCoreSha256Hex,
+  );
+  const scope = await core.captureContext(tripId);
+  if (scope.generation !== generation) return [];
+  const linked = selectItemExpenseIds(await core.acceptedSnapshot(scope), scope, itemId);
+  if (!linked.size) return [];
+  await assertAccountRequestContext(scope, requireAdoptedUserId);
+  const ledger = await getDefaultLedgerExpenseRepository();
+  const expenses = await ledger.listExpensesForJourney(tripId);
+  const current = selectItemExpenseIds(await core.acceptedSnapshot(scope), scope, itemId);
+  await assertAccountRequestContext(scope, requireAdoptedUserId);
+  const seen = new Set<string>();
+  return expenses.flatMap(({ id, serverId, journeyId, title, original, deletedAt, status }) => {
+    if (!serverId || journeyId !== tripId || deletedAt || status !== "ACCEPTED" ||
+        !linked.has(serverId) || !current.has(serverId) || seen.has(serverId)) return [];
+    seen.add(serverId);
+    return [{ id, title, original }];
+  });
+}
+
+export function observeLedgerItemExpenses(
+  itemId: string,
+  tripId: string,
+  generation: number,
+  publish: (expenses: Awaited<ReturnType<typeof readLedgerItemExpenses>>) => void,
+) {
+  return observeTripRelations(tripId, generation, publish,
+    () => readLedgerItemExpenses(itemId, tripId, generation));
+}
+
 export function observeLedgerExpenseTripItems(
   expenseId: string,
   tripId: string,
   generation: number,
   publish: (items: ReturnType<typeof selectExpenseTripItems>) => void,
   expectedServerId?: string,
+) {
+  return observeTripRelations(tripId, generation, publish,
+    () => readLedgerExpenseTripItems(expenseId, tripId, generation, expectedServerId));
+}
+
+function observeTripRelations<Row extends { id: string }>(
+  tripId: string, generation: number,
+  publish: (rows: Row[]) => void, read: () => Promise<Row[]>,
 ) {
   let active = true;
   let revision = 0;
@@ -96,7 +155,7 @@ export function observeLedgerExpenseTripItems(
   const refresh = () => {
     const expected = ++revision;
     publish([]);
-    void readLedgerExpenseTripItems(expenseId, tripId, generation, expectedServerId)
+    void read()
       .then((items) => {
         if (current(expected)) publish(items);
       })
@@ -111,7 +170,7 @@ export function observeLedgerExpenseTripItems(
       const expected = revision;
       if (!current(expected)) return;
       const tap = ++latestTap;
-      const items = await readLedgerExpenseTripItems(expenseId, tripId, generation, expectedServerId);
+      const items = await read();
       if (current(expected) && tap === latestTap)
         return items.find(({ id }) => id === itemId);
     },

@@ -1,3 +1,4 @@
+import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
@@ -197,6 +198,7 @@ export function P5Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
           {visible ? (
             <LocalItemImportOriginals
               tripId={tripId}
