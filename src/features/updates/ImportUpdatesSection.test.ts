@@ -10,9 +10,16 @@ const fixture = vi.hoisted(() => ({
   localJobs: [] as Record<string, unknown>[],
   loading: false,
   stateSlot: 0,
+  focus: undefined as (() => () => void) | undefined,
+  read: vi.fn(),
+  observations: [] as unknown[],
+  observeControls: undefined as (() => void) | undefined,
+  markRead: vi.fn(),
+
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useEffect: (effect: () => void) => { fixture.observeControls = effect; },
   useState: (initial: unknown) => {
     const slot = fixture.stateSlot++;
     return [
@@ -22,15 +29,17 @@ vi.mock("react", async (original) => ({
             cards: fixture.cards,
             localJobs: fixture.localJobs,
             context: {},
+            ticket: 1,
+            settled: true,
           }
         : slot === 2
           ? fixture.loading
           : initial,
-      vi.fn(),
+      slot === 1 ? (value: unknown) => fixture.observations.push(value) : vi.fn(),
     ];
   },
 }));
-vi.mock("expo-router", () => ({ useFocusEffect: vi.fn() }));
+vi.mock("expo-router", () => ({ useFocusEffect: (callback: () => () => void) => { fixture.focus = callback; } }));
 vi.mock("react-native", () => ({
   View: "div",
   Pressable: ({ children, disabled, onPress }: any) =>
@@ -53,11 +62,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => 1,
 }));
 vi.mock("@/data/operations/universalImportUpdates", () => ({
-  readDefaultUniversalImportUpdates: () => {
-    throw Error("UNEXPECTED_IO");
-  },
+  readDefaultUniversalImportUpdates: (...args: unknown[]) => fixture.read(...args),
   importUpdateReadVersion: (card: any) => JSON.stringify([card.state, card.updatedAt]),
-  markDefaultUniversalImportUpdateRead: vi.fn(),
+  markDefaultUniversalImportUpdateRead: (...args: unknown[]) => fixture.markRead(...args),
   reopenDefaultUniversalImportUpdate: () => {
     throw Error("UNEXPECTED_IO");
   },
@@ -69,6 +76,7 @@ function render(
     at: string;
     content: ReturnType<typeof createElement>;
   }[] = [],
+  onReadControls?: (count: number, mark: () => Promise<void>) => void,
 ) {
   fixture.stateSlot = 0;
   return renderToStaticMarkup(
@@ -82,6 +90,7 @@ function render(
         query,
       } as never,
       onOpen: vi.fn(),
+      onReadControls,
     }),
   );
 }
@@ -193,4 +202,91 @@ it("keeps one compact chronological row per Batch across original Import and int
   expect(html.match(/older-import.pdf/g)).toHaveLength(1);
   expect(html).not.toContain("updates.importCoverage");
   expect(html).not.toContain("updates.refresh");
+});
+
+
+it("keeps completed rows in place on same-scope focus and ignores callbacks after blur", async () => {
+  const context = { accountId: "qa", generation: 1, tripId: "trip" };
+  const cards = [{ id: "same", batchId: "same" }];
+  fixture.observations = [];
+  fixture.read.mockImplementationOnce(async (_trip, _current, observe) => {
+    observe(cards, context);
+  });
+  render();
+  const blur = fixture.focus!();
+  await vi.waitFor(() =>
+    expect(fixture.observations.at(-1)).toMatchObject({ cards, settled: true }),
+  );
+  blur();
+
+  fixture.observations = [];
+  let finish!: () => void;
+  let late!: () => void;
+  fixture.read.mockImplementationOnce(async (_trip, _current, observe, observeLocal) => {
+    observeLocal([], context);
+    observe([], context);
+    late = () => observe([{ id: "late" }], context);
+    await new Promise<void>((resolve) => { finish = resolve; });
+    observe(cards, context);
+  });
+  const blurAgain = fixture.focus!();
+  expect(fixture.observations).toEqual([]);
+  blurAgain();
+  late();
+  finish();
+  await vi.waitFor(() => expect(fixture.observations).toEqual([]));
+});
+
+it("clears rows on a failed read so they cannot be reopened", async () => {
+  fixture.observations = [];
+  fixture.read.mockRejectedValueOnce(new Error("Unavailable"));
+  render();
+  const blur = fixture.focus!();
+  await vi.waitFor(() => expect(fixture.observations).toEqual([null, null]));
+  blur();
+});
+
+
+it("does not let a mark control from the previous focus use a newer request ticket", async () => {
+  fixture.cards = [{ id: "settled", state: "RESULTS_READY", updatedAt: "2026-11-01T19:38:42Z" }];
+  fixture.localJobs = [];
+  fixture.markRead.mockClear();
+  fixture.read.mockImplementation(async () => {});
+  let mark!: () => Promise<void>;
+  render("", [], (_count, action) => { mark = action; });
+  fixture.observeControls!();
+  const blur = fixture.focus!();
+  await mark();
+  expect(fixture.markRead).toHaveBeenCalledTimes(1);
+  blur();
+  const done = fixture.focus!();
+  await mark();
+  expect(fixture.markRead).toHaveBeenCalledTimes(1);
+  done();
+  fixture.read.mockReset();
+});
+
+
+it("retires progressive row controls when their own read fails", async () => {
+  const context = { accountId: "qa", generation: 1, tripId: "trip" };
+  fixture.cards = [{ id: "partial", state: "RESULTS_READY", updatedAt: "2026-11-01T19:38:42Z" }];
+  fixture.observations = [];
+  fixture.markRead.mockClear();
+  let failRead!: () => void;
+  fixture.read.mockImplementationOnce(async (_trip, _current, observe) => {
+    observe(fixture.cards, context);
+    await new Promise<void>((_resolve, reject) => {
+      failRead = () => reject(new Error("Unavailable"));
+    });
+  });
+  let mark!: () => Promise<void>;
+  render("", [], (_count, action) => { mark = action; });
+  fixture.observeControls!();
+  const blur = fixture.focus!();
+  expect(fixture.observations.at(-1)).toMatchObject({ ticket: 1, settled: false });
+  failRead();
+  await vi.waitFor(() => expect(fixture.observations.at(-1)).toBeNull());
+  await mark();
+  expect(fixture.markRead).not.toHaveBeenCalled();
+  blur();
 });

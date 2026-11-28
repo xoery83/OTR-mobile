@@ -234,11 +234,16 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
       };
     }, [load]),
   );
-  const refresh = useCallback(() => {
+  const refresh = useCallback(async () => {
     if (!active.current || generation !== getAccountGeneration()) return;
-    void load();
     setRefreshKey((value) => value + 1);
+    await load();
   }, [generation, load]);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullToRefresh = () => {
+    setPullRefreshing(true);
+    void refresh().finally(() => setPullRefreshing(false));
+  };
   useLayoutEffect(() => {
     bindRefresh?.(refresh);
     return () => bindRefresh?.(null);
@@ -355,7 +360,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         refreshControl={bindRefresh ? undefined : (
-          <RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colors.accent} />
+          <RefreshControl refreshing={pullRefreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
         )}
       >
         <ImportUpdatesSection

@@ -483,3 +483,26 @@ it("binds the hosted refresh without competing with the Sheet body dismissal ges
   );
   expect(nodes(render(props), "Input")[0].value).toBe("retained query");
 });
+
+it("keeps the native pull spinner idle during an automatic list read", async () => {
+  const { repository } = await setup();
+  const original = repository.list.bind(repository);
+  let finish!: () => void;
+  vi.spyOn(repository, "list").mockImplementation(async (...args) => {
+    await new Promise<void>((resolve) => { finish = resolve; });
+    return original(...args);
+  });
+  nodes(render(), "Input")[0].onChangeText("EMPTY_PAYLOAD");
+  render();
+  await flush();
+  expect(refreshControl(render()).refreshing).toBe(false);
+  finish();
+  await flush();
+
+  refreshControl(render()).onRefresh();
+  await flush();
+  expect(refreshControl(render()).refreshing).toBe(true);
+  finish();
+  await flush();
+  expect(refreshControl(render()).refreshing).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -48,51 +48,73 @@ export function ImportUpdatesSection({
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const visible = filter.category !== "MESSAGES";
-  const scope = `${generation}:${filter.currentTripId ?? "ACCOUNT"}:${batchId ?? "ALL"}`;
+  const scope = `${generation}:${filter.currentTripId ?? "ACCOUNT"}:${batchId ?? "ALL"}${jobId ? `:${jobId}` : ""}`;
   const [seen, setSeen] = useState<Record<string, string>>({});
   const [observed, setObserved] = useState<{
     scope: string;
     cards: UniversalImportUpdate[];
     localJobs: readonly CaptureJobReadModel[];
     context: AccountRequestContext;
+    settled: boolean;
+    ticket: number;
   } | null>(null);
   const [loading, setLoading] = useState(false),
     [failed, setFailed] = useState(false),
     [busy, setBusy] = useState(false),
     [refresh, setRefresh] = useState(0);
+  const committedScope = useRef(scope);
+  useLayoutEffect(() => {
+    committedScope.current = scope;
+  }, [scope]);
+  const completedScope = useRef<string | null>(null);
   const active = useRef(false),
     epoch = useRef(0),
     opening = useRef<number | null>(null);
   const current = (ticket: number) =>
-    active.current && epoch.current === ticket && generation === getAccountGeneration();
+    active.current && committedScope.current === scope && epoch.current === ticket &&
+    generation === getAccountGeneration();
   useFocusEffect(
     useCallback(() => {
       active.current = true;
       const ticket = ++epoch.current;
       setBusy(false);
       if (visible) {
-        setObserved(null);
+        const replacing = completedScope.current === scope;
+        if (!replacing) {
+          completedScope.current = null;
+          setObserved(null);
+        }
+        let next: NonNullable<typeof observed> | null = null;
+        const observe = (value: Omit<NonNullable<typeof observed>, "ticket">) => {
+          if (!current(ticket)) return;
+          const snapshot = { ...value, ticket };
+          next = snapshot;
+          if (!replacing) setObserved(snapshot);
+        };
         setLoading(true);
         setFailed(false);
         void readDefaultUniversalImportUpdates(
           filter.currentTripId,
           () => current(ticket),
-          (cards, context) => {
-            if (current(ticket))
-              setObserved((previous) => ({
-                scope,
-                cards,
-                context,
-                localJobs: previous?.scope === scope ? previous.localJobs : [],
-              }));
-          },
-          (localJobs, context) => {
-            if (current(ticket)) setObserved({ scope, cards: [], localJobs, context });
-          },
+          (cards, context) =>
+            observe({ scope, cards, context, localJobs: next?.localJobs ?? [], settled: false }),
+          (localJobs, context) => observe({ scope, cards: [], localJobs, context, settled: false }),
           batchId && jobId ? { batchId, jobId } : undefined,
         )
+          .then(() => {
+            if (!current(ticket)) return;
+            completedScope.current = next ? scope : null;
+            setObserved(next && { ...next, settled: true });
+          })
           .catch(() => {
-            if (current(ticket)) setFailed(true);
+            if (!current(ticket)) return;
+            epoch.current++;
+            opening.current = null;
+            completedScope.current = null;
+            setObserved(null);
+            setFailed(true);
+            setBusy(false);
+            setLoading(false);
           })
           .finally(() => {
             if (current(ticket)) setLoading(false);
@@ -108,14 +130,15 @@ export function ImportUpdatesSection({
     }, [visible, filter.currentTripId, generation, refresh, batchId, jobId, refreshKey]),
   );
   const loaded = observed?.scope === scope ? observed : null;
+  const revalidating = loading && loaded?.settled === true;
   const open = async (
     card: Pick<UniversalImportUpdate, "accountId" | "batchId" | "jobId" | "attention"> & {
       tripId: string | null;
     },
     notice?: UniversalImportUpdate,
   ) => {
-    if (!loaded || opening.current === epoch.current || !current(epoch.current)) return;
-    const ticket = epoch.current;
+    if (!loaded || opening.current === loaded.ticket || !current(loaded.ticket)) return;
+    const ticket = loaded.ticket;
     opening.current = ticket;
     setBusy(true);
     try {
@@ -188,8 +211,8 @@ export function ImportUpdatesSection({
           .includes(query),
     ) ?? [];
   const mark = async (selected: readonly UniversalImportUpdate[]) => {
-    if (!visible || !loaded || !current(epoch.current)) return;
-    const ticket = epoch.current;
+    if (!visible || !loaded || !current(loaded.ticket)) return;
+    const ticket = loaded.ticket;
     for (const card of selected) {
       if (!current(ticket)) return;
       await markDefaultUniversalImportUpdateRead(loaded.context, card);
@@ -229,7 +252,7 @@ export function ImportUpdatesSection({
               jobId: job.batch.jobId,
             });
           }}
-          disabled={busy || !job.availableActions.canReopen}
+          disabled={busy || revalidating || !job.availableActions.canReopen}
         />
       ),
     });
@@ -257,7 +280,7 @@ export function ImportUpdatesSection({
           at={at}
           isUnread={unread(card)}
           onPress={() => void open(card, card)}
-          disabled={busy}
+          disabled={busy || revalidating}
         />
       ),
     });
