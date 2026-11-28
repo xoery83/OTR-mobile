@@ -8,6 +8,7 @@ import {
 } from "../../src/domain/trip/tripCoreV2Mutation";
 import {
   validateCoreCommand,
+  isManualItemDocumentUnlink,
   type CoreCommand,
   type CoreCommandName,
 } from "../../src/domain/trip/tripCoreV2Commands";
@@ -361,7 +362,13 @@ export async function executeCoreCommandV2(
           : await managedWriteAdmission(actorAccountId, command);
         if (!admitted) throw Error("MCP_WRITE_ADMISSION_DENIED");
       }
-      const domainReceiptId = await tx.commit(mutation, receipt, canonicalIntent);
+      const receiptOnly =
+        outcome === "NO_CHANGE" && isManualItemDocumentUnlink(command);
+      const domainReceiptId = await tx.commit(
+        receiptOnly ? null : mutation,
+        receipt,
+        canonicalIntent,
+      );
       return (await tx.canReadReceipt(receipt))
         ? { projection: "FULL", domainReceiptId, receipt }
         : coreReceiptStatus(domainReceiptId, receipt);

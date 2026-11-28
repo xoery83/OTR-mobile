@@ -590,6 +590,55 @@ it("admits an owned P1 named pending schedule through the existing MANUAL gate",
   await expect(admit()).rejects.toThrow("CORE_CREATOR_REQUIRED");
 });
 
+it("allows an explicit owner MANUAL unlink on the existing gate and keeps managed MCP closed", async () => {
+  const f = fixture();
+  const query = f.lease.query;
+  f.lease.query = async (sql, params) =>
+    sql.includes("FROM public.trip_core_activation_gate WHERE singleton")
+      ? {
+          rows: [
+            {
+              runtime_enabled: true,
+              enabled_commands: [
+                ...normalP1Commands,
+                "CREATE_DOCUMENT_METADATA",
+                "RECONCILE_ITEM_DOCUMENTS",
+              ],
+              enabled_families: ["P1"],
+              enabled_admission_modes: ["MANUAL"],
+            },
+          ],
+        }
+      : query(sql, params);
+  const document = randomUUID();
+  const unlink = validateCoreCommand({
+    ...command(),
+    command: "RECONCILE_ITEM_DOCUMENTS",
+    baseVector: [
+      { kind: "DOCUMENT", id: document, revision: 1 },
+      { kind: "ITEM", id, revision: 2 },
+    ],
+    payload: { add: [], remove: [document] },
+  });
+  const graph = emptyCoreGraph();
+  graph.itinerary_events = [
+    { id, trip_id: trip, experience_family: "P1", owner_account_id: actor },
+  ];
+  const admit = (managedMcp?: true) =>
+    f.storage.withLockedCommand(
+      {
+        actorAccountId: actor,
+        tripId: trip,
+        operationId: operation,
+        baseVector: unlink.baseVector,
+        managedMcp,
+      },
+      (tx) => tx.verifyAdmission(unlink, "a".repeat(64), graph),
+    );
+  await expect(admit()).resolves.toBeUndefined();
+  await expect(admit(true)).rejects.toThrow("MCP_WRITE_ADMISSION_CLOSED");
+});
+
 it("accepts a reviewed Sparse P2 only through its exact source capability and owning admission", async () => {
   const f = fixture(),
     query = f.lease.query;

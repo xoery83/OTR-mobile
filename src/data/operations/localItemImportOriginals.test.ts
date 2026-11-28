@@ -502,3 +502,21 @@ it("projects only readable direct Item counts and does not infer Batch support",
   h.snapshot = null;
   await expect(scoped.metadata()).rejects.toThrow("DOCUMENTS_LOCAL_STATE_UNKNOWN");
 });
+
+it("keeps the original open from Document Details after one of its Item links is retired", async () => {
+  h.files.set(path, bytes);
+  const graph = h.snapshot!.graph;
+  const other = randomUUID();
+  graph.itinerary_events.push({ ...graph.itinerary_events[0], id: other });
+  graph.trip_item_document_links.push({ ...graph.trip_item_document_links[0], item_id: other });
+  graph.trip_item_document_links[0].active = false;
+
+  const document = await localItemImportOriginals(trip, undefined, 4);
+  expect(await document.relationships(id)).toMatchObject([{ id: other }]);
+  expect(await document.metadata()).toMatchObject([{ id, linkedItemCount: 1, localAvailable: true }]);
+  expect(await document.original(id)).toMatchObject({ bytes });
+  const unlinkedItem = await reader();
+  expect(await unlinkedItem.list()).toEqual([]);
+  const otherItem = await localItemImportOriginals(trip, other, 4);
+  expect(await otherItem.list()).toMatchObject([{ id }]);
+});

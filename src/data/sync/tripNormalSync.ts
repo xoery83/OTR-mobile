@@ -12,6 +12,7 @@ import {
   validateCoreCommand,
   isReviewedSourceCreate,
   isNormalManualCoreCommand,
+  isManualItemDocumentUnlink,
   isNormalImportCoreCommand,
   isNormalManualCreate,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -148,6 +149,7 @@ function cloudManualInstructionCommand(operation: Row): CoreCommand | null {
 }
 
 export function isManualLocalDocumentCommand(command: CoreCommand) {
+  if (isManualItemDocumentUnlink(command)) return true;
   if (!["MANUAL", "IMPORT"].includes(command.admission.mode)) return false;
   if (command.command === "CREATE_DOCUMENT_METADATA")
     return command.target.kind === "DOCUMENT";

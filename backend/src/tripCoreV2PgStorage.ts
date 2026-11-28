@@ -29,6 +29,7 @@ import {
   validateCoreCommand,
   isNormalImportCoreCommand,
   isNormalManualCoreCommand,
+  isManualItemDocumentUnlink,
 } from "../../src/domain/trip/tripCoreV2Commands";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type {
@@ -633,6 +634,8 @@ function createCorePgStorageOnLease(
           return locked;
         },
         async verifyAdmission(command, intent, graph) {
+          if (scope.managedMcp && isManualItemDocumentUnlink(command))
+            throw new Error("MCP_WRITE_ADMISSION_CLOSED");
           const sourceP1 =
             gateMode?.sustainedDev &&
             gateMode.reviewedP1 &&

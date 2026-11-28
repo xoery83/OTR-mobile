@@ -717,6 +717,29 @@ export function isNormalManualCreate(command: CoreCommand) {
     (command.command === "CREATE_ITEM" || command.command === "CREATE_SPARSE_FLIGHT")
   );
 }
+export function isManualItemDocumentUnlink(command: CoreCommand) {
+  if (
+    command.command !== "RECONCILE_ITEM_DOCUMENTS" ||
+    command.admission.mode !== "MANUAL" ||
+    command.target.kind !== "ITEM"
+  )
+    return false;
+  const { add, remove } = command.payload as { add: string[]; remove: string[] };
+  return (
+    add.length === 0 &&
+    remove.length === 1 &&
+    command.baseVector.length === 2 &&
+    command.baseVector.some(
+      (base) =>
+        base.kind === "ITEM" && base.id === command.target.id && base.revision !== null,
+    ) &&
+    command.baseVector.some(
+      (base) =>
+        base.kind === "DOCUMENT" && base.id === remove[0] && base.revision !== null,
+    )
+  );
+}
+
 export function isNormalManualCoreCommand(command: CoreCommand, family?: string) {
   if (command.admission.mode !== "MANUAL") return false;
   if (command.command === "LINK_EXPENSE" || command.command === "UNLINK_EXPENSE")
@@ -729,6 +752,7 @@ export function isNormalManualCoreCommand(command: CoreCommand, family?: string)
   if (isNormalManualCreate(command) || command.command === "CREATE_DOCUMENT_METADATA")
     return true;
   if (command.command === "RECONCILE_ITEM_DOCUMENTS") {
+    if (isManualItemDocumentUnlink(command)) return true;
     const payload = command.payload as { add: string[]; remove: string[] };
     return (
       payload.add.length > 0 &&
