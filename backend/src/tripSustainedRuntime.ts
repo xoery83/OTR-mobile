@@ -166,6 +166,7 @@ export function createSustainedDevTripPorts(
           read: {
             people: guardRead(ports.core.read.people),
             items: guardRead(ports.core.read.items),
+            advisoryAccess: guardRead(ports.core.read.advisoryAccess),
             itemSnapshot: guardRead(ports.core.read.itemSnapshot),
             itemLifecycle: guardRead(ports.core.read.itemLifecycle),
             betaCapabilityContext: guardRead(ports.core.read.betaCapabilityContext),

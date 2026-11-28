@@ -108,7 +108,7 @@ export function ImportExceptionReviewScreen({
           batch,
           submission ? "IMPORT" : "MANUAL",
         );
-        const plan = review.batch(state.candidates);
+        const plan = review.batch(state.candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
         const unknown = await readV3UnknownCandidates(
           batch,
           plan.flatMap((row) => row.members),

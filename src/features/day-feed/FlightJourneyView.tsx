@@ -123,11 +123,13 @@ export function FlightLegRow({
 type SingleFlightLeg = Omit<FlightLegRead, "flight"> & {
   flight: { authored: FlightSegmentDraft };
   pending?: boolean;
+  onOpen?: () => void;
 };
 export function FlightJourneyView(
   props: (
     | { journey: FlightJourneyRead }
     | { single: SingleFlightLeg; facts: BookingAssociations }
+    | { manualJourney: { legs: readonly SingleFlightLeg[] }; facts: BookingAssociations }
   ) & { instant?: string },
 ) {
   const clock = useMinuteClock(null);
@@ -135,8 +137,13 @@ export function FlightJourneyView(
   const facts = "facts" in props ? props.facts : props.journey;
   useUiLocale();
   const s = useThemedStyles(styles),
-    legs = "single" in props ? [props.single] : props.journey.legs;
-  const route = legs.length
+    legs =
+      "single" in props
+        ? [props.single]
+        : "manualJourney" in props
+          ? props.manualJourney.legs
+          : props.journey.legs;
+  const route = !("manualJourney" in props) && legs.length
     ? [
         "authored" in legs[0].flight
           ? legs[0].flight.authored.originCode
@@ -158,10 +165,12 @@ export function FlightJourneyView(
           {t("bookingRead.flightJourney")}
         </UiText>
         <UiText style={s.meta}>
-          {t(legs.length === 1 ? "bookingRead.legCountOne" : "bookingRead.legCount", {
-            count: legs.length,
-            connections: Math.max(0, legs.length - 1),
-          })}
+          {"manualJourney" in props
+            ? t("manualFlight.journeyLegCount", { count: legs.length })
+            : t(legs.length === 1 ? "bookingRead.legCountOne" : "bookingRead.legCount", {
+                count: legs.length,
+                connections: Math.max(0, legs.length - 1),
+              })}
         </UiText>
       </View>
       <View style={s.legs}>
@@ -204,12 +213,17 @@ export function FlightJourneyView(
                   </UiText>
                 ) : null}
               </View>
-              {action ? (
+              {action || ("onOpen" in leg && leg.onOpen) ? (
                 <View style={s.icons}>
-                  <BookingGlyph
-                    kind={context === "TODAY" ? "navigate" : "map"}
-                    onPress={action}
-                  />
+                  {"onOpen" in leg && leg.onOpen ? (
+                    <BookingGlyph kind="detail" onPress={leg.onOpen} />
+                  ) : null}
+                  {action && (
+                    <BookingGlyph
+                      kind={context === "TODAY" ? "navigate" : "map"}
+                      onPress={action}
+                    />
+                  )}
                 </View>
               ) : null}
               {journey?.legs[index + 1] &&

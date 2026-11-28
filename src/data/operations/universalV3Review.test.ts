@@ -807,6 +807,58 @@ it("Slice 3 batch: complete NEW, missing facts, ABSTAIN and title ambiguity rema
     ),
   ).toBe(true);
 });
+it("new submissions keep two Items under a shared Booking and share their original without merging", () => {
+  const f = fixture();
+  const confirmation = { provider: "One operator", confirmation_code: "ABC123" };
+  const capabilities = {
+    ...f.capabilities,
+    enabledAdmissionModes: [
+      "MANUAL",
+      "IMPORT",
+    ] as CoreCapabilities["enabledAdmissionModes"],
+  };
+  const first = { ...f.candidate, fields: { ...f.candidate.fields, ...confirmation } };
+  const second = {
+    ...first,
+    candidateId: randomUUID(),
+    fields: { ...first.fields, "activity.date": "2026-12-16" },
+  };
+  const input = {
+    model: f.model,
+    candidates: [first, second],
+    snapshot: f.snapshot(),
+    capabilities,
+  };
+  expect(planUniversalV3Batch(input)).toMatchObject([
+    { disposition: "REVIEW", reason: "conflict" },
+  ]);
+  const result = planUniversalV3Batch({ ...input, itemIdentity: "CANDIDATE" });
+  expect(result).toHaveLength(2);
+  expect(result.map(({ disposition }) => disposition)).toEqual(["NEW", "NEW"]);
+  const plans = result.map(({ candidate, decision }) =>
+    planUniversalV3Review({
+      ...input,
+      candidate,
+      decision: decision!,
+      admissionMode: "IMPORT",
+    }),
+  );
+  expect(new Set(plans.map(({ targetId }) => targetId)).size).toBe(2);
+  const links = plans.map(({ commands }) =>
+    commands.find(({ command }) => command === "RECONCILE_ITEM_DOCUMENTS")!,
+  );
+  expect(new Set(links.map(({ operationId }) => operationId)).size).toBe(2);
+  for (const link of links)
+    expect(link.payload).toMatchObject({ add: first.documentIds });
+  expect(
+    planUniversalV3Batch({
+      ...input,
+      candidates: [second, first],
+      itemIdentity: "CANDIDATE",
+    }),
+  ).toEqual(result);
+});
+
 it("Slice 3 batch: stable supplier identity aggregates documents; conflicting facts require Review", () => {
   const f = fixture(),
     capabilities = {

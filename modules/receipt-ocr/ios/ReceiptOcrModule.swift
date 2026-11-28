@@ -41,6 +41,27 @@ public class ReceiptOcrModule: Module {
       return FlightPdfExtractor.extract(data)
     }
 
+    AsyncFunction("rasterizeAiFormPdfPage") { (data: Data, page: Int) -> String in
+      guard data.count <= 10 * 1024 * 1024, page > 0,
+            let document = PDFDocument(data: data), !document.isLocked,
+            let pdfPage = document.page(at: page - 1) else {
+        throw NSError(domain: "OTR_AI_FORM_PDF_PAGE", code: 1)
+      }
+      let bounds = pdfPage.bounds(for: .cropBox)
+      guard bounds.width.isFinite, bounds.height.isFinite,
+            bounds.width > 0, bounds.height > 0 else {
+        throw NSError(domain: "OTR_AI_FORM_PDF_PAGE", code: 2)
+      }
+      let scale = 1600 / max(bounds.width, bounds.height)
+      let size = CGSize(width: max(1, bounds.width * scale), height: max(1, bounds.height * scale))
+      let image = pdfPage.thumbnail(of: size, for: .cropBox)
+      guard let jpeg = image.jpegData(compressionQuality: 0.8),
+            jpeg.count <= 2 * 1024 * 1024 else {
+        throw NSError(domain: "OTR_AI_FORM_PDF_PAGE", code: 3)
+      }
+      return jpeg.base64EncodedString()
+    }
+
     AsyncFunction("extractCaptureLocal") { (data: Data, mediaType: String) -> [String: Any] in
       return CaptureLocalExtractor.extract(data, mediaType: mediaType)
     }

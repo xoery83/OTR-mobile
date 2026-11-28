@@ -139,6 +139,7 @@ vi.mock("@/data/repositories/localManualFlightRepository", () => ({
 }));
 const props = {
   tripId: "trip-a",
+  journeyMode: undefined as "CREATE" | undefined,
   initialDate: null as string | null,
   tripStartDate: null as string | null,
   onDirtyChange: vi.fn(),
@@ -191,6 +192,7 @@ beforeEach(() => {
   hostedIntent = null;
   props.initialDate = null;
   props.tripStartDate = null;
+  props.journeyMode = undefined;
 });
 async function ready(
   save: (...args: any[]) => Promise<any> = vi.fn(async () => ({
@@ -405,4 +407,53 @@ it("keeps existing named-only participant choices when People retains an unnamed
   expect(node("SEGMENT_FIELDS").participantOptions).toEqual([
     { personId: "person-a", displayName: "Case A" },
   ]);
+});
+
+it("saves an explicit journey only after both original segments commit and retries only the failed leg", async () => {
+  props.journeyMode = "CREATE";
+  const group = { id: "journey", memberIds: [], revision: null };
+  const first = { itemId: "one", persistence: "FORMAL_MANUAL" };
+  const second = { itemId: "two", persistence: "FORMAL_MANUAL" };
+  const repo = {
+    journeyDraft: vi.fn(async () => group),
+    createDraft: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second),
+    save: vi
+      .fn()
+      .mockResolvedValueOnce({ status: "LOCAL_COMMITTED", itemId: "one" })
+      .mockRejectedValueOnce(new Error("temporary queue failure"))
+      .mockResolvedValueOnce({ status: "LOCAL_COMMITTED", itemId: "two" }),
+    saveJourney: vi.fn(async () => group.id),
+  };
+  state.factory.mockResolvedValue(repo);
+  render();
+  await flush();
+  render();
+  node("SEGMENT_FIELDS").onChange({
+    flightNumberLiteral: "NZ100",
+    departureDate: "2027-03-01",
+  });
+  render();
+  node("manualFlight.addToJourney").onPress();
+  render();
+  state.nodes
+    .filter((entry) => entry.label === "SEGMENT_FIELDS")[1]
+    .onChange({
+      flightNumberLiteral: "NZ101",
+      departureDate: "2027-03-02",
+    });
+  render();
+  node("tripCreate.saveItem").onPress();
+  await flush();
+  expect(render()).toContain("manualFlight.legFailed");
+  expect(repo.saveJourney).not.toHaveBeenCalled();
+  expect(props.onSaved).not.toHaveBeenCalled();
+  node("tripCreate.saveItem").onPress();
+  await flush();
+  expect(repo.save.mock.calls.map(([draft]) => draft)).toEqual([first, second, second]);
+  expect(repo.saveJourney).toHaveBeenCalledExactlyOnceWith(
+    group,
+    ["one", "two"],
+    expect.any(Function),
+  );
+  expect(props.onSaved).toHaveBeenCalledExactlyOnceWith("one");
 });

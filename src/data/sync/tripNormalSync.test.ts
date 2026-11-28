@@ -1298,3 +1298,44 @@ function instructionQueueRow(f: ReturnType<typeof fixture>) {
     },
   };
 }
+
+it("selects the independent Flight Journey operation from the original Trip queue", async () => {
+  const f = fixture();
+  const operationId = randomUUID();
+  const journeyId = randomUUID();
+  const itemIds = [randomUUID(), randomUUID()];
+  const command = {
+    contractVersion: 2,
+    intentVersion: 2,
+    operationId,
+    tripId: f.tripId,
+    command: "SET_FLIGHT_JOURNEY",
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+    target: { kind: "FLIGHT_JOURNEY", id: journeyId },
+    baseVector: [
+      { kind: "FLIGHT_JOURNEY", id: journeyId, revision: null },
+      ...[...itemIds].sort().map((id) => ({ kind: "ITEM", id, revision: 2 })),
+    ],
+    payload: { itemIds },
+  };
+  f.deps.database.getAllAsync.mockResolvedValueOnce([
+    {
+      id: operationId,
+      trip_id: f.tripId,
+      entity_id: journeyId,
+      idempotency_key: operationId,
+      entity_type: "TRIP_CORE_V2",
+      operation_type: "CORE_V2_COMMAND",
+      status: "DEPENDENCY_BLOCKED",
+      payload_json: JSON.stringify(command),
+    },
+  ]);
+  f.deps.participantsReady.mockResolvedValue(true);
+  await f.run();
+  expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.accountId,
+    tripId: f.tripId,
+    operationId,
+  });
+  expect(f.deps.isManualItem).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { unknownP5Identity } from "@/domain/trip/p5Identity";
 import { hasAcceptedManualCreate } from "./acceptedManualCreate";
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
@@ -71,6 +72,7 @@ export const manualTransportFieldsSchema = z
 export type ManualTransportFields = z.infer<typeof manualTransportFieldsSchema>;
 export type ManualTransportDraft = Readonly<{
   mode: "CREATE" | "EDIT";
+  baseRevision: number | null;
   itemId: string;
   fields: ManualTransportFields;
   participantOptions: readonly { personId: string; displayName: string }[];
@@ -118,7 +120,9 @@ function serviceFor(snapshot: Snapshot, itemId: string) {
   if (rows.length !== 1) throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
   return serviceSchema.parse(
     Object.fromEntries(
-      Object.keys(serviceSchema.shape).map((key) => [key, rows[0][key]]),
+      Object.keys(serviceSchema.shape)
+        .filter((key) => rows[0][key] !== undefined)
+        .map((key) => [key, rows[0][key]]),
     ),
   );
 }
@@ -252,6 +256,7 @@ export function createManualTransportRepository(
         );
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
+          baseRevision: row ? Number(row.semantic_revision) : null,
           itemId: itemId ?? newId(),
           fields: structuredClone(fields),
           participantOptions: members
@@ -283,6 +288,7 @@ export function createManualTransportRepository(
     async save(
       draft: ManualTransportDraft,
       input: ManualTransportFields,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ): Promise<ManualTransportSaveResult> {
       const retained = drafts.get(draft);
       if (!retained) throw new Error("MANUAL_TRANSPORT_DRAFT_UNAVAILABLE");
@@ -392,12 +398,7 @@ export function createManualTransportRepository(
               service_key: state.serviceKey,
               transport_subtype: fields.transportType,
               attribution: "UNSPECIFIED" as const,
-              operator_namespace: "NAME" as const,
-              operator_issuer: "",
-              operator_value: "",
-              operator_literal: "",
-              service_number: "",
-              service_literal: "",
+              ...unknownP5Identity(),
               codeshare_operating_key: null,
             };
         const service = { ...storedService, transport_subtype: fields.transportType };
@@ -503,7 +504,7 @@ export function createManualTransportRepository(
             };
           },
         };
-      });
+      }, originals);
     },
   };
 }

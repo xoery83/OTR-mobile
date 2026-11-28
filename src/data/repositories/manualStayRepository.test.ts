@@ -1,4 +1,3 @@
-import { corePlaceSchema } from "../../domain/trip/tripCoreV2";
 import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
 import { withAccountApplyGate } from "../auth/accountRequestContext";
 import { validateCoreCommand } from "../../domain/trip/tripCoreV2Commands";
@@ -1392,9 +1391,7 @@ it("P3 mixed Edit permits the existing five ITEM edits plus two Instruction comm
       },
     }),
     item("SET_ITEM_PLACE", 3, {
-      place: Object.fromEntries(
-        Object.keys(corePlaceSchema.shape).map((k) => [k, row[k]]),
-      ),
+      place: { authored_label: "Updated entrance" },
     }),
     item("SET_ITEM_PARTICIPATION", 4, {
       participation: { mode: "SELF", people: [], selfPersonId: row.self_person_id },

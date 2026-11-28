@@ -16,6 +16,13 @@ N29 is the reference example. The Day Header uses ordinary saved structured Plac
 
 Each work-package report includes a short **Simplification** section covering unnecessary complexity found, any removal or consolidation and its effect on code, interfaces, dependencies or interactions, and protections retained. If there was no finding, record that directly. Native maintains this decision and the shared engineering guidance.
 
+## Owner decision · Import form attachment scope
+
+**TYPE_SCOPED附件识别仅支持 P2–P5。P1/P6 为 NOT REQUIRED — Owner Product Decision。**
+P1/P6 通常没有标准预订单，表单内自动识别附件的价值较低。该决定保留
+UNIVERSAL 对合法 P1/P6 事项的识别，以及两类事项原有的普通附件关联。
+从 Beta 阻塞、未完成项和延期项中移除 P1/P6 表单内附件识别。
+
 ## Historical G0/G1 register
 
 Date: 2026-10-11 (Pacific/Auckland). Status: **G0/G1 audit complete; proposed changes require Owner Review.**

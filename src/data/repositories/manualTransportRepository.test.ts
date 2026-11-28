@@ -192,11 +192,11 @@ it("creates true departure-only NTC Segment, cold reads Notes, and never fills a
     zone_id: null,
   });
   expect(command.payload.service).toMatchObject({
-    operator_issuer: "",
-    operator_value: "",
-    operator_literal: "",
-    service_number: "",
-    service_literal: "",
+    operator_issuer: null,
+    operator_value: null,
+    operator_literal: null,
+    service_number: null,
+    service_literal: null,
   });
   expect((await f.days.trip(f.tripId)).localManual?.items[0].itemId).toBe(d.itemId);
   expect(
@@ -384,6 +384,16 @@ it("preserves service fields, endpoint seconds/full spatial data and annotations
   };
   const service = {
     ...create.payload.service,
+    operator_namespace: "NAME",
+    identity_state: {
+      version: 1,
+      fields: Object.fromEntries(
+        Object.keys(create.payload.service.identity_state.fields).map((key) => [
+          key,
+          "KNOWN",
+        ]),
+      ),
+    },
     operator_issuer: "Retained issuer",
     operator_value: "Rail operator",
     operator_literal: "Original operator",

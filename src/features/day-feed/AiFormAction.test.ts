@@ -1,0 +1,219 @@
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, expect, it, vi } from "vitest";
+import { AiFormAction } from "./AiFormAction";
+import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
+
+const runtime = vi.hoisted(() => ({
+  state: [] as unknown[],
+  refs: [] as { current: unknown }[],
+  effects: [] as unknown[],
+  stateIndex: 0,
+  refIndex: 0,
+  effectIndex: 0,
+  actions: new Map<string, () => void>(),
+  inputs: new Map<string, (text: string) => void>(),
+  requestFormAdvice: vi.fn(),
+}));
+
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useState(initial: unknown) {
+    const i = runtime.stateIndex++;
+    if (!(i in runtime.state))
+      runtime.state[i] = typeof initial === "function" ? initial() : initial;
+    return [
+      runtime.state[i],
+      (next: unknown) => {
+        runtime.state[i] = next;
+      },
+    ];
+  },
+  useRef(initial: unknown) {
+    return (runtime.refs[runtime.refIndex++] ??= { current: initial });
+  },
+  useLayoutEffect(effect: () => () => void, deps: unknown[]) {
+    const i = runtime.effectIndex++;
+    if (!(i in runtime.effects)) {
+      runtime.effects[i] = deps;
+      effect();
+    }
+  },
+}));
+vi.mock("react-native", () => ({
+  View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+}));
+vi.mock("@/ui/useUiLocale", () => ({ useUiLocale() {} }));
+vi.mock("@/ui/controls", () => ({
+  UiButton: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress(): void;
+    disabled?: boolean;
+  }) => {
+    if (!disabled) runtime.actions.set(label, onPress);
+    return null;
+  },
+  UiText: ({ children }: { children: ReactNode }) =>
+    createElement("span", null, children),
+}));
+vi.mock("@/ui/forms", () => ({
+  UiTextInput: ({
+    accessibilityLabel,
+    onChangeText,
+  }: {
+    accessibilityLabel: string;
+    onChangeText(text: string): void;
+  }) => {
+    runtime.inputs.set(accessibilityLabel, onChangeText);
+    return null;
+  },
+}));
+vi.mock("@/data/api/aiFormTransport", () => ({
+  requestFormAdvice: runtime.requestFormAdvice,
+}));
+
+const advisory = (...titles: string[]) => ({
+  coverage: "COMPLETE",
+  objects: titles.map((title, index) => ({
+    ref: `o${index}`,
+    sourceIds: ["text"],
+    fields: { title, location: "Harbour" },
+    uncertainFields: [],
+    observations: [],
+  })),
+  sources: [{ id: "text", label: "Pasted text" }],
+});
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+const press = (label: string) => runtime.actions.get(label)!();
+const fixture = (
+  binding: AiBinding = { mode: "CREATE" },
+  flight?: { flightNumber: string; departureDate: string },
+) => {
+  let fields = { title: "My stay", location: "" };
+  const actions = {
+    applied: vi.fn((changes: Partial<typeof fields>) => {
+      fields = { ...fields, ...changes };
+    }),
+    additional: vi.fn(),
+  };
+  const render = () => {
+    runtime.stateIndex = runtime.refIndex = runtime.effectIndex = 0;
+    runtime.actions.clear();
+    runtime.inputs.clear();
+    return renderToStaticMarkup(
+      createElement(AiFormAction<typeof fields>, {
+        tripId: "trip",
+        family: flight ? "P2" : "P3",
+        flight,
+        binding,
+        disabled: false,
+        fields: () => fields,
+        apply: actions.applied,
+        isCurrent: () => true,
+        touched: () => new Set<string>(),
+        additional: actions.additional,
+      }),
+    );
+  };
+  render();
+  if (!flight) {
+    press("Fill from booking details");
+    render();
+    runtime.inputs.get("Paste booking details")!("Synthetic booking");
+    render();
+  }
+  return { ...actions, render, fields: () => fields };
+};
+
+beforeEach(() => {
+  runtime.state = [];
+  runtime.refs = [];
+  runtime.effects = [];
+  runtime.requestFormAdvice.mockReset();
+});
+
+it("starts only on click, fills blanks and presents one conflict decision with undo", async () => {
+  const editor = fixture();
+  expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
+  runtime.requestFormAdvice.mockResolvedValue(advisory("Scanned stay", "Other stay"));
+  press("Analyze with AI");
+  await settle();
+  expect(editor.fields()).toEqual({ title: "My stay", location: "Harbour" });
+  expect(editor.additional).toHaveBeenCalledWith([
+    expect.objectContaining({
+      object: expect.objectContaining({ ref: "o1" }),
+      originals: [expect.objectContaining({ mediaType: "text/plain" })],
+    }),
+  ]);
+  editor.render();
+  press("Replace these values");
+  expect(editor.fields().title).toBe("Scanned stay");
+  editor.render();
+  press("Undo filled values");
+  expect(editor.fields()).toEqual({ title: "My stay", location: "" });
+});
+
+it("lets Edit choose the target's suggestion before retaining other objects separately", async () => {
+  const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 });
+  runtime.requestFormAdvice.mockResolvedValue(advisory("Other stay", "Existing stay"));
+  press("Analyze with AI");
+  await settle();
+  expect(editor.applied).not.toHaveBeenCalled();
+  editor.render();
+  press("Suggestion 2");
+  editor.render();
+  press("Use selected suggestion");
+  expect(editor.fields()).toEqual({ title: "My stay", location: "Harbour" });
+  expect(editor.additional).toHaveBeenCalledWith([
+    expect.objectContaining({ object: expect.objectContaining({ ref: "o0" }) }),
+  ]);
+});
+
+it("keeps the draft unchanged when an empty or cancelled request returns", async () => {
+  const editor = fixture();
+  runtime.requestFormAdvice.mockResolvedValueOnce(advisory());
+  press("Analyze with AI");
+  await settle();
+  expect(editor.render()).toContain("No matching items");
+  expect(editor.applied).not.toHaveBeenCalled();
+
+  let resolve!: (result: ReturnType<typeof advisory>) => void;
+  runtime.requestFormAdvice.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  press("Analyze with AI");
+  await settle();
+  editor.render();
+  press("Cancel");
+  resolve(advisory("Late"));
+  await settle();
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.additional).not.toHaveBeenCalled();
+});
+
+it("keeps multiple Flight Search matches as references after a single click", async () => {
+  const editor = fixture(
+    { mode: "CREATE" },
+    { flightNumber: "NZ1", departureDate: "2026-12-12" },
+  );
+  expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
+  runtime.requestFormAdvice.mockResolvedValue(advisory("One source", "Another source"));
+  press("Search for flight details");
+  await settle();
+  expect(editor.render()).toContain("Another source");
+  expect(runtime.requestFormAdvice).toHaveBeenCalledTimes(1);
+  expect(runtime.requestFormAdvice.mock.calls[0][1]).toMatchObject({
+    trigger: "USER_CLICK",
+    flightNumber: "NZ1",
+    departureDate: "2026-12-12",
+  });
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.additional).not.toHaveBeenCalled();
+});

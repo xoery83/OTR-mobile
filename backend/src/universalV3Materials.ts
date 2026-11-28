@@ -39,15 +39,18 @@ export function projectUniversalV3Candidates(
       if (
         (manifest.family && kind !== manifest.family) ||
         !subtypes[kind].includes(subtype) ||
-        Object.keys(fields).some((key) => !allowedPaths[kind].has(key)) ||
         inputs.some((index) => index >= manifest.files.length)
       )
         return [];
+      const supported = Object.entries(fields).filter(([key]) =>
+        allowedPaths[kind].has(key),
+      );
+      if (!supported.length) return [];
       return [
         {
           kind,
           subtype,
-          fields,
+          fields: Object.fromEntries(supported),
           documentIds: [...new Set(inputs)].map(
             (index) => manifest.files[index].documentId,
           ),

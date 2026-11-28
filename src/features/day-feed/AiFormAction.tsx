@@ -1,0 +1,472 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { Linking, View } from "react-native";
+import { ApiClientError } from "@/data/api/client";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
+import { createUuid } from "@/domain/localId";
+import {
+  flightRequest,
+  type AiAdvice,
+  type AiBinding,
+  type AiFamily,
+  type AiMaterial,
+} from "@/domain/intelligence/aiFormContracts";
+import { UiButton, UiText } from "@/ui/controls";
+import { UiTextInput } from "@/ui/forms";
+import { t } from "@/ui/locale";
+import { useUiLocale } from "@/ui/useUiLocale";
+import {
+  makePastedOriginal,
+  planFormPopulation,
+  type FormSuggestion,
+} from "./aiFormPopulation";
+
+export const aiFormEnabled = process.env.EXPO_PUBLIC_OTR_AI_FORM_ENABLED === "true";
+
+function priorValues<T extends object>(fields: T, patch: Partial<T>): Partial<T> {
+  return Object.fromEntries(
+    Object.keys(patch).map((key) => [key, fields[key as keyof T]]),
+  ) as Partial<T>;
+}
+
+export function AiDraftReferences({
+  suggestion,
+  rentalCreate = false,
+}: {
+  suggestion?: FormSuggestion;
+  rentalCreate?: boolean;
+}) {
+  useUiLocale();
+  const object = suggestion?.object;
+  if (!object) return null;
+  const observations = object.observations.map(({ label, value }) =>
+    t("aiForm.observation", { label, value }),
+  );
+  const uncertain = Object.entries(object.fields).flatMap(([path, value]) =>
+    typeof value === "string"
+      ? object.uncertainFields.includes(path)
+        ? [value]
+        : []
+      : value &&
+          (rentalCreate ||
+            object.uncertainFields.some((field) => field.startsWith(`${path}.`)))
+        ? Object.entries(value).flatMap(([key, detail]) =>
+            detail && (rentalCreate || object.uncertainFields.includes(`${path}.${key}`))
+              ? [detail]
+              : [],
+          )
+        : [],
+  );
+  const references = [...observations, ...uncertain];
+  return references.length ? (
+    <View>
+      <UiText>{t("aiForm.references")}</UiText>
+      {references.map((entry, index) => (
+        <UiText key={index}>{entry}</UiText>
+      ))}
+    </View>
+  ) : null;
+}
+
+export function AiFormAction<T extends object>({
+  tripId,
+  family,
+  binding,
+  disabled,
+  fields,
+  apply,
+  isCurrent,
+  touched,
+  flight,
+  untouchedTransportDefault,
+  additional,
+}: {
+  tripId: string;
+  family: AiFamily;
+  binding: AiBinding;
+  disabled: boolean;
+  fields(): T | null;
+  apply(patch: Partial<T>, suggestion?: FormSuggestion): void;
+  isCurrent(): boolean;
+  touched(): ReadonlySet<string>;
+  flight?: { flightNumber: string; departureDate: string };
+  untouchedTransportDefault?: boolean;
+  additional?(suggestions: FormSuggestion[]): void;
+}) {
+  useUiLocale();
+  const [formId] = useState(createUuid);
+  const [text, setText] = useState("");
+  const [original, setOriginal] = useState<ManualFormOriginal>();
+  const [page, setPage] = useState("");
+  const [activity, setActivity] = useState<"ANALYZE" | "PICK">();
+  const working = activity !== undefined;
+  const [failure, setFailure] = useState<number>();
+  const [advice, setAdvice] = useState<AiAdvice>();
+  const [expanded, setExpanded] = useState(false);
+  const [choice, setChoice] = useState<number>();
+  const [used, setUsed] = useState(false);
+  const [undo, setUndo] = useState<{ expected: T; previous: Partial<T> }>();
+  const [references, setReferences] = useState<string[]>([]);
+  const [pending, setPending] = useState<{
+    fields: T;
+    patch: Partial<T>;
+    conflicts: string[];
+  }>();
+  const request = useRef<AbortController | null>(null);
+  const generation = useRef(getAccountGeneration());
+  const live = useRef(false);
+  const identity = JSON.stringify([tripId, family, binding, flight]);
+  const bindingRef = useRef(identity);
+  useLayoutEffect(() => {
+    bindingRef.current = identity;
+    live.current = true;
+    return () => {
+      live.current = false;
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [identity]);
+  const current = () =>
+    live.current &&
+    bindingRef.current === identity &&
+    generation.current === getAccountGeneration() &&
+    isCurrent();
+
+  const receive = (response: AiAdvice, index: number, includeOther: boolean) => {
+    const snapshot = fields();
+    const selected = response.objects[index];
+    if (!snapshot || !selected || !current()) return;
+    const pasted = text.trim() ? makePastedOriginal(t("aiForm.pasted"), text) : undefined;
+    const suggest = (object: FormSuggestion["object"]): FormSuggestion => ({
+      object,
+      originals: flight
+        ? []
+        : [
+            ...(pasted && object.sourceIds.includes("text") ? [pasted] : []),
+            ...(original &&
+            object.sourceIds.some((id) => id === "file" || id.startsWith("file-"))
+              ? [original]
+              : []),
+          ],
+    });
+    const suggestion = suggest(selected);
+    const plan = planFormPopulation(snapshot, suggestion.object, touched(), {
+      automatic: !!flight,
+      untouchedTransportDefault:
+        untouchedTransportDefault && !touched().has("transportType"),
+    });
+    setReferences(plan.references);
+    apply(plan.blank, flight ? undefined : suggestion);
+    const filled = fields();
+    if (filled && filled !== snapshot && Object.keys(plan.blank).length)
+      setUndo({ expected: filled, previous: priorValues(snapshot, plan.blank) });
+    if (includeOther) {
+      additional?.(response.objects.filter((_, i) => i !== index).map(suggest));
+    }
+    setUsed(true);
+    const after = fields();
+    if (after && plan.conflicts.length)
+      setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
+  };
+  const analyze = async () => {
+    const snapshot = fields();
+    if (disabled || request.current || !snapshot || !current()) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const active = () =>
+      current() && request.current === controller && !controller.signal.aborted;
+    setActivity("ANALYZE");
+    setUndo(undefined);
+    setFailure(undefined);
+    setAdvice(undefined);
+    setChoice(undefined);
+    setPending(undefined);
+    setUsed(false);
+    setReferences([]);
+    try {
+      const header = {
+        version: "otr.form-assist/1" as const,
+        requestId: createUuid(),
+        formId,
+        binding,
+      };
+      const materials: AiMaterial[] = [];
+      if (!flight) {
+        if (text.trim())
+          materials.push({ kind: "TEXT", id: "text", label: t("aiForm.pasted"), text });
+        if (original) {
+          const { aiFormFileMaterials } = await import("@/native/aiFormMaterial");
+          materials.push(
+            ...(await aiFormFileMaterials(original, page, 5 - materials.length)),
+          );
+        }
+      }
+      if (!active() || fields() !== snapshot) return;
+      const { requestFormAdvice } = await import("@/data/api/aiFormTransport");
+      if (!active() || fields() !== snapshot) return;
+      const response = await requestFormAdvice(
+        tripId,
+        flight
+          ? { ...header, ...flight, trigger: "USER_CLICK" }
+          : { ...header, family, materials },
+        controller.signal,
+      );
+      if (!active()) return;
+      setAdvice(response);
+      if (fields() !== snapshot) {
+        setFailure(409);
+        setAdvice(undefined);
+        return;
+      }
+      if (
+        response.objects.length === 1 ||
+        (!flight &&
+          binding.mode === "CREATE" &&
+          additional &&
+          response.objects.length > 1)
+      )
+        receive(response, 0, !flight);
+    } catch (error) {
+      if (active()) setFailure(error instanceof ApiClientError ? (error.status ?? 0) : 0);
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        if (current()) setActivity(undefined);
+      }
+    }
+  };
+  const editInput = (change: () => void) => {
+    change();
+    setAdvice(undefined);
+    setChoice(undefined);
+    setPending(undefined);
+    setFailure(undefined);
+    setReferences([]);
+  };
+  const pick = async () => {
+    if (disabled || working || request.current || !current()) return;
+    setActivity("PICK");
+    try {
+      const { pickAiFormOriginal } = await import("@/native/aiFormMaterial");
+      const file = await pickAiFormOriginal();
+      if (file && current())
+        editInput(() => {
+          setOriginal(file);
+          setPage("");
+        });
+    } catch {
+      if (current()) setFailure(422);
+    } finally {
+      if (current()) setActivity(undefined);
+    }
+  };
+  const flightValid =
+    !flight ||
+    flightRequest.safeParse({
+      version: "otr.form-assist/1",
+      requestId: formId,
+      formId,
+      binding,
+      trigger: "USER_CLICK",
+      ...flight,
+    }).success;
+  if (!flight && !expanded)
+    return (
+      <UiButton
+        label={t("aiForm.open")}
+        variant="secondary"
+        disabled={disabled}
+        onPress={() => setExpanded(true)}
+      />
+    );
+  return (
+    <View>
+      {!flight && (
+        <>
+          <UiTextInput
+            value={text}
+            placeholder={t("aiForm.text")}
+            accessibilityLabel={t("aiForm.text")}
+            editable={!disabled && !working}
+            multiline
+            maxLength={32768}
+            onChangeText={(value) => editInput(() => setText(value))}
+          />
+          <UiButton
+            variant="secondary"
+            label={t("aiForm.chooseFile")}
+            disabled={disabled || working}
+            onPress={() => void pick()}
+          />
+          {original && (
+            <>
+              <UiText>{original.title}</UiText>
+              <UiButton
+                variant="text"
+                label={t("aiForm.removeFile")}
+                disabled={disabled || working}
+                onPress={() => editInput(() => setOriginal(undefined))}
+              />
+            </>
+          )}
+          {original?.mediaType === "application/pdf" && (
+            <UiTextInput
+              value={page}
+              placeholder={t("aiForm.pdfPage")}
+              accessibilityLabel={t("aiForm.pdfPage")}
+              keyboardType="numbers-and-punctuation"
+              maxLength={35}
+              editable={!disabled && !working}
+              onChangeText={(value) => editInput(() => setPage(value))}
+            />
+          )}
+        </>
+      )}
+      <UiButton
+        variant="secondary"
+        label={t(
+          working ? "aiForm.working" : flight ? "aiForm.searchFlight" : "aiForm.analyze",
+        )}
+        disabled={
+          disabled || working || !flightValid || (!flight && !original && !text.trim())
+        }
+        onPress={() => void analyze()}
+      />
+      {activity === "ANALYZE" && (
+        <UiButton
+          variant="text"
+          label={t("common.cancel")}
+          onPress={() => {
+            request.current?.abort();
+            request.current = null;
+            setActivity(undefined);
+          }}
+        />
+      )}
+      {failure !== undefined && (
+        <UiText accessibilityRole="alert">
+          {t(
+            failure === 409
+              ? "aiForm.stale"
+              : failure === 422
+                ? "aiForm.materialError"
+                : "aiForm.failed",
+          )}
+        </UiText>
+      )}
+      {advice && (
+        <>
+          <UiText>
+            {t(
+              advice.objects.length === 0
+                ? "aiForm.empty"
+                : advice.coverage === "COMPLETE"
+                  ? "aiForm.found"
+                  : "aiForm.partial",
+              { count: advice.objects.length },
+            )}
+          </UiText>
+          {advice.objects.map((object, index) => (
+            <View key={object.ref}>
+              {!used && !flight && (
+                <UiButton
+                  variant={choice === index ? "primary" : "secondary"}
+                  disabled={disabled}
+                  label={t("aiForm.select", { count: index + 1 })}
+                  onPress={() => setChoice(index)}
+                />
+              )}
+              {Object.entries(object.fields).map(([key, value]) =>
+                !used ||
+                object !== advice.objects[choice ?? 0] ||
+                object.uncertainFields.includes(key) ? (
+                  <UiText key={key}>
+                    {typeof value === "string"
+                      ? value
+                      : Object.values(value ?? {}).join(" · ")}
+                  </UiText>
+                ) : null,
+              )}
+              {object.observations.map(({ label, value }, i) => (
+                <UiText key={i}>{t("aiForm.observation", { label, value })}</UiText>
+              ))}
+              {object.quotes?.map(({ field, sourceId, text }, quoteIndex) => (
+                <UiText key={`${field}:${sourceId}:${quoteIndex}`}>{text}</UiText>
+              ))}
+            </View>
+          ))}
+          {advice.sources.map((source) => {
+            const url = source.url;
+            return url?.startsWith("https://") || url?.startsWith("http://") ? (
+              <UiButton
+                key={source.id}
+                variant="text"
+                label={url}
+                onPress={() => {
+                  void Linking.openURL(url).catch(() => {});
+                }}
+              />
+            ) : (
+              <UiText key={source.id}>{source.label}</UiText>
+            );
+          })}
+          {choice !== undefined && !used && (
+            <UiButton
+              label={t("aiForm.useSelected")}
+              disabled={disabled}
+              onPress={() => receive(advice, choice, !!additional)}
+            />
+          )}
+        </>
+      )}
+      {references.map((value, index) => (
+        <UiText key={index}>{value}</UiText>
+      ))}
+      {undo && (
+        <UiButton
+          label={t("aiForm.undo")}
+          variant="text"
+          disabled={disabled}
+          onPress={() => {
+            if (current() && fields() === undo.expected) apply(undo.previous);
+            else setFailure(409);
+            setUndo(undefined);
+            setPending(undefined);
+          }}
+        />
+      )}
+      {pending && (
+        <>
+          <UiText>{t("aiForm.conflicts")}</UiText>
+          {pending.conflicts.map((line, index) => (
+            <UiText key={index}>{line}</UiText>
+          ))}
+          <UiButton
+            label={t("aiForm.replace")}
+            disabled={disabled}
+            onPress={() => {
+              if (current() && fields() === pending.fields) {
+                apply(pending.patch);
+                const replaced = fields();
+                if (replaced)
+                  setUndo({
+                    expected: replaced,
+                    previous: {
+                      ...priorValues(pending.fields, pending.patch),
+                      ...undo?.previous,
+                    },
+                  });
+              } else setFailure(409);
+              setPending(undefined);
+            }}
+          />
+          <UiButton
+            variant="text"
+            label={t("aiForm.keep")}
+            onPress={() => setPending(undefined)}
+          />
+        </>
+      )}
+    </View>
+  );
+}

@@ -100,6 +100,7 @@ it("historical Activity has no Submit authority; dev retains one batch confirmat
   const m = model();
   expect(await readImportSubmission(m)).toBeNull();
   expect(await retainImportSubmission(m)).toMatchObject({
+    version: 2,
     confirmBeforeSave: true,
     confirmed: false,
   });
@@ -108,6 +109,9 @@ it("historical Activity has no Submit authority; dev retains one batch confirmat
     confirmed: true,
   });
   expect(await retainImportSubmission(m)).toMatchObject({ confirmed: true });
+  await expect(updateImportSubmission(m, (p) => ({ ...p, version: 1 }))).rejects.toThrow(
+    "SCOPE",
+  );
   await expect(
     updateImportSubmission(m, (p) => ({ ...p, confirmed: false })),
   ).rejects.toThrow("SCOPE");

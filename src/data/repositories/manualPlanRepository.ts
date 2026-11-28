@@ -190,6 +190,7 @@ type ManualItemRepository<F extends ManualPlanFields> = {
     draft: ManualItemDraft<F>,
     fields: F,
     placeDraft?: AppleSelectedPlaceDraft | ManualPlaceAcceptance,
+    originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
   ): Promise<ManualPlanSaveResult>;
 };
 type DraftState = {
@@ -757,6 +758,7 @@ export function createManualItemRepository(
       draft: ManualItemDraft,
       input: ManualItemFields,
       selectedPlaceDraft?: AppleSelectedPlaceDraft | ManualPlaceAcceptance,
+      originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ): Promise<ManualPlanSaveResult> {
       const state = drafts.get(draft);
       if (!state) throw new Error("MANUAL_PLAN_DRAFT_UNAVAILABLE");
@@ -1267,7 +1269,7 @@ export function createManualItemRepository(
               };
             }),
         };
-      });
+      }, originals);
     },
   };
 }

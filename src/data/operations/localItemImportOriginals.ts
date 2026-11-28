@@ -335,18 +335,20 @@ export async function localItemImportOriginals(
         ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
       )) {
         try {
-          const [{ planUniversalV3Batch }, { createCoreV2Transport }, { tripCoreSha256Hex }, { coreCapabilitiesSchema }] =
+          const [{ planUniversalV3Batch }, { createCoreV2Transport }, { tripCoreSha256Hex }, { coreCapabilitiesSchema }, { readImportSubmission }] =
             await Promise.all([
               import("./universalV3Review"),
               import("../api/tripCoreV2Transport"),
               import("../repositories/tripCoreSha256"),
               import("@/domain/trip/tripCoreV2Commands"),
+              import("../repositories/importSubmissionRepository"),
             ]);
           const core = createCoreV2Transport(requireAdoptedUserId, tripCoreSha256Hex);
           const capabilities = coreCapabilitiesSchema.parse(await core.capabilities(scope));
           const rows = planUniversalV3Batch({
             model,
             candidates: execution.candidates,
+            itemIdentity: (await readImportSubmission(model))?.version === 2 ? "CANDIDATE" : undefined,
             snapshot: retained.snapshot,
             capabilities,
           }).filter(({ members }) => members.every(

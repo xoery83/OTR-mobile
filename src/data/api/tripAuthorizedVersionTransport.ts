@@ -23,7 +23,11 @@ export function createTripAuthorizedVersionTransport(
       ).get(
         `/v2/trips/${coreUuid.parse(context.tripId)}/core/authorized-version`,
         authorizedTripVersionSchema,
-        { "X-OTR-Core-Contract-Version": "2", "X-OTR-Core-Local-Document": "1" },
+        {
+          "X-OTR-Core-Contract-Version": "2",
+          "X-OTR-Core-Local-Document": "1",
+          "X-OTR-Core-Flight-Journey": "1",
+        },
       );
       await assertAccountRequestContext(context, account);
       if (result.actorAccountId !== context.accountId || result.tripId !== context.tripId)

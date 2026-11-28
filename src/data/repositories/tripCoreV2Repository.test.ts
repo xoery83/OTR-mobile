@@ -176,7 +176,9 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       .spyOn(f.database, "getFirstAsync")
       .mockImplementation(async (query, ...args) => {
         const row = await read<Record<string, unknown>>(query, ...args);
-        return row && query.includes("business_version")
+        return row &&
+          query.includes("FROM trip_core_read_certificates") &&
+          "business_version" in row
           ? { ...row, business_version: 1 }
           : row;
       });

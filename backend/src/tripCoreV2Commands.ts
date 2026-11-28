@@ -80,6 +80,8 @@ const terminalErrors = new Set([
   "INVALID_PROVENANCE",
   "NOT_VISIBLE",
   "REVISION_CONFLICT",
+  "FLIGHT_JOURNEY_CONFLICT",
+  "INVALID_FLIGHT_JOURNEY",
   "INVALID_BASE_VECTOR",
   "UNUSED_BASE_VECTOR",
   "INVALID_SELF_PERSON",
@@ -207,7 +209,9 @@ export async function executeCoreCommandV2(
           ? mutation!.changed.length
             ? "APPLIED"
             : "NO_CHANGE"
-          : errorCode === "REVISION_CONFLICT" || errorCode === "GRAPH_CHANGED"
+          : errorCode === "REVISION_CONFLICT" ||
+              errorCode === "GRAPH_CHANGED" ||
+              errorCode === "FLIGHT_JOURNEY_CONFLICT"
             ? "CONFLICT"
             : "REJECTED";
       const affected = mutation?.changed ?? [];

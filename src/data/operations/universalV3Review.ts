@@ -543,7 +543,7 @@ export type V3AdmissionRow = {
 };
 const normalizeIdentity = (value: string) =>
   value.trim().toUpperCase().replace(/\s+/g, "");
-function importIdentity(candidate: Candidate) {
+function bookingIdentity(candidate: Candidate) {
   const reference = text(
     candidate,
     "confirmation_code",
@@ -560,6 +560,9 @@ function importIdentity(candidate: Candidate) {
   );
   if (reference && provider)
     return `booking:${candidate.kind}:${normalizeIdentity(provider)}:${normalizeIdentity(reference)}`;
+}
+
+function flightIdentity(candidate: Candidate) {
   const number = text(candidate, "flight_number", "marketing_flight");
   const origin = text(candidate, "origin.airport_code");
   const destination = text(candidate, "destination.airport_code");
@@ -575,15 +578,19 @@ export function planUniversalV3Batch(input: {
   candidates: Candidate[];
   snapshot: CoreAcceptedSnapshot;
   capabilities: CoreCapabilities;
+  itemIdentity?: "CANDIDATE";
 }): V3AdmissionRow[] {
   const {
     snapshot: { graph, actor },
   } = input;
+  const distinctItems = input.itemIdentity === "CANDIDATE";
+  const itemKey = (candidate: Candidate) =>
+    (distinctItems ? undefined : bookingIdentity(candidate)) ?? flightIdentity(candidate);
   const grouped = new Map<string, Candidate[]>();
   for (const candidate of [...input.candidates].sort((a, b) =>
     a.candidateId.localeCompare(b.candidateId),
   )) {
-    const key = importIdentity(candidate) ?? candidate.candidateId;
+    const key = itemKey(candidate) ?? candidate.candidateId;
     grouped.set(key, [...(grouped.get(key) ?? []), candidate]);
   }
   return [...grouped.values()].map((group) => {
@@ -607,31 +614,34 @@ export function planUniversalV3Batch(input: {
     if (!Object.values(fields).some((value) => value !== null && value !== ""))
       return { ...row, disposition: "ABSTAIN" };
     if (conflicting) return { ...row, disposition: "REVIEW", reason: "conflict" };
-    const identity = importIdentity(candidate);
+    const identity = itemKey(candidate);
+    const bookingKey = bookingIdentity(candidate);
     const accessible = graph.itinerary_events.filter(
       (item) =>
         item.experience_family === candidate.kind &&
         item.owner_account_id === actor.accountId &&
         coreCanManage(graph, actor, "ITEM", item),
     );
+    const linkedBooking = (item: (typeof accessible)[number]) =>
+      !!bookingKey &&
+      graph.trip_booking_item_links.some(
+        (link) =>
+          link.active &&
+          link.item_id === item.id &&
+          graph.itinerary_reservations.some(
+            (booking) =>
+              booking.id === link.booking_id &&
+              !booking.hidden_at &&
+              booking.commercial_status === "ACTIVE" &&
+              booking.provider &&
+              booking.confirmation_code &&
+              bookingKey ===
+                `booking:${candidate.kind}:${normalizeIdentity(String(booking.provider))}:${normalizeIdentity(String(booking.confirmation_code))}`,
+          ),
+      );
     const matches = accessible.filter((item) => {
       if (!identity) return false;
-      if (identity.startsWith("booking:"))
-        return graph.trip_booking_item_links.some(
-          (link) =>
-            link.active &&
-            link.item_id === item.id &&
-            graph.itinerary_reservations.some(
-              (booking) =>
-                booking.id === link.booking_id &&
-                !booking.hidden_at &&
-                booking.commercial_status === "ACTIVE" &&
-                booking.provider &&
-                booking.confirmation_code &&
-                identity ===
-                  `booking:${candidate.kind}:${normalizeIdentity(String(booking.provider))}:${normalizeIdentity(String(booking.confirmation_code))}`,
-            ),
-        );
+      if (identity.startsWith("booking:")) return linkedBooking(item);
       const flight = graph.trip_flight_intents.find((f) => f.event_id === item.id);
       const endpoints = graph.itinerary_transport_endpoints.filter(
         (e) => e.event_id === item.id,
@@ -667,7 +677,12 @@ export function planUniversalV3Batch(input: {
             !universalV3ReviewFields(other).start ||
             universalV3ReviewFields(other).start === start),
       );
-    if (matches.length > 1 || near || duplicate)
+    if (
+      matches.length > 1 ||
+      near ||
+      duplicate ||
+      (distinctItems && !matches.length && accessible.some(linkedBooking))
+    )
       return { ...row, disposition: "REVIEW", reason: "ambiguous" };
     if (matches.length === 1) {
       const facts = universalV3ReviewFields(candidate),
@@ -902,10 +917,11 @@ export async function openUniversalV3Review(
     });
   }
   return {
-    batch(candidates: Candidate[]) {
+    batch(candidates: Candidate[], itemIdentity?: "CANDIDATE") {
       return planUniversalV3Batch({
         model,
         candidates,
+        itemIdentity,
         snapshot: accepted,
         capabilities,
       });

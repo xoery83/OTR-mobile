@@ -35,6 +35,10 @@ Ledger acceptance focus (Owner clarification, 21 November): reuse the existing e
 
 MCP evidence: [Shared DEV handoff](ops/prebeta-user-journey-20261121/MCP_SHARED_DEV_HANDOFF.md). Owner-final candidatea397 was merged/pushed as2f4c123e by MC; Native now owns follow-up.
 
+## Phase A integration delta
+
+Native owns the new P2–P5 multi-object Shared DEV qualification. The isolated Client/HTTP/PostgreSQL candidate passed original receipt, independent readback and cold SQLite recovery for its synthetic scope. P2 needs negotiated reader, SQLite 82, hosted schema and reviewed exact guards. Closure requires the normal simulator flows on a new synthetic Trip, original SERVER_ACCEPTED receipts and independent SERVER_VERIFIED readback, with the same Item IDs and group order after restart. [Phase A contract and data checklist](ai-form-simplification/v2/PHASE_A_MANUAL_CONTRACT.md).
+
 ## Current fixes retained for integration
 
 - Local-First drafts:3d585cbf, unchanged authorization/target/retry fences;196+17 focused checks and independent NO_BLOCKER.
@@ -72,3 +76,24 @@ Independent integration candidates (not Native daily coding ownership): Phase A 
 ## Frozen AI Form V2 integration queue — Owner21Nov
 
 Candidate `fbbc01573e91ad30eed22fc43cba5e0ccb0f6d8d`, branch `codex/ai-form-v2-phase-c-20261121`, reported Main baseline `f5ca1edb`, SQLite81→83. Owner reports762 checks/isolatedPG/types/Backend/iOSRelease PASS; Native Hosted/device qualification NOT_RUN. Queue at next safe unified integration window after current P0 security/MCP; recheck currentMain/Guard/migration before integration. No current Runtime/DB/Provider change. Full cursor: `ops/ai-form-v2-frozen-candidate-20261121.json`.
+BETA-04 AI Form integration delta（21 Nov，Phase B 候选）
+
+(1) Data Ownership：原件 Local-private，材料表示与建议 Transient。 (2) Local Storage：B 无 SQLite/附件持久路径。 (3) Sync/Backend Contract：B 提供默认关闭的 `/v2` advisory DTO，A/Core 沿普通 Save；C owns Draft/原件关联。 (4) Conflict/Offline Behavior：旧写意图和回执沿原路径；AI 短请求可失败并保留手动编辑。 (5) Evidence：B 定向合同测试及 DEV Provider 小样本通过；Hosted Auth、Native、普通 Save 和 readback 仍待集成。 (6) Remaining Integration Delta：A/Core 的多对象/Journey；C 的显式点击、页图、Draft 与 Documents；Native 协调合并和端到端资格。 [Phase B 合同与证据](ai-form-simplification/v2/PHASE_B_BACKEND.md)
+
+BETA-04 Phase B 定向修复已验证建议权限、输出隔离与 Flight 证据角色。Native 协调 Hosted 的正常账户、跨账户和撤权验证，含 MCP Layer1 关闭、目标可见性和过期 revision。A 的原收据／独立读回／冷恢复验收及 C Draft/Documents 消费仍为集成项。 [Phase B 审计计数与衔接](ai-form-simplification/v2/PHASE_B_INTEGRATION.md)
+
+BETA-04 Phase C independent candidate delivered for Native integration. Isolated
+L1/L2 passed for advisory, multi-Draft ordinary Save, local Documents, and
+receipt-first recovery. Native owns coordinated Shared DEV and device
+qualification. [Data Path Checklist, compatibility and closure conditions](ai-form-simplification/v2/PHASE_C_NATIVE_INTEGRATION.md)
+
+BETA-04 Phase C is on hold for Native's next safe P0 pause. The integration
+freeze reconciles Main `f5ca1edb` and includes release gates, rollback and the
+minimum real acceptance matrix. [Native integration freeze](ai-form-simplification/v2/PHASE_C_NATIVE_INTEGRATION.md#integration-freeze-for-native)
+
+**Import Task 02 scope.** TYPE_SCOPED attachment recognition covers P2–P5.
+P1/P6 are **NOT REQUIRED — Owner Product Decision**. UNIVERSAL P1/P6 and
+ordinary P1/P6 attachment association remain supported paths. The composed
+candidate, mixed-material improvements and Core/Native dependencies are in the
+[delivery matrix](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_02.md).
+Beta/TestFlight remains **NO GO**.
