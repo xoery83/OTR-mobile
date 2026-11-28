@@ -38,10 +38,36 @@ it("assigns a concrete time to NTC, preserving a date-only end offset", () => {
     p1CivilProposal({ ...point, time: null, endDate: "2026-10-27" }, "2026-10-30", 600),
   ).toMatchObject({ time: "10:00", endDate: "2026-11-01", endTime: null });
 });
-it("does not reinterpret named-zone or instant evidence, including DST dates", () => {
-  expect(
-    p1CivilProposal({ ...point, zone: "Pacific/Auckland" }, "2026-09-27", 150).status,
-  ).toBe("UNAVAILABLE");
+it("allows named civil clocks in DST gap and fold without choosing an instant", () => {
+  for (const [date, minute, time] of [
+    ["2026-09-27", 150, "02:30"], // Auckland spring gap.
+    ["2026-04-05", 150, "02:30"], // Auckland autumn fold.
+    ["2026-11-29", 900, "15:00"],
+    ["2026-11-30", 210, "03:30"],
+  ] as const) {
+    expect(
+      p1CivilProposal(
+        {
+          ...point,
+          date: "2026-11-29",
+          time: "10:00",
+          endDate: "2026-11-29",
+          endTime: "12:00",
+          zone: "Pacific/Auckland",
+        },
+        date,
+        minute,
+      ),
+    ).toMatchObject({
+      status: "READY",
+      date,
+      time,
+      zone: "Pacific/Auckland",
+      instant: null,
+      endInstant: null,
+      durationMinutes: 120,
+    });
+  }
   expect(
     p1CivilProposal({ ...point, instant: "2026-10-25T10:31:00Z" }, "2026-10-26", 60)
       .status,
@@ -65,6 +91,24 @@ it("never grants a gesture from hidden, foreign-family or qualified schedules", 
     p1CivilMoveItem({
       ...item,
       schedule: { start: { ...item.schedule.start, zoneId: "Pacific/Auckland" } },
+    }),
+  ).toMatchObject({ zone: "Pacific/Auckland" });
+  expect(
+    p1CivilMoveItem({
+      ...item,
+      schedule: { start: { ...item.schedule.start, zoneId: "+13:00" } },
+    }),
+  ).toBeUndefined();
+  expect(
+    p1CivilMoveItem({
+      ...item,
+      schedule: {
+        start: {
+          ...item.schedule.start,
+          instant: "2026-10-25T10:31:00Z",
+          comparable: true,
+        },
+      },
     }),
   ).toBeUndefined();
 });

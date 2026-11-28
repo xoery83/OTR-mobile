@@ -540,6 +540,56 @@ it.each(
   },
 );
 
+it("admits an owned P1 named pending schedule through the existing MANUAL gate", async () => {
+  const f = fixture();
+  const query = f.lease.query;
+  f.lease.query = async (sql, params) =>
+    sql.includes("FROM public.trip_core_activation_gate WHERE singleton")
+      ? {
+          rows: [
+            {
+              runtime_enabled: true,
+              enabled_commands: [...normalP1Commands],
+              enabled_families: ["P1"],
+              enabled_admission_modes: ["MANUAL"],
+            },
+          ],
+        }
+      : query(sql, params);
+  const schedule = validateCoreCommand({
+    ...command(),
+    command: "SET_ITEM_SCHEDULE",
+    baseVector: [{ kind: "ITEM", id, revision: 1 }],
+    payload: {
+      schedule: {
+        start: {
+          ...coreDateBoundary("2026-09-27"),
+          local_time: "02:30",
+          clock_precision: -1,
+          quality: "ESTIMATED",
+          zone_id: "Pacific/Auckland",
+        },
+      },
+    },
+  });
+  const graph = emptyCoreGraph();
+  const item = { id, trip_id: trip, experience_family: "P1", owner_account_id: actor };
+  graph.itinerary_events = [item];
+  const admit = () =>
+    f.storage.withLockedCommand(
+      {
+        actorAccountId: actor,
+        tripId: trip,
+        operationId: operation,
+        baseVector: schedule.baseVector,
+      },
+      (tx) => tx.verifyAdmission(schedule, "a".repeat(64), graph),
+    );
+  await expect(admit()).resolves.toBeUndefined();
+  item.owner_account_id = randomUUID();
+  await expect(admit()).rejects.toThrow("CORE_CREATOR_REQUIRED");
+});
+
 it("accepts a reviewed Sparse P2 only through its exact source capability and owning admission", async () => {
   const f = fixture(),
     query = f.lease.query;
