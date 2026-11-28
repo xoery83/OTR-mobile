@@ -1,0 +1,33 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "base": "fce5f1f79",
+  "scope": "Task02 exact 7-file incremental review",
+  "pins": {
+    "src/data/auth/__fixtures__/guestCaptureRecoveryCase.ts": "b752ecf032a70f2423a416db75e03089104ba5fb6521ea593f118697a499a330",
+    "src/data/auth/guestAdoptionPreparation.ts": "e773a41829472dec4a105b1270467601facbc5ea11726b7a52e62f994b714b39",
+    "src/data/auth/guestCaptureAdoptionRecovery.test.ts": "2b1dfa9d33888349067e44e47ed7c4c71a6b773bc58371ca605f64161b729c4a",
+    "src/data/auth/guestCaptureAdoptionRecovery.ts": "71370d5aaf036efba65eaf360d5acf7c8e576ad7c930420170603b6da343d6b4",
+    "src/data/auth/guestCapturePartition.ts": "e3ae9bcec1935107837907cd838c6fd44cf72b8ce800e0f5b2621dd47bf0dcfb",
+    "src/data/repositories/captureDraftRepository.test.ts": "6ecbe5cb0090e037cf58a301fd52d08192251779068c5cabda5dffcc4934bbf3",
+    "src/data/repositories/captureDraftRepository.ts": "4ac7a593ba81c41162cd43f6ebd8f25ec440a26117283660710803211348d477"
+  },
+  "independentTests": "32 tests passed (18 SQLite/recovery +14 captureDraft), two affected suites",
+  "findings": [
+    {
+      "priority": "P2",
+      "file": "src/data/repositories/captureDraftRepository.ts",
+      "lines": [
+        248,
+        251,
+        264
+      ],
+      "issue": "Source CAS compares persistedDraft(readCaptureDraft(source)) against stored raw schema1 data. readCaptureDraft normalizes optional file name/typeHint to null and clipboard name to null; original save may omit these fields or retain a different clipboard name. Thus unchanged valid schema1 drafts incorrectly fail CAPTURE_DRAFT_SOURCE_CHANGED.",
+      "minimalFix": "Pin initial stored source record as immutable CAS baseline, retain normal reader for UI/bytes validation, compare current stored source against original stored baseline immediately before sync save. Add valid optional metadata and clipboard-placeholder regression cases without granting clipboard capability."
+    }
+  ],
+  "otherReview": "No additional blocker found in reduced publication/readback sequence, draftEntries codec reuse or source/target guard/scoped sync save design",
+  "limits": [
+    "Unmounted local implementation; source freeze, registry, census and publication test ports remain synthetic",
+    "No Hosted, PG, Native UI or end-to-end server Adoption qualification"
+  ]
+}

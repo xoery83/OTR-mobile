@@ -58,7 +58,14 @@ export const guestAdoptionReceiptSchema = z
       planSha256: coreHash.nullable(),
     }),
   ])
-  .superRefine((receipt, context) => {
+.superRefine(validateGuestAdoptionReceiptReferences);
+
+// Shared reference checks only; each version retains its own strict envelope and hash domain.
+export function validateGuestAdoptionReceiptReferences(
+  receipt: { outcome: "CANCELLED"; preparationSha256: string | null; planSha256: string | null }
+    | { outcome: "PUBLISHED"; trips: z.infer<typeof trip>[] },
+  context: z.RefinementCtx,
+) {
     const fail = () =>
       context.addIssue({
         code: "custom",
@@ -117,7 +124,8 @@ export const guestAdoptionReceiptSchema = z
     for (const trip of receipt.trips)
       for (const op of trip.operations)
         if (op.kind === "TRIP_METADATA_DEFERRED" && queues.has(op.operationId)) fail();
-  });
+}
+
 export type GuestAdoptionReceipt = z.infer<typeof guestAdoptionReceiptSchema>;
 
 // Integrity/binding only: normal authenticated server provenance and owning restore

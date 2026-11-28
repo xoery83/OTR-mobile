@@ -1,3 +1,39 @@
+## Auth Task02 simplification — local repository changes, 29 November 2026
+
+No new network route, version or service. Capture recovery/4 now uses the existing
+Trip/P1 draft entry codec rather than requiring `drafts=[]`; old envelope meanings
+and hashes are retained. These are unsubmitted local drafts, not published Trip
+shells, authority grants or permission to replay pending operations.
+
+`captureDraftRepository.adoptCaptureDraft(sourceOwner,targetOwner,auth)` reuses
+the ordinary draft/schema1 and original store. Auth must provide a real frozen
+Guest guard and verified current target Account scope. Trip IDs do not change.
+Originals are hash-verified; the final source/target persisted-field comparison
+and existing atomic save have no intervening await. Target conflicts fail closed,
+identical recovery is a no-op, Guest source stays intact, and clipboard remains
+an unavailable placeholder. Runtime UI projections are not persisted CAS proof.
+
+The private Capture recovery composition no longer requalifies publication inside
+every local binding read or repeats completed destination verification. It still
+checks before target writes and completion; immutable acknowledgements and current
+Account/Trip access remain mandatory. No normal App/bootstrap mounting is added.
+
+## Guest Adoption post-publication local recovery — Auth Task01, 29 November 2026
+
+`createGuestCaptureAdoptionRecovery` is an unmounted Auth repository composition,
+not a new HTTP endpoint, sync engine or Session authority. `prepare` requires
+frozen source2/full-partition owning proofs; `resume` accepts only its existing
+recovery/4 checkpoint and requalifies the original PUBLISHED receipt2/plan before
+MAPPED, separate Capture restore and independent readback/RESTORED. The original
+receipt2 inventory is bound through preparation/partition digests; the adapter
+selects the exact existing local checkpoint DTO instead of forwarding extra keys.
+
+Completed acknowledgements select verify-only recovery; missing target data is an
+integrity error, never implicit recreation. UNKNOWN/cancelled/inconsistent history
+retains source and checkpoint. `LOCAL_READY/authority:NONE` cannot install Session,
+release Guest, grant permissions, create Source/Task/Document/Submit or publish.
+Actual v2 server authority/full partition and typed retainedRecovery remain closed.
+
 <!-- Import capability context repair, 28 October 2026 -->
 Reviewed Source dispatch may read existing `GET /v2/trips/:tripId/core/capabilities?operationId=<uuid>`
 for its exact durable operation. The normal authenticated Actor and Trip remain authoritative;

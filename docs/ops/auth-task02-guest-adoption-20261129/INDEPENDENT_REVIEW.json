@@ -1,0 +1,31 @@
+{
+  "verdict": "SCOPED_SOURCE_AND_ISOLATED_LOCAL_PASS",
+  "base": "fce5f1f79",
+  "scope": "Task02 exact 7-file incremental review",
+  "pins": {
+    "src/data/auth/__fixtures__/guestCaptureRecoveryCase.ts": "b752ecf032a70f2423a416db75e03089104ba5fb6521ea593f118697a499a330",
+    "src/data/auth/guestAdoptionPreparation.ts": "e773a41829472dec4a105b1270467601facbc5ea11726b7a52e62f994b714b39",
+    "src/data/auth/guestCaptureAdoptionRecovery.test.ts": "2b1dfa9d33888349067e44e47ed7c4c71a6b773bc58371ca605f64161b729c4a",
+    "src/data/auth/guestCaptureAdoptionRecovery.ts": "71370d5aaf036efba65eaf360d5acf7c8e576ad7c930420170603b6da343d6b4",
+    "src/data/auth/guestCapturePartition.ts": "e3ae9bcec1935107837907cd838c6fd44cf72b8ce800e0f5b2621dd47bf0dcfb",
+    "src/data/repositories/captureDraftRepository.test.ts": "85f9c2321bb1647310b05dee54812122f61d2d0f588c6ead19837b33a327b87d",
+    "src/data/repositories/captureDraftRepository.ts": "bc22a4e98bc3fe6481eb6c3e6dcfdf4d0c1ea2636ba1f001d878e88bc5810723"
+  },
+  "independentTests": {
+    "initialAffectedSuites": "32 passed:18 SQLite/child recovery +14 initial CaptureDraft",
+    "metadataFix": "16/16 CaptureDraft passed",
+    "finalIncrementalCommand": "npx vitest run --configLoader runner src/data/repositories/captureDraftRepository.test.ts -t 'does not install a magic-input'",
+    "finalIncrementalResult": "1 passed,16 stable skipped; prior18SQLite reused"
+  },
+  "findings": [],
+  "otherReview": "No additional blocker found in reduced publication/readback sequence, draftEntries codec reuse or source/target guard/scoped sync save design",
+  "limits": [
+    "Unmounted local implementation; source freeze, registry, census and publication test ports remain synthetic",
+    "No Hosted, PG, Native UI or end-to-end server Adoption qualification"
+  ],
+  "resolvedFinding": "Original schema1 source metadata now retained as raw CAS baseline; private shared writePersistedDraft preserves existing normal save/previous flow. Two regressions pass.",
+  "resolvedFindings": [
+    "Raw schema1 source retained as immutable CAS baseline and target writer shares unchanged atomic/previous normal flow; optional metadata and clipboard-placeholder preserved without granting executable clipboard capability.",
+    "Prewrite mandatory magic_input text validation restored alongside duplicate staging-ID check; missing-text source rejects before creating any target original/draft path."
+  ]
+}

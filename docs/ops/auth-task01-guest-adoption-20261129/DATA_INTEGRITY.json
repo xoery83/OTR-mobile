@@ -1,0 +1,66 @@
+{
+  "scope": "ISOLATED_REAL_SQLITE_AND_NEW_PROCESS_WITH_SYNTHETIC_AUTHORITY",
+  "main": "9d2751dda116a7e223eb7a21a643d198bff30b6c",
+  "sourceGuestLocalId": "3745c2e1-6d1c-4c6d-b3c5-2098433a344c",
+  "targetAccountId": "897ad0fc-348d-4b42-bd3b-7166b362d53a",
+  "adoptionId": "77f079ce-6491-4703-915c-ec50e471d3f6",
+  "receiptId": "83022322-fe5d-44e0-aeb8-3ffa5e247c67",
+  "receiptSha256": "3151253698ae8df5f28e52204669ed0051749b1cc6495362d98acc0e832bb8a1",
+  "preparationSha256": "5266723f7e6fd32326b43b1e1514bebc2c14bcf29a1f3957e0147e546b9ac1df",
+  "planSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "sourceDatabaseSha256": "93c8cdf7dd8c1f050f3122dd1d64a7a3a37ecc268b7438f89c9b083b7ccdca14",
+  "sourceDatabaseUnchanged": true,
+  "retainedDraftSha256": "e339a26ce93bd8a100f7809ea629702de701044132cd39bfbc1824dcb3409b47",
+  "sourceDraftUnchanged": true,
+  "materials": [
+    {
+      "id": "payload-bd98ba53-8cd9-4252-b11d-8cd5e1d22c29",
+      "sha256": "6469da143743e8087758b41597f54bee2b3993adf856c9feb25e66b7c4cec320",
+      "bytes": 187
+    },
+    {
+      "id": "payload-9021ca6a-bb53-44bc-ae85-51548d3f8b98",
+      "sha256": "f58061aa535c7a5585c4c953890c5d387cf20656cca7129e36861beb82ee1758",
+      "bytes": 1676
+    },
+    {
+      "id": "payload-cb6276b5-da1c-45e1-a855-2f8a36c0c56d",
+      "sha256": "078de830361d65bb3890b43fb30646aa6e6ebfa7088a0f2dc4c7bd7b343fa515",
+      "bytes": 42630
+    }
+  ],
+  "sourceCaptureIds": [
+    "capture-0c7aa878-5812-4b44-b270-9257b618de95",
+    "capture-a3bd005b-ad07-4a20-937c-1390b4d9abdc",
+    "capture-2c651207-b4be-4c54-a5ae-233c1d730e0f"
+  ],
+  "destinationCaptureIds": [
+    "capture-a3bd005b-ad07-4a20-937c-1390b4d9abdc",
+    "capture-0c7aa878-5812-4b44-b270-9257b618de95",
+    "capture-2c651207-b4be-4c54-a5ae-233c1d730e0f"
+  ],
+  "batchId": "705f9340-3b6d-4be2-a94a-f6ad8ec41351",
+  "inputIds": [
+    "aa372202-2a9b-4d44-b759-c7811a6c9166",
+    "9705dbf0-2a66-418e-829a-f9424b2b2b50",
+    "99d48e2d-75c7-424e-8881-4a60eb971e89"
+  ],
+  "target": {
+    "captures": 3,
+    "payloads": 3,
+    "inputs": 3,
+    "batches": 1,
+    "syncOperations": 0
+  },
+  "process": {
+    "parentPid": 11649,
+    "childPid": 11653,
+    "childWrites": 0,
+    "childCheckpointWrites": 0
+  },
+  "producerEnabled": false,
+  "hostedCalls": 0,
+  "sessionInstall": false,
+  "actualServerPublicationVerified": false,
+  "fullPartitionQualification": "SYNTHETIC_ONLY_NOT_PRODUCT_ELIGIBILITY"
+}

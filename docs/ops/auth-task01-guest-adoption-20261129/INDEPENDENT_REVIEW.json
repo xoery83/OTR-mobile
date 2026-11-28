@@ -1,0 +1,31 @@
+{
+  "verdict": "SCOPED_SOURCE_AND_ISOLATED_LOCAL_PASS",
+  "base": "9d2751dd",
+  "scope": "New unmounted post-publication Guest Capture recovery composition and exact SQLite/disk/child-process tests",
+  "pins": {
+    "src/data/auth/guestCaptureAdoptionRecovery.ts": "77d66a6510752f161605df76ff1742f1c118874ca0e290bf5a20d9cd68d56bd6",
+    "src/data/auth/guestCaptureAdoptionRecovery.test.ts": "8f2cb662207d33425397216c9dc99aa6242a4cc375bca01bc05b31cb5b7e88ac",
+    "src/data/auth/__fixtures__/guestCaptureRecoveryCase.ts": "9b5b361b47391bf2d6a9d46f1261a7e565e38509253bca5387dac12fb94eed81",
+    "scripts/auth/guest-capture-recovery-isolated-child.ts": "5ec248f0ead81992786bcee3b73a6513eae7d81183784e47f0b3d949e811d75c"
+  },
+  "findings": [],
+  "independentValidation": {
+    "command": "npx vitest run --configLoader runner src/data/auth/guestCaptureAdoptionRecovery.test.ts",
+    "result": "12/12 passed; actual child Node processes with retained on-disk SQLite/checkpoints"
+  },
+  "checked": [
+    "Requalifies original PUBLISHED v2 receipt/status, source2 registry and complete partition through mandatory injected ports before local mapped or restore; original preparation/plan/receipt bindings retained",
+    "Explicitly removes inventorySha256 only when projecting already-qualified v2 publication to exact frozen checkpoint DTO; preparation/partition digest continues to bind inventory",
+    "Capture restore executes separately outside checkpoint gate under existing Capture Account gate/SQLite transaction; verifyDestination is actual read-only Capture verification with no hidden restore",
+    "Already acknowledged CAPTURE_RESTORED selects verify-only path and does not reconstruct missing destination rows",
+    "Single-flight resume returns same in-flight promise, original mapped and receipt IDs remain immutable through transactional write failure, missing completion marker, target COMMIT response loss and completion write response loss",
+    "Account and owning Guest fences wrap asynchronous qualification and local transaction; source retained and no publish, Session install, submission or deletion API introduced",
+    "Actual local tests verify nonempty TEXT/PDF/PNG bytes, batch linkage, retained draft/source database hashes, unrelated Account same-ID rows and independent child-process recovery"
+  ],
+  "limits": [
+    "Not mounted into Native startup or normal login/adoption route",
+    "Source freeze, registry/full-census, authenticated publication and no-submission-intent qualifications are explicit synthetic fixture capabilities",
+    "Local SQLite/process recovery does not prove valid Hosted v2 server publication, full Guest inventory authority, Native process/device path, Session/account installation or end-to-end Adoption completion",
+    "Existing frozen Core/Capture/Auth dependencies reused, not globally reaudited"
+  ]
+}
