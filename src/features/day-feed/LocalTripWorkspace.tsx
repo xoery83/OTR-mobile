@@ -619,7 +619,7 @@ function LocalTripContent({
         discoveryReadFailed && !tripId && mode === "LIST" ? "UNAVAILABLE" : "READY",
       );
       onKnownTrip(local ? "LOCAL" : cached ? "CACHED" : "NONE");
-      // Optional online qualification never delays the already-rendered cached Trip.
+      // A retained authorized edit base avoids a network request when opening the editor.
       if (cached && !isGuest && serverParentPeopleEnabled)
         void (async () => {
           try {
@@ -628,21 +628,33 @@ function LocalTripContent({
               cached.id,
               requireAdoptedUserId,
             );
-            const base = await readServerParentMetadataEditBase(scope);
-            if (
-              alive.current &&
-              captured === getAccountGeneration() &&
-              ticket === request.current &&
-              base.context.tripId === cached.id &&
-              base.context.accountId === qaAccountId
-            ) {
-              setRemoteSelected((previous) =>
-                previous?.id === base.context.tripId
-                  ? { ...previous, ...base.snapshot.metadata }
-                  : previous,
-              );
-              setRemoteMetadataReady(base);
-              setMetadataBaseError(false);
+            const showBase = (base: Awaited<ReturnType<typeof readServerParentMetadataEditBase>>) => {
+              if (
+                alive.current &&
+                captured === getAccountGeneration() &&
+                ticket === request.current &&
+                base.context.tripId === cached.id &&
+                base.context.accountId === qaAccountId
+              ) {
+                setRemoteSelected((previous) =>
+                  previous?.id === base.context.tripId
+                    ? { ...previous, ...base.snapshot.metadata }
+                    : previous,
+                );
+                setRemoteMetadataReady(base);
+                setMetadataBaseError(false);
+              }
+            };
+            const base = await readServerParentMetadataEditBase(scope, true);
+            showBase(base);
+            if (base.fromCache) {
+              void (async () => {
+                const { getNetworkStateAsync } = await import("expo-network");
+                const network = await getNetworkStateAsync();
+                if (network.isConnected && network.isInternetReachable !== false &&
+                    alive.current && ticket === request.current)
+                  showBase(await readServerParentMetadataEditBase(scope));
+              })().catch(() => undefined);
             }
           } catch {
             if (
@@ -1032,7 +1044,7 @@ function LocalTripContent({
           remoteSelected.id,
           requireAdoptedUserId,
         );
-        const base = await readServerParentMetadataEditBase(scope);
+        const base = await readServerParentMetadataEditBase(scope, true);
         if (
           !isCurrent() ||
           ticket !== request.current

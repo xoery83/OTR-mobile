@@ -1,36 +1,28 @@
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 import { coreFieldState } from "@/domain/trip/tripCoreV2";
-import type { CoreDatabase } from "./tripCoreV2Repository";
+import type { CoreDatabase, createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
-// Use accepted field provenance on a clean device. For P5, only fields authored
-// at creation count: a later manual edit to a Source title cannot qualify the Item.
-// Known local Creates must still pass the original receipt check.
-export async function hasAcceptedManualTransportCreate(
+// Sparse P2 still uses the current owning server contract for its authored details.
+export async function hasAcceptedManualFlightCreate(
   database: Pick<CoreDatabase, "getAllAsync" | "getFirstAsync">,
   context: AccountRequestContext,
   itemId: string,
   fieldState: unknown,
-  family: "P2" | "P5",
 ) {
-  if (await hasAcceptedManualCreate(database, context, itemId, family)) return true;
-  const fields = coreFieldState.safeParse(fieldState);
-  const manual = (field: { origin: string; protected: boolean; state: string } | undefined) =>
-    field?.origin === "MANUAL" && field.protected && field.state === "KNOWN";
-  const authored = family === "P5"
-    ? Object.values(fields.data ?? {}).some((field) => field.changed_revision === 1 && manual(field))
-    : manual(fields.data?.["itinerary_events.title"]);
-  if (!authored) return false;
+  if (await hasAcceptedManualCreate(database, context, itemId, "P2")) return true;
+  const title = coreFieldState.safeParse(fieldState).data?.["itinerary_events.title"];
+  if (title?.origin !== "MANUAL" || !title.protected || title.state !== "KNOWN")
+    return false;
   return !(await database.getFirstAsync(
     `SELECT 1 FROM trip_core_pending_intents
      WHERE account_id=? AND trip_id=?
-       AND json_extract(canonical_intent_text,'$.command')=?
+       AND json_extract(canonical_intent_text,'$.command')='CREATE_SPARSE_FLIGHT'
        AND json_extract(canonical_intent_text,'$.target.id')=?`,
     context.accountId,
     context.tripId,
-    family === "P2" ? "CREATE_SPARSE_FLIGHT" : "CREATE_ITEM",
     itemId,
   ));
 }
@@ -41,9 +33,8 @@ export async function hasAcceptedManualCreate(
   context: AccountRequestContext,
   itemId: string,
   family: "P1" | "P2" | "P3" | "P4" | "P5" | "P6",
-  admissionMode: "MANUAL" | "IMPORT" = "MANUAL",
+  admissionMode: "MANUAL" | "IMPORT" | "REVIEWED_SOURCE" | "ANY_ACCEPTED" = "MANUAL",
 ) {
-  if (admissionMode === "IMPORT" && family !== "P1") return false;
   const rows = await database.getAllAsync<{
     operation_id: string;
     canonical_intent_text: string;
@@ -68,7 +59,9 @@ export async function hasAcceptedManualCreate(
     const command = validateCoreCommand(JSON.parse(row.canonical_intent_text));
     if (
       command.command !== (family === "P2" ? "CREATE_SPARSE_FLIGHT" : "CREATE_ITEM") ||
-      command.admission.mode !== admissionMode ||
+      (admissionMode === "ANY_ACCEPTED"
+        ? !["MANUAL", "IMPORT", "REVIEWED_SOURCE", "AUTO_SOURCE"].includes(command.admission.mode)
+        : command.admission.mode !== admissionMode) ||
       command.target.id !== itemId ||
       command.tripId !== context.tripId ||
       (family !== "P2" && (command.payload as { family?: string }).family !== family)
@@ -94,4 +87,83 @@ export async function hasAcceptedManualCreate(
       return true;
   }
   return false;
+}
+
+export function hasAcceptedItemCreate(
+  database: Pick<CoreDatabase, "getAllAsync">,
+  context: AccountRequestContext,
+  itemId: string,
+  family: "P1" | "P3" | "P4" | "P5" | "P6",
+) {
+  return hasAcceptedManualCreate(database, context, itemId, family, "ANY_ACCEPTED");
+}
+
+export async function hasFreshAcceptedItem(
+  database: Pick<CoreDatabase, "getAllAsync">,
+  core: Pick<ReturnType<typeof createTripCoreV2Repository>, "pending">,
+  context: AccountRequestContext,
+  itemId: string,
+  allowPendingEdits = false,
+) {
+  if ((await core.pending(context)).some(({ command, state }) =>
+    command.target.id === itemId && !(allowPendingEdits &&
+      command.admission.mode === "MANUAL" &&
+      ["SET_ITEM_TEXT", "SET_TRANSPORT_DETAILS", "SET_ITEM_PARTICIPATION"].includes(command.command) &&
+      state !== "CONFLICT" && state !== "REVIEW"),
+  ))
+    return false;
+  // Missing proof is not fresh history: orphaned or malformed Create records remain denied.
+  const history = await database.getAllAsync<{
+    body: string;
+    entity_id: string | null;
+    source: "INTENT" | "QUEUE";
+    binding_valid: number;
+  }>(
+    `SELECT canonical_intent_text AS body,NULL AS entity_id,'INTENT' AS source,1 AS binding_valid FROM trip_core_pending_intents WHERE account_id=? AND trip_id=?
+     UNION ALL SELECT payload_json AS body,entity_id,'QUEUE' AS source,(entity_type='TRIP_CORE_V2' AND operation_type='CORE_V2_COMMAND') AS binding_valid FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND (entity_type='TRIP_CORE_V2' OR operation_type='CORE_V2_COMMAND')`,
+    context.accountId,
+    context.tripId,
+    context.accountId,
+    context.tripId,
+  );
+  for (const entry of history) {
+    try {
+      const command = validateCoreCommand(JSON.parse(entry.body));
+      if (
+        command.tripId !== context.tripId ||
+        (entry.source === "QUEUE" &&
+          (entry.binding_valid !== 1 || command.target.id !== entry.entity_id)) ||
+        (command.target.id === itemId &&
+          ["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(command.command))
+      )
+        return false;
+    } catch {
+      return false;
+    }
+  }
+  const receipts = await database.getAllAsync<{ body_json: string }>(
+    "SELECT body_json FROM trip_core_trip_core_command_receipts WHERE account_id=? AND trip_id=?",
+    context.accountId,
+    context.tripId,
+  );
+  for (const entry of receipts) {
+    try {
+      const receipt = await validateCoreReceipt(
+        JSON.parse(entry.body_json),
+        tripCoreSha256Hex,
+      );
+      if (
+        receipt.tripId !== context.tripId ||
+        receipt.actorAccountId !== context.accountId ||
+        (["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(receipt.command) &&
+          receipt.targetVector.some(
+            (target) => target.kind === "ITEM" && target.id === itemId,
+          ))
+      )
+        return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }

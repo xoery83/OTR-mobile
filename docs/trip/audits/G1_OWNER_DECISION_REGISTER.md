@@ -16,6 +16,14 @@ N29 is the reference example. The Day Header uses ordinary saved structured Plac
 
 Each work-package report includes a short **Simplification** section covering unnecessary complexity found, any removal or consolidation and its effect on code, interfaces, dependencies or interactions, and protections retained. If there was no finding, record that directly. Native maintains this decision and the shared engineering guidance.
 
+## Owner clarification · ordinary Item editing and offline Trip editing · 29 November 2026 NZDT
+
+For an ordinary accepted Item, use the current Account/Trip/Item authorization and revision regardless of original Manual, Source, Import or Provider origin. Protect fields that carry an owning source contract. Retained Operation/Receipt integrity and recovery stay separate from editing permission. This supersedes the creation-time field marker rule in the historical P5 audit below.
+
+P1/P3–P6 reuse the normal editor and queue. A v3 cloud Trip can reopen and queue metadata offline once the existing authorized server-parent receipt and confirmed baseline have been retained. Local Actor/Owner, epoch, Account/Trip, exact before state and revision still apply. Normal sync owns publication, server authorization, conflicts and original receipt recovery. Older caches without the authorized parent still need one normal read. After-sync readback still fetches the server.
+
+Root1 follow-up: standalone P2 authored details under the sustained path still depend on an original Manual Sparse Create receipt in `backend/src/tripCoreV2PgStorage.ts`. Coordinate a field-scoped contract that keeps number/booking, verified temporal and service authority plus current Item ownership and CAS. Existing Beta lifecycle text and actual Journey authority remain separate. No Hosted or SQL activation is included. Beta/TestFlight **NO GO**.
+
 ## Legacy product restrictions · 29 November 2026 NZDT
 
 Scope was the ordinary Beta product path on Main `ce08a120`. The global convergence decision applies. No roles, protected rollout approvals or product scope changed. A is fixed, B is retained for a business reason, and C needs an owning capability or release qualification. No new D decision was identified.

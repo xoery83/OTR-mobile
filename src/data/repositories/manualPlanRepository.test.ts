@@ -695,7 +695,7 @@ it("retains Account/generation/creator fences with a qualified local Person rost
 async function acceptedPlanFixture(
   foreignOwner = false,
   withPerson = false,
-  family: "P1" | "P3" | "P4" = "P1",
+  family: "P1" | "P3" | "P4" | "P6" = "P1",
   fileBacked = false,
   sourceTemporalProof: boolean | "named-civil" = false,
 ) {
@@ -705,11 +705,13 @@ async function acceptedPlanFixture(
         ? createManualRentalRepository(f.coreDatabase, f.identity, f.core)
         : family === "P3"
           ? createManualStayRepository(f.coreDatabase, f.identity, f.core)
-          : f.repo(),
+          : family === "P6"
+            ? (await import("./manualActivityRepository")).createManualActivityRepository(f.coreDatabase, f.identity, f.core)
+            : f.repo(),
     draft = await repo.createDraft(f.tripId);
   const saved = await repo.save(draft, {
     ...values(draft.fields),
-    ...(family !== "P1" ? { endDate: "2026-12-31" } : {}),
+    ...(["P3", "P4"].includes(family) ? { endDate: "2026-12-31" } : {}),
     ...(family === "P4"
       ? {
           location: null,
@@ -1927,25 +1929,26 @@ function forgetSyntheticItemHistory(f: Awaited<ReturnType<typeof acceptedPlanFix
   for (const trigger of triggers) f.sql.exec(trigger.sql);
 }
 
-it.each(["TEXT", "TIME"] as const)(
-  "fresh accepted P1 retains Source temporal proof during %s edit",
-  async (change) => {
-    const f = await acceptedPlanFixture(false, false, "P1", false, true);
+it.each([["P1", "TEXT"], ["P1", "TIME"], ["P6", "TEXT"], ["P6", "TIME"]] as const)(
+  "fresh accepted %s retains Source temporal proof during %s edit",
+  async (family, change) => {
+    const f = await acceptedPlanFixture(false, false, family, false, true);
     forgetSyntheticItemHistory(f);
     const context = await f.core.captureContext(f.tripId);
     const before = (await f.core.combinedSnapshot(context))!.graph.itinerary_events.find(
       (i) => i.id === f.itemId,
     )!;
-    const repo = f.repo(),
+    const repo = family === "P1" ? f.repo()
+      : (await import("./manualActivityRepository")).createManualActivityRepository(f.coreDatabase, f.identity, f.core),
       draft = await repo.read(f.tripId, f.itemId, f.revision);
     if (change === "TIME") {
       const queued = count(f.sql);
       await expect(
-        repo.save(draft, { ...draft.fields, startDate: "2026-10-21" }),
+        repo.save(draft as never, { ...draft.fields, startDate: "2026-10-21" } as never),
       ).rejects.toThrow("MANUAL_PLAN_TEMPORAL_AUTHORITY_REQUIRED");
       expect(count(f.sql)).toBe(queued);
     } else {
-      await repo.save(draft, { ...draft.fields, title: "Explicit text correction" });
+      await repo.save(draft as never, { ...draft.fields, title: "Explicit text correction" } as never);
       const pending = await f.core.pending(context);
       expect(pending).toHaveLength(1);
       expect(pending[0].command.command).toBe("SET_ITEM_TEXT");

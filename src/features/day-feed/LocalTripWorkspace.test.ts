@@ -401,6 +401,7 @@ const repository = (list: Trip[] = []): TripRepository => ({
   readDeferredMetadataEditBase: vi.fn(),
   deferMetadataUpdate: vi.fn(),
   materializeDeferredMetadata: vi.fn(),
+  readRetainedServerParentEditBase: vi.fn().mockResolvedValue(null),
   readMetadataEditBase: vi.fn(async () => ({ confirmed: null, pendingOperationIds: [] })),
   retainMetadataSnapshot: vi.fn(async () => {}),
   canUpdateMetadata: vi.fn(async () => true),

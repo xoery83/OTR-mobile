@@ -613,6 +613,7 @@ async function acceptedTransportFixture(
   foreignOwner = false,
   origin: "MANUAL" | "SOURCE" | "PROVIDER" = "MANUAL",
   renamed = false,
+  retainedTimeEvidence = false,
 ) {
   const f = await fixture(true),
     repo = f.repo(),
@@ -685,6 +686,10 @@ async function acceptedTransportFixture(
     }, snapshot.actor, "2026-10-20T01:00:00.000Z").graph;
   }
 
+  if (retainedTimeEvidence) {
+    graph.itinerary_transport_endpoints.find((row) => row.role === "ORIGIN")!
+      .interpretation_input_sha256 = "a".repeat(64);
+  }
   const bundle = await buildCoreActorCollection(
     graph,
     snapshot.actor,
@@ -737,7 +742,7 @@ it.each([
   ["MANUAL", false], ["MANUAL", true],
   ["SOURCE", false], ["SOURCE", true], ["PROVIDER", true],
 ] as const)(
-  "qualifies a clean device only for a manually created P5 (%s, renamed=%s)",
+  "qualifies a clean device for an authorized P5 across creation sources (%s, renamed=%s)",
   async (origin, renamed) => {
     const original = await acceptedTransportFixture(false, origin, renamed);
     const revision = renamed ? 2 : 1;
@@ -747,21 +752,33 @@ it.each([
     expect(clean.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
     expect(clean.sql.prepare("SELECT count(*) AS count FROM local_trip_containers").get()?.count).toBe(0);
     const repo = clean.repo();
-    if (origin !== "MANUAL") {
-      await expect(repo.read(original.tripId, original.itemId, revision)).rejects.toThrow("MANUAL_TRANSPORT_UNAVAILABLE");
-      expect(count(clean.sql)).toBe(0);
-      return;
-    }
     const edit = await repo.read(original.tripId, original.itemId, revision);
     const changed = { ...edit.fields, title: "Train on a second device" };
     const saved = await repo.save(edit, changed);
     expect(await repo.save(edit, changed)).toEqual(saved);
     expect(saved.itemId).toBe(original.itemId);
+    const reopened = await repo.read(original.tripId, original.itemId, revision + 1);
+    expect(reopened.fields.title).toBe(changed.title);
     expect((await clean.core.pending(context)).map(({ command }) => [command.command, command.baseVector[0].revision])).toEqual([
       ["SET_ITEM_TEXT", revision],
     ]);
   },
 );
+
+it("allows accepted Source P5 text edits but will not restamp endpoint time evidence", async () => {
+  const author = await acceptedTransportFixture(false, "SOURCE", false, true);
+  const clean = await fixture(true, author.originalAccount, false);
+  const context = await clean.core.captureContext(author.tripId);
+  await clean.core.refresh(context, { collection: async () => author.bundle });
+  const repo = clean.repo();
+  const draft = await repo.read(author.tripId, author.itemId, 1);
+  await expect(repo.save(draft, { ...draft.fields, departureLocation: "Different station" }))
+    .rejects.toThrow("MANUAL_TRANSPORT_TEMPORAL_AUTHORITY_REQUIRED");
+  expect(count(clean.sql)).toBe(0);
+  await repo.save(draft, { ...draft.fields, description: "Bring the printed ticket" });
+  expect((await clean.core.pending(context)).map(({ command }) => command.command))
+    .toEqual(["SET_ITEM_TEXT"]);
+});
 
 it.each([
   "owner",

@@ -1,5 +1,6 @@
 import {
   createTripMetadataRepository,
+  readServerParentMetadataEditBase,
   saveServerParentTripMetadata,
 } from "./tripMetadataRepository";
 import { DatabaseSync } from "node:sqlite";
@@ -1024,7 +1025,7 @@ it("snapshots explicit confirmation before awaiting the Account apply gate", asy
 
 // Reuse the real server-parent/Core/SQLite fixture; no second provenance fixture.
 
-it("retains server-parent Metadata, queues the original CAS and recovers its receipt after reopen", async () => {
+it("reopens the authorized server parent offline and queues the original Metadata CAS and receipt", async () => {
   const f = await serverParentFixture();
   const repo = createTripMetadataRepository(
     f.db,
@@ -1057,8 +1058,15 @@ it("retains server-parent Metadata, queues the original CAS and recovers its rec
     before: metadata,
     after: { ...metadata, name: "Adopted edited" },
   };
-  await repo.updateMetadata(request, undefined, undefined, f.parent);
-  await repo.updateMetadata(request, undefined, undefined, f.parent);
+  f.reopen();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  parentRead.mockRejectedValue(Error("offline"));
+  expect((await readServerParentMetadataEditBase(f.scope, true)).snapshot.metadata).toEqual(metadata);
+  await saveServerParentTripMetadata(f.scope, request);
+  await saveServerParentTripMetadata(f.scope, request);
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(ensureActor).not.toHaveBeenCalled();
   expect(
     f.sql
       .prepare("SELECT COUNT(*) AS n FROM sync_operations WHERE id=?")
@@ -1081,6 +1089,27 @@ it("retains server-parent Metadata, queues the original CAS and recovers its rec
       .prepare("SELECT status FROM sync_operations WHERE id=?")
       .get(request.operationId)!.status,
   ).toBe("COMPLETED");
+});
+
+it("refuses retained offline Trip metadata after access loss without calling the network", async () => {
+  const f = await serverParentFixture();
+  const repo = createTripMetadataRepository(f.db, f.readAccount, () => "2026-11-14T00:00:00Z");
+  const before = {
+    name: f.parent.name, destination: null, destinations: [], startDate: null, endDate: null,
+  };
+  await repo.retainMetadataSnapshot({
+    formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 0, metadata: before,
+  }, randomUUID(), f.parent);
+  f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?").run(f.account, f.trip);
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  await expect(readServerParentMetadataEditBase(f.scope, true)).rejects.toThrow("CORE_ACCESS_REVOKED");
+  await expect(saveServerParentTripMetadata(f.scope, {
+    formatVersion: 3, operationId: randomUUID(), tripId: f.trip,
+    expectedMetadataRevision: 0, before, after: { ...before, name: "Denied" },
+  })).rejects.toThrow("CORE_ACCESS_REVOKED");
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE operation_type='UPDATE_TRIP_METADATA'").get()!.n).toBe(0);
 });
 
 it("does not accept a server-parent snapshot from another Account or revoked Core scope", async () => {
@@ -1156,7 +1185,7 @@ it("rejects unconfirmed server-parent CAS and changed Account without creating l
   ).toBe(0);
 });
 
-it("freezes the original server-parent Metadata operation before asynchronous Parent reads", async () => {
+it("freezes the original server-parent Metadata operation before the asynchronous account check", async () => {
   const f = await serverParentFixture();
   const repo = createTripMetadataRepository(
     f.db,
@@ -1183,11 +1212,11 @@ it("freezes the original server-parent Metadata operation before asynchronous Pa
   );
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
-  let release!: (value: typeof f.parent) => void, started!: () => void;
+  let release!: (value: string) => void, started!: () => void;
   const requested = new Promise<void>((resolve) => {
     started = resolve;
   });
-  parentRead.mockImplementation(() => {
+  vi.mocked(requireAdoptedUserId).mockImplementationOnce(() => {
     started();
     return new Promise((resolve) => {
       release = resolve;
@@ -1206,7 +1235,7 @@ it("freezes the original server-parent Metadata operation before asynchronous Pa
   await requested;
   request.operationId = randomUUID();
   request.after.name = "Mutated during wait";
-  release(f.parent);
+  release(f.account);
   await task;
   const stored = f.sql
     .prepare(

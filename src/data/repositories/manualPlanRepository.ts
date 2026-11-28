@@ -9,8 +9,7 @@ import {
 } from "@/domain/auth/guestP1Draft";
 import type { GuestDraftScope } from "../auth/guestDraftInventory";
 import { assertGuestPublicationNotRequested } from "../auth/guestPublicationHold";
-import { hasAcceptedManualCreate } from "./acceptedManualCreate";
-import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
+import { hasAcceptedItemCreate, hasFreshAcceptedItem } from "./acceptedManualCreate";
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
 import {
@@ -24,6 +23,7 @@ import {
   coreUuid,
 } from "@/domain/trip/tripCoreV2";
 import {
+  coreBoundaryHasSourceEvidence,
   coreDateBoundary,
   coreStoredBoundary,
   type CoreBoundary,
@@ -200,7 +200,6 @@ type DraftState = {
   authorization: string;
   actor: string;
   revision: number | null;
-  freshAcceptedEdit?: boolean;
   // Private pre-first-save evidence, never a persisted authority or certificate.
   firstCreateRead?: { graph: string; operations: string; personId: string };
   original: ManualItemFields;
@@ -430,65 +429,6 @@ export function createManualItemRepository(
     if (!snapshot) throw new Error("MANUAL_PLAN_UNAVAILABLE");
     return snapshot;
   }
-  async function freshAcceptedItem(context: AccountRequestContext, itemId: string) {
-    if (!["P1", "P3", "P4", "P6"].includes(family)) return false;
-    if ((await core.pending(context)).some((p) => p.command.target.id === itemId))
-      return false;
-    // Missing proof is not fresh history: orphaned or malformed Create records remain denied.
-    const history = await database.getAllAsync<{
-      body: string;
-      entity_id: string | null;
-      source: "INTENT" | "QUEUE";
-      binding_valid: number;
-    }>(
-      `SELECT canonical_intent_text AS body,NULL AS entity_id,'INTENT' AS source,1 AS binding_valid FROM trip_core_pending_intents WHERE account_id=? AND trip_id=?
-       UNION ALL SELECT payload_json AS body,entity_id,'QUEUE' AS source,(entity_type='TRIP_CORE_V2' AND operation_type='CORE_V2_COMMAND') AS binding_valid FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND (entity_type='TRIP_CORE_V2' OR operation_type='CORE_V2_COMMAND')`,
-      context.accountId,
-      context.tripId,
-      context.accountId,
-      context.tripId,
-    );
-    for (const entry of history) {
-      try {
-        const command = validateCoreCommand(JSON.parse(entry.body));
-        if (
-          command.tripId !== context.tripId ||
-          (entry.source === "QUEUE" &&
-            (entry.binding_valid !== 1 || command.target.id !== entry.entity_id)) ||
-          (command.target.id === itemId &&
-            ["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(command.command))
-        )
-          return false;
-      } catch {
-        return false;
-      }
-    }
-    const receipts = await database.getAllAsync<{ body_json: string }>(
-      "SELECT body_json FROM trip_core_trip_core_command_receipts WHERE account_id=? AND trip_id=?",
-      context.accountId,
-      context.tripId,
-    );
-    for (const entry of receipts) {
-      try {
-        const receipt = await validateCoreReceipt(
-          JSON.parse(entry.body_json),
-          tripCoreSha256Hex,
-        );
-        if (
-          receipt.tripId !== context.tripId ||
-          receipt.actorAccountId !== context.accountId ||
-          (["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(receipt.command) &&
-            receipt.targetVector.some(
-              (target) => target.kind === "ITEM" && target.id === itemId,
-            ))
-        )
-          return false;
-      } catch {
-        return false;
-      }
-    }
-    return true;
-  }
   async function open(
     tripId: string,
     itemId?: string,
@@ -525,7 +465,6 @@ export function createManualItemRepository(
           row.semantic_revision !== expectedRevision
         )
           throw new Error("MANUAL_PLAN_CONFLICT");
-        let freshAcceptedEdit = false;
         if (
           row &&
           !(await core.pending(context)).some(
@@ -538,16 +477,8 @@ export function createManualItemRepository(
           !(
             ["P1", "P3", "P4", "P6"].includes(family) &&
             snapshot.cert &&
-            ((await hasAcceptedManualCreate(database, context, itemId!, family)) ||
-              (family === "P1" &&
-                (await hasAcceptedManualCreate(
-                  database,
-                  context,
-                  itemId!,
-                  family,
-                  "IMPORT",
-                ))) ||
-              (freshAcceptedEdit = await freshAcceptedItem(context, itemId!)))
+            ((await hasAcceptedItemCreate(database, context, itemId!, family)) ||
+              (await hasFreshAcceptedItem(database, core, context, itemId!)))
           )
         )
           throw new Error("MANUAL_PLAN_UNAVAILABLE");
@@ -653,7 +584,6 @@ export function createManualItemRepository(
           authorization: json(localManualDraftScope(snapshot)),
           actor: json(snapshot.actor),
           revision: row ? (row.semantic_revision as number) : null,
-          freshAcceptedEdit,
           ...(family === "P1" &&
           !itemId &&
           !recovery &&
@@ -1082,14 +1012,11 @@ export function createManualItemRepository(
                 state.original[k as keyof ManualPlanFields],
             )
           ) {
-            // This consumer cannot re-author Source temporal proof; never erase it to pass MANUAL.
+            // The full schedule write restamps both edges, even if one did not change.
             if (
-              state.freshAcceptedEdit &&
-              ["P1", "P3", "P4"].includes(family) &&
-              [coreStoredBoundary(row!, "start"), coreStoredBoundary(row!, "end")].some(
-                (boundary) =>
-                  boundary.source_instant !== null ||
-                  boundary.interpretation_key !== null,
+              snapshot.cert && (["start", "end"] as const).some((edge) =>
+                row?.[`${edge}_quality`] != null &&
+                coreBoundaryHasSourceEvidence(coreStoredBoundary(row, edge)),
               )
             )
               throw Error("MANUAL_PLAN_TEMPORAL_AUTHORITY_REQUIRED");

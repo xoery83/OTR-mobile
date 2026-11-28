@@ -31,7 +31,7 @@ import {
 } from "./tripLocalManualReadRepository";
 import {
   hasAcceptedManualCreate,
-  hasAcceptedManualTransportCreate,
+  hasAcceptedManualFlightCreate,
 } from "./acceptedManualCreate";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import type {
@@ -209,7 +209,7 @@ export function createFormalManualFlightPersistence(
       !(snapshot.cert &&
         (journey
           ? await hasAcceptedManualCreate(database, ctx, itemId, "P2")
-          : await hasAcceptedManualTransportCreate(database, ctx, itemId, row.field_state, "P2")))
+          : await hasAcceptedManualFlightCreate(database, ctx, itemId, row.field_state)))
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     return row;

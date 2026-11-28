@@ -102,6 +102,11 @@ export const coreBoundarySchema = z
     }
   });
 export type CoreBoundary = z.infer<typeof coreBoundarySchema>;
+export function coreBoundaryHasSourceEvidence(boundary: CoreBoundary) {
+  return boundary.source_instant !== null || boundary.interpretation_key !== null ||
+    boundary.interpretation_input_sha256 !== null ||
+    Object.keys(boundary.provenance_refs ?? {}).length > 0;
+}
 export function coreDateBoundary(date: string): CoreBoundary {
   return coreBoundarySchema.parse({
     instant: null,

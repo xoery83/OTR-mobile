@@ -1,5 +1,5 @@
 import { unknownP5Identity } from "@/domain/trip/p5Identity";
-import { hasAcceptedManualTransportCreate } from "./acceptedManualCreate";
+import { hasAcceptedItemCreate, hasFreshAcceptedItem } from "./acceptedManualCreate";
 import { z } from "zod";
 import { createUuid } from "@/domain/localId";
 import {
@@ -10,6 +10,7 @@ import {
   itinerary_transport_servicesSchema,
 } from "@/domain/trip/tripCoreV2";
 import {
+  coreBoundaryHasSourceEvidence,
   coreDateBoundary,
   coreStoredBoundary,
   type CoreBoundary,
@@ -232,13 +233,8 @@ export function createManualTransportRepository(
           ) &&
           !(
             snapshot.cert &&
-            (await hasAcceptedManualTransportCreate(
-              database,
-              context,
-              itemId!,
-              row.field_state,
-              "P5",
-            ))
+            ((await hasAcceptedItemCreate(database, context, itemId!, "P5")) ||
+              (await hasFreshAcceptedItem(database, core, context, itemId!, true)))
           )
         )
           throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");
@@ -442,6 +438,12 @@ export function createManualTransportRepository(
               "arrivalLocation",
             ] as const
           ).some((key) => fields[key] !== state.original[key]);
+          // Full endpoint writes restamp source fields on both legs. Notes, title and
+          // any separately editable service fields do not need to rewrite them.
+          if (endpointsChanged && (["ORIGIN", "DESTINATION"] as const).some((role) =>
+            coreBoundaryHasSourceEvidence(coreStoredBoundary(endpoint(snapshot, draft.itemId, role))),
+          ))
+            throw Error("MANUAL_TRANSPORT_TEMPORAL_AUTHORITY_REQUIRED");
           if (endpointsChanged || fields.transportType !== state.original.transportType)
             payloads.push({
               command: "SET_TRANSPORT_DETAILS",
