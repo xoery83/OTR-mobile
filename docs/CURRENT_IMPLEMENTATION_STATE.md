@@ -1,3 +1,23 @@
+## Auth Task03 — Invite, Membership and Revocation, 29 November 2026
+
+Focused candidate on accepted Task02 branch; compared current Main `5537b4432`.
+Claim consent keeps the original LINKED receipt until exact current own-Person
+readback, even if history is unavailable. Reused historical `c86dc7601` removal
+checkpoint in the existing Account/Trip slot: persist before POST, recover only
+original receipt, archive before clear, UNKNOWN never resubmits. Optional removal
+transport stays closed without composition. Repeated equal/older self-denial is
+an idempotent existing SQLite revoke transaction; first/higher denial unchanged.
+
+183 distinct focused tests PASS, including real SQLite and disk repo reopen;
+full TypeScript/scoped lint/diff check PASS. Independent review and Core narrow
+source review NO_BLOCKER. No Hosted/SQL/Provider/device/Session/Main operation.
+Whole R07/R08 PARTIAL: normal Native Owner/target authority composition and current
+finite A/B/revoke execution eligibility remain unaccepted. No old ContextReader,
+new permission service/regrant or extra Sync engine. Four choices and explicit
+identity consent unchanged. Details and exact pins:
+`docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md`.
+Guest Task02 remains accepted/PARTIAL. Beta/TestFlight NO GO. Stop after handoff.
+
 ## Auth Task02 — completion and simplification, 29 November 2026
 
 Continues accepted `fce5f1f79` in the same Auth worktree. No new worktree,

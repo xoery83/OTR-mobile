@@ -60,6 +60,33 @@ async function fixture() {
     switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
 }
 
+it("retains the claimant's original LINKED receipt when history is unavailable and the connected Person belongs to someone else", async () => {
+  const f = await fixture(), old = f.view();
+  f.setView({ ...old, eligibleActions: [], canConsent: true, snapshot: { ...old.snapshot,
+    state: "AWAITING_CONSENT", claimantAccountId: f.context.accountId,
+    consent: { state: "REQUIRED", proposalDigest: old.snapshot.proposalDigest, operationId: null } } });
+  const c = f.open(); await c.load();
+  const read = await f.ports.readPeople(f.context);
+  if (read.status !== "EXECUTED" || !read.accepted) throw Error("FIXTURE_READ_REQUIRED");
+  f.ports.reader.readView.mockResolvedValueOnce(null as never);
+  f.ports.readPeople.mockResolvedValue({ ...read, accepted: { ...read.accepted, people: [
+    { personId: f.personId, connected: true, isCurrentActor: false },
+    { personId: f.otherPersonId, connected: true, isCurrentActor: true },
+  ] } });
+  await c.consent();
+  expect(c.getSnapshot()).toMatchObject({ memberReadbackVerified: false, needsMemberReadback: true });
+  const retained = await f.ports.attempts.readResolution(f.context);
+  expect(retained?.receipt?.outcome).toBe("LINKED");
+  expect(f.execute).toHaveBeenCalledOnce();
+  f.ports.readPeople.mockResolvedValue({ ...read, accepted: { ...read.accepted, people: [
+    { personId: f.personId, connected: true, isCurrentActor: true },
+  ] } });
+  await c.checkOriginal();
+  expect(c.getSnapshot()).toMatchObject({ memberReadbackVerified: true, needsMemberReadback: false });
+  expect(f.execute).toHaveBeenCalledOnce(); expect(f.recover).not.toHaveBeenCalled();
+  expect(await f.ports.attempts.readResolution(f.context)).toBeNull();
+});
+
 it.each(["verified", "skipped", "wrong-person"])("freshly verifies claimant membership after organizer confirmation: %s", async kind => {
   const f = await fixture(), old = f.view();
   f.setView({ ...old, eligibleActions: [], snapshot: { ...old.snapshot,

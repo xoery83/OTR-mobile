@@ -1576,6 +1576,23 @@ Native validates the self-scoped observation and uses its own AccountRequestCont
 Definitions, exact closed installation/rollback renderer and acceptance boundaries: `docs/ops/core-member-revoke-20261104/CONTRACT.md`. This is Source-only: no protected Schema/EXEC installation, runtime activation, real member mutation or Native-device E2E is implied.
 
 
+### Auth local removal recovery and self-denial idempotence — 29 November 2026
+
+The existing Account/Trip attempt store reuses historical private slot variant4
+for original `REVOKE_LINKED_MEMBER_ACCESS` commands and exact validated receipts.
+Optional normal removal transport is absent by default. Persist before the initial
+POST; recover via original-operation GET only;404 does not authorize retry or
+clearing UNKNOWN. Archive a formal receipt before clearing active state. This adds
+no server wire version, route, authority, table or Member Removal UI.
+
+Existing self ACCESS_LOSS application is idempotent: within the same Account gate
+and SQLite transaction, an already-revoked scope with stored accessRevision at
+least the observed value needs no generation/fence/queue write. First and higher
+denials retain the existing revoke path. This is not regrant or epoch ordering.
+See `docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md` for evidence and
+remaining normal Native/Hosted qualifications.
+
+
 ### P5 legacy Manual compatibility — 21 November 2026
 
 Descriptor-free P5 NAME service commands retain the existing legal exact-empty string profile for identity fields; whitespace-only and NULL are not equivalent. Validation does not rewrite canonical intent or inject identity_state. Explicit identity-v1 commands remain strictly state/value validated and must never fall back to legacy; edits cannot implicitly remove a stored v1 descriptor. Descriptor-free legacy persistence omits the optional identity_state column only when both prior and resulting rows lack it, allowing the established Hosted schema without new SQL authority. Explicit v1 writes still require qualified storage. Existing Attempt/UNKNOWN recovery remains original-operation receipt-first; absence/404 is not proof of no commit.

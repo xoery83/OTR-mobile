@@ -1,0 +1,53 @@
+{
+  "baseline": "b760596b9f277584c9e9959af020aa9e2150a273",
+  "comparisonMain": "5537b4432f27f1c24fab7a20b19c82a634972e4d",
+  "focusedRuns": [
+    {
+      "files": [
+        "src/features/people/claimResolutionController.test.ts",
+        "src/data/repositories/tripCoreV2Repository.test.ts",
+        "src/data/repositories/memberRemovalAttempt.test.ts"
+      ],
+      "passed": 142,
+      "note": "removal had five cases at this run"
+    },
+    {
+      "files": [
+        "src/data/repositories/memberRemovalAttempt.test.ts",
+        "src/data/repositories/memberClaimAttemptRepository.test.ts",
+        "src/data/api/memberRemovalTransport.test.ts",
+        "src/data/api/memberAccessLossAdapter.test.ts",
+        "src/features/people/pendingClaimSubmissionController.test.ts"
+      ],
+      "passed": 46,
+      "note": "final removal has seven cases; remaining four suites add39 distinct cases"
+    }
+  ],
+  "distinctPassed": 183,
+  "redGreen": [
+    "Claim missing history: original receipt retention expected true, was false; fixed original CONSENT claimant guard",
+    "SQLite repeated denial: expected generation2, was4; fixed same/lower already-revoked no-op"
+  ],
+  "checks": [
+    "full tsc --noEmit PASS",
+    "scoped eslint six touched TS files PASS",
+    "git diff --check PASS",
+    "independent source/recovery review PASS",
+    "Core owning source review NO_BLOCKER"
+  ],
+  "pins": {
+    "src/features/people/claimResolutionController.ts": "898372110a9fa646f027faf7dde37c553e852235cc0ad5229f04a63b594a5a0a",
+    "src/features/people/claimResolutionController.test.ts": "612998c46592889accabfa47b2775e87c43653ceaa089caddcfd2ee82f9eddf8",
+    "src/data/repositories/memberClaimAttemptRepository.ts": "6d90138144ca21c3b600d00a25b5557bbb707faaf172d169c965b514935a92c7",
+    "src/data/repositories/memberRemovalAttempt.test.ts": "52da0fb96a8cac459c1521f3bdb0537c9adc91c9b5e2cb59746a699ae7e562f3",
+    "src/data/repositories/tripCoreV2Repository.ts": "52e4c40a20678e680b5bfc1ede9848dde623b0490a305ae0a27dc34289b15b64",
+    "src/data/repositories/tripCoreV2Repository.test.ts": "4dd8ec57ff575d3fe8202d41d3a8573050ed61e20c9796d86edbf3198ac76c15"
+  },
+  "notRun": [
+    "Hosted/PG authority mutation",
+    "Native device invitation/removal",
+    "OTP/Provider",
+    "formal Account Session or membership change",
+    "Main merge/push"
+  ]
+}
