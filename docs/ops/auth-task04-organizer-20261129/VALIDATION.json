@@ -1,0 +1,70 @@
+{
+  "authBase": "833eb435f32453b44b0342c9966d4b8d5479d055",
+  "root1RoleSource": "a20a6efab335c894071c9234f10c8ecc75f8bda5",
+  "localRolePrerequisite": "f1b5bdb7c",
+  "root1TriggerFix": "a6d50b15936b7b69362f5b6632db1cf0784e8948",
+  "isolatedEngine": "existing PGlite, no network/Hosted",
+  "actualFailure": "canonical all-Person invalidation causes first Owner Organizer grant to fail FIXTURE_GUARD_REJECTED before Core a6 fix",
+  "repair": "consume exact a6 SQL; canonical trigger makes one state transition, command asserts exact increment and missing trigger rolls back",
+  "independentRuns": [
+    {
+      "scope": "2 disposable PG integration and31 Adapter",
+      "passed": 33,
+      "skipped": 0
+    },
+    {
+      "scope": "role/removal transport+checkpoint and original Claim attempt",
+      "passed": 36
+    }
+  ],
+  "otherAffectedRuns": [
+    {
+      "files": 8,
+      "passed": 171,
+      "timing": "before client shared-checkpoint extension"
+    },
+    {
+      "files": 5,
+      "passed": 87,
+      "timing": "final shared-slot extension regression"
+    }
+  ],
+  "countsOverlap": true,
+  "checks": [
+    "full repository tsc --noEmit PASS",
+    "scoped ESLint PASS",
+    "git diff --check PASS",
+    "independent all reviewed byte pins checked",
+    "Core SQL and Handoff exact-match a6 verified"
+  ],
+  "pins": {
+    "docs/ops/auth-task04-organizer-20261129/organizer-auth.local.sql": "a6a658be7ccadd2703896f8a7164dcf1bfec75ced05f70fe4c45baeae2f69e79",
+    "backend/src/tripClaimResolutionPg.ts": "0560d18d5ed75f2a9e63be54945f1c151fa23a3a5e0808a115473bf60ceb52b2",
+    "backend/src/tripClaimResolutionPg.test.ts": "bd224fef647c691663b9939fdad4cdc318dc994acb1477ed9e14fac4397e205b",
+    "backend/src/tripAuthOrganizer.sql.test.ts": "eaf92906271ac1aadde04a15a02bafca9ec01c1841fb2549832abcd924ee4bd4",
+    "backend/src/__fixtures__/tripOrganizerPg.ts": "6702847b61f3306fb10340d731d61431c7a6c8d3f61f93eac611136806842f44",
+    "backend/src/tripCoreOrganizer.sql.test.ts": "513f1c89d65fa224937ff2166b97e2386ee501838a89fce545ac50f200a77f50",
+    "docs/ops/r03-trip-authority-20261129/organizer.local.sql": "32cd15b2f9ab95475cd7e55fa44ae044324ef16b9e6a3cd1a2e8255ee82b8d9e",
+    "docs/ops/r03-trip-authority-20261129/HANDOFF.md": "dbeae3cb8ae6541733d85bec7ab10318bca775965762fd7df37f0d390cbecdea",
+    "src/data/api/memberRemovalTransport.ts": "f4cbefdfff2391562cb0c417cd99e15bcc3006762f9c634b034fe02312b5f3dd",
+    "src/data/api/memberRemovalTransport.test.ts": "5d751deb54c3e123d5467a16b5e9ca73dcc3780b8710f0497355ead750525bdf",
+    "src/data/repositories/memberClaimAttemptRepository.ts": "664b2151a4403616c14e724e36b9effccbaefe57cd082cd514c76456dfd7fbd7",
+    "src/data/repositories/memberRemovalAttempt.test.ts": "abba49008c4cc75cfc3bfe8f0c50da185f2ea77f3f4fb1d67c2df603a198a156",
+    "src/domain/trip/tripCoreMemberAccess.ts": "b9815a8e838a05e8cc2a34cedb4322b3fad066cfbcf7e299a4633feda4822110",
+    "backend/src/__fixtures__/tripCoreMemberAccess.ts": "f45674c97c070b014d0ef1f3b1117baabb2e92efd3a0ef653e03573d071e8976"
+  },
+  "remaining": [
+    "delegated Organizer owning Person v2 write and CREATE_NEW composition",
+    "existing Claim state/effects owning RPC composition",
+    "normal Native source wiring/reader-qualified target context",
+    "protected default-closed DEV installation, compatible runtime and explicit A/B execution eligibility"
+  ],
+  "prohibitedActionsNotTaken": [
+    "Hosted connection or install",
+    "SQL/RLS/GRANT change outside disposable fixture",
+    "formal role/invite/removal",
+    "Provider or OTP",
+    "Session copy",
+    "Main merge/push"
+  ]
+}

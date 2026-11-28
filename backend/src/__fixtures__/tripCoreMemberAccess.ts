@@ -1,3 +1,4 @@
+import type { CoreMemberAccessCommand } from "../../../src/domain/trip/tripCoreMemberAccess";
 import { randomUUID, createHash } from "node:crypto";
 import { coreHashValue } from "../../../src/domain/trip/tripCoreV2Read";
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -17,7 +18,7 @@ export const memberCommand = () => ({
   admission: { mode: "MANUAL" as const, sourceIntentId: null, policyVersion: null },
   payload: { personId: randomUUID(), targetAccountId: randomUUID(), coreEpoch: epoch },
 });
-export async function memberReceipt(q = memberCommand(), outcome = "APPLIED") {
+export async function memberReceipt(q: CoreMemberAccessCommand = memberCommand(), outcome = "APPLIED") {
   const applied = outcome === "APPLIED",
     failed = outcome === "CONFLICT" || outcome === "REJECTED";
   const body = {

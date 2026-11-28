@@ -25,7 +25,7 @@ import { createGeneralInviteRepository } from "./generalInviteRepository";
 
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
-import { coreMemberRevokeCommandSchema, coreMemberRevokeReceiptSchema, validateCoreMemberRevokeReceipt, type CoreMemberRevokeCommand } from "@/domain/trip/tripCoreMemberAccess";
+import { coreMemberRevokeCommandSchema, coreOrganizerCommandSchema, coreMemberRevokeReceiptSchema, coreOrganizerReceiptSchema, validateCoreMemberAccessReceipt, type CoreMemberAccessCommand, type CoreMemberRevokeCommand } from "@/domain/trip/tripCoreMemberAccess";
 import type { createMemberRemovalTransport } from "@/data/api/memberRemovalTransport";
 
 const retainedSchema = z.strictObject({
@@ -59,7 +59,8 @@ const generalRetainedSchema = z.strictObject({
 });
 const removalRetainedSchema = z.strictObject({
   version: z.literal(4), accountId: coreUuid, tripId: coreUuid,
-  original: coreMemberRevokeCommandSchema, receipt: coreMemberRevokeReceiptSchema.nullable(),
+  original: z.discriminatedUnion("command", [coreMemberRevokeCommandSchema, coreOrganizerCommandSchema]),
+  receipt: z.discriminatedUnion("command", [coreMemberRevokeReceiptSchema, coreOrganizerReceiptSchema]).nullable(),
 });
 const removalHash = async (bytes: Uint8Array) => bytesToHex(sha256(bytes));
 const anyRetainedSchema = z.discriminatedUnion("version", [retainedSchema, resolutionRetainedSchema, generalRetainedSchema, removalRetainedSchema]);
@@ -122,21 +123,22 @@ export function createMemberClaimAttemptRepository(
     if (value.version === 4) {
       if (value.original.tripId !== scope.tripId || value.original.payload.targetAccountId === scope.accountId)
         throw Error("MEMBER_REMOVAL_SCOPE_MISMATCH");
-      if (value.receipt) await validateCoreMemberRevokeReceipt(value.receipt, scope.accountId,
+      if (value.receipt) await validateCoreMemberAccessReceipt(value.receipt, scope.accountId,
         scope.tripId, value.original.operationId, removalHash, value.original);
     }
     return value;
   }
-  async function readRemoval(scope: AccountRequestContext, operationId?: string) {
+  async function readMemberAccess(scope: AccountRequestContext, operationId?: string, removalOnly = false) {
     const value = await readAny(scope, operationId);
-    if (value && value.version !== 4) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+    if (value && (value.version !== 4 || (removalOnly && value.original.command !== "REVOKE_LINKED_MEMBER_ACCESS")))
+      throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
     return value;
   }
-  async function retainRemoval(context: AccountRequestContext, original: CoreMemberRevokeCommand, receipt: unknown) {
-    const verified = await validateCoreMemberRevokeReceipt(receipt, context.accountId,
+  async function retainRemoval(context: AccountRequestContext, original: CoreMemberAccessCommand, receipt: unknown) {
+    const verified = await validateCoreMemberAccessReceipt(receipt, context.accountId,
       context.tripId, original.operationId, removalHash, original);
     await scoped(context, async scope => {
-      const saved = await readRemoval(scope);
+      const saved = await readMemberAccess(scope);
       if (!saved || JSON.stringify(saved.original) !== JSON.stringify(original)) throw Error("MEMBER_CLAIM_ORIGINAL_CHANGED");
       await storage.setItem(key(scope), JSON.stringify({ ...saved, receipt: verified }));
     });
@@ -207,12 +209,10 @@ export function createMemberClaimAttemptRepository(
     });
     return outcome;
   }
-  return {
-    readRemoval: (context: AccountRequestContext) => scoped(context, readRemoval),
-    async executeRemovalOnce(context: AccountRequestContext, input: CoreMemberRevokeCommand) {
+  async function executeMemberAccessOnce(context: AccountRequestContext, input: CoreMemberAccessCommand) {
       if (!removal) throw Error("MEMBER_REMOVAL_CAPABILITY_CLOSED");
       context = Object.freeze({ ...context });
-      const original = coreMemberRevokeCommandSchema.parse(input);
+      const original = removalRetainedSchema.shape.original.parse(input);
       if (original.tripId !== context.tripId || original.payload.targetAccountId === context.accountId)
         throw Error("MEMBER_REMOVAL_SCOPE_MISMATCH");
       await scoped(context, async scope => {
@@ -226,21 +226,21 @@ export function createMemberClaimAttemptRepository(
       await assertAccountRequestContext(context, account);
       if (!result) throw Error("MEMBER_REMOVAL_RECEIPT_REQUIRED");
       return retainRemoval(context, original, result.receipt);
-    },
-    async recoverRemoval(context: AccountRequestContext) {
+  }
+  async function recoverMemberAccess(context: AccountRequestContext, removalOnly = false) {
       context = Object.freeze({ ...context });
-      const saved = await scoped(context, readRemoval);
+      const saved = await scoped(context, scope => readMemberAccess(scope, undefined, removalOnly));
       if (!saved) throw Error("MEMBER_CLAIM_ORIGINAL_REQUIRED");
       if (saved.receipt) return saved.receipt;
       if (!removal) throw Error("MEMBER_REMOVAL_CAPABILITY_CLOSED");
       const result = await removal.recover(context, saved.original);
       await assertAccountRequestContext(context, account);
       return result ? retainRemoval(context, saved.original, result.receipt) : null;
-    },
-    async clearResolvedRemoval(context: AccountRequestContext, operationId: string) {
+  }
+  async function clearResolvedMemberAccess(context: AccountRequestContext, operationId: string, removalOnly = false) {
       coreUuid.parse(operationId);
       return scoped(context, async scope => {
-        const saved = await readRemoval(scope);
+        const saved = await readMemberAccess(scope, undefined, removalOnly);
         if (!saved?.receipt || saved.original.operationId !== operationId)
           throw Error("MEMBER_CLAIM_UNRESOLVED_OR_OPERATION_MISMATCH");
         const archived = await readAny(scope, operationId);
@@ -248,7 +248,16 @@ export function createMemberClaimAttemptRepository(
         if (!archived) await storage.setItem(key(scope, operationId), JSON.stringify(saved));
         await storage.deleteItem(key(scope));
       });
-    },
+  }
+  return {
+    readMemberAccess: (context: AccountRequestContext) => scoped(context, readMemberAccess),
+    executeMemberAccessOnce, recoverMemberAccess: (context: AccountRequestContext) => recoverMemberAccess(context),
+    clearResolvedMemberAccess: (context: AccountRequestContext, operationId: string) => clearResolvedMemberAccess(context, operationId),
+    readRemoval: (context: AccountRequestContext) => scoped(context, scope => readMemberAccess(scope, undefined, true)),
+    executeRemovalOnce: async (context: AccountRequestContext, input: CoreMemberRevokeCommand) =>
+      executeMemberAccessOnce(context, coreMemberRevokeCommandSchema.parse(input)),
+    recoverRemoval: (context: AccountRequestContext) => recoverMemberAccess(context, true),
+    clearResolvedRemoval: (context: AccountRequestContext, operationId: string) => clearResolvedMemberAccess(context, operationId, true),
     readGeneralInvite: (context: AccountRequestContext, operationId?: string) => scoped(context, async scope => {
       if (operationId) { coreUuid.parse(operationId); return readGeneral(scope, operationId); }
       const active = await readAny(scope);

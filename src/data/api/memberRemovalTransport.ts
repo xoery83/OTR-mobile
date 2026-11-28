@@ -7,9 +7,9 @@ import {
 } from "../auth/accountRequestContext";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
-  coreMemberRevokeCommandSchema,
-  validateCoreMemberRevokeReceipt,
-  type CoreMemberRevokeCommand,
+  coreMemberRevokeCommandSchema, coreOrganizerCommandSchema,
+  validateCoreMemberAccessReceipt,
+  type CoreMemberAccessCommand,
 } from "@/domain/trip/tripCoreMemberAccess";
 import type { ImportHash } from "@/domain/trip/flightImportReview";
 
@@ -28,11 +28,11 @@ export function createMemberRemovalTransport(
 ) {
   async function request(
     context: AccountRequestContext,
-    input: CoreMemberRevokeCommand,
+    input: CoreMemberAccessCommand,
     recover: boolean,
   ) {
     context = Object.freeze({ ...context });
-    const command = coreMemberRevokeCommandSchema.parse(input);
+    const command = z.union([coreMemberRevokeCommandSchema, coreOrganizerCommandSchema]).parse(input);
     coreUuid.parse(context.accountId);
     coreUuid.parse(context.tripId);
     await assertAccountRequestContext(context, account);
@@ -63,7 +63,7 @@ export function createMemberRemovalTransport(
         ? await client.get(`${path}/operations/${command.operationId}`, full, headers)
         : await client.post(`${path}/commands`, command, full, headers);
       await assertAccountRequestContext(context, account);
-      const receipt = await validateCoreMemberRevokeReceipt(
+      const receipt = await validateCoreMemberAccessReceipt(
         projection.receipt,
         context.accountId,
         context.tripId,
@@ -80,9 +80,9 @@ export function createMemberRemovalTransport(
     }
   }
   return {
-    execute: (context: AccountRequestContext, command: CoreMemberRevokeCommand) =>
+    execute: (context: AccountRequestContext, command: CoreMemberAccessCommand) =>
       request(context, command, false),
-    recover: (context: AccountRequestContext, command: CoreMemberRevokeCommand) =>
+    recover: (context: AccountRequestContext, command: CoreMemberAccessCommand) =>
       request(context, command, true),
   };
 }

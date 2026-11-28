@@ -8,12 +8,16 @@ function fixture(result: unknown = true) {
   const scope = { actorAccountId: randomUUID(), tripId: randomUUID() };
   const lease: CorePgLease = {
     retire: vi.fn(),
-    query: vi.fn(async (sql) => ({ rows: sql.includes("trip_claim_resolution_state") ? [{ result }] : [] })),
+    query: vi.fn(async (sql) => ({ rows: (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction")) ? [{ result }] : [] })),
   };
-  const connection = { withLease: async <T>(work: (l: CorePgLease) => Promise<T>) => work(lease) };
+  const lock = vi.fn(async (_sql: string, _params?: readonly unknown[]) => ({ rows: [{ result: true }] }));
+  const connection = { withLease: async <T>(work: (l: CorePgLease) => Promise<T>) => work({
+    ...lease, query: async (sql, params) => sql.includes("trip_member_claim_transaction('lock'")
+      ? lock(sql, params) : lease.query(sql, params),
+  }) };
   const storage = createClaimResolutionPgStorage(connection);
   const statements = () => vi.mocked(lease.query).mock.calls.map(([sql]) => sql);
-  return { scope, lease, connection, storage, statements };
+  return { scope, lease, connection, storage, statements, lock };
 }
 
 it("keeps origin verification off unless explicitly composed and binds the actual normal scope on one lease", async () => {
@@ -54,8 +58,7 @@ it("stays closed without enablement and qualified effects", () => {
 it("uses exact trusted scope on one lease and commits only awaited work", async () => {
   const f = fixture();
   await expect(f.storage.atomic(f.scope, tx => tx.resolver())).resolves.toBe(true);
-  expect(vi.mocked(f.lease.query).mock.calls.find(([sql]) => sql.includes("trip_claim_resolution_state"))?.[1])
-    .toEqual(["resolver", f.scope.actorAccountId, f.scope.tripId, "{}"]);
+  expect(f.lock.mock.calls[0][1]).toEqual([f.scope.actorAccountId, f.scope.tripId]);
   expect(f.statements().at(-1)).toBe("COMMIT");
 });
 it("rejects invalid scope before acquiring SQL", async () => {
@@ -87,7 +90,7 @@ it("never commits a caught method validation failure", async () => {
 it("retires unfinished work without issuing rollback alongside in-flight SQL", async () => {
   const f = fixture();
   let complete!: (v: { rows: { result: boolean }[] }) => void;
-  vi.mocked(f.lease.query).mockImplementation(async sql => sql.includes("trip_claim_resolution_state")
+  vi.mocked(f.lease.query).mockImplementation(async sql => (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction"))
     ? new Promise(resolve => { complete = resolve; }) : { rows: [] });
   let unfinished!: Promise<boolean>;
   await expect(f.storage.atomic(f.scope, async tx => { unfinished = tx.resolver(); void unfinished.catch(() => {}); })).rejects.toThrow("UNFINISHED");
@@ -102,11 +105,11 @@ it("preserves unknown COMMIT failures without rollback or re-execution", async (
   const failure = Object.assign(Error("commit lost"), { code: "23505" });
   vi.mocked(f.lease.query).mockImplementation(async sql => {
     if (sql === "COMMIT") throw failure;
-    return { rows: sql.includes("trip_claim_resolution_state") ? [{ result: true }] : [] };
+    return { rows: (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction")) ? [{ result: true }] : [] };
   });
   await expect(f.storage.atomic(f.scope, tx => tx.resolver())).rejects.toBe(failure);
   expect(f.lease.retire).toHaveBeenCalledOnce();
-  expect(f.statements().filter(sql => sql.includes("trip_claim_resolution_state"))).toHaveLength(1);
+  expect(f.statements().filter(sql => (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction")))).toHaveLength(1);
   expect(f.statements()).not.toContain("ROLLBACK");
 });
 it.each(["before", "during"] as const)("runtime closure %s COMMIT never releases a current result", async when => {
@@ -115,7 +118,7 @@ it.each(["before", "during"] as const)("runtime closure %s COMMIT never releases
   const storage = createClaimResolutionPgStorage(f.connection, () => { if (closed) throw Error("RUNTIME_CLOSED"); });
   vi.mocked(f.lease.query).mockImplementation(async sql => {
     if (sql === "COMMIT") closed = true;
-    return { rows: sql.includes("trip_claim_resolution_state") ? [{ result: true }] : [] };
+    return { rows: (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction")) ? [{ result: true }] : [] };
   });
   await expect(storage.atomic(f.scope, async tx => {
     const result = await tx.resolver();
@@ -139,7 +142,7 @@ it("retains foreign receipt collision metadata but rejects any foreign body", as
 it("maps a proven pre-commit collision to typed CONFLICT through the authority", async () => {
   const f = fixture();
   vi.mocked(f.lease.query).mockImplementation(async sql => {
-    if (sql.includes("trip_claim_resolution_state")) throw Object.assign(Error("collision"), { code: "23505" });
+    if ((sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction"))) throw Object.assign(Error("collision"), { code: "23505" });
     return { rows: [] };
   });
   const authority = composeClaimResolutionPg(f.connection, { source: vi.fn(), finalize: vi.fn() }, true)!;
@@ -207,7 +210,7 @@ it.each([
   vi.mocked(f.lease.query).mockImplementation(async (sql, args) => ({ rows: [{ result:
     sql.includes("'decisionFacts'") ? { sourceCurrent: true, proposalPreview: { personId, displayName: "Trip public label" } }
       : sql.includes("'writeAllowed'") ? policy : args?.[0] === "request" ? row
-      : args?.[0] === "resolver" ? resolver : args?.[0] === "clock" ? "2026-11-15T00:00:00Z" : true,
+      : sql.includes("trip_member_claim_transaction") ? resolver : args?.[0] === "clock" ? "2026-11-15T00:00:00Z" : true,
   }] }));
   const authority = composeClaimResolutionPg(f.connection, { source: vi.fn(), finalize: vi.fn() }, true)!;
   const view = await authority.readRequestView({ ...f.scope }, requestId);
@@ -222,7 +225,7 @@ it("treats a v3 invite receipt as an occupied operation, never absent or a Claim
   const f = fixture();
   const receipt = { version: 3, actor: f.scope.actorAccountId, trip: f.scope.tripId,
     request: null, digest: "a".repeat(64), body: null };
-  vi.mocked(f.lease.query).mockImplementation(async sql => ({ rows: sql.includes("trip_claim_resolution_state") ? [{ result: receipt }] : [] }));
+  vi.mocked(f.lease.query).mockImplementation(async sql => ({ rows: (sql.includes("trip_claim_resolution_state") || sql.includes("trip_member_claim_transaction")) ? [{ result: receipt }] : [] }));
   const authority = composeClaimResolutionPg(f.connection, { source: vi.fn(), finalize: vi.fn() }, true)!;
   const command = { kind: "RESOLVE_CLAIM_REQUEST" as const, requestId: randomUUID(), operationId: randomUUID(),
     expectedRevision: 1, decision: { kind: "REJECT" as const } };
@@ -298,4 +301,18 @@ it("reads request-bound CreateNew provenance through the same lease with current
   vi.mocked(f.lease.query).mockImplementation(async sql => ({ rows: sql.includes("createPersonContext") ? [{ result: { ...value, actorAccountId: randomUUID() } }] : [] }));
   await expect(authority.readCreatePersonContext(f.scope, requestId)).rejects.toThrow();
   expect(f.statements().at(-1)).toBe("ROLLBACK");
+});
+
+it("binds the normal scope and locks Trip before the first state/request read; lock failure stops all state SQL", async () => {
+  const f = fixture();
+  await f.storage.atomic(f.scope, tx => tx.resolver());
+  expect(f.lock).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("AS MATERIALIZED"),
+    [f.scope.actorAccountId, f.scope.tripId]);
+  const resolverIndex = vi.mocked(f.lease.query).mock.calls.findIndex(([sql]) => sql.includes("'organizer'"));
+  expect(f.lock.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(f.lease.query).mock.invocationCallOrder[resolverIndex]);
+  const bad = fixture();
+  bad.lock.mockRejectedValueOnce(Error("ROLE_LOCK_UNAVAILABLE"));
+  await expect(bad.storage.atomic(bad.scope, tx => tx.resolver())).rejects.toThrow("ROLE_LOCK_UNAVAILABLE");
+  expect(bad.statements().some(sql => sql.includes("trip_claim_resolution_state") || sql.includes("'organizer'"))).toBe(false);
+  expect(bad.statements().at(-1)).toBe("ROLLBACK");
 });

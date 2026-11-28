@@ -112,7 +112,13 @@ export function createClaimResolutionPgStorage(connection: CorePgConnection, ass
             },
           },
           now: async () => z.iso.datetime({ offset: true }).parse(await call("clock")),
-          resolver: async () => z.boolean().parse(await call("resolver")),
+          resolver: async () => {
+            const result = await query(
+              "SELECT public.trip_member_claim_transaction('organizer','{}'::jsonb) AS result",
+            );
+            if (result.rows.length !== 1) throw Error("CLAIM_RESOLUTION_RESULT_MISSING");
+            return z.boolean().parse(result.rows[0].result);
+          },
           request: async id => {
             const requestId = coreUuid.parse(id);
             const raw = await call("request", { requestId });
@@ -179,6 +185,14 @@ export function createClaimResolutionPgStorage(connection: CorePgConnection, ass
           await lease.query("BEGIN");
           await lease.query("SET LOCAL lock_timeout='3s'");
           await lease.query("SET LOCAL statement_timeout='10s'");
+          // Bind trusted scope and lock Trip before any request row: one order for role/CAS writes.
+          const locked = await query(`WITH scope AS MATERIALIZED (
+            SELECT set_config('otr.core.actor',$1,true) AS actor,
+              set_config('otr.core.trip',$2,true) AS trip
+          ) SELECT public.trip_member_claim_transaction('lock','{}'::jsonb) AS result
+            FROM scope WHERE actor=$1 AND trip=$2`, [scope.actorAccountId, scope.tripId]);
+          if (locked.rows.length !== 1) throw Error("CLAIM_RESOLUTION_RESULT_MISSING");
+          z.literal(true).parse(locked.rows[0].result);
           const value = await work(bounded);
           if (pending || methods || failed) throw Error("CLAIM_RESOLUTION_TRANSACTION_UNFINISHED");
           assertOpen();

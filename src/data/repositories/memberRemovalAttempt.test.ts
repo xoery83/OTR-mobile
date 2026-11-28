@@ -12,7 +12,7 @@ import {
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { createMemberClaimAttemptRepository } from "./memberClaimAttemptRepository";
-import { coreMemberRevokeReceiptSchema } from "@/domain/trip/tripCoreMemberAccess";
+import { coreMemberRevokeReceiptSchema, coreOrganizerCommandSchema, coreOrganizerReceiptSchema } from "@/domain/trip/tripCoreMemberAccess";
 async function fixture() {
   const context = await captureAccountRequestContext(trip, async () => actor);
   const values = new Map<string, string>();
@@ -185,4 +185,32 @@ it("rejects wrong Trip and self-removal before dispatch and hides A's original f
   await expect(asB.recoverRemoval(f.context)).rejects.toThrow();
   expect(f.removal.recover).not.toHaveBeenCalled();
   expect((await f.repository().readRemoval(f.context))?.original).toEqual(f.command);
+});
+
+it.each([true, false])("recovers Organizer enabled=%s through the same original slot without turning it into Member Removal", async enabled => {
+  const f = await fixture();
+  const command = coreOrganizerCommandSchema.parse({ ...memberCommand(), command: "SET_TRIP_ORGANIZER",
+    payload: { ...f.command.payload, enabled } });
+  const receipt = coreOrganizerReceiptSchema.parse(await memberReceipt(command));
+  const result = { projection: "FULL" as const, domainReceiptId: command.operationId, receipt };
+  const transport = { execute: vi.fn(async () => { throw Error("lost role response"); }),
+    recover: vi.fn(async () => result as typeof result | null) };
+  const open = () => createMemberClaimAttemptRepository(f.storage, async () => actor,
+    undefined, undefined, undefined, transport);
+  await expect(open().executeMemberAccessOnce(f.context, command)).rejects.toThrow("lost role response");
+  expect((await open().readMemberAccess(f.context))?.original).toEqual(command);
+  await expect(open().readRemoval(f.context)).rejects.toThrow("RECOVER_ORIGINAL_REQUIRED");
+  await expect(open().recoverRemoval(f.context)).rejects.toThrow("RECOVER_ORIGINAL_REQUIRED");
+  // The legacy removal API rejects Organizer input even from an untyped caller.
+  await expect(open().executeRemovalOnce(f.context, command as never)).rejects.toThrow();
+  transport.recover.mockResolvedValueOnce(null);
+  expect(await open().recoverMemberAccess(f.context)).toBeNull();
+  expect((await open().readMemberAccess(f.context))?.receipt).toBeNull();
+  expect(await open().recoverMemberAccess(f.context)).toEqual(receipt);
+  expect(transport.execute).toHaveBeenCalledTimes(1);
+  expect(transport.recover).toHaveBeenLastCalledWith(f.context, command);
+  await expect(open().clearResolvedRemoval(f.context, command.operationId)).rejects.toThrow();
+  await open().clearResolvedMemberAccess(f.context, command.operationId);
+  expect(await open().readMemberAccess(f.context)).toBeNull();
+  await expect(open().executeMemberAccessOnce(f.context, command)).rejects.toThrow("ALREADY_RESOLVED");
 });

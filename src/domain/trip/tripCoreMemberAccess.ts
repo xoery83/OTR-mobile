@@ -69,7 +69,7 @@ const memberAccessReceiptSchema = coreReceiptSchema.extend({
 export const coreMemberRevokeReceiptSchema = memberAccessReceiptSchema.extend({
   command: z.literal("REVOKE_LINKED_MEMBER_ACCESS"),
 });
-const coreOrganizerReceiptSchema = memberAccessReceiptSchema.extend({
+export const coreOrganizerReceiptSchema = memberAccessReceiptSchema.extend({
   command: z.literal("SET_TRIP_ORGANIZER"),
 });
 export type CoreMemberAccessReceipt =

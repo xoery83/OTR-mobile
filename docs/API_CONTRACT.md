@@ -1593,6 +1593,22 @@ See `docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md` for evidence an
 remaining normal Native/Hosted qualifications.
 
 
+### Auth Organizer consumption — isolated source, 29 November 2026
+
+Auth invitation/approval eligibility consumes the current owning Membership role
+through existing security-definer dispatcher under the same Trip lock. Claim
+request rows are read only after this lock. The recorded invitation issuer
+(approved_by and that invite's created_by) remains bound through Claim and its
+read-state proof; role demotion is not an implicit invitation revocation.
+Existing Member Core transport/checkpoint4 also accepts SET_TRIP_ORGANIZER using
+Root1's unchanged wire2 command and exact original receipt. Generic MemberAccess
+recovery shares the existing slot; legacy Removal API remains strict REVOKE.
+Role demotion preserves Traveler/cache and requires normal roster readback, not
+ACCESS_LOSS. No new route/GRANT/role service. Delegated Person v2/CREATE_NEW and
+actual state/effect composition remain unqualified. Evidence and minimum Native/
+DEV handoff: `docs/ops/auth-task04-organizer-20261129/HANDOFF.md`.
+
+
 ### P5 legacy Manual compatibility — 21 November 2026
 
 Descriptor-free P5 NAME service commands retain the existing legal exact-empty string profile for identity fields; whitespace-only and NULL are not equivalent. Validation does not rewrite canonical intent or inject identity_state. Explicit identity-v1 commands remain strictly state/value validated and must never fall back to legacy; edits cannot implicitly remove a stored v1 descriptor. Descriptor-free legacy persistence omits the optional identity_state column only when both prior and resulting rows lack it, allowing the established Hosted schema without new SQL authority. Explicit v1 writes still require qualified storage. Existing Attempt/UNKNOWN recovery remains original-operation receipt-first; absence/404 is not proof of no commit.

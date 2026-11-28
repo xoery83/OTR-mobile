@@ -45,80 +45,42 @@
 - Proposed next workload and budget gaps are explicit in docs/ops/lane-c-s14-r22-r23-20261125/STATUS.json. No Provider/Hosted/device/Main action. Weekly subscription exhaustion stops without credits fallback.
 
 
-## Auth Task03 — Invite, Membership and Revocation, 29 November 2026
+## Auth Task04 — Organizer and Membership, 29 November 2026
 
-Focused candidate on accepted Task02 branch; compared current Main `5537b4432`.
-Claim consent keeps the original LINKED receipt until exact current own-Person
-readback, even if history is unavailable. Reused historical `c86dc7601` removal
-checkpoint in the existing Account/Trip slot: persist before POST, recover only
-original receipt, archive before clear, UNKNOWN never resubmits. Optional removal
-transport stays closed without composition. Repeated equal/older self-denial is
-an idempotent existing SQLite revoke transaction; first/higher denial unchanged.
+Continues `833eb435f`; consumes Root1 a20 (`f1b5bdb7c`) and exact a6 invalidation
+fix. Locked Auth management now uses current Membership role for invitation and
+resolution eligibility. Signed issuer provenance is consistent across Claim and
+read-state proof; demotion stops new management, preserves Traveler and existing
+lawful invitations/receipts. Normal Member transport and the same checkpoint4 now
+recover both Owner Organizer commands and member removal. Legacy Removal APIs stay
+strict REVOKE. No new Reader/service/version/queue or user confirmation.
 
-183 distinct focused tests PASS, including real SQLite and disk repo reopen;
-full TypeScript/scoped lint/diff check PASS. Independent review and Core narrow
-source review NO_BLOCKER. No Hosted/SQL/Provider/device/Session/Main operation.
-Whole R07/R08 PARTIAL: normal Native Owner/target authority composition and current
-finite A/B/revoke execution eligibility remain unaccepted. No old ContextReader,
-new permission service/regrant or extra Sync engine. Four choices and explicit
-identity consent unchanged. Details and exact pins:
-`docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md`.
-Guest Task02 remains accepted/PARTIAL. Beta/TestFlight NO GO. Stop after handoff.
+Real canonical Person trigger integration exposed a Core grant failure; a6 fixes
+single state invalidation and rolls back when trigger is absent. Independent
+33/33 (2 real PGlite +31 Adapter) and 36/36 client recovery PASS; final affected
+87 tests PASS; full TypeScript/scoped lint PASS. See
+`docs/ops/auth-task04-organizer-20261129/HANDOFF.md` for pins and overlapping runs.
+Whole R03/R07/R08 PARTIAL: delegated Person v2 write/CREATE_NEW is not delivered by
+Core; existing state/effect storage composition and normal Native source integration
+remain open. Formal DEV needs protected/runtime/A-B qualification, not historical
+window reuse. No Hosted/SQL install/formal operation/device/Main action. Stop after
+handoff; Beta/TestFlight NO GO.
 
-## Auth Task02 — completion and simplification, 29 November 2026
+## Accepted Auth local baselines
 
-Continues accepted `fce5f1f79` in the same Auth worktree. No new worktree,
-version, service, queue or persistence layer. Recovery now performs two necessary
-publication reads on first target restore, one on completed recovery; completed
-BLOB readback occurs once. Current/Trip checks and immutable receipt/checkpoint
-bindings remain. `recovery/4.drafts` reuses existing Trip/P1 snapshot codecs instead
-of requiring an empty list. Raw fields, IDs and operation identity survive disk
-and new-process recovery. Legacy schema1 still accepts only its original P1 type.
+Task03 `833eb435f` keeps original LINKED until own-Person readback, restores removal
+originals and makes repeated self-denial idempotent. Its 183 focused tests/review
+are recorded in `docs/ops/auth-task03-invite-membership-20261129/HANDOFF.md`.
 
-Existing `captureDraftRepository.adoptCaptureDraft` reuses draft/schema1, normal
-atomic save/previous fallback and original hash store. It copies only explicitly
-confirmed Guest→target private ownership; no Submit or Source/Task creation. It
-retains source, handles partial-copy retry, rejects user edits/foreign Account and
-keeps raw optional metadata/clipboard placeholders without copying capabilities.
-
-18 recovery/SQLite/process tests PASS; 16 Capture Draft tests plus final missing-
-text guard 1 PASS; affected legacy recovery32 PASS. Full typecheck/scoped lint
-PASS; independent scoped reviewPASS after two source-CAS/validation fixes.
-Details: `docs/ops/auth-task02-guest-adoption-20261129/HANDOFF.md`.
-
-Whole Adoption remains PARTIAL. Pending/attempted data and typed P2–P6/Ledger
-coverage, current target Reader/Person mappings, complete source accounting and
-normal login/Session wiring remain unaccepted. Normal Save/Sync/Reader must be
-reused; no new v3/issuer/platform is authorized by this work. No Native/Hosted/SQL/
-formal adoption/Provider/Main action; no Guest source release. Beta/TestFlight NO GO.
-
-## Auth Task01 Guest Adoption — isolated delivery, 29 November 2026
-
-Independent Auth branch based on GitHub Main `9d2751dda116a7e223eb7a21a643d198bff30b6c`.
-New `createGuestCaptureAdoptionRecovery` composes the fixed source2/receipt2
-qualifier, immutable checkpoint and Capture custody transaction. Actual local
-SQLite/disk/new-process recovery passes for nonempty TEXT/PDF/PNG with fixed IDs
-and original receipts; the v2 publication→checkpoint inventory DTO mismatch is
-repaired at the adapter without relaxing the frozen schema.
-
-12 new tests and independent 12-test review PASS; current-Main Capture compatibility
-16 PASS; legacy recovery 31 existing plus 1 exact historical new-file guard PASS.
-Full TypeScript/scoped lint/diff check PASS. Source DB and original draft
-bytes remain unchanged. Current-Account mismatch, UNKNOWN/cancellation/corrupted
-bytes/unqualified retainedRecovery fail closed. Completed target loss never
-causes automatic reconstruction. No Native/runtime/producer/Session installation
-or Hosted operation. Frozen prerequisites are separately committed at `0ca68f718`.
-
-Whole Adoption remains BLOCKED: real full-census/registry/source-freeze/intent
-readers; typed draft/pending/historical recovery codecs; preflight2/staged
-composite3/PUBLISHED status2+receipt2 and real target Trip/Person/P1 readback.
-Profile remote writes are unchanged. `LOCAL_READY` is local custody only, not
-permission to install an Account or release/delete the Guest source.
-
-Next authorized step is Native review/integration of the unmounted candidate
-plus the exact Core/Capture ports listed in
-`docs/ops/auth-task01-guest-adoption-20261129/HANDOFF.md`.
-This task ends after concentrated handoff; Beta/TestFlight remains NO GO.
+Guest Task01 `fce5f1f79` and Task02 `b760596b9` remain accepted/PARTIAL, untouched
+by Task04. Nonempty Capture originals/fixed IDs and raw Trip/P1/Capture drafts
+recover through existing stores/checkpoints; repeated receipt reads were reduced.
+No Guest source is released, no Session installed merely from local custody.
+Remaining full census/freeze/pending codecs, actual Core/Capture publication and
+normal Native login/target composition stay in the Task02 handoff. Do not repeat
+passed recovery investigations. Capture candidate643c9c4a is an incoming unintegrated
+handoff, not an Auth integration PASS. See
+`docs/ops/auth-task02-guest-adoption-20261129/HANDOFF.md`.
 
 ## Bottom Sheet presentation defaults · 25 November 2026 NZDT
 

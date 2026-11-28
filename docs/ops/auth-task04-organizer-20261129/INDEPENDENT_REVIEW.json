@@ -1,0 +1,61 @@
+{
+  "verdict": "SCOPED_SOURCE_AND_DISPOSABLE_PG_PASS",
+  "scope": "Task04 local-only dispatcher/read-state issuer proof patch, same-lease PG adapter integration, and extracted disposable fixture/test",
+  "pins": {
+    "docs/ops/auth-task04-organizer-20261129/organizer-auth.local.sql": "a6a658be7ccadd2703896f8a7164dcf1bfec75ced05f70fe4c45baeae2f69e79",
+    "backend/src/tripClaimResolutionPg.ts": "0560d18d5ed75f2a9e63be54945f1c151fa23a3a5e0808a115473bf60ceb52b2",
+    "backend/src/tripClaimResolutionPg.test.ts": "bd224fef647c691663b9939fdad4cdc318dc994acb1477ed9e14fac4397e205b",
+    "backend/src/tripAuthOrganizer.sql.test.ts": "eaf92906271ac1aadde04a15a02bafca9ec01c1841fb2549832abcd924ee4bd4",
+    "backend/src/__fixtures__/tripOrganizerPg.ts": "6702847b61f3306fb10340d731d61431c7a6c8d3f61f93eac611136806842f44",
+    "backend/src/tripCoreOrganizer.sql.test.ts": "513f1c89d65fa224937ff2166b97e2386ee501838a89fce545ac50f200a77f50",
+    "docs/ops/r03-trip-authority-20261129/organizer.local.sql": "32cd15b2f9ab95475cd7e55fa44ae044324ef16b9e6a3cd1a2e8255ee82b8d9e",
+    "docs/ops/r03-trip-authority-20261129/HANDOFF.md": "dbeae3cb8ae6541733d85bec7ab10318bca775965762fd7df37f0d390cbecdea",
+    "src/data/api/memberRemovalTransport.ts": "f4cbefdfff2391562cb0c417cd99e15bcc3006762f9c634b034fe02312b5f3dd",
+    "src/data/api/memberRemovalTransport.test.ts": "5d751deb54c3e123d5467a16b5e9ca73dcc3780b8710f0497355ead750525bdf",
+    "src/data/repositories/memberClaimAttemptRepository.ts": "664b2151a4403616c14e724e36b9effccbaefe57cd082cd514c76456dfd7fbd7",
+    "src/data/repositories/memberRemovalAttempt.test.ts": "abba49008c4cc75cfc3bfe8f0c50da185f2ea77f3f4fb1d67c2df603a198a156",
+    "src/domain/trip/tripCoreMemberAccess.ts": "b9815a8e838a05e8cc2a34cedb4322b3fad066cfbcf7e299a4633feda4822110",
+    "backend/src/__fixtures__/tripCoreMemberAccess.ts": "f45674c97c070b014d0ef1f3b1117baabb2e92efd3a0ef653e03573d071e8976"
+  },
+  "findings": [],
+  "independentValidation": {
+    "command": "OTR_R03_PGLITE_MODULE=/private/tmp/otr-n29-pg-runtime/node_modules/@electric-sql/pglite/dist/index.js OTR_R03_MEMBER_SQL=<existing read-only archived Core member SQL> npx vitest run --configLoader runner backend/src/tripAuthOrganizer.sql.test.ts backend/src/tripCoreOrganizer.sql.test.ts backend/src/tripClaimResolutionPg.test.ts",
+    "result": "33 passed across3files; includes2 real disposable PGlite composition tests +31 adapter tests; none skipped"
+  },
+  "checked": [
+    "Local SQL requires explicit DISPOSABLE sentinel and existing owning role helper, replaces exact one-occurrence anchors and keeps changes transactional; no GRANT or Hosted deployment introduced",
+    "Management role is computed under dispatcher existing Trip row lock after normal account validation, coalesces NULL false; issue uses current owner/organizer, pending-invite revoke remains original Owner-only",
+    "Recorded invite issuer proof uses directed.approved_by against journey_invites.created_by, not current Trip Owner; recipient/Person/expiry, original claim transaction proof and original immutable receipt paths remain bound",
+    "Claim link issuer comparison uses IS DISTINCT FROM; SQL equality in approval/read-state proofs fails closed on null rather than qualifying an absent issuer",
+    "PG storage establishes actual trusted actor/trip settings through materialized CTE and locks Trip on same lease before any request row/state method; resolver reuses existing dispatcher permission instead of granting direct helper EXECUTE",
+    "Existing bounded pending/active/method and unknown COMMIT safeguards remain; lock failure aborts before state work; fixture extraction does not modify Core authority production source",
+    "Actual combined disposable PG validates current Owner/Organizer roles, post-demotion new-manager denial without implicit historical invite/receipt revocation, wrong issuer/crossTrip rejection, duplicate original receipt recovery, and Organizer Owner-only removal denial",
+    "Core corrected role action relies on canonical Person AFTER trigger for exactly one revision/access advance and aborts whole transaction if trigger is absent; source bytes match owning commit exactly",
+    "Normal existing Core transport now permits exactly REVOKE_LINKED_MEMBER_ACCESS or SET_TRIP_ORGANIZER, validates existing full original-bound Core receipt/hash including enabled flag and CAS vector",
+    "Existing private version4 discriminant now admits existing organizer command/receipt without changing storage keys, archive format or v1-v3 handling; common memberAccess APIs share durability/recovery logic",
+    "Legacy Removal execute parses strict revoke schema; legacy read/recover/clear refuse Organizer originals, so no role operation is mistaken for membership revocation or B access-loss proof",
+    "Organizer response-loss preserves same original, absent recovery keeps receipt null and does not resubmit, receipt archive prevents old operation replay; default capability remains closed",
+    "Core schema delta is export keyword only, unchanged schema/validator body; fixture receipt change is type widening only"
+  ],
+  "limits": [
+    "Local-only SQL candidates, not approved Hosted installation or protected execution authorization",
+    "These fixtures validate the exact local integration scenarios; not full four-option resolution, Native incoming UI, Hosted RLS/GRANT or live independent-session concurrency qualification",
+    "Core owning patch authority review reused; independent review here verifies exact consumption and Auth cross-boundary composition, not the entire Core authority implementation",
+    "No Hosted, external PG or device actions performed; no source modified",
+    "Client Organizer test receipts/transport outcomes are synthetic; they prove normal transport binding and durable original handling, not a new Hosted Organizer authority or Native UI integration"
+  ],
+  "coreProvenance": {
+    "commit": "a6d50b159",
+    "exactGitObjectMatches": {
+      "docs/ops/r03-trip-authority-20261129/organizer.local.sql": true,
+      "docs/ops/r03-trip-authority-20261129/HANDOFF.md": true
+    }
+  },
+  "authProductPinsUnchanged": true,
+  "resolvedFixtureConcern": "Auth fixture Claim proof is now limited to trip_core_read_state UPDATE with sameTrip/sameEpoch and revision/access_revision each+1, matching exact qualified read-state transition rather than authorizing unrelated Receipt writes. Core fixture retains missing-invalidation-trigger rejection and all canonical Person invalidation triggers for positive paths.",
+  "clientIncrementalValidation": {
+    "command": "npx vitest run --configLoader runner src/data/api/memberRemovalTransport.test.ts src/data/repositories/memberRemovalAttempt.test.ts src/data/repositories/memberClaimAttemptRepository.test.ts",
+    "result": "36 passed across3files; includes Organizer enabled true/false transport+attempt4, prior Removal7 and original slot21",
+    "priorReviewed8PinsUnchanged": true
+  }
+}

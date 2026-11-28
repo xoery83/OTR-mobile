@@ -9,6 +9,7 @@ import {
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { createMemberRemovalTransport } from "./memberRemovalTransport";
+import { coreOrganizerCommandSchema } from "@/domain/trip/tripCoreMemberAccess";
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 async function fixture() {
   let active = actor;
@@ -108,4 +109,18 @@ it("fences account changes before IO, during response and during asynchronous ha
     async () => ({ userId: actor, token: "synthetic-unit-session-only" }),
   );
   await expect(transport.recover(h.context, h.command)).rejects.toThrow();
+});
+
+it.each([true, false])("posts and recovers Organizer enabled=%s through the existing Member Core routes, binding the exact intent", async enabled => {
+  const f = await fixture();
+  const command = coreOrganizerCommandSchema.parse({ ...f.command, command: "SET_TRIP_ORGANIZER",
+    payload: { ...f.command.payload, enabled } });
+  const receipt = await memberReceipt(command);
+  f.wire.mockImplementation(async () => Response.json({ ...f.projection, receipt }));
+  expect((await f.transport.execute(f.context, command))?.receipt).toEqual(receipt);
+  expect((await f.transport.recover(f.context, command))?.receipt).toEqual(receipt);
+  const opposite = { ...command, payload: { ...command.payload, enabled: !enabled } };
+  await expect(f.transport.recover(f.context, opposite)).rejects.toThrow("BINDING");
+  expect((f.wire.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => init.method))
+    .toEqual(["POST", "GET", "GET"]);
 });
