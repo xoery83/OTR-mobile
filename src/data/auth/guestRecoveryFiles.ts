@@ -10,6 +10,8 @@ const checkpoints = new Set<GuestRecoveryCheckpoint>([
   "publish-requested",
   "cancelled",
   "cancellation-receipt",
+  "capture-mapped",
+  "capture-restored",
 ]);
 
 export function createGuestRecoveryFiles(
