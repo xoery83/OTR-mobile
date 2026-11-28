@@ -111,6 +111,9 @@ BEGIN
      AND (m.organizer_account_id IS NOT NULL)::text=p->>'organizer')
     ELSE EXISTS(SELECT 1 FROM public.journey_removed_users WHERE trip_id=t AND user_id=(p->>'target')::uuid) END)$b$),
  ('trip_core_member_write_allowed(text,text,jsonb,jsonb)',
+  $a$p->>'stage'='STATE'$a$,
+  $b$p->>'stage'=(CASE WHEN p ? 'organizer' THEN 'ORGANIZER' ELSE 'STATE' END)$b$),
+ ('trip_core_member_write_allowed(text,text,jsonb,jsonb)',
   $a$AND n#>>'{body,command}'='REVOKE_LINKED_MEMBER_ACCESS'$a$,
   $b$AND n#>>'{body,command}'=(CASE WHEN p ? 'organizer' THEN 'SET_TRIP_ORGANIZER' ELSE 'REVOKE_LINKED_MEMBER_ACCESS' END)$b$),
  ('trip_core_member_access(uuid,uuid,text,jsonb)',
@@ -159,10 +162,12 @@ BEGIN
    PERFORM set_config('otr.core.member_revoke_proof',proof::text,true);
    UPDATE public.journey_members SET organizer_account_id=CASE WHEN organizer_enabled THEN target_account END
     WHERE id=person AND trip_id=trip;
-   proof:=proof||'{"stage":"STATE"}'::jsonb;
-   PERFORM set_config('otr.core.member_revoke_proof',proof::text,true);
-   UPDATE public.trip_core_read_state SET revision=revision+1,access_revision=access_revision+1
-    WHERE trip_id=trip RETURNING * INTO after_state;
+   -- The existing Person read-invalidation trigger owns this one revision advance.
+   SELECT * INTO STRICT after_state FROM public.trip_core_read_state WHERE trip_id=trip;
+   IF after_state.epoch IS DISTINCT FROM current_state.epoch
+      OR after_state.revision IS DISTINCT FROM current_state.revision+1
+      OR after_state.access_revision IS DISTINCT FROM current_state.access_revision+1
+   THEN RAISE EXCEPTION 'ORGANIZER_READ_INVALIDATION_MISMATCH'; END IF;
    outcome:='APPLIED';
   END IF;
  ELSIF NOT EXISTS(SELECT 1 FROM public.journey_removed_users WHERE trip_id=trip AND user_id=target_account) THEN$b$),

@@ -53,11 +53,12 @@ it.skipIf(!modulePath || !parentPath)(
       otherPerson,
       epoch,
     ] = Array.from({ length: 10 }, randomUUID);
-    const [parent, roster, event, source, candidate] = await Promise.all([
+    const [parent, roster, event, source, readScope, candidate] = await Promise.all([
       readFile(parentPath!, "utf8"),
       file("supabase/dev-forward/mcp-managed/20261120000100_mcp_managed_standing.sql"),
       file("supabase/migrations/20261004000400_trip_event_command_foundation.sql"),
       file("supabase/migrations/20261004000500_trip_source_command_foundation.sql"),
+      file("supabase/migrations/20261011000400_trip_core_v2_read_scope.sql"),
       file("docs/ops/r03-trip-authority-20261129/organizer.local.sql"),
     ]);
     try {
@@ -110,17 +111,21 @@ it.skipIf(!modulePath || !parentPath)(
         [event, "trip_event_keys"],
         [source, "trip_source_hash"],
         [roster, "trip_core_read_roster"],
+        [readScope, "trip_core_invalidate_actor_read"],
       ])
         await db.exec(definition(script, name));
       await db.exec(`
         CREATE FUNCTION fixture_core_guard() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
+          IF TG_TABLE_NAME='trip_core_read_state' AND session_user='postgres' THEN RETURN NEW; END IF;
           IF public.trip_core_member_write_allowed(TG_TABLE_NAME,TG_OP,to_jsonb(NEW),to_jsonb(OLD)) IS NOT TRUE
           THEN RAISE EXCEPTION 'FIXTURE_GUARD_REJECTED'; END IF;
           RETURN NEW;
         END $$;
         CREATE TRIGGER core_member_revoke_serialize BEFORE INSERT OR UPDATE OR DELETE ON public.journey_members
           FOR EACH ROW EXECUTE FUNCTION public.trip_core_member_denial_guard();
+        CREATE TRIGGER core_v2_person_read_invalidation AFTER INSERT OR UPDATE OR DELETE ON public.journey_members
+          FOR EACH ROW EXECUTE FUNCTION public.trip_core_invalidate_actor_read();
         CREATE TRIGGER state_guard BEFORE UPDATE ON public.trip_core_read_state
           FOR EACH ROW EXECUTE FUNCTION fixture_core_guard();
         CREATE TRIGGER receipt_guard BEFORE INSERT ON public.trip_core_command_receipts
@@ -205,6 +210,21 @@ it.skipIf(!modulePath || !parentPath)(
         canManageShared: true,
         delegatedOrganizer: false,
       });
+      await admin();
+      await db.exec(
+        "ALTER TABLE public.journey_members DISABLE TRIGGER core_v2_person_read_invalidation",
+      );
+      await gateway();
+      await expect(execute(owner, grant)).rejects.toThrow(
+        "ORGANIZER_READ_INVALIDATION_MISMATCH",
+      );
+      expect(await raw(owner, "RECEIPT", { operationId: grant.operationId })).toBeNull();
+      expect(await actorScope(traveler)).toMatchObject({ delegatedOrganizer: false });
+      await admin();
+      await db.exec(
+        "ALTER TABLE public.journey_members ENABLE TRIGGER core_v2_person_read_invalidation",
+      );
+      await gateway();
       const result = await execute(owner, grant);
       expect(result).toMatchObject({
         outcome: "APPLIED",
@@ -287,9 +307,9 @@ it.skipIf(!modulePath || !parentPath)(
         "UPDATE public.trip_core_activation_gate SET member_revoke_enabled=true",
       );
       await gateway();
-      const { enabled: _enabled, ...revokePayload } = makeCommand(false, 7).payload;
+      const { enabled: _enabled, ...revokePayload } = makeCommand(false, 8).payload;
       const revoke = coreMemberRevokeCommandSchema.parse({
-        ...makeCommand(false, 7),
+        ...makeCommand(false, 8),
         command: "REVOKE_LINKED_MEMBER_ACCESS",
         payload: revokePayload,
       });
@@ -298,7 +318,7 @@ it.skipIf(!modulePath || !parentPath)(
         active: false,
         canManageShared: false,
       });
-      expect((await execute(owner, makeCommand(true, 8))).outcome).toBe("REJECTED");
+      expect((await execute(owner, makeCommand(true, 9))).outcome).toBe("REJECTED");
       await admin();
       await db.exec(
         "UPDATE public.trip_core_activation_gate SET organizer_enabled=false",
@@ -307,7 +327,7 @@ it.skipIf(!modulePath || !parentPath)(
       expect(
         (await raw(owner, "RECEIPT", { operationId: grant.operationId }))?.receipt,
       ).toEqual(result);
-      await expect(execute(owner, makeCommand(false, 8))).rejects.toThrow(
+      await expect(execute(owner, makeCommand(false, 9))).rejects.toThrow(
         "CORE_CAPABILITY_CLOSED",
       );
     } finally {
