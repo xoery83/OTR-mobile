@@ -10,6 +10,10 @@ Preserve approved functionality, authentication, business authorization, Account
 
 N29 is the reference example. The Day Header uses ordinary saved structured Place data through the existing Core/SQLite path. Apple server verification, location issuance or signatures, App Attest, and extra user confirmation are outside the approved display requirement. Keep the approved header modes, accommodation priority, and fallback when the structured city is unavailable.
 
+**N29 decision override.** `6a9f16bc` is the sole approved source candidate. Native's integration commit is `43826781`. Both preserve the existing normal Place save and Reader contract. Native owns the remaining real App select, Save, and cold-reopen acceptance.
+
+**SUPERSEDED.** `b7322767` and `92fadd003` are historical signing and Apple-source verification candidates. Do not merge them, resume that work, or use their handoff documents as integration inputs. There is no Apple-credential, server-verification, App Attest, issuing-port, or proof-reader prerequisite for N29.
+
 Each work-package report includes a short **Simplification** section covering unnecessary complexity found, any removal or consolidation and its effect on code, interfaces, dependencies or interactions, and protections retained. If there was no finding, record that directly. Native maintains this decision and the shared engineering guidance.
 
 ## Historical G0/G1 register
