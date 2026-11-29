@@ -34,7 +34,7 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
-import { readCommittedLocalSession } from "@/data/auth/authRepository";
+import { readCommittedLocalSession, requireActiveUserId } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import {
   readCaptureTripPrior,
@@ -641,6 +641,7 @@ function DocumentDirectory({
   addedFileVersion?: number;
   bottomPadding?: number;
 }) {
+  const navigation = useNavigation();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const [rows, setRows] = useState<DocumentListEntry[]>([]),
@@ -724,11 +725,8 @@ function DocumentDirectory({
       if (!valid()) return;
       setLoading(true);
       setError(null);
-      const [{ requireActiveUserId }, { getDefaultImportDocumentsRepository }] =
-        await Promise.all([
-          import("@/data/auth/authRepository"),
-          import("@/data/operations/defaultImportDocuments"),
-        ]);
+      const { getDefaultImportDocumentsRepository } =
+        await import("@/data/operations/defaultImportDocuments");
       const context = await captureAccountRequestContext(
         tripId ?? "",
         requireActiveUserId,
@@ -865,6 +863,7 @@ function DocumentDirectory({
     },
     [],
   );
+  const openingOriginal = useRef(false);
   const openDetail = (entry: DocumentListEntry, information = false) => {
     if (!active() || !rowsQualified || readScope !== currentReadScope.current || accessVersion !== accessRevision.current) return;
     const params = {
@@ -874,6 +873,31 @@ function DocumentDirectory({
       ...(entry.captureId ? { captureId: entry.captureId } : {}),
     };
     if (information && openHostedDocumentInformation(params)) return;
+    if (!information && entry.origin === "CAPTURE" && entry.localAvailable &&
+        documentFormat(entry) === "FILE") {
+      if (openingOriginal.current || !navigation.isFocused()) return;
+      openingOriginal.current = true;
+      const valid = () => navigation.isFocused() && active() && readScope === currentReadScope.current &&
+        accessVersion === accessRevision.current;
+      void (async () => {
+        const context = await captureAccountRequestContext(params.tripId, requireActiveUserId);
+        if (!valid() || context.accountId !== accountId) return;
+        const [{ getDefaultImportDocumentsRepository }, { shareImportOriginal }] = await Promise.all([
+          import("@/data/operations/defaultImportDocuments"),
+          import("@/native/importOriginalPreview"),
+        ]);
+        if (!valid()) return;
+        const retained = await (await getDefaultImportDocumentsRepository()).original(
+          context, params.tripId ? "TRIP" : "PERSONAL_INBOX", entry.id,
+        );
+        if (valid()) await shareImportOriginal(retained, valid);
+      })().catch(() => {
+        if (valid()) Alert.alert(t("documents.originalOpenFailed"));
+      }).finally(() => {
+        openingOriginal.current = false;
+      });
+      return;
+    }
     router.push({
       pathname: "/document-detail",
       params: { ...params, ...(information ? { information: "true" } : {}) },

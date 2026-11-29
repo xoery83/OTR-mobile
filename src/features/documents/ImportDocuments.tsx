@@ -5,13 +5,14 @@ import type {
   ImportDocumentScope,
 } from "@/data/repositories/importDocumentsRepository";
 import { AppIcon } from "@/components/AppIcon";
-import { documentSourceLabel } from "./documentListPresentation";
+import { captureDocumentRow, documentSourceLabel } from "./documentListPresentation";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
+import { DocumentFileSummary } from "./DocumentFileSummary";
 
 const matches = (document: ImportDocument, accountId: string, tripId: string | null) =>
   document.accountId === accountId && document.tripId === tripId;
@@ -145,7 +146,7 @@ export function ImportDocumentDetail({
   linkedItems,
   linksUnavailable = false,
   linksLoading = false,
-  localOnly = false,
+  systemOpen = false,
   onRetryLinks,
   accountId,
   tripId,
@@ -161,7 +162,7 @@ export function ImportDocumentDetail({
   linkedItems?: number | null;
   linksUnavailable?: boolean;
   linksLoading?: boolean;
-  localOnly?: boolean;
+  systemOpen?: boolean;
   onRetryLinks?(): void;
   accountId: string;
   tripId: string | null;
@@ -183,74 +184,84 @@ export function ImportDocumentDetail({
     );
   const canOpenOriginal =
     document.custody !== "UNAVAILABLE" &&
-    (document.kind === "TEXT" ||
+    (systemOpen ? document.localAvailable === true : document.kind === "TEXT" ||
       (document.kind === "FILE" && document.declaredContentType === "text/plain") ||
       isImportOriginalPreviewAvailable());
+  const open = () => {
+    if (!opening && canOpenOriginal && isCurrent()) onOpenOriginal(document.captureId);
+  };
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       style={s.body}
       contentContainerStyle={s.content}
     >
-      <UiSection
-        title={
-          document.originalFilename ??
-          t(document.kind === "TEXT" ? "capture.ai.submittedText" : "capture.unnamed")
-        }
-      >
-        <View style={s.identity}>
-          <AppIcon
-            name={
-              document.kind === "TEXT" || document.declaredContentType === "text/plain"
-                ? "text.alignleft"
-                : document.declaredContentType === "application/pdf"
-                  ? "doc.richtext"
-                  : document.declaredContentType?.startsWith("image/")
-                    ? "photo"
-                    : "doc"
-            }
-            size={24}
-            color={s.meta.color}
+      {systemOpen ? (
+        <>
+          <DocumentFileSummary entry={captureDocumentRow(document, t("capture.ai.submittedText"))} />
+          {canOpenOriginal ? (
+            <UiButton label={t("importDocuments.openOriginal")} disabled={opening} onPress={open} />
+          ) : null}
+          {error ? <UiText accessibilityRole="alert">{t("documents.originalOpenFailed")}</UiText> : null}
+        </>
+      ) : (
+        <UiSection
+          title={
+            document.originalFilename ??
+            t(document.kind === "TEXT" ? "capture.ai.submittedText" : "capture.unnamed")
+          }
+        >
+          <View style={s.identity}>
+            <AppIcon
+              name={
+                document.kind === "TEXT" || document.declaredContentType === "text/plain"
+                  ? "text.alignleft"
+                  : document.declaredContentType === "application/pdf"
+                    ? "doc.richtext"
+                    : document.declaredContentType?.startsWith("image/")
+                      ? "photo"
+                      : "doc"
+              }
+              size={24}
+              color={s.meta.color}
+            />
+            <UiText style={s.meta}>
+              {documentFormat(document)}
+              {document.byteCount
+                ? ` · ${t("documents.byteSize", { count: formatUiNumber(document.byteCount) })}`
+                : ""}
+            </UiText>
+          </View>
+          {document.acquisitionSource ? (
+            <UiText style={s.meta}>
+              {t("documents.sourceMetadata", {
+                source: t(documentSourceLabel[document.acquisitionSource]),
+              })}
+            </UiText>
+          ) : null}
+          <UiText style={s.meta}>{recordedTime(document.recordedAt)}</UiText>
+          <UiText style={s.meta}>{t("importDocuments.private")}</UiText>
+          <UiText style={s.meta}>
+            {t("importDocuments.custodyExplanation")}
+          </UiText>
+          <UiButton
+            label={t("importDocuments.openOriginal")}
+            disabled={opening || !canOpenOriginal}
+            onPress={open}
           />
-          <UiText style={s.meta}>
-            {documentFormat(document)}
-            {document.byteCount
-              ? ` · ${t("documents.byteSize", { count: formatUiNumber(document.byteCount) })}`
-              : ""}
-          </UiText>
-        </View>
-        {document.acquisitionSource ? (
-          <UiText style={s.meta}>
-            {t("documents.sourceMetadata", {
-              source: t(documentSourceLabel[document.acquisitionSource]),
-            })}
-          </UiText>
-        ) : null}
-        <UiText style={s.meta}>{recordedTime(document.recordedAt)}</UiText>
-        <UiText style={s.meta}>{t("importDocuments.private")}</UiText>
-        <UiText style={s.meta}>
-          {t(localOnly ? "documents.localOnly" : "importDocuments.custodyExplanation")}
-        </UiText>
-        <UiButton
-          label={t("importDocuments.openOriginal")}
-          disabled={opening || !canOpenOriginal}
-          onPress={() => {
-            if (!opening && canOpenOriginal && isCurrent())
-              onOpenOriginal(document.captureId);
-          }}
-        />
-        {error ? (
-          <UiText accessibilityRole="alert">
-            {t("importDocuments.originalUnavailable")}
-          </UiText>
-        ) : null}
-        {original?.captureId === document.captureId &&
-        original.sha256 === document.sha256 ? (
-          <UiText selectable style={s.copy}>
-            {original.text}
-          </UiText>
-        ) : null}
-      </UiSection>
+          {error ? (
+            <UiText accessibilityRole="alert">
+              {t("importDocuments.originalUnavailable")}
+            </UiText>
+          ) : null}
+          {original?.captureId === document.captureId &&
+          original.sha256 === document.sha256 ? (
+            <UiText selectable style={s.copy}>
+              {original.text}
+            </UiText>
+          ) : null}
+        </UiSection>
+      )}
       {linksLoading ? (
         <UiText accessibilityLiveRegion="polite" style={s.meta}>
           {t("common.loading")}

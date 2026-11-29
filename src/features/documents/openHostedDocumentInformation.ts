@@ -4,7 +4,6 @@ import { hostedDocumentsTripPickerEnabled } from "./documentsTripPicker";
 
 export function openHostedDocumentInformation(
   params: { documentId: string; tripId: string; origin?: string; captureId?: string; originRouteKey?: string },
-  menu = false,
 ) {
   if (!hostedDocumentsTripPickerEnabled) return false;
   router.navigate({
@@ -12,7 +11,6 @@ export function openHostedDocumentInformation(
     params: {
       ...params,
       originGeneration: String(getAccountGeneration()),
-      ...(menu ? { menu: "true" } : {}),
     },
   });
   return true;

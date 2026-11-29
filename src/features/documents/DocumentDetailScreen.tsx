@@ -37,9 +37,8 @@ import {
 } from "./documentListPresentation";
 
 // Native stack owns Back; only stable identities cross routes, never private snapshots.
-export default function DocumentDetailScreen({ informationOnly = false, informationMenu = false, fileInfoRootKey }: {
+export default function DocumentDetailScreen({ informationOnly = false, fileInfoRootKey }: {
   informationOnly?: boolean;
-  informationMenu?: boolean;
   fileInfoRootKey?: string;
 } = {}) {
   useUiLocale();
@@ -160,13 +159,13 @@ export default function DocumentDetailScreen({ informationOnly = false, informat
   const visible = focused || showBackdrop;
   const current = () => mounted.current && focused && Boolean(loadedScope) &&
     navigation.isFocused() && generation === getAccountGeneration();
-  const openInformation = (menu: boolean) => current() && Boolean(entry) && openHostedDocumentInformation({
+  const openInformation = () => current() && Boolean(entry) && openHostedDocumentInformation({
     documentId: id,
     tripId,
     origin: entry?.origin,
     captureId: params.captureId,
     originRouteKey: route.key,
-  }, menu);
+  });
   return (
     <View
       style={[
@@ -195,7 +194,6 @@ export default function DocumentDetailScreen({ informationOnly = false, informat
           batchId={params.batchId}
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
-          informationMenu={informationMenu}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
         />
@@ -211,7 +209,6 @@ export default function DocumentDetailScreen({ informationOnly = false, informat
           detailActions
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
-          informationMenu={informationMenu}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
           isCurrent={current}

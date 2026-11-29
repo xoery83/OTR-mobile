@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { DocumentFileSummary } from "./DocumentFileSummary";
 import { DocumentActions } from "./CoreDocumentDetail";
 import { ImportDocumentsPanel } from "./ImportDocumentsPanel";
 import { ImportDocumentsList, ImportDocumentDetail } from "./ImportDocuments";
@@ -11,6 +12,7 @@ vi.mock("@/ui/controls", () => ({
 }));
 vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({ textPrimary: "themed-primary", textSecondary: "themed-secondary" }) }));
 vi.mock("react-native", () => ({ ScrollView: "viewer" }));
+vi.mock("./DocumentFileSummary", () => ({ DocumentFileSummary: () => null }));
 vi.mock("./CoreDocumentDetail", () => ({ DocumentActions: () => null }));
 const h = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -25,6 +27,7 @@ const h = vi.hoisted(() => ({
   original: vi.fn(),
   associations: vi.fn(),
   preview: vi.fn(),
+  share: vi.fn(),
 }));
 vi.mock("react", () => ({
   useState(initial: unknown) {
@@ -61,6 +64,7 @@ vi.mock("@/data/operations/importDocumentItems", () => ({
 }));
 vi.mock("@/native/importOriginalPreview", () => ({
   previewImportOriginal: h.preview,
+  shareImportOriginal: h.share,
 }));
 vi.mock("./ImportDocuments", () => ({
   ImportDocumentsList: vi.fn(),
@@ -136,6 +140,7 @@ beforeEach(() => {
   h.read.mockResolvedValue(doc);
   h.readBatchMaterial.mockResolvedValue(doc);
   h.associations.mockReset().mockResolvedValue([]);
+  h.share.mockReset().mockResolvedValue(undefined);
   h.preview.mockReset().mockRejectedValue(Error("IMPORT_PREVIEW_UNAVAILABLE"));
   h.original.mockResolvedValue({
     document: doc,
@@ -610,17 +615,35 @@ it("opens the native viewer once for Batch media and returns only after dismissa
 });
 
 
-it("uses theme text colors for read-only File Info and inaccessible file states", async () => {
+it("shows a compact File Info and hands a verified GPX original to the system with its filename", async () => {
+  const gpx = {
+    ...doc,
+    kind: "FILE",
+    originalFilename: "route.gpx",
+    declaredContentType: "application/gpx+xml",
+    localAvailable: true,
+  };
+  const retained = { document: gpx, bytes: new TextEncoder().encode("<gpx/>") };
+  h.read.mockResolvedValue(gpx);
+  h.original.mockResolvedValue(retained);
   Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);
   await settle();
   const result = Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);
-  const [actions] = result.props.children as ReactElement<{ children: (ReactElement<{ style?: object }> | null)[] }>[];
+  const [actions] = result.props.children as ReactElement<{
+    children: unknown;
+    onOpenOriginal(): void;
+  }>[];
   expect(actions.type).toBe(DocumentActions);
-  const metadata = actions.props.children.filter((entry) => entry !== null);
-  expect(metadata[0].props.style).toEqual({ color: "themed-primary" });
-  expect(metadata.slice(1).map((entry) => entry.props.style)).toEqual(
-    Array.from({ length: metadata.length - 1 }, () => ({ color: "themed-secondary" })),
-  );
+  const [summary] = actions.props.children as ReactElement<{ entry: object }>[];
+  expect(summary.type).toBe(DocumentFileSummary);
+  expect(summary.props.entry).toMatchObject({ title: "route.gpx", localAvailable: true });
+  actions.props.onOpenOriginal();
+  actions.props.onOpenOriginal();
+  await vi.waitFor(() => expect(h.share).toHaveBeenCalledExactlyOnceWith(retained, expect.any(Function), "route.gpx"));
+  expect(h.preview).not.toHaveBeenCalled();
+});
+
+it("uses the theme text color when File Info cannot be read", async () => {
   h.slots = [];
   h.read.mockRejectedValueOnce(Error("DOCUMENTS_TRIP_ACCESS"));
   Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);

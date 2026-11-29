@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DocumentActions } from "./CoreDocumentDetail";
+import { DocumentFileSummary } from "./DocumentFileSummary";
+import { captureDocumentRow } from "./documentListPresentation";
 import { ScrollView } from "react-native";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { useUiTheme } from "@/ui/theme";
-import { t, formatUiDate } from "@/ui/locale";
+import { t } from "@/ui/locale";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import type {
@@ -24,9 +26,8 @@ type Props = {
   detailActions?: boolean;
   informationInitially?: boolean;
   informationOnly?: boolean;
-  informationMenu?: boolean;
   onInformationVerified?(): (() => void) | undefined;
-  openInformation?(menu: boolean): boolean;
+  openInformation?(): boolean;
   showBackdrop?: boolean;
   isCurrent(): boolean;
   onOpenDocument(captureId: string): void;
@@ -63,6 +64,7 @@ function ScopedDocuments(props: Props) {
     sha256: string;
     text: string;
   } | null>(null);
+  const openingOriginal = useRef(false);
   const [loading, setLoading] = useState(true),
     [opening, setOpening] = useState(false);
   const [error, setError] = useState(false),
@@ -144,7 +146,8 @@ function ScopedDocuments(props: Props) {
     }
   }
   async function openOriginal(captureId: string) {
-    if (!current() || opening || captureId !== props.captureId) return;
+    if (!current() || openingOriginal.current || captureId !== props.captureId) return;
+    openingOriginal.current = true;
     const request = ++sequence.current;
     setOpening(true);
     setError(false);
@@ -171,7 +174,15 @@ function ScopedDocuments(props: Props) {
           throw Error("DOCUMENTS_ORIGINAL_CHANGED");
       }
       if (!current() || request !== sequence.current) return;
-      if (
+      if (props.detailActions && !props.originalBatchId) {
+        phase = "SYSTEM_OPEN";
+        const { shareImportOriginal } = await import("@/native/importOriginalPreview");
+        if (current() && request === sequence.current)
+          await shareImportOriginal(retained, () => current() && request === sequence.current,
+            retained.document.kind === "TEXT" && !retained.document.originalFilename
+              ? `${t("capture.ai.submittedText")}.txt`
+              : retained.document.originalFilename);
+      } else if (
         retained.document.kind === "TEXT" ||
         (retained.document.kind === "FILE" &&
           retained.document.declaredContentType === "text/plain")
@@ -242,6 +253,7 @@ function ScopedDocuments(props: Props) {
       }
       if (current() && request === sequence.current) setError(true);
     } finally {
+      openingOriginal.current = false;
       if (scopeCurrent()) setOpening(false);
     }
   }
@@ -343,7 +355,7 @@ function ScopedDocuments(props: Props) {
     const detail = (
       <ImportDocumentDetail
         document={document}
-        localOnly={props.showHistoricalLinks === false}
+        systemOpen={props.detailActions === true}
         linkedItems={linkedItems}
         linksUnavailable={linksUnavailable}
         linksLoading={linksLoading}
@@ -364,71 +376,21 @@ function ScopedDocuments(props: Props) {
       />
     );
     if (!props.detailActions) return detail;
-    const metadata = { color: colors.textSecondary };
     return (
       <>
         <DocumentActions
           available={document.localAvailable === true}
           informationInitially={props.informationInitially}
           informationOnly={props.informationOnly}
-          informationMenu={props.informationMenu}
           openInformation={props.openInformation}
           isCurrent={current}
-          onExport={() => {
-            if (!current() || opening) return;
-            setOpening(true);
-            setError(false);
-            void (async () => {
-              const { context, repository } = await reader();
-              const retained = await repository.original(
-                context,
-                props.scope,
-                document.captureId,
-              );
-              if (current())
-                await (
-                  await import("@/native/importOriginalPreview")
-                ).shareImportOriginal(retained, current);
-            })()
-              .catch(() => {
-                if (current()) setError(true);
-              })
-              .finally(() => {
-                if (scopeCurrent()) setOpening(false);
-              });
-          }}
+          opening={opening}
+          onOpenOriginal={() => void openOriginal(document.captureId)}
         >
-          <UiText style={{ color: colors.textPrimary }}>{document.originalFilename ?? t("capture.ai.submittedText")}</UiText>
-          {document.acquisitionSource ? (
-            <UiText style={metadata}>
-              {t("documents.sourceMetadata", {
-                source: t(
-                  document.acquisitionSource === "files"
-                    ? "documents.sourceFiles"
-                    : document.acquisitionSource === "photos"
-                      ? "documents.sourcePhotos"
-                      : document.acquisitionSource === "camera"
-                        ? "documents.sourceCamera"
-                        : document.acquisitionSource === "clipboard"
-                          ? "documents.sourcePaste"
-                          : "documents.sourceText",
-                ),
-              })}
-            </UiText>
+          <DocumentFileSummary entry={captureDocumentRow(document, t("capture.ai.submittedText"))} />
+          {props.informationOnly && error ? (
+            <UiText accessibilityRole="alert">{t("documents.originalOpenFailed")}</UiText>
           ) : null}
-          <UiText style={metadata}>
-            {t("documents.acquiredAt", {
-              date: formatUiDate(new Date(document.recordedAt)),
-            })}
-          </UiText>
-          <UiText style={metadata}>
-            {t(
-              document.localAvailable
-                ? "documents.originalLocal"
-                : "documents.originalUnavailable",
-            )}
-          </UiText>
-          <UiText style={metadata}>{t("importDocuments.private")}</UiText>
         </DocumentActions>
         {props.informationOnly ? null : detail}
       </>

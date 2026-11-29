@@ -17,17 +17,15 @@ import { UiButton, UiText } from "@/ui/controls";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetHeader } from "@/components/SheetHeader";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
-import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
+import { t, formatUiDate } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { visual } from "@/ui/visual";
 import type { UiColors } from "@/ui/palette";
+import { DocumentFileSummary } from "./DocumentFileSummary";
 import { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import {
   coreDocumentDisplayTitle,
-  documentFormat,
-  documentFormatLabel,
-  documentSourceLabel as sourceKeys,
   type DocumentListEntry,
 } from "./documentListPresentation";
 
@@ -39,12 +37,6 @@ const actionKey = {
   created: "documents.resultCreated",
   linked: "documents.resultLinked",
   updated: "documents.resultUpdated",
-} as const;
-const formatIcons = {
-  PDF: "doc.richtext",
-  IMAGE: "photo",
-  TEXT: "text.alignleft",
-  FILE: "doc",
 } as const;
 const itemIcons = {
   P1: "calendar",
@@ -63,7 +55,6 @@ export function CoreDocumentDetail({
   batchId,
   informationInitially = false,
   informationOnly = false,
-  informationMenu = false,
   onInformationVerified,
   openInformation,
 }: {
@@ -75,9 +66,8 @@ export function CoreDocumentDetail({
   batchId?: string;
   informationInitially?: boolean;
   informationOnly?: boolean;
-  informationMenu?: boolean;
   onInformationVerified?(): (() => void) | undefined;
-  openInformation?(menu: boolean): boolean;
+  openInformation?(): boolean;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles),
@@ -102,11 +92,11 @@ export function CoreDocumentDetail({
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
     [batchError, setBatchError] = useState(false);
+  const openingOriginal = useRef(false);
   const [available, setAvailable] = useState(entry.localAvailable),
     [opening, setOpening] = useState(false);
   const [originalError, setOriginalError] = useState(false),
     [restoreError, setRestoreError] = useState(false);
-  const [text, setText] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!loading && !error) return onInformationVerified?.();
   }, [onInformationVerified, loading, error]);
@@ -196,12 +186,12 @@ export function CoreDocumentDetail({
         params: { tripId, itemId: id },
       });
   };
-  async function openOriginal(locate = false, exporting = false) {
-    if (opening || !current.current()) return;
+  async function openOriginal(locate = false) {
+    if (openingOriginal.current || !current.current()) return;
+    openingOriginal.current = true;
     setOpening(true);
     setOriginalError(false);
     setRestoreError(false);
-    setText(null);
     let restoring = locate;
     try {
       const reader = await localItemImportOriginals(tripId, undefined, generation);
@@ -219,25 +209,20 @@ export function CoreDocumentDetail({
       const original = await reader.original(entry.id);
       if (!current.current()) return;
       if (!original) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
-      const native = await import("@/native/importOriginalPreview");
-      if (exporting) {
-        const { originalFilename, mediaType } = original.document;
-        const fileName = mediaType === "text/plain" &&
-          (!originalFilename || originalFilename === mediaType)
-          ? `${t("capture.ai.submittedText")}.txt`
-          : originalFilename;
-        await native.shareImportOriginal(original, () => current.current(), fileName);
-      }
-      else if (original.document.mediaType === "text/plain")
-        setText(new TextDecoder("utf-8", { fatal: true }).decode(original.bytes));
-      else await native.previewImportOriginal(original, () => current.current());
+      const { shareImportOriginal } = await import("@/native/importOriginalPreview");
+      const { originalFilename, mediaType } = original.document;
+      const fileName = mediaType === "text/plain" && (!originalFilename || originalFilename === mediaType)
+        ? `${t("capture.ai.submittedText")}.txt`
+        : originalFilename;
+      await shareImportOriginal(original, () => current.current(), fileName);
     } catch {
       if (current.current()) {
         setOriginalError(true);
         setRestoreError(restoring);
       }
     } finally {
-      if (current.current()) setOpening(false);
+      openingOriginal.current = false;
+      setOpening(false);
     }
   }
   const at = (date: string) =>
@@ -276,54 +261,7 @@ export function CoreDocumentDetail({
       setSavingAction(false);
     }
   }
-  const summary = (
-    <View style={styles.summary}>
-      <View style={styles.identity}>
-        <AppIcon
-          name={formatIcons[documentFormat(entry)]}
-          size={30}
-          color={colors.textSecondary}
-        />
-        <View style={styles.copy}>
-          <UiText style={styles.title}>{displayTitle}</UiText>
-          <UiText style={styles.meta}>
-            {t(documentFormatLabel[documentFormat(entry)])}
-            {entry.byteCount
-              ? ` · ${t("documents.byteSize", { count: formatUiNumber(entry.byteCount) })}`
-              : ""}
-          </UiText>
-        </View>
-      </View>
-      {entry.source ? (
-        <UiText style={styles.meta}>
-          {t("documents.sourceMetadata", { source: t(sourceKeys[entry.source]) })}
-        </UiText>
-      ) : null}
-      {entry.acquiredAt ? (
-        <UiText style={styles.meta}>
-          {t("documents.acquiredAt", { date: at(entry.acquiredAt) })}
-        </UiText>
-      ) : null}
-      {entry.recordedAt ? (
-        <UiText style={styles.meta}>
-          {t("documents.recordedAt", { date: at(entry.recordedAt) })}
-        </UiText>
-      ) : null}
-      <UiText style={styles.meta}>
-        {t(
-          entry.visibility === "GROUP"
-            ? "documents.sharedTrip"
-            : entry.visibility === "SELECTED_PERSONS"
-              ? "documents.sharedPeople"
-              : "importDocuments.private",
-        )}
-      </UiText>
-      <UiText style={styles.meta}>
-        {t(available ? "documents.originalLocal" : "documents.originalUnavailable")}
-      </UiText>
-      <UiText style={styles.meta}>{t("documents.localOnly")}</UiText>
-    </View>
-  );
+  const summary = <DocumentFileSummary entry={{ ...entry, title: displayTitle, localAvailable: available }} />;
   const itemSection = !error ? (
     <View style={styles.section}>
       <UiText style={styles.heading}>
@@ -392,9 +330,9 @@ export function CoreDocumentDetail({
       available={available && entry.canOpenOriginal !== false}
       informationInitially={informationInitially}
       informationOnly={informationOnly}
-      informationMenu={informationMenu}
       openInformation={openInformation}
-      onExport={() => void openOriginal(false, true)}
+      opening={opening}
+      onOpenOriginal={() => void openOriginal()}
       onRename={actionsState && !actionsState.renamePending ? () => {
         setActionError(false);
         setRenameBasis(actionsState);
@@ -403,6 +341,9 @@ export function CoreDocumentDetail({
       isCurrent={() => current.current()}
     >
       {summary}
+      {informationOnly && originalError ? (
+        <UiText style={styles.meta} accessibilityRole="alert">{t("documents.originalOpenFailed")}</UiText>
+      ) : null}
     </DocumentActions>
   );
   if (informationOnly) return error ? (
@@ -575,11 +516,6 @@ export function CoreDocumentDetail({
                 )}
               </UiText>
             ) : null}
-            {text !== null ? (
-              <UiText selectable style={styles.title}>
-                {text}
-              </UiText>
-            ) : null}
           </View>
         ) : null}
       </ScrollView>
@@ -591,9 +527,9 @@ export function DocumentActions({
   available,
   informationInitially = false,
   informationOnly = false,
-  informationMenu = false,
   openInformation,
-  onExport,
+  opening = false,
+  onOpenOriginal,
   onRename,
   isCurrent,
   children,
@@ -601,9 +537,9 @@ export function DocumentActions({
   available: boolean;
   informationInitially?: boolean;
   informationOnly?: boolean;
-  informationMenu?: boolean;
-  openInformation?(menu: boolean): boolean;
-  onExport(): void;
+  openInformation?(): boolean;
+  opening?: boolean;
+  onOpenOriginal(): void;
   onRename?(): void;
   isCurrent(): boolean;
   children: import("react").ReactNode;
@@ -612,13 +548,13 @@ export function DocumentActions({
   const [information, setInformation] = useState(informationInitially),
     [menu, setMenu] = useState(false);
   const confirmCopy = () => {
-    if (!available || !isCurrent()) return;
+    if (!available || opening || !isCurrent()) return;
     Alert.alert(t("documents.export"), t("documents.shareCopyHelp"), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("documents.confirmShareCopy"),
         onPress: () => {
-          if (isCurrent()) onExport();
+          if (isCurrent()) onOpenOriginal();
         },
       },
     ]);
@@ -626,38 +562,25 @@ export function DocumentActions({
   const showMenu = () => {
     if (!isCurrent()) return;
     if (Platform.OS !== "ios") {
-      if (onRename || !openInformation?.(true)) setMenu(true);
+      if (onRename || !openInformation?.()) setMenu(true);
       return;
     }
+    const actions = [
+      { label: t("documents.fileInfo"), run: () => { if (!openInformation?.()) setInformation(true); } },
+      ...(available ? [{ label: t("documents.export"), run: confirmCopy }] : []),
+      ...(onRename ? [{ label: t("documents.renameTitle"), run: onRename }] : []),
+    ];
     ActionSheetIOS.showActionSheetWithOptions(
-      {
-        options: [
-          t("documents.fileInfo"),
-          t("documents.export"),
-          t(onRename ? "documents.renameTitle" : "documents.renameUnavailable"),
-          t("documents.sharingUnavailable"),
-          t("documents.moveUnavailable"),
-          t("documents.removeUnavailable"),
-          t("common.cancel"),
-        ],
-        cancelButtonIndex: 6,
-        disabledButtonIndices: [...(!available ? [1] : []), ...(!onRename ? [2] : []), 3, 4, 5],
-      },
-      (index) => {
-        if (!isCurrent()) return;
-        if (index === 0 && !openInformation?.(false)) setInformation(true);
-        if (index === 1) confirmCopy();
-        if (index === 2) onRename?.();
-      },
+      { options: [...actions.map(({ label }) => label), t("common.cancel")], cancelButtonIndex: actions.length },
+      (index) => { if (isCurrent()) actions[index]?.run(); },
     );
   };
   if (informationOnly) return (
     <View style={styles.content}>
       {children}
-      {informationMenu ? (
-        <UiButton label={t("documents.export")} disabled={!available} onPress={confirmCopy} />
+      {available ? (
+        <UiButton label={t("importDocuments.openOriginal")} disabled={opening} onPress={() => { if (isCurrent()) onOpenOriginal(); }} />
       ) : null}
-      <UiText style={styles.meta}>{t("documents.owningUnavailable")}</UiText>
     </View>
   );
   return (
@@ -695,7 +618,7 @@ export function DocumentActions({
             {menu ? (
               <UiButton
                 label={t("documents.export")}
-                disabled={!available}
+                disabled={!available || opening}
                 onPress={() => {
                   setMenu(false);
                   confirmCopy();
@@ -703,7 +626,9 @@ export function DocumentActions({
               />
             ) : null}
             {menu && onRename ? <UiButton label={t("documents.renameTitle")} onPress={() => { setMenu(false); onRename(); }} /> : null}
-            <UiText style={styles.meta}>{t("documents.owningUnavailable")}</UiText>
+            {!menu && available ? (
+              <UiButton label={t("importDocuments.openOriginal")} disabled={opening} onPress={() => { if (isCurrent()) onOpenOriginal(); }} />
+            ) : null}
           </ScrollView>
         </SafeAreaView>
       </Modal>
@@ -719,10 +644,8 @@ const createStyles = (colors: UiColors) =>
       gap: visual.space.section,
       paddingBottom: visual.space.section,
     },
-    identity: { flexDirection: "row", alignItems: "center", gap: visual.space.card },
     copy: { flex: 1, gap: 4 },
     section: { gap: visual.space.card },
-    summary: { gap: visual.space.heading },
     title: { ...visual.type.row, color: colors.textPrimary },
     heading: { ...visual.type.section, color: colors.textPrimary },
     meta: { ...visual.type.meta, color: colors.textSecondary },
