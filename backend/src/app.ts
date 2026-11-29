@@ -13,7 +13,7 @@ import { universalV3IntakeBoundary, universalV3IntakePath, type UniversalV3Intak
 import { sourcePngPreparationBoundary, type SourcePngPreparationForRequest } from "./sourcePngPreparationHttp";
 import { mcpIngressBodyLimit } from "./mcpIngress";
 import { guestAdoptionBodyLimit, guestAdoptionHttpBoundary } from "./guestAdoptionHttp";
-import type { GuestAdoptionDevRuntime } from "./guestAdoptionRuntime";
+import type { GuestAdoptionRuntime } from "./guestAdoptionRuntime";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 import {
   accountProfileBootstrapBoundary,
@@ -737,7 +737,7 @@ export type BackendDependencies = {
   tripLifecyclePort?: TripLifecyclePort;
   documentOriginalReader?: DocumentOriginalReader;
   coreConnection?: CoreHttpConnection;
-  guestAdoptionRuntime?: GuestAdoptionDevRuntime;
+  guestAdoptionRuntime?: GuestAdoptionRuntime;
   flightTextSourceConnection?: FlightTextSourceConnection;
   participationGateway?: ParticipationGateway;
   gateway: DevBackendGateway;
@@ -2754,9 +2754,9 @@ export function createDevBackendHandler({
         response = (await guestAdoptionHttpBoundary(
           request,
           actor,
-          guestAdoptionRuntime?.scope.accountId === actor.id
-            ? guestAdoptionRuntime.ports
-            : undefined,
+          guestAdoptionRuntime &&
+            (!guestAdoptionRuntime.scope || guestAdoptionRuntime.scope.accountId === actor.id)
+            ? guestAdoptionRuntime.ports : undefined,
         ))!;
       } else if (selfTripNicknameHttp && isSelfTripNicknamePath(url.pathname)) {
         route = "/v1/trips/:tripId/persons/:personId/self-nickname/:resource";

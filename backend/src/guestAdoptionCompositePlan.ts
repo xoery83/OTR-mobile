@@ -22,18 +22,20 @@ import {
 
 import {
   qualifyGuestCapturePreparation,
+  readGuestCapturePreparation,
   type GuestCapturePartitionQualifier,
 } from "../../src/data/auth/guestCapturePartition";
 import {
   qualifyGuestTripP1ProjectionV2,
+  readGuestTripP1ProjectionV2,
   type GuestTripP1ProjectionRegistryQualifier,
 } from "../../src/data/auth/guestTripP1ProjectionV2";
+import { migrations } from "../../src/data/db/migrations";
 import { validateGuestCaptureHandoff } from "../../src/domain/capture/guestCaptureHandoff";
 
-export type GuestAdoptionPrepublishPorts = {
-  qualifyPartition: GuestCapturePartitionQualifier;
-  qualifyRegistry: GuestTripP1ProjectionRegistryQualifier;
-};
+export type GuestAdoptionPrepublishPorts =
+  | { qualifyPartition: GuestCapturePartitionQualifier; qualifyRegistry: GuestTripP1ProjectionRegistryQualifier }
+  | { mode: "SUBMITTED_LOCAL" };
 
 const canonical = (value: unknown) => canonicalCoreJson(value as Json);
 
@@ -60,8 +62,11 @@ export async function prepareGuestAdoptionCompositePlan(
   if (checkpoint.sha256 !== staging.preparationSha256)
     throw Error("GUEST_ADOPTION_STAGING_SOURCE_MISMATCH");
   const raw: unknown = JSON.parse(checkpoint.canonicalText);
+  const submittedLocal = ports && "mode" in ports;
   const qualified = grant.contractVersion === 2
-    ? await qualifyGuestCapturePreparation(raw, ports?.qualifyPartition)
+    ? submittedLocal
+      ? await readGuestCapturePreparation(raw)
+      : await qualifyGuestCapturePreparation(raw, ports?.qualifyPartition)
     : undefined;
   const input = qualified?.preparation ?? guestAdoptionPreparationSchema.parse(raw);
   if (!input.source || (!qualified && input.schemaId !== "otr.auth.guest-adoption-recovery/3"))
@@ -99,15 +104,27 @@ export async function prepareGuestAdoptionCompositePlan(
     if (tripDraft.success && !guestTripDraftHasOnlyStaticCovers(tripDraft.data))
       throw Error("GUEST_ADOPTION_COMPOSITE_UNSUPPORTED_DATASET");
   }
+  const projectionBinding = {
+    sourceGuestLocalId: grant.sourceGuestLocalId,
+    targetAccountId: grant.targetAccountId,
+    adoptionId: grant.adoptionId,
+    inventorySha256: grant.inventorySha256,
+    tripIds: input.tripIds,
+  };
   const qualifiedSource = qualified
-    ? await qualifyGuestTripP1ProjectionV2(qualified.partition.serverProjection, {
-        sourceGuestLocalId: grant.sourceGuestLocalId,
-        targetAccountId: grant.targetAccountId,
-        adoptionId: grant.adoptionId,
-        inventorySha256: grant.inventorySha256,
-        tripIds: input.tripIds,
-      }, ports?.qualifyRegistry)
+    ? submittedLocal
+      ? (await readGuestTripP1ProjectionV2(qualified.partition.serverProjection, projectionBinding)).source
+      : await qualifyGuestTripP1ProjectionV2(qualified.partition.serverProjection, projectionBinding, ports?.qualifyRegistry)
     : undefined;
+  if (submittedLocal && qualifiedSource) {
+    // This checks the submitted format against the shipped registry, never the
+    // completeness or provenance of a private device database.
+    const registry = migrations.filter(({ id }) => id <= qualifiedSource.sqliteVersion)
+      .map(({ id, name }) => ({ id, name }));
+    if (registry.at(-1)?.id !== qualifiedSource.sqliteVersion ||
+        qualifiedSource.registrySha256 !== await tripCoreSha256Hex(new TextEncoder().encode(canonical(registry))))
+      throw Error("GUEST_CAPTURE_SCHEMA_UNSUPPORTED");
+  }
   const source = qualifiedSource ?? await verifyGuestSourceCheckpoint(input.source, {
         sourceGuestLocalId: grant.sourceGuestLocalId,
         tripIds: input.tripIds,

@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
+import { createDevBackendHandler, type DevBackendGateway } from "./app";
+import type { CorePgLease } from "./tripCoreV2PgStorage";
+import {
+  guestAdoptionContractVersionHeader,
+  guestAdoptionTargetConfirmationHeader,
+} from "../../src/data/api/guestAdoptionContracts";
+import { fixture as adoptionFixture, seal } from "./guestAdoptionCompositePlan.fixture";
+import { migrations } from "../../src/data/db/migrations";
 import { loadDevTripCreateRuntime, tripCreateRuntimePath } from "./tripCreateRuntime";
 
 const f = vi.hoisted(() => ({
@@ -369,7 +377,7 @@ it.each(["actorAccountId", "request", "expiresAt", "missingPerson"])(
   },
 );
 
-function claimFixture() {
+function claimFixture(guestAdoption?: boolean) {
   const v = fixture();
   const config = {
     version: 3,
@@ -378,6 +386,7 @@ function claimFixture() {
     metadataPg: v.config.tripPg,
     corePg: v.config.tripPg,
     personPg: v.config.tripPg,
+    guestAdoption,
   };
   f.open.mockResolvedValue({
     stat: async () => v.stat,
@@ -524,4 +533,142 @@ it("Member Access is explicit sustained composition only; no SQL runs at constru
   await loadDevTripCreateRuntime(environment, undefined, { memberAccess: true });
   expect(f.core.mock.calls.at(-1)?.[5]).toEqual({ memberAccess: true });
   expect(fxt.connection.withLease).not.toHaveBeenCalled();
+});
+
+it("loads the selected normal Guest v2 release and routes two Accounts to the original owner", async () => {
+  const v = claimFixture(true);
+  const accounts = new Map([["alice", randomUUID()], ["bob", randomUUID()]]);
+  const gateway = {
+    validateAccessToken: async (token: string) => {
+      const id = accounts.get(token);
+      return id ? { id, accountClass: "NORMAL_ACCOUNT" as const } : null;
+    },
+  } as unknown as DevBackendGateway;
+  const issued = vi.fn(), staged = vi.fn();
+  const lease: CorePgLease = {
+    retire() {},
+    async query(sql, parameters) {
+      if (sql.includes("session_user")) return {
+        rows: [{ principal: "otr_trip_core_v2_gateway", role: "otr_trip_core_v2_gateway" }],
+      };
+      if (sql.includes("seal_stage")) {
+        staged(...parameters!);
+        return { rows: [{ plan_sha256: parameters![2] }] };
+      }
+      if (!sql.includes("confirm_and_issue")) return { rows: [] };
+      const [actor, body] = parameters ?? [];
+      const request = JSON.parse(String(body));
+      issued(actor, request);
+      return { rows: [{ result: {
+        ...request, status: "GRANTED", grantId: randomUUID(), policyVersion: "isolated",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      } }] };
+    },
+  };
+  v.connection.withLease.mockImplementation((work) => work(lease));
+  const runtime = await loadDevTripCreateRuntime(environment);
+  if (!runtime || !("guestAdoptionRuntime" in runtime)) throw Error("MISSING_ADOPTION_RUNTIME");
+  const handle = createDevBackendHandler({ gateway, guestAdoptionRuntime: runtime.guestAdoptionRuntime });
+  expect(v.connection.withLease).not.toHaveBeenCalled();
+  async function dataset(targetAccountId: string, schemaFailure?: "unknown-version" | "wrong-registry") {
+    const f = adoptionFixture();
+    await f.source();
+    const { adoptionId, sourceGuestLocalId, inventorySha256, resources } = f.grant;
+    const binding = { adoptionId, sourceGuestLocalId, inventorySha256, targetAccountId };
+    const registry = migrations.map(({ id, name }) => ({ id, name }));
+    const sqliteVersion = registry.at(-1)!.id + (schemaFailure === "unknown-version" ? 1 : 0);
+    const registrySha256 = schemaFailure === "wrong-registry" ? "f".repeat(64) : seal(registry).sha256;
+    const { sourceTablesSha256: _tables, ...records } = f.body;
+    const projection = seal({
+      ...records, ...binding, schemaId: "otr.auth.guest-trip-p1-source/2",
+      capabilityVersion: "otr.auth.guest-trip-p1-partition/1", coverage: "SERVER_TRIP_PERSON_P1_ONLY",
+      sqliteVersion, registrySha256,
+    });
+    const tripId = f.body.trips[0].create.tripId;
+    const captureManifest = seal({
+      ...binding, schemaId: "otr.auth.guest-capture-handoff/1",
+      sourceGeneration: 0, sourceSqliteVersion: sqliteVersion,
+      registryQualificationSha256: registrySha256, serverProjectionSha256: projection.sha256,
+      trips: [{ sourceTripId: tripId, destinationTripId: tripId }],
+      payloads: [], captures: [], batches: [], inputs: [], prospectiveDocuments: [], retainedRecovery: [],
+    });
+    const partition = seal({
+      ...binding, schemaId: "otr.auth.guest-adoption-partition/1", serverProjection: projection, captureManifest,
+    });
+    return {
+      input: { ...binding, contractVersion: 2, resources },
+      preparation: seal({
+        ...binding, schemaId: "otr.auth.guest-adoption-recovery/4", sourceKind: "GUEST",
+        checkpoint: "PREPARED", partition, source: projection, tripIds: [tripId], drafts: [],
+      }),
+    };
+  }
+  const request = (token: string, input: Awaited<ReturnType<typeof dataset>>["input"], confirmed: string = accounts.get(token)!) =>
+    new Request("https://backend.test/v1/auth/guest-adoptions/preflight", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        [guestAdoptionContractVersionHeader]: String(input.contractVersion),
+        [guestAdoptionTargetConfirmationHeader]: confirmed,
+        "Idempotency-Key": input.adoptionId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+  const alice = await dataset(accounts.get("alice")!), bob = await dataset(accounts.get("bob")!);
+  expect((await handle(request("alice", bob.input))).status).toBe(403);
+  expect((await handle(request("alice", alice.input, bob.input.targetAccountId))).status).toBe(403);
+  expect((await handle(request("alice", { ...alice.input, contractVersion: 1 }))).status).toBe(503);
+  expect((await createDevBackendHandler({ gateway })(request("alice", alice.input))).status).toBe(503);
+  expect(issued).not.toHaveBeenCalled();
+
+  async function stage(token: string, { input, preparation }: Awaited<ReturnType<typeof dataset>>) {
+    const result = await handle(request(token, input));
+    expect(result.status).toBe(200);
+    const grant = await result.json();
+    expect(grant).toMatchObject({ ...input, status: "GRANTED" });
+    return handle(new Request("https://backend.test/v1/auth/guest-adoptions/stage", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        [guestAdoptionContractVersionHeader]: "2",
+        "Idempotency-Key": input.adoptionId,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ grant, preparation }),
+    }));
+  }
+  expect((await stage("alice", alice)).status).toBe(200);
+  expect((await stage("bob", bob)).status).toBe(200);
+  expect(issued.mock.calls).toEqual([
+    [alice.input.targetAccountId, alice.input], [bob.input.targetAccountId, bob.input],
+  ]);
+  expect(staged.mock.calls.map(args => args[0])).toEqual([alice.input.targetAccountId, bob.input.targetAccountId]);
+  for (const failure of ["wrong-registry", "unknown-version"] as const) {
+    expect((await stage("alice", await dataset(alice.input.targetAccountId, failure))).status).toBe(503);
+  }
+  expect(staged).toHaveBeenCalledTimes(2);
+  await runtime.close();
+});
+
+it("the release mount defaults Guest adoption closed and never broadens an active DEV window", async () => {
+  const v = claimFixture();
+  expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
+  claimFixture(false);
+  expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
+  claimFixture(true);
+  const scope = {
+    accountId: v.config.actorAccountId, sourceGuestLocalId: randomUUID(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  };
+  const runtime = await loadDevTripCreateRuntime({
+    ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1",
+    OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE: JSON.stringify(scope),
+  });
+  expect(runtime).toHaveProperty("guestAdoptionRuntime.scope", scope);
+  expect(runtime).not.toHaveProperty("guestAdoptionRuntime.ports.v2");
+  await runtime?.close();
+  await expect(loadDevTripCreateRuntime({
+    ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1",
+  })).rejects.toThrow("GUEST_ADOPTION_RUNTIME_UNAVAILABLE");
 });

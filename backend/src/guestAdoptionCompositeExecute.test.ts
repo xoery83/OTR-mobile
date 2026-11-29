@@ -2,8 +2,6 @@ import {
   guestCaptureRecoveryFixture,
   cleanupGuestCaptureFixture,
 } from "../../src/data/auth/__fixtures__/guestCaptureRecoverySqlite";
-import { readGuestCaptureCanonical, readGuestCapturePreparation } from "../../src/data/auth/guestCapturePartition";
-import { guestTripP1ProjectionV2Schema } from "../../src/data/auth/guestTripP1ProjectionV2";
 import { createGuestCaptureAdoptionCheckpoint } from "../../src/data/auth/guestCaptureAdoptionCheckpoint";
 import { createGuestAdoptionV2Publication } from "../../src/data/auth/guestAdoptionV2Publication";
 import type { GuestRecoveryFiles } from "../../src/data/auth/guestAdoptionRecovery";
@@ -488,24 +486,15 @@ it.each([
   expect(h.state().graph.itinerary_events).toHaveLength(0);
 });
 
-it("first v2 publication executes the frozen Core records once and retains the existing Capture original", async () => {
+it("normal submitted v2 publication executes the frozen Core records once and retains the existing Capture original", async () => {
   const original = await guestCaptureRecoveryFixture("MIXED_PENDING");
   const target = original.preparation.targetAccountId;
   const draft = draftEntries(original.core)[0];
   original.preparation.drafts = [draft];
   const checkpoint = seal(original.preparation);
   original.mapped.preparationSha256 = checkpoint.sha256;
-  const qualified = await readGuestCapturePreparation(await readGuestCaptureCanonical(checkpoint));
-  const { sourceGuestLocalId, adoptionId, targetAccountId, inventorySha256 } = qualified.preparation;
+  const { sourceGuestLocalId, adoptionId, targetAccountId, inventorySha256 } = original.preparation;
   const binding = { sourceGuestLocalId, adoptionId, targetAccountId };
-  const projection = guestTripP1ProjectionV2Schema.parse(qualified.projection);
-  const ports = {
-    qualifyPartition: vi.fn(async () => qualified.expected),
-    qualifyRegistry: vi.fn(async () => ({
-      ...binding, inventorySha256, sqliteVersion: projection.sqliteVersion,
-      registrySha256: projection.registrySha256, projectionSha256: original.projection.sha256,
-    })),
-  };
   // This uses the real Core executor and immutable checkpoint on synthetic owning
   // ports. The separate PostgreSQL fixture exercises the formal receipt journal.
   Object.assign(original.core.grant, binding, { inventorySha256 });
@@ -545,7 +534,7 @@ it("first v2 publication executes the frozen Core records once and retains the e
     publish: vi.fn(async () => {
       const execution = await executeGuestAdoptionComposite(
         user, { grant, preparationSha256: checkpoint.sha256 }, checkpoint,
-        h.transaction, undefined, ports,
+        h.transaction, undefined, { mode: "SUBMITTED_LOCAL" },
       );
       const trip = execution.plan.source.trips[0];
       const op = trip.coreIntents[0];
@@ -599,7 +588,6 @@ it("first v2 publication executes the frozen Core records once and retains the e
     expect.objectContaining({ id: original.core.body.trips[0].coreIntents[0].command.target.id,
       owner_account_id: target, self_person_id: h.owner }),
   ]);
-  expect(ports.qualifyPartition).toHaveBeenCalledOnce();
   await expect(attempt().publish(request, target)).rejects.toThrow("GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN");
   expect(transport.publish).toHaveBeenCalledOnce();
   expect(transport.preflight).toHaveBeenCalledOnce();

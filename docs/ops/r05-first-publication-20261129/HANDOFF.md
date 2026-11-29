@@ -92,3 +92,50 @@ WAL or rollback journal when present. SQLite opens the copy only, and the source
 files are checked before and after copying. The local Capture manifest preserves
 its existing IDs, original bytes and relationships. The full owning Manifest,
 original receipts and normal Session composition remain pending.
+
+### Normal authenticated v2 startup
+
+The deployed Capture Backend entrypoint passes the v3 private Trip runtime's
+`guestAdoptionRuntime` into the normal authenticated route. Set
+`"guestAdoption": true` in the existing v3 `/run/otr/trip-create-runtime.json`
+release mount to compose the v2 service on the existing Core Gateway connection.
+Without that field it stays closed. The loader retains its existing mount
+ownership, mode and DEV host checks. When the separate finite DEV environment
+selector is enabled, the loader uses only that original bound runtime even if
+the release mount also selects normal adoption. An invalid finite selector
+cannot fall through to normal adoption. It
+checks the submitted canonical records, registry compatibility, Capture and
+P1 references, counts, request hashes and the original grant. The originating
+phone checks its own complete frozen workspace before submitting. The normal
+server does not attest the private device SQLite. The finite DEV constructor
+continues to require its existing prepared-input pin and window.
+
+The publisher only creates new Trips for the authenticated Account. Trip Create,
+People and subsequent Core mutations still run in the same locked transaction
+using the sealed plan and existing ownership/CAS checks. The owning Trip CREATE
+function rejects a duplicate creation Operation from the composite even if an
+ordinary CREATE won concurrently after the new-Trip check. The normal Trip
+gateway and the adoption journal retain their respective original replay paths.
+Capture files and drafts remain local custody. The plan does not authorize
+publishing attempted external Source/Task entries.
+
+Two synthetic normal Accounts use the same route to obtain and seal separately
+bound grants. Wrong target, registry mismatch and unknown registry version do
+not reach seal. The ordinary imported-P1 executor test uses the normal
+submission policy and retains the same target Item, original receipt, lost
+response recovery and cold Capture readback. The SQL source remains a
+disposable candidate. For actual operation, Root2 needs the owning composite
+grant, stage, publish, status, receipt and cancel functions, their v2 journal
+constraints, the principal patch including the duplicate Trip CREATE fence,
+and the existing database policy enabled within the authorized scope. Selecting
+the Backend field only wires the route. It runs no SQL at startup and cannot
+enable the database policy. Use the existing finite DEV selector for a bounded
+QA trial.
+
+A FULL original P1 Core receipt can give the committed revision of its exact
+Item via `targetVector`. Verify the operation and receipt digest from the
+publication journal and its target Item before consuming it. A CREATE receipt
+describes the created revision only. Later frozen edits can advance that
+revision, and an unsent v1 EDIT draft has no recorded source revision. Continue
+to compare the mapped full editor baseline and use the independently accepted
+target revision for ordinary Save CAS. No additional runtime condition.

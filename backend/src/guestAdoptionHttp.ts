@@ -83,7 +83,7 @@ const failure = (status: number, code: string) =>
 export async function guestAdoptionHttpBoundary(
   request: Request,
   user: AuthenticatedAccount,
-  ports?: GuestAdoptionHttpPorts,
+  mounted?: GuestAdoptionHttpPorts | Pick<GuestAdoptionHttpPorts, "v2">,
 ): Promise<Response | null> {
   const url = new URL(request.url),
     maximum = guestAdoptionBodyLimit(url.pathname);
@@ -93,9 +93,10 @@ export async function guestAdoptionHttpBoundary(
   const actor = coreUuid.parse(user.id),
     trusted = Object.freeze({ id: actor, accountClass: "NORMAL_ACCOUNT" as const });
   const selectedVersion = request.headers.get(guestAdoptionContractVersionHeader);
-  if (selectedVersion === "2") return boundaryV2(request, trusted, route, maximum, ports?.v2);
+  if (selectedVersion === "2") return boundaryV2(request, trusted, route, maximum, mounted?.v2);
   if (selectedVersion !== null && selectedVersion !== "1")
     return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
+  const ports = mounted && "preflight" in mounted ? mounted : undefined;
   if (route === "preflight") {
     if (request.headers.get(guestAdoptionTargetConfirmationHeader) !== actor)
       return failure(403, "GUEST_ADOPTION_TARGET_CONFIRMATION_REQUIRED");

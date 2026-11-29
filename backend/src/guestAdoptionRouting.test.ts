@@ -15,7 +15,7 @@ it("authenticates before exposing only the configured normal QA principal's port
       sourceGuestLocalId: randomUUID(),
       expiresAt: new Date().toISOString(),
     },
-    ports: { readStatus } as never,
+    ports: { readStatus, preflight: vi.fn() } as never,
   };
   const validateAccessToken = vi.fn(async (token: string) =>
     token === "qa"

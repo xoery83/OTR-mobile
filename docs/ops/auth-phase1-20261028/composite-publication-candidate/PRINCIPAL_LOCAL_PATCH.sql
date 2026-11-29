@@ -202,6 +202,10 @@ BEGIN
  INSERT INTO public.trip_create_receipts(operation_id,trip_id,actor_account_id,request_payload) VALUES(p_operation,p_trip,p_actor,payload)
  ON CONFLICT(operation_id) DO NOTHING RETURNING operation_id INTO inserted;
  IF inserted IS NULL THEN
+  -- A concurrent ordinary CREATE may have won after the composite's new-Trip check.
+  IF session_user='otr_trip_core_v2_gateway' THEN
+   RAISE EXCEPTION 'AUTH_ADOPTION_TRIP_COLLISION' USING ERRCODE='23505';
+  END IF;
   SELECT * INTO r FROM public.trip_create_receipts WHERE operation_id=p_operation FOR UPDATE;
   IF r.actor_account_id<>p_actor THEN RAISE EXCEPTION 'TRIP_CREATE_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF r.trip_id<>p_trip OR r.request_payload IS DISTINCT FROM payload THEN RAISE EXCEPTION 'TRIP_CREATE_COLLISION' USING ERRCODE='23505'; END IF;

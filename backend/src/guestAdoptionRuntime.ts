@@ -27,6 +27,18 @@ export type GuestAdoptionDevRuntime = {
   readonly ports: GuestAdoptionHttpPorts;
 };
 
+export type GuestAdoptionRuntime = GuestAdoptionDevRuntime | Readonly<{
+  scope?: never;
+  ports: Required<Pick<GuestAdoptionHttpPorts, "v2">>;
+}>;
+
+// Normal local imports use the existing v2 owner and server-side plan validation.
+export function createGuestAdoptionRuntime(connection: CorePgConnection): GuestAdoptionRuntime {
+  const { v2 } = createGuestAdoptionHttpPorts(connection, { mode: "SUBMITTED_LOCAL" });
+  if (!v2) throw Error("GUEST_ADOPTION_RUNTIME_UNAVAILABLE");
+  return Object.freeze({ ports: Object.freeze({ v2 }) });
+}
+
 // One explicit QA principal and Guest, existing primary connection, no SQL policy changes.
 export function loadDevGuestAdoptionRuntime(
   environment: Record<string, string | undefined>,

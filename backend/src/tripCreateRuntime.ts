@@ -8,7 +8,7 @@ import {
   createTripPersonSelfNicknamePgPort,
   SelfNicknamePgError,
 } from "./tripPersonSelfNicknamePg";
-import { loadDevGuestAdoptionRuntime } from "./guestAdoptionRuntime";
+import { createGuestAdoptionRuntime, loadDevGuestAdoptionRuntime } from "./guestAdoptionRuntime";
 import type { PublishedUniversalP1Reader } from "./universalP1SourcePg";
 import { createHash } from "node:crypto";
 import { createSustainedDevTripPorts } from "./tripSustainedRuntime";
@@ -95,6 +95,7 @@ const sustainedTripCreateRuntimeSchema = z.strictObject({
   corePg: pgConfig,
   personPg: pgConfig,
   mcpApprovalPg: pgConfig.optional(),
+  guestAdoption: z.boolean().optional(),
 });
 export const tripCreateRuntimeSchema = z.union([
   finiteTripCreateRuntimeSchema,
@@ -186,10 +187,9 @@ export async function loadDevTripCreateRuntime(
       }
     }
 
-    const guestAdoptionRuntime = loadDevGuestAdoptionRuntime(
-      environment,
-      rawCoreConnection,
-    );
+    // A finite QA window stays scoped even when the release also selects normal adoption.
+    const guestAdoptionRuntime = loadDevGuestAdoptionRuntime(environment, rawCoreConnection) ??
+      (config.guestAdoption === true ? createGuestAdoptionRuntime(rawCoreConnection) : undefined);
     const tripConnection = createTripPgConnection(config.tripPg);
     const createPort = createTripPgStorage(tripConnection);
     if (environment.OTR_DEV_TRIP_PARENT_RECEIPT_READ_ENABLED === "1")

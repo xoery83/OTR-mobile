@@ -109,6 +109,7 @@ it("mounts the explicit normal Trip ports without loading a second Metadata runt
     tripCreatePort: {},
     tripMetadataV2Port: {},
     coreConnection: {},
+    guestAdoptionRuntime: { ports: { v2: vi.fn() } },
     close: vi.fn(),
   };
   mocks.trip.mockResolvedValue(trip);
@@ -120,6 +121,7 @@ it("mounts the explicit normal Trip ports without loading a second Metadata runt
       tripCreatePort: trip.tripCreatePort,
       tripMetadataV2Port: trip.tripMetadataV2Port,
       coreConnection: trip.coreConnection,
+      guestAdoptionRuntime: trip.guestAdoptionRuntime,
     }),
   );
   mocks.server.once.mock.calls[0][1]();

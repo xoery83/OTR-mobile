@@ -39,14 +39,10 @@ export type GuestTripP1ProjectionRegistryQualifier = (
   source: GuestTripP1ProjectionV2,
 ) => Promise<z.infer<typeof registryProofSchema>>;
 
-// Pure, unmounted qualification: the injected owning registry check is not user input.
-// This proves only the Trip/Person/P1 projection, never complete Capture coverage.
-export async function qualifyGuestTripP1ProjectionV2(
+export async function readGuestTripP1ProjectionV2(
   input: unknown,
   expectedBinding: z.infer<typeof bindingSchema>,
-  qualifyRegistry?: GuestTripP1ProjectionRegistryQualifier,
 ) {
-  if (!qualifyRegistry) throw Error("GUEST_PROJECTION_REGISTRY_PORT_CLOSED");
   const expected = bindingSchema.parse(expectedBinding);
   const checkpoint = guestSourceCheckpointSchema.parse(input);
   const source = guestTripP1ProjectionV2Schema.parse(
@@ -68,12 +64,23 @@ export async function qualifyGuestTripP1ProjectionV2(
   )
     throw Error("GUEST_PROJECTION_BINDING");
   await verifyGuestTripP1Records(source);
+  return { source, projectionSha256: checkpoint.sha256 };
+}
+
+// Recovery still requires its independent owning registry check.
+export async function qualifyGuestTripP1ProjectionV2(
+  input: unknown,
+  expectedBinding: z.infer<typeof bindingSchema>,
+  qualifyRegistry?: GuestTripP1ProjectionRegistryQualifier,
+) {
+  if (!qualifyRegistry) throw Error("GUEST_PROJECTION_REGISTRY_PORT_CLOSED");
+  const { source, projectionSha256 } = await readGuestTripP1ProjectionV2(input, expectedBinding);
   const proof = registryProofSchema.parse(await qualifyRegistry(structuredClone(source)));
   const wanted = registryProofSchema.parse({
     ...bindingSchema.omit({ tripIds: true }).strip().parse(source),
     sqliteVersion: source.sqliteVersion,
     registrySha256: source.registrySha256,
-    projectionSha256: checkpoint.sha256,
+    projectionSha256,
   });
   if (canonical(proof) !== canonical(wanted))
     throw Error("GUEST_PROJECTION_REGISTRY_PROOF");
