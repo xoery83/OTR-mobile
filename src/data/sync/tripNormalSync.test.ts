@@ -1450,6 +1450,7 @@ it("selects accepted relation work on an older Trip without admitting other old 
     expect(selected.map((r) => r.id)).toEqual(["link", "unlink"]);
   } finally {
     db.close();
+  }
 });
 
 it("selects only exact document Rename operations on an older Trip and recovers the original queue ID", async () => {

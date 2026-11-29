@@ -1,3 +1,5 @@
+import { coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
+
 import { createTripInstructionCorrectionLifecycle } from "./tripInstructionCorrectionLifecycle";
 import { resolveCoreInstructionParentForSubmit } from "@/domain/trip/tripCoreInstructionParent";
 import { createAccountProfileRepository } from "../auth/accountProfileRepository";
