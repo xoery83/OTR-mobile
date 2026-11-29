@@ -13,7 +13,7 @@ function AiConnectionOptions() {
   const [error, setError] = useState(false);
   const styles = useThemedStyles(createStyles);
 
-  async function openPlatform(url: "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors") {
+  async function openPlatform(url: "https://chatgpt.com/" | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors") {
     setError(false);
     try {
       await Linking.openURL(url);
@@ -24,10 +24,20 @@ function AiConnectionOptions() {
 
   return (
     <>
-      <UiText style={styles.detail}>{t("capture.connections.manageAuthorization")}</UiText>
-      <UiButton label={t("capture.connections.openChatGPT")} onPress={() => void openPlatform("https://chatgpt.com/plugins")} />
+      <UiText style={styles.detail}>{t("capture.connections.chatGptStartHelp")}</UiText>
+      <UiText selectable style={styles.prompt}>{t("capture.connections.chatGptReadPrompt")}</UiText>
+      <UiButton
+        label={t("capture.connections.startChatGPT")}
+        onPress={() => void openPlatform("https://chatgpt.com/")}
+      />
       <UiText style={styles.detail}>{t("capture.connections.chatGptAccountHelp")}</UiText>
+      <UiButton
+        variant="secondary"
+        label={t("capture.connections.openChatGPT")}
+        onPress={() => void openPlatform("https://chatgpt.com/plugins")}
+      />
       <UiButton variant="secondary" label={t("capture.connections.openClaude")} onPress={() => void openPlatform("https://claude.ai/customize/connectors")} />
+      <UiText style={styles.detail}>{t("capture.connections.manageAuthorization")}</UiText>
       {error ? (
         <UiText accessibilityRole="alert" style={styles.detail}>{t("capture.connections.openFailed")}</UiText>
       ) : null}
@@ -92,4 +102,11 @@ const createStyles = (c: UiColors) =>
     copy: { flex: 1 },
     title: { ...visual.type.row, color: c.textPrimary },
     detail: { ...visual.type.meta, color: c.textSecondary },
+    prompt: {
+      ...visual.type.row,
+      color: c.textPrimary,
+      backgroundColor: c.controlTrack,
+      borderRadius: visual.radius.card,
+      padding: visual.space.card,
+    },
   });

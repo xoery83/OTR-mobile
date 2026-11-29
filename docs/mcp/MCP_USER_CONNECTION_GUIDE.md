@@ -9,9 +9,11 @@ OTR, sign you in or authorize access.
 ## In OTR
 
 Use **Settings → AI Connections**, or open AI Connections from Import. The
-two actions open the platform's connection management page. Select OTR there
-if it is already installed in your account. Current connection status is
-managed by the platform.
+ChatGPT shortcut opens ChatGPT and provides a selectable read-only example.
+Select your existing OTR plugin in a new ChatGPT conversation using @ or the
+composer menu, paste the example, and send it. The two management links open
+the platform’s connection settings. Current ChatGPT account linkage is managed
+by ChatGPT.
 
 ## ChatGPT
 
