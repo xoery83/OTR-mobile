@@ -11,8 +11,8 @@ candidate `9157dc875`. Branch `codex/r05-first-publication-20261129`.
 2. The existing Core publication routes accept the already frozen contract v2
    when explicitly negotiated with `X-OTR-Guest-Adoption-Version: 2`. The stage
    accepts the already specified composite plan/3, exact typed source/2 and
-   unchanged Draft/Capture checkpoint. The runtime only composes v2 with an
-   independent trusted pin in its existing finite QA scope.
+   unchanged Draft/Capture checkpoint. The finite QA runtime additionally
+   requires an independent trusted pin.
 3. The existing atomic publisher maps the actual target Owner Person, executes
    the ordinary Trip, Person, metadata and P1 commands in the same held
    transaction, and commits the v2 receipt to the same immutable journal.
@@ -95,20 +95,23 @@ original receipts and normal Session composition remain pending.
 
 ### Normal authenticated v2 startup
 
-The deployed Capture Backend entrypoint passes the v3 private Trip runtime's
-`guestAdoptionRuntime` into the normal authenticated route. Set
-`"guestAdoption": true` in the existing v3 `/run/otr/trip-create-runtime.json`
-release mount to compose the v2 service on the existing Core Gateway connection.
-Without that field it stays closed. The loader retains its existing mount
-ownership, mode and DEV host checks. When the separate finite DEV environment
-selector is enabled, the loader uses only that original bound runtime even if
-the release mount also selects normal adoption. An invalid finite selector
-cannot fall through to normal adoption. It
-checks the submitted canonical records, registry compatibility, Capture and
-P1 references, counts, request hashes and the original grant. The originating
-phone checks its own complete frozen workspace before submitting. The normal
-server does not attest the private device SQLite. The finite DEV constructor
-continues to require its existing prepared-input pin and window.
+The Capture Backend entrypoint passes the v3 private Trip runtime's
+`guestAdoptionRuntime` into the normal authenticated route. An explicit
+`"guestAdoption": true` in the existing v3 release mount selects ordinary v2
+and read-only v1 status and receipt over the same Core connection and journal.
+When the release is unselected, a valid finite DEV selector can mount its
+existing bound runtime. Otherwise adoption stays closed. Mount ownership,
+mode, DEV host checks and finite QA prepared-input checks still apply.
+
+Keep the existing route until the Hosted writer verifies that the finite
+window is closed, its flags and scope are retired, and every unfinished v1
+attempt has reached a terminal state through its existing route. Select the
+ordinary release only after those checks pass. It has no v1 mutation port.
+
+The server verifies the submitted canonical records, registry compatibility,
+Capture and P1 references, counts, request hashes and the original grant.
+The phone checks its complete frozen workspace before submitting. Private
+device SQLite remains under the device's own verification.
 
 The publisher only creates new Trips for the authenticated Account. Trip Create,
 People and subsequent Core mutations still run in the same locked transaction
@@ -139,15 +142,3 @@ describes the created revision only. Later frozen edits can advance that
 revision, and an unsent v1 EDIT draft has no recorded source revision. Continue
 to compare the mapped full editor baseline and use the independently accepted
 target revision for ordinary Save CAS. No additional runtime condition.
-
-### Normal runtime selection
-
-An explicitly selected release mounts ordinary v2 and read-only v1 status and
-receipt over the same immutable PostgreSQL journal. The finite QA runtime is
-selected only when the ordinary release is unselected. Keep the existing route
-until the Hosted writer verifies that the finite window is closed, its legacy
-flags and scope are retired, and every unfinished v1 attempt has reached a
-terminal state through its existing route. Select the ordinary release only
-after those checks pass. The release runtime has no v1 mutation port. The
-database policy, normal Account checks, exact grant binding and transaction
-fences still apply.
