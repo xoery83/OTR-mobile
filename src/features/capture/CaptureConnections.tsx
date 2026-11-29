@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Linking, Platform, View, StyleSheet } from "react-native";
+import { Linking, View, StyleSheet } from "react-native";
+import { requireOptionalNativeModule } from "expo";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -13,10 +14,9 @@ function AiConnectionOptions() {
   const [error, setError] = useState(false);
   const styles = useThemedStyles(createStyles);
   const starter = t("capture.connections.chatGptReadPrompt");
-  const draftUrl = `https://chatgpt.com/?q=${encodeURIComponent(starter)}` as const;
 
   async function openPlatform(
-    url: `https://chatgpt.com/?q=${string}` | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors",
+    url: "https://chatgpt.com/" | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors",
   ) {
     setError(false);
     try {
@@ -26,20 +26,26 @@ function AiConnectionOptions() {
     }
   }
 
+  async function startChatGPT() {
+    setError(false);
+    try {
+      const app = requireOptionalNativeModule<{ openDraft(prompt: string): Promise<boolean> }>(
+        "OtrChatGptDraft",
+      );
+      if (await app?.openDraft(starter)) return;
+    } catch {
+      // The browser fallback must never receive the prompt.
+    }
+    await openPlatform("https://chatgpt.com/");
+  }
+
   return (
     <>
       <UiButton
         label={t("capture.connections.startChatGPT")}
-        onPress={() => void openPlatform(draftUrl)}
+        onPress={() => void startChatGPT()}
       />
       <UiText style={styles.detail}>{t("capture.connections.chatGptStartHelp")}</UiText>
-      {Platform.OS === "ios" ? (
-        <UiButton
-          variant="text"
-          label={t("capture.connections.openChatGPTDraftOnWeb")}
-          onPress={() => void openPlatform(`${draftUrl}&no_universal_links=1`)}
-        />
-      ) : null}
       <UiText selectable style={styles.prompt}>{starter}</UiText>
       <UiText style={styles.detail}>{t("capture.connections.chatGptAccountHelp")}</UiText>
       <UiButton

@@ -32,10 +32,13 @@ const state = vi.hoisted(() => ({
   nodes: [] as any[],
   confirm: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
+  openChatGptDraft: vi.fn(),
+  draftModule: vi.fn(),
   scheme: "light" as "light" | "dark",
   keyboardListeners: {} as Record<string, () => void>,
   runEffects: false,
 }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: state.draftModule }));
 vi.mock("./useImportDictation", () => ({
   useImportDictation: () => ({
     state: state.voice,
@@ -207,6 +210,9 @@ beforeEach(() => {
   state.actionSheet.mockReset();
   state.dismissKeyboard.mockReset();
   state.confirm.mockReset();
+  state.openURL.mockClear();
+  state.openChatGptDraft.mockReset().mockResolvedValue(true);
+  state.draftModule.mockReset().mockReturnValue({ openDraft: state.openChatGptDraft });
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
@@ -328,7 +334,7 @@ it("all attachments remain in one horizontal tray and removal only targets the s
   expect(props.onClear).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it("opens AI connection settings from the same modal and preserves the draft when returning", () => {
+it("opens AI connection settings from the same modal and preserves the draft when returning", async () => {
   for (const page of ["email", "ai"] as const) {
     state.hooks = [];
     const snapshot = { ...empty, editorText: "Keep this note" };
@@ -347,15 +353,15 @@ it("opens AI connection settings from the same modal and preserves the draft whe
       expect(state.nodes.find((node) =>
         node.children === t("capture.connections.chatGptReadPrompt"),
       )?.selectable).toBe(true);
-      const draft = `https://chatgpt.com/?q=${encodeURIComponent(t("capture.connections.chatGptReadPrompt"))}`;
       button("capture.connections.startChatGPT").onPress();
-      button("capture.connections.openChatGPTDraftOnWeb").onPress();
+      await Promise.resolve();
+      expect(state.draftModule).toHaveBeenCalledExactlyOnceWith("OtrChatGptDraft");
+      expect(state.openChatGptDraft).toHaveBeenCalledExactlyOnceWith(t("capture.connections.chatGptReadPrompt"));
+      expect(state.openURL).not.toHaveBeenCalled();
       expect(child.html).not.toContain(t("capture.connections.notConnected"));
       button("capture.connections.openChatGPT").onPress();
       button("capture.connections.openClaude").onPress();
       expect(state.openURL.mock.calls).toEqual([
-        [draft],
-        [`${draft}&no_universal_links=1`],
         ["https://chatgpt.com/plugins"],
         ["https://claude.ai/customize/connectors"],
       ]);
@@ -369,6 +375,21 @@ it("opens AI connection settings from the same modal and preserves the draft whe
     expect(props.onClose).not.toHaveBeenCalled();
   }
 });
+it.each(["unavailable", "declined", "failed"] as const)(
+  "opens the plain ChatGPT homepage when the native draft is %s",
+  async (result) => {
+    if (result === "unavailable") state.draftModule.mockReturnValue(null);
+    if (result === "declined") state.openChatGptDraft.mockResolvedValue(false);
+    if (result === "failed") state.openChatGptDraft.mockRejectedValue(new Error("native open failed"));
+
+    render(empty, 1);
+    link("capture.composer.aiInstruction").onPress();
+    render(empty, 1);
+    button("capture.connections.startChatGPT").onPress();
+    await Promise.resolve();
+    expect(state.openURL).toHaveBeenCalledExactlyOnceWith("https://chatgpt.com/");
+  },
+);
 it("selecting prevents editing or duplicate submission while keeping feedback visible", () => {
   const { html } = render({ ...empty, selecting: true }, 1);
   expect(state.nodes.find((n) => n.multiline).editable).toBe(false);
