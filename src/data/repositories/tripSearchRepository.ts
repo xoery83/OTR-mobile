@@ -22,10 +22,7 @@ import {
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { projectCoreItem } from "@/domain/trip/tripCoreV2Views";
-import { projectCoreP6Feed } from "@/domain/trip/tripCoreV2P6DayFeed";
-import { localCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadModel";
 import {
-  itemSearchBoundary,
   matchSearchItem,
   matchSearchTrip,
   type SearchInput,
@@ -447,11 +444,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
         cursor: hasNext ? { scope, key, afterTrip, within } : null,
       };
     },
-    async resolve(
-      result: SearchResult,
-      proof: SearchProof,
-      view?: { tripId: string; zone: string | null; generation: number },
-    ) {
+    async resolve(result: SearchResult, proof: SearchProof) {
       if (result.tripId !== proof.tripId) return null;
       if (result.category === "TRIPS" && result.id !== result.tripId) return null;
       await assertAccountRequestContext(proof.scope, account);
@@ -464,81 +457,22 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
         return null;
       if (result.category === "TRIPS")
         return { kind: "TRIP" as const, tripId: value.trip.id };
-      const local = value.local?.items.find((item) => item.itemId === result.id);
-      if (local) {
-        const family = searchableItem(local);
-        if (!family || !(await validate([value.proof]))) return null;
-        return {
-          kind: "ITEM_DETAIL_ROUTE" as const,
-          family,
-          itemId: local.itemId,
-          tripId: value.trip.id,
-        };
-      }
-      const s = value.snapshot;
-      if (!s) return null;
-      const item = projectCoreItem(s.graph, s.actor, result.id, {
-        rosterHash: s.certificate.roster_hash,
-        participatingPersonIds: s.participatingPersonIds,
-      });
-      if (!item || !searchableItem(item)) return null;
-      const boundary = itemSearchBoundary(item),
-        date = boundary?.localDate,
-        zone =
-          boundary?.zoneId ??
-          (view?.tripId === result.tripId && view.generation === proof.scope.generation
-            ? view.zone
-            : undefined);
-      if (item.family === "P6" && item.schedule.shape === "CALENDAR" && date && !boundary.localTime && !zone) {
-        validateCalendarDate(date);
-        if (!(await validate([value.proof]))) return null;
-        return {
-          kind: "ITEM_DETAIL_ROUTE" as const,
-          family: "P6" as const,
-          itemId: item.itemId,
-          tripId: value.trip.id,
-        };
-      }
-      // No inferred Trip zone: this target needs its recorded named boundary zone.
-      if (!date || !zone || zone !== zone.trim() || /^[+-]/.test(zone)) return null;
-      validateCalendarDate(date);
-      localCalendarDate("2000-01-01T00:00:00Z", zone);
-      const c = s.certificate;
-      const projection = projectCoreP6Feed(
-        s.graph,
-        s.actor,
-        {
-          epoch: c.epoch,
-          revision: c.revision,
-          accessRevision: c.access_revision,
-          generation: c.applied_generation,
-          actorPersonBindingHash: c.actor_person_binding_hash,
-          participatingRosterHash: c.roster_hash,
-          manifestSha256: c.manifest_sha256,
-        },
-        s.participatingPersonIds,
-      );
-      const query = projection.query(date, zone);
-      if (
-        ![...query.timed, ...query.nonComparable].some(
-          (row) => row.event.id === result.id,
-        )
-      )
-        return null;
-      if (!(await validate([value.proof]))) return null;
+      const snapshot = value.snapshot;
+      const item =
+        value.local?.items.find(({ itemId }) => itemId === result.id) ??
+        (snapshot
+          ? projectCoreItem(snapshot.graph, snapshot.actor, result.id, {
+              rosterHash: snapshot.certificate.roster_hash,
+              participatingPersonIds: snapshot.participatingPersonIds,
+            })
+          : null);
+      const family = item && searchableItem(item);
+      if (!item || !family || !(await validate([value.proof]))) return null;
       return {
-        kind: "ITEM" as const,
+        kind: "ITEM_DETAIL_ROUTE" as const,
+        family,
         itemId: item.itemId,
-        proof: value.proof,
-        projection,
-        date,
-        zone,
-        services: Object.fromEntries(
-          Object.entries(projection.flightFacts).map(([id, facts]) => [
-            id,
-            facts.services,
-          ]),
-        ),
+        tripId: value.trip.id,
       };
     },
   };

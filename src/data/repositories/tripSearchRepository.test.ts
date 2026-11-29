@@ -231,7 +231,14 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
     const openedPage = await all("Activity exact opener"),
       result = openedPage.results[0],
       proof = openedPage.proofs[0];
-    expect((await reader.resolve(result, proof))?.kind).toBe("ITEM");
+    expect(await reader.resolve(result, proof)).toEqual({
+      kind: "ITEM_DETAIL_ROUTE",
+      family: "P1",
+      itemId: result.id,
+      tripId,
+    });
+    expect(await reader.resolve({ ...result, tripId: randomUUID() }, proof)).toBeNull();
+    expect(await reader.resolve({ ...result, id: foreignId }, proof)).toBeNull();
     await expect(
       reader.page({ ...input, tripId: randomUUID() }, first.cursor),
     ).rejects.toThrow("SEARCH_CURSOR_SCOPE");

@@ -4,7 +4,6 @@ import { fixture, sha256 } from "./__fixtures__/captureBatchAssessment";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
 import { createTripSearchRepository } from "./tripSearchRepository";
-import { getAccountGeneration } from "../auth/accountGeneration";
 import { coreFlightJourneyMigration } from "../db/migrations/coreFlightJourney";
 import {
   referenceTripV1Full,
@@ -14,7 +13,7 @@ import {
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
 
-it("opens an accepted date-only activity without inferring a zone and preserves named-zone detail", async () => {
+it("opens all accepted families through the owning Details route using only Item identity", async () => {
   const f = fixture(true, coreFlightJourneyMigration.id),
     account = f.getAccount;
   const core = createTripCoreV2Repository(f.db, account, sha256);
@@ -41,52 +40,23 @@ it("opens an accepted date-only activity without inferring a zone and preserves 
     tripId: referenceTripV1Full.trip.tripId,
     category: "ITINERARY",
   });
-  const view = {
+  const flights = await reader.page({
+    query: "Synthetic",
     tripId: referenceTripV1Full.trip.tripId,
-    zone: "Asia/Tokyo",
-    generation: getAccountGeneration(),
-  };
-  for (const family of ["P4", "P5", "P6"]) {
-    const result = page.results.find(
-      (result) => result.family === family && result.date,
-    )!;
-    expect(result).toBeDefined();
-    const resolved = await reader.resolve(result, page.proofs[0], view);
-    expect(resolved?.kind).toBe("ITEM");
-    if (resolved?.kind === "ITEM")
-      expect(
-        [
-          ...resolved.projection.query(resolved.date, resolved.zone).timed,
-          ...resolved.projection.query(resolved.date, resolved.zone).nonComparable,
-        ].some((row) => row.event.id === result.id),
-      ).toBe(true);
-  }
-  const booking = page.results.find(
-    (result) => result.title === "Reference Booking-only activity",
-  )!;
-  expect(await reader.resolve(booking, page.proofs[0])).toEqual({
-    kind: "ITEM_DETAIL_ROUTE",
-    family: "P6",
-    itemId: booking.id,
-    tripId: booking.tripId,
+    category: "ITINERARY",
   });
-  expect(
-    await reader.resolve(booking, page.proofs[0], {
-      ...view,
-      generation: view.generation - 1,
-    }),
-  ).toMatchObject({ kind: "ITEM_DETAIL_ROUTE", tripId: booking.tripId });
-  expect(
-    await reader.resolve(booking, page.proofs[0], { ...view, tripId: "other" }),
-  ).toMatchObject({ kind: "ITEM_DETAIL_ROUTE", tripId: booking.tripId });
-  const opened = await reader.resolve(booking, page.proofs[0], view);
-  expect(opened?.kind).toBe("ITEM");
-  if (opened?.kind === "ITEM") {
-    expect(opened.date).toBe("2027-02-07");
-    expect(
-      opened.projection.events.find((event) => event.id === booking.id)?.boundaries[0]
-        .zone_id,
-    ).toBeNull();
+  for (const family of ["P1", "P2", "P3", "P4", "P5", "P6"]) {
+    const search = family === "P2" ? flights : page;
+    const results = search.results.filter((result) => result.family === family);
+    expect(results.length, family).toBeGreaterThan(0);
+    for (const result of results) {
+      expect(await reader.resolve(result, search.proofs[0]), result.title).toEqual({
+        kind: "ITEM_DETAIL_ROUTE",
+        family,
+        itemId: result.id,
+        tripId: result.tripId,
+      });
+    }
   }
   f.reopen();
   page = await reader.page({
@@ -94,7 +64,9 @@ it("opens an accepted date-only activity without inferring a zone and preserves 
     tripId: referenceTripV1Full.trip.tripId,
     category: "ITINERARY",
   });
-  expect((await reader.resolve(page.results[0], page.proofs[0], view))?.kind).toBe(
-    "ITEM",
-  );
+  expect(await reader.resolve(page.results[0], page.proofs[0])).toMatchObject({
+    kind: "ITEM_DETAIL_ROUTE",
+    family: "P6",
+    itemId: page.results[0].id,
+  });
 });

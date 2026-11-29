@@ -17,8 +17,6 @@ import {
   type TextInput,
 } from "react-native";
 import { useNetworkState } from "expo-network";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { AppIcon } from "@/components/AppIcon";
 import {
   searchRecentRepository,
@@ -44,9 +42,6 @@ import {
   type SearchResult,
 } from "@/domain/trip/tripSearch";
 import { createLatestRequest } from "@/features/ledger/latestRequest";
-import { DayFeed } from "@/features/day-feed/DayFeed";
-import { createCoreExperienceRenderer } from "@/features/day-feed/coreExperienceRenderer";
-import { useTripView } from "@/features/day-feed/TripViewContext";
 import { UiButton, UiText as Text } from "@/ui/controls";
 import { UiChoiceChip, UiFormRow, UiTextInput } from "@/ui/forms";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
@@ -56,10 +51,6 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
 type Reader = ReturnType<typeof createTripSearchRepository>;
-type Detail = Extract<
-  NonNullable<Awaited<ReturnType<Reader["resolve"]>>>,
-  { kind: "ITEM" }
->;
 const itemDetailRoute = {
   P1: "/p1-detail",
   P2: "/p2-detail",
@@ -125,18 +116,15 @@ function SearchContent({
   const returnOffset = useRef<number | null>(null);
   const searchInput = useRef<TextInput>(null);
   const [page, setPage] = useState<SearchPage | null>(null);
-  const [detail, setDetail] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false),
     [unavailable, setUnavailable] = useState(false);
-  const reader = useRef<Reader | null>(null),
-    pageRef = useRef(page),
-    detailRef = useRef(detail);
+  const reader = useRef<Reader | null>(null);
+  const pageRef = useRef(page);
   const [request] = useState(createLatestRequest),
     [opener] = useState(createLatestRequest);
   useLayoutEffect(() => {
     pageRef.current = page;
-    detailRef.current = detail;
-  }, [page, detail]);
+  }, [page]);
   const restoreOffset = useCallback(() => {
     if (navigation.isFocused() && pageRef.current?.results.length) {
       list.current?.scrollToOffset({
@@ -163,7 +151,6 @@ function SearchContent({
       });
     return () => historyRequest.cancel();
   }, [historyRequest]);
-  const { resumeView } = useTripView();
   const load = useCallback(
     async (more = false) => {
       if (generation !== getAccountGeneration()) return;
@@ -177,10 +164,7 @@ function SearchContent({
       setBusy(true);
       opener.cancel();
       setUnavailable(false);
-      if (!more) {
-        setPage(null);
-        setDetail(null);
-      }
+      if (!more) setPage(null);
       try {
         const repository = reader.current ?? (await readTripSearchRepository());
         reader.current = repository;
@@ -242,14 +226,13 @@ function SearchContent({
       } catch {
         if (request.isCurrent(id)) {
           setPage(null);
-          setDetail(null);
           setUnavailable(true);
         }
       } finally {
         if (request.isCurrent(id)) setBusy(false);
       }
     },
-    [generation, input.query, input.tripId, request, opener, setDetail],
+    [generation, input.query, input.tripId, request, opener],
   );
   useEffect(() => {
     request.cancel();
@@ -268,8 +251,7 @@ function SearchContent({
     const check = async () => {
       if (!active || checking) return;
       checking = true;
-      const current = pageRef.current,
-        opened = detailRef.current;
+      const current = pageRef.current;
       try {
         if (
           current &&
@@ -279,21 +261,12 @@ function SearchContent({
           if (!active || current !== pageRef.current) return;
           request.cancel();
           setPage(null);
-          setDetail(null);
           void load();
-        } else if (
-          opened &&
-          reader.current &&
-          !(await reader.current.validate([opened.proof])) &&
-          active &&
-          opened === detailRef.current
-        )
-          setDetail(null);
+        }
       } catch {
-        if (active && current === pageRef.current && opened === detailRef.current) {
+        if (active && current === pageRef.current) {
           request.cancel();
           setPage(null);
-          setDetail(null);
           setUnavailable(true);
         }
       } finally {
@@ -319,23 +292,22 @@ function SearchContent({
       id = opener.begin();
     if (
       !proof ||
+      !navigation.isFocused() ||
       !reader.current ||
       current?.key !== JSON.stringify([input.query, input.tripId, "ALL"])
     )
       return;
+    const isCurrent = () =>
+      opener.isCurrent(id) && current === pageRef.current && navigation.isFocused();
     try {
-      const resolved = await reader.current.resolve(
-        result,
-        proof,
-        resumeView ?? undefined,
-      );
-      if (!opener.isCurrent(id) || current !== pageRef.current) return;
+      const resolved = await reader.current.resolve(result, proof);
+      if (!isCurrent()) return;
       assertAccountRequestGeneration(proof.scope);
       if (!resolved) {
         setUnavailable(true);
         return;
       }
-      if (resolved.kind !== "ITEM") returnOffset.current = offset.current || null;
+      returnOffset.current = offset.current || null;
       Keyboard.dismiss();
       void remember();
       if (resolved.kind === "TRIP")
@@ -343,15 +315,13 @@ function SearchContent({
           pathname: "/search-trip",
           params: { tripId: resolved.tripId, view: "home" },
         });
-      else if (resolved.kind === "ITEM_DETAIL_ROUTE")
+      else
         router.push({
           pathname: itemDetailRoute[resolved.family],
           params: { tripId: resolved.tripId, itemId: resolved.itemId },
         });
-      else setDetail(resolved);
     } catch {
-      if (opener.isCurrent(id)) {
-        setDetail(null);
+      if (isCurrent()) {
         setPage(null);
         setUnavailable(true);
       }
@@ -385,7 +355,6 @@ function SearchContent({
   const editQuery = (query: string) => {
     request.cancel();
     opener.cancel();
-    setDetail(null);
     setUnavailable(false);
     returnOffset.current = null;
     offset.current = 0;
@@ -637,47 +606,12 @@ function SearchContent({
           }
         />
       )}
-      {detail && visiblePage ? (
-        <DayFeed
-          projection={detail.projection}
-          date={detail.date}
-          zone={detail.zone}
-          services={detail.services}
-          renderer={createCoreExperienceRenderer(detail.projection)}
-          presentation={
-            detail.projection.items.some(
-              (item) => item.itemId === detail.itemId && item.family === "P6",
-            )
-              ? {
-                  renderImmersiveHeader: (onClose) => (
-                    <SafeAreaView edges={["top", "left", "right"]} style={styles.immersiveDismiss}>
-                      <OverlayDismissAction
-                        label={t("common.close")}
-                        color={colors.textPrimary}
-                        onPress={onClose}
-                      />
-                    </SafeAreaView>
-                  ),
-                }
-              : undefined
-          }
-          directItem={{
-            itemId: detail.itemId,
-            onClose: () => {
-              opener.cancel();
-              setDetail(null);
-              requestAnimationFrame(restoreOffset);
-            },
-          }}
-        />
-      ) : null}
     </View>
   );
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    immersiveDismiss: { alignItems: "flex-start", paddingHorizontal: visual.space.heading },
     controls: {
       paddingHorizontal: visual.space.page,
       paddingVertical: visual.space.heading,

@@ -77,7 +77,7 @@ export function matchSearchTrip(trip: SearchTrip, query: string): SearchResult |
         rank: score,
       };
 }
-export function itemSearchBoundary(item: SearchItem): CoreBoundaryView | undefined {
+function itemSearchBoundary(item: SearchItem): CoreBoundaryView | undefined {
   const schedule = item.schedule as {
     start?: CoreBoundaryView;
     origin?: { time?: CoreBoundaryView };

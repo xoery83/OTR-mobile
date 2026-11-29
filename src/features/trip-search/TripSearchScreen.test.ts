@@ -19,9 +19,7 @@ const state = vi.hoisted(() => ({
   recents: { list: vi.fn(), record: vi.fn(), remove: vi.fn(), clear: vi.fn() },
   params: { entry: "HOME", tripId: "trip" },
   generation: 1,
-  direct: null as any,
   push: vi.fn(),
-  select: vi.fn(),
   reader: { page: vi.fn(), validate: vi.fn(), resolve: vi.fn() },
 }));
 vi.mock("react", async (original) => ({
@@ -101,21 +99,6 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/repositories/tripSearchRepository", () => ({
   readTripSearchRepository: async () => state.reader,
 }));
-vi.mock("@/features/day-feed/TripViewContext", () => ({
-  useTripView: () => ({
-    resumeView: { tripId: "trip", zone: "Pacific/Auckland", generation: 1 },
-    select: state.select,
-  }),
-}));
-vi.mock("@/features/day-feed/DayFeed", () => ({
-  DayFeed: (p: any) => {
-    state.direct = p;
-    return createElement("aside", {}, p.directItem.itemId);
-  },
-}));
-vi.mock("@/features/day-feed/coreExperienceRenderer", () => ({
-  createCoreExperienceRenderer: () => null,
-}));
 vi.mock("@/ui/controls", () => ({
   UiButton: (p: any) => {
     state.actions.push(p);
@@ -143,7 +126,6 @@ function render() {
   state.cursor = 0;
   state.actions = [];
   state.effects = [];
-  state.direct = null;
   return renderToStaticMarkup(createElement(TripSearchScreen));
 }
 const scope = { accountId: "account", generation: 1 },
@@ -229,39 +211,11 @@ it("keeps entry scope fixed and filters one shared query revision without a scop
     ),
   ).toBe(true);
 });
-it("fresh normal resolution uses existing directItem overlay; close preserves query/scope/category and never selects active Trip", async () => {
-  state.reader.resolve.mockResolvedValue({
-    kind: "ITEM",
-    itemId: "item",
-    proof,
-    projection: { version: 2, items: [] },
-    date: "2027-01-27",
-    zone: "Pacific/Auckland",
-    services: {},
-  });
-  await query();
-  await state.actions.find((p) => p.label === "Museum").onPress();
-  render();
-  expect(state.reader.resolve).toHaveBeenCalledWith(result, proof, {
-    tripId: "trip",
-    zone: "Pacific/Auckland",
-    generation: 1,
-  });
-  expect(state.direct.directItem.itemId).toBe("item");
-  expect(state.direct.presentation).toBeUndefined();
-  state.direct.directItem.onClose();
-  render();
-  expect(state.direct).toBeNull();
-  expect(state.input.value).toBe("Museum");
-  expect(state.select).not.toHaveBeenCalled();
-  expect(state.push).not.toHaveBeenCalled();
-});
 it("deleted/unavailable resolution cannot route; Account generation remount key prevents ABA state reuse", async () => {
   state.reader.resolve.mockResolvedValue(null);
   await query();
   await state.actions.find((p) => p.label === "Museum").onPress();
   render();
-  expect(state.direct).toBeNull();
   expect(state.push).not.toHaveBeenCalled();
   const a = TripSearchScreen().key;
   state.generation = 2;
@@ -285,9 +239,8 @@ it("Trip resolution uses the existing route with target scope without active-Tri
     pathname: "/search-trip",
     params: { tripId: "trip", view: "home" },
   });
-  expect(state.select).not.toHaveBeenCalled();
 });
-it("a delayed earlier Item tap cannot replace the latest detail or reopen after Close", async () => {
+it("a delayed earlier Item tap cannot open a second native detail", async () => {
   state.reader.page.mockImplementation(async (input: any) => ({
     ...page,
     key: JSON.stringify([input.query, input.tripId, input.category]),
@@ -295,40 +248,33 @@ it("a delayed earlier Item tap cannot replace the latest detail or reopen after 
   }));
   let finish!: (value: unknown) => void;
   state.reader.resolve
-    .mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    )
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
     .mockResolvedValueOnce({
-      kind: "ITEM",
+      kind: "ITEM_DETAIL_ROUTE",
+      family: "P6",
       itemId: "later",
-      proof,
-      projection: { version: 2, items: [] },
-      date: "2027-01-27",
-      zone: "Pacific/Auckland",
-      services: {},
+      tripId: "trip",
     });
   await query();
-  state.actions.find((p) => p.label === "Museum").onPress();
-  state.actions.find((p) => p.label === "Later Museum").onPress();
-  await Promise.resolve();
-  render();
-  expect(state.direct.directItem.itemId).toBe("later");
-  state.direct.directItem.onClose();
-  finish({
-    kind: "ITEM",
-    itemId: "item",
-    proof,
-    projection: { version: 2, items: [] },
-    date: "2027-01-27",
-    zone: "Pacific/Auckland",
-    services: {},
-  });
-  await Promise.resolve();
-  render();
-  expect(state.direct).toBeNull();
-  expect(state.input.value).toBe("Museum");
+  const pending = state.actions.find((p) => p.label === "Museum").onPress();
+  await state.actions.find((p) => p.label === "Later Museum").onPress();
+  finish({ kind: "ITEM_DETAIL_ROUTE", family: "P6", itemId: "item", tripId: "trip" });
+  await pending;
+  expect(state.push.mock.calls).toEqual([[{
+    pathname: "/p6-detail",
+    params: { tripId: "trip", itemId: "later" },
+  }]]);
+});
+
+it("a resolved Item cannot open after Search loses native focus", async () => {
+  let finish!: (value: unknown) => void;
+  state.reader.resolve.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  await query();
+  const pending = state.actions.find((p) => p.label === "Museum").onPress();
+  state.focused = false;
+  finish({ kind: "ITEM_DETAIL_ROUTE", family: "P6", itemId: "item", tripId: "trip" });
+  await pending;
+  expect(state.push).not.toHaveBeenCalled();
 });
 
 it("keeps a selected zero-count category explicit in global scope", async () => {
@@ -371,46 +317,24 @@ it("review: malformed-but-schema-accepted cached Trip date must not crash Search
   await expect(query()).resolves.toBeUndefined();
 });
 
-it("restores the exact scroll after Immersive Close while retaining query and selected category", async () => {
-  state.reader.resolve.mockResolvedValue({
-    kind: "ITEM",
-    itemId: "item",
-    proof,
-    projection: { version: 2, items: [{ itemId: "item", family: "P6" }] },
-    date: "2027-01-27",
-    zone: "Pacific/Auckland",
-    services: {},
-  });
-  await query();
-  state.actions.find((p) => p.label === "Itinerary (1)").onPress();
-  render();
-  state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
-  await state.actions.find((p) => p.label === "Museum").onPress();
-  render();
-  const header = state.direct.presentation.renderImmersiveHeader(state.direct.directItem.onClose);
-  expect(header.props.children.props.label).toBe("Close");
-  header.props.children.props.onPress();
-  render();
-  expect(state.scroll).toHaveBeenLastCalledWith({ offset: 678, animated: false });
-  expect(state.input.value).toBe("Museum");
-  expect(state.actions.find((p) => p.label === "Itinerary (1)").selected).toBe(true);
-});
-it("opens a local P1 through its existing detail stack without selecting the Trip", async () => {
-  state.reader.resolve.mockResolvedValue({
-    kind: "ITEM_DETAIL_ROUTE",
-    family: "P1",
-    tripId: "trip",
-    itemId: "item",
-  });
-  await query();
-  await state.actions.find((action) => action.label === "Museum").onPress();
-  expect(state.push).toHaveBeenLastCalledWith({
-    pathname: "/p1-detail",
-    params: { tripId: "trip", itemId: "item" },
-  });
-  expect(state.select).not.toHaveBeenCalled();
-  expect(state.input.value).toBe("Museum");
-});
+it.each(["P1", "P2", "P3", "P4", "P5", "P6"])(
+  "opens %s through its owning detail with no temporal or Trip-selection input",
+  async (family) => {
+    state.reader.resolve.mockResolvedValue({
+      kind: "ITEM_DETAIL_ROUTE",
+      family,
+      tripId: "trip",
+      itemId: "item",
+    });
+    await query();
+    await state.actions.find((action) => action.label === "Museum").onPress();
+    expect(state.reader.resolve).toHaveBeenCalledWith(result, proof);
+    expect(state.push).toHaveBeenLastCalledWith({
+      pathname: `/${family.toLowerCase()}-detail`,
+      params: { tripId: "trip", itemId: "item" },
+    });
+  },
+);
 it("restores the pre-navigation position when the native stack resets the covered search list", async () => {
   state.reader.resolve.mockResolvedValue({
     kind: "ITEM_DETAIL_ROUTE",
@@ -419,6 +343,8 @@ it("restores the pre-navigation position when the native stack resets the covere
     itemId: "item",
   });
   await query();
+  state.actions.find((p) => p.label === "Itinerary (1)").onPress();
+  render();
   state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
   await state.actions.find((action) => action.label === "Museum").onPress();
   expect(state.push).toHaveBeenCalledOnce();
@@ -428,6 +354,8 @@ it("restores the pre-navigation position when the native stack resets the covere
   state.focused = true;
   state.onFocus?.();
   expect(state.scroll).toHaveBeenLastCalledWith({ offset: 678, animated: false });
+  expect(state.input.value).toBe("Museum");
+  expect(state.actions.find((p) => p.label === "Itinerary (1)").selected).toBe(true);
   state.list.onScroll({ nativeEvent: { contentOffset: { y: 678 } } });
   state.list.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
   state.list.onContentSizeChange();
