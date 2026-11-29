@@ -60,6 +60,7 @@
 
 ## R05 Guest Adoption Capture Delivery Task 01 — 29 November 2026 NZDT
 
+- Import scoped submission read/full namespace inventory now supports Auth-held Guest freeze or provisional target without changing installed Session. Original schema/fallback reused; orphan/pending variants remain visible. 12 focused tests/types/lint PASS. Auth/Native composition and attempted evidence receipts remain pending. [Port and evidence](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_05.md).
 - Frozen Capture source verified against actual SQLite. Mixed or Pending-only intake recovers on fixed Job/Batch/Input IDs using the existing Auth v2 checkpoints. Existing drafts and originals stay in their normal stores.
 - Attempted/UNKNOWN work and formal Source/Document/Item links require owning receipt and authorized readback before full R05 closure. [Capture validation and Auth, Root1 and Native V2 handoff](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_03.md). Beta/TestFlight **NO GO**.
 

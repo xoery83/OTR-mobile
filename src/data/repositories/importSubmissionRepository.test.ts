@@ -5,6 +5,7 @@ import {
   readImportSubmission,
   retainImportSubmission,
   updateImportSubmission,
+  createScopedImportSubmissionReader,
 } from "./importSubmissionRepository";
 const auth = vi.hoisted(() => ({ account: "10000000-0000-4000-8000-000000000001" }));
 vi.mock("../auth/authRepository", () => ({
@@ -13,6 +14,8 @@ vi.mock("../auth/authRepository", () => ({
 const storage = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
   root: "file:///app/Documents",
+  unreadable: new Set<string>(),
+  onRead: undefined as (() => void) | undefined,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => randomUUID() }));
 vi.mock("expo-file-system", () => {
@@ -24,6 +27,23 @@ vi.mock("expo-file-system", () => {
         .join("/");
     }
     create() {}
+    get name() {
+      return this.uri.split("/").at(-1)!;
+    }
+    list(): (Directory | File)[] {
+      if (storage.unreadable.has(this.uri)) throw Error("FIXTURE_ACCESS_DENIED");
+      const children = new Map<string, Directory | File>();
+      for (const path of storage.files.keys()) {
+        if (!path.startsWith(this.uri + "/")) continue;
+        const relative = path.slice(this.uri.length + 1);
+        const name = relative.split("/")[0];
+        children.set(
+          name,
+          relative.includes("/") ? new Directory(this, name) : new File(this, name),
+        );
+      }
+      return [...children.values()];
+    }
   }
   class File {
     uri: string;
@@ -34,6 +54,9 @@ vi.mock("expo-file-system", () => {
     }
     get exists() {
       return storage.files.has(this.uri);
+    }
+    get name() {
+      return this.uri.split("/").at(-1)!;
     }
     get size() {
       return storage.files.get(this.uri)?.length ?? 0;
@@ -55,6 +78,7 @@ vi.mock("expo-file-system", () => {
       return new TextDecoder().decode(await this.bytes());
     }
     textSync() {
+      storage.onRead?.();
       return new TextDecoder().decode(storage.files.get(this.uri));
     }
     copySync(next: File) {
@@ -93,8 +117,132 @@ const model = () =>
   }) as unknown as CaptureJobReadModel;
 beforeEach(() => {
   storage.files.clear();
+  storage.unreadable.clear();
+  storage.onRead = undefined;
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_CONFIRM_BEFORE_SAVE", "");
+});
+
+function scopedFixture() {
+  const owner = {
+    accountId: randomUUID(),
+    generation: 17,
+    assertCurrent: vi.fn(async () => {}),
+  };
+  const scope = { tripId: randomUUID(), batchId: randomUUID() };
+  const record = {
+    version: 2,
+    accountId: owner.accountId,
+    ...scope,
+    confirmBeforeSave: true,
+    confirmed: false,
+    resolutions: {},
+  };
+  const path = `${storage.root}/import-submissions/${owner.accountId}/${scope.batchId}`;
+  const put = (suffix: string, value: unknown = record) =>
+    storage.files.set(
+      `${path}.${suffix}`,
+      new TextEncoder().encode(JSON.stringify(value)),
+    );
+  return {
+    owner,
+    scope,
+    record,
+    path,
+    put,
+    reader: createScopedImportSubmissionReader(owner),
+  };
+}
+
+it("reads frozen Guest or provisional target intent without changing installed Account", async () => {
+  const f = scopedFixture();
+  f.put("json");
+  expect(f.owner.accountId).not.toBe(auth.account);
+  expect(await f.reader.read(f.scope)).toEqual(f.record);
+  expect(f.owner.assertCurrent).toHaveBeenCalledTimes(2);
+  expect(storage.files.size).toBe(1);
+});
+
+it("returns null only for enumerated absence, and never for unreadable storage", async () => {
+  const f = scopedFixture();
+  expect(await f.reader.read(f.scope)).toBeNull();
+  f.put("json");
+  storage.unreadable.add(`${storage.root}/import-submissions/${f.owner.accountId}`);
+  await expect(f.reader.read(f.scope)).rejects.toThrow("ACCESS_DENIED");
+});
+
+it("reuses previous intent fallback but rejects corrupt-only and mismatched scope", async () => {
+  const f = scopedFixture();
+  f.put("previous");
+  f.put("json", {});
+  expect(await f.reader.read(f.scope)).toEqual(f.record);
+  storage.files.delete(`${f.path}.previous`);
+  await expect(f.reader.read(f.scope)).rejects.toThrow("CORRUPT");
+  for (const field of ["accountId", "tripId", "batchId"] as const) {
+    f.put("json", { ...f.record, [field]: randomUUID() });
+    await expect(f.reader.read(f.scope)).rejects.toThrow("SCOPE");
+  }
+});
+
+it("fences a lost freeze, generation change and late Account switch", async () => {
+  const f = scopedFixture();
+  f.put("json");
+  f.owner.assertCurrent.mockRejectedValueOnce(Error("FREEZE_LOST"));
+  await expect(f.reader.read(f.scope)).rejects.toThrow("FREEZE_LOST");
+  storage.onRead = () => {
+    f.owner.generation++;
+  };
+  await expect(f.reader.read(f.scope)).rejects.toThrow("SCOPE");
+  const target = scopedFixture();
+  target.put("json");
+  storage.onRead = () => {
+    target.owner.assertCurrent.mockRejectedValueOnce(Error("ACCOUNT_CHANGED"));
+  };
+  await expect(target.reader.read(target.scope)).rejects.toThrow("ACCOUNT_CHANGED");
+});
+
+it("inventories orphan intents and all replacement variants without SQLite batch hints", async () => {
+  const f = scopedFixture();
+  f.put("json");
+  f.put("previous");
+  f.put("pending");
+  const orphanId = randomUUID();
+  storage.files.set(
+    `${storage.root}/import-submissions/${f.owner.accountId}/${orphanId}.json`,
+    new TextEncoder().encode(JSON.stringify({ ...f.record, batchId: orphanId })),
+  );
+  const other = scopedFixture();
+  other.put("json");
+  const entries = await f.reader.inventory();
+  expect(entries).toHaveLength(4);
+  expect(entries.map((entry) => entry.batchId)).toContain(orphanId);
+  expect(entries.map((entry) => entry.variant).sort()).toEqual([
+    "json",
+    "json",
+    "pending",
+    "previous",
+  ]);
+  expect(entries.every((entry) => entry.record.accountId === f.owner.accountId)).toBe(
+    true,
+  );
+});
+
+it("keeps pending-only evidence visible even when normal committed intent is absent", async () => {
+  const f = scopedFixture();
+  f.put("pending");
+  expect(await f.reader.read(f.scope)).toBeNull();
+  expect(await f.reader.inventory()).toEqual([
+    { batchId: f.scope.batchId, variant: "pending", record: f.record },
+  ]);
+});
+
+it("refuses malformed or unknown inventory variants instead of reporting empty", async () => {
+  const f = scopedFixture();
+  f.put("pending", {});
+  await expect(f.reader.inventory()).rejects.toThrow();
+  storage.files.clear();
+  f.put("unexpected");
+  await expect(f.reader.inventory()).rejects.toThrow("CORRUPT");
 });
 it("historical Activity has no Submit authority; dev retains one batch confirmation across reopen", async () => {
   const m = model();

@@ -34,6 +34,11 @@ export const importSubmissionSchema = z.discriminatedUnion("version", [
   z.object({ ...submissionFields, version: z.literal(2) }),
 ]);
 export type ImportSubmission = z.infer<typeof importSubmissionSchema>;
+const submissionScope = z.object({
+  accountId: z.uuid(),
+  tripId: z.uuid(),
+  batchId: z.uuid(),
+});
 export function importConfirmBeforeSave() {
   const configured = process.env.EXPO_PUBLIC_OTR_IMPORT_CONFIRM_BEFORE_SAVE;
   return (
@@ -46,9 +51,11 @@ async function location(model: CaptureJobReadModel) {
   const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId;
   if (accountId !== model.batch.accountId || !tripId)
     throw Error("IMPORT_SUBMISSION_SCOPE");
-  const scope = z
-    .object({ accountId: z.uuid(), tripId: z.uuid(), batchId: z.uuid() })
-    .parse({ accountId, tripId, batchId: model.batch.batchId });
+  const scope = submissionScope.parse({
+    accountId,
+    tripId,
+    batchId: model.batch.batchId,
+  });
   const directory = new Directory(Paths.document, "import-submissions", scope.accountId);
   return { scope, directory, file: new File(directory, `${scope.batchId}.json`) };
 }
@@ -58,9 +65,18 @@ export async function readImportSubmission(
   const { scope, file } = await location(model);
   const previous = new File(file.uri.replace(/\.json$/, ".previous"));
   if (!file.exists && !previous.exists) return null; // Historical Activity never implies a new Submit.
+  return readSubmissionRecord(
+    scope,
+    [file, previous].filter((candidate) => candidate.exists),
+  );
+}
+function readSubmissionRecord(
+  scope: z.infer<typeof submissionScope>,
+  candidates: File[],
+) {
+  if (!candidates.length) return null;
   let record: ImportSubmission | undefined;
-  for (const candidate of [file, previous]) {
-    if (!candidate.exists) continue;
+  for (const candidate of candidates) {
     try {
       record = importSubmissionSchema.parse(JSON.parse(candidate.textSync()));
       break;
@@ -76,6 +92,73 @@ export async function readImportSubmission(
   )
     throw Error("IMPORT_SUBMISSION_SCOPE");
   return record;
+}
+
+// Internal read-only port. Auth owns the frozen Guest/provisional target guard.
+export function createScopedImportSubmissionReader(
+  owner: Readonly<{
+    accountId: string;
+    generation: number;
+    assertCurrent(): Promise<void>;
+  }>,
+) {
+  const accountId = z.uuid().parse(owner.accountId);
+  const generation = z.number().int().nonnegative().parse(owner.generation);
+  async function current() {
+    await owner.assertCurrent();
+    if (owner.accountId !== accountId || owner.generation !== generation)
+      throw Error("IMPORT_SUBMISSION_SCOPE");
+  }
+  function files() {
+    // Enumerate accessible parents so an unreadable path cannot masquerade as absence.
+    const root = new Directory(Paths.document)
+      .list()
+      .find((entry) => entry.name === "import-submissions");
+    if (!root) return [];
+    if (!(root instanceof Directory)) throw Error("IMPORT_SUBMISSION_CORRUPT");
+    const directory = root.list().find((entry) => entry.name === accountId);
+    if (!directory) return [];
+    if (!(directory instanceof Directory)) throw Error("IMPORT_SUBMISSION_CORRUPT");
+    return directory.list().map((entry) => {
+      if (!(entry instanceof File)) throw Error("IMPORT_SUBMISSION_CORRUPT");
+      const match = /^([a-fA-F0-9-]{36})\.(json|previous|pending)$/.exec(entry.name);
+      if (!match) throw Error("IMPORT_SUBMISSION_CORRUPT");
+      return { file: entry, batchId: z.uuid().parse(match[1]), variant: match[2] };
+    });
+  }
+  return {
+    async read(input: {
+      tripId: string;
+      batchId: string;
+    }): Promise<ImportSubmission | null> {
+      const scope = submissionScope.parse({ ...input, accountId });
+      await current();
+      const entries = files();
+      const candidates = ["json", "previous"].flatMap((variant) =>
+        entries
+          .filter((entry) => entry.batchId === scope.batchId && entry.variant === variant)
+          .map((entry) => entry.file),
+      );
+      const record = readSubmissionRecord(scope, candidates);
+      await current();
+      return record;
+    },
+    async inventory() {
+      await current();
+      const entries = files()
+        .map(({ file, batchId, variant }) => {
+          const record = importSubmissionSchema.parse(JSON.parse(file.textSync()));
+          if (record.accountId !== accountId || record.batchId !== batchId)
+            throw Error("IMPORT_SUBMISSION_SCOPE");
+          return { batchId, variant, record };
+        })
+        .sort((a, b) =>
+          `${a.batchId}.${a.variant}`.localeCompare(`${b.batchId}.${b.variant}`),
+        );
+      await current();
+      return entries;
+    },
+  };
 }
 export async function retainImportSubmission(model: CaptureJobReadModel) {
   const prior = await readImportSubmission(model);
