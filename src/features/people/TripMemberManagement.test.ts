@@ -108,6 +108,22 @@ it("requires explicit destructive confirmation and fences a stale account", asyn
   expect(f.execute).not.toHaveBeenCalled();
 });
 
+it("submits removal once after the confirmed Owner action", async () => {
+  f.readActions.mockResolvedValue({ canRemove: true, execute: f.execute });
+  render();
+  f.effects.forEach(effect => effect());
+  await waitForAction("people.removeMember");
+  action("people.removeMember")?.props.onPress?.();
+  const confirm = f.alert.mock.calls[0][2][1].onPress;
+  confirm();
+  confirm();
+  await vi.waitFor(() => expect(f.close).toHaveBeenCalledOnce());
+  expect(f.execute).toHaveBeenCalledExactlyOnceWith("original-operation", "REMOVE");
+  expect(f.archive).toHaveBeenCalledExactlyOnceWith(
+    { tripId: "trip", accountId: "owner", generation: 7 }, "original-operation",
+  );
+});
+
 it("checks a pending operation through the original receipt path", async () => {
   f.hasPending.mockResolvedValue(true);
   f.recover.mockResolvedValue(null);
