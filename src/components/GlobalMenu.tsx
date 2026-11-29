@@ -16,7 +16,12 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Alert } from "react-native";
-import { router, useGlobalSearchParams, usePathname } from "expo-router";
+import {
+  router,
+  useGlobalSearchParams,
+  useLocalSearchParams,
+  usePathname,
+} from "expo-router";
 import { useTripView } from "@/features/day-feed/TripViewContext";
 import {
   getAccountGeneration,
@@ -52,6 +57,7 @@ export function GlobalMenu({
   useUiLocale();
   const params = useGlobalSearchParams<{ tripId?: string; view?: string }>();
   const pathname = usePathname();
+  const ownerParams = useLocalSearchParams<{ tripId?: string; view?: string }>();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -63,6 +69,26 @@ export function GlobalMenu({
     generation: number;
   } | null>(null);
   const membersRequest = useRef(0);
+  // The hosted roster changes the global route while its Trip screen remains mounted.
+  const ownerTripId = module === "TRIP" ? selectedTripMenuId("/trip", ownerParams) : null;
+  const membersOwner = useMemo(
+    () => ({ tripId: ownerTripId, generation }),
+    [ownerTripId, generation],
+  );
+  const currentMembersOwner = useRef<typeof membersOwner | null>(membersOwner);
+  useLayoutEffect(() => {
+    currentMembersOwner.current = membersOwner;
+    const requestLifetime = membersRequest;
+    queueMicrotask(() => {
+      if (currentMembersOwner.current !== membersOwner) return;
+      setMembersRead(null);
+      setMembersVisible(null);
+    });
+    return () => {
+      currentMembersOwner.current = null;
+      requestLifetime.current++;
+    };
+  }, [membersOwner]);
   const returnLease = useMemo(
     () => ({
       quickActions,
@@ -76,16 +102,8 @@ export function GlobalMenu({
   const currentReturn = useRef<typeof returnLease | null>(returnLease);
   useLayoutEffect(() => {
     currentReturn.current = returnLease;
-    const requestLifetime = membersRequest;
-    // Clear only this still-mounted route; cleanup invalidates reads immediately.
-    queueMicrotask(() => {
-      if (currentReturn.current !== returnLease) return;
-      setMembersRead(null);
-      setMembersVisible(null);
-    });
     return () => {
       currentReturn.current = null;
-      requestLifetime.current++;
     };
   }, [returnLease]);
   const queryClient = useQueryClient();
@@ -164,15 +182,18 @@ export function GlobalMenu({
   const tripContextId = selectedTripMenuId(pathname, params);
   const hasTripItems = module === "TRIP" && !!tripContextId;
   const membersCurrent =
-    membersRead?.context.tripId === tripContextId &&
+    membersRead?.context.tripId === ownerTripId &&
     membersRead.context.generation === generation;
+  const isMembersOwner = () =>
+    currentMembersOwner.current === membersOwner &&
+    generation === getAccountGeneration();
   const openMembers = async () => {
     const request = ++membersRequest.current;
     const current = () =>
       currentReturn.current === returnLease &&
-      generation === getAccountGeneration() &&
+      isMembersOwner() &&
       request === membersRequest.current;
-    if (!tripContextId || !current()) return;
+    if (!tripContextId || tripContextId !== ownerTripId || !current()) return;
     try {
       const repository = await readTripPreparationSetupRepository();
       if (!current()) return;
@@ -388,21 +409,18 @@ export function GlobalMenu({
         sections={sections}
       />
       <TripMembersSheet
-        tripId={tripContextId ?? undefined}
+        tripId={ownerTripId ?? undefined}
         visible={
-          membersVisible?.tripId === tripContextId &&
+          !!ownerTripId &&
+          membersVisible?.tripId === ownerTripId &&
           membersVisible?.generation === generation &&
-          hasTripItems &&
           (membersRead === null || !!membersCurrent)
         }
         members={membersCurrent ? membersRead.members : null}
         onInvitePerson={
           membersCurrent
             ? (personId) => {
-                if (
-                  currentReturn.current === returnLease &&
-                  generation === getAccountGeneration()
-                )
+                if (isMembersOwner())
                   router.push({
                     pathname: "/directed-invite",
                     params: { tripId: membersRead.context.tripId, personId },
@@ -411,6 +429,7 @@ export function GlobalMenu({
             : undefined
         }
         onClose={() => {
+          if (!isMembersOwner()) return;
           membersRequest.current++;
           setMembersVisible(null);
           setMembersRead(null);

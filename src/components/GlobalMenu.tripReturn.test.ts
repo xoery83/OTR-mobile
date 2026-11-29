@@ -8,9 +8,14 @@ const state = vi.hoisted(() => ({
   generation: 1,
   params: { tripId: "a", view: "home" },
   path: "/trip",
+  ownerParams: null as null | { tripId: string; view: string },
+  mountedRoster: null as null | [unknown, unknown],
+  layoutCursor: 0,
+  layouts: [] as { deps: readonly unknown[]; cleanup?: () => void }[],
   actions: null as any,
   ref: { current: null as any },
   requestRef: { current: 0 },
+  membersOwnerRef: { current: null as any },
   refCursor: 0,
   setters: [] as any[],
   stateCursor: 0,
@@ -26,16 +31,21 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (value: unknown) => {
     const i = state.stateCursor++;
-    return [value, (state.setters[i] ??= vi.fn())];
+    return [state.mountedRoster && i < 2 ? state.mountedRoster[i] : value, (state.setters[i] ??= vi.fn())];
   },
   useEffect: (run: () => (() => void) | void, deps: readonly unknown[]) => {
     state.effects.push({ run, deps });
   },
-  useLayoutEffect: (effect: () => (() => void) | void) => {
-    state.cleanup?.();
-    state.cleanup = effect() ?? null;
+  useLayoutEffect: (effect: () => (() => void) | void, deps: readonly unknown[]) => {
+    const i = state.layoutCursor++;
+    const prior = state.layouts[i];
+    if (!prior || deps.some((value, index) => value !== prior.deps[index])) {
+      prior?.cleanup?.();
+      state.layouts[i] = { deps, cleanup: effect() ?? undefined };
+    }
+    state.cleanup = () => state.layouts.forEach((layout) => layout.cleanup?.());
   },
-  useRef: () => (state.refCursor++ === 0 ? state.requestRef : state.ref),
+  useRef: () => [state.requestRef, state.membersOwnerRef, state.ref][state.refCursor++],
   useSyncExternalStore: (_: unknown, get: () => unknown) => get(),
   useMemo: (make: () => unknown, deps: readonly unknown[]) => {
     const index = state.cursor++;
@@ -47,6 +57,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("expo-router", () => ({
   useGlobalSearchParams: () => state.params,
+  useLocalSearchParams: () => state.ownerParams ?? state.params,
   usePathname: () => state.path,
   router: { navigate: state.navigate, push: state.push },
 }));
@@ -77,12 +88,11 @@ vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
 }));
 vi.mock("@/features/updates/useUpdatesSignal", () => ({ useUpdatesSignal: () => null }));
 vi.mock("./AppNavigationMenu", () => ({ AppNavigationMenu: "Menu" }));
-const render = (module: GlobalMenuModule = "TRIP") => {
-  state.cursor = 0;
-  state.refCursor = 0;
-  state.stateCursor = 0;
-  return GlobalMenu({ module }).props.children[0];
+const renderTree = (module: GlobalMenuModule = "TRIP") => {
+  state.cursor = state.refCursor = state.stateCursor = state.layoutCursor = 0;
+  return GlobalMenu({ module }).props.children;
 };
+const render = (module: GlobalMenuModule = "TRIP") => renderTree(module)[0];
 const back = () =>
   (render().props.sections as any[][])
     .flat()
@@ -95,6 +105,9 @@ beforeEach(() => {
   state.generation = 1;
   state.params = { tripId: "a", view: "home" };
   state.path = "/trip";
+  state.ownerParams = null;
+  state.mountedRoster = null;
+  state.layouts = [];
   state.actions = null;
   state.memo = [];
   state.cleanup = null;
@@ -274,9 +287,8 @@ it("closing or unmounting invalidates an in-flight member read", async () => {
         resolve = done;
       }),
     );
-    state.cursor = state.refCursor = state.stateCursor = 0;
-    const tree = GlobalMenu({ module: "TRIP" });
-    const children = tree.props.children;
+    state.layouts = [];
+    const children = renderTree();
     children[0].props.sections
       .flat()
       .find((item: any) => item.label === "tripHome.members")
@@ -340,4 +352,34 @@ it("makes Documents discoverable outside the selected Trip without borrowing ano
     .find((row) => row.label === "tripHome.documents");
   item.onPress();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/documents", params: {} });
+});
+
+it("keeps the already-read roster mounted when its hosted route takes focus", async () => {
+  const children = renderTree();
+  children[0].props.sections
+    .flat()
+    .find((item: any) => item.label === "tripHome.members")
+    .onPress();
+  await vi.waitFor(() => expect(state.setters[1]).toHaveBeenLastCalledWith({
+    tripId: "a",
+    generation: 1,
+  }));
+  state.mountedRoster = [state.setters[0].mock.lastCall[0], state.setters[1].mock.lastCall[0]];
+  state.ownerParams = state.params;
+  state.params = { tripId: "", view: "" };
+  state.path = "/trip-members-sheet";
+  state.actions = null;
+  state.setters[0].mockClear();
+  state.setters[1].mockClear();
+
+  const opened = renderTree()[1].props;
+  expect(opened).toMatchObject({ tripId: "a", visible: true, members: { state: "AVAILABLE" } });
+  expect(state.setters[0]).not.toHaveBeenCalled();
+  expect(state.setters[1]).not.toHaveBeenCalled();
+  expect(state.readMembers).toHaveBeenCalledOnce();
+
+  state.ownerParams = { tripId: "b", view: "day" };
+  expect(renderTree()[1].props.visible).toBe(false);
+  opened.onInvitePerson("member-a");
+  expect(state.push).not.toHaveBeenCalled();
 });
