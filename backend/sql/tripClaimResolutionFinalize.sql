@@ -11,8 +11,11 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
  AND r.link_proof->'create'->>'operationId'=operation::text
  AND public.trip_claim_resolution_resolver(author,trip)
  AND NOT EXISTS(SELECT 1 FROM public.trip_member_claim_receipts c WHERE c.operation_id=(r.link_proof->>'operationId')::uuid)
- AND EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND p.trip_id=trip
- AND (r.link_proof->>'actor')::uuid=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+ AND EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND (
+  (p.trip_id=trip AND (r.link_proof->>'actor')::uuid=ANY(p.actors)
+   AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+  OR (r.link_proof->'standingDirected'='true'::jsonb AND p.trip_id IS NULL AND cardinality(p.actors)=0
+   AND p.opens_at IS NULL AND p.closes_at IS NULL AND NOT p.provisional_read_enabled)))
  AND (r.body->'snapshot'->>'expiresAt')::timestamptz>clock_timestamp())
 $$;
 REVOKE ALL ON FUNCTION public.trip_claim_resolution_person_allowed(uuid,uuid,uuid,jsonb)
@@ -28,8 +31,11 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
    AND public.trip_claim_resolution_person_allowed((r.link_proof->>'proposer')::uuid,trip,(r.link_proof->'create'->>'operationId')::uuid,r.link_proof->'create'))
  OR (r.link_proof->>'stage'='LINK' AND m.user_id=r.claimant_account_id AND m.status='linked'))
  AND NOT EXISTS(SELECT 1 FROM public.trip_member_claim_receipts c WHERE c.operation_id=(r.link_proof->>'operationId')::uuid)
- AND EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND p.trip_id=trip
- AND (r.link_proof->>'actor')::uuid=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+ AND EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND (
+  (p.trip_id=trip AND (r.link_proof->>'actor')::uuid=ANY(p.actors)
+   AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+  OR (r.link_proof->'standingDirected'='true'::jsonb AND p.trip_id IS NULL AND cardinality(p.actors)=0
+   AND p.opens_at IS NULL AND p.closes_at IS NULL AND NOT p.provisional_read_enabled)))
  AND (r.body->'snapshot'->>'expiresAt')::timestamptz>clock_timestamp())
 $$;
 REVOKE ALL ON FUNCTION public.trip_claim_resolution_read_state_allowed(uuid)
@@ -38,7 +44,7 @@ CREATE FUNCTION public.trip_claim_resolution_finalize(actor uuid,trip uuid,canon
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_variable
 DECLARE wire jsonb; cmd jsonb; s jsonb; r public.trip_claim_requests; origin jsonb; op uuid;
- person uuid; proposal jsonb; child jsonb:='null'::jsonb; proof jsonb; affected integer;
+ person uuid; proposal jsonb; child jsonb:='null'::jsonb; proof jsonb; affected integer; standing_directed boolean;
 BEGIN
  IF session_user<>'otr_trip_core_v2_gateway' OR actor IS NULL OR trip IS NULL OR canonical_intent IS NULL OR octet_length(canonical_intent)>32768
  THEN RAISE EXCEPTION 'CLAIM_FINALIZE_PRINCIPAL' USING ERRCODE='42501';END IF;
@@ -47,8 +53,10 @@ BEGIN
  OR jsonb_typeof(cmd) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'CLAIM_FINALIZE_SCOPE' USING ERRCODE='42501';END IF;
  -- Reuse normal-account and Trip-first lock/policy checks. No substituted Session or Auth actor.
  PERFORM public.trip_claim_resolution_state('clock',actor,trip,'{}'::jsonb);
- IF NOT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND p.trip_id=trip
- AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+ standing_directed:=NOT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND p.trip_id=trip
+ AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at);
+ IF standing_directed AND public.trip_claim_resolution_state('writeAllowed',actor,trip,
+  jsonb_build_object('requestId',cmd->'requestId')) IS DISTINCT FROM 'true'::jsonb
  THEN RAISE EXCEPTION 'CLAIM_RESOLUTION_WRITE_CLOSED' USING ERRCODE='42501';END IF;
  SELECT * INTO r FROM public.trip_claim_requests WHERE request_id=(cmd->>'requestId')::uuid AND trip_id=trip FOR UPDATE;
  IF NOT FOUND OR (cmd->>'expectedRevision')::bigint IS DISTINCT FROM r.revision OR r.link_proof IS NOT NULL
@@ -62,7 +70,7 @@ BEGIN
  OR (cmd->>'kind'='CONSENT_TO_RESOLUTION' AND actor=r.claimant_account_id AND s->>'state'='AWAITING_CONSENT'
   AND cmd->>'proposalDigest'=s->>'proposalDigest' AND cmd->'explicitConsent'='true'::jsonb)) IS TRUE
  THEN RAISE EXCEPTION 'CLAIM_FINALIZE_CONSENT' USING ERRCODE='42501';END IF;
- origin:=public.trip_claim_resolution_state('origin',r.claimant_account_id,trip,
+ origin:=public.trip_claim_resolution_state(CASE WHEN standing_directed THEN 'directedOrigin' ELSE 'origin' END,r.claimant_account_id,trip,
   jsonb_build_object('requestId',r.request_id,'inviteId',r.invite_id,'requestedPersonId',r.original_person_id));
  IF origin IS NULL OR origin='null'::jsonb OR origin->>'fingerprint' IS DISTINCT FROM r.body->>'sourceFingerprint'
  OR origin->>'access' IS DISTINCT FROM s->>'proposedAccess'
@@ -88,6 +96,7 @@ BEGIN
  proof:=jsonb_build_object('operationId',op,'intentDigest',encode(extensions.digest(convert_to('otr-claim-resolution-v1'||chr(10)||canonical_intent,'UTF8'),'sha256'),'hex'),
  'actor',actor,'proposer',s->>'proposedByAccountId','transactionId',pg_current_xact_id()::text,'backendPid',pg_backend_pid(),
  'personId',person,'create',proposal->'create','stage',CASE WHEN proposal->>'kind'='NEW_PERSON' THEN 'PERSON' ELSE 'LINK' END,'personCreateReceipt',child);
+ IF standing_directed THEN proof:=proof||'{"standingDirected":true}'::jsonb; END IF;
  UPDATE public.trip_claim_requests SET link_proof=proof WHERE request_id=r.request_id;
  IF proposal->>'kind'='NEW_PERSON' THEN
   -- This is the existing formal Person command, with a separately qualified same-request issuer adapter.

@@ -57,7 +57,7 @@ CREATE FUNCTION public.trip_claim_resolution_state(method text,actor uuid,trip u
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_variable
 DECLARE r public.trip_claim_requests; prior public.trip_member_claim_receipts; g public.trip_claim_provisional_grants;
- row_json jsonb; snap jsonb; rec jsonb; wire jsonb; origin_fact jsonb; label_fact jsonb; source_current boolean; allowed boolean; standing_submit boolean:=false; expected bigint; at_time timestamptz;
+ row_json jsonb; snap jsonb; rec jsonb; wire jsonb; origin_fact jsonb; label_fact jsonb; source_current boolean; allowed boolean; standing_policy boolean:=false; standing_request boolean:=false; request_key uuid; expected bigint; at_time timestamptz;
 BEGIN
  IF session_user<>'otr_trip_core_v2_gateway' OR actor IS NULL OR trip IS NULL OR jsonb_typeof(payload) IS DISTINCT FROM 'object' OR octet_length(payload::text)>32768
  THEN RAISE EXCEPTION 'CLAIM_RESOLUTION_PRINCIPAL_REQUIRED' USING ERRCODE='42501'; END IF;
@@ -115,7 +115,25 @@ BEGIN
  END IF;
  IF method='clock' THEN RETURN to_jsonb(clock_timestamp()); END IF;
  IF method='resolver' THEN RETURN to_jsonb(public.trip_claim_resolution_resolver(actor,trip)); END IF;
- IF method='writeAllowed' THEN RETURN to_jsonb(EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled AND p.trip_id=trip AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at));END IF;
+ IF method IN ('writeAllowed','createPersonContext','saveRequest','saveReceipt','issueGrant','revokeGrant') THEN
+  SELECT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled
+   AND p.trip_id=trip AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at) INTO allowed;
+  IF NOT allowed THEN
+   SELECT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled
+    AND p.trip_id IS NULL AND cardinality(p.actors)=0 AND p.opens_at IS NULL AND p.closes_at IS NULL
+    AND NOT p.provisional_read_enabled FOR SHARE) INTO standing_policy;
+   IF standing_policy THEN
+    request_key:=(CASE method WHEN 'saveRequest' THEN payload->'row'->'snapshot'->>'requestId'
+     WHEN 'saveReceipt' THEN payload->'receipt'->>'requestId' ELSE payload->>'requestId' END)::uuid;
+    standing_request:=EXISTS(SELECT 1 FROM public.trip_claim_requests q
+     JOIN public.trip_directed_invite_targets d ON d.invite_id=q.invite_id AND d.trip_id=q.trip_id
+      AND d.target_account_id=q.claimant_account_id AND d.person_id=q.original_person_id
+     WHERE q.request_id=request_key AND q.trip_id=trip
+      AND (q.claimant_account_id=actor OR public.trip_claim_resolution_resolver(actor,trip)));
+   END IF;
+  END IF;
+ END IF;
+ IF method='writeAllowed' THEN RETURN to_jsonb(allowed OR standing_request); END IF;
  IF method='receipt' THEN
   SELECT * INTO prior FROM public.trip_member_claim_receipts WHERE operation_id=(payload->>'operationId')::uuid;
   IF NOT FOUND THEN RETURN 'null'::jsonb; END IF;
@@ -144,8 +162,7 @@ BEGIN
   RETURN jsonb_build_object('sourceCurrent',source_current,'proposalPreview',label_fact);
  END IF;
  IF method='createPersonContext' THEN
-  IF NOT public.trip_claim_resolution_resolver(actor,trip) OR NOT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p
-   WHERE p.singleton AND p.enabled AND p.trip_id=trip AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at)
+  IF NOT public.trip_claim_resolution_resolver(actor,trip) OR NOT (allowed OR standing_request)
   THEN RETURN 'null'::jsonb;END IF;
   SELECT * INTO r FROM public.trip_claim_requests WHERE request_id=(payload->>'requestId')::uuid AND trip_id=trip FOR UPDATE;
   IF NOT FOUND OR r.body->'snapshot'->>'state' NOT IN ('PENDING_REVIEW','AWAITING_CONSENT')
@@ -200,27 +217,19 @@ BEGIN
   RETURN jsonb_build_object('grantId',g.grant_id,'requestId',g.request_id,'tripId',g.trip_id,'claimantAccountId',g.claimant_account_id,
    'revision',g.revision,'access','SHARED_READ_ONLY','state','ACTIVE','expiresAt',g.expires_at);
  END IF;
- SELECT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled
- AND p.trip_id=trip AND actor=ANY(p.actors) AND clock_timestamp()>=p.opens_at AND clock_timestamp()<p.closes_at) INTO allowed;
- IF NOT allowed THEN
-  -- The unpinned policy only admits a directed request and its original receipt.
-  SELECT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.enabled
-   AND p.trip_id IS NULL AND cardinality(p.actors)=0 AND p.opens_at IS NULL AND p.closes_at IS NULL
-   AND NOT p.provisional_read_enabled FOR SHARE) INTO standing_submit;
-  IF NOT standing_submit OR (CASE method
-   WHEN 'saveRequest' THEN payload->'expectedRevision'='null'::jsonb
-   WHEN 'saveReceipt' THEN payload->'receipt'->>'commandKind'='SUBMIT_PENDING_CLAIM'
-    AND payload->'receipt'->'beforeRevision'='null'::jsonb
-   WHEN 'issueGrant' THEN true
-   ELSE false END) IS NOT TRUE
-  THEN RAISE EXCEPTION 'CLAIM_RESOLUTION_WRITE_CLOSED' USING ERRCODE='42501'; END IF;
- END IF;
+ IF allowed IS NOT TRUE AND NOT (standing_policy AND (CASE method
+  WHEN 'saveRequest' THEN payload->'expectedRevision'='null'::jsonb OR standing_request
+  WHEN 'saveReceipt' THEN standing_request
+  WHEN 'issueGrant' THEN standing_request
+  WHEN 'revokeGrant' THEN standing_request
+  ELSE false END) IS TRUE)
+ THEN RAISE EXCEPTION 'CLAIM_RESOLUTION_WRITE_CLOSED' USING ERRCODE='42501'; END IF;
  IF method='issueGrant' THEN
   SELECT * INTO r FROM public.trip_claim_requests WHERE request_id=(payload->>'requestId')::uuid AND trip_id=trip AND claimant_account_id=actor FOR UPDATE;
   IF NOT FOUND OR r.revision<>1 OR r.last_operation_id IS DISTINCT FROM (payload->>'operationId')::uuid
    OR r.body->'snapshot'->>'state' IS DISTINCT FROM 'PENDING_REVIEW'
   THEN RAISE EXCEPTION 'CLAIM_GRANT_ISSUE_BINDING' USING ERRCODE='42501';END IF;
-  IF standing_submit OR NOT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.provisional_read_enabled)
+  IF standing_policy OR NOT EXISTS(SELECT 1 FROM public.trip_claim_resolution_policy p WHERE p.singleton AND p.provisional_read_enabled)
   THEN RETURN 'null'::jsonb;END IF;
   origin_fact:=public.trip_claim_resolution_state('origin',actor,trip,jsonb_build_object('requestId',r.request_id,'inviteId',r.invite_id,'requestedPersonId',r.original_person_id));
   IF origin_fact IS NULL OR origin_fact='null'::jsonb OR origin_fact->>'fingerprint' IS DISTINCT FROM r.body->>'sourceFingerprint'
@@ -242,21 +251,21 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM public.journey_members p WHERE p.id=(snap->>'originalPersonId')::uuid AND p.trip_id=trip
     AND p.user_id IS NULL AND p.status='unlinked' AND p.linked_at IS NULL AND p.role IN ('group_member','guest'))
    THEN RAISE EXCEPTION 'CLAIM_INITIAL_PERSON_NOT_UNLINKED' USING ERRCODE='42501';END IF;
-   origin_fact:=public.trip_claim_resolution_state(CASE WHEN standing_submit THEN 'directedOrigin' ELSE 'origin' END,
+   origin_fact:=public.trip_claim_resolution_state(CASE WHEN standing_policy THEN 'directedOrigin' ELSE 'origin' END,
     actor,trip,jsonb_build_object('requestId',snap->'requestId','inviteId',row_json->'inviteId','requestedPersonId',snap->'originalPersonId'));
    IF origin_fact IS NULL OR origin_fact='null'::jsonb
     OR origin_fact->>'fingerprint' IS DISTINCT FROM row_json->>'sourceFingerprint'
     OR origin_fact->>'access' IS DISTINCT FROM snap->>'proposedAccess'
     OR (origin_fact->>'expiresAt')::timestamptz IS DISTINCT FROM (snap->>'expiresAt')::timestamptz
    THEN RAISE EXCEPTION 'CLAIM_REQUEST_ORIGIN_CHANGED' USING ERRCODE='42501'; END IF;
-   IF standing_submit AND (
+   IF standing_policy AND (
     snap->'proposal' IS DISTINCT FROM jsonb_build_object('kind','EXISTING_PERSON','personId',snap->'originalPersonId')
     OR snap->>'proposedByAccountId' IS DISTINCT FROM actor::text OR snap->>'proposalRevision' IS DISTINCT FROM '1'
     OR snap->>'proposalOperationId' IS DISTINCT FROM payload->>'operationId'
     OR snap->'consent' IS DISTINCT FROM jsonb_build_object('state','RECORDED','proposalDigest',snap->'proposalDigest','operationId',payload->'operationId')
     OR snap->>'proposalDigest' IS NULL OR snap->'provisionalGrant' IS DISTINCT FROM 'null'::jsonb)
    THEN RAISE EXCEPTION 'CLAIM_REQUEST_INITIAL_BINDING' USING ERRCODE='42501'; END IF;
-   IF standing_submit AND EXISTS(SELECT 1 FROM public.trip_claim_requests q
+   IF standing_policy AND EXISTS(SELECT 1 FROM public.trip_claim_requests q
     WHERE q.trip_id=trip AND q.claimant_account_id=actor AND q.invite_id=(row_json->>'inviteId')::uuid
     AND q.body->'snapshot'->>'state' IN ('PENDING_REVIEW','AWAITING_CONSENT'))
    THEN RAISE EXCEPTION 'CLAIM_REQUEST_ALREADY_PENDING' USING ERRCODE='23505'; END IF;
@@ -273,6 +282,38 @@ BEGIN
     AND (snap-ARRAY['revision','state','consent','provisionalGrant']) IS NOT DISTINCT FROM
       ((r.body->'snapshot')-ARRAY['revision','state','consent','provisionalGrant']))
    THEN RAISE EXCEPTION 'CLAIM_RESOLVER_DENIED' USING ERRCODE='42501'; END IF;
+   IF standing_policy THEN
+    IF (r.body->'snapshot'->>'expiresAt')::timestamptz<=clock_timestamp()
+     OR snap->'expiresAt' IS DISTINCT FROM r.body->'snapshot'->'expiresAt'
+     OR snap->'proposedAccess' IS DISTINCT FROM r.body->'snapshot'->'proposedAccess'
+    THEN RAISE EXCEPTION 'CLAIM_REQUEST_ORIGIN_CHANGED' USING ERRCODE='42501'; END IF;
+    IF snap->>'state'='LINKED' THEN
+     -- The invite has already been consumed by finalize in this transaction.
+     IF (r.link_proof->>'stage'='LINK' AND r.link_proof->'standingDirected'='true'::jsonb
+      AND r.link_proof->>'transactionId'=pg_current_xact_id()::text AND r.link_proof->>'backendPid'=pg_backend_pid()::text
+      AND r.link_proof->>'actor'=actor::text AND r.link_proof->>'operationId'=payload->>'operationId') IS NOT TRUE
+     THEN RAISE EXCEPTION 'CLAIM_LINK_NOT_VERIFIED' USING ERRCODE='42501'; END IF;
+    ELSIF snap->>'state'='AWAITING_CONSENT' THEN
+     IF (snap->>'proposedByAccountId'=actor::text AND snap->>'proposalOperationId'=payload->>'operationId'
+      AND snap->'proposalRevision'=snap->'revision' AND snap->>'proposalDigest' IS NOT NULL
+      AND snap->'consent'=jsonb_build_object('state','REQUIRED','proposalDigest',snap->'proposalDigest','operationId',NULL)
+      AND CASE snap->'proposal'->>'kind'
+       WHEN 'EXISTING_PERSON' THEN EXISTS(SELECT 1 FROM public.journey_members m
+        WHERE m.trip_id=trip AND m.id=(snap->'proposal'->>'personId')::uuid AND m.status='unlinked'
+         AND m.user_id IS NULL AND m.linked_at IS NULL AND m.role IN ('group_member','guest') FOR SHARE)
+       WHEN 'NEW_PERSON' THEN snap->'proposal'->'create'->>'tripId'=trip::text
+       ELSE false END) IS NOT TRUE
+     THEN RAISE EXCEPTION 'CLAIM_REQUEST_PROPOSAL_BINDING' USING ERRCODE='42501'; END IF;
+     origin_fact:=public.trip_claim_resolution_state('directedOrigin',r.claimant_account_id,trip,
+      jsonb_build_object('inviteId',r.invite_id,'requestedPersonId',r.original_person_id));
+     IF origin_fact->>'fingerprint' IS DISTINCT FROM r.body->>'sourceFingerprint'
+      OR origin_fact->>'access' IS DISTINCT FROM r.body->'snapshot'->>'proposedAccess'
+      OR (origin_fact->>'expiresAt')::timestamptz IS DISTINCT FROM (r.body->'snapshot'->>'expiresAt')::timestamptz
+     THEN RAISE EXCEPTION 'CLAIM_REQUEST_ORIGIN_CHANGED' USING ERRCODE='42501'; END IF;
+    ELSIF snap->>'state' IS DISTINCT FROM 'REJECTED' THEN
+     RAISE EXCEPTION 'CLAIM_RESOLUTION_WRITE_CLOSED' USING ERRCODE='42501';
+    END IF;
+   END IF;
    IF snap->>'state'='LINKED' AND NOT EXISTS(SELECT 1 FROM public.journey_members m WHERE m.trip_id=trip
     AND m.id=coalesce(snap->'proposal'->>'personId',snap->'proposal'->'create'->>'personId')::uuid
     AND m.user_id=r.claimant_account_id AND m.status='linked') THEN RAISE EXCEPTION 'CLAIM_LINK_NOT_VERIFIED'; END IF;
@@ -282,6 +323,13 @@ BEGIN
  ELSIF method='revokeGrant' THEN
   SELECT * INTO r FROM public.trip_claim_requests WHERE request_id=(payload->>'requestId')::uuid AND trip_id=trip FOR UPDATE;
   IF NOT FOUND OR NOT(r.claimant_account_id=actor OR public.trip_claim_resolution_resolver(actor,trip))
+  THEN RAISE EXCEPTION 'CLAIM_GRANT_DENIED' USING ERRCODE='42501'; END IF;
+  IF standing_policy AND (CASE payload->>'reason'
+   WHEN 'REQUEST_REJECTED' THEN public.trip_claim_resolution_resolver(actor,trip)
+   WHEN 'REQUEST_LINKED' THEN r.link_proof->'standingDirected'='true'::jsonb
+    AND r.link_proof->>'transactionId'=pg_current_xact_id()::text AND r.link_proof->>'backendPid'=pg_backend_pid()::text
+    AND r.link_proof->>'actor'=actor::text AND r.link_proof->>'operationId'=payload->>'operationId'
+   ELSE false END) IS NOT TRUE
   THEN RAISE EXCEPTION 'CLAIM_GRANT_DENIED' USING ERRCODE='42501'; END IF;
   SELECT * INTO g FROM public.trip_claim_provisional_grants WHERE request_id=r.request_id FOR UPDATE;
   IF NOT FOUND OR g.state<>'ACTIVE' THEN RETURN 'null'::jsonb; END IF;
@@ -306,12 +354,32 @@ BEGIN
    OR wire->'command'->'expectedRevision' IS DISTINCT FROM rec->'beforeRevision'
    OR rec->>'intentDigest' IS DISTINCT FROM encode(extensions.digest(convert_to('otr-claim-resolution-v1'||chr(10)||(payload->>'canonicalIntent'),'UTF8'),'sha256'),'hex')
   THEN RAISE EXCEPTION 'CLAIM_RECEIPT_BINDING' USING ERRCODE='42501'; END IF;
-  IF standing_submit AND (r.claimant_account_id<>actor OR r.revision<>1 OR rec->>'outcome'<>'PENDING_REVIEW'
-   OR wire->'command'->>'inviteId' IS DISTINCT FROM r.invite_id::text
-   OR wire->'command'->>'requestedPersonId' IS DISTINCT FROM r.original_person_id::text
-   OR wire->'command'->'explicitConsent' IS DISTINCT FROM 'true'::jsonb
-   OR rec->'effects' IS DISTINCT FROM '{"linkedPersonId":null,"personCreateReceipt":null,"provisionalRevocation":null}'::jsonb)
-  THEN RAISE EXCEPTION 'CLAIM_INITIAL_RECEIPT_BINDING' USING ERRCODE='42501'; END IF;
+  IF standing_policy THEN
+   IF r.revision=1 THEN
+    IF r.claimant_account_id<>actor OR rec->>'outcome' IS DISTINCT FROM 'PENDING_REVIEW'
+     OR rec->>'commandKind' IS DISTINCT FROM 'SUBMIT_PENDING_CLAIM' OR rec->'beforeRevision' IS DISTINCT FROM 'null'::jsonb
+     OR wire->'command'->>'inviteId' IS DISTINCT FROM r.invite_id::text
+     OR wire->'command'->>'requestedPersonId' IS DISTINCT FROM r.original_person_id::text
+     OR wire->'command'->'explicitConsent' IS DISTINCT FROM 'true'::jsonb
+     OR rec->'effects' IS DISTINCT FROM '{"linkedPersonId":null,"personCreateReceipt":null,"provisionalRevocation":null}'::jsonb
+    THEN RAISE EXCEPTION 'CLAIM_INITIAL_RECEIPT_BINDING' USING ERRCODE='42501'; END IF;
+   ELSIF (rec->'beforeRevision' IS NOT DISTINCT FROM to_jsonb(r.revision-1) AND CASE rec->>'outcome'
+    WHEN 'AWAITING_CONSENT' THEN rec->>'commandKind'='RESOLVE_CLAIM_REQUEST'
+     AND wire->'command'->'decision'->>'kind'=CASE r.body->'snapshot'->'proposal'->>'kind'
+      WHEN 'EXISTING_PERSON' THEN 'CHOOSE_ANOTHER' WHEN 'NEW_PERSON' THEN 'CREATE_NEW' END
+     AND CASE r.body->'snapshot'->'proposal'->>'kind'
+      WHEN 'EXISTING_PERSON' THEN wire->'command'->'decision'->'personId'=r.body->'snapshot'->'proposal'->'personId'
+      WHEN 'NEW_PERSON' THEN wire->'command'->'decision'->'create'=r.body->'snapshot'->'proposal'->'create' END
+     AND r.body->'snapshot'->>'proposedByAccountId'=actor::text
+     AND rec->'effects'='{"linkedPersonId":null,"personCreateReceipt":null,"provisionalRevocation":null}'::jsonb
+    WHEN 'REJECTED' THEN rec->>'commandKind'='RESOLVE_CLAIM_REQUEST'
+     AND wire->'command'->'decision'->>'kind'='REJECT' AND public.trip_claim_resolution_resolver(actor,trip)
+    WHEN 'LINKED' THEN r.link_proof->'standingDirected'='true'::jsonb
+     AND r.link_proof->>'transactionId'=pg_current_xact_id()::text AND r.link_proof->>'backendPid'=pg_backend_pid()::text
+     AND r.link_proof->>'actor'=actor::text AND r.link_proof->>'intentDigest'=rec->>'intentDigest'
+    ELSE false END) IS NOT TRUE
+   THEN RAISE EXCEPTION 'CLAIM_RECEIPT_BINDING' USING ERRCODE='42501'; END IF;
+  END IF;
   INSERT INTO public.trip_member_claim_receipts(operation_id,actor_account_id,trip_id,person_id,invite_id,intent_digest,outcome,receipt_version,request_id,receipt_body)
   VALUES((rec->>'operationId')::uuid,actor,trip,r.original_person_id,r.invite_id,rec->>'intentDigest',rec->>'outcome',2,r.request_id,rec);
   RETURN 'true'::jsonb;

@@ -266,8 +266,8 @@ export async function readClaimResolutionViewOnTransaction(
   const clock = await tx.now();
   if (!Number.isFinite(Date.parse(clock))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
   const result = (await tx.lease.query(
-    "SELECT public.trip_claim_resolution_state('writeAllowed',$1::uuid,$2::uuid,'{}'::jsonb) AS result",
-    [scope.actorAccountId, scope.tripId],
+    "SELECT public.trip_claim_resolution_state('writeAllowed',$1::uuid,$2::uuid,$3::jsonb) AS result",
+    [scope.actorAccountId, scope.tripId, JSON.stringify({ requestId })],
   )).rows;
   if (result.length !== 1 || typeof result[0].result !== "boolean") throw Error("CLAIM_VIEW_AUTHORITY_UNAVAILABLE");
   const live = result[0].result && !terminal(snapshot) && Date.parse(snapshot.expiresAt) > Date.parse(clock);

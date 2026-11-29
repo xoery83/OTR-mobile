@@ -19,7 +19,7 @@ const modulePath = process.env.OTR_R03_PGLITE_MODULE, parentPath = process.env.O
 const ownerDir = process.env.OTR_R03_PERSON_OWNER_SQL_DIR;
 const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DIRECTED", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE", "DELEGATED_PERSON_HTTP"] as const)(
+it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DIRECTED", "STANDING_ALTERNATE", "STANDING_CREATE_NEW", "STANDING_REJECT", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE", "DELEGATED_PERSON_HTTP"] as const)(
   "closes normal invitation→%s→membership/read→role/demotion→Owner removal on the existing owning pipeline", async scenario => {
   const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, trip, owner, traveler: organizer, elsewhere, admin, connection } = f;
@@ -145,7 +145,11 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(1);
       return;
     }
-    const choice = scenario === "STANDING_DIRECTED" ? "CONFIRM" : scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
+    const standing = scenario.startsWith("STANDING_");
+    const choice = scenario === "STANDING_DIRECTED" ? "CONFIRM"
+      : scenario === "STANDING_ALTERNATE" ? "CHOOSE_ANOTHER"
+      : scenario === "STANDING_REJECT" ? "REJECT"
+      : scenario === "STANDING_CREATE_NEW" ? "CREATE_NEW" : scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
     const incoming = composeDirectedInviteReader(connection, { enabled: true })!;
     // A chooses an actual authorized prior co-traveler, not a guessed Account UUID.
     const recipients = await incoming.recipients({ accountId: owner, tripId: trip });
@@ -160,7 +164,7 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     expect((await incoming.incoming!({ accountId: b }))?.invitations).toContainEqual({ tripId: trip, inviteId: issued.inviteId });
     const open = () => composeClaimResolutionPg(connection, createDirectedClaimResolutionSqlEffects(true), true)!;
     let authority = open();
-    const bs = { actorAccountId: b, tripId: trip }, os = { actorAccountId: organizer, tripId: trip };
+    const bs = { actorAccountId: b, tripId: trip }, os = { actorAccountId: standing ? owner : organizer, tripId: trip };
     const requestId = randomUUID();
     const previewInput = { requestId, inviteId: issued.inviteId, requestedPersonId: initialPerson };
     const preview = await authority.previewPendingClaim(bs, previewInput);
@@ -168,10 +172,12 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     const submit = { kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(), requestId,
       expectedRevision: null, inviteId: issued.inviteId, requestedPersonId: initialPerson,
       expectedPreviewDigest: preview.previewDigest, explicitConsent: true as const };
-    if (scenario === "STANDING_DIRECTED") {
-      stage = "standing admission";
+    if (standing) {
       await admin();
       await db.exec(`UPDATE public.trip_claim_resolution_policy SET trip_id=NULL,actors='{}',opens_at=NULL,closes_at=NULL;`);
+    }
+    if (scenario === "STANDING_DIRECTED") {
+      stage = "standing admission";
       const stateSql = "SELECT public.trip_claim_resolution_state($1,$2,$3,$4::jsonb) AS result";
       const call = async (method: string, actor: string, tripId: string, payload: unknown) =>
         connection.withLease(async lease => (await lease.query(
@@ -205,7 +211,16 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     const pending = await authority.submitPendingClaim(bs, submit);
     expect(pending.status).toBe("RECORDED");
     if (scenario === "STANDING_DIRECTED") {
-      expect((await authority.readRequestView!(os, requestId))?.eligibleActions).toEqual([]);
+      if (pending.status !== "RECORDED") throw Error("INITIAL_RECEIPT_REQUIRED");
+      const wrongInitialCommand = { kind: "RESOLVE_CLAIM_REQUEST" as const, operationId: submit.operationId,
+        requestId, expectedRevision: 0, decision: { kind: "CONFIRM" as const } };
+      const canonicalIntent = JSON.stringify({ scope: bs, command: wrongInitialCommand });
+      const forgedReceipt = { ...pending.receipt, beforeRevision: 0, commandKind: wrongInitialCommand.kind,
+        intentDigest: createHash("sha256").update("otr-claim-resolution-v1\n" + canonicalIntent).digest("hex") };
+      await expect(connection.withLease(lease => lease.query(
+        "SELECT public.trip_claim_resolution_state('saveReceipt',$1,$2,$3::jsonb)",
+        [b, trip, JSON.stringify({ receipt: forgedReceipt, canonicalIntent })],
+      ))).rejects.toThrow("CLAIM_INITIAL_RECEIPT_BINDING");
       const duplicateInput = { ...previewInput, requestId: randomUUID() };
       const duplicatePreview = await authority.previewPendingClaim(bs, duplicateInput);
       if (!duplicatePreview) throw Error("DUPLICATE_PREVIEW_REQUIRED");
@@ -215,18 +230,18 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       expect(f.sqlError()).toMatchObject({ message: "CLAIM_REQUEST_ALREADY_PENDING" });
       const closedResolution = { kind: "RESOLVE_CLAIM_REQUEST" as const, operationId: randomUUID(), requestId,
         expectedRevision: 1, decision: { kind: "CONFIRM" as const } };
-      await expect(authority.resolveClaimRequest(os, closedResolution)).rejects.toThrow();
+      await admin();
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=false");
+      await expect(authority.resolveClaimRequest(os, closedResolution)).rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(f.sqlError()).toMatchObject({ message: "CLAIM_RESOLUTION_WRITE_CLOSED" });
       expect((await authority.readRequest(bs, requestId))?.state).toBe("PENDING_REVIEW");
       const recovery = { operationId: submit.operationId, requestId, intentDigest: claimResolutionIntentDigest(bs, submit) };
       await admin();
       expect((await db.query("SELECT grant_id FROM public.trip_claim_provisional_grants")).rows).toEqual([]);
-      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=false");
       expect(await open().recoverOperation(bs, recovery)).toMatchObject({ status: "FOUND", receipt: { operationId: submit.operationId } });
       expect(await open().recoverOperation({ actorAccountId: outsider, tripId: trip }, recovery)).toEqual({ status: "CONFLICT" });
       await admin();
-      await db.query(`UPDATE public.trip_claim_resolution_policy SET enabled=true,trip_id=$1,
-        actors=ARRAY[$2::uuid,$3::uuid,$4::uuid],opens_at=now()-interval '1 minute',closes_at=now()+interval '1 hour'`,
-        [trip, owner, organizer, b]);
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=true");
     }
     const view = await authority.readRequestView!(os, requestId);
     expect(view?.eligibleActions).toEqual(["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT"]);
@@ -243,6 +258,34 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     } else decision = choice === "CHOOSE_ANOTHER" ? { kind: choice, personId: anotherPerson } : { kind: choice };
     const resolve = { kind: "RESOLVE_CLAIM_REQUEST" as const, operationId: randomUUID(), requestId,
       expectedRevision: state.revision, decision };
+    if (scenario === "STANDING_DIRECTED") {
+      expect(await authority.resolveClaimRequest(bs, resolve)).toEqual({ status: "DENIED" });
+      expect(await authority.resolveClaimRequest({ ...os, tripId: elsewhere }, resolve)).toEqual({ status: "DENIED" });
+      expect(await authority.resolveClaimRequest(os, { ...resolve, expectedRevision: state.revision + 1 }))
+        .toEqual({ status: "CONFLICT", currentRevision: state.revision });
+      await admin();
+      await db.query("UPDATE public.journey_invites SET expires_at=now()-interval '1 minute' WHERE id=$1", [issued.inviteId]);
+      await expect(authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
+        .rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(f.sqlError()).toMatchObject({ message: "CLAIM_FINALIZE_ORIGIN_CHANGED" });
+      await admin();
+      await db.query("UPDATE public.journey_invites SET expires_at=$1 WHERE id=$2", [state.expiresAt, issued.inviteId]);
+      await db.query("INSERT INTO public.journey_removed_users(trip_id,user_id,removed_by_user_id,reason) VALUES ($1,$2,$3,'MEMBER_REVOKED')",
+        [trip, b, owner]);
+      await expect(authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
+        .rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(f.sqlError()).toMatchObject({ message: "CLAIM_FINALIZE_ORIGIN_CHANGED" });
+      await admin();
+      await db.query("DELETE FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2", [trip, b]);
+      expect((await authority.readRequest(bs, requestId))?.revision).toBe(state.revision);
+    }
+    if (scenario === "STANDING_ALTERNATE") {
+      const invalidDecision = { ...resolve, operationId: randomUUID(),
+        decision: { kind: "CHOOSE_ANOTHER" as const, personId: randomUUID() } };
+      await expect(authority.resolveClaimRequest(os, invalidDecision)).rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(f.sqlError()).toMatchObject({ message: "CLAIM_REQUEST_PROPOSAL_BINDING" });
+      expect((await authority.readRequest(bs, requestId))?.revision).toBe(state.revision);
+    }
     const refused = await authority.resolveClaimRequest({ actorAccountId: outsider, tripId: trip }, resolve);
     expect(refused.status).toBe("DENIED");
     stage = "resolve";
@@ -256,6 +299,11 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       finalCommand = { kind: "CONSENT_TO_RESOLUTION", operationId: randomUUID(), requestId,
         expectedRevision: awaited.revision, proposalDigest: awaited.proposalDigest, explicitConsent: true };
       finalScope = bs;
+      if (standing) {
+        expect(await authority.consentToResolution(os, finalCommand)).toEqual({ status: "DENIED" });
+        expect(await authority.consentToResolution(bs, { ...finalCommand, proposalDigest: "0".repeat(64) }))
+          .toEqual({ status: "DENIED" });
+      }
     stage = "consent";
       if (scenario === "CREATE_NEW_LOST_ROLE") {
         await member.execute(owner, trip, f.makeCommand(false, await currentAccess()));

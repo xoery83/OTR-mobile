@@ -42,26 +42,33 @@ preimage, inverse or execution authorization.
 
 Retain the installed Join/Claim Gateway authority and the separately reviewed
 two-function resolver/state delta. It shares the R03 current role predicate.
-Apply the R07 source delta over the existing Directed Join postimage. Keep the
-runtime close guard and the existing policy default off. The policy CHECK
-adds an enabled shape with null Trip and times, an empty Actor list, and
-provisional reads disabled. In that shape, the existing authenticated
-`submitPendingClaim` operation path accepts only the initial directed request
-and its v2 receipt. The provisional step returns null. Existing finite policy
-still governs approval, alternate Person, Create New, link and provisional reads.
+Apply the R07 State and Finalize source deltas over the existing Directed Join
+postimage. Keep the runtime close guard and existing policy default off. The
+existing enabled policy with null Trip and times, an empty Actor list, and
+provisional reads disabled supports the existing directed submit, decision and
+consent operations. The ordinary Caller passes a request ID to the existing
+decision view. The view, Person context and writes use the same persisted
+directed binding and current resolver or claimant in that Trip.
 
-`saveRequest` reuses the existing origin query under the Trip lock. It checks
-recipient, Trip, exact unlinked Person, current invite state, access, expiry
-and canonical source fingerprint before insertion. The same lock prevents a
-second pending request for that invitation and recipient. Standing mode accepts
-only the directed source. The existing finite branch still accepts its
-qualifying General source through `origin`. Original operation recovery uses
-the existing receipt path, including after the policy is disabled.
+The existing resolver handles confirm, reject, choose another and create new.
+The latter two still require the original claimant's explicit consent. The
+same Trip lock covers request CAS, the live directed invite recheck and final
+link. The existing internal LINK/PERSON proof carries the authorization
+through the Person command and read-state triggers in that transaction.
+Source/recipient/Person, expiry, current role and operation checks remain.
+Invite consumption, Person link and the original receipt commit together.
+Original operation recovery uses the existing receipt path after close.
 
-Root2 should compose the function hunks and the single existing policy
-constraint against fresh definitions, preserving current function OID,
-owner, ACL and dependent triggers. This source candidate needs a protected
-installation and normal A/B DEV acceptance before release qualification.
+The scoped finite policy still governs General and provisional reads. The
+standing path can revoke a previous grant as part of a qualified resolution
+and cannot issue or serve one.
+
+Root2 should compose the existing State, Finalize, Person-qualification and
+read-state function deltas against fresh definitions. Preserve current OIDs,
+owners, ACLs and triggers. Verify the active Person and read-state guard
+callers use these functions before installation. Formal release still needs
+protected installation, ordinary A/B DEV acceptance and an independent
+receipt and membership readback.
 
 Isolated PostgreSQL covers switches off, unpinned enablement, creator/Traveler
 denial, foreign target, stale CAS, accepted Organizer and revoke operations,
