@@ -41,8 +41,14 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
       const latest = ++revision;
       setChoices(null);
       void openExpenseItemRelations(itemId, tripId, generation).then((state) => {
-        if (active && latest === revision && generation === getAccountGeneration()) setChoices(state);
-      }).catch(() => undefined);
+        if (!active || latest !== revision || generation !== getAccountGeneration()) return;
+        setChoices(state);
+        if (!state) setShowChoices(false);
+      }).catch(() => {
+        if (active && latest === revision && generation === getAccountGeneration()) {
+          setShowChoices(false);
+        }
+      });
     };
     refresh();
     const stop = subscribeLedgerOperationalSyncCompletion((event) => {
@@ -53,12 +59,13 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
     );
     return () => {
       active = false;
+      setShowChoices(false);
       stop();
       observer.dispose();
     };
   }, [tripId, itemId, generation]));
 
-  if ((!links && !choices) || generation !== getAccountGeneration()) return null;
+  if ((!links && !choices && !showChoices) || generation !== getAccountGeneration()) return null;
   const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
     if (!choices || choices.pending || busy.current || !current()) return;
     busy.current = true;
@@ -68,7 +75,7 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
       await choices.change(choice);
       if (!current()) return;
       setShowChoices(false);
-      const refreshed = await openExpenseItemRelations(itemId, tripId, generation);
+      const refreshed = await openExpenseItemRelations(itemId, tripId, generation).catch(() => null);
       if (current() && refreshed) setChoices(refreshed);
     } catch {
       if (current()) setFailed(true);
