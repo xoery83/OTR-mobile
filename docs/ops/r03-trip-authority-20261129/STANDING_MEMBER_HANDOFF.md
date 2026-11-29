@@ -1,0 +1,73 @@
+# Standing Member and Organizer controls
+
+Use the existing authenticated Member Access route and the reviewed R03 Organizer,
+R08 COMMAND_INPUT and role definitions. Apply the two predicate deltas in
+`member-standing.local.sql` for a normal release. The two operator switches remain
+false by default. Their shared row is still locked for the write transaction.
+The functions retain the Core Gateway session, postgres execution identity, defined
+input and existing private ACL requirements. They no longer read the synthetic
+Actor, Trip or time fields. Both operator switches can be on independently of
+ordinary Core and Source rollout. The owning command still checks the active
+normal Actor, unique current Trip Owner, current target Person/Account, Trip row
+lock, denial state, epoch/access revision, canonical intent and original
+Operation. Both immutable receipt recovery and self access loss retain their
+earlier read branches when the write switches are off.
+
+## Root2 assembly
+
+Latest available Root2 evidence for this lane is
+`R03_R08_CURRENT_DEV_READBACK_20261129.json` and the fresh routine comparisons in
+`R08_DIRECTED_JOIN_SQL_DELTA_20261129/DEV_CATALOG.json` in the Native Phase 1 receipts
+directory. In that evidence the current Member Access is OID 68491 and its
+Member helper OID 68486. Both are postgres-only. The Organizer helper is absent
+and the logged Capture build lacks COMMAND_INPUT. The reviewed default-closed
+package is a candidate. These facts do not establish current install readiness.
+
+Keep the original `finite_core_scope_contract` CHECK for Manual-only and
+closed states, and the existing Source CHECK. Omit the reviewed package's later
+replacement CHECK which adds finite Member/Organizer shapes and their mutual
+exclusions. That replacement has not been proven installed. If the fresh
+catalog shows a different CHECK, stop and rebase the assembly on its actual
+definition. Preserve the existing role guard, roster, actor scope and
+member-write helper replacements from the reviewed package, composing on their
+actual postimages. In particular the Member helper's live fingerprint must be
+checked even though the old reviewed installer did not replace it. This addon
+replaces no shared P2/Document/Source write or read-state function. A fresh
+catalog/trigger/ACL CAS, the existing exact Gateway EXEC decision, the normal
+Backend Member Access composition and the existing Auth outcome readback are
+still required. The disposable SQL is a source delta and has no Hosted
+preimage, inverse or execution authorization.
+
+## Directed Join
+
+Retain the installed Join/Claim Gateway authority and the separately reviewed
+two-function resolver/state delta. It shares the R03 current role predicate.
+Do not generalize the Directed Claim finite policy in this packet. The initial
+`saveRequest` insert in `tripClaimResolutionState.sql` checks the stored target
+Person is unlinked and the supplied Actor matches. Recipient-bound origin
+qualification is done earlier in the Backend engine and again at finalization,
+while this initial SQL branch itself accepts the supplied source fingerprint.
+Before removing the finite Actor/Trip filter, make that branch independently
+revalidate the original directed invite, recipient, Person, source fingerprint
+and expiry. Keep consent, resolver role after demotion, locked finalize, receipt
+and request revision checks. The provisional read policy and its expiry are a
+separate risk control. The current Directed-only packet does not qualify General,
+provisional access or Create New.
+
+Isolated PostgreSQL covers switches off, unpinned enablement, creator/Traveler
+denial, foreign target, stale CAS, accepted Organizer and revoke operations,
+recipient access loss and original receipt retention after shutdown. It uses
+the existing archived member routines and synthetic identities. No Hosted
+deployment, Role change or current SQL write was performed.
+
+## Other named candidates for the shared release manifest
+
+| Slice | Existing source or read-only packet | Shared boundary |
+| --- | --- | --- |
+| R05 | Main `bb4fad7a`, `R05_NORMAL_V2_CANDIDATE_20261129` | The normal v3 mount field and existing composite policy control release. Guest/Account/plan/Operation and collision protections remain. The five composite functions, two constraints and Trip CREATE conflict check need their own fresh preimages. If a missing older principal patch requires the shared sustained scope helper, compose its Guest branch against the current body and the P2 delta. |
+| R13/R14 | `f2d59de70`, `7c689f0`, `5537b443`, `R13_R15_REVIEWED_CANDIDATE_20261129` | R13 title-only Rename changes two existing Core guard functions. Preserve their current Journal/Guest/Member/Source/Document branches. The R03 addon changes neither guard. R14 explicit UNLINK uses the existing server path. |
+| Ordinary P2 | `67408def`, owning `b84d33c22`, `P2_ORDINARY_FIELD_PATCH_DEV_CANDIDATE_20261129` | Exact OID 66180 helper delta needs the paired Backend transaction marker. It removes historical CREATE only for the ordinary owned Sparse field patch. Retain the actor, same Trip, field protection, Booking/service, revocation, CAS, original Operation and existing Guest delegation. |
+| R22/R23 | `IMP_R22_R23_RUNTIME_READBACK_20261129_01.json` | Running Capture has ordinary V3 and decoder readiness. AI Form selection and delayed first-Task fix `396ccda8` were absent at readback. Actual model credential validity and available paid budget were not proven. Provider qualification, policy and budget remain required. |
+
+These pointers reuse the archived reads and commits. They do not qualify a fresh
+Hosted deployment, create a new execution window or replay historical cases.

@@ -1,5 +1,6 @@
 import { createOrganizerPgFixture } from "./__fixtures__/tripOrganizerPg";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import {
   coreCanManage,
@@ -202,3 +203,52 @@ it.skipIf(!modulePath || !parentPath)("resolves a removable Person only for the 
     await db.close();
   }
 });
+
+it.skipIf(!modulePath || !parentPath)(
+  "uses standing role authority without a QA Actor, Trip or time and preserves the original receipt when writes close",
+  async () => {
+    const { db, owner, traveler, founder, other, otherPerson, trip, admin, gateway, makeCommand, execute, raw, actorScope } =
+      await createOrganizerPgFixture(modulePath!, parentPath!);
+    try {
+      const grant = makeCommand(true, 4);
+      await admin();
+      await db.exec(await readFile(
+        new URL("../../docs/ops/r03-trip-authority-20261129/member-standing.local.sql", import.meta.url), "utf8",
+      ));
+      await db.exec(`
+        UPDATE public.trip_core_activation_gate SET
+          scope_actor_account_id=NULL, scope_trip_id=NULL, scope_started_at=NULL, scope_expires_at=NULL
+      `);
+      await gateway();
+      await expect(execute(owner, grant)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+      await admin();
+      await db.exec("UPDATE public.trip_core_activation_gate SET organizer_enabled=true, member_revoke_enabled=true");
+      await gateway();
+      await expect(execute(traveler, grant)).rejects.toThrow("NOT_VISIBLE");
+      await expect(execute(founder, grant)).rejects.toThrow("NOT_VISIBLE");
+      const accepted = await execute(owner, grant);
+      expect(accepted.outcome).toBe("APPLIED");
+      expect((await execute(owner, makeCommand(false, 4))).outcome).toBe("CONFLICT");
+      const foreign = makeCommand(true, 5);
+      foreign.payload.personId = otherPerson;
+      foreign.payload.targetAccountId = other;
+      expect((await execute(owner, foreign)).outcome).toBe("REJECTED");
+      const { enabled: _enabled, ...payload } = makeCommand(false, 5).payload;
+      const revoke = coreMemberRevokeCommandSchema.parse({
+        ...makeCommand(false, 5), command: "REVOKE_LINKED_MEMBER_ACCESS", payload,
+      });
+      await expect(execute(traveler, revoke)).rejects.toThrow("NOT_VISIBLE");
+      expect((await execute(owner, revoke)).outcome).toBe("APPLIED");
+      expect(await actorScope(traveler)).toMatchObject({ active: false });
+      expect(await raw(traveler, "ACCESS_LOSS", {})).toMatchObject({
+        tripId: trip, accountId: traveler, state: "ACCESS_REVOKED",
+      });
+      await admin();
+      await db.exec("UPDATE public.trip_core_activation_gate SET organizer_enabled=false, member_revoke_enabled=false");
+      await gateway();
+      expect((await raw(owner, "RECEIPT", { operationId: grant.operationId }))?.receipt).toEqual(accepted);
+      expect(await execute(owner, grant)).toEqual(accepted);
+      await expect(execute(owner, makeCommand(false, 6))).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+    } finally { await db.close(); }
+  },
+);
