@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { createGuestAdoptionTerminalPg } from "./guestAdoptionTerminalPg";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "../../src/data/repositories/tripCoreSha256";
-import type { CorePgConnection } from "./tripCoreV2PgStorage";
+import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 async function fixture() {
   const request = {
     contractVersion: 1 as const,
@@ -39,7 +39,7 @@ async function fixture() {
   };
   const input = { ...request, ...status.receipt },
     retire = vi.fn();
-  const query = vi.fn(async (sql: string, _params?: readonly unknown[]) => ({
+  const query = vi.fn<CorePgLease["query"]>(async (sql) => ({
     rows: sql.includes(".status(")
       ? [{ result: status }]
       : sql.includes(".receipt(")
@@ -224,4 +224,26 @@ it("does not commit an unverified cancellation record", async () => {
   ).rejects.toThrow("HASH_MISMATCH");
   expect(f.query.mock.calls.at(-1)![0]).toBe("ROLLBACK");
   expect(f.query.mock.calls.some(([sql]) => sql === "COMMIT")).toBe(false);
+});
+
+it("uses the existing cancel transaction for v2 and retains UNKNOWN on commit loss", async () => {
+  const f = await fixture();
+  const request = { ...f.request, contractVersion: 2 as const };
+  const { receiptSha256: _v1Hash, ...old } = f.receipt;
+  const body = { ...old, ...request, schemaId: "otr.auth.guest-adoption-receipt/2" };
+  const receipt = { ...body, receiptSha256: await coreHashValue(
+    "otr-auth-guest-adoption-receipt-v2", body, tripCoreSha256Hex,
+  ) };
+  await expect(f.port.cancelV2(request.targetAccountId, request, f.controller.signal))
+    .rejects.toThrow("V2_OWNING_PORT_CLOSED");
+  expect(f.query).not.toHaveBeenCalled();
+  const enabled = createGuestAdoptionTerminalPg(f.connection, true);
+  f.query.mockImplementation(async sql => {
+    if (sql === "COMMIT") throw Error("commit reply lost");
+    return { rows: sql.includes(".cancel(") ? [{ result: receipt }] : [] };
+  });
+  await expect(enabled.cancelV2(request.targetAccountId, request, f.controller.signal))
+    .rejects.toThrow("CANCEL_OUTCOME_UNKNOWN");
+  expect(f.query.mock.calls.filter(([sql]) => sql.includes(".cancel("))).toHaveLength(1);
+  expect(f.retire).toHaveBeenCalledOnce();
 });

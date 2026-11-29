@@ -124,7 +124,7 @@ export function loadDevGuestAdoptionRuntime(
           if (!pin || binding.adoptionId !== pin.adoptionId || binding.inventorySha256 !== pin.inventorySha256)
             throw Error("GUEST_ADOPTION_RUNTIME_SCOPE_CLOSED");
           return versionedPort(user, route, raw,
-            route === "status" || route === "receipt" ? signal : mutationSignal(signal));
+            route === "status" || route === "receipt" || route === "cancel" ? signal : mutationSignal(signal));
         },
       }),
       preflight(actor, request, signal) {

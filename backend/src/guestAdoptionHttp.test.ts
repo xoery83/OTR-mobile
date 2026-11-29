@@ -311,3 +311,34 @@ it("uses the same authenticated endpoints for v2 status and rejects unqualified 
   expect(v2).toHaveBeenCalledOnce();
   expect(h.ports.readStatus).not.toHaveBeenCalled();
 });
+
+it("cancels v2 only for the original authenticated binding and accepts only its cancellation receipt", async () => {
+  const h = await harness();
+  const binding = { ...h.binding, contractVersion: 2 as const };
+  const headers = { "X-OTR-Guest-Adoption-Version": "2" };
+  const { executionSha256: _execution, trips: _trips, receiptSha256: _hash, ...previous } = h.receipt;
+  const body = { ...previous, ...binding, schemaId: "otr.auth.guest-adoption-receipt/2", outcome: "CANCELLED" };
+  const receipt = { ...body, receiptSha256: await coreHashValue(
+    "otr-auth-guest-adoption-receipt-v2", body, tripCoreSha256Hex,
+  ) };
+  const v2 = vi.fn<NonNullable<GuestAdoptionHttpPorts["v2"]>>(async () => receipt);
+  const ports = { ...h.ports, v2 };
+  const run = (input: unknown, extra: Record<string, string> = headers) =>
+    guestAdoptionHttpBoundary(h.request("cancel", input, extra), h.f.user, ports);
+  expect((await run({ ...binding, targetAccountId: randomUUID() }))?.status).toBe(403);
+  expect((await run(binding, { ...headers, "Idempotency-Key": randomUUID() }))?.status).toBe(400);
+  expect(v2).not.toHaveBeenCalled();
+  const cancelled = await run(binding);
+  expect(cancelled?.status).toBe(200);
+  expect(await cancelled?.json()).toEqual(receipt);
+  expect(v2).toHaveBeenCalledWith(h.f.user, "cancel", binding, expect.any(AbortSignal));
+  v2.mockRejectedValueOnce(Error("GUEST_ADOPTION_CANCEL_OUTCOME_UNKNOWN"));
+  expect(await (await run(binding))?.json()).toMatchObject({ error: { code: "GUEST_ADOPTION_CANCEL_OUTCOME_UNKNOWN" } });
+  const published = { ...h.receipt, ...binding, schemaId: "otr.auth.guest-adoption-receipt/2" };
+  const { receiptSha256: _old, ...publishedBody } = published;
+  v2.mockResolvedValueOnce({ ...publishedBody, receiptSha256: await coreHashValue(
+    "otr-auth-guest-adoption-receipt-v2", publishedBody, tripCoreSha256Hex,
+  ) });
+  expect((await run(binding))?.status).toBe(503);
+  expect(h.ports.cancel).not.toHaveBeenCalled();
+});

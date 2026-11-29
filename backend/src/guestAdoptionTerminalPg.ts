@@ -25,6 +25,7 @@ export function createGuestAdoptionTerminalPg(
   GuestAdoptionReceiptPort & {
     readStatusV2(actor: string, input: unknown, signal: AbortSignal): Promise<unknown>;
     readReceiptV2(actor: string, input: unknown, signal: AbortSignal): Promise<unknown>;
+    cancelV2(actor: string, input: unknown, signal: AbortSignal): Promise<unknown>;
     cancel(
       actorAccountId: string,
       request: GuestAdoptionStatusRequest,
@@ -87,25 +88,27 @@ export function createGuestAdoptionTerminalPg(
       active = false;
     }
   }
+  async function cancel(account: string, raw: unknown, signal: AbortSignal, v2 = false) {
+    const actor = coreUuid.parse(account);
+    const request = (v2 ? guestAdoptionStatusV2RequestSchema : guestAdoptionStatusRequestSchema).parse(raw);
+    if (request.targetAccountId !== actor) throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+    return transaction(signal, true, async lease => {
+      const result = (
+        await lease.query("SELECT otr_auth_guest_composite.cancel($1::uuid,$2::jsonb) AS result",
+          [actor, JSON.stringify(request)])
+      ).rows[0]?.result;
+      if (request.contractVersion === 1)
+        return validateGuestAdoptionCancellationReceipt(result, request, tripCoreSha256Hex);
+      const receipt = await validateGuestAdoptionReceiptV2(result, request, tripCoreSha256Hex);
+      if (receipt.outcome !== "CANCELLED") throw Error("GUEST_ADOPTION_CANCEL_UNVERIFIED");
+      return receipt;
+    });
+  }
   return {
-    async cancel(actorAccountId, raw, signal) {
-      const actor = coreUuid.parse(actorAccountId),
-        request = guestAdoptionStatusRequestSchema.parse(raw);
-      if (request.targetAccountId !== actor)
-        throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
-      return transaction(signal, true, async (lease) => {
-        const result = (
-          await lease.query(
-            "SELECT otr_auth_guest_composite.cancel($1::uuid,$2::jsonb) AS result",
-            [actor, JSON.stringify(request)],
-          )
-        ).rows[0]?.result;
-        return validateGuestAdoptionCancellationReceipt(
-          result,
-          request,
-          tripCoreSha256Hex,
-        );
-      });
+    cancel: (actor, input, signal) => cancel(actor, input, signal),
+    async cancelV2(actor, input, signal) {
+      if (!allowV2) throw Error("GUEST_ADOPTION_V2_OWNING_PORT_CLOSED");
+      return cancel(actor, input, signal, true);
     },
     readStatus: (actor, input, signal) => readStatus(actor, input, signal),
     readReceipt: (actor, input, signal) => readReceipt(actor, input, signal),

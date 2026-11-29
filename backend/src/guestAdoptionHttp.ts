@@ -48,7 +48,7 @@ import type { z } from "zod";
 
 type StageRequest = z.infer<typeof guestAdoptionStageRequestSchema>;
 type PublicationRequest = z.infer<typeof guestAdoptionPublicationRequestSchema>;
-export type GuestAdoptionHttpPorts = Omit<ReturnType<typeof createGuestAdoptionTerminalPg>, "readStatusV2" | "readReceiptV2"> &
+export type GuestAdoptionHttpPorts = Omit<ReturnType<typeof createGuestAdoptionTerminalPg>, "readStatusV2" | "readReceiptV2" | "cancelV2"> &
   GuestAdoptionPreflightPort & {
     v2?: (user: AuthenticatedAccount, route: string, request: unknown, signal: AbortSignal) => Promise<unknown>;
     stage(
@@ -194,7 +194,7 @@ async function boundaryV2(
 ) {
   if (new URL(request.url).search) return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
   if (request.method !== "POST") return failure(405, "GUEST_ADOPTION_METHOD_NOT_ALLOWED");
-  if (!run || route === "cancel") return failure(503, "GUEST_ADOPTION_CLOSED");
+  if (!run) return failure(503, "GUEST_ADOPTION_CLOSED");
   if (route === "preflight" && request.headers.get(guestAdoptionTargetConfirmationHeader) !== user.id)
     return failure(403, "GUEST_ADOPTION_TARGET_CONFIRMATION_REQUIRED");
   const boundary = createRequestBoundary(route === "publish" ? 60000 : 15000, request.signal);
@@ -225,7 +225,7 @@ async function boundaryV2(
     if (!parsed.success) return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
     const input = parsed.data;
     if (input.targetAccountId !== user.id) return failure(403, "GUEST_ADOPTION_TARGET_MISMATCH");
-    if ((route === "preflight" || route === "publish") &&
+    if ((route === "preflight" || route === "publish" || route === "cancel") &&
       request.headers.get("Idempotency-Key") !== input.adoptionId)
       return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
     const result = await boundary.run(() => run(user, route, input, boundary.signal));
@@ -247,6 +247,7 @@ async function boundaryV2(
     const receipt = await boundary.run(() => validateGuestAdoptionReceiptV2(result, binding, tripCoreSha256Hex));
     if ((route === "publish" && (receipt.outcome !== "PUBLISHED" ||
       receipt.planSha256 !== guestAdoptionPublicationV2RequestSchema.parse(input).planSha256)) ||
+      (route === "cancel" && receipt.outcome !== "CANCELLED") ||
       (route === "receipt" && !sameReceiptPointer(input, receipt)) ||
       new TextEncoder().encode(JSON.stringify(receipt)).byteLength > 1048576)
       throw Error("GUEST_ADOPTION_PUBLICATION_UNVERIFIED");
@@ -258,7 +259,8 @@ async function boundaryV2(
       return failure(error.code === "BODY_LIMIT" ? 413 : 400, "GUEST_ADOPTION_REQUEST_INVALID");
     }
     const code = error instanceof Error ? error.message : "";
-    return failure(503, ["GUEST_ADOPTION_STAGE_OUTCOME_UNKNOWN", "GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN"]
+    return failure(503, ["GUEST_ADOPTION_STAGE_OUTCOME_UNKNOWN", "GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN",
+      "GUEST_ADOPTION_CANCEL_OUTCOME_UNKNOWN"]
       .includes(code) ? code : "GUEST_ADOPTION_UNAVAILABLE");
   } finally {
     boundary.close();
@@ -283,6 +285,7 @@ export function createGuestAdoptionHttpPorts(
       async v2(user: AuthenticatedAccount, route: string, raw: unknown, signal: AbortSignal) {
         if (route === "status") return terminal.readStatusV2(user.id, raw, signal);
         if (route === "receipt") return terminal.readReceiptV2(user.id, raw, signal);
+        if (route === "cancel") return terminal.cancelV2(user.id, raw, signal);
         if (route === "publish") return publishGuestAdoptionPg(connection, user, raw, signal, prepublish);
         if (route === "stage") {
           const input = guestAdoptionStageV2RequestSchema.parse(raw);

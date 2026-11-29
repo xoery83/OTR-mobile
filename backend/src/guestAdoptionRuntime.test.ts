@@ -156,3 +156,24 @@ it("reloads an expired scope for bound recovery without reopening any mutation",
   expect(base.readReceipt).toHaveBeenCalledOnce();
   expect(base.cancel).toHaveBeenCalledOnce();
 });
+
+it("permits only exact v2 closing and recovery after expiry", async () => {
+  const v2 = vi.fn(async () => ({}));
+  vi.mocked(createGuestAdoptionHttpPorts).mockReturnValue({ v2 } as never);
+  const pin = { adoptionId: randomUUID(), inventorySha256: "a".repeat(64),
+    preparationSha256: "b".repeat(64), projectionSha256: "c".repeat(64), registrySha256: "d".repeat(64) };
+  const runtime = loadDevGuestAdoptionRuntime({
+    ...environment,
+    OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE: JSON.stringify({ ...scope, v2: pin }),
+  }, { withLease: vi.fn() })!;
+  const user = { id: scope.accountId, accountClass: "NORMAL_ACCOUNT" as const };
+  const binding = { contractVersion: 2 as const, targetAccountId: scope.accountId,
+    sourceGuestLocalId: scope.sourceGuestLocalId, adoptionId: pin.adoptionId, inventorySha256: pin.inventorySha256 };
+  const signal = new AbortController().signal;
+  vi.setSystemTime(instant + 20 * 60_000);
+  await expect(runtime.ports.v2!(user, "publish", binding, signal)).rejects.toThrow("SCOPE_CLOSED");
+  await expect(runtime.ports.v2!(user, "cancel", { ...binding, adoptionId: randomUUID() }, signal))
+    .rejects.toThrow("SCOPE_CLOSED");
+  await runtime.ports.v2!(user, "cancel", binding, signal);
+  expect(v2).toHaveBeenCalledExactlyOnceWith(user, "cancel", binding, signal);
+});

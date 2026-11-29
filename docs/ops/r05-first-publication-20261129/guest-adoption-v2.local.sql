@@ -53,11 +53,13 @@ BEGIN
    $b$g.inventory_sha256 IS DISTINCT FROM request->>'inventorySha256'
  OR g.request_payload->'contractVersion' IS DISTINCT FROM request->'contractVersion')$b$),
   ('cancel(uuid,jsonb)',
-   $a$-- Validate before taking a caller-selected lock; repeat the binding after locking.$a$,
-   $b$IF request->'contractVersion' IS DISTINCT FROM '1'::jsonb THEN
-     RAISE EXCEPTION 'AUTH_ADOPTION_V2_CANCEL_UNAVAILABLE' USING ERRCODE='42501';
-   END IF;
-   -- Validate before taking a caller-selected lock; repeat the binding after locking.$b$),
+   $a$'schemaId','otr.auth.guest-adoption-receipt/1'$a$,
+   $b$'schemaId',CASE request->>'contractVersion'
+      WHEN '2' THEN 'otr.auth.guest-adoption-receipt/2' ELSE 'otr.auth.guest-adoption-receipt/1' END$b$),
+  ('cancel(uuid,jsonb)',
+   $a$'otr-auth-guest-adoption-receipt-v1'||chr(10)$a$,
+   $b$(CASE request->>'contractVersion' WHEN '2' THEN 'otr-auth-guest-adoption-receipt-v2'
+       ELSE 'otr-auth-guest-adoption-receipt-v1' END)||chr(10)$b$),
   ('publish(uuid,jsonb,text)',
    $a$'schemaId','otr.auth.guest-adoption-receipt/1'$a$,
    $b$'schemaId',CASE request->>'contractVersion'
@@ -88,7 +90,7 @@ BEGIN
  ALTER TABLE otr_auth_guest_composite.terminal_receipts ADD CONSTRAINT guest_terminal_receipt_version_digest_check
  CHECK (CASE receipt_text::jsonb->>'contractVersion'
    WHEN '1' THEN receipt_text::jsonb->>'schemaId'='otr.auth.guest-adoption-receipt/1'
-   WHEN '2' THEN outcome='PUBLISHED' AND receipt_text::jsonb->>'schemaId'='otr.auth.guest-adoption-receipt/2'
+   WHEN '2' THEN receipt_text::jsonb->>'schemaId'='otr.auth.guest-adoption-receipt/2'
    ELSE false END IS TRUE
    AND receipt_sha256=encode(sha256(convert_to(
       'otr-auth-guest-adoption-receipt-v'||(receipt_text::jsonb->>'contractVersion')||chr(10)||

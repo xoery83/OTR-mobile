@@ -168,6 +168,19 @@ try {
       },
     },
   );
+  const sqlCancel = "SELECT otr_auth_guest_composite.cancel($1::uuid,$2::jsonb) AS value";
+  await gateway(async () => {
+    await db.exec("BEGIN");
+    try {
+      const value = await call(sqlCancel, [actor, JSON.stringify(expected)]);
+      const receipt = await validateGuestAdoptionReceiptV2(value, expected, hash);
+      assert.equal(receipt.outcome, "CANCELLED");
+      assert.equal(receipt.preparationSha256, null);
+      assert.equal(receipt.planSha256, null);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
   await gateway(async () => {
     assert.equal(
       await call("SELECT otr_auth_guest_composite.seal_stage($1::uuid,$2,$3) AS value", [
@@ -208,6 +221,30 @@ try {
   const planRequest = [actor, JSON.stringify(expected), plan.sha256];
   const sqlPublish =
     "SELECT otr_auth_guest_composite.publish($1::uuid,$2::jsonb,$3) AS value";
+  // Test close and original status/receipt on the same staged adoption, then
+  // roll the isolated transaction back to verify the existing publication case.
+  await gateway(async () => {
+    const request = JSON.stringify(expected);
+    await db.exec("BEGIN");
+    try {
+      const receipt = await validateGuestAdoptionReceiptV2(await call(sqlCancel, [actor, request]), expected, hash);
+      assert.equal(receipt.outcome, "CANCELLED");
+      assert.equal(receipt.preparationSha256, checkpoint.sha256);
+      assert.equal(receipt.planSha256, plan.sha256);
+      assert.deepEqual(await call(sqlCancel, [actor, request]), receipt);
+      const status = await call("SELECT otr_auth_guest_composite.status($1::uuid,$2::jsonb) AS value", [actor, request]);
+      assert.equal(status.status, "CANCELLED");
+      assert.deepEqual(await call("SELECT otr_auth_guest_composite.receipt($1::uuid,$2::jsonb,$3,$4) AS value",
+        [actor, request, status.receipt.receiptId, status.receipt.receiptSha256]), receipt);
+      await db.exec("SAVEPOINT verify_closed");
+      await assert.rejects(call(sqlPublish, planRequest), /AUTH_ADOPTION/);
+      await db.exec("ROLLBACK TO SAVEPOINT verify_closed");
+      await assert.rejects(call(sqlCancel, [other, request]), /AUTH_ADOPTION_RECOVERY_INVALID/);
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+  console.log("V2_CANCEL_ORIGINAL_STAGED_RECEIPT_AND_PUBLISH_FENCE PASS");
   const first = await gateway(async () => {
     await db.exec("BEGIN");
     try {
@@ -307,6 +344,9 @@ try {
       ],
     );
     assert.deepEqual(reread, first);
+    assert.deepEqual(await call(sqlCancel,
+      [actor, JSON.stringify(expected)]), first);
+
   });
   await db.exec("SET SESSION AUTHORIZATION postgres");
   const rows = await db.query(
