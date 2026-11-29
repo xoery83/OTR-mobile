@@ -120,24 +120,67 @@ export function createTripMetadataRepository(
       scope.accountId,
       tripId,
     );
-    const pending = await database.getAllAsync<{ id: string }>(
-      "SELECT id FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND operation_type IN ('UPDATE_TRIP_METADATA','TRIP_METADATA_DEFERRED') AND status<>'COMPLETED' ORDER BY rowid",
+    const pending = await database.getAllAsync<{ id: string; payload_json: string; entity_type: string;
+      entity_id: string; idempotency_key: string; operation_type: string; status: string }>(
+      "SELECT id,payload_json,entity_type,entity_id,idempotency_key,operation_type,status FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND operation_type IN ('UPDATE_TRIP_METADATA','TRIP_METADATA_DEFERRED') AND status<>'COMPLETED' ORDER BY rowid",
       scope.accountId,
       tripId,
     );
     await assertAccountRequestContext(scope, account);
-    return { confirmed, pendingOperationIds: pending.map((row) => row.id) };
+    return { confirmed, pending };
+  }
+
+  function retainedDisplayMetadata(
+    snapshot: StructuredTripMetadataSnapshot,
+    pending: Awaited<ReturnType<typeof readMetadataEditBase>>["pending"],
+  ) {
+    const row = pending.length === 1 ? pending[0] : undefined;
+    if (!row || row.operation_type !== "UPDATE_TRIP_METADATA" ||
+        row.entity_type !== "TRIP" || row.entity_id !== snapshot.tripId ||
+        row.idempotency_key !== row.id ||
+        !["PENDING", "RETRYABLE", "DEPENDENCY_BLOCKED", "PROCESSING"].includes(row.status))
+      return snapshot.metadata;
+    try {
+      const input = tripMetadataWireUpdateSchema.parse(JSON.parse(row.payload_json));
+      if ("formatVersion" in input && input.formatVersion === 3 &&
+          input.operationId === row.id && input.tripId === snapshot.tripId &&
+          input.expectedMetadataRevision <= snapshot.metadataRevision &&
+          (input.expectedMetadataRevision < snapshot.metadataRevision ||
+            json(input.before) === json(snapshot.metadata))) {
+        const next = <K extends keyof typeof input.after>(key: K) =>
+          json(input.before[key]) === json(snapshot.metadata[key]) &&
+            json(input.after[key]) !== json(snapshot.metadata[key])
+            ? input.after[key]
+            : snapshot.metadata[key];
+        const sameRange = input.before.startDate === snapshot.metadata.startDate &&
+          input.before.endDate === snapshot.metadata.endDate;
+        return {
+          name: next("name"),
+          destination: next("destination"),
+          destinations: next("destinations"),
+          startDate: sameRange ? input.after.startDate : snapshot.metadata.startDate,
+          endDate: sameRange ? input.after.endDate : snapshot.metadata.endDate,
+        };
+      }
+    } catch {
+      // A damaged queue row cannot replace the retained Trip projection.
+    }
+    return snapshot.metadata;
   }
 
   return {
     ...deferred,
     async readMetadataEditBase(tripId: string) {
-      return readMetadataEditBase(await captureAccountScope(account), coreUuid.parse(tripId));
+      const { confirmed, pending } = await readMetadataEditBase(
+        await captureAccountScope(account), coreUuid.parse(tripId),
+      );
+      return { confirmed, pendingOperationIds: pending.map((row) => row.id) };
     },
     async readRetainedServerParentEditBase(tripId: string): Promise<{
       parent: ReturnType<typeof structuredTripCreateResultSchema.parse>;
       snapshot: StructuredTripMetadataSnapshot;
       hasPending: boolean;
+      displayMetadata: StructuredTripMetadataSnapshot["metadata"];
     } | null> {
       const scope = await captureAccountScope(account);
       return withAccountApplyGate(async () => {
@@ -145,6 +188,7 @@ export function createTripMetadataRepository(
           parent: ReturnType<typeof structuredTripCreateResultSchema.parse>;
           snapshot: StructuredTripMetadataSnapshot;
           hasPending: boolean;
+          displayMetadata: StructuredTripMetadataSnapshot["metadata"];
         } | null = null;
         await database.withTransactionAsync(async () => {
           await assertAccountRequestContext(scope, account);
@@ -160,7 +204,12 @@ export function createTripMetadataRepository(
             throw Error("TRIP_METADATA_CONFIRMATION_INVALID");
           const base = await readMetadataEditBase(scope, tripId);
           if (!base.confirmed) throw Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
-          result = { parent, snapshot: base.confirmed, hasPending: base.pendingOperationIds.length > 0 };
+          result = {
+            parent,
+            snapshot: base.confirmed,
+            hasPending: base.pending.length > 0,
+            displayMetadata: retainedDisplayMetadata(base.confirmed, base.pending),
+          };
         });
         return result;
       });

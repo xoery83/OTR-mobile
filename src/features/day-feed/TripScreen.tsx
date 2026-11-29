@@ -12,7 +12,6 @@ import {
   readLocalTripPrincipal,
 } from "@/data/auth/localTripAccess";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
-import type { Trip } from "@/domain/trip/types";
 import { ManualItineraryContent } from "./ManualItineraryContent";
 import { useHostedDayInsertion } from "./useHostedDayInsertion";
 import { TripDayHeading } from "./TripDayHeading";
@@ -250,7 +249,7 @@ function TripContent({
   const [guest, setGuest] = useState(false);
   const [dayTripFacts, setDayTripFacts] = useState<{
     generation: number;
-    trip: TripListSummary & Pick<Trip, "destinations">;
+    trip: TripListSummary;
   } | null>(null);
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [insertion, setInsertion] = useState<{

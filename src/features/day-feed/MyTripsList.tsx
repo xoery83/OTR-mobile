@@ -126,7 +126,6 @@ export function MyTripsList({
       key={trip.id}
       accessibilityRole="button"
       accessibilityLabel={cardLabel(trip)}
-      accessibilityHint={!localIds.has(trip.id) ? t("myTrips.cachedDetails") : undefined}
       onPress={() => onOpen(trip.id)}
       style={styles.compact}
     >
@@ -143,9 +142,7 @@ export function MyTripsList({
           {trip.name}
         </Text>
         <Text style={styles.date} numberOfLines={1}>
-          {localIds.has(trip.id)
-            ? dateLabel(trip)
-            : t("myTrips.cachedDateSummary", { date: dateLabel(trip) })}
+          {dateLabel(trip)}
         </Text>
         {tripDestinationDisplay(trip) ? (
           <Text style={styles.meta} numberOfLines={1}>
@@ -205,9 +202,6 @@ export function MyTripsList({
                     <Text style={styles.heroMeta} numberOfLines={1}>
                       {tripDestinationDisplay(trip)}
                     </Text>
-                  ) : null}
-                  {!localIds.has(trip.id) ? (
-                    <Text style={styles.heroMeta}>{t("myTrips.cachedDetails")}</Text>
                   ) : null}
                 </Pressable>
                 {localIds.has(trip.id) && eligibleToday[trip.id] ? (

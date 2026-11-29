@@ -605,7 +605,7 @@ function LocalTripContent({
         local || isGuest
           ? null
           : await readLocalTripDiscoveryRepository()
-              .then((reader) => reader.readMerged())
+              .then((reader) => reader.readMerged(tripId ?? undefined))
               .catch(() => {
                 discoveryReadFailed = true;
                 return null;
@@ -616,9 +616,6 @@ function LocalTripContent({
               (trip) => trip.id === tripId && trip.localStatus === null,
             ) ?? null)
           : null;
-      const cachedMetadata = cached
-        ? await repo.readMetadataEditBase(cached.id).catch(() => null)
-        : null;
       const localIds = new Set(list.map((trip) => trip.id));
       if (
         !alive.current ||
@@ -677,11 +674,7 @@ function LocalTripContent({
       } else setAccountRestore(null);
       setEligibleToday({});
       setSelected(local);
-      setRemoteSelected(
-        cached && cachedMetadata?.confirmed
-          ? { ...cached, ...cachedMetadata.confirmed.metadata }
-          : cached,
-      );
+      setRemoteSelected(cached);
       setStatus(
         discoveryReadFailed && !tripId && mode === "LIST" ? "UNAVAILABLE" : "READY",
       );
@@ -703,14 +696,15 @@ function LocalTripContent({
                 base.context.tripId === cached.id &&
                 base.context.accountId === qaAccountId
               ) {
-                setRemoteSelected((previous) =>
-                  previous?.id === base.context.tripId
-                    ? { ...previous, ...base.snapshot.metadata }
-                    : previous,
-                );
                 setRemoteMetadataReady(base);
                 setMetadataBaseError(false);
               }
+            };
+            const refreshDisplay = async () => {
+              const latest = await (await readLocalTripDiscoveryRepository()).readMerged(cached.id);
+              if (!alive.current || ticket !== request.current || captured !== getAccountGeneration()) return;
+              const updated = latest.trips.find((trip) => trip.id === cached.id && trip.localStatus === null);
+              if (updated) setRemoteSelected(updated);
             };
             const base = await readServerParentMetadataEditBase(scope, true);
             showBase(base);
@@ -719,9 +713,13 @@ function LocalTripContent({
                 const { getNetworkStateAsync } = await import("expo-network");
                 const network = await getNetworkStateAsync();
                 if (network.isConnected && network.isInternetReachable !== false &&
-                    alive.current && ticket === request.current)
+                    alive.current && ticket === request.current) {
                   showBase(await readServerParentMetadataEditBase(scope));
+                  await refreshDisplay();
+                }
               })().catch(() => undefined);
+            } else {
+              void refreshDisplay().catch(() => undefined);
             }
           } catch {
             if (
@@ -1679,6 +1677,12 @@ function LocalTripContent({
                 before: base.metadata,
                 after: next,
               }, ...(adoptedDraftSlot ? [adoptedDraftSlot] as const : []));
+              if (alive.current && generation === getAccountGeneration()) {
+                setRemoteMetadataReady(null);
+                setRemoteSelected((previous) =>
+                  previous?.id === base.tripId ? { ...previous, ...next } : previous,
+                );
+              }
             }
             if (cover) {
               if (adoptedDraftSlot) await personalCover.select(cover.after, adoptedDraftSlot);
@@ -1686,7 +1690,8 @@ function LocalTripContent({
             }
             if (!alive.current || generation !== getAccountGeneration()) return;
             setCoverOpen(false);
-            void kickLocalTripSync().then(() => load()).catch(() => undefined);
+            void load();
+            void kickLocalTripSync().catch(() => undefined);
           }}
         />
       ) : null}
@@ -2123,10 +2128,7 @@ function LocalTripContent({
             title={remoteSelected.name}
             cover={tripCoverSource(displayCover ?? remoteSelected)}
             coverAssetId={tripCoverId(displayCover ?? remoteSelected)}
-            noticeAccessibilityRole={metadataBaseError ? "alert" : undefined}
-            notice={remoteMetadataQualified ? undefined : t(metadataBaseError
-              ? "tripMetadata.confirmedBaseUnavailable"
-              : serverParentPeopleEnabled ? "dayFeed.loading" : "tripHome.metadataEditUnavailable")}
+            notice={serverParentPeopleEnabled ? undefined : t("tripHome.metadataEditUnavailable")}
             metadata={[
               ...(remoteStart && remoteEnd
                 ? [
@@ -2140,7 +2142,7 @@ function LocalTripContent({
                   : remoteEnd
                     ? [t("myTrips.ends", { date: displayDate(remoteEnd) })]
                     : [t("myTrips.datesToBeDecided")]),
-              ...(remoteSelected.destination ? [remoteSelected.destination] : []),
+              ...(tripDestinationDisplay(remoteSelected) ? [tripDestinationDisplay(remoteSelected)!] : []),
             ]}
           />
           {metadataEditor}

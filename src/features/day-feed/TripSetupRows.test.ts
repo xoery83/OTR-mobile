@@ -99,10 +99,22 @@ it("shows an unnamed current traveler first and derives overflow from the displa
   expect(avatars).toHaveLength(5);
   expect(avatars[0].props.children.props.name).toBe("person.fill");
   expect(avatars[1].props.children.props.children).toBe("A");
-  expect(avatars[4].props.children.props.children.join("")).toBe("+1");
+  expect(row.props.label).toBe("people.title");
+  expect(row.props.value).toBe("");
+  expect(row.props.accessibilityLabel).toContain("tripForm.peopleCount.many:5");
   if (setup.members.state !== "AVAILABLE") throw new Error("test setup");
+  setup.members.people.push({ personId: "p6", displayName: "Em", isCurrentActor: false });
+  const [overflow] = Children.toArray(summary(setup).props.children) as any[];
+  const overflowAvatars = Children.toArray(overflow.props.trailing.props.children) as any[];
+  expect(overflowAvatars).toHaveLength(6);
+  expect(overflowAvatars[5].props.children.props.children.join("")).toBe("+1");
+  expect(overflow.props.label).toBe("people.titleWithCount:6");
+  expect(overflow.props.value).toBe("");
   setup.members.people = [setup.members.people[1]];
-  expect(JSON.stringify(summary(setup))).toContain("tripForm.peopleCount.one:1");
+  const [single] = Children.toArray(summary(setup).props.children) as any[];
+  expect(single.props.label).toBe("people.title");
+  expect(single.props.value).toBe("");
+  expect(single.props.accessibilityLabel).toContain("tripForm.peopleCount.one:1");
 });
 
 it("forwards Person authoring only to the matching Trip and generation", () => {

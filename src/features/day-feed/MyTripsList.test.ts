@@ -128,10 +128,11 @@ it("keeps a cached-only Trip visible and routes its card body to the matching su
     }),
   );
   expect(html).toContain("myTrips.undated");
-  expect(html).toContain("myTrips.cachedDateSummary");
+  expect(html).not.toContain("myTrips.cachedDateSummary");
+  expect(html).not.toContain("myTrips.cachedDetails");
   expect(html).toContain("Sydney");
   const summary = state.texts.find((p) =>
-    String(p.children).includes("myTrips.cachedDateSummary"),
+    String(p.children).includes("myTrips.datesToBeDecided"),
   );
   expect(summary?.numberOfLines).toBe(1);
   expect(state.texts.find((p) => p.children === "Sydney")?.numberOfLines).toBe(1);
@@ -223,7 +224,12 @@ it("keeps dates and destinations in separate single lines with full accessible n
             {
               id: "known-upcoming",
               name: "Known upcoming",
-              destination: "Sydney Harbour and Northern Beaches",
+              destination: null,
+              destinations: [{
+                destinationId: "021fc755-968a-4f07-ab62-f5afecccf5b0",
+                displayLabel: "Sydney Harbour and Northern Beaches",
+                source: "MANUAL",
+              }],
               startDate: "2026-11-20",
               endDate: "2026-11-22",
               createdAt: null,
@@ -240,7 +246,7 @@ it("keeps dates and destinations in separate single lines with full accessible n
         }),
       );
       const metadata = state.texts.find((p) =>
-        String(p.children).includes("myTrips.cachedDateSummary"),
+        String(p.children).includes("2026-11-20"),
       );
       expect(metadata?.children).toContain("2026-11-20");
       expect(metadata?.children).toContain("2026-11-22");

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { migrations } from "../db/migrations";
 import { serializeDatabaseTransactions } from "../db/databaseConnection";
-import { normalTripReadbackTrigger } from "./tripNormalSync";
+import { normalTripReadbackTrigger, serverParentQueueSql } from "./tripNormalSync";
 import { getNormalTripQueueActivity } from "./tripNormalQueueActivity";
 import { createTripNormalReadbackRepository } from "../repositories/tripNormalReadbackRepository";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
@@ -94,6 +94,20 @@ function fixture() {
   });
   return { sql, db, scope, tripId, createId, now, operation };
 }
+
+it("selects queued server-parent writes before older readback work", async () => {
+  const f = fixture();
+  f.sql.prepare("DELETE FROM local_trip_containers WHERE id=?").run(f.tripId);
+  const history = randomUUID(), readback = randomUUID(), edit = randomUUID();
+  f.operation(history, "UPDATE_TRIP_METADATA", "TRIP", {}, "COMPLETED");
+  f.operation(readback, "TRIP_NORMAL_READBACK", "TRIP_READBACK", {}, "RETRYABLE");
+  f.operation(edit, "UPDATE_TRIP_METADATA", "TRIP", {});
+  f.sql.prepare("UPDATE sync_operations SET created_at=? WHERE id IN (?,?)")
+    .run(new Date(f.now - 1000).toISOString(), history, readback);
+  expect((await f.db.getAllAsync<{ id: string }>(
+    serverParentQueueSql, f.scope.accountId, f.scope.newTripsFrom,
+  )).map((row) => row.id)).toEqual([edit, ...[history, readback].sort()]);
+});
 
 it("counts only owning V2 new Trip and honours retry backoff/claim lease", async () => {
   const f = fixture();

@@ -1,3 +1,4 @@
+import { createTripDiscoveryRepository } from "./tripDiscoveryRepository";
 import {
   createTripMetadataRepository,
   readServerParentMetadataEditBase,
@@ -1131,12 +1132,21 @@ it("reopens the authorized server parent offline and queues the original Metadat
     tripId: f.trip,
     expectedMetadataRevision: 0,
     before: metadata,
-    after: { ...metadata, name: "Adopted edited" },
+    after: {
+      ...metadata,
+      name: "Adopted edited",
+      destinations: [{ destinationId: randomUUID(), displayLabel: "Nelson", source: "MANUAL" as const }],
+    },
   };
   f.reopen();
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
   parentRead.mockRejectedValue(Error("offline"));
+  const discovery = createTripDiscoveryRepository(f.db, f.readAccount);
+  const staleSummary = {
+    id: f.trip, name: f.parent.name, destination: null, startDate: null, endDate: null, createdAt: null,
+  };
+  await discovery.replaceSnapshot(f.scope, [staleSummary]);
   expect((await readServerParentMetadataEditBase(f.scope, true)).snapshot.metadata).toEqual(metadata);
   await saveServerParentTripMetadata(f.scope, request);
   await saveServerParentTripMetadata(f.scope, request);
@@ -1150,7 +1160,22 @@ it("reopens the authorized server parent offline and queues the original Metadat
   expect(f.sql.prepare("SELECT COUNT(*) AS n FROM local_trip_containers").get()!.n).toBe(
     0,
   );
+  expect((await discovery.readMerged(f.trip)).trips[0]).toMatchObject(request.after);
+  expect((await discovery.readMerged()).trips[0]).toMatchObject({
+    name: staleSummary.name, destinations: request.after.destinations,
+  });
   f.reopen();
+  await discovery.replaceSnapshot(f.scope, [{ ...staleSummary, destination: "Other destination" }]);
+  expect((await discovery.readMerged()).trips[0]).toMatchObject({ destination: "Other destination" });
+  expect((await discovery.readMerged()).trips[0]?.destinations).toBeUndefined();
+  await discovery.replaceSnapshot(f.scope, [{ ...staleSummary, name: "New discovery name" }]);
+  expect((await discovery.readMerged()).trips[0]).toMatchObject({
+    name: "New discovery name", destinations: request.after.destinations,
+  });
+  f.sql.prepare("UPDATE sync_operations SET status='CONFLICT' WHERE id=?").run(request.operationId);
+  expect((await discovery.readMerged(f.trip)).trips[0]?.destinations).toEqual([]);
+  f.sql.prepare("UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE id=?").run(request.operationId);
+  await expect(readServerParentMetadataEditBase(f.scope, true)).rejects.toThrow("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
   await repo.acceptMetadataUpdate({
     ...request,
     actorAccountId: f.account,
@@ -1159,6 +1184,11 @@ it("reopens the authorized server parent offline and queues the original Metadat
   expect((await repo.readMetadataEditBase(f.trip)).confirmed?.metadata.name).toBe(
     "Adopted edited",
   );
+  expect((await discovery.readMerged()).trips[0]).toMatchObject({
+    name: "New discovery name", destinations: request.after.destinations,
+  });
+  f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?").run(f.account, f.trip);
+  expect((await discovery.readMerged()).trips[0]?.destinations).toBeUndefined();
   expect(
     f.sql
       .prepare("SELECT status FROM sync_operations WHERE id=?")

@@ -57,7 +57,9 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
  OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE')
  OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK'))
  AND (op.status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING')
- OR (op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED')) ORDER BY op.created_at,op.id`;
+ OR (op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED'))
+ ORDER BY CASE WHEN op.status='COMPLETED' OR op.operation_type='TRIP_NORMAL_READBACK' THEN 1 ELSE 0 END,
+   op.created_at,op.id`;
 export function serverParentQueueKind(
   operation: Row,
 ): "metadata" | "person" | "readback" | null {

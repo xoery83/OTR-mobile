@@ -787,6 +787,7 @@ export const en = {
   "privateProfile.optionalHint":
     "Optional. Use the original characters shown on your travel document.",
   "people.title": "People",
+  "people.titleWithCount": "People ({count})",
   "people.manageMember": "Manage member",
   "people.appointOrganizer": "Make organizer",
   "people.demoteOrganizer": "Remove organizer role",
@@ -4513,6 +4514,7 @@ export const zhHans: Record<MessageKey, string> = {
   "privateProfile.privateHint": "这些姓名为私密信息。旅行昵称单独管理。",
   "privateProfile.optionalHint": "选填，请保留旅行证件上的原文字符。",
   "people.title": "同行人",
+  "people.titleWithCount": "同行人（{count}）",
   "people.manageMember": "管理成员",
   "people.appointOrganizer": "设为组织者",
   "people.demoteOrganizer": "取消组织者身份",

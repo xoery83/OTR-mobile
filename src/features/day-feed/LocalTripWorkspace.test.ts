@@ -2313,14 +2313,12 @@ it("renders newly confirmed remote Trip dates as soon as the owning read finishe
     snapshot: { ...previous, metadataRevision: 2, metadata: { ...metadata, endDate: "2026-12-14" } },
   };
   const held = deferred<typeof current>();
-  const repo = repository();
-  vi.mocked(repo.readMetadataEditBase).mockResolvedValue({ confirmed: previous, pendingOperationIds: [] });
-  state.repo.mockResolvedValue(repo);
-  const readMerged = vi.fn(async () => ({
-    cachedAt: null,
-    trips: [{ ...metadata, id: tripId, createdAt: null, localStatus: null,
-      selectedCoverAssetId: null, remoteListed: true }],
-  }));
+  state.repo.mockResolvedValue(repository());
+  const remoteTrip = {
+    ...metadata, id: tripId, createdAt: null, localStatus: null,
+    selectedCoverAssetId: null, remoteListed: true,
+  };
+  const readMerged = vi.fn(async () => ({ cachedAt: null, trips: [remoteTrip] }));
   state.discovery.mockResolvedValue({ readMerged });
   state.parentMetadataRead.mockReturnValue(held.promise);
   props.tripId = tripId;
@@ -2332,11 +2330,14 @@ it("renders newly confirmed remote Trip dates as soon as the owning read finishe
   expect(state.preparation.metadata.endDate).toBe("2026-12-13");
   const discoveryReads = readMerged.mock.calls.length;
 
+  readMerged.mockResolvedValueOnce({
+    cachedAt: null, trips: [{ ...remoteTrip, ...current.snapshot.metadata }],
+  });
   held.resolve(current);
   await flush();
   render();
   expect(state.preparation.metadata.endDate).toBe("2026-12-14");
-  expect(readMerged).toHaveBeenCalledTimes(discoveryReads);
+  expect(readMerged).toHaveBeenCalledTimes(discoveryReads + 1);
 });
 
 it.each(["success", "cover", "revoked", "switched"])(
@@ -2416,12 +2417,8 @@ it.each(["success", "cover", "revoked", "switched"])(
     }
     if (mode === "revoked") {
       const html = render();
-      expect(html).toContain("tripMetadata.confirmedBaseUnavailable");
-      const frame = state.nodes.find((node) => node.frame)?.frame;
-      expect(frame.notice).toBe("tripMetadata.confirmedBaseUnavailable");
-      expect(frame.noticeAccessibilityRole).toBe("alert");
-      expect(html.indexOf("Cached name")).toBeLessThan(html.indexOf("tripMetadata.confirmedBaseUnavailable"));
-      expect(html.match(/tripMetadata.confirmedBaseUnavailable/g)).toHaveLength(1);
+      expect(html).toContain("Cached name");
+      expect(html).not.toContain("tripMetadata.confirmedBaseUnavailable");
       expect(state.nodes.some((node) => node.label === "tripHome.edit")).toBe(false);
       expect(state.parentMetadataSave).not.toHaveBeenCalled();
       return;

@@ -59,6 +59,7 @@ export function UiFormRow({
   singleLineHint = false,
   label,
   value,
+  accessibilityLabel,
   onPress,
   disabled = false,
   stacked = false,
@@ -75,6 +76,7 @@ export function UiFormRow({
   trailing?: ReactNode;
   label: string;
   value: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   stacked?: boolean;
@@ -114,7 +116,7 @@ export function UiFormRow({
   const field = variant === "field";
   const button = (
     <Pressable
-      accessibilityLabel={`${label}, ${value}`}
+      accessibilityLabel={accessibilityLabel ?? (value ? `${label}, ${value}` : label)}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
@@ -139,7 +141,7 @@ export function UiFormRow({
           {label}
         </UiText>
       )}
-      <UiText
+      {field || value ? <UiText
         numberOfLines={2}
         style={[
           field ? styles.fieldValue : styles.rowValue,
@@ -150,7 +152,7 @@ export function UiFormRow({
         ]}
       >
         {value}
-      </UiText>
+      </UiText> : null}
       {trailing}
     </Pressable>
   );

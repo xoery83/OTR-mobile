@@ -1,5 +1,7 @@
 import { isTripCoverAssetId } from "@/domain/trip/tripCoverAssets";
 import type * as SQLite from "expo-sqlite";
+import type { StructuredTripMetadataSnapshot } from "@/domain/trip/tripStructuredDestinationContract";
+import { createTripMetadataRepository } from "./tripMetadataRepository";
 import type { BuiltInTripCoverId } from "@/domain/trip/types";
 import {
   tripDiscoverySummarySchema,
@@ -37,16 +39,13 @@ export type TripListSummary = TripDiscoverySummary & {
   readonly selectedCoverAssetIdRaw?: string | null;
   readonly personalCoverRevision?: number;
   remoteListed: boolean;
+  destinations?: Readonly<StructuredTripMetadataSnapshot["metadata"]["destinations"]>;
 };
 export type CachedTripList = {
   cachedAt: string | null;
   trips: TripListSummary[];
 };
 
-const cover = (id: string | null): BuiltInTripCoverId | null =>
-  id === "city" || id === "coast" || id === "mountain" || id === "cultural-oldtown"
-    ? id
-    : null;
 const summary = (row: SummaryRow): TripDiscoverySummary => ({
   id: row.id,
   name: row.name,
@@ -95,7 +94,7 @@ export function createTripDiscoveryRepository(
         });
       });
     },
-    async readMerged(): Promise<CachedTripList> {
+    async readMerged(homeTripId?: string): Promise<CachedTripList> {
       const scope = await captureAccountScope(account);
       const snapshot = await database.getFirstAsync<{ refreshed_at: string }>(
         "SELECT refreshed_at FROM trip_discovery_snapshots WHERE account_id=?",
@@ -131,6 +130,31 @@ export function createTripDiscoveryRepository(
           selectedCoverAssetIdRaw: row.selected_cover_asset_id,
           remoteListed: entries.has(row.id),
         });
+      if (remote.length) {
+        const parents = await database.getAllAsync<{ trip_id: string }>(
+          `SELECT trip_id FROM local_trip_metadata_confirmations
+           WHERE account_id=? AND source_kind='CREATE_RECEIPT' GROUP BY trip_id`,
+          scope.accountId,
+        );
+        const metadata = createTripMetadataRepository(database, account, clock);
+        for (const parent of parents) {
+          const entry = entries.get(parent.trip_id);
+          if (!entry || entry.localStatus !== null) continue;
+          const retained = await metadata.readRetainedServerParentEditBase(entry.id).catch(() => null);
+          await assertAccountRequestContext(scope, account);
+          if (!retained) continue;
+          if (entry.id === homeTripId) {
+            entries.set(entry.id, { ...entry, ...retained.displayMetadata });
+          } else if (entry.destination === retained.snapshot.metadata.destination) {
+            // Discovery owns the list's name and dates. Only the structured destination needs its local projection.
+            entries.set(entry.id, {
+              ...entry,
+              destination: retained.displayMetadata.destination,
+              destinations: retained.displayMetadata.destinations,
+            });
+          }
+        }
+      }
       // Raw personal choices only: this overlay never grants photo-read or write authority.
       const ids = [...entries.keys()];
       for (let start = 0; start < ids.length; start += 250) {

@@ -166,19 +166,20 @@ function ScopedMembersSummary({
   const ordered = [...(people ?? [])].sort((left, right) =>
     Number(right.isCurrentActor) - Number(left.isCurrentActor),
   );
-  const preview = ordered.slice(0, 4);
+  const preview = ordered.slice(0, 5);
   const remaining = ordered.length - preview.length;
+  const label = remaining
+    ? t("people.titleWithCount", { count: formatUiNumber(ordered.length) })
+    : t("people.title");
+  const countLabel = people ? t(people.length === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", {
+    count: formatUiNumber(people.length),
+  }) : null;
   return (
     <>
       <UiFormRow
-        label={t("people.title")}
-        value={
-          people
-            ? t(people.length === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", {
-                count: formatUiNumber(people.length),
-              })
-            : t("tripForm.membersUnknown")
-        }
+        label={label}
+        value={people ? "" : t("tripForm.membersUnknown")}
+        accessibilityLabel={countLabel && !remaining ? `${label}, ${countLabel}` : undefined}
         trailing={preview.length ? (
           <View style={styles.avatars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {preview.map((person, index) => {
