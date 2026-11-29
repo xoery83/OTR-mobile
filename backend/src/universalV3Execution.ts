@@ -68,6 +68,7 @@ export function createUniversalV3Execution(deps: {
   // Backpressure only. Durable claim and once-only authority stay with Task/Wake.
   const active = new Set<string>();
   const accountWork = new Set<string>();
+  const acceptsIntake = () => Boolean(deps.ordinaryProvider?.());
 
   async function current(scope: Scope, request: Request, write = false) {
     const ownership = await deps.provision(scope, request, write);
@@ -169,15 +170,16 @@ export function createUniversalV3Execution(deps: {
   return {
     read,
     ordinary: deps.ordinaryProvider !== undefined,
+    acceptsIntake,
     async available(scope: Scope, request: Request) {
       const owner = await current(scope, request, true);
-      if (deps.ordinaryProvider) return Boolean(deps.ordinaryProvider());
+      if (deps.ordinaryProvider) return acceptsIntake();
       await owner.ownership.selectProvider!();
       return true;
     },
     async start(scope: Scope, request: Request) {
       const owner = await current(scope, request, true);
-      if (deps.ordinaryProvider && !deps.ordinaryProvider()) return;
+      if (deps.ordinaryProvider && !acceptsIntake()) return;
       if (
         active.has(owner.taskId) ||
         accountWork.has(scope.accountId) ||
@@ -468,8 +470,8 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       ? value
       : undefined;
   };
-  if (!providerKey() || !(await universalV3DecodersPresent()))
-    throw Error("UNIVERSAL_V3_RUNTIME_CLOSED");
+  // The retained reader only needs the authenticated, pinned store.
+  const decodersReady = Boolean(providerKey()) && await universalV3DecodersPresent();
   const gateway = createSupabaseDevGateway({
     url: env.OTR_DEV_SUPABASE_URL!,
     publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
@@ -518,7 +520,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       stores,
       validateImage: normalizeUniversalV3Image,
       extractPdf: extractUniversalV3Pdf,
-      ordinaryProvider: providerKey,
+      ordinaryProvider: () => decodersReady ? providerKey() : undefined,
       async provision(scope, request, write) {
         const token = /^Bearer ([^\s]+)$/i.exec(
           request.headers.get("Authorization") ?? "",

@@ -83,6 +83,10 @@
 - P2–P5 frozen AI Form composed into current Import/Native hosted source; TYPE_SCOPED P1/P6 attachments **NOT REQUIRED — Owner Product Decision**. UNIVERSAL and ordinary attachment scope retained.
 - Mixed projection keeps valid fields and originals. v2 new submissions keep independent same-Booking Items; v1 preserves original grouping and operation recovery. [Handoff, test scope and remaining gates](ops/lane-c-s14-r22-r23-20261125/DELIVERY_TASK_02.md). Beta/TestFlight **NO GO**.
 
+## R23 readback with the Provider closed · 30 November 2026 NZDT
+
+- A pinned ordinary V3 store can serve existing authorized Batch and execution reads after restart without a Provider key or ready decoders. New or repeated intake and upload requests fail before any application write or dispatch. The SQLite/HTTP cold-read fixture reopens the exact prior result and rejects a second account, new intake and material upload. Formal Shared DEV closure remains open.
+
 ## R22/R23 Import Delivery Task 01 — 29 November 2026 NZDT
 
 - Existing Import candidate reconciled with verified Main `1909b5448`. Isolated receipt-read failures per item, fenced grouped UNKNOWN across Results and Exception Review, and kept evidenced P3 dates through clock conflicts. Original Save and recovery paths retained.

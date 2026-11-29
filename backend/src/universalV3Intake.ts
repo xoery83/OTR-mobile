@@ -365,6 +365,7 @@ export async function universalV3IntakeBoundary(
   if (writes && canWriteTrip) {
     if (!(await canWriteTrip(actor, tripId.data))) return reply(403);
   } else if (!(await canReadTrip(actor, tripId.data))) return reply(404);
+  if (writes && execution?.ordinary && !execution.acceptsIntake()) return reply(503);
   const scope = { accountId: actor, tripId: tripId.data, analysisId: analysisId.data };
   const advance = () =>
     (execution?.ordinary
