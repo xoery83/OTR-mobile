@@ -1,0 +1,1 @@
+Synthetic QA only. Reservation QAONLY-MULTI-42 has two separate flights. QA701 on 18 December 2026: AKL Terminal 2 to WLG, departure 08:20, arrival 09:25 on 18 December 2026, local clocks. QA702 on 20 December 2026: WLG to CHC; no departure or arrival time is provided. No passenger, ticket price or verified Flight service is supplied.

@@ -1,4 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { formRequest } from "@/domain/intelligence/aiFormContracts";
 import { aiFormFileMaterials } from "./aiFormMaterial";
 
 const raster = vi.hoisted(() =>
@@ -51,3 +54,51 @@ it("sends the original PDF by default and renders only explicitly chosen pages",
     { kind: "PDF", data: "JVBERg==" },
   ]);
 });
+
+it.each(["P2", "P3", "P4", "P5"] as const)(
+  "encodes the current %s TYPE_SCOPED fixture through the normal request contract",
+  async (family) => {
+    const root = new URL(
+      "../../docs/ops/lane-c-s14-r22-r23-20261125/r22-fixtures/",
+      import.meta.url,
+    );
+    const manifest = JSON.parse(readFileSync(new URL("MANIFEST.json", root), "utf8")) as {
+      inputs: {
+        family: string;
+        file: string;
+        bytes: number;
+        sha256: string;
+        mediaType: "text/plain" | "application/pdf" | "image/png";
+      }[];
+    };
+    const fixture = manifest.inputs.find((input) => input.family === family)!;
+    const bytes = readFileSync(new URL(fixture.file, root));
+    expect(bytes.length).toBe(fixture.bytes);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(fixture.sha256);
+    const before = Uint8Array.from(bytes);
+    const title = fixture.file.split("/").at(-1)!;
+    const rasterCalls = raster.mock.calls.length;
+    const materials =
+      fixture.mediaType === "text/plain"
+        ? [{ id: "text", kind: "TEXT", label: title, text: bytes.toString("utf8") }]
+        : await aiFormFileMaterials(
+            { title, mediaType: fixture.mediaType, bytes },
+            "",
+            5,
+          );
+    const request = formRequest.parse({
+      version: "otr.form-assist/1",
+      requestId: `fixture-${family}`,
+      formId: "current-form",
+      family,
+      binding: { mode: "CREATE" },
+      materials,
+    });
+    expect(request.materials).toHaveLength(1);
+    const encoded = request.materials[0];
+    if (encoded.kind === "TEXT") expect(encoded.text).toBe(bytes.toString("utf8").trim());
+    else expect(Buffer.from(encoded.data, "base64")).toEqual(bytes);
+    expect(Uint8Array.from(bytes)).toEqual(before);
+    expect(raster.mock.calls.length).toBe(rasterCalls);
+  },
+);

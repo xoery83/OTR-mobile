@@ -1,0 +1,75 @@
+{
+  "status": "PREPARED_NOT_EXECUTED",
+  "synthetic": true,
+  "historicalPhaseBBytesReused": false,
+  "inputs": [
+    {
+      "family": "P2",
+      "file": "qa-flight-input.txt",
+      "mediaType": "text/plain",
+      "bytes": 337,
+      "sha256": "54c03473b4c969f3e85f3900712a978e5f8e555c9f945f769a635f9bd8cfda8a"
+    },
+    {
+      "family": "P3",
+      "file": "output/pdf/qa-stay-confirmations.pdf",
+      "mediaType": "application/pdf",
+      "bytes": 2981,
+      "sha256": "c3b716287a7a34b6d3b7c0fe6baf809da356ef263a85cd492b43c29614597e79"
+    },
+    {
+      "family": "P4",
+      "file": "qa-rental-confirmation.png",
+      "mediaType": "image/png",
+      "bytes": 82073,
+      "sha256": "027b089dfc6baa227b56857d06da9d54e15f3ea2d7829c225b0e2f9358ce0bec"
+    },
+    {
+      "family": "P5",
+      "file": "qa-transport-input.txt",
+      "mediaType": "text/plain",
+      "bytes": 413,
+      "sha256": "4a80650ce814e208d0bc5ccaee3f65e6fb87c08d088f1bbaf25877a25f7d2720"
+    }
+  ],
+  "mixedOriginalsManifest": "/Users/xoery/Project/otr-mobile-import/native-phase1-receipts-20261122/S14_BUILD84_MIXED_FIXTURE_MANIFEST.json",
+  "mixedOriginalBytesVerified": true,
+  "proposedCapsNotAuthorization": {
+    "mixedInterpretation": 1,
+    "typeScopedP2": 1,
+    "typeScopedP3": 1,
+    "typeScopedP4": 1,
+    "typeScopedP5": 1,
+    "optionalFlightSearch": 1,
+    "optionalFlightCompletion": 1,
+    "allStepsMaximum": 7
+  },
+  "providerCalls": 0,
+  "businessWrites": 0,
+  "approvedAccountId": null,
+  "approvedTripId": null,
+  "totalUSD": null,
+  "timeWindow": null,
+  "expectations": {
+    "P2": [
+      "Two independent flights despite shared reservation reference.",
+      "No clocks for QA702, no assumed timezone, participant or price."
+    ],
+    "P3": [
+      "Two independent stays despite shared reference.",
+      "Harbour House check-in window is not a planned arrival time.",
+      "South Wharf Lodge explicit planned arrival is 19:00."
+    ],
+    "P4": [
+      "Different pickup and return locations.",
+      "Supplier/booked category remain source information where Create fields do not own them.",
+      "No actual vehicle or number plate."
+    ],
+    "P5": [
+      "Ferry and cable car remain independent.",
+      "Arrival date remains unknown; boarding cutoff is not departure.",
+      "Unsupported cable-car type remains an observation, never guessed as TRAIN."
+    ]
+  },
+  "acceptance": "Normal user Analyze, user Review/Confirm, original Save, independent owning readback, cold original and per-item/batch outcome verification. No Provider or write authority from this manifest."
+}
