@@ -20,6 +20,10 @@ BEGIN
    $a$counts->'files'<>'0'::jsonb OR counts->'fileBytes'<>'0'::jsonb OR counts->'liveDrafts'<>'0'::jsonb$a$,
    $b$(request->'contractVersion'='1'::jsonb AND (counts->'files'<>'0'::jsonb OR counts->'fileBytes'<>'0'::jsonb OR counts->'liveDrafts'<>'0'::jsonb))
        OR (counts->>'files')::bigint>1000 OR (counts->>'fileBytes')::bigint>104857600$b$),
+  ('confirm_and_issue(uuid,jsonb,boolean)',
+   $a$(counts->>'trips')::bigint<1$a$,
+   $b$((counts->>'trips')::bigint<1 AND
+       (request->'contractVersion' IS DISTINCT FROM '2'::jsonb OR (counts->>'liveDrafts')::bigint<1))$b$),
   ('seal_stage(uuid,text,text)',
    $a$preparation->>'schemaId' IS DISTINCT FROM 'otr.auth.guest-adoption-recovery/3'
  OR preparation->'drafts' IS DISTINCT FROM '[]'::jsonb$a$,
@@ -45,6 +49,9 @@ BEGIN
        source->>'adoptionId' IS DISTINCT FROM g.adoption_id::text
        OR source->>'targetAccountId' IS DISTINCT FROM actor::text
        OR source->>'inventorySha256' IS DISTINCT FROM g.inventory_sha256))$b$),
+  ('seal_stage(uuid,text,text)',
+   $a$(SELECT sum(1+jsonb_array_length(t->'people')) FROM jsonb_array_elements(source->'trips') t)$a$,
+   $b$(SELECT coalesce(sum(1+jsonb_array_length(t->'people')),0) FROM jsonb_array_elements(source->'trips') t)$b$),
   ('receipt_request_grant(uuid,jsonb)',
    $a$OR request->'contractVersion' IS DISTINCT FROM '1'::jsonb$a$,
    $b$OR request->'contractVersion' NOT IN ('1'::jsonb,'2'::jsonb)$b$),
@@ -60,6 +67,13 @@ BEGIN
    $a$'otr-auth-guest-adoption-receipt-v1'||chr(10)$a$,
    $b$(CASE request->>'contractVersion' WHEN '2' THEN 'otr-auth-guest-adoption-receipt-v2'
        ELSE 'otr-auth-guest-adoption-receipt-v1' END)||chr(10)$b$),
+  ('publish(uuid,jsonb,text)',
+   $a$IF jsonb_array_length(summaries)<1$a$,
+   $b$IF (jsonb_array_length(summaries)<1 AND (
+     request->'contractVersion' IS DISTINCT FROM '2'::jsonb
+     OR jsonb_array_length(((s.plan_text::jsonb#>>'{preparation,canonicalText}')::jsonb)->'drafts') IS DISTINCT FROM
+       (s.plan_text::jsonb#>>'{grant,resources,liveDrafts}')::int
+     OR (s.plan_text::jsonb#>>'{grant,resources,liveDrafts}')::int<1))$b$),
   ('publish(uuid,jsonb,text)',
    $a$'schemaId','otr.auth.guest-adoption-receipt/1'$a$,
    $b$'schemaId',CASE request->>'contractVersion'

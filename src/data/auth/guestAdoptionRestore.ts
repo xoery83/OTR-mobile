@@ -7,7 +7,7 @@ import { refreshTripDiscovery } from "../sync/tripDiscoveryTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { qualifyGuestAdoptionReceiptForRecovery } from "./guestAdoptionReceiptQualification";
-import { guestAdoptionPreparationSchema } from "./guestAdoptionPreparation";
+import { guestAdoptionPreparationSchema, assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import {
   guestSourceCheckpointSchema,
   guestTripP1RecordsSchema,
@@ -85,6 +85,11 @@ export async function preparePublishedGuestCaptureSession(
   reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
   capture: Pick<ReturnType<typeof createGuestCaptureAdoptionRecovery>, "read" | "publication" | "resume">,
   ports: GuestAdoptionV2RecoveryPorts,
+  bindCreateDrafts?: (
+    lease: AccountTransitionLease,
+    targetAccountId: string,
+    restored: Awaited<ReturnType<ReturnType<typeof createGuestCaptureAdoptionRecovery>["resume"]>>["restored"],
+  ) => Promise<void>,
 ) {
   const binding = guestCaptureBindingSchema.parse(bindingInput);
   await ports.assertCurrent();
@@ -94,8 +99,9 @@ export async function preparePublishedGuestCaptureSession(
       preparation.targetAccountId !== binding.targetAccountId ||
       preparation.adoptionId !== binding.adoptionId)
     throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
-  // The draft checkpoint preserves the source copy, but has no destination draft installer.
-  if (preparation.drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+  const hasDrafts = preparation.drafts.length > 0;
+  if (hasDrafts && !bindCreateDrafts) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+  assertGuestAdoptionCreateDrafts(preparation.drafts);
   if (!capture.publication) throw Error("GUEST_ADOPTION_ORIGINAL_PUBLICATION_REQUIRED");
   const { partition } = await readGuestCapturePreparation(preparation);
   const receipt = await capture.publication.recover();
@@ -120,7 +126,13 @@ export async function preparePublishedGuestCaptureSession(
     { contractVersion: 2, ...binding, inventorySha256: preparation.inventorySha256 },
     { receipt, planSha256: receipt.planSha256 }, ports);
   await ports.assertCurrent();
-  return Object.freeze({ binding, qualifyLocalCache: core.qualifyLocalCache });
+  return Object.freeze({
+    binding,
+    async qualifyLocalCache(lease: AccountTransitionLease) {
+      await core.qualifyLocalCache(lease);
+      if (hasDrafts) await bindCreateDrafts!(lease, binding.targetAccountId, restored);
+    },
+  });
 }
 
 async function restorePublishedCore(

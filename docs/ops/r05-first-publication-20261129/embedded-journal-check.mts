@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { fixture, seal } from "../../../backend/src/guestAdoptionCompositePlan.fixture";
+import { draftEntries, fixture, seal } from "../../../backend/src/guestAdoptionCompositePlan.fixture";
 import { prepareGuestAdoptionCompositePlan } from "../../../backend/src/guestAdoptionCompositePlan";
 import { validateGuestAdoptionReceiptV2 } from "../../../src/domain/auth/guestAdoptionReceiptV2";
 import { mapGuestAdoptionCommandIdentity } from "../../../src/domain/auth/guestAdoptionIdentityMapping";
@@ -14,6 +14,7 @@ if (!modulePath) throw Error("OWNED_IN_PROCESS_POSTGRES_MODULE_REQUIRED");
 const { PGlite } = await import(modulePath);
 // Always in-process memory, never a network connection or an existing database.
 const db = new PGlite();
+const draftOnly = process.argv.includes("--draft-only");
 const parent = "docs/ops/auth-phase1-20261028/composite-publication-candidate";
 const delta = "docs/ops/r05-first-publication-20261129/guest-adoption-v2.local.sql";
 const source = (name: string) => readFileSync(name, "utf8");
@@ -76,11 +77,17 @@ try {
     ownerPersonId = randomUUID();
   const original = f.body.trips[0],
     tripId = original.create.tripId;
+  const tripIds = draftOnly ? [] : [tripId];
+  const emptyTotals = { trips: 0, people: 0, p1Items: 0, queueOperations: 0 };
+  const resources = draftOnly
+    ? { trips: 0, people: 0, items: 0, files: 0, fileBytes: 0, liveDrafts: 1 }
+    : f.grant.resources;
   const { sourceTablesSha256: _tables, ...records } = f.body;
   const registrySha256 = "a".repeat(64),
     sqliteVersion = 83;
   const projection = seal({
     ...records,
+    ...(draftOnly ? { trips: [], totals: emptyTotals } : {}),
     ...binding,
     schemaId: "otr.auth.guest-trip-p1-source/2",
     capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
@@ -95,7 +102,7 @@ try {
     sourceSqliteVersion: sqliteVersion,
     registryQualificationSha256: registrySha256,
     serverProjectionSha256: projection.sha256,
-    trips: [{ sourceTripId: tripId, destinationTripId: tripId }],
+    trips: tripIds.map((id) => ({ sourceTripId: id, destinationTripId: id })),
     payloads: [],
     captures: [],
     batches: [],
@@ -116,8 +123,8 @@ try {
     checkpoint: "PREPARED",
     partition,
     source: projection,
-    tripIds: [tripId],
-    drafts: [],
+    tripIds,
+    drafts: draftOnly ? [draftEntries(f)[1]] : [],
   });
   await db.query("INSERT INTO auth.users VALUES($1,false),($2,false)", [actor, other]);
   await db.exec("UPDATE otr_auth_guest_composite.policy SET enabled=true");
@@ -139,10 +146,21 @@ try {
   };
   const call = async (sql: string, params: unknown[]) =>
     (await db.query(sql, params)).rows[0].value;
+  if (draftOnly) {
+    for (const contractVersion of [1, 2]) {
+      await assert.rejects(
+        gateway(() => call(
+          "SELECT otr_auth_guest_composite.confirm_and_issue($1::uuid,$2::jsonb,true) AS value",
+          [actor, JSON.stringify({ ...expected, contractVersion, resources: { ...resources, liveDrafts: 0 } })],
+        )),
+        /AUTH_ADOPTION_DATASET_UNSUPPORTED/,
+      );
+    }
+  }
   const grant = await gateway(() =>
     call(
       "SELECT otr_auth_guest_composite.confirm_and_issue($1::uuid,$2::jsonb,true) AS value",
-      [actor, JSON.stringify({ ...expected, resources: f.grant.resources })],
+      [actor, JSON.stringify({ ...expected, resources })],
     ),
   );
   const plan = await prepareGuestAdoptionCompositePlan(
@@ -155,7 +173,7 @@ try {
           ...binding,
           serverProjectionSha256: projection.sha256,
           manifestSha256: manifest.sha256,
-          tripIds: [tripId],
+          tripIds,
         };
       },
       async qualifyRegistry() {
@@ -261,7 +279,7 @@ try {
       );
       // These rows stand in for the owning Trip/Item writes. The separate
       // application test runs the real Core executor against the frozen plan.
-      await asAdmin(async () => {
+      if (!draftOnly) await asAdmin(async () => {
         await db.query("INSERT INTO public.trips VALUES($1,$2,$3,$4,$5,$6,NULL)", [
           tripId,
           actor,
@@ -321,13 +339,17 @@ try {
   const verified = await validateGuestAdoptionReceiptV2(first, expected, hash);
   assert.equal(verified.outcome, "PUBLISHED");
   assert.equal(verified.planSha256, plan.sha256);
-  assert.equal(verified.trips[0].ownerPersonId, ownerPersonId);
-  assert(
-    verified.trips[0].operations.some(
-      (op) =>
-        op.operationId === originalOperation && op.domainReceiptId === domainReceiptId,
-    ),
-  );
+  if (draftOnly) {
+    assert.deepEqual(verified.trips, []);
+  } else {
+    assert.equal(verified.trips[0].ownerPersonId, ownerPersonId);
+    assert(
+      verified.trips[0].operations.some(
+        (op) =>
+          op.operationId === originalOperation && op.domainReceiptId === domainReceiptId,
+      ),
+    );
+  }
   await gateway(async () => {
     const status = await call(
       "SELECT otr_auth_guest_composite.status($1::uuid,$2::jsonb) AS value",
@@ -353,6 +375,10 @@ try {
     "SELECT count(*)::int AS count FROM otr_auth_guest_composite.terminal_receipts",
   );
   assert.equal(rows.rows[0].count, 1);
+  if (draftOnly) {
+    const trips = await db.query("SELECT count(*)::int AS count FROM public.trips");
+    assert.equal(trips.rows[0].count, 0);
+  }
   console.log(
     "PASS exact SQL delta on embedded PostgreSQL: stage/first publish/status/original receipt, IDs and version/account fences (synthetic owning rows)",
   );

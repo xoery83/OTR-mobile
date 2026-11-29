@@ -23,6 +23,7 @@ import { coreClosedCapabilities } from "@/domain/trip/tripCoreV2Commands";
 import type { TripCreateTransport } from "../sync/tripCreateTransport";
 import type { CoreSyncTransport } from "../sync/tripCoreV2SyncWorker";
 import { createTripRepository } from "./tripRepository";
+import * as adoptedEditorDrafts from "./adoptedEditorDraftRepository";
 import { createLedgerExpenseRepository } from "./ledgerExpenseRepository";
 import { createLedgerReportingRepository } from "./ledgerReportingRepository";
 import { createLedgerReadRepository } from "./ledgerReadRepository";
@@ -156,6 +157,31 @@ const input = () => ({
   startDate: "2027-01-15",
   endDate: "2027-01-18",
 });
+it("uses the original retained Trip slot inside the owning Save and refuses a slot retired first", async () => {
+  const f = local();
+  const create = input();
+  const adoptedDraftSlot = { adoptionId: randomUUID(), id: randomUUID(), sha256: "a".repeat(64) };
+  const readTripCreateWithinGate = vi.fn()
+    .mockRejectedValueOnce(Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED"))
+    .mockResolvedValue({ value: { operation: { tripId: create.tripId, operationId: create.operationId } } });
+  const port = vi.spyOn(adoptedEditorDrafts, "openAdoptedEditorDraftRepository").mockResolvedValue({
+    readTripCreateWithinGate, bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
+    readTripCreate: vi.fn(), listP1Creates: vi.fn(), readP1CreateWithinGate: vi.fn(), dismiss: vi.fn(),
+  });
+  try {
+    await expect(f.repo.createTrip({ ...create, adoptedDraftSlot })).rejects.toThrow("SLOT_CHANGED");
+    expect(await f.repo.getTrip(create.tripId)).toBeNull();
+    const saved = await f.repo.createTrip({ ...create, adoptedDraftSlot });
+    expect(saved.id).toBe(create.tripId);
+    expect(readTripCreateWithinGate).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: accountA }), adoptedDraftSlot,
+    );
+  } finally {
+    port.mockRestore();
+  }
+});
+
+
 it("local Trip→save→open→P1/P3 pending→real file close/reopen preserves UUIDs without inventing admission or finances", async () => {
   const folder = mkdtempSync(join(tmpdir(), "otr-trip-local-"));
   folders.push(folder);

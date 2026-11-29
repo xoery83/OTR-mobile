@@ -7,6 +7,7 @@ import {
   validateGuestAdoptionCancellationReceipt,
   type GuestAdoptionReceipt,
 } from "./guestAdoptionReceipt";
+import { validateGuestAdoptionReceiptV2 } from "./guestAdoptionReceiptV2";
 const hash = async (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 function fixture() {
@@ -83,6 +84,23 @@ it("validates an immutable publication long after its operational grant lifetime
   expect(
     (await validateGuestAdoptionReceipt(await seal(f.body), f.expected, hash)).outcome,
   ).toBe("PUBLISHED");
+});
+it("validates an original v2 publication for a local-only draft partition with no saved Trips", async () => {
+  const f = fixture();
+  const body = {
+    ...f.body,
+    contractVersion: 2 as const,
+    schemaId: "otr.auth.guest-adoption-receipt/2" as const,
+    trips: [],
+  };
+  const receipt = {
+    ...body,
+    receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body, hash),
+  };
+  const expected = { ...f.expected, contractVersion: 2 as const };
+  await expect(validateGuestAdoptionReceiptV2(receipt, expected, hash)).resolves.toEqual(receipt);
+  await expect(validateGuestAdoptionReceipt(await seal({ ...f.body, trips: [] }), f.expected, hash))
+    .rejects.toThrow();
 });
 it("decodes a cancellation before source staging without inventing a preparation hash", async () => {
   const f = fixture();

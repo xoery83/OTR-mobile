@@ -6,6 +6,7 @@ import {
 import { openGuestLocalWorkspace, type GuestLocalWorkspace } from "./guestLocalWorkspace";
 import { guestP1DraftInventory } from "./guestP1DraftInventory";
 import { guestTripDraftInventory } from "./guestTripDraftInventory";
+import { assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import { verifyGuestAdoptionDrafts } from "./guestAdoptionRecovery";
 import { hasGuestPublicationHold } from "./guestPublicationHold";
 import { guestCensusTablesSha256 } from "./guestRegisteredFileQualification";
@@ -157,8 +158,8 @@ export function createGuestHandoffInventory(deps: {
         originalPreparation?: Parameters<Vault["prepareInertCapture"]>[2],
       ) {
         const handoff = await withFrozen(({ vault, drafts }) => {
-          if (drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-          return vault.prepareInertCapture(target, [], originalPreparation);
+          assertGuestAdoptionCreateDrafts(drafts);
+          return vault.prepareInertCapture(target, [...drafts], originalPreparation);
         });
         return Object.freeze({ ...handoff, async assertCurrent() {
           await handoff.assertCurrent();

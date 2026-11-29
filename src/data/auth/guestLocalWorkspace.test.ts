@@ -3062,6 +3062,45 @@ it("does not fall back with an orphan v2 publication marker or open a Guest data
   expect(f.open).not.toHaveBeenCalled();
 });
 
+it("prepares an unsaved Trip Create from real Guest SQLite without inventing a saved Trip", async () => {
+  await useRegisteredGuestSchema(83);
+  const f = fixture();
+  const openWorkspace = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    recoveryFiles: () => f.files,
+    async assertNoGuestExternalFiles() {},
+    submissionReader: owner => ({
+      async read() { await owner.assertCurrent(); return null; },
+      async inventory() { await owner.assertCurrent(); return []; },
+    }),
+  });
+  const tripDrafts = createGuestTripDraftInventory(async () => {});
+  const operation = { tripId: randomUUID(), operationId: randomUUID() };
+  const snapshot = {
+    schemaId: "otr.auth.guest-trip-draft/1" as const,
+    mode: "CREATE" as const, tripId: operation.tripId, draftId: randomUUID(),
+    value: { operation, name: "  Unfinished trip  ", start: "2026-", end: "",
+      destinations: [], selfNickname: "", knownSelfName: "", travelers: [] },
+  };
+  tripDrafts.register({
+    freeze: () => ({ snapshot, isCurrent: () => true, resume: vi.fn() }),
+  });
+  const handoff = await createGuestHandoffInventory({
+    openWorkspace, tripDrafts, p1Drafts: createGuestP1DraftInventory(async () => {}),
+  }).prepareInertCapture({ adoptionId: randomUUID(), targetAccountId: randomUUID() });
+  try {
+    expect(handoff.preflight.resources).toEqual({
+      trips: 0, people: 0, items: 0, files: 0, fileBytes: 0, liveDrafts: 1,
+    });
+    expect(handoff.preparation.tripIds).toEqual([]);
+    expect(JSON.parse(handoff.preparation.drafts[0].canonicalText)).toEqual(snapshot);
+    expect(f.opened[0].sql.prepare("SELECT count(*) AS n FROM sync_operations").get()?.n).toBe(0);
+  } finally {
+    await handoff.resumeGuestBeforePublication();
+  }
+});
+
 it("runs the v2 login factory against the original Guest and target SQLite with only the original publication reads", async () => {
   await useRegisteredGuestSchema(83);
   const f = fixture();
@@ -3102,12 +3141,25 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
   const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
   await guest.trips.createTrip(trip);
   const original = await captureFixture(f);
+  const p1 = await guest.plan.createDraft(trip.tripId);
+  const live = createGuestP1DraftInventory(async () => {});
+  live.register({
+    freeze: () => ({
+      snapshot: { schemaId: "otr.auth.guest-p1-draft/1", tripId: trip.tripId, itemId: p1.itemId,
+        mode: "CREATE", fields: { ...p1.fields, title: "  原草稿  " },
+        initialFields: p1.fields, firstAttempt: null, placeSelection: null },
+      isCurrent: () => true,
+      resume: vi.fn(),
+    }),
+  });
   const originalDatabase = readFileSync(f.databasePath);
   const handoff = await createGuestHandoffInventory({
     openWorkspace: async () => guest,
     tripDrafts: createGuestTripDraftInventory(async () => {}),
-    p1Drafts: createGuestP1DraftInventory(async () => {}),
+    p1Drafts: live,
   }).prepareInertCapture({ adoptionId: binding.adoptionId, targetAccountId: scope.accountId });
+  expect(handoff.preflight.resources.liveDrafts).toBe(1);
+  expect(handoff.preparation.drafts[0].id).toBe(p1.itemId);
   const checkpoint = createGuestCaptureAdoptionCheckpoint({
     binding, files: f.files, assertCurrent: async () => {}, ...handoff.prepublishQualification,
   });
@@ -3144,10 +3196,18 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
   const status = vi.fn(async () => published);
   const recoverReceipt = vi.fn(async () => receipt);
   const forbidden = vi.fn(async (): Promise<never> => { throw Error("NO_NEW_ORIGINAL_OPERATION"); });
+  const { createAdoptedEditorDraftRepository } = await import("../repositories/adoptedEditorDraftRepository");
+  const draftStorage = new Map<string, string>();
+  const adoptedDrafts = createAdoptedEditorDraftRepository({
+    async getItem(key) { return draftStorage.get(key) ?? null; },
+    async setItem(key, value) { draftStorage.set(key, value); },
+  }, async () => scope.accountId, () => f.files);
+  const bindCreateDrafts = vi.fn(adoptedDrafts.bindDuringInstall);
   const prepareLogin = createPublishedGuestCaptureLogin({
     withSource: workspace.withCaptureSourceForPublicationRecovery,
     async openTarget() { return target; },
     targetFiles: submissionReader,
+    bindCreateDrafts,
     transport: () => ({
       v2: { preflight: forbidden, stage: forbidden, publish: forbidden, cancel: forbidden, status, receipt: recoverReceipt },
       targetReads: {
@@ -3178,9 +3238,18 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
       .toEqual([{ id: original.payloadId, sha256: original.sha256, bytes: original.bytes }]);
     expect(targetSql.prepare("SELECT count(*) n FROM sync_operations").get()).toEqual({ n: 0 });
     const requestCount = status.mock.calls.length;
+    expect(bindCreateDrafts).not.toHaveBeenCalled();
+    expect(await adoptedDrafts.listP1Creates(scope, trip.tripId)).toEqual([]);
     const lease = await beginAccountTransition();
     try { await expect(retry.qualifyLocalCache(lease)).resolves.toBeUndefined(); }
     finally { endAccountTransition(lease); }
+    expect(bindCreateDrafts).toHaveBeenCalledExactlyOnceWith(lease, scope.accountId,
+      expect.objectContaining({ adoptionId: binding.adoptionId, receiptId: receipt.receiptId,
+        checkpoint: "CAPTURE_RESTORED" }));
+    expect(await adoptedDrafts.listP1Creates({ ...scope, generation: getAccountGeneration() }, trip.tripId))
+      .toEqual([{ slot: { id: p1.itemId, adoptionId: binding.adoptionId,
+        sha256: handoff.preparation.drafts[0].sha256 },
+        snapshot: expect.objectContaining({ itemId: p1.itemId, fields: expect.objectContaining({ title: "  原草稿  " }) }) }]);
     expect(status).toHaveBeenCalledTimes(requestCount);
     expect(forbidden).not.toHaveBeenCalled();
     expect(readFileSync(f.databasePath)).toEqual(originalDatabase);

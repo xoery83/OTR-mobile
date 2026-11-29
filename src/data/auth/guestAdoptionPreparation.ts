@@ -6,6 +6,7 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { guestSourceCheckpointSchema } from "./guestTripP1SourceSchema";
 
+const editorDraftSnapshotSchema = z.union([draft, guestTripDraftSnapshotSchema]);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const draftEntry = z.strictObject({
   id: coreUuid,
@@ -86,7 +87,7 @@ async function verifyDraftEntries(
     const body = (
       p1Only
         ? draft
-        : z.union([draft, guestTripDraftSnapshotSchema])
+        : editorDraftSnapshotSchema
     ).parse(JSON.parse(entry.canonicalText));
     const isP1 = body.schemaId === "otr.auth.guest-p1-draft/1";
     const id = isP1 ? body.itemId : body.draftId;
@@ -110,5 +111,13 @@ async function verifyDraftEntries(
       (await sha(entry.canonicalText)) !== entry.sha256
     )
       throw Error("GUEST_ADOPTION_RECOVERY_DRAFT_PIN");
+  }
+}
+
+// Target editors currently restore only unsaved creates. Unknown modes remain in Guest.
+export function assertGuestAdoptionCreateDrafts(drafts: readonly { canonicalText: string }[]) {
+  for (const entry of drafts) {
+    const snapshot = editorDraftSnapshotSchema.parse(JSON.parse(entry.canonicalText));
+    if (snapshot.mode !== "CREATE") throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
   }
 }

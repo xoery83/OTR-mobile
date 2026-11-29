@@ -1,3 +1,4 @@
+import * as adoptedDrafts from "./adoptedEditorDraftRepository";
 import type { SQLiteBindValue } from "expo-sqlite";
 import { noteGuestPublicationRequested } from "../auth/guestPublicationHold";
 import { createManualRentalRepository } from "./manualRentalRepository";
@@ -2047,4 +2048,47 @@ it("keeps Account and revision fences when accepting IMPORT P1 proof", async () 
   );
   f.switchAccount();
   await expect(f.importedRepo.read(f.tripId, f.itemId, f.revision)).rejects.toThrow();
+});
+
+it("restores an adopted P1 draft in the normal target repository without enqueueing until Save", async () => {
+  const f = await acceptedPlanFixture(false, false, "P1", true);
+  const before = await f.coreDatabase.getFirstAsync("SELECT count(*) AS n FROM trip_core_pending_intents");
+  const reserved = randomUUID();
+  const ordinary = await f.repo().createDraft(f.tripId);
+  const snapshot = {
+    schemaId: "otr.auth.guest-p1-draft/1" as const, mode: "CREATE" as const,
+    tripId: f.tripId, itemId: reserved, fields: { ...ordinary.fields, title: " Preserved draft " },
+    initialFields: ordinary.fields, firstAttempt: null, placeSelection: null,
+  };
+  const slot = { adoptionId: randomUUID(), id: reserved, sha256: "d".repeat(64) };
+  let dismissed = false;
+  const readP1CreateWithinGate = vi.fn(async (_scope, _trip, selected: typeof slot) => {
+    if (dismissed || selected.id !== slot.id) throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    return snapshot;
+  });
+  const port = vi.spyOn(adoptedDrafts, "openAdoptedEditorDraftRepository").mockResolvedValue({
+    readP1CreateWithinGate, listP1Creates: vi.fn(), bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
+    readTripCreate: vi.fn(), readTripCreateWithinGate: vi.fn(), dismiss: vi.fn(),
+  });
+  try {
+    f.reopenDatabase();
+    const repo = f.repo();
+    await expect(repo.restoreAdoptedCreateDraft(f.tripId, { ...slot, id: randomUUID() }))
+      .rejects.toThrow("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    const restored = await repo.restoreAdoptedCreateDraft(f.tripId, slot);
+    expect(restored.itemId).toBe(reserved);
+    expect(restored.fields).toEqual(snapshot.fields);
+    expect(restored.initialFields).toEqual(snapshot.initialFields);
+    expect(await f.coreDatabase.getFirstAsync("SELECT count(*) AS n FROM trip_core_pending_intents")).toEqual(before);
+    dismissed = true;
+    await expect(repo.save(restored, { ...snapshot.fields, startDate: "2026-12-30" }))
+      .rejects.toThrow("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    expect(await f.coreDatabase.getFirstAsync("SELECT count(*) AS n FROM trip_core_pending_intents")).toEqual(before);
+    dismissed = false;
+    const saved = await repo.save(restored, { ...snapshot.fields, startDate: "2026-12-30" });
+    expect(saved.itemId).toBe(reserved);
+    await expect(repo.restoreAdoptedCreateDraft(f.tripId, slot)).rejects.toThrow("ITEM_EXISTS");
+  } finally {
+    port.mockRestore();
+  }
 });

@@ -7,6 +7,7 @@ import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createGuestCaptureAdoptionRecovery } from "./guestCaptureAdoptionRecovery";
 import { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { preparePublishedGuestCaptureSession } from "./guestAdoptionRestore";
+import { assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import { createGuestDatasetCensus } from "./guestDatasetCensus";
 import { withGuestCaptureSourceForPublicationRecovery } from "./guestLocalWorkspace";
 import {
@@ -25,6 +26,7 @@ export function createPublishedGuestCaptureLogin(deps: {
     ...args: Parameters<typeof createGuestAdoptionTransport>
   ): Pick<ReturnType<typeof createGuestAdoptionTransport>, "v2" | "targetReads">;
   targetFiles: typeof createScopedImportSubmissionReader;
+  bindCreateDrafts?: Parameters<typeof preparePublishedGuestCaptureSession>[5];
 }) {
   return async function preparePublishedGuestCaptureLogin(input: Binding, signal?: AbortSignal) {
     const binding = guestCaptureBindingSchema.parse(input);
@@ -34,8 +36,9 @@ export function createPublishedGuestCaptureLogin(deps: {
     checkSignal();
     return deps.withSource(binding, async source => {
       const prepared = await readGuestCapturePreparation(source.preparation);
-      if (prepared.preparation.drafts.length)
+      if (prepared.preparation.drafts.length && !deps.bindCreateDrafts)
         throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+      assertGuestAdoptionCreateDrafts(prepared.preparation.drafts);
       const manifest = guestCaptureHandoffSchema.parse(prepared.manifest);
       const transport = deps.transport(source.scope, binding, { signal });
       const reads = transport.targetReads;
@@ -62,7 +65,10 @@ export function createPublishedGuestCaptureLogin(deps: {
             id: sourcePayloadId, sha256, bytes: byteCount,
           })),
         },
-        liveDrafts: { status: "COMPLETE", entries: [] },
+        liveDrafts: {
+          status: "COMPLETE",
+          entries: prepared.preparation.drafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
+        },
       }, "INERT_CAPTURE");
       if (!original.readyForServerPreflight ||
           original.inventorySha256 !== prepared.preparation.inventorySha256 ||
@@ -154,7 +160,7 @@ export function createPublishedGuestCaptureLogin(deps: {
       return preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
         assertCurrent: assertSource,
         ...qualification,
-      });
+      }, deps.bindCreateDrafts);
     });
   }
 }
@@ -164,4 +170,20 @@ export const preparePublishedGuestCaptureLogin = createPublishedGuestCaptureLogi
   openTarget: openDatabase,
   transport: createGuestAdoptionTransport,
   targetFiles: createScopedImportSubmissionReader,
+  async bindCreateDrafts(lease, targetAccountId, restored) {
+    const [
+      { guestVerificationSession },
+      { openAdoptedEditorDraftRepository },
+    ] = await Promise.all([
+      import("./authRepository"), import("../repositories/adoptedEditorDraftRepository"),
+    ]);
+    const verified = await guestVerificationSession.readForTransition({
+      sourceGuestLocalId: restored.sourceGuestLocalId,
+      targetAccountId,
+      adoptionId: restored.adoptionId,
+    }, lease);
+    if (verified.status !== "SESSION" || verified.session.identity?.userId !== targetAccountId)
+      throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
+    await (await openAdoptedEditorDraftRepository()).bindDuringInstall(lease, targetAccountId, restored);
+  },
 });

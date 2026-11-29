@@ -13,7 +13,11 @@ import {
   readApplePlaceTimeZoneHint,
   type PlaceSearchBinding,
 } from "@/data/places/applePlaceProvider";
-import { captureAccountScope } from "@/data/auth/accountRequestContext";
+import {
+  openAdoptedEditorDraftRepository,
+  type AdoptedEditorDraftSlot,
+} from "@/data/repositories/adoptedEditorDraftRepository";
+import { captureAccountScope, type AccountScope } from "@/data/auth/accountRequestContext";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
 import { useContext, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -50,6 +54,8 @@ import { nextCalendarDate } from "@/domain/trip/dayReadModel";
 
 import { formatLocalClock, useHostedItineraryClock } from "./itineraryClockPicker";
 
+type AdoptedP1Store = Awaited<ReturnType<typeof openAdoptedEditorDraftRepository>>;
+type AdoptedP1Entry = Awaited<ReturnType<AdoptedP1Store["listP1Creates"]>>[number];
 type Opened = { repository: ManualPlanRepository; draft: ManualPlanDraft };
 
 function TimeField({
@@ -228,6 +234,18 @@ export function P1PlanEditor({
         : null,
   );
   const fieldsRef = useRef(fields);
+  const adopted = useRef<{
+    scope: AccountScope;
+    slot: AdoptedEditorDraftSlot;
+    store: AdoptedP1Store;
+  } | null>(null);
+  const [usingAdoptedDraft, setUsingAdoptedDraft] = useState(false);
+  const [adoptedChoices, setAdoptedChoices] = useState<{
+    scope: AccountScope;
+    tripId: string;
+    entries: AdoptedP1Entry[];
+    store: AdoptedP1Store;
+  } | null>(null);
   const selectedPlaceDraft = useRef<P3PlaceSelectionDraft | null>(null);
   const locationInputRevision = useRef(0);
   const firstPlaceAttemptRef = useRef<P3PlaceSelectionDraft | null>(null);
@@ -289,20 +307,30 @@ export function P1PlanEditor({
           if (!alive.current || generation !== getAccountGeneration()) return;
           const value = structuredClone(draft.fields);
           if (!itemId && initialDate) value.startDate = initialDate;
-          if (
-            !itemId &&
-            initialStartTime &&
-            /^([01]\d|2[0-3]):[0-5]\d$/.test(initialStartTime)
-          )
+          if (!itemId && initialStartTime &&
+              /^([01]\d|2[0-3]):[0-5]\d$/.test(initialStartTime))
             value.startTime = initialStartTime;
           const valueSource = { repository, draft };
           sourceRef.current = { value: valueSource, tripId, itemId, generation };
           setSource(valueSource);
           fieldsRef.current = value;
           setFields(value);
-          initialRef.current = JSON.stringify(value);
+          initialRef.current = JSON.stringify(draft.initialFields ?? value);
           unavailableRef.current = false;
           setStatus("READY");
+          if (!itemId) {
+            void (async () => {
+              const principal = await readLocalTripPrincipal();
+              if (principal?.kind !== "ACCOUNT") return;
+              const scope = { accountId: principal.accountId, generation };
+              const store = await openAdoptedEditorDraftRepository();
+              const entries = await store.listP1Creates(scope, tripId);
+              if (alive.current && generation === getAccountGeneration() &&
+                  sourceRef.current?.tripId === tripId &&
+                  JSON.stringify(fieldsRef.current) === initialRef.current)
+                setAdoptedChoices({ scope, tripId, entries, store });
+            })().catch(() => undefined);
+          }
         } catch {
           if (alive.current && generation === getAccountGeneration())
             setStatus("UNAVAILABLE");
@@ -394,6 +422,7 @@ export function P1PlanEditor({
     const value = { ...fieldsRef.current, ...next };
     fieldsRef.current = value;
     setFields(value);
+    setAdoptedChoices(null);
   };
   const closePlaceSearch = () => {
     placeRequest.current.ticket++;
@@ -490,11 +519,65 @@ export function P1PlanEditor({
         });
     }
   };
+  const openAdoptedDraft = async (entry: AdoptedP1Entry) => {
+    if (!source || !adoptedChoices || !current() || busyRef.current || handoffRef.current ||
+        adoptedChoices.tripId !== tripId || adoptedChoices.scope.generation !== generation ||
+        JSON.stringify(fieldsRef.current) !== initialRef.current)
+      return;
+    const { scope, store } = adoptedChoices;
+    const priorSource = source;
+    busyRef.current = true;
+    setStatus("LOADING");
+    try {
+      const draft = await priorSource.repository.restoreAdoptedCreateDraft(tripId, entry.slot);
+      if (!current() || sourceRef.current?.value !== priorSource) return;
+      const value = structuredClone(draft.fields);
+      const next = { repository: priorSource.repository, draft };
+      adopted.current = { scope, slot: entry.slot, store };
+      setUsingAdoptedDraft(true);
+      setAdoptedChoices(null);
+      sourceRef.current = { value: next, tripId, itemId, generation };
+      setSource(next);
+      fieldsRef.current = value;
+      setFields(value);
+      initialRef.current = JSON.stringify(draft.initialFields ?? value);
+      setStatus("READY");
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof Error && error.message === "GUEST_P1_RESTORE_ITEM_EXISTS") {
+        setStatus("READY");
+        Alert.alert(t("tripCreate.retainedDraftItemExists"), undefined, [
+          { text: t("common.cancel"), style: "cancel" },
+          {
+            text: t("actionIsland.discard"), style: "destructive",
+            onPress: () => {
+              if (!current() || busyRef.current) return;
+              void store.dismiss(scope, entry.slot).then(() => {
+                if (current()) setAdoptedChoices({ ...adoptedChoices,
+                  entries: adoptedChoices.entries.filter(candidate => candidate.slot !== entry.slot) });
+              }, () => { if (current()) setStatus("ERROR"); });
+            },
+          },
+        ]);
+      } else {
+        setStatus("ERROR");
+      }
+    } finally {
+      busyRef.current = false;
+    }
+  };
+  const participationNeedsReview = usingAdoptedDraft && !!fields && !!source &&
+    (fields.participation.mode === "SELECTED_MEMBERS"
+      ? fields.participation.people.some(personId =>
+          !source.draft.participantOptions.some(option => option.personId === personId))
+      : fields.participation.mode === "SELF" && fields.participation.selfPersonId !== null &&
+        !source.draft.participantOptions.some(option => option.isCurrentActor &&
+          option.personId === fields.participation.selfPersonId));
   const close = (then = onClose) => {
     if (!current() || handoffRef.current || busyRef.current) return;
-    const dirty =
-      fieldsRef.current !== null &&
-      JSON.stringify(fieldsRef.current) !== initialRef.current;
+    const dirty = adopted.current !== null ||
+      (fieldsRef.current !== null &&
+       JSON.stringify(fieldsRef.current) !== initialRef.current);
     if (!dirty && !frozenRef.current) {
       if (!hostedIntent) closedRef.current = true;
       then();
@@ -506,10 +589,17 @@ export function P1PlanEditor({
         text: t("actionIsland.discard"),
         style: "destructive",
         onPress: () => {
-          if (current() && !handoffRef.current && !busyRef.current) {
+          if (!current() || handoffRef.current || busyRef.current) return;
+          const complete = () => {
+            if (!current()) return;
             if (!hostedIntent) closedRef.current = true;
             then();
-          }
+          };
+          const retained = adopted.current;
+          if (!retained) complete();
+          else void retained.store.dismiss(retained.scope, retained.slot).then(complete, () => {
+            if (current()) setStatus("ERROR");
+          });
         },
       },
     ]);
@@ -521,6 +611,7 @@ export function P1PlanEditor({
       handoffRef.current ||
       busyRef.current ||
       unavailableRef.current ||
+      participationNeedsReview ||
       !current()
     )
       return;
@@ -547,6 +638,8 @@ export function P1PlanEditor({
             draft: placeAttempt,
           })
         : await source.repository.save(source.draft, attempt);
+      const retained = adopted.current;
+      if (retained) await retained.store.dismiss(retained.scope, retained.slot).catch(() => undefined);
       if (current()) onSaved(result.itemId);
     } catch (error) {
       if (current()) {
@@ -573,6 +666,7 @@ export function P1PlanEditor({
   const valid =
     !!fields?.title.trim() &&
     !!fields.startDate &&
+    !participationNeedsReview &&
     (fields.participation.mode !== "SELECTED_MEMBERS" ||
       fields.participation.people.length > 0) &&
     (!fields.endDate || fields.endDate >= fields.startDate) &&
@@ -613,6 +707,17 @@ export function P1PlanEditor({
           style={styles.body}
           contentContainerStyle={styles.content}
         >
+          {adoptedChoices?.scope.generation === generation && adoptedChoices.tripId === tripId
+            ? adoptedChoices.entries.map((entry) => (
+                <UiButton
+                  key={`${entry.slot.adoptionId}:${entry.slot.id}`}
+                  variant="text"
+                  disabled={saving || status === "LOADING"}
+                  label={t("tripCreate.resumeDraft", { name: entry.snapshot.fields.title || t("tripCreate.newPlan") })}
+                  onPress={() => void openAdoptedDraft(entry)}
+                />
+              ))
+            : null}
           {preview ? (
             <Text style={styles.meta}>
               {previewContextLabel ?? t("fidelity.previewOnly")}
@@ -787,6 +892,9 @@ export function P1PlanEditor({
                     }
                   />
                 </View>
+                {participationNeedsReview ? (
+                  <Text accessibilityRole="alert" style={styles.meta}>{t("tripCreate.adoptedParticipantsReview")}</Text>
+                ) : null}
                 {preview && !previewParticipationKnown ? (
                   <Text style={styles.meta}>{t("fidelity.participantsUnknown")}</Text>
                 ) : (

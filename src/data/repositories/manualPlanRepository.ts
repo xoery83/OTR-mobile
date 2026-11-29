@@ -1,3 +1,4 @@
+import { openAdoptedEditorDraftRepository, type AdoptedEditorDraftSlot } from "./adoptedEditorDraftRepository";
 import {
   readManualStayInstructions,
   prepareManualStayInstruction,
@@ -180,6 +181,7 @@ type ManualItemRepository<F extends ManualPlanFields> = {
     scope: GuestDraftScope,
     snapshot: GuestP1DraftSnapshot,
   ): Promise<ManualPlanDraft>;
+  restoreAdoptedCreateDraft(tripId: string, slot: AdoptedEditorDraftSlot): Promise<ManualPlanDraft>;
   createDraft(tripId: string): Promise<ManualItemDraft<F>>;
   read(
     tripId: string,
@@ -195,6 +197,7 @@ type ManualItemRepository<F extends ManualPlanFields> = {
 };
 type DraftState = {
   guestRestoreScope?: GuestDraftScope;
+  checkAdoptedDraft?: () => Promise<GuestP1DraftSnapshot>;
   context: AccountRequestContext;
   fingerprint: string;
   authorization: string;
@@ -433,27 +436,34 @@ export function createManualItemRepository(
     tripId: string,
     itemId?: string,
     expectedRevision?: number,
-    recovery?: { scope: GuestDraftScope; snapshot: GuestP1DraftSnapshot },
+    recovery?: { context: AccountRequestContext } & (
+      { snapshot: GuestP1DraftSnapshot; guestScope: GuestDraftScope; readAdopted?: never } |
+      { readAdopted(): Promise<GuestP1DraftSnapshot>; guestScope?: never; snapshot?: never }
+    ),
   ): Promise<ManualItemDraft> {
     coreUuid.parse(tripId);
     if (itemId) coreUuid.parse(itemId);
-    if (recovery) await assertGuestRestore(recovery.scope);
+    if (recovery?.guestScope) await assertGuestRestore(recovery.guestScope);
     const context = await core.captureContext(tripId);
     if (
       recovery &&
-      (context.accountId !== recovery.scope.localId ||
-        context.generation !== recovery.scope.generation)
+      (context.accountId !== recovery.context.accountId ||
+        context.tripId !== recovery.context.tripId ||
+        context.generation !== recovery.context.generation)
     )
       throw Error("GUEST_P1_RESTORE_SCOPE");
     return withAccountApplyGate(async () => {
-      if (recovery) await assertGuestRestore(recovery.scope);
+      if (recovery?.guestScope) await assertGuestRestore(recovery.guestScope);
+      const recoveredDraft = recovery?.readAdopted ? await recovery.readAdopted() : recovery?.snapshot;
       let draft!: ManualItemDraft;
       await database.withTransactionAsync(async () => {
         const snapshot = await current(context);
+        if (recovery && !recovery.guestScope && !snapshot.cert)
+          throw Error("ADOPTED_EDITOR_DRAFT_TARGET_UNVERIFIED");
         if (
-          recovery &&
+          recoveredDraft &&
           snapshot.graph.itinerary_events.some(
-            (row) => row.id === recovery.snapshot.itemId,
+            (row) => row.id === recoveredDraft.itemId,
           )
         )
           throw Error("GUEST_P1_RESTORE_ITEM_EXISTS");
@@ -557,10 +567,10 @@ export function createManualItemRepository(
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
           baseRevision: row ? Number(row.semantic_revision) : null,
-          itemId: recovery?.snapshot.itemId ?? itemId ?? newId(),
-          fields: structuredClone(recovery?.snapshot.fields ?? fields),
-          ...(recovery
-            ? { initialFields: structuredClone(recovery.snapshot.initialFields) }
+          itemId: recoveredDraft?.itemId ?? itemId ?? newId(),
+          fields: structuredClone(recoveredDraft?.fields ?? fields),
+          ...(recoveredDraft
+            ? { initialFields: structuredClone(recoveredDraft.initialFields) }
             : {}),
           participantOptions: (family === "P4" ? [] : members)
             .filter(
@@ -578,7 +588,8 @@ export function createManualItemRepository(
             })),
         });
         drafts.set(draft, {
-          guestRestoreScope: recovery?.scope,
+          guestRestoreScope: recovery?.guestScope,
+          checkAdoptedDraft: recovery?.readAdopted,
           context,
           fingerprint: snapshot.fingerprint,
           authorization: json(localManualDraftScope(snapshot)),
@@ -620,10 +631,10 @@ export function createManualItemRepository(
           ),
         });
         await assertAccountRequestContext(context, account);
-        if (recovery) await assertGuestRestore(recovery.scope);
+        if (recovery?.guestScope) await assertGuestRestore(recovery.guestScope);
       });
       await assertAccountRequestContext(context, account);
-      if (recovery) await assertGuestRestore(recovery.scope);
+      if (recovery?.guestScope) await assertGuestRestore(recovery.guestScope);
       return draft;
     });
   }
@@ -645,7 +656,20 @@ export function createManualItemRepository(
       // Edit v1 has no owning revision; never silently rebase it onto current state.
       if (family !== "P1" || snapshot.mode !== "CREATE")
         throw Error("GUEST_P1_RESTORE_CREATE_ONLY");
-      return open(snapshot.tripId, undefined, undefined, { scope, snapshot });
+      return open(snapshot.tripId, undefined, undefined, {
+        snapshot, guestScope: scope,
+        context: { accountId: scope.localId, generation: scope.generation, tripId: snapshot.tripId },
+      });
+    },
+    async restoreAdoptedCreateDraft(tripId: string, slot: AdoptedEditorDraftSlot) {
+      if (family !== "P1") throw Error("ADOPTED_EDITOR_EDIT_DRAFT_UNSUPPORTED");
+      const context = await core.captureContext(tripId);
+      const retained = await openAdoptedEditorDraftRepository();
+      const selected = Object.freeze({ ...slot });
+      return open(tripId, undefined, undefined, {
+        context,
+        readAdopted: () => retained.readP1CreateWithinGate(context, tripId, selected),
+      });
     },
     createDraft: (tripId: string) => open(tripId),
     read: async (tripId: string, itemId: string, expectedRevision?: number) => {
@@ -747,6 +771,7 @@ export function createManualItemRepository(
       if (state.attempt && state.attempt.fields !== fieldsText)
         throw new Error("MANUAL_PLAN_DRAFT_FROZEN");
       return core.commitManualBatch(state.context, async () => {
+        if (state.checkAdoptedDraft) await state.checkAdoptedDraft();
         const snapshot = await current(state.context);
         // First normal Accepted read may replace LOCAL_CREATOR's presentation envelope.
         // Permit only that transition, with identical business graph/operations and Person

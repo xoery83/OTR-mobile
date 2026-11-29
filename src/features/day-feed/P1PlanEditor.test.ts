@@ -23,6 +23,13 @@ vi.mock("@/features/place-search/PlaceSearchSheet", () => ({
   },
 }));
 
+const retainedDraft = vi.hoisted(() => ({ list: vi.fn(), dismiss: vi.fn() }));
+vi.mock("@/data/repositories/adoptedEditorDraftRepository", () => ({
+  openAdoptedEditorDraftRepository: async () => ({
+    listP1Creates: retainedDraft.list,
+    dismiss: retainedDraft.dismiss,
+  }),
+}));
 vi.mock("@/data/auth/authRepository", () => ({
   requireActiveUserId: async () => {
     if (state.principal?.kind !== "ACCOUNT") throw Error("No Account session");
@@ -208,6 +215,8 @@ async function open(p: ReturnType<typeof props>, repo: any) {
   return () => cleanups.forEach((cleanup) => cleanup());
 }
 beforeEach(() => {
+  retainedDraft.list.mockReset().mockResolvedValue([]);
+  retainedDraft.dismiss.mockReset().mockResolvedValue(undefined);
   state.hooks = [];
   state.refs = [];
   state.effects = [];
@@ -891,10 +900,54 @@ it("renders a restored Create through opened and retains its original dirty base
   await lease.resume();
 });
 
+it("keeps normal Create and only opens the selected, exact retained P1 draft", async () => {
+  const accountId = "00000000-0000-4000-8000-000000000077";
+  state.principal = { kind: "ACCOUNT", accountId };
+  const slot = { adoptionId: "stored-adoption", id: "stored-slot", sha256: "stored-hash" };
+  const base = fields();
+  const member = "00000000-0000-4000-8000-000000000101";
+  const retainedParticipation = { mode: "SELECTED_MEMBERS", people: ["00000000-0000-4000-8000-000000000102"], selfPersonId: null };
+  const authorizedParticipation = { ...retainedParticipation, people: [member] };
+  const draft = {
+    mode: "CREATE",
+    itemId: "00000000-0000-4000-8000-000000000089",
+    fields: { ...base, title: "Adopted plan", startDate: "2027-02-08", startTime: "09:30", participation: retainedParticipation },
+    initialFields: base,
+    participantOptions: [{ personId: member, displayName: "Traveler" }],
+  };
+  retainedDraft.list.mockResolvedValue([{ slot, snapshot: { fields: draft.fields } }]);
+  const repo = {
+    createDraft: vi.fn(async () => ({ ...draft, fields: base, initialFields: undefined })),
+    restoreAdoptedCreateDraft: vi.fn(async () => draft),
+    save: vi.fn(async () => ({ itemId: draft.itemId })),
+  };
+  const p = { ...props(), initialDate: "2027-03-09", initialStartTime: "12:30" };
+  await open(p, repo);
+  expect(node("tripCreate.planName").value).toBe(base.title);
+  expect(repo.restoreAdoptedCreateDraft).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(retainedDraft.list).toHaveBeenCalledWith({ accountId, generation: 1 }, p.tripId));
+  render(p);
+  node("tripCreate.resumeDraft").onPress();
+  await vi.waitFor(() => {
+    render(p);
+    expect(node("tripCreate.planName").value).toBe("Adopted plan");
+  });
+  expect(repo.restoreAdoptedCreateDraft).toHaveBeenCalledWith(p.tripId, slot);
+  expect(retainedDraft.dismiss).not.toHaveBeenCalled();
+  node("ui.save").onPress();
+  expect(repo.save).not.toHaveBeenCalled();
+  state.nodes.find(entry => entry.participantField)?.participantField.onChange(authorizedParticipation);
+  render(p);
+  node("ui.save").onPress();
+  await vi.waitFor(() => expect(p.onSaved).toHaveBeenCalledWith(draft.itemId));
+  expect(repo.save).toHaveBeenCalledWith(draft, { ...draft.fields, participation: authorizedParticipation });
+  expect(retainedDraft.dismiss).toHaveBeenCalledWith({ accountId, generation: 1 }, slot);
+});
 it("Guest P1 searches with its committed local principal and saves the selected address through the original Form repository", async () => {
   const localId = "00000000-0000-4000-8000-000000000077";
   state.principal = { kind: "GUEST", localId };
   const { p, repo } = await withPlace("Original Guest plan");
+  state.principalRead.mockClear();
   const sheet = await search(p);
   expect(sheet).toBeDefined();
   expect(state.principalRead).toHaveBeenCalledTimes(2);
@@ -981,7 +1034,7 @@ it("P1 cancels delayed Guest context capture after principal generation changes"
 
 it("P1 uses the real context double-read and refuses a changed local owner during capture", async () => {
   const { p } = await withPlace("Unchanged title", "Unchanged address");
-  state.principalRead
+  state.principalRead.mockClear()
     .mockResolvedValueOnce({
       kind: "GUEST",
       localId: "00000000-0000-4000-8000-000000000077",

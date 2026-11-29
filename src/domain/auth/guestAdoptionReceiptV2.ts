@@ -15,7 +15,11 @@ export const guestAdoptionStatusV2ResultSchema = z.discriminatedUnion("status", 
 ]);
 const receiptVersion = { contractVersion: z.literal(2), schemaId: z.literal("otr.auth.guest-adoption-receipt/2") };
 export const guestAdoptionReceiptV2Schema = z.discriminatedUnion("outcome", [
-  guestAdoptionReceiptSchema.options[0].extend(receiptVersion),
+  guestAdoptionReceiptSchema.options[0].extend({
+    ...receiptVersion,
+    // A prepared v2 partition can contain only local CREATE drafts.
+    trips: z.array(guestAdoptionReceiptSchema.options[0].shape.trips.element),
+  }),
   guestAdoptionReceiptSchema.options[1].extend(receiptVersion),
 ]).superRefine(validateGuestAdoptionReceiptReferences);
 export type GuestAdoptionReceiptV2 = z.infer<typeof guestAdoptionReceiptV2Schema>;

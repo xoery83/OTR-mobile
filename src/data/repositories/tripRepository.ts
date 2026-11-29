@@ -1,3 +1,4 @@
+import { openAdoptedEditorDraftRepository, type AdoptedEditorDraftSlot } from "./adoptedEditorDraftRepository";
 import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { authoredCloudTravelersSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { retainAuthoredCloudTravelerWithinTransaction } from "./tripPersonCloudCreateRepository";
@@ -283,7 +284,9 @@ export function createTripRepository(
         });
       });
     },
-    async createTrip(input: CreateTripInput): Promise<Trip> {
+    async createTrip(input: CreateTripInput & { adoptedDraftSlot?: AdoptedEditorDraftSlot }): Promise<Trip> {
+      const adoptedSlot = input.adoptedDraftSlot ? { ...input.adoptedDraftSlot } : undefined;
+      const drafts = adoptedSlot ? await openAdoptedEditorDraftRepository() : null;
       const authored =
         input.cloudTravelers === undefined
           ? undefined
@@ -343,6 +346,12 @@ export function createTripRepository(
       const name = explicitName ?? profileName;
       return withAccountApplyGate(async () => {
         await assertAccountRequestContext(scope, account);
+        if (drafts && adoptedSlot) {
+          const retained = await drafts.readTripCreateWithinGate(scope, adoptedSlot);
+          if (retained.value.operation.tripId !== input.tripId ||
+              retained.value.operation.operationId !== input.operationId)
+            throw Error("ADOPTED_EDITOR_DRAFT_OPERATION_CHANGED");
+        }
         let result: Trip | null = null;
         await database.withTransactionAsync(async () => {
           const prior = await database.getFirstAsync<{ payload_json: string }>(

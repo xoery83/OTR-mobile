@@ -11,6 +11,7 @@ import {
   readGuestCapturePreparation, type GuestCapturePreparation, type GuestCapturePartitionQualifier,
 } from "./guestCapturePartition";
 import { migrations } from "../db/migrations";
+import { assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import { withAccountApplyGate } from "./accountRequestContext";
 
 async function seal(value: unknown) {
@@ -49,14 +50,18 @@ export async function prepareGuestInertCapture(
   const binding = guestCaptureBindingSchema.parse({ ...target, sourceGuestLocalId: scope.localId });
   if (binding.targetAccountId === scope.localId) throw Error("GUEST_CAPTURE_SOURCE_SCOPE");
   await assertCurrent();
-  if (drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+  const retainedDrafts = structuredClone(drafts.length ? drafts : originalPreparation?.drafts ?? []);
+  assertGuestAdoptionCreateDrafts(retainedDrafts);
   await deps.assertNoUnsupportedFiles();
   const capture = await deps.readCaptureInventory();
   if (capture.status !== "CAPTURE_COMPLETE") throw Error("GUEST_CAPTURE_ORPHAN_PAYLOAD");
   const readCensus = () => deps.readCensus({
     sourceGuestLocalId: scope.localId, generation: scope.generation,
     files: { status: "COMPLETE", entries: capture.entries.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })) },
-    liveDrafts: { status: "COMPLETE", entries: [] },
+    liveDrafts: {
+      status: "COMPLETE",
+      entries: retainedDrafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
+    },
   }, "INERT_CAPTURE");
   const initial = await readCensus();
   if (!initial.readyForServerPreflight || !initial.inventorySha256 ||
@@ -96,12 +101,12 @@ export async function prepareGuestInertCapture(
   const { preparation, expected } = await readGuestCapturePreparation({
     ...binding, schemaId: "otr.auth.guest-adoption-recovery/4", sourceKind: "GUEST",
     checkpoint: "PREPARED", inventorySha256, tripIds: census.tripIds,
-    source, partition, drafts: [],
+    source, partition, drafts: retainedDrafts,
   });
   const preflight = guestAdoptionPreflightV2RequestSchema.parse({
     ...binding, contractVersion: 2, inventorySha256,
     resources: { trips: totals.trips, people: totals.people, items: totals.p1Items,
-      files: manifest.payloads.length, fileBytes: capture.verifiedBytes, liveDrafts: 0 },
+      files: manifest.payloads.length, fileBytes: capture.verifiedBytes, liveDrafts: retainedDrafts.length },
   });
   const canonicalPreparation = canonicalGuestCapture(preparation);
   if (originalPreparation && canonicalPreparation !== canonicalGuestCapture(originalPreparation))

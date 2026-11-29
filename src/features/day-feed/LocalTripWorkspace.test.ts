@@ -427,6 +427,14 @@ const deferred = <T>() => {
   });
   return { promise, resolve };
 };
+const retainedTrip = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), dismiss: vi.fn() }));
+vi.mock("@/data/repositories/adoptedEditorDraftRepository", () => ({
+  openAdoptedEditorDraftRepository: async () => ({
+    listTripCreates: retainedTrip.list,
+    readTripCreate: retainedTrip.read,
+    dismiss: retainedTrip.dismiss,
+  }),
+}));
 const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
@@ -473,6 +481,9 @@ function input(label: string, value: string) {
   state.nodes.find((node) => node.accessibilityLabel === label)!.onChangeText(value);
 }
 beforeEach(() => {
+  retainedTrip.list.mockReset().mockResolvedValue([]);
+  retainedTrip.read.mockReset();
+  retainedTrip.dismiss.mockReset().mockResolvedValue(undefined);
   restore.observation = null;
   restore.refresh.mockReset().mockResolvedValue(undefined);
   restore.listeners.clear();
@@ -3315,6 +3326,44 @@ vi.mock("@/data/auth/localTripAccess", async () => ({
   ...(await import("@/data/repositories/tripDayFeedRepository")),
   kickLocalTripSync: vi.fn(async () => {}),
 }));
+
+it("keeps New Trip blank until an exact retained slot is selected and saves its original IDs", async () => {
+  const slot = { adoptionId: "original-adoption", id: "original-slot", sha256: "original-hash" };
+  const operation = {
+    tripId: "00000000-0000-4000-8000-000000000011",
+    operationId: "00000000-0000-4000-8000-000000000012",
+  };
+  const snapshot = {
+    draftId: "original-draft",
+    value: { operation, name: "Original trip draft", start: "2026-11-27", end: "", destinations: [],
+      selfNickname: "Owner", knownSelfName: "", travelers: [] },
+  };
+  retainedTrip.list.mockResolvedValue([{ slot, snapshot }]);
+  retainedTrip.read.mockResolvedValue(snapshot);
+  const repo = repository();
+  state.repo.mockResolvedValue(repo);
+  props.mode = "CREATE";
+  render();
+  await flush();
+  state.forceEffects = true;
+  render();
+  state.forceEffects = false;
+  await flush();
+  render();
+  expect(state.nodes.find(node => node.createFields)?.createFields.name).toBe("");
+  expect(retainedTrip.read).not.toHaveBeenCalled();
+  button("tripCreate.resumeDraft").onPress();
+  await flush();
+  render();
+  expect(state.nodes.find(node => node.createFields)?.createFields.name).toBe("Original trip draft");
+  expect(retainedTrip.read).toHaveBeenCalledWith(expect.anything(), slot);
+  expect(repo.createTrip).not.toHaveBeenCalled();
+  button("createTripV2.create").onPress();
+  await vi.waitFor(() => expect(repo.createTrip).toHaveBeenCalledWith(expect.objectContaining({
+    ...operation, adoptedDraftSlot: slot, name: "Original trip draft",
+  })));
+  expect(retainedTrip.dismiss).toHaveBeenCalledWith(expect.anything(), slot);
+});
 
 async function mountGuestCreateDraft() {
   vi.mocked(readLocalTripPrincipal).mockResolvedValue({

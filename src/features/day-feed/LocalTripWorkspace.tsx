@@ -24,6 +24,10 @@ import { captureAccountRequestContext } from "@/data/auth/accountRequestContext"
 import type { StructuredTripMetadataSnapshot } from "@/domain/trip/tripStructuredDestinationContract";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
 import { readLocalSession, readCommittedLocalSession } from "@/data/auth/authRepository";
+import {
+  openAdoptedEditorDraftRepository,
+  type AdoptedEditorDraftSlot,
+} from "@/data/repositories/adoptedEditorDraftRepository";
 import type { LocalTripDestinationInput } from "@/domain/trip/localTripDestination";
 import { CreateTripDestinations } from "./CreateTripDestinations";
 import type { TripDestinationDraftSelection } from "@/data/places/tripDestinationSelection";
@@ -157,6 +161,9 @@ type Props = {
   onManualItemSaved?: (tripId: string, generation: number) => void;
   onTripMetadataSaved?: (tripId: string, generation: number) => void;
 };
+type AdoptedTripStore = Awaited<ReturnType<typeof openAdoptedEditorDraftRepository>>;
+type AdoptedTripEntry = Awaited<ReturnType<AdoptedTripStore["listTripCreates"]>>[number];
+
 export function LocalTripWorkspace(props: Props) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -231,7 +238,7 @@ function LocalTripContent({
   const [selfNickname, setSelfNickname] = useState("");
   const [knownSelfName, setKnownSelfName] = useState("");
 
-  const [createDraftId] = useState(createUuid);
+  const [createDraftId, setCreateDraftId] = useState(createUuid);
   const createHandoff = useRef<symbol | null>(null);
   const [createFrozen, setCreateFrozen] = useState(false);
   const createCalendarOpen = useRef(false);
@@ -364,6 +371,17 @@ function LocalTripContent({
     travelers,
   };
   const createDraftValue = useRef(createValue);
+  const createDraftTouched = useRef(false);
+  const adoptedCreateDraft = useRef<{
+    scope: AccountScope;
+    slot: AdoptedEditorDraftSlot;
+    store: AdoptedTripStore;
+  } | null>(null);
+  const [adoptedTripChoices, setAdoptedTripChoices] = useState<{
+    scope: AccountScope;
+    store: AdoptedTripStore;
+    entries: AdoptedTripEntry[];
+  } | null>(null);
   const createInteractions = useRef({
     busy: destinationBusy,
     query: destinationQueryDirty,
@@ -378,6 +396,8 @@ function LocalTripContent({
   ) {
     if (!alive.current || generation !== getAccountGeneration() || createHandoff.current ||
         hostedCreateCommitted.current) return;
+    createDraftTouched.current = true;
+    setAdoptedTripChoices(null);
     createDraftValue.current = { ...createDraftValue.current, [field]: value };
     set(value);
   }
@@ -396,6 +416,51 @@ function LocalTripContent({
       !destinationQueryDirty;
   });
   useEffect(() => {
+    if (guest !== false || mode !== "CREATE") return;
+    let active = true;
+    void (async () => {
+      const session = await readCommittedLocalSession();
+      const accountId = session?.identity?.userId;
+      if (!accountId || !active || generation !== getAccountGeneration()) return;
+      const scope = { accountId, generation };
+      const store = await openAdoptedEditorDraftRepository();
+      const entries = await store.listTripCreates(scope);
+      if (active && alive.current && generation === getAccountGeneration() &&
+          !createDraftTouched.current)
+        setAdoptedTripChoices({ scope, store, entries });
+    })().catch(() => undefined);
+    return () => { active = false; };
+  }, [generation, guest, mode]);
+  const openAdoptedTrip = async (entry: AdoptedTripEntry) => {
+    if (!adoptedTripChoices) return;
+    const { scope, store } = adoptedTripChoices;
+    const isCurrent = () => alive.current && generation === getAccountGeneration() &&
+      scope.generation === generation && !createDraftTouched.current &&
+      !busy.current && !hostedCreateCommitted.current && !adoptedCreateDraft.current;
+    if (!isCurrent()) return;
+    const snapshot = await store.readTripCreate(scope, entry.slot).catch(() => null);
+    if (!isCurrent()) return;
+    if (!snapshot) {
+      setAdoptedTripChoices({ ...adoptedTripChoices,
+        entries: adoptedTripChoices.entries.filter(candidate => candidate.slot !== entry.slot) });
+      return;
+    }
+    const { operation, name, start, end, destinations, selfNickname, knownSelfName, travelers } =
+      snapshot.value;
+    adoptedCreateDraft.current = { scope, slot: entry.slot, store };
+    tripOperation.current = operation;
+    createDraftValue.current = { name, start, end, destinations, selfNickname, knownSelfName, travelers };
+    setAdoptedTripChoices(null);
+    setCreateDraftId(snapshot.draftId);
+    setName(name);
+    setStart(start);
+    setEnd(end);
+    setDestinations(destinations);
+    setSelfNickname(selfNickname);
+    setKnownSelfName(knownSelfName);
+    setTravelers(travelers);
+  };
+  useEffect(() => {
     let active = true;
     void Promise.resolve()
       .then(readCommittedLocalSession)
@@ -409,7 +474,7 @@ function LocalTripContent({
           value !== "Account" &&
           value !== identity?.email?.split("@")[0]
         ) {
-          if (!createHandoff.current) {
+          if (!createHandoff.current && !adoptedCreateDraft.current) {
             createDraftValue.current = {
               ...createDraftValue.current,
               knownSelfName: value,
@@ -874,6 +939,7 @@ function LocalTripContent({
       const trip = await repo.createTrip({
         ...(syncFormatVersion ? { syncFormatVersion } : {}),
         ...tripOperation.current,
+        ...(adoptedCreateDraft.current ? { adoptedDraftSlot: adoptedCreateDraft.current.slot } : {}),
         name,
         destinations: destinations.map((item): LocalTripDestinationInput => {
           if (item.source === "MANUAL")
@@ -916,6 +982,8 @@ function LocalTripContent({
             }
           : {}),
       });
+      const retained = adoptedCreateDraft.current;
+      if (retained) await retained.store.dismiss(retained.scope, retained.slot).catch(() => undefined);
       if (!current()) return;
       void kickLocalTripSync().catch(() => undefined);
       if (hostedCreate) {
@@ -944,6 +1012,7 @@ function LocalTripContent({
     )
       return finish(false);
     if (
+      !adoptedCreateDraft.current &&
       !name.trim() &&
       !destinations.length &&
       !destinationQueryDirty &&
@@ -959,12 +1028,17 @@ function LocalTripContent({
       {
         text: t("actionIsland.discard"),
         style: "destructive",
-        onPress: () => finish(
-          !busy.current &&
-          !createHandoff.current &&
-          alive.current &&
-          generation === getAccountGeneration()
-        ),
+        onPress: () => {
+          const current = () => !busy.current && !createHandoff.current &&
+            alive.current && generation === getAccountGeneration();
+          if (!current()) return finish(false);
+          const retained = adoptedCreateDraft.current;
+          if (!retained) return finish(true);
+          void retained.store.dismiss(retained.scope, retained.slot).then(
+            () => finish(current()),
+            () => finish(false),
+          );
+        },
       },
     ], { onDismiss: () => finish(false) });
   };
@@ -1612,6 +1686,17 @@ function LocalTripContent({
     status !== "READY" || !name.trim() || name.trim().length > 256;
   const createFields = mode === "CREATE" ? (
     <>
+      {guest === false && adoptedTripChoices?.scope.generation === generation
+        ? adoptedTripChoices.entries.map((entry) => (
+            <UiButton
+              key={`${entry.slot.adoptionId}:${entry.slot.id}`}
+              variant="text"
+              disabled={createFieldsDisabled}
+              label={t("tripCreate.resumeDraft", { name: entry.snapshot.value.name || t("createTripV2.title") })}
+              onPress={() => void openAdoptedTrip(entry)}
+            />
+          ))
+        : null}
       <CreateTripV2Fields
         name={name}
         onName={(value) => {
