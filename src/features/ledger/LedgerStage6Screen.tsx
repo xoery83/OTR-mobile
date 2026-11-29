@@ -119,6 +119,8 @@ import { advanceScrollAnchor, rebaseHeaderCollapse, restoredScrollY } from "./se
 type Mode = "SPENDING" | "SETTLEMENT";
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 type SettlementSnapshot = ReturnType<typeof savedSettlementCardProjection>;
+const recentExpenseLimit = 12;
+
 type SpendingProjection = {
   journey: LedgerJourneyContext;
   memberId: string;
@@ -309,7 +311,8 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
   const categorySelection = scope === "GROUP" ? projection?.selectedMember : null;
   const displayedCategories = categorySelection?.categories ?? categories;
   const categorySummary = categorySelection?.summary ?? summary;
-  const expenses = projection?.expenses ?? [];
+  const recentExpenses = projection?.expenses ?? [];
+  const expenses = recentExpenses.slice(0, recentExpenseLimit);
   const settlement = projection?.settlement ?? ({ kind: "PREVIEW" } as const);
   const journeySections = useMemo(
     () =>
@@ -372,7 +375,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
           ] = await Promise.all([
             repository.summarize(query),
             repository.analyze(query, "CATEGORY"),
-            repository.listExpenses({ ...query, order: "UPDATED" }, 12),
+            repository.listExpenses({ ...query, order: "UPDATED" }, recentExpenseLimit + 1),
             settlementRepository.listFinalized(nextJourney.journeyId),
             repository.listFilterOptions(nextJourney.journeyId),
             nextScope === "GROUP"
@@ -925,7 +928,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
               <ScrollView
                 contentContainerStyle={[
                   styles.content,
-                  largeText && styles.largeContent,
+                  { paddingBottom: bottomShellHeight + cv.space.section },
                   journey && { paddingTop: spendingHeaderHeight + 14 },
                 ]}
                 bounces={false}
@@ -1419,7 +1422,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                             </Text>
                           </View>
                         ) : null}
-                        {expenses.length ? (
+                        {recentExpenses.length > recentExpenseLimit ? (
                           <Pressable
                             accessibilityRole="button"
                             onPress={() => openSearch({ origin: t("extra.copy15") })}
@@ -2009,7 +2012,6 @@ const createStyles = (colors: UiColors) => {
       flexGrow: 1,
       gap: cv.space.section,
       padding: cv.space.page,
-      paddingBottom: 40,
       paddingTop: 14,
     },
     destinationIcon: {
@@ -2022,7 +2024,6 @@ const createStyles = (colors: UiColors) => {
     },
     destinationList: { gap: 14 },
     destinationTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: "700" },
-    largeContent: { paddingBottom: 140 },
     stickyContext: {
       backgroundColor: colors.groupedBackground,
       paddingHorizontal: 16,

@@ -16,7 +16,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -194,7 +193,6 @@ export function TripQuickAddPanel({
     close();
     action();
   };
-  const largeText = useWindowDimensions().fontScale > 2;
   const knownDate = validSuggestedDate(suggested);
   const dateLabel = knownDate
     ? formatUiDate(new Date(`${knownDate}T12:00:00Z`), {
@@ -233,9 +231,9 @@ export function TripQuickAddPanel({
     />
   );
   const menuBody = (
-    <>
+    <View style={styles.menuContent}>
       {showDate ? (
-        <View style={[styles.dates, !largeText && styles.tightDates]}>
+        <View style={styles.dates}>
           <View style={styles.dateRow}>
             {([-1, 0, 1] as const).map((direction) =>
               direction === 0 ? (
@@ -427,7 +425,7 @@ export function TripQuickAddPanel({
           />
         </View>
       </View>
-    </>
+    </View>
   );
   if (hosted) {
     return (
@@ -523,7 +521,6 @@ export function TripQuickAddPanel({
                 <ScrollView
                   keyboardShouldPersistTaps="handled"
                   style={styles.menuScroll}
-                  contentContainerStyle={styles.content}
                 >
                   {menuBody}
                 </ScrollView>
@@ -548,10 +545,9 @@ const createStyles = (c: UiColors) =>
       overflow: "hidden",
     },
     menuScroll: { flexGrow: 0, flexShrink: 1 },
-    content: { padding: visual.space.page, paddingTop: 0, gap: visual.space.heading },
+    menuContent: { paddingHorizontal: visual.space.page, paddingVertical: visual.space.card, gap: visual.space.card },
     dates: { gap: visual.space.heading },
-    tightDates: { marginTop: -visual.space.page },
-    grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+    grid: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.card },
     tile: { flexBasis: "47%", flexGrow: 1 },
     icon: {
       width: 36,
