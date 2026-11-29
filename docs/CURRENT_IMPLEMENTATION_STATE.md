@@ -20,6 +20,10 @@
 - **Import acceptance.** HTTP/SQLite checks cover delayed upload, original Task recovery and expired Task retention with no new Attempt or Provider call. The hosted and legacy Review routes both use the existing exception review screen. The unused first-generation Review component has been removed. The older mixed PostgreSQL suite was skipped and remains optional. Since the increment reuses the existing SQL and receipt contracts, verify the remaining mixed and TYPE_SCOPED business assertions through [normal unified Shared DEV](ops/lane-c-s14-r22-r23-20261125/R22_R23_NORMAL_SHARED_DEV_CLOSURE_20261130.md).
 - The Beta Continuous Delivery Queue `CURRENT STATUS` controls scheduling. Historical results below describe their own checkpoint. Beta/TestFlight **NO GO**.
 
+## R23 Import receipt recovery · 30 November 2026 NZDT
+
+- After an ambiguous V3 Analyze submission response, the client checks the original Import Batch once through the existing execution read. A confirmed task resumes in place. If the read cannot confirm a task, the original error is preserved. The client sends no additional Analyze. Independent review and 124 targeted tests passed. Normal iPad and Shared DEV acceptance remains open.
+
 ## Search final entry and Journey entry · iPad Build629 · 29 November 2026 NZDT
 
 - Search commit `812df1c4e1bc83fbde26ef468786d92993e8dbbb` is on Main. P1–P6 Search results open the owning Details routes by Trip and Item identity. Search no longer requires a day projection, clock or time zone to navigate. The existing scope, authorization, access-loss, query, category and return offset remain.

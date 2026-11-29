@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import { useUniversalCapture } from "./useUniversalCapture";
 import { readLocalSession } from "@/data/auth/authRepository";
+import { ApiClientError } from "@/data/api/client";
 const h = vi.hoisted(() => ({
   slots: [] as unknown[],
   cursor: 0,
@@ -515,4 +516,41 @@ it("honors an explicit V3 Analyze once when tapped during the passive status rea
   expect(post).toHaveBeenCalledTimes(1);
   expect(Harness().unavailable).toBe(false);
   expect(Harness().localFirst?.state).toBe("PROCESSING");
+});
+
+it.each([
+  [{ state: "OUTCOME_UNKNOWN", taskId: "original-task" }, false, 2, "network"],
+  [{ state: "WAITING_INPUT", missingFiles: ["original-file"] }, true, 2, "network"],
+  [null, true, 2, "unreadable"],
+  [null, true, 1, "denied"],
+] as const)("checks the original V3 batch after an ambiguous stage failure (%j)", async (
+  status, unavailable, reads, failure,
+) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
+  const read = vi.fn().mockResolvedValueOnce(null);
+  if (failure === "unreadable")
+    read.mockRejectedValueOnce(new ApiClientError("task not found", "http", 404, "TASK_NOT_FOUND"));
+  else read.mockResolvedValueOnce(status);
+  h.transport.mockReturnValueOnce({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: read,
+  });
+  h.stageV3.mockRejectedValueOnce(
+    failure === "denied"
+      ? new ApiClientError("forbidden", "http", 403)
+      : new ApiClientError("response lost", "network"),
+  );
+  const visible = () => true;
+  Harness("original-batch", visible);
+  await vi.advanceTimersByTimeAsync(0);
+  await Harness("original-batch", visible).start();
+
+  const result = Harness("original-batch", visible);
+  expect(read).toHaveBeenCalledTimes(reads);
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ tripId: "trip" }), "original-batch");
+  expect(result.localFirst).toEqual(status);
+  expect(result.unavailable).toBe(unavailable);
+  expect(h.stageV3).toHaveBeenCalledOnce();
+  expect(h.start).not.toHaveBeenCalled();
 });
