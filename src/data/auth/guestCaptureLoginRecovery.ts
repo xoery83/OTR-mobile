@@ -1,3 +1,5 @@
+import type { adoptCaptureDraftInventory } from "../repositories/captureDraftRepository";
+import { assertGuestCaptureComposerTrips, guestCaptureComposerSha256 } from "./guestInertCapturePreparation";
 import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { guestAdoptionStatusV2RequestSchema } from "@/domain/auth/guestAdoptionReceiptV2";
@@ -26,6 +28,7 @@ export function createPublishedGuestCaptureLogin(deps: {
     ...args: Parameters<typeof createGuestAdoptionTransport>
   ): Pick<ReturnType<typeof createGuestAdoptionTransport>, "v2" | "targetReads">;
   targetFiles: typeof createScopedImportSubmissionReader;
+  restoreComposer?: typeof adoptCaptureDraftInventory;
   bindCreateDrafts?: Parameters<typeof preparePublishedGuestCaptureSession>[5];
 }) {
   return async function preparePublishedGuestCaptureLogin(input: Binding, signal?: AbortSignal) {
@@ -55,7 +58,14 @@ export function createPublishedGuestCaptureLogin(deps: {
         await assertSource();
         return binding.sourceGuestLocalId;
       }, source.scope);
-      await source.assertFilesCurrent();
+      const composer = await source.assertFilesCurrent();
+      const composerSha = await guestCaptureComposerSha256(composer, source.scope, manifest.sourceGeneration);
+      async function exactComposer(proof: typeof composer) {
+        if (await guestCaptureComposerSha256(proof, source.scope, manifest.sourceGeneration) !== composerSha)
+          throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+      }
+      assertGuestCaptureComposerTrips(composer, prepared.preparation.tripIds);
+      if (composerSha && !deps.restoreComposer) throw Error("GUEST_CAPTURE_COMPOSER_RESTORE_REQUIRED");
       const original = await census({
         sourceGuestLocalId: binding.sourceGuestLocalId,
         generation: source.scope.generation,
@@ -69,13 +79,13 @@ export function createPublishedGuestCaptureLogin(deps: {
           status: "COMPLETE",
           entries: prepared.preparation.drafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
         },
-      }, "INERT_CAPTURE");
+      }, "INERT_CAPTURE", composerSha);
       if (!original.readyForServerPreflight ||
           original.inventorySha256 !== prepared.preparation.inventorySha256 ||
           original.sqliteVersion !== manifest.sourceSqliteVersion ||
           canonicalGuestCapture(original.tripIds) !== canonicalGuestCapture(prepared.preparation.tripIds))
         throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
-      await source.assertFilesCurrent();
+      await exactComposer(await source.assertFilesCurrent());
 
       const pinned = canonicalGuestCapture(prepared.preparation);
       const qualification = {
@@ -83,7 +93,7 @@ export function createPublishedGuestCaptureLogin(deps: {
           await assertSource();
           if (canonicalGuestCapture(candidate.preparation) !== pinned)
             throw Error("GUEST_CAPTURE_PARTITION_PROOF_MISMATCH");
-          await source.assertFilesCurrent();
+          await exactComposer(await source.assertFilesCurrent());
           return structuredClone(prepared.expected);
         },
         async qualifyRegistry(projection) {
@@ -160,7 +170,22 @@ export function createPublishedGuestCaptureLogin(deps: {
       return preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
         assertCurrent: assertSource,
         ...qualification,
-      }, deps.bindCreateDrafts);
+      }, deps.bindCreateDrafts, composer && composerSha && deps.restoreComposer
+        ? async receipt => {
+          await deps.restoreComposer!(composer, {
+            binding, context: reads.scope, account: reads.account, assertSourceGuest: assertSource,
+            async assertPublished(proof) {
+              await exactComposer(proof);
+              await exactComposer(await source.assertFilesCurrent());
+              if (receipt.inventorySha256 !== original.inventorySha256)
+                throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+              await assertSource();
+            },
+            async assertTripReadable(tripId) {
+              await reads.core.collection({ ...reads.scope, tripId });
+            },
+          });
+        } : undefined);
     });
   }
 }
@@ -170,6 +195,9 @@ export const preparePublishedGuestCaptureLogin = createPublishedGuestCaptureLogi
   openTarget: openDatabase,
   transport: createGuestAdoptionTransport,
   targetFiles: createScopedImportSubmissionReader,
+  async restoreComposer(...args) {
+    return (await import("../repositories/captureDraftRepository")).adoptCaptureDraftInventory(...args);
+  },
   async bindCreateDrafts(lease, targetAccountId, restored) {
     const [
       { guestVerificationSession },

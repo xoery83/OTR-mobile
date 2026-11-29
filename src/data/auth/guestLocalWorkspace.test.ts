@@ -3101,7 +3101,37 @@ it("prepares an unsaved Trip Create from real Guest SQLite without inventing a s
   }
 });
 
-it("runs the v2 login factory against the original Guest and target SQLite with only the original publication reads", async () => {
+it("keeps a composer-only workspace intact before a grant can be sent", async () => {
+  await useRegisteredGuestSchema(83);
+  const f = fixture();
+  const sha256 = "e".repeat(64);
+  const workspace = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open, recoveryFiles: () => f.files,
+    async assertNoGuestExternalFiles() {},
+    async readCaptureDraftInventory({ accountId, generation, assertCurrent }) {
+      await assertCurrent();
+      return { accountId, generation, uncovered: [],
+        files: [{ store: "import-originals", name: sha256, byteCount: 3, sha256 }] };
+    },
+    submissionReader: owner => ({
+      async read() { await owner.assertCurrent(); return null; },
+      async inventory() { await owner.assertCurrent(); return []; },
+    }),
+  });
+  const inventory = createGuestHandoffInventory({
+    openWorkspace: workspace,
+    tripDrafts: createGuestTripDraftInventory(async () => {}),
+    p1Drafts: createGuestP1DraftInventory(async () => {}),
+  });
+  await expect(inventory.prepareInertCapture({
+    adoptionId: randomUUID(), targetAccountId: randomUUID(),
+  })).rejects.toThrow("WORKSPACE_UNSUPPORTED");
+  expect(await f.files.listAttempts()).toEqual([]);
+  expect(hasGuestPublicationHold(f.guestId)).toBe(false);
+});
+
+it.each([false, true])("runs original v2 login against Guest and target SQLite with composer proof %s", async (withComposer) => {
   await useRegisteredGuestSchema(83);
   const f = fixture();
   const { createPublishedGuestCaptureLogin } = await import("./guestCaptureLoginRecovery");
@@ -3128,12 +3158,19 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
       async read() { await owner.assertCurrent(); return null; },
       async inventory() { await owner.assertCurrent(); return []; },
     });
+  let composerSha256 = "a".repeat(64);
   const workspace = createGuestLocalWorkspaceOpener({
     readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
     open: f.open,
     recoveryFiles: () => f.files,
     openCaptureRecoveryReadOnly: openCopy,
     async assertNoGuestExternalFiles() {},
+    async readCaptureDraftInventory({ accountId, generation, assertCurrent }) {
+      await assertCurrent();
+      return { accountId, generation, uncovered: [], files: withComposer ? [{
+        store: "import-originals", name: composerSha256, byteCount: 3, sha256: composerSha256,
+      }] : [] };
+    },
     submissionReader,
     async verifyCaptureRecoveryTarget() { return scope.accountId; },
   });
@@ -3203,11 +3240,20 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
     async setItem(key, value) { draftStorage.set(key, value); },
   }, async () => scope.accountId, () => f.files);
   const bindCreateDrafts = vi.fn(adoptedDrafts.bindDuringInstall);
+  const restoreComposer: typeof import("../repositories/captureDraftRepository").adoptCaptureDraftInventory =
+    vi.fn(async (proof, auth) => {
+      await auth.assertPublished(proof);
+      await auth.assertTripReadable(trip.tripId);
+      expect(auth.binding).toEqual(binding);
+      expect(await auth.account()).toBe(binding.targetAccountId);
+      const readback = { canonicalText: "{}", sha256: "f".repeat(64), bytes: 2 };
+      return { drafts: [], readback };
+    });
   const prepareLogin = createPublishedGuestCaptureLogin({
     withSource: workspace.withCaptureSourceForPublicationRecovery,
     async openTarget() { return target; },
     targetFiles: submissionReader,
-    bindCreateDrafts,
+    bindCreateDrafts, restoreComposer,
     transport: () => ({
       v2: { preflight: forbidden, stage: forbidden, publish: forbidden, cancel: forbidden, status, receipt: recoverReceipt },
       targetReads: {
@@ -3226,14 +3272,26 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
     expect(openCopy).not.toHaveBeenCalled();
     expect(status).not.toHaveBeenCalled();
     await checkpoint.beginPublication({ ...request, planSha256 }, preparationSha256);
+    advanceAccountGeneration();
+    scope.generation = getAccountGeneration();
+    expect(scope.generation).toBeGreaterThan(handoff.scope.generation);
+    if (withComposer) {
+      composerSha256 = "b".repeat(64);
+      await expect(prepareLogin(binding)).rejects.toThrow("GUEST_CAPTURE_WORKSPACE_CHANGED");
+      expect(status).not.toHaveBeenCalled();
+      expect(restoreComposer).not.toHaveBeenCalled();
+      composerSha256 = "a".repeat(64);
+    }
     status.mockResolvedValueOnce({ ...request, status: "IN_PROGRESS", nextAction: "QUERY_SERVER_STATUS" } as unknown as typeof published);
     await expect(prepareLogin(binding)).rejects.toThrow("PUBLICATION_OUTCOME_UNKNOWN");
     expect(recoverReceipt).not.toHaveBeenCalled();
+    expect(restoreComposer).not.toHaveBeenCalled();
     expect(targetSql.prepare("SELECT count(*) n FROM local_capture_payloads").get()).toEqual({ n: 0 });
     const first = await prepareLogin(binding);
     const retry = await prepareLogin(binding);
     expect(first.binding).toEqual(binding);
     expect(retry.binding).toEqual(binding);
+    expect(restoreComposer).toHaveBeenCalledTimes(withComposer ? 2 : 0);
     expect(targetSql.prepare("SELECT id,sha256,bytes FROM local_capture_payloads WHERE account_id=?").all(scope.accountId))
       .toEqual([{ id: original.payloadId, sha256: original.sha256, bytes: original.bytes }]);
     expect(targetSql.prepare("SELECT count(*) n FROM sync_operations").get()).toEqual({ n: 0 });
@@ -3251,6 +3309,7 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
         sha256: handoff.preparation.drafts[0].sha256 },
         snapshot: expect.objectContaining({ itemId: p1.itemId, fields: expect.objectContaining({ title: "  原草稿  " }) }) }]);
     expect(status).toHaveBeenCalledTimes(requestCount);
+    expect(restoreComposer).toHaveBeenCalledTimes(withComposer ? 2 : 0);
     expect(forbidden).not.toHaveBeenCalled();
     expect(readFileSync(f.databasePath)).toEqual(originalDatabase);
   } finally {

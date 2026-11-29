@@ -1,3 +1,4 @@
+import type { CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { isKnownGuestSqliteSchema } from "./guestSqliteSchema";
 import { guestTripDraftInventory } from "./guestTripDraftInventory";
@@ -84,7 +85,7 @@ type PublishedCaptureSource = {
   scope: { kind: "GUEST"; localId: string; generation: number };
   files: GuestRecoveryFiles;
   assertCurrent(): Promise<void>;
-  assertFilesCurrent(): Promise<void>;
+  assertFilesCurrent(): Promise<CaptureDraftInventory | undefined>;
   readSubmissionIntent: Parameters<typeof verifyFrozenGuestCaptureSource>[3]["readSubmissionIntent"];
 };
 const activeCaptureRecoveryCopies = new Set<string>();
@@ -203,6 +204,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
   openCaptureRecoveryReadOnly?(name: string): Promise<LocalCaptureDatabase & { closeAsync(): Promise<void> }>;
   submissionReader?: ImportReaderFactory;
   assertNoGuestExternalFiles?(localId: string): Promise<void>;
+  readCaptureDraftInventory?: typeof readCaptureDraftInventory;
   verifyCaptureRecoveryTarget?(scope: { kind: "GUEST"; localId: string; generation: number }, binding: ReturnType<typeof guestCaptureBindingSchema.parse>): Promise<string>;
 }) {
   async function submissionReader() {
@@ -308,9 +310,11 @@ export function createGuestLocalWorkspaceOpener(deps: {
           await check();
           if (!deps.assertNoGuestExternalFiles) throw Error("GUEST_CAPTURE_FILE_CENSUS_UNAVAILABLE");
           await deps.assertNoGuestExternalFiles(localId);
+          const composer = await deps.readCaptureDraftInventory?.({ accountId: localId, generation, assertCurrent: check });
           if ((await reader.inventory()).length !== 0)
             throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
           await check();
+          return composer;
         },
         async readSubmissionIntent(batch) {
           const tripId = batch.context.tripPrior?.id;
@@ -582,12 +586,14 @@ export function createGuestLocalWorkspaceOpener(deps: {
               return prepareGuestInertCapture({
                 database, scope, owner: localOwner, assertCurrent: assertBeforePublication,
                 readCensus, readCaptureInventory,
-                async assertNoUnsupportedFiles() {
+                async readExternalFiles() {
                   await assertCurrent();
                   await checkFiles(localId);
+                  const composer = await deps.readCaptureDraftInventory?.({ accountId: localId, generation, assertCurrent });
                   if ((await reader.inventory()).length !== 0)
                     throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
                   await assertCurrent();
+                  return composer;
                 },
               }, target, drafts, originalPreparation);
             },
@@ -761,12 +767,15 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async readCaptureDraftInventory(scope) {
+    return (await import("../repositories/captureDraftRepository")).readCaptureDraftInventory(scope);
+  },
   async assertNoGuestExternalFiles(localId) {
     const { Directory, Paths } = await import("expo-file-system");
     const roots = new Directory(Paths.document).list();
     // Existing per-account producers. Originals supported here are in Guest SQLite.
     // Never inspect other accounts or treat an unreadable scope as empty.
-    for (const name of ["import-drafts", "import-originals", "trip-photos", "ledger-receipt-drafts"]) {
+    for (const name of ["trip-photos", "ledger-receipt-drafts"]) {
       const root = roots.find((entry) => entry.name === name);
       if (!root) continue;
       if (!(root instanceof Directory)) throw Error("GUEST_CAPTURE_FILE_CENSUS_UNAVAILABLE");

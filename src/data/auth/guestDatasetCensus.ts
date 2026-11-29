@@ -60,10 +60,13 @@ export function createGuestDatasetCensus(
   localOwner: () => Promise<string>,
   scope: Readonly<{ kind: "GUEST"; localId: string; generation: number }>,
 ) {
-  return async (externalInput?: GuestExternalInventory, partition?: "INERT_CAPTURE") =>
+  return async (externalInput?: GuestExternalInventory, partition?: "INERT_CAPTURE", captureComposerSha256?: string) =>
     withAccountApplyGate(async () => {
       if ((await localOwner()) !== scope.localId)
         throw Error("GUEST_CENSUS_SCOPE_CHANGED");
+      if (captureComposerSha256 !== undefined && (partition !== "INERT_CAPTURE" || !externalInput))
+        throw Error("GUEST_CENSUS_EXTERNAL_SCOPE");
+      const composer = captureComposerSha256 === undefined ? {} : { captureComposerSha256: digest.parse(captureComposerSha256) };
       const external =
         externalInput === undefined
           ? null
@@ -277,6 +280,7 @@ export function createGuestDatasetCensus(
           tables: tables.filter((table) => !bookkeeping.has(table.name)),
           files: external ? sorted(external.files.entries) : null,
           liveDrafts: external ? sorted(external.liveDrafts.entries) : null,
+          ...composer,
         };
         const bytes =
           external?.files.entries.reduce((sum, entry) => sum + entry.bytes, 0) ?? null;

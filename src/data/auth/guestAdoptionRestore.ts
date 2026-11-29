@@ -90,6 +90,7 @@ export async function preparePublishedGuestCaptureSession(
     targetAccountId: string,
     restored: Awaited<ReturnType<ReturnType<typeof createGuestCaptureAdoptionRecovery>["resume"]>>["restored"],
   ) => Promise<void>,
+  restoreComposerDrafts?: (receipt: Extract<GuestAdoptionReceiptV2, { outcome: "PUBLISHED" }>) => Promise<void>,
 ) {
   const binding = guestCaptureBindingSchema.parse(bindingInput);
   await ports.assertCurrent();
@@ -125,6 +126,8 @@ export async function preparePublishedGuestCaptureSession(
     { canonicalText, sha256, bytes: new TextEncoder().encode(canonicalText).byteLength },
     { contractVersion: 2, ...binding, inventorySha256: preparation.inventorySha256 },
     { receipt, planSha256: receipt.planSha256 }, ports);
+  await ports.assertCurrent();
+  await restoreComposerDrafts?.(receipt);
   await ports.assertCurrent();
   return Object.freeze({
     binding,

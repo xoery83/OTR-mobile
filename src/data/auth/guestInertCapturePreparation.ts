@@ -1,3 +1,4 @@
+import type { CaptureDraftInventory } from "../repositories/captureDraftRepository";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { guestAdoptionPreflightV2RequestSchema } from "@/domain/auth/guestAdoptionPreflight";
 import type { createGuestDatasetCensus } from "./guestDatasetCensus";
@@ -40,7 +41,7 @@ export async function prepareGuestInertCapture(
   deps: Omit<Records, "readCensus"> & {
     readCensus: ReturnType<typeof createGuestDatasetCensus>;
     readCaptureInventory: ReturnType<typeof createGuestCaptureInventory>;
-    assertNoUnsupportedFiles(): Promise<void>;
+    readExternalFiles(): Promise<CaptureDraftInventory | undefined>;
   },
   target: { adoptionId: string; targetAccountId: string },
   drafts: GuestCapturePreparation["drafts"],
@@ -52,7 +53,17 @@ export async function prepareGuestInertCapture(
   await assertCurrent();
   const retainedDrafts = structuredClone(drafts.length ? drafts : originalPreparation?.drafts ?? []);
   assertGuestAdoptionCreateDrafts(retainedDrafts);
-  await deps.assertNoUnsupportedFiles();
+  const originalManifest = originalPreparation
+    ? guestCaptureHandoffSchema.parse((await readGuestCapturePreparation(originalPreparation)).manifest)
+    : undefined;
+  const sourceGeneration = originalManifest?.sourceGeneration ?? scope.generation;
+  const external = await deps.readExternalFiles();
+  const externalSha = await guestCaptureComposerSha256(external, scope, sourceGeneration);
+  async function assertFilesCurrent() {
+    const latest = await deps.readExternalFiles();
+    if (await guestCaptureComposerSha256(latest, scope, sourceGeneration) !== externalSha)
+      throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+  }
   const capture = await deps.readCaptureInventory();
   if (capture.status !== "CAPTURE_COMPLETE") throw Error("GUEST_CAPTURE_ORPHAN_PAYLOAD");
   const readCensus = () => deps.readCensus({
@@ -62,7 +73,7 @@ export async function prepareGuestInertCapture(
       status: "COMPLETE",
       entries: retainedDrafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
     },
-  }, "INERT_CAPTURE");
+  }, "INERT_CAPTURE", externalSha);
   const initial = await readCensus();
   if (!initial.readyForServerPreflight || !initial.inventorySha256 ||
       initial.sqliteVersion !== migrations.at(-1)?.id || initial.sqliteVersion !== capture.sqliteVersion)
@@ -72,6 +83,7 @@ export async function prepareGuestInertCapture(
   if (census.inventorySha256 !== initial.inventorySha256)
     throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
 
+  assertGuestCaptureComposerTrips(external, census.tripIds);
   const registrySha256 = await readGuestCaptureRegistry(database, initial.sqliteVersion);
   const source = await seal(guestTripP1ProjectionV2Schema.parse({
     ...binding, schemaId: "otr.auth.guest-trip-p1-source/2", sourceKind: "GUEST",
@@ -79,13 +91,9 @@ export async function prepareGuestInertCapture(
     inventorySha256: initial.inventorySha256, sqliteVersion: initial.sqliteVersion,
     registrySha256, totals, trips, cloudAuthority: false,
   }));
-  // The original generation is part of the sealed format; guards use today's scope.
-  const sourceGeneration = originalPreparation
-    ? guestCaptureHandoffSchema.parse((await readGuestCapturePreparation(originalPreparation)).manifest).sourceGeneration
-    : scope.generation;
   const manifest = await withAccountApplyGate(() => buildFrozenGuestCaptureManifest(database, {
     accountId: scope.localId, generation: scope.generation,
-    assertCurrent, assertNoSubmissionFiles: deps.assertNoUnsupportedFiles,
+    assertCurrent, assertNoSubmissionFiles: assertFilesCurrent,
   }, source, sourceGeneration));
   const pin = (values: { id: string; sha256: string; bytes: number }[]) =>
     canonicalGuestCapture(values.map(({ id, sha256, bytes }) => ({ id, sha256, bytes }))
@@ -103,6 +111,8 @@ export async function prepareGuestInertCapture(
     checkpoint: "PREPARED", inventorySha256, tripIds: census.tripIds,
     source, partition, drafts: retainedDrafts,
   });
+  if (!totals.trips && !retainedDrafts.length && externalSha)
+    throw Error("GUEST_CAPTURE_WORKSPACE_UNSUPPORTED");
   const preflight = guestAdoptionPreflightV2RequestSchema.parse({
     ...binding, contractVersion: 2, inventorySha256,
     resources: { trips: totals.trips, people: totals.people, items: totals.p1Items,
@@ -113,7 +123,7 @@ export async function prepareGuestInertCapture(
     throw Error("GUEST_CAPTURE_ORIGINAL_CHANGED");
   const qualifyPartition: GuestCapturePartitionQualifier = async (candidate) => {
     await assertCurrent();
-    await deps.assertNoUnsupportedFiles();
+    await assertFilesCurrent();
     if (canonicalGuestCapture(candidate.preparation) !== canonicalPreparation)
       throw Error("GUEST_CAPTURE_PARTITION_PROOF_MISMATCH");
     await assertCurrent();
@@ -129,6 +139,27 @@ export async function prepareGuestInertCapture(
       projectionSha256: source.sha256 };
   };
   await assertCurrent();
-  return { preparation, preflight, assertFilesCurrent: deps.assertNoUnsupportedFiles,
+  return { preparation, preflight, assertFilesCurrent,
     prepublishQualification: { qualifyPartition, qualifyRegistry } };
+}
+
+// Runtime generation fences the read. The original manifest generation makes the
+// same frozen bytes comparable after process restart.
+export async function guestCaptureComposerSha256(
+  proof: CaptureDraftInventory | undefined,
+  scope: { localId: string; generation: number },
+  sourceGeneration: number,
+) {
+  if (!proof) return;
+  if (proof.accountId !== scope.localId || proof.generation !== scope.generation || proof.uncovered.length)
+    throw Error("GUEST_CAPTURE_COMPOSER_SCOPE");
+  if (proof.files.length)
+    return guestCaptureDigest(canonicalGuestCapture({ ...proof, generation: sourceGeneration }));
+}
+
+export function assertGuestCaptureComposerTrips(proof: CaptureDraftInventory | undefined, tripIds: readonly string[]) {
+  for (const { draft } of proof?.files ?? []) {
+    if ([draft?.owner.tripPrior, draft?.tripTarget?.id].some(id => id && !tripIds.includes(id)))
+      throw Error("GUEST_CAPTURE_COMPOSER_TRIP_SCOPE");
+  }
 }
