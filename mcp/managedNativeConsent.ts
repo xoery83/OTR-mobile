@@ -450,6 +450,7 @@ export function managedNativeAuthorization(options: {
             method: z.string().regex(/^[A-Za-z0-9_./:-]{1,64}$/)
               .refine((method) => method !== "ping" && !method.startsWith("notifications/")),
             id: z.union([z.string().max(256), z.number().int()]),
+            params: z.unknown().optional(),
           })
           .parse(await readBoundedJson(new Response(request.body), 16384, boundary));
         const original = await boundary.run(() =>
@@ -466,15 +467,28 @@ export function managedNativeAuthorization(options: {
         const url = new URL("/oauth/consent", resource);
         // The Auth Store gives the browser an opaque reference, never a proof of authority.
         url.hash = `managed=${original.id}`;
+        const toolCall = rpc.method === "tools/call" && z.object({
+          name: z.string().min(1).max(128),
+        }).safeParse(rpc.params).success;
+        // Some consumers display tool result text but omit JSON-RPC error details.
         return Response.json(
           {
             jsonrpc: "2.0",
             id: rpc.id,
-            error: {
-              code: -32001,
-              message: "OTR_CONSENT_REQUIRED",
-              data: { consentUrl: url.href, expiresAt: original.expiresAt },
-            },
+            ...(toolCall
+              ? { result: {
+                  isError: true,
+                  content: [{
+                    type: "text",
+                    text: "OTR_CONSENT_REQUIRED. The requested tool did not run. Open this short-lived link and sign in with the same OTR account selected for the connection. Review the requested access. After approving, retry the original request.\n" +
+                      `[Continue OTR authorization](${url.href})`,
+                  }],
+                } }
+              : { error: {
+                  code: -32001,
+                  message: "OTR_CONSENT_REQUIRED",
+                  data: { consentUrl: url.href, expiresAt: original.expiresAt },
+                } }),
           },
           {
             headers: {

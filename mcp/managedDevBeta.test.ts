@@ -316,7 +316,7 @@ it("uses the same signed native session for live user and private Consent and st
     providerRequest: getUser,
   } satisfies Parameters<typeof managedNativeAuthorization>[0];
   const native = managedNativeAuthorization(nativeOptions);
-  const call = (bearer = token, method = "tools/call") =>
+  const call = (bearer = token, method = "tools/call", params?: { name: string }) =>
     new Request(managedDevBetaResource, {
       method: "POST",
       headers: {
@@ -324,7 +324,7 @@ it("uses the same signed native session for live user and private Consent and st
         Accept: "application/json, text/event-stream",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method, params }),
     });
   const invalid = call("invalid");
   expect(await native.authorize(invalid)).toBeNull();
@@ -376,6 +376,20 @@ it("uses the same signed native session for live user and private Consent and st
     "https://api-dev.xoery.art/oauth/consent",
   );
   expect(url.hash).toBe(`#managed=${attemptId}`);
+  const tool = { name: "list_trips" };
+  expect((await handleDiscovery(call("invalid", "tools/call", tool))).status).toBe(401);
+  const recovery = await handleDiscovery(call(token, "tools/call", tool));
+  expect(recovery.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await recovery.json()).toEqual({
+    jsonrpc: "2.0",
+    id: 4,
+    result: {
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining(`[Continue OTR authorization](${url.href})`) }],
+    },
+  });
+  expect(adapter.decideById).not.toHaveBeenCalled();
+  expect(validateAccessToken).not.toHaveBeenCalled();
   const retry = call(token, "initialize");
   expect(await native.authorize(retry)).toBeNull();
   const retryLink = await native.unapproved(retry, retry.signal);

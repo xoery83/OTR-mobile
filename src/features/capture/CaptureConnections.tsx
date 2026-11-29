@@ -26,6 +26,7 @@ function AiConnectionOptions() {
     <>
       <UiText style={styles.detail}>{t("capture.connections.manageAuthorization")}</UiText>
       <UiButton label={t("capture.connections.openChatGPT")} onPress={() => void openPlatform("https://chatgpt.com/plugins")} />
+      <UiText style={styles.detail}>{t("capture.connections.chatGptAccountHelp")}</UiText>
       <UiButton variant="secondary" label={t("capture.connections.openClaude")} onPress={() => void openPlatform("https://claude.ai/customize/connectors")} />
       {error ? (
         <UiText accessibilityRole="alert" style={styles.detail}>{t("capture.connections.openFailed")}</UiText>

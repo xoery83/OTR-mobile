@@ -343,6 +343,7 @@ it("opens AI connection settings from the same modal and preserves the draft whe
       expect(child.html).toContain(t("capture.composer.emailUnavailable"));
     } else {
       expect(child.html).toContain(t("capture.connections.manageAuthorization"));
+      expect(child.html).toContain(t("capture.connections.chatGptAccountHelp"));
       expect(child.html).not.toContain(t("capture.connections.notConnected"));
       button("capture.connections.openChatGPT").onPress();
       button("capture.connections.openClaude").onPress();

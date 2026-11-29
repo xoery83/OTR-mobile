@@ -23,6 +23,13 @@ use Plugins; availability and controls depend on the actual account. OTR current
 has no approved public install link. Do not use an unofficial URL or assume a
 prefilled message installs a plugin.
 
+For an existing ChatGPT plugin, add another OTR account from the plugin's
+Connected accounts on the web. Choose that account when calling the plugin.
+If OTR asks for additional authorization, open the link in the tool response
+and sign in with the same OTR account. Review the access shown on the OTR page
+and retry the read after approval. Keep the previously linked accounts.
+
+
 Current read example: “Use OTR to list Trips I can access. Do not change any data.”
 
 ## Claude
