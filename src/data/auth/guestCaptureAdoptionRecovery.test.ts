@@ -1,9 +1,13 @@
+import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
+import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
+import { createGuestLocalWorkspaceOpener } from "./guestLocalWorkspace";
+import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { guestCaptureRecoveryFixture, cleanupGuestCaptureFixture } from "./__fixtures__/guestCaptureRecoverySqlite";
 import { openGuestCaptureRecoveryCase, type RecoveryCase } from "./__fixtures__/guestCaptureRecoveryCase";
 import { migrations } from "../db/migrations";
@@ -12,6 +16,17 @@ import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { mapGuestAdoptionCommandIdentity } from "@/domain/auth/guestAdoptionIdentityMapping";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import type { Json } from "@/domain/trip/tripCoreV2Json";
+
+vi.mock("../db/database", () => ({
+  openDatabase: vi.fn(), readInitializedDatabase: vi.fn(),
+}));
+vi.mock("./authRepository", () => ({
+  requireActiveUserId: vi.fn(), requireCommittedGuestPrincipal: vi.fn(),
+}));
+vi.mock("../files/tripPhotoFileStore", () => ({
+  retainTripPhoto: vi.fn(), resolveRetainedTripPhoto: vi.fn(),
+  probeRetainedTripPhotoIdentity: vi.fn(), discardRetainedTripPhoto: vi.fn(),
+}));
 
 const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const opened: { close(): void }[] = [];
@@ -404,5 +419,108 @@ it("rejects a frozen source payload missing from the manifest without writing or
   await expect(o.owner.prepare(s.data.preparation)).rejects.toThrow("GUEST_CAPTURE_SOURCE_COVERAGE");
   expect(o.writes).toBe(0);
   expect(o.checkpointWrites).toBe(0);
+  expect(await hash(readFileSync(s.data.sourcePath))).toBe(before);
+});
+
+it("reopens the original nonempty SQLite for its bound v2 publication marker without writes or migration", async () => {
+  const s = await sample(), o = await s.connect();
+  const prepared = await o.owner.prepare(s.data.preparation);
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = prepared.preparation;
+  const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
+  const checkpoint = createGuestCaptureAdoptionCheckpoint({ binding, files: o.files, assertCurrent: async () => {} });
+  await checkpoint.beginPublication({ ...binding, contractVersion: 2,
+    inventorySha256: prepared.preparation.inventorySha256, planSha256: s.data.planSha256
+  }, prepared.preparationSha256);
+  const open = vi.fn();
+  const verifyTarget = vi.fn(async () => targetAccountId);
+  const readOnly = vi.fn(async (name: string) => {
+    expect(name).toBe(`otr-guest-${sourceGuestLocalId}.db`);
+    const source = new DatabaseSync(s.data.sourcePath, { readOnly: true });
+    return {
+      async getFirstAsync<T>(sql: string, ...args: unknown[]) { return (source.prepare(sql).get(...args as never[]) ?? null) as T | null; },
+      async getAllAsync<T>(sql: string, ...args: unknown[]) { return source.prepare(sql).all(...args as never[]) as T[]; },
+      async runAsync(): Promise<never> { throw Error("SOURCE_READ_ONLY"); },
+      async withTransactionAsync(work: () => Promise<void>) {
+        source.exec("BEGIN");
+        try { await work(); } finally { source.exec("ROLLBACK"); }
+      },
+      async closeAsync() { source.close(); },
+    };
+  });
+  const opener = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: sourceGuestLocalId }),
+    recoveryFiles: () => o.files, open, openCaptureRecoveryReadOnly: readOnly,
+    verifyCaptureRecoveryTarget: verifyTarget,
+    submissionReader: owner => ({
+      read: async () => { await owner.assertCurrent(); return null; },
+      inventory: async () => { await owner.assertCurrent(); return []; },
+    }),
+  });
+  verifyTarget.mockResolvedValueOnce(randomUUID());
+  await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).rejects.toThrow("TARGET_MISMATCH");
+  expect(readOnly).not.toHaveBeenCalled();
+  await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).resolves.toEqual(prepared.preparation);
+  expect(readOnly).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
+  await s.unchangedSource();
+});
+
+it("produces a handoff for actual frozen TEXT/PDF/PNG and their original Submission relationships", async () => {
+  const s = await sample(), o = await s.connect();
+  const { sourceGuestLocalId } = s.f.mapped;
+  const manifest = await buildFrozenGuestCaptureManifest(o.sourceDatabase, {
+    accountId: sourceGuestLocalId, generation: s.f.manifest.sourceGeneration,
+    assertCurrent: async () => {}, assertNoSubmissionFiles: async () => {},
+  }, s.f.preparation.source);
+  expect(manifest).toEqual({
+    ...s.f.manifest,
+    captures: expect.arrayContaining(s.f.manifest.captures),
+    payloads: expect.arrayContaining(s.f.manifest.payloads),
+    prospectiveDocuments: expect.arrayContaining(s.f.manifest.prospectiveDocuments),
+  });
+  const cannotWrite = () => { throw Error("SOURCE_READ_ONLY"); };
+  await verifyFrozenGuestCaptureSource(o.sourceDatabase, { sha256: hash,
+    newId: cannotWrite, now: cannotWrite }, manifest, {
+    accountId: sourceGuestLocalId, generation: s.f.manifest.sourceGeneration,
+    assertFrozen: async () => {}, readSubmissionIntent: async () => null,
+  });
+  expect(o.writes).toBe(0);
+  await s.unchangedSource();
+});
+
+it("does not produce a Capture manifest for a different Guest or work with an unresolved Submission file", async () => {
+  const s = await sample(), o = await s.connect();
+  const owner = {
+    accountId: s.f.mapped.sourceGuestLocalId, generation: s.f.manifest.sourceGeneration,
+    assertCurrent: async () => {},
+    async assertNoSubmissionFiles() { throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED"); },
+  };
+  await expect(buildFrozenGuestCaptureManifest(o.sourceDatabase, {
+    ...owner, accountId: s.f.mapped.targetAccountId,
+  }, s.f.preparation.source)).rejects.toThrow("GUEST_CAPTURE_SOURCE_SCOPE");
+  await expect(buildFrozenGuestCaptureManifest(o.sourceDatabase, owner, s.f.preparation.source))
+    .rejects.toThrow("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+  expect(o.writes).toBe(0);
+  expect(o.checkpointWrites).toBe(0);
+  await s.unchangedSource();
+});
+
+it("blocks an unrepresented original instead of emitting a smaller manifest", async () => {
+  const s = await sample(), o = await s.connect();
+  const accountId = s.f.mapped.sourceGuestLocalId;
+  const bytes = new TextEncoder().encode("original with no Capture owner");
+  const orphanId = randomUUID();
+  const source = new DatabaseSync(s.data.sourcePath);
+  try {
+    source.prepare("INSERT INTO local_capture_payloads(account_id,id,byte_count,sha256,bytes) VALUES(?,?,?,?,?)")
+      .run(accountId, orphanId, BigInt(bytes.length), await hash(bytes), bytes);
+  } finally { source.close(); }
+  const before = await hash(readFileSync(s.data.sourcePath));
+  await expect(buildFrozenGuestCaptureManifest(o.sourceDatabase, {
+    accountId, generation: s.f.manifest.sourceGeneration,
+    assertCurrent: async () => {}, assertNoSubmissionFiles: async () => {},
+  }, s.f.preparation.source)).rejects.toThrow("GUEST_CAPTURE_ORPHAN_PAYLOAD");
+  expect(o.source.prepare("SELECT id FROM local_capture_payloads WHERE id=?").get(orphanId))
+    .toMatchObject({ id: orphanId });
   expect(await hash(readFileSync(s.data.sourcePath))).toBe(before);
 });

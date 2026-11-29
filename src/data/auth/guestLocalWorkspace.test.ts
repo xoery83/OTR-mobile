@@ -2884,8 +2884,8 @@ it.each(["wrong name", "missing table", "wrong columns", "missing79", "unknown81
     await expect(workspace.prepareEmptySessionInstall()).rejects.toThrow("PREFLIGHT_REQUIRED");
   },
 );
-it("retains another Account private Profile and refuses empty Guest installation", async () => {
-  await useRegisteredGuestSchema();
+it.each([80, 83] as const)("retains another Account private Profile and refuses empty Guest installation on schema%i", async (version) => {
+  await useRegisteredGuestSchema(version);
   const f = fixture(), opener = f.newOpener(), workspace = await opener();
   const { sql } = f.opened[0];
   sql.prepare("INSERT INTO account_private_profile_local VALUES(?,NULL,'{}','2026-11-21T00:00:00Z')").run(randomUUID());
@@ -2895,21 +2895,22 @@ it("retains another Account private Profile and refuses empty Guest installation
   expect((await workspace.readCensus(completeExternalInventory(workspace))).readyForServerPreflight).toBe(false);
   expect(sql.prepare("SELECT * FROM account_private_profile_local").all()).toEqual(before);
 });
-it("upgrades existing schema79 without changing its retained rows or old migration markers", async () => {
-  await useRegisteredGuestSchema();
-  const profile = migrations.pop()!;
+it.each([80, 83] as const)("upgrades existing schema79 to schema%i without changing its retained rows or old migration markers", async (version) => {
+  await useRegisteredGuestSchema(version);
+  const upgrade = migrations.splice(migrations.findIndex(({ id }) => id === 80));
   const f = fixture();
   await f.newOpener()();
   const { sql } = f.opened[0];
   sql.exec("CREATE TABLE retained_qa(value TEXT); INSERT INTO retained_qa VALUES('original local intent')");
   const before = sql.prepare("SELECT * FROM schema_migrations ORDER BY id").all();
   f.close();
-  migrations.push(profile);
+  migrations.push(...upgrade);
   await f.newOpener()();
   const reopened = f.opened[0].sql;
   expect(reopened.prepare("SELECT * FROM schema_migrations WHERE id<80 ORDER BY id").all()).toEqual(before);
   expect(reopened.prepare("SELECT * FROM retained_qa").all()).toEqual([{value:"original local intent"}]);
-  expect(reopened.prepare("SELECT name FROM schema_migrations WHERE id=80").get()).toEqual({name:"account_private_profile_local"});
+  expect(reopened.prepare("SELECT id, name FROM schema_migrations WHERE id>=80 ORDER BY id").all())
+    .toEqual(upgrade.map(({ id, name }) => ({ id, name })));
 });
 
 it("reads every frozen Submission file and blocks orphan attempted work without changing the original workspace", async () => {
@@ -2935,4 +2936,20 @@ it("reads every frozen Submission file and blocks orphan attempted work without 
     expect(await vault.readSubmissionInventory()).toEqual(files);
   } finally { await vault.release(); }
   await expect(vault.readSubmissionInventory()).rejects.toThrow("FREEZE_RELEASED");
+});
+
+it("does not open or migrate Guest SQLite for an absent original v2 publication marker", async () => {
+  const f = fixture();
+  const openCaptureRecoveryReadOnly = vi.fn();
+  const opener = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    openCaptureRecoveryReadOnly,
+    recoveryFiles: () => ({ listAttempts: async () => [], read: async () => null, create: vi.fn() }),
+  });
+  await expect(opener.verifyCaptureSourceForPublicationRecovery({
+    sourceGuestLocalId: f.guestId, targetAccountId: randomUUID(), adoptionId: randomUUID(),
+  })).rejects.toThrow("GUEST_CAPTURE_PUBLICATION_REQUIRED");
+  expect(openCaptureRecoveryReadOnly).not.toHaveBeenCalled();
+  expect(f.open).not.toHaveBeenCalled();
 });

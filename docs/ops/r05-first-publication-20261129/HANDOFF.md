@@ -87,6 +87,8 @@ The existing inventory freeze now lists retained Import submission files and
 verifies an inert Capture manifest through the same already-open Guest SQLite
 connection. The freeze is checked across the read and covers orphan and pending
 intent files. Attempted work requires its owning receipt before qualification.
-This slice has no cold-source reopen path. Native cold recovery still requires a
-production read-only opening boundary, the complete owning Manifest, original
-receipts and normal Session composition.
+The cold source verifier opens a private native copy under the same basename, with
+WAL or rollback journal when present. SQLite opens the copy only, and the source
+files are checked before and after copying. The local Capture manifest preserves
+its existing IDs, original bytes and relationships. The full owning Manifest,
+original receipts and normal Session composition remain pending.

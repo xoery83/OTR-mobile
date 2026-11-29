@@ -113,7 +113,7 @@ export async function openGuestCaptureRecoveryCase(data: RecoveryCase, options: 
       readSubmissionIntent: async () => null, // Synthetic no-intent port. Restore additionally checks actual Task/Source tables.
     },
   });
-  return { owner, target, source, files, context,
+  return { owner, target, source, sourceDatabase, files, context,
     get writes() { return writes; }, get checkpointWrites() { return checkpointWrites; },
     get publicationReads() { return publicationReads; }, get sourceReads() { return sourceReads; },
     switchAccount(id: string) { accountId = id; },

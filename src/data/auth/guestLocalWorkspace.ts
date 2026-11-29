@@ -18,6 +18,11 @@ import {
   guestExternalInventorySchema,
 } from "./guestDatasetCensus";
 import { createGuestCaptureInventory } from "./guestCaptureInventory";
+import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
+import { guestCaptureBindingSchema, readGuestCapturePreparation } from "./guestCapturePartition";
+import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
+import { copyFrozenGuestSqlite } from "./guestCaptureRecoverySqlite";
+import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
 import type { LocalCaptureDatabase } from "../repositories/localCaptureInboxRepository";
 import type { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
@@ -180,11 +185,68 @@ export function createGuestLocalWorkspaceOpener(deps: {
   readPrincipal(): Promise<LaunchIdentity | null>;
   open(name: string): Promise<GuestDatabase>;
   recoveryFiles(localId: string): GuestRecoveryFiles;
+  openCaptureRecoveryReadOnly?(name: string): Promise<LocalCaptureDatabase & { closeAsync(): Promise<void> }>;
   submissionReader?: ImportReaderFactory;
+  verifyCaptureRecoveryTarget?(scope: { kind: "GUEST"; localId: string; generation: number }, binding: ReturnType<typeof guestCaptureBindingSchema.parse>): Promise<string>;
 }) {
   async function submissionReader() {
     return deps.submissionReader ??
       (await import("../repositories/importSubmissionRepository")).createScopedImportSubmissionReader;
+  }
+  async function verifyCaptureSourceForPublicationRecovery(input: unknown) {
+    const binding = guestCaptureBindingSchema.parse(input);
+    const { sourceGuestLocalId: localId } = binding;
+    const generation = getAccountGeneration();
+    async function assertCurrent() {
+      assertAccountRequestGeneration({ accountId: localId, generation });
+      const guest = await deps.readPrincipal();
+      if (guest?.kind !== "GUEST" || guest.localId !== localId)
+        throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+      assertAccountRequestGeneration({ accountId: localId, generation });
+    }
+    const scope = { kind: "GUEST" as const, localId, generation };
+    const files = deps.recoveryFiles(localId);
+    const checkpoint = createGuestCaptureAdoptionCheckpoint({ binding, files, assertCurrent });
+    // Check the original durable request before even opening the SQLite file.
+    await assertCurrent();
+    const marker = await files.read(binding.adoptionId, "publish-requested");
+    if (marker === null || !await checkpoint.publicationRequest())
+      throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
+    const rawPreparation = await files.read(binding.adoptionId, "prepared");
+    const { preparation } = await checkpoint.read();
+    const { manifest } = await readGuestCapturePreparation(preparation);
+    const captured = guestCaptureHandoffSchema.parse(manifest);
+    if (captured.sourceGuestLocalId !== localId ||
+        captured.targetAccountId !== binding.targetAccountId ||
+        captured.adoptionId !== binding.adoptionId)
+      throw Error("GUEST_CAPTURE_SOURCE_SCOPE");
+    const open = deps.openCaptureRecoveryReadOnly;
+    if (!open) throw Error("GUEST_CAPTURE_SOURCE_READ_ONLY_UNAVAILABLE");
+    const targetAccount = deps.verifyCaptureRecoveryTarget
+      ? () => deps.verifyCaptureRecoveryTarget!(scope, binding)
+      : (await import("./guestAdoptionTransport")).createGuestAdoptionTransport(scope, binding).targetReads.account;
+    async function verifyTarget() {
+      if (await targetAccount() !== binding.targetAccountId) throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
+    }
+    await verifyTarget();
+    const createReader = await submissionReader();
+    await withAccountApplyGate(async () => {
+      const check = async () => {
+        await assertCurrent();
+        if (await files.read(binding.adoptionId, "publish-requested") !== marker ||
+            await files.read(binding.adoptionId, "prepared") !== rawPreparation)
+          throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+      };
+      await check();
+      const database = await open(`otr-guest-${localId}.db`);
+      try {
+        // Stored generation identifies the old manifest. The guard checks today's process generation.
+        await verifyInertCapture(database, { accountId: localId, generation, assertCurrent: check },
+          captured, captured.sourceGeneration, createReader);
+      } finally { await database.closeAsync(); }
+    });
+    await verifyTarget();
+    return preparation;
   }
   const databases = new Map<
     string,
@@ -422,6 +484,18 @@ export function createGuestLocalWorkspaceOpener(deps: {
                 accountId: localId, generation, assertCurrent,
               }).inventory());
             },
+            async buildCaptureManifest(projection: unknown) {
+              const createReader = await submissionReader();
+              const owner = { accountId: localId, generation, assertCurrent };
+              const reader = createReader(owner);
+              return withAccountApplyGate(() => buildFrozenGuestCaptureManifest(database, {
+                ...owner,
+                async assertNoSubmissionFiles() {
+                  if ((await reader.inventory()).length !== 0)
+                    throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+                },
+              }, projection));
+            },
             async verifyCaptureSource(manifest: unknown) {
               const createReader = await submissionReader();
               await withAccountApplyGate(() => verifyInertCapture(
@@ -569,7 +643,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
       },
     });
   }
-  return Object.assign(openGuestLocalWorkspace, { readInitializedGuestOwner });
+  return Object.assign(openGuestLocalWorkspace, { readInitializedGuestOwner, verifyCaptureSourceForPublicationRecovery });
 }
 
 export type GuestLocalWorkspace = Awaited<
@@ -579,6 +653,69 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async openCaptureRecoveryReadOnly(name) {
+    const [SQLite, { Directory, File, FileMode, Paths }] = await Promise.all([
+      import("expo-sqlite"),
+      import("expo-file-system"),
+    ]);
+    const directory = new Directory(SQLite.defaultDatabaseDirectory);
+    const scratch = new Directory(Paths.cache, "guest-publication-sqlite-check", name);
+    const original = (file: string) => new File(directory, file);
+    const copy = (file: string) => new File(scratch, file);
+    const discard = () => { if (scratch.exists) scratch.delete(); };
+    const fingerprint = (file: InstanceType<typeof File>) => {
+      // Expo hashes in chunks. This checks snapshot stability; original payload
+      // integrity still uses the existing manifest SHA-256 verification.
+      const digest = file.md5;
+      const size = file.size;
+      if (!digest || size === null) throw Error("GUEST_CAPTURE_SOURCE_SQLITE_UNREADABLE");
+      return `${size}:${digest}`;
+    };
+    // Reclaim the same Guest's private scratch after an interrupted process.
+    discard();
+    try {
+      scratch.create({ intermediates: true });
+      if ((original(name).size ?? 0) < 100)
+        throw Error("GUEST_CAPTURE_SOURCE_SQLITE_UNREADABLE");
+      await copyFrozenGuestSqlite(name, {
+        listSource: () => directory.list().map((entry) => entry.name),
+        sourceFingerprint: file => fingerprint(original(file)),
+        copy: file => original(file).copy(copy(file)),
+        copyFingerprint: file => fingerprint(copy(file)),
+        readCopiedJournalTail(file) {
+          const handle = copy(file).open(FileMode.ReadOnly);
+          try {
+            const size = handle.size;
+            if (size === null) throw Error("GUEST_CAPTURE_SOURCE_SQLITE_UNREADABLE");
+            if (size < 16) return new Uint8Array();
+            handle.offset = size - 8;
+            const tail = handle.readBytes(8);
+            if (tail.length !== 8) throw Error("GUEST_CAPTURE_SOURCE_SQLITE_UNREADABLE");
+            return tail;
+          } finally { handle.close(); }
+        },
+      });
+      const database = await SQLite.openDatabaseAsync(name, { useNewConnection: true }, scratch.uri);
+      try {
+        await database.execAsync("PRAGMA query_only=ON");
+      } catch (error) {
+        await database.closeAsync();
+        throw error;
+      }
+      return {
+        getFirstAsync: database.getFirstAsync.bind(database),
+        getAllAsync: database.getAllAsync.bind(database),
+        runAsync: database.runAsync.bind(database),
+        withTransactionAsync: database.withTransactionAsync.bind(database),
+        async closeAsync() {
+          try { await database.closeAsync(); } finally { discard(); }
+        },
+      };
+    } catch (error) {
+      discard();
+      throw error;
+    }
+  },
   async open(name) {
     // Defer Native module evaluation for headless repository tests.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -590,3 +727,6 @@ export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
 // Same process-local owner/map as normal opening; no new opener or database.
 export const readInitializedGuestOwner =
   openGuestLocalWorkspace.readInitializedGuestOwner;
+
+export const verifyGuestCaptureSourceForPublicationRecovery =
+  openGuestLocalWorkspace.verifyCaptureSourceForPublicationRecovery;
