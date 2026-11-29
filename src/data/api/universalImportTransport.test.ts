@@ -528,6 +528,24 @@ it("transports Local-First metadata and binary without legacy execution", async 
 });
 
 
+it("distinguishes an older API from a private capability denial", async () => {
+  const account = randomUUID(), trip = randomUUID(), analysis = randomUUID();
+  const getAccountId = async () => account;
+  const context = await captureAccountRequestContext(trip, getAccountId);
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: { code: "NOT_FOUND" } }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ error: { code: "UNIVERSAL_V3_INTAKE_UNAVAILABLE" } }, { status: 404 }));
+  const transport = createUniversalImportTransport(getAccountId, {
+    baseUrl: "https://api.example",
+    fetchImplementation: fetcher,
+    tokenProvider: async () => ({ userId: account, token: "synthetic" }),
+  });
+  await expect(transport.localFirstCapability(context, analysis))
+    .resolves.toEqual({ localFirst: false, existing: null });
+  await expect(transport.localFirstCapability(context, analysis))
+    .rejects.toMatchObject({ kind: "http", status: 404 });
+});
+
 it("reads the idle ordinary V3 analysis through the installed client's bounded transport", async () => {
   const account = randomUUID(), trip = randomUUID(), analysis = randomUUID();
   const identity = { id: account, accountClass: "NORMAL_ACCOUNT" as const };

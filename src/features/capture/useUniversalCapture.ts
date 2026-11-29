@@ -5,6 +5,7 @@ import type {
   UniversalImportResult,
 } from "@/data/api/universalImportContracts";
 
+import type { ApiClientError } from "@/data/api/client";
 import type { UniversalV3ExecutionStatus } from "@/data/api/universalV3Contracts";
 import {
   captureAccountRequestContext,
@@ -148,13 +149,7 @@ export function useUniversalCapture(
               if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
             },
           });
-          const capability = await transport
-            .localFirstCapability(context, analysis)
-            .catch((error) => {
-              if (isCaptureRequestError(error) && error.status === 404)
-                return { localFirst: false, existing: null };
-              throw error;
-            });
+          const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
           localFirstTransport.current = capability.localFirst
             ? { context, transport, accountId }
@@ -167,6 +162,7 @@ export function useUniversalCapture(
         }
         const v3 = localFirstTransport.current;
         if (v3) {
+          let stageFailure: ApiClientError | undefined;
           const stage = localFirstState.current?.state;
           if (
             execute &&
@@ -177,18 +173,38 @@ export function useUniversalCapture(
             if (!current()) return;
             const { stageLocalFirstCapture } =
               await import("@/data/operations/universalV3Capture");
-            await stageLocalFirstCapture(v3.context, model, {
-              ...v3,
-              assertCurrent: () => {
-                if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
-              },
-            });
+            try {
+              await stageLocalFirstCapture(v3.context, model, {
+                ...v3,
+                assertCurrent: () => {
+                  if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
+                },
+              });
+            } catch (error) {
+              if (
+                !current() ||
+                !isCaptureRequestError(error) ||
+                (error.kind === "http" && (error.status ?? 0) < 500)
+              )
+                throw error;
+              // Reconcile a lost stage receipt through the original batch's owning GET.
+              stageFailure = error;
+            }
           }
-          const state = await v3.transport.readLocalFirstExecution(v3.context, analysis);
+          if (!current()) return;
+          const state = await v3.transport.readLocalFirstExecution(v3.context, analysis)
+            .catch((error: unknown) => {
+              throw stageFailure ?? error;
+            });
           if (current()) {
             localFirstState.current = state;
             setLocalFirst(state);
           }
+          if (
+            stageFailure &&
+            (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")
+          )
+            throw stageFailure;
           return;
         }
       }
