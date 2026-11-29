@@ -87,7 +87,7 @@ export function createGuestCaptureAdoptionRecovery(deps: {
       // Receipt v2 carries inventory; the frozen local publication DTO binds it via
       // preparationSha256/partitionSha256 and deliberately has no extra wire key.
       const { inventorySha256: _inventory, ...proof } = qualified.publication;
-      return proof;
+      return { ...proof, receipt: qualified.receipt };
     },
     // Capture owns the target transaction. Auth never hides a write inside this readback callback.
     verifyDestination: async () => capture.verifyDestination(),

@@ -2062,12 +2062,12 @@ it("restores an adopted P1 draft in the normal target repository without enqueue
   };
   const slot = { adoptionId: randomUUID(), id: reserved, sha256: "d".repeat(64) };
   let dismissed = false;
-  const readP1CreateWithinGate = vi.fn(async (_scope, _trip, selected: typeof slot) => {
+  const readP1CreateWithinGate = vi.fn(async (_scope, _trip, selected: adoptedDrafts.AdoptedEditorDraftSlot) => {
     if (dismissed || selected.id !== slot.id) throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
     return snapshot;
   });
   const port = vi.spyOn(adoptedDrafts, "openAdoptedEditorDraftRepository").mockResolvedValue({
-    readP1CreateWithinGate, listP1Creates: vi.fn(), bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
+    readP1CreateWithinGate, readP1EditWithinGate: vi.fn(), listEdits: vi.fn(), restoreTripEdit: vi.fn(), readTripEditWithinGate: vi.fn(), listP1Creates: vi.fn(), bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
     readTripCreate: vi.fn(), readTripCreateWithinGate: vi.fn(), dismiss: vi.fn(),
   });
   try {
@@ -2088,6 +2088,50 @@ it("restores an adopted P1 draft in the normal target repository without enqueue
     const saved = await repo.save(restored, { ...snapshot.fields, startDate: "2026-12-30" });
     expect(saved.itemId).toBe(reserved);
     await expect(repo.restoreAdoptedCreateDraft(f.tripId, slot)).rejects.toThrow("ITEM_EXISTS");
+  } finally {
+    port.mockRestore();
+  }
+});
+
+it("restores only an adopted P1 edit whose entire baseline matches a current accepted Item", async () => {
+  const f = await acceptedPlanFixture(false, false, "P1", true);
+  const current = await f.repo().read(f.tripId, f.itemId, f.revision);
+  const snapshot = {
+    schemaId: "otr.auth.guest-p1-draft/1" as const, mode: "EDIT" as const,
+    tripId: f.tripId, itemId: f.itemId, fields: { ...current.fields, title: " Preserved edit " },
+    initialFields: current.fields, firstAttempt: null, placeSelection: null,
+  };
+  const slot = { adoptionId: randomUUID(), id: f.itemId, sha256: "e".repeat(64) };
+  const readP1EditWithinGate = vi.fn().mockResolvedValue(snapshot);
+  const port = vi.spyOn(adoptedDrafts, "openAdoptedEditorDraftRepository").mockResolvedValue({
+    readP1EditWithinGate, readP1CreateWithinGate: vi.fn(), listEdits: vi.fn(), restoreTripEdit: vi.fn(), readTripEditWithinGate: vi.fn(),
+    readTripCreate: vi.fn(), readTripCreateWithinGate: vi.fn(),
+    listP1Creates: vi.fn(), bindDuringInstall: vi.fn(), listTripCreates: vi.fn(), dismiss: vi.fn(),
+  });
+  try {
+    f.reopenDatabase();
+    const repo = f.repo();
+    readP1EditWithinGate.mockResolvedValueOnce({
+      ...snapshot, initialFields: { ...snapshot.initialFields, description: "Older description" },
+    });
+    await expect(repo.restoreAdoptedEditDraft(f.tripId, f.itemId, slot)).rejects.toThrow("DRAFT_CONFLICT");
+    readP1EditWithinGate.mockResolvedValueOnce({ ...snapshot, itemId: randomUUID() });
+    await expect(repo.restoreAdoptedEditDraft(f.tripId, f.itemId, slot)).rejects.toThrow("DRAFT_CONFLICT");
+    const restored = await repo.restoreAdoptedEditDraft(f.tripId, f.itemId, slot);
+    expect(restored).toMatchObject({ mode: "EDIT", itemId: f.itemId, baseRevision: f.revision,
+      initialFields: snapshot.initialFields, fields: snapshot.fields });
+    const context = await f.core.captureContext(f.tripId);
+    expect(await f.core.pending(context)).toEqual([]);
+    const saved = await repo.save(restored, restored.fields);
+    const [entry] = await f.core.pending(context);
+    expect(saved.itemId).toBe(f.itemId);
+    expect(entry.command).toMatchObject({
+      command: "SET_ITEM_TEXT", baseVector: [{ id: f.itemId, revision: f.revision }],
+      target: { id: f.itemId },
+    });
+    await expect(repo.restoreAdoptedEditDraft(f.tripId, f.itemId, slot)).rejects.toThrow("DRAFT_CONFLICT");
+    f.switchAccount();
+    await expect(repo.restoreAdoptedEditDraft(f.tripId, f.itemId, slot)).rejects.toThrow();
   } finally {
     port.mockRestore();
   }

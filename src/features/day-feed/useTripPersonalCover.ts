@@ -12,6 +12,7 @@ import {
 } from "@/data/auth/accountGeneration";
 import { readLocalTripPersonalCoverRepository } from "@/data/repositories/tripPersonalCoverRepository";
 import type { TripCoverChoice } from "@/domain/trip/tripCoverAssets";
+import type { AdoptedEditorDraftSlot } from "@/data/repositories/adoptedEditorDraftRepository";
 
 type Repository = Awaited<ReturnType<typeof readLocalTripPersonalCoverRepository>>;
 type Selection = NonNullable<Awaited<ReturnType<Repository["read"]>>>;
@@ -19,6 +20,7 @@ type Intent = {
   key: string;
   context: Selection["context"];
   input: Parameters<Repository["save"]>[1];
+  adoptedDraftSlot?: AdoptedEditorDraftSlot;
 };
 const rejectedSelections = new Set([
   "TRIP_COVER_ACCESS_UNAVAILABLE",
@@ -87,19 +89,21 @@ export function useTripPersonalCover(tripId: string | null) {
     pending.current = null;
     return true;
   };
-  const select = async (after: TripCoverChoice | null) => {
+  const select = async (after: TripCoverChoice | null, adoptedDraftSlot?: AdoptedEditorDraftSlot) => {
     if (busy.current || !current()) throw new Error("TRIP_COVER_CONTEXT_CHANGED");
     busy.current = true;
     try {
       let intent = pending.current;
       // An unknown result retries the exact owning tuple; a different choice starts fresh.
-      if (!intent || intent.key !== key || intent.input.after !== after) {
+      if (!intent || intent.key !== key || intent.input.after !== after ||
+          intent.adoptedDraftSlot?.sha256 !== adoptedDraftSlot?.sha256) {
         pending.current = null;
         const selection = await reload();
         if (!selection || !current()) throw new Error("TRIP_COVER_UNAVAILABLE");
         intent = {
           key,
           context: selection.context,
+          adoptedDraftSlot,
           input: {
             beforeRaw: selection.raw,
             expectedRevision: selection.selectionRevision,
@@ -111,7 +115,9 @@ export function useTripPersonalCover(tripId: string | null) {
       }
       const repository = await readLocalTripPersonalCoverRepository();
       if (!current()) throw new Error("TRIP_COVER_CONTEXT_CHANGED");
-      const committed = await repository.save(intent.context, intent.input);
+      const committed = intent.adoptedDraftSlot
+        ? await repository.save(intent.context, intent.input, intent.adoptedDraftSlot)
+        : await repository.save(intent.context, intent.input);
       if (!current()) throw new Error("TRIP_COVER_CONTEXT_CHANGED");
       pending.current = null;
       setRead({ key, selection: committed, repository });

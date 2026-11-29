@@ -3,7 +3,8 @@ import { expect, it, vi } from "vitest";
 import { fixture, seal } from "../../../backend/src/guestAdoptionCompositePlan.fixture";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
-import { mapGuestAdoptionCommandIdentity } from "@/domain/auth/guestAdoptionIdentityMapping";
+import type { GuestP1DraftSnapshot } from "@/domain/auth/guestP1Draft";
+import { mapGuestAdoptionCommandIdentity, mapGuestAdoptionP1EditorIdentity } from "@/domain/auth/guestAdoptionIdentityMapping";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { guestAdoptionReceiptSchema } from "@/domain/auth/guestAdoptionReceipt";
 import { guestAdoptionStatusResultSchema } from "@/domain/auth/guestAdoptionStatus";
@@ -131,3 +132,64 @@ it("snapshots caller evidence before any awaited operation", async () => {
   s.ports.readAuthenticatedPublication.mockResolvedValue({ receipt: original, status: { ...s.status } });
   expect((await s.run()).receipt).toEqual(original);
 });
+
+it("compares a retained SELF draft with the accepted target Person rather than the old Guest Person", async () => {
+  const s = await sample();
+  const { receipt } = await s.run();
+  if (receipt.outcome !== "PUBLISHED") throw Error("TEST_EXPECTED_PUBLICATION");
+  const trip = receipt.trips[0];
+  const snapshot = p1Edit(trip.tripId, {
+    mode: "SELF", people: [], selfPersonId: trip.sourceCreatorPersonId,
+  });
+  const before = structuredClone(snapshot);
+  const accepted = { ...snapshot.initialFields, participation: {
+    ...snapshot.initialFields.participation, selfPersonId: trip.ownerPersonId,
+  } };
+  expect(snapshot.initialFields).not.toEqual(accepted);
+  const restored = mapGuestAdoptionP1EditorIdentity(snapshot, receipt);
+  expect(restored.initialFields).toEqual(accepted);
+  expect(restored.fields).toEqual({ ...accepted, title: snapshot.fields.title });
+  expect(restored.itemId).toBe(snapshot.itemId);
+  expect(snapshot).toEqual(before);
+  expect(() => mapGuestAdoptionP1EditorIdentity({ ...snapshot, tripId: randomUUID() }, receipt))
+    .toThrow("GUEST_ADOPTION_IDENTITY_PERSON_MISMATCH");
+});
+
+it("reorders mapped selected members by target ID and preserves the draft on missing mapping", async () => {
+  const s = await sample();
+  const { receipt } = await s.run();
+  if (receipt.outcome !== "PUBLISHED") throw Error("TEST_EXPECTED_PUBLICATION");
+  const [a, b] = [randomUUID(), randomUUID()].sort();
+  const [firstTarget, secondTarget] = [randomUUID(), randomUUID()].sort();
+  const trip = receipt.trips[0];
+  const owner = trip.personMappings[0];
+  const snapshot = p1Edit(trip.tripId, {
+    mode: "SELECTED_MEMBERS", people: [a, b], selfPersonId: null,
+  });
+  // Exercise ordering when the published target IDs reverse the source order.
+  const mapped = {
+    ...receipt,
+    trips: [{ ...trip, personMappings: [
+      owner, { sourcePersonId: a, targetPersonId: secondTarget },
+      { sourcePersonId: b, targetPersonId: firstTarget },
+    ] }],
+  };
+  expect(mapGuestAdoptionP1EditorIdentity(snapshot, mapped).initialFields.participation.people)
+    .toEqual([firstTarget, secondTarget]);
+  const before = structuredClone(snapshot);
+  expect(() => mapGuestAdoptionP1EditorIdentity(snapshot, receipt))
+    .toThrow("GUEST_ADOPTION_IDENTITY_PERSON_MISMATCH");
+  expect(snapshot).toEqual(before);
+});
+
+function p1Edit(tripId: string, participation: GuestP1DraftSnapshot["fields"]["participation"]): GuestP1DraftSnapshot {
+  const initialFields = {
+    title: "Original title", startDate: "2026-12-01", startTime: null, endDate: null,
+    endTime: null, location: null, description: null, participation,
+  };
+  return {
+    schemaId: "otr.auth.guest-p1-draft/1", tripId, itemId: randomUUID(), mode: "EDIT",
+    initialFields, fields: { ...initialFields, title: "Edited title" }, firstAttempt: null,
+    placeSelection: null,
+  };
+}

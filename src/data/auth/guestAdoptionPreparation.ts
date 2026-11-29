@@ -113,11 +113,3 @@ async function verifyDraftEntries(
       throw Error("GUEST_ADOPTION_RECOVERY_DRAFT_PIN");
   }
 }
-
-// Target editors currently restore only unsaved creates. Unknown modes remain in Guest.
-export function assertGuestAdoptionCreateDrafts(drafts: readonly { canonicalText: string }[]) {
-  for (const entry of drafts) {
-    const snapshot = editorDraftSnapshotSchema.parse(JSON.parse(entry.canonicalText));
-    if (snapshot.mode !== "CREATE") throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-  }
-}

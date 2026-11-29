@@ -28,6 +28,19 @@ import { TripCurrencyRow } from "./TripSetupRows";
 import { TripMetadataFields } from "./TripMetadataFields";
 import { SheetHeader } from "@/components/SheetHeader";
 
+const retainedDraft = vi.hoisted(() => ({
+  accountId: "00000000-0000-4000-8000-000000000009",
+  listEdits: vi.fn(),
+  restoreTripEdit: vi.fn(),
+  dismiss: vi.fn(),
+}));
+vi.mock("@/data/auth/authRepository", () => ({
+  requireAdoptedUserId: async () => retainedDraft.accountId,
+}));
+vi.mock("@/data/repositories/adoptedEditorDraftRepository", () => ({
+  openAdoptedEditorDraftRepository: async () => retainedDraft,
+}));
+
 const state = vi.hoisted(() => ({
   values: [] as unknown[],
   cursor: 0,
@@ -145,6 +158,8 @@ const render = (
     | "guestLocal"
     | "readGuestRecoveryContext"
     | "onHandoffFrozenChange"
+    | "adoptedMetadataBase"
+    | "readAdoptedMetadataBase"
   > = {},
 ) => {
   state.cursor = state.refCursor = state.effectCursor = 0;
@@ -162,6 +177,9 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 beforeEach(() => {
+  retainedDraft.listEdits.mockReset().mockResolvedValue([]);
+  retainedDraft.restoreTripEdit.mockReset();
+  retainedDraft.dismiss.mockReset().mockResolvedValue(undefined);
   state.effects.forEach((effect) => effect.cleanup?.());
   state.effects = [];
   state.effectCursor = 0;
@@ -995,4 +1013,34 @@ it("currency summary keeps the existing presentation on read failure without wri
     )!.props.setup,
   ).toEqual(parent);
   expect(save).not.toHaveBeenCalled();
+});
+
+it("restores the selected saved Trip edit through the existing metadata Save", async () => {
+  const slot = { adoptionId: "original-adoption", id: "trip-draft", sha256: "original" };
+  retainedDraft.listEdits.mockResolvedValue([
+    { slot, itemId: null }, { slot: { ...slot, id: "p1-draft" }, itemId: "p1" },
+  ]);
+  const confirmed = {
+    tripId: trip.id, actorAccountId: retainedDraft.accountId, metadataRevision: 7,
+    metadata: { ...before, destinations: [] },
+  } as unknown as NonNullable<Parameters<typeof TripBasicEditor>[0]["adoptedMetadataBase"]>;
+  retainedDraft.restoreTripEdit.mockResolvedValue({ fields: {
+    name: "Retained Trip name", destination: trip.destination, start: trip.startDate,
+    end: "", initialDestinations: [], destinationItems: [], coverChanged: false,
+  } });
+  const save = vi.fn().mockResolvedValue(undefined);
+  const readAdoptedMetadataBase = async () => ({ confirmed, pendingOperationIds: [] });
+  const draw = () => render(save, undefined, trip, { adoptedMetadataBase: confirmed, readAdoptedMetadataBase });
+  const metadataFields = () => draw().find(node => node.type === TripMetadataFields)!.props;
+  expect(metadataFields().name).toBe(trip.name);
+  await vi.waitFor(() => expect(retainedDraft.listEdits).toHaveBeenCalled());
+  const choices = draw().filter(node => node.props.label === "tripCreate.resumeDraft");
+  expect(choices).toHaveLength(1);
+  (choices[0].props.onPress as () => void)();
+  await vi.waitFor(() => expect(metadataFields().name).toBe("Retained Trip name"));
+  expect(save).not.toHaveBeenCalled();
+  const header = draw().find(node => node.type === SheetHeader)!;
+  (header.props.onRight as () => void)();
+  await vi.waitFor(() => expect(retainedDraft.dismiss).toHaveBeenCalled());
+  expect(save).toHaveBeenCalledWith(before, { ...before, name: "Retained Trip name" }, undefined, expect.any(String), undefined, slot);
 });

@@ -1,3 +1,4 @@
+import type { AdoptedEditorDraftSlot } from "./adoptedEditorDraftRepository";
 import { recordQaMetadataTiming } from "../sync/recordQaMetadataTiming";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
@@ -289,6 +290,7 @@ export function createTripMetadataRepository(
       cover?: TripCoverUpdate,
       destinationInput?: LocalTripDestinationsChange,
       serverParent?: unknown,
+      adoptedDraftSlot?: AdoptedEditorDraftSlot,
     ) {
       const request = tripMetadataWireUpdateSchema.parse(input);
       if (
@@ -324,6 +326,9 @@ export function createTripMetadataRepository(
       )
         throw new Error("TRIP_COVER_INVALID");
       const scope = await captureAccountScope(account);
+      const adopted = adoptedDraftSlot
+        ? await (await import("./adoptedEditorDraftRepository")).openAdoptedEditorDraftRepository()
+        : null;
       const photoRepository = cover ? await import("./tripPhotoRepository") : undefined;
       await assertAccountRequestContext(scope, account);
       let coverChanged = false;
@@ -391,6 +396,8 @@ export function createTripMetadataRepository(
               await assertAccountRequestContext(scope, account);
               return;
             }
+            if (adopted && adoptedDraftSlot)
+              await adopted.readTripEditWithinGate({ ...scope, tripId: request.tripId }, adoptedDraftSlot);
             // A local creator's original immutable create intent is provenance, not Hosted membership.
             const row = await database.getFirstAsync<{
               name: string;
@@ -754,10 +761,11 @@ export async function readServerParentMetadataEditBase(
 export async function saveServerParentTripMetadata(
   origin: import("../auth/accountRequestContext").AccountRequestContext,
   request: TripMetadataWireUpdate,
+  adoptedDraftSlot?: AdoptedEditorDraftSlot,
 ) {
   const frozen = tripMetadataWireUpdateSchema.parse(request);
   if (frozen.tripId !== origin.tripId) throw Error("TRIP_METADATA_ACCOUNT_MISMATCH");
   const access = await serverParentMetadataAccess(origin, true);
-  await access.repository.updateMetadata(frozen, undefined, undefined, access.parent);
+  await access.repository.updateMetadata(frozen, undefined, undefined, access.parent, adoptedDraftSlot);
   await access.account();
 }

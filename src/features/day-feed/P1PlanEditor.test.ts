@@ -23,10 +23,11 @@ vi.mock("@/features/place-search/PlaceSearchSheet", () => ({
   },
 }));
 
-const retainedDraft = vi.hoisted(() => ({ list: vi.fn(), dismiss: vi.fn() }));
+const retainedDraft = vi.hoisted(() => ({ list: vi.fn(), listEdits: vi.fn(), dismiss: vi.fn() }));
 vi.mock("@/data/repositories/adoptedEditorDraftRepository", () => ({
   openAdoptedEditorDraftRepository: async () => ({
     listP1Creates: retainedDraft.list,
+    listEdits: retainedDraft.listEdits,
     dismiss: retainedDraft.dismiss,
   }),
 }));
@@ -216,6 +217,7 @@ async function open(p: ReturnType<typeof props>, repo: any) {
 }
 beforeEach(() => {
   retainedDraft.list.mockReset().mockResolvedValue([]);
+  retainedDraft.listEdits.mockReset().mockResolvedValue([]);
   retainedDraft.dismiss.mockReset().mockResolvedValue(undefined);
   state.hooks = [];
   state.refs = [];
@@ -1285,3 +1287,38 @@ it.each(["ACCOUNT", "GUEST"] as const)(
     );
   },
 );
+
+it("offers only the matching retained EDIT in a normal pre-opened P1 editor", async () => {
+  const accountId = "00000000-0000-4000-8000-000000000077";
+  state.principal = { kind: "ACCOUNT", accountId };
+  const itemId = "00000000-0000-4000-8000-000000000089";
+  const slot = { adoptionId: "stored-adoption", id: itemId, sha256: "stored-hash" };
+  const baseline = fields();
+  const draft = {
+    mode: "EDIT", itemId, initialFields: baseline, fields: baseline,
+    participantOptions: [],
+  };
+  const restored = { ...draft, fields: { ...baseline, title: "Retained edit" } };
+  const repo = {
+    restoreAdoptedEditDraft: vi.fn(async () => restored),
+    save: vi.fn(async () => ({ itemId })),
+  };
+  const p = { ...props(), itemId, opened: { draft, repository: repo } as unknown as NonNullable<Parameters<typeof P1PlanEditor>[0]["opened"]> };
+  retainedDraft.listEdits.mockResolvedValue([
+    { slot: { ...slot, id: "other" }, itemId: "different" },
+    { slot, itemId },
+  ]);
+  await open(p, repo);
+  await vi.waitFor(() => expect(retainedDraft.listEdits).toHaveBeenCalledWith({
+    accountId, generation: 1, tripId: p.tripId,
+  }));
+  render(p);
+  expect(state.nodes.filter(entry => entry.label?.startsWith("tripCreate.resumeDraft"))).toHaveLength(1);
+  node("tripCreate.resumeDraft").onPress();
+  await vi.waitFor(() => {
+    render(p);
+    expect(node("tripCreate.planName").value).toBe("Retained edit");
+  });
+  expect(repo.restoreAdoptedEditDraft).toHaveBeenCalledWith(p.tripId, itemId, slot);
+  expect(repo.save).not.toHaveBeenCalled();
+});

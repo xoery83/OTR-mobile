@@ -12,7 +12,6 @@ import {
   readGuestCapturePreparation, type GuestCapturePreparation, type GuestCapturePartitionQualifier,
 } from "./guestCapturePartition";
 import { migrations } from "../db/migrations";
-import { assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import { withAccountApplyGate } from "./accountRequestContext";
 
 async function seal(value: unknown) {
@@ -52,7 +51,6 @@ export async function prepareGuestInertCapture(
   if (binding.targetAccountId === scope.localId) throw Error("GUEST_CAPTURE_SOURCE_SCOPE");
   await assertCurrent();
   const retainedDrafts = structuredClone(drafts.length ? drafts : originalPreparation?.drafts ?? []);
-  assertGuestAdoptionCreateDrafts(retainedDrafts);
   const originalManifest = originalPreparation
     ? guestCaptureHandoffSchema.parse((await readGuestCapturePreparation(originalPreparation)).manifest)
     : undefined;

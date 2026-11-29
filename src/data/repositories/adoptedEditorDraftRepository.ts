@@ -1,12 +1,17 @@
+import { validateGuestAdoptionReceiptV2 } from "@/domain/auth/guestAdoptionReceiptV2";
+import { mapGuestAdoptionP1EditorIdentity } from "@/domain/auth/guestAdoptionIdentityMapping";
+import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { z } from "zod";
-import { guestTripDraftSnapshotSchema } from "@/domain/auth/guestTripDraft";
+import { guestTripDraftHasOnlyStaticCovers, guestTripDraftSnapshotSchema } from "@/domain/auth/guestTripDraft";
 import { guestP1DraftSnapshotSchema } from "@/domain/auth/guestP1Draft";
+import { structuredTripMetadataSnapshotSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   assertAccountRequestContext,
   assertAccountTransitionLease,
   withAccountApplyGate,
   type AccountScope,
+  type AccountRequestContext,
   type AccountTransitionLease,
 } from "../auth/accountRequestContext";
 import type { SecureSessionStorage } from "../auth/authSessionRepository";
@@ -63,8 +68,10 @@ export function createAdoptedEditorDraftRepository(
       throw Error("ADOPTED_EDITOR_DRAFT_CHECKPOINT_MISMATCH");
     return preparation.drafts.map(({ id, sha256, canonicalText }) => {
       const snapshot = draftSchema.parse(JSON.parse(canonicalText));
-      if (snapshot.mode !== "CREATE") throw Error("ADOPTED_EDITOR_EDIT_DRAFT_UNSUPPORTED");
-      return { slot: { adoptionId: proof.adoptionId, id, sha256 }, snapshot };
+      return {
+        slot: { adoptionId: proof.adoptionId, id, sha256 }, snapshot,
+        proof, inventorySha256: preparation.inventorySha256,
+      };
     });
   }
 
@@ -101,6 +108,44 @@ export function createAdoptedEditorDraftRepository(
     }
     return result;
   }
+  async function selectedDraft(context: AccountScope, tripId: string, rawSlot: DraftSlot) {
+    const slot = slotSchema.parse(rawSlot);
+    coreUuid.parse(tripId);
+    await assertAccountRequestContext(context, accounts);
+    const draft = (await available(context.accountId)).find(({ slot: current, snapshot }) =>
+      current.adoptionId === slot.adoptionId && current.id === slot.id &&
+      current.sha256 === slot.sha256 && snapshot.tripId === tripId,
+    );
+    await assertAccountRequestContext(context, accounts);
+    if (!draft) throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    return draft;
+  }
+  async function readP1WithinGate(context: AccountScope, tripId: string, slot: DraftSlot, mode: "CREATE" | "EDIT") {
+    const { snapshot, proof, inventorySha256 } = await selectedDraft(context, tripId, slot);
+    if (snapshot.schemaId !== "otr.auth.guest-p1-draft/1" || snapshot.mode !== mode)
+      throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    if (mode === "CREATE") return snapshot;
+    const original = await openFiles(proof.sourceGuestLocalId).read(proof.adoptionId, "publication-receipt");
+    if (original === null) throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
+    const receipt = await validateGuestAdoptionReceiptV2(JSON.parse(original), {
+      contractVersion: 2, adoptionId: proof.adoptionId,
+      sourceGuestLocalId: proof.sourceGuestLocalId, targetAccountId: proof.targetAccountId,
+      inventorySha256,
+    }, tripCoreSha256Hex);
+    if (receipt.outcome !== "PUBLISHED" || receipt.receiptId !== proof.receiptId ||
+        receipt.receiptSha256 !== proof.receiptSha256 ||
+        receipt.planSha256 !== proof.planSha256 || receipt.preparationSha256 !== proof.preparationSha256)
+      throw Error("ADOPTED_EDITOR_DRAFT_CHECKPOINT_MISMATCH");
+    await assertAccountRequestContext(context, accounts);
+    return mapGuestAdoptionP1EditorIdentity(snapshot, receipt);
+  }
+
+  async function readTripEditWithinGate(context: AccountRequestContext, slot: DraftSlot) {
+    const { snapshot } = await selectedDraft(context, context.tripId, slot);
+    if (snapshot.schemaId !== "otr.auth.guest-trip-draft/1" || snapshot.mode !== "EDIT")
+      throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
+    return snapshot;
+  }
   async function readTripCreateWithinGate(scope: AccountScope, rawSlot: DraftSlot) {
     const slot = slotSchema.parse(rawSlot);
     await assertAccountRequestContext(scope, accounts);
@@ -135,9 +180,9 @@ export function createAdoptedEditorDraftRepository(
       assertAccountTransitionLease(lease);
     },
     listTripCreates(context: AccountScope) {
-      return scoped(context, async ({ accountId }) => (await available(accountId)).filter(
+      return scoped(context, async ({ accountId }) => (await available(accountId)).map(({ slot, snapshot }) => ({ slot, snapshot })).filter(
         (draft): draft is { slot: DraftSlot; snapshot: TripCreate } =>
-          draft.snapshot.schemaId === "otr.auth.guest-trip-draft/1",
+          draft.snapshot.schemaId === "otr.auth.guest-trip-draft/1" && draft.snapshot.mode === "CREATE",
       ));
     },
     readTripCreateWithinGate,
@@ -146,25 +191,46 @@ export function createAdoptedEditorDraftRepository(
     },
     listP1Creates(context: AccountScope, tripId: string) {
       coreUuid.parse(tripId);
-      return scoped(context, async ({ accountId }) => (await available(accountId)).filter(
+      return scoped(context, async ({ accountId }) => (await available(accountId)).map(({ slot, snapshot }) => ({ slot, snapshot })).filter(
         (draft): draft is { slot: DraftSlot; snapshot: P1Create } =>
-          draft.snapshot.schemaId === "otr.auth.guest-p1-draft/1" && draft.snapshot.tripId === tripId,
+          draft.snapshot.schemaId === "otr.auth.guest-p1-draft/1" && draft.snapshot.mode === "CREATE" && draft.snapshot.tripId === tripId,
       ));
     },
-    // ManualPlan owns the existing serialized Account gate for opening and saving.
-    async readP1CreateWithinGate(context: AccountScope, tripId: string, rawSlot: DraftSlot) {
-      const slot = slotSchema.parse(rawSlot);
-      coreUuid.parse(tripId);
-      await assertAccountRequestContext(context, accounts);
-      const draft = (await available(context.accountId)).find(({ slot: current, snapshot }) =>
-        current.adoptionId === slot.adoptionId && current.id === slot.id &&
-        current.sha256 === slot.sha256 && snapshot.tripId === tripId &&
-        snapshot.schemaId === "otr.auth.guest-p1-draft/1",
-      );
-      await assertAccountRequestContext(context, accounts);
-      if (!draft || draft.snapshot.schemaId !== "otr.auth.guest-p1-draft/1")
-        throw Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED");
-      return draft.snapshot;
+    listEdits(context: AccountRequestContext) {
+      return scoped(context, async ({ accountId }) => (await available(accountId)).filter(
+        ({ snapshot }) => snapshot.tripId === context.tripId && snapshot.mode === "EDIT",
+      ).map(({ slot, snapshot }) => ({
+        slot,
+        itemId: snapshot.schemaId === "otr.auth.guest-p1-draft/1" ? snapshot.itemId : null,
+      })));
+    },
+    // ManualPlan already holds the Account gate during open and Save.
+    readP1CreateWithinGate: (scope: AccountScope, tripId: string, slot: DraftSlot) =>
+      readP1WithinGate(scope, tripId, slot, "CREATE"),
+    readP1EditWithinGate: (scope: AccountScope, tripId: string, slot: DraftSlot) =>
+      readP1WithinGate(scope, tripId, slot, "EDIT"),
+    readTripEditWithinGate,
+    async restoreTripEdit(
+      context: AccountRequestContext,
+      slot: DraftSlot,
+      baseline: { confirmed: unknown; pendingOperationIds: readonly string[]; cover: string | null },
+    ) {
+      const tripId = coreUuid.parse(context.tripId);
+      const { cover } = baseline;
+      if (baseline.pendingOperationIds.length) throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
+      const target = structuredTripMetadataSnapshotSchema.parse(baseline.confirmed);
+      return scoped(context, async scope => {
+        const snapshot = await readTripEditWithinGate({ ...scope, tripId }, slot);
+        const { fields, context: source } = snapshot.value;
+        const before = { ...fields.before, destinations: fields.destinationsBefore };
+        const sourceBase = source.metadataBase?.metadata ?? source.deferredMetadataBase;
+        if (target.actorAccountId !== scope.accountId || target.tripId !== tripId ||
+            !guestTripDraftHasOnlyStaticCovers(snapshot) || fields.beforeCover !== cover ||
+            canonicalGuestCapture(before) !== canonicalGuestCapture(target.metadata) ||
+            (sourceBase && canonicalGuestCapture(sourceBase) !== canonicalGuestCapture(target.metadata)))
+          throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
+        return { fields, target };
+      });
     },
     dismiss(context: AccountScope, rawSlot: DraftSlot) {
       const slot = slotSchema.parse(rawSlot);

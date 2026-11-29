@@ -303,6 +303,8 @@ function LocalTripContent({
       : null);
   const [metadataBaseError, setMetadataBaseError] = useState(false);
   const metadataEditBase = useRef<StructuredTripMetadataSnapshot | null>(null);
+  const [adoptedMetadataBase, setAdoptedMetadataBase] =
+    useState<StructuredTripMetadataSnapshot | null>(null);
   const deferredMetadataEditBase = useRef<
     StructuredTripMetadataSnapshot["metadata"] | null
   >(null);
@@ -1139,6 +1141,7 @@ function LocalTripContent({
     if (!selected) return;
     setRemoteMetadataEditor(null);
     metadataEditBase.current = null;
+    setAdoptedMetadataBase(null);
     deferredMetadataEditBase.current = null;
     deferredMetadataActionId.current = null;
     setMetadataBaseError(false);
@@ -1173,7 +1176,10 @@ function LocalTripContent({
           }
           deferredMetadataEditBase.current = localBase.metadata;
           deferredMetadataActionId.current = createUuid();
-        } else metadataEditBase.current = base.confirmed;
+        } else {
+          metadataEditBase.current = base.confirmed;
+          setAdoptedMetadataBase(base.confirmed);
+        }
       } catch {
         if (isCurrent())
           setMetadataBaseError(true);
@@ -1629,6 +1635,11 @@ function LocalTripContent({
             selectedCoverAssetIdRaw: displayCover?.selectedCoverAssetIdRaw,
           }}
           guestLocal={false}
+          adoptedMetadataBase={remoteMetadataEditor?.snapshot}
+          readAdoptedMetadataBase={remoteMetadataEditor ? async () => {
+            const base = await readServerParentMetadataEditBase(remoteMetadataEditor.context, true);
+            return { confirmed: base.snapshot, pendingOperationIds: [] };
+          } : undefined}
           onHandoffFrozenChange={(frozen) => {
             editorHandoff.current = frozen;
             setEditorFrozen(frozen);
@@ -1649,7 +1660,7 @@ function LocalTripContent({
           coverAvailable={!!personalCover.selection}
           metadataEditable={metadataEditable || !!remoteMetadataEditor}
           onSelectCover={selectCover}
-          onSaveMetadata={async (before, after, cover, operationId, destinations) => {
+          onSaveMetadata={async (before, after, cover, operationId, destinations, adoptedDraftSlot) => {
             if (!alive.current || generation !== getAccountGeneration() || !remoteMetadataEditor)
               throw new Error("TRIP_METADATA_CONTEXT_CHANGED");
             const base = remoteMetadataEditor.snapshot;
@@ -1669,9 +1680,12 @@ function LocalTripContent({
                 expectedMetadataRevision: base.metadataRevision,
                 before: base.metadata,
                 after: next,
-              });
+              }, ...(adoptedDraftSlot ? [adoptedDraftSlot] as const : []));
             }
-            if (cover) await personalCover.select(cover.after);
+            if (cover) {
+              if (adoptedDraftSlot) await personalCover.select(cover.after, adoptedDraftSlot);
+              else await personalCover.select(cover.after);
+            }
             if (!alive.current || generation !== getAccountGeneration()) return;
             setCoverOpen(false);
             void kickLocalTripSync().then(() => load()).catch(() => undefined);
@@ -1920,6 +1934,8 @@ function LocalTripContent({
                   selectedCoverAssetIdRaw: displayCover?.selectedCoverAssetIdRaw,
                 }}
                 guestLocal={guest === true}
+                adoptedMetadataBase={guest === false ? adoptedMetadataBase : null}
+                readAdoptedMetadataBase={async () => (await readLocalTripRepository()).readMetadataEditBase(selected.id)}
                 readGuestRecoveryContext={() => {
                   if (
                     !alive.current ||
@@ -1964,6 +1980,7 @@ function LocalTripContent({
                   cover,
                   operationId,
                   destinations,
+                  adoptedDraftSlot,
                 ) => {
                   if (!alive.current || generation !== getAccountGeneration())
                     throw new Error("TRIP_METADATA_CONTEXT_CHANGED");
@@ -2001,23 +2018,23 @@ function LocalTripContent({
                       } else {
                         if (!base || base.tripId !== selected.id)
                           throw new Error("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
-                        await repo.updateMetadata(
-                          {
-                            formatVersion: 3,
-                            operationId,
-                            tripId: selected.id,
-                            expectedMetadataRevision: base.metadataRevision,
-                            before: base.metadata,
-                            after: {
-                              ...after,
-                              destination: null,
-                              destinations: [
-                                ...(destinations?.after ?? base.metadata.destinations),
-                              ],
-                            },
+                        const metadata = {
+                          formatVersion: 3 as const,
+                          operationId,
+                          tripId: selected.id,
+                          expectedMetadataRevision: base.metadataRevision,
+                          before: base.metadata,
+                          after: {
+                            ...after,
+                            destination: null,
+                            destinations: [
+                              ...(destinations?.after ?? base.metadata.destinations),
+                            ],
                           },
-                          metadataCover,
-                        );
+                        };
+                        if (adoptedDraftSlot)
+                          await repo.updateMetadata(metadata, metadataCover, undefined, undefined, adoptedDraftSlot);
+                        else await repo.updateMetadata(metadata, metadataCover);
                       }
                     } else {
                       await repo.updateMetadata(

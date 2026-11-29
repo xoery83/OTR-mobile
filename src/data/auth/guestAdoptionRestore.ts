@@ -7,7 +7,7 @@ import { refreshTripDiscovery } from "../sync/tripDiscoveryTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { qualifyGuestAdoptionReceiptForRecovery } from "./guestAdoptionReceiptQualification";
-import { guestAdoptionPreparationSchema, assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
+import { guestAdoptionPreparationSchema } from "./guestAdoptionPreparation";
 import {
   guestSourceCheckpointSchema,
   guestTripP1RecordsSchema,
@@ -85,7 +85,7 @@ export async function preparePublishedGuestCaptureSession(
   reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
   capture: Pick<ReturnType<typeof createGuestCaptureAdoptionRecovery>, "read" | "publication" | "resume">,
   ports: GuestAdoptionV2RecoveryPorts,
-  bindCreateDrafts?: (
+  bindEditorDrafts?: (
     lease: AccountTransitionLease,
     targetAccountId: string,
     restored: Awaited<ReturnType<ReturnType<typeof createGuestCaptureAdoptionRecovery>["resume"]>>["restored"],
@@ -101,8 +101,7 @@ export async function preparePublishedGuestCaptureSession(
       preparation.adoptionId !== binding.adoptionId)
     throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
   const hasDrafts = preparation.drafts.length > 0;
-  if (hasDrafts && !bindCreateDrafts) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-  assertGuestAdoptionCreateDrafts(preparation.drafts);
+  if (hasDrafts && !bindEditorDrafts) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
   if (!capture.publication) throw Error("GUEST_ADOPTION_ORIGINAL_PUBLICATION_REQUIRED");
   const { partition } = await readGuestCapturePreparation(preparation);
   const receipt = await capture.publication.recover();
@@ -133,7 +132,7 @@ export async function preparePublishedGuestCaptureSession(
     binding,
     async qualifyLocalCache(lease: AccountTransitionLease) {
       await core.qualifyLocalCache(lease);
-      if (hasDrafts) await bindCreateDrafts!(lease, binding.targetAccountId, restored);
+      if (hasDrafts) await bindEditorDrafts!(lease, binding.targetAccountId, restored);
     },
   });
 }

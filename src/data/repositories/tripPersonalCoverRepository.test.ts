@@ -14,6 +14,7 @@ import type { RetainedTripPhoto } from "../files/tripPhotoFileStore";
 import * as files from "../files/tripPhotoFileStore";
 import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
+import * as adoptedDrafts from "./adoptedEditorDraftRepository";
 import { createTripPersonalCoverRepository } from "./tripPersonalCoverRepository";
 import { createTripPhotoRepository } from "./tripPhotoRepository";
 import { createTripDiscoveryRepository } from "./tripDiscoveryRepository";
@@ -697,6 +698,33 @@ it("strict local creator private cover is independent of an unrelated broken Cor
     expect(await f.preferences().read(trip.id)).toBeNull();
     expect(await f.photos().listTripPhotos(trip.id)).toEqual([]);
   } finally {
+    f.close();
+  }
+});
+
+it("checks the exact retained Trip edit before writing a remote cover-only change", async () => {
+  const f = fixture();
+  const readSlot = vi.fn().mockRejectedValueOnce(Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED"))
+    .mockResolvedValue(undefined);
+  const store = adoptedDrafts.createAdoptedEditorDraftRepository(
+    { getItem: vi.fn(), setItem: vi.fn() }, f.account, () => ({ read: vi.fn() }),
+  );
+  const port = vi.spyOn(adoptedDrafts, "openAdoptedEditorDraftRepository")
+    .mockResolvedValue({ ...store, readTripEditWithinGate: readSlot });
+  try {
+    const tripId = await f.remote();
+    const repo = f.preferences(), before = (await repo.read(tripId))!;
+    const slot = { adoptionId: randomUUID(), id: randomUUID(), sha256: "e".repeat(64) };
+    await expect(repo.save(before.context, request(before), slot)).rejects.toThrow("SLOT_CHANGED");
+    expect(await repo.read(tripId)).toMatchObject({ raw: before.raw, selectionRevision: before.selectionRevision });
+    await expect(repo.save(before.context, request(before), slot)).resolves.toMatchObject({ raw: "city" });
+    expect(readSlot).toHaveBeenCalledWith(before.context, slot);
+    expect(readSlot).toHaveBeenCalledTimes(2);
+    // A confirmed exact local tuple remains replayable after the draft is retired.
+    await expect(repo.save(before.context, request(before), slot)).resolves.toMatchObject({ raw: "city" });
+    expect(readSlot).toHaveBeenCalledTimes(2);
+  } finally {
+    port.mockRestore();
     f.close();
   }
 });

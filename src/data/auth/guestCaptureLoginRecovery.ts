@@ -9,7 +9,6 @@ import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createGuestCaptureAdoptionRecovery } from "./guestCaptureAdoptionRecovery";
 import { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { preparePublishedGuestCaptureSession } from "./guestAdoptionRestore";
-import { assertGuestAdoptionCreateDrafts } from "./guestAdoptionPreparation";
 import { createGuestDatasetCensus } from "./guestDatasetCensus";
 import { withGuestCaptureSourceForPublicationRecovery } from "./guestLocalWorkspace";
 import {
@@ -29,7 +28,7 @@ export function createPublishedGuestCaptureLogin(deps: {
   ): Pick<ReturnType<typeof createGuestAdoptionTransport>, "v2" | "targetReads">;
   targetFiles: typeof createScopedImportSubmissionReader;
   restoreComposer?: typeof adoptCaptureDraftInventory;
-  bindCreateDrafts?: Parameters<typeof preparePublishedGuestCaptureSession>[5];
+  bindEditorDrafts?: Parameters<typeof preparePublishedGuestCaptureSession>[5];
 }) {
   return async function preparePublishedGuestCaptureLogin(input: Binding, signal?: AbortSignal) {
     const binding = guestCaptureBindingSchema.parse(input);
@@ -39,9 +38,8 @@ export function createPublishedGuestCaptureLogin(deps: {
     checkSignal();
     return deps.withSource(binding, async source => {
       const prepared = await readGuestCapturePreparation(source.preparation);
-      if (prepared.preparation.drafts.length && !deps.bindCreateDrafts)
+      if (prepared.preparation.drafts.length && !deps.bindEditorDrafts)
         throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-      assertGuestAdoptionCreateDrafts(prepared.preparation.drafts);
       const manifest = guestCaptureHandoffSchema.parse(prepared.manifest);
       const transport = deps.transport(source.scope, binding, { signal });
       const reads = transport.targetReads;
@@ -170,7 +168,7 @@ export function createPublishedGuestCaptureLogin(deps: {
       return preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
         assertCurrent: assertSource,
         ...qualification,
-      }, deps.bindCreateDrafts, composer && composerSha && deps.restoreComposer
+      }, deps.bindEditorDrafts, composer && composerSha && deps.restoreComposer
         ? async receipt => {
           await deps.restoreComposer!(composer, {
             binding, context: reads.scope, account: reads.account, assertSourceGuest: assertSource,
@@ -198,7 +196,7 @@ export const preparePublishedGuestCaptureLogin = createPublishedGuestCaptureLogi
   async restoreComposer(...args) {
     return (await import("../repositories/captureDraftRepository")).adoptCaptureDraftInventory(...args);
   },
-  async bindCreateDrafts(lease, targetAccountId, restored) {
+  async bindEditorDrafts(lease, targetAccountId, restored) {
     const [
       { guestVerificationSession },
       { openAdoptedEditorDraftRepository },

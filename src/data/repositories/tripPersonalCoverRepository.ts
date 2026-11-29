@@ -1,3 +1,4 @@
+import type { AdoptedEditorDraftSlot } from "./adoptedEditorDraftRepository";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   isTripCoverAssetId,
@@ -91,6 +92,7 @@ export function createTripPersonalCoverRepository(
     async save(
       ctx: AccountRequestContext,
       input: PersonalTripCoverSave,
+      adoptedDraftSlot?: AdoptedEditorDraftSlot,
     ): Promise<PersonalTripCover> {
       ctx = Object.freeze({ ...ctx });
       coreUuid.parse(ctx.tripId);
@@ -109,6 +111,9 @@ export function createTripPersonalCoverRepository(
           !parseTripPhotoCoverRef(request.after))
       )
         throw new Error("TRIP_COVER_INVALID");
+      const adopted = adoptedDraftSlot
+        ? await (await import("./adoptedEditorDraftRepository")).openAdoptedEditorDraftRepository()
+        : null;
       let changed = false;
       return withAccountApplyGate(
         async () => {
@@ -125,6 +130,8 @@ export function createTripPersonalCoverRepository(
               result = view(ctx, row, access);
               return;
             }
+            if (adopted && adoptedDraftSlot)
+              await adopted.readTripEditWithinGate(ctx, adoptedDraftSlot);
             if (
               (row?.selection_revision ?? 0) !== request.expectedRevision ||
               (row?.selected_cover_asset_id ?? null) !== request.beforeRaw

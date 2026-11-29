@@ -181,6 +181,7 @@ type ManualItemRepository<F extends ManualPlanFields> = {
     scope: GuestDraftScope,
     snapshot: GuestP1DraftSnapshot,
   ): Promise<ManualPlanDraft>;
+  restoreAdoptedEditDraft(tripId: string, itemId: string, slot: AdoptedEditorDraftSlot): Promise<ManualPlanDraft>;
   restoreAdoptedCreateDraft(tripId: string, slot: AdoptedEditorDraftSlot): Promise<ManualPlanDraft>;
   createDraft(tripId: string): Promise<ManualItemDraft<F>>;
   read(
@@ -461,7 +462,7 @@ export function createManualItemRepository(
         if (recovery && !recovery.guestScope && !snapshot.cert)
           throw Error("ADOPTED_EDITOR_DRAFT_TARGET_UNVERIFIED");
         if (
-          recoveredDraft &&
+          recoveredDraft?.mode === "CREATE" &&
           snapshot.graph.itinerary_events.some(
             (row) => row.id === recoveredDraft.itemId,
           )
@@ -536,6 +537,11 @@ export function createManualItemRepository(
               description: null,
               participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
             };
+        if (recoveredDraft?.mode === "EDIT" && (
+          itemId !== recoveredDraft.itemId ||
+          json(fields) !== json(recoveredDraft.initialFields) ||
+          (await core.pending(context)).some((entry) => entry.command.target.id === itemId)
+        )) throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
         const creator =
           family === "P1"
             ? await database.getFirstAsync<{ create_operation_id: string }>(
@@ -669,6 +675,16 @@ export function createManualItemRepository(
       return open(tripId, undefined, undefined, {
         context,
         readAdopted: () => retained.readP1CreateWithinGate(context, tripId, selected),
+      });
+    },
+    async restoreAdoptedEditDraft(tripId: string, itemId: string, slot: AdoptedEditorDraftSlot) {
+      if (family !== "P1") throw Error("ADOPTED_EDITOR_EDIT_DRAFT_UNSUPPORTED");
+      const context = await core.captureContext(tripId);
+      const retained = await openAdoptedEditorDraftRepository();
+      const selected = Object.freeze({ ...slot });
+      return open(tripId, itemId, undefined, {
+        context,
+        readAdopted: () => retained.readP1EditWithinGate(context, tripId, selected),
       });
     },
     createDraft: (tripId: string) => open(tripId),

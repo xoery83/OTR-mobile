@@ -165,7 +165,7 @@ it("uses the original retained Trip slot inside the owning Save and refuses a sl
     .mockRejectedValueOnce(Error("ADOPTED_EDITOR_DRAFT_SLOT_CHANGED"))
     .mockResolvedValue({ value: { operation: { tripId: create.tripId, operationId: create.operationId } } });
   const port = vi.spyOn(adoptedEditorDrafts, "openAdoptedEditorDraftRepository").mockResolvedValue({
-    readTripCreateWithinGate, bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
+    readTripCreateWithinGate, listEdits: vi.fn(), restoreTripEdit: vi.fn(), readTripEditWithinGate: vi.fn(), readP1EditWithinGate: vi.fn(), bindDuringInstall: vi.fn(), listTripCreates: vi.fn(),
     readTripCreate: vi.fn(), listP1Creates: vi.fn(), readP1CreateWithinGate: vi.fn(), dismiss: vi.fn(),
   });
   try {

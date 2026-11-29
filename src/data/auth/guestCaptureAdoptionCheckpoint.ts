@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { guestAdoptionStatusV2RequestSchema, validateGuestAdoptionReceiptV2 } from "@/domain/auth/guestAdoptionReceiptV2";
+import { guestAdoptionReceiptV2Schema, guestAdoptionStatusV2RequestSchema, validateGuestAdoptionReceiptV2 } from "@/domain/auth/guestAdoptionReceiptV2";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
 import { noteGuestPublicationRequested } from "./guestPublicationHold";
@@ -26,6 +26,7 @@ const publicationFields = guestCaptureBindingSchema.extend({
 export const guestCapturePublicationProofSchema = publicationFields.extend({
   schemaId: z.literal("otr.auth.guest-adoption-receipt/2"),
   outcome: z.literal("PUBLISHED"),
+  receipt: guestAdoptionReceiptV2Schema.optional(),
 });
 export const guestCaptureMappedSchema = publicationFields.extend({
   schemaId: z.literal("otr.auth.guest-capture-checkpoint/1"),
@@ -60,7 +61,7 @@ export async function assertNoV2PreparationHistoryConflict(
   files: GuestRecoveryFiles, sourceGuestLocalId: string, adoptionId: string,
 ) {
   for (const name of ["preflight-requested", "publish-requested", "cancel-requested",
-    "cancellation-receipt", "cancelled", "capture-mapped", "capture-restored"] as const) {
+    "cancellation-receipt", "publication-receipt", "cancelled", "capture-mapped", "capture-restored"] as const) {
     if (await files.read(adoptionId, name) !== null) {
       noteGuestPublicationRequested(sourceGuestLocalId);
       throw Error("GUEST_CAPTURE_PREPARATION_REQUIRED");
@@ -402,7 +403,16 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       assertBinding(proof);
       if (proof.preparationSha256 !== prepared.preparationSha256)
         throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
-      const { schemaId: receiptSchemaId, outcome: _outcome, ...publication } = proof;
+      const { schemaId: receiptSchemaId, outcome: _outcome, receipt: original, ...publication } = proof;
+      const receipt = original && await validateGuestAdoptionReceiptV2(
+        original, {
+          ...binding, contractVersion: 2, inventorySha256: prepared.preparation.inventorySha256,
+        }, tripCoreSha256Hex,
+      );
+      if (receipt && (receipt.outcome !== "PUBLISHED" ||
+        receipt.receiptId !== proof.receiptId || receipt.receiptSha256 !== proof.receiptSha256 ||
+        receipt.planSha256 !== proof.planSha256 || receipt.preparationSha256 !== proof.preparationSha256))
+        throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
       const mapped = guestCaptureMappedSchema.parse({
         ...publication, schemaId: "otr.auth.guest-capture-checkpoint/1", checkpoint: "CAPTURE_MAPPED",
         receiptSchemaId, partitionSha256: prepared.preparation.partition.sha256,
@@ -414,6 +424,7 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
         const requested = await readPublicationRequest(current);
         if (requested && requested.planSha256 !== mapped.planSha256)
           throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+        if (receipt) await immutable("publication-receipt", receipt);
         await immutable("capture-mapped", mapped);
         return mapped;
       });

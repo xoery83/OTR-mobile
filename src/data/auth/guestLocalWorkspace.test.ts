@@ -3033,17 +3033,36 @@ it("seals current SQLite Trip/P1 and verified Capture originals into the existin
   } finally { await handoff.resumeGuestBeforePublication(); }
 });
 
-it("releases both existing draft editor freezes when v2 cannot restore their destination yet", async () => {
+it("freezes original Trip and P1 EDIT snapshots in a normal v2 adoption", async () => {
+  await useRegisteredGuestSchema(83);
   const f = await handoffFixture();
-  const handoff = createGuestHandoffInventory(f.deps);
-  await expect(handoff.prepareInertCapture({
+  const openWorkspace = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.f.guestId }),
+    open: f.f.open, recoveryFiles: () => f.f.files,
+    async assertNoGuestExternalFiles() {},
+    submissionReader: owner => ({
+      async read() { await owner.assertCurrent(); return null; },
+      async inventory() { await owner.assertCurrent(); return []; },
+    }),
+  });
+  const handoff = await createGuestHandoffInventory({
+    ...f.deps, openWorkspace,
+  }).prepareInertCapture({
     targetAccountId: randomUUID(), adoptionId: randomUUID(),
-  })).rejects.toThrow("DRAFT_RESTORE_REQUIRED");
+  });
+  try {
+    expect(handoff.preflight.resources).toMatchObject({ trips: 1, items: 1, liveDrafts: 2 });
+    const drafts = handoff.preparation.drafts.map(({ canonicalText }) => JSON.parse(canonicalText));
+    expect(drafts).toEqual(expect.arrayContaining([
+      f.tripSnapshot,
+      expect.objectContaining({ mode: "EDIT", itemId: f.saved.itemId,
+        fields: expect.objectContaining({ title: "  Unsubmitted P1 edit  " }) }),
+    ]));
+    expect(f.tripResume).not.toHaveBeenCalled();
+    expect(f.p1Resume).not.toHaveBeenCalled();
+  } finally { await handoff.resumeGuestBeforePublication(); }
   expect(f.tripResume).toHaveBeenCalledOnce();
   expect(f.p1Resume).toHaveBeenCalledOnce();
-  const legacy = await handoff();
-  expect(legacy.drafts).toHaveLength(2);
-  await legacy.resumeGuestBeforePublication();
 });
 
 it("does not fall back with an orphan v2 publication marker or open a Guest database", async () => {
@@ -3239,7 +3258,7 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     async getItem(key) { return draftStorage.get(key) ?? null; },
     async setItem(key, value) { draftStorage.set(key, value); },
   }, async () => scope.accountId, () => f.files);
-  const bindCreateDrafts = vi.fn(adoptedDrafts.bindDuringInstall);
+  const bindEditorDrafts = vi.fn(adoptedDrafts.bindDuringInstall);
   const restoreComposer: typeof import("../repositories/captureDraftRepository").adoptCaptureDraftInventory =
     vi.fn(async (proof, auth) => {
       await auth.assertPublished(proof);
@@ -3253,7 +3272,7 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     withSource: workspace.withCaptureSourceForPublicationRecovery,
     async openTarget() { return target; },
     targetFiles: submissionReader,
-    bindCreateDrafts, restoreComposer,
+    bindEditorDrafts, restoreComposer,
     transport: () => ({
       v2: { preflight: forbidden, stage: forbidden, publish: forbidden, cancel: forbidden, status, receipt: recoverReceipt },
       targetReads: {
@@ -3296,12 +3315,12 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
       .toEqual([{ id: original.payloadId, sha256: original.sha256, bytes: original.bytes }]);
     expect(targetSql.prepare("SELECT count(*) n FROM sync_operations").get()).toEqual({ n: 0 });
     const requestCount = status.mock.calls.length;
-    expect(bindCreateDrafts).not.toHaveBeenCalled();
+    expect(bindEditorDrafts).not.toHaveBeenCalled();
     expect(await adoptedDrafts.listP1Creates(scope, trip.tripId)).toEqual([]);
     const lease = await beginAccountTransition();
     try { await expect(retry.qualifyLocalCache(lease)).resolves.toBeUndefined(); }
     finally { endAccountTransition(lease); }
-    expect(bindCreateDrafts).toHaveBeenCalledExactlyOnceWith(lease, scope.accountId,
+    expect(bindEditorDrafts).toHaveBeenCalledExactlyOnceWith(lease, scope.accountId,
       expect.objectContaining({ adoptionId: binding.adoptionId, receiptId: receipt.receiptId,
         checkpoint: "CAPTURE_RESTORED" }));
     expect(await adoptedDrafts.listP1Creates({ ...scope, generation: getAccountGeneration() }, trip.tripId))

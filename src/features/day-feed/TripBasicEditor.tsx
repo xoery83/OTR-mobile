@@ -13,7 +13,7 @@ import {
   tripMetadataSchema,
   type TripMetadata,
 } from "@/domain/trip/tripMetadataContract";
-import { UiSection, UiText } from "@/ui/controls";
+import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -42,6 +42,13 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CurrencySettingsScreen } from "@/features/ledger/CurrencySettingsScreen";
 import { createUuid } from "@/domain/localId";
+import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
+import { requireAdoptedUserId } from "@/data/auth/authRepository";
+import {
+  openAdoptedEditorDraftRepository,
+  type AdoptedEditorDraftSlot,
+} from "@/data/repositories/adoptedEditorDraftRepository";
+import type { StructuredTripMetadataSnapshot } from "@/domain/trip/tripStructuredDestinationContract";
 
 export function TripBasicEditor({
   trip,
@@ -58,6 +65,8 @@ export function TripBasicEditor({
   guestLocal = false,
   readGuestRecoveryContext,
   onHandoffFrozenChange,
+  adoptedMetadataBase,
+  readAdoptedMetadataBase,
   SheetPanel,
   openCoverLibrary,
   openCurrencySettings,
@@ -74,6 +83,11 @@ export function TripBasicEditor({
     | "selectedCoverAssetIdRaw"
   >;
   metadataEditable: boolean;
+  adoptedMetadataBase?: StructuredTripMetadataSnapshot | null;
+  readAdoptedMetadataBase?(): Promise<{
+    confirmed: StructuredTripMetadataSnapshot | null;
+    pendingOperationIds: readonly string[];
+  }>;
   SheetPanel?: ComponentType<ComponentProps<typeof SheetRoutePanel>>;
   openCoverLibrary?: ComponentProps<typeof TripCoverPicker>["openLibrary"];
   openCurrencySettings?(tripId: string, onClose: () => void): boolean;
@@ -84,6 +98,7 @@ export function TripBasicEditor({
     cover: TripCoverUpdate | undefined,
     operationId: string,
     destinations?: LocalTripDestinationsChange,
+    adoptedDraftSlot?: AdoptedEditorDraftSlot,
   ): Promise<void>;
   setup?: TripPreparationSetup | null;
   currencyAvailable?: boolean;
@@ -188,27 +203,6 @@ export function TripBasicEditor({
     after.startDate !== before.startDate ||
     after.endDate !== before.endDate ||
     (metadataEditable && coverChanged && draftCover !== beforeCover);
-  const requestClose = useCallback(() => {
-    if (!current() || busy.current) return;
-    if (!dirty && !destinationQueryDirty) {
-      onClose?.();
-      return;
-    }
-    Alert.alert(t("actionIsland.unsavedTitle"), t("actionIsland.unsavedHint"), [
-      { text: t("actionIsland.stay"), style: "cancel" },
-      {
-        text: t("actionIsland.discard"),
-        style: "destructive",
-        onPress: () => {
-          if (current() && !busy.current) onClose?.();
-        },
-      },
-    ]);
-  }, [current, dirty, destinationQueryDirty, onClose]);
-  useEffect(() => {
-    registerDismiss?.(requestClose);
-    return () => registerDismiss?.(null);
-  }, [registerDismiss, requestClose]);
   useEffect(() => {
     onDirtyChange?.(dirty || destinationQueryDirty);
   }, [onDirtyChange, dirty, destinationQueryDirty]);
@@ -238,6 +232,101 @@ export function TripBasicEditor({
     liveDraft.current = { ...liveDraft.current, [field]: value };
     set(value);
   }
+  const [retained, setRetained] = useState<{
+    context: Awaited<ReturnType<typeof captureAccountRequestContext>>;
+    store: Awaited<ReturnType<typeof openAdoptedEditorDraftRepository>>;
+    slots: AdoptedEditorDraftSlot[];
+  } | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restored, setRestored] = useState<AdoptedEditorDraftSlot | null>(null);
+  const confirmed = adoptedMetadataBase;
+  useEffect(() => {
+    if (!metadataEditable || !confirmed || confirmed.tripId !== openedTripId) return;
+    let cancelled = false;
+    void (async () => {
+      const context = await captureAccountRequestContext(openedTripId, requireAdoptedUserId);
+      if (context.accountId !== confirmed.actorAccountId) return;
+      const store = await openAdoptedEditorDraftRepository();
+      const slots = (await store.listEdits(context))
+        .filter(entry => entry.itemId === null).map(entry => entry.slot);
+      if (!cancelled && current()) setRetained({ context, store, slots });
+    })().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [confirmed, current, metadataEditable, openedTripId]);
+  const requestClose = useCallback(() => {
+    if (!current() || busy.current) return;
+    if (!dirty && !destinationQueryDirty && !restored) {
+      onClose?.();
+      return;
+    }
+    Alert.alert(t("actionIsland.unsavedTitle"), t("actionIsland.unsavedHint"), [
+      { text: t("actionIsland.stay"), style: "cancel" },
+      {
+        text: t("actionIsland.discard"),
+        style: "destructive",
+        onPress: () => {
+          if (!current() || busy.current) return;
+          if (!restored || !retained) onClose?.();
+          else void retained.store.dismiss(retained.context, restored).then(() => {
+            if (current()) onClose?.();
+          }, () => { if (current()) setError(true); });
+        },
+      },
+    ]);
+  }, [current, dirty, destinationQueryDirty, onClose, restored, retained]);
+  useEffect(() => {
+    registerDismiss?.(requestClose);
+    return () => registerDismiss?.(null);
+  }, [registerDismiss, requestClose]);
+  const resumeDraft = async (slot: AdoptedEditorDraftSlot) => {
+    if (!current() || !confirmed || !readAdoptedMetadataBase || !retained || dirty || destinationQueryDirty ||
+        busy.current || destinationBusy || calendarOpen.current || restored)
+      return;
+    const beforeResume = JSON.stringify(liveDraft.current);
+    busy.current = true;
+    setRestoring(true);
+    try {
+      const latest = await readAdoptedMetadataBase();
+      if (latest.confirmed?.metadataRevision !== confirmed.metadataRevision)
+        throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
+      const { fields: savedDraft } = await retained.store.restoreTripEdit(retained.context, slot, {
+        ...latest,
+        cover: beforeCover ?? null,
+      });
+      if (!current() || JSON.stringify(liveDraft.current) !== beforeResume) return;
+      setRestored(slot);
+      setName(savedDraft.name);
+      setDestination(savedDraft.destination);
+      setStart(savedDraft.start);
+      setEnd(savedDraft.end);
+      setInitialDestinations(savedDraft.initialDestinations);
+      setDestinationItems(savedDraft.destinationItems);
+      setBeforeCover(savedDraft.beforeCover);
+      setDraftCover(isTripCoverAssetId(savedDraft.draftCover) ? savedDraft.draftCover : null);
+      setCoverChanged(savedDraft.coverChanged);
+      setError(false);
+    } catch (failure) {
+      if (current()) {
+        if (failure instanceof Error && failure.message === "ADOPTED_EDITOR_DRAFT_CONFLICT") {
+          Alert.alert(t("tripCreate.adoptedDraftConflict"), undefined, [
+            { text: t("common.cancel"), style: "cancel" },
+            {
+              text: t("actionIsland.discard"), style: "destructive",
+              onPress: () => {
+                if (!current() || busy.current) return;
+                void retained.store.dismiss(retained.context, slot).then(() => {
+                  if (current()) setRetained({ ...retained, slots: retained.slots.filter(candidate => candidate !== slot) });
+                }, () => { if (current()) setError(true); });
+              },
+            },
+          ]);
+        } else setError(true);
+      }
+    } finally {
+      busy.current = false;
+      if (current()) setRestoring(false);
+    }
+  };
   const draftReady = useRef(false);
   useLayoutEffect(() => {
     recoveryReader.current = readGuestRecoveryContext;
@@ -386,11 +475,19 @@ export function TripBasicEditor({
         }
       : undefined;
     void (
-      change
-        ? onSaveMetadata(before, after, cover, saveIntent.current.operationId, change)
-        : onSaveMetadata(before, after, cover, saveIntent.current.operationId)
+      restored
+        ? onSaveMetadata(before, after, cover, saveIntent.current.operationId, change, restored)
+        : change
+          ? onSaveMetadata(before, after, cover, saveIntent.current.operationId, change)
+          : onSaveMetadata(before, after, cover, saveIntent.current.operationId)
     )
-      .then(() => {
+      .then(async () => {
+        const slot = restored;
+        if (retained && slot) {
+          await retained.store.dismiss(retained.context, slot).catch(() => undefined);
+          setRestored(null);
+          if (current()) setRetained(null);
+        }
         if (!current()) return;
         liveDraft.current = {
           ...liveDraft.current,
@@ -431,11 +528,22 @@ export function TripBasicEditor({
       {!metadataEditable ? (
         <UiText style={styles.hint}>{t("tripHome.editor.metadataReadOnly")}</UiText>
       ) : null}
+      {!dirty && !destinationQueryDirty && confirmed && !restored
+        ? retained?.slots.map(slot => (
+            <UiButton
+              key={`${slot.adoptionId}:${slot.id}`}
+              label={t("tripCreate.resumeDraft", { name: trip.name })}
+              variant="text"
+              disabled={restoring || saving}
+              onPress={() => void resumeDraft(slot)}
+            />
+          ))
+        : null}
       <TripMetadataFields
         name={name}
         destination={destination}
         range={{ start, end }}
-        disabled={!metadataEditable || saving || handoffFrozen}
+        disabled={!metadataEditable || saving || restoring || handoffFrozen}
         onName={(value) => {
           changeDraft("name", value, setName);
         }}
@@ -462,7 +570,7 @@ export function TripBasicEditor({
               interactions.current.busy = busy;
               setDestinationBusy(busy);
             }}
-            disabled={!metadataEditable || saving || handoffFrozen}
+            disabled={!metadataEditable || saving || restoring || handoffFrozen}
           />
         }
         onCalendarOpenChange={(open) => {
@@ -615,11 +723,11 @@ export function TripBasicEditor({
   if (SheetPanel) return (
     <SheetPanel
       title={t("tripHome.edit")}
-      leadingDisabled={saving || handoffFrozen}
+      leadingDisabled={saving || restoring || handoffFrozen}
       action={metadataEditable ? {
         label: t("ui.save"),
         onPress: save,
-        disabled: handoffFrozen || saving || destinationBusy || !valid || !dirty,
+        disabled: handoffFrozen || saving || restoring || destinationBusy || !valid || !dirty,
       } : undefined}
       overlay={currencyEditor}
       preferNativeScroll
@@ -636,7 +744,7 @@ export function TripBasicEditor({
         onLeft={requestClose}
         rightLabel={t("ui.save")}
         onRight={metadataEditable ? save : undefined}
-        rightDisabled={handoffFrozen || saving || destinationBusy || !valid || !dirty}
+        rightDisabled={handoffFrozen || saving || restoring || destinationBusy || !valid || !dirty}
       />
       <ScrollView
         style={styles.container}

@@ -35,7 +35,7 @@ const transitionSchema = binding.extend({
 export type GuestRecoveryCheckpoint =
   | "prepared" | "preflight-local" | "preflight-requested"
   | "publish-requested" | "cancel-requested" | "cancelled"
-  | "cancellation-receipt" | "capture-mapped" | "capture-restored";
+  | "cancellation-receipt" | "publication-receipt" | "capture-mapped" | "capture-restored";
 export type GuestRecoveryFiles = {
   listAttempts(): Promise<string[]>;
   read(adoptionId: string, checkpoint: GuestRecoveryCheckpoint): Promise<string | null>;
@@ -97,7 +97,7 @@ export function createGuestAdoptionRecovery(deps: {
   async function readState(adoptionId: string, targetAccountId?: string) {
     coreUuid.parse(adoptionId);
     if (targetAccountId !== undefined) coreUuid.parse(targetAccountId);
-    const [raw, localPreflight, requestedPreflight, publish, cancelRequest, cancel, cancellation, captureMapped, captureRestored] = await Promise.all([
+    const [raw, localPreflight, requestedPreflight, publish, cancelRequest, cancel, cancellation, publicationReceipt, captureMapped, captureRestored] = await Promise.all([
       deps.files.read(adoptionId, "prepared"),
       deps.files.read(adoptionId, "preflight-local"),
       deps.files.read(adoptionId, "preflight-requested"),
@@ -105,6 +105,7 @@ export function createGuestAdoptionRecovery(deps: {
       deps.files.read(adoptionId, "cancel-requested"),
       deps.files.read(adoptionId, "cancelled"),
       deps.files.read(adoptionId, "cancellation-receipt"),
+      deps.files.read(adoptionId, "publication-receipt"),
       deps.files.read(adoptionId, "capture-mapped"),
       deps.files.read(adoptionId, "capture-restored"),
     ]);
@@ -123,7 +124,7 @@ export function createGuestAdoptionRecovery(deps: {
       if (cancelled) return null;
       return { captureBinding, publicationRequested: requested !== null, cancelRequested, canCancelLocally };
     }
-    if (captureMapped !== null || captureRestored !== null)
+    if (publicationReceipt !== null || captureMapped !== null || captureRestored !== null)
       throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
     if (raw === null) {
       if (requestedPreflight !== null || publish !== null ||

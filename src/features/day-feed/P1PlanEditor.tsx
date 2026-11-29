@@ -55,7 +55,10 @@ import { nextCalendarDate } from "@/domain/trip/dayReadModel";
 import { formatLocalClock, useHostedItineraryClock } from "./itineraryClockPicker";
 
 type AdoptedP1Store = Awaited<ReturnType<typeof openAdoptedEditorDraftRepository>>;
-type AdoptedP1Entry = Awaited<ReturnType<AdoptedP1Store["listP1Creates"]>>[number];
+type AdoptedP1Entry = {
+  slot: Awaited<ReturnType<AdoptedP1Store["listP1Creates"]>>[number]["slot"];
+  title: string;
+};
 type Opened = { repository: ManualPlanRepository; draft: ManualPlanDraft };
 
 function TimeField({
@@ -243,6 +246,7 @@ export function P1PlanEditor({
   const [adoptedChoices, setAdoptedChoices] = useState<{
     scope: AccountScope;
     tripId: string;
+    itemId: string | undefined;
     entries: AdoptedP1Entry[];
     store: AdoptedP1Store;
   } | null>(null);
@@ -318,19 +322,7 @@ export function P1PlanEditor({
           initialRef.current = JSON.stringify(draft.initialFields ?? value);
           unavailableRef.current = false;
           setStatus("READY");
-          if (!itemId) {
-            void (async () => {
-              const principal = await readLocalTripPrincipal();
-              if (principal?.kind !== "ACCOUNT") return;
-              const scope = { accountId: principal.accountId, generation };
-              const store = await openAdoptedEditorDraftRepository();
-              const entries = await store.listP1Creates(scope, tripId);
-              if (alive.current && generation === getAccountGeneration() &&
-                  sourceRef.current?.tripId === tripId &&
-                  JSON.stringify(fieldsRef.current) === initialRef.current)
-                setAdoptedChoices({ scope, tripId, entries, store });
-            })().catch(() => undefined);
-          }
+
         } catch {
           if (alive.current && generation === getAccountGeneration())
             setStatus("UNAVAILABLE");
@@ -350,6 +342,24 @@ export function P1PlanEditor({
       (!sourceRef.current || sourceRef.current.generation === generation),
     [generation, hostedIntent],
   );
+  useEffect(() => {
+    if (preview) return;
+    let cancelled = false;
+    void (async () => {
+      const principal = await readLocalTripPrincipal();
+      if (principal?.kind !== "ACCOUNT") return;
+      const scope = { accountId: principal.accountId, generation };
+      const store = await openAdoptedEditorDraftRepository();
+      const entries = itemId
+        ? (await store.listEdits({ ...scope, tripId }))
+            .filter(entry => entry.itemId === itemId)
+            .map(({ slot }) => ({ slot, title: "" }))
+        : (await store.listP1Creates(scope, tripId))
+            .map(({ slot, snapshot }) => ({ slot, title: snapshot.fields.title }));
+      if (!cancelled && current()) setAdoptedChoices({ scope, tripId, itemId, entries, store });
+    })().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [current, generation, itemId, preview, tripId]);
   function changePickerOpen(which: "date" | "start" | "end", open: boolean) {
     if (!current() || handoffRef.current) return false;
     pickerOpen.current[which] = open;
@@ -521,7 +531,8 @@ export function P1PlanEditor({
   };
   const openAdoptedDraft = async (entry: AdoptedP1Entry) => {
     if (!source || !adoptedChoices || !current() || busyRef.current || handoffRef.current ||
-        adoptedChoices.tripId !== tripId || adoptedChoices.scope.generation !== generation ||
+        adoptedChoices.tripId !== tripId || adoptedChoices.itemId !== itemId ||
+        adoptedChoices.scope.generation !== generation ||
         JSON.stringify(fieldsRef.current) !== initialRef.current)
       return;
     const { scope, store } = adoptedChoices;
@@ -529,7 +540,9 @@ export function P1PlanEditor({
     busyRef.current = true;
     setStatus("LOADING");
     try {
-      const draft = await priorSource.repository.restoreAdoptedCreateDraft(tripId, entry.slot);
+      const draft = itemId
+        ? await priorSource.repository.restoreAdoptedEditDraft(tripId, itemId, entry.slot)
+        : await priorSource.repository.restoreAdoptedCreateDraft(tripId, entry.slot);
       if (!current() || sourceRef.current?.value !== priorSource) return;
       const value = structuredClone(draft.fields);
       const next = { repository: priorSource.repository, draft };
@@ -544,9 +557,13 @@ export function P1PlanEditor({
       setStatus("READY");
     } catch (error) {
       if (!current()) return;
-      if (error instanceof Error && error.message === "GUEST_P1_RESTORE_ITEM_EXISTS") {
+      if (error instanceof Error && (
+        error.message === "GUEST_P1_RESTORE_ITEM_EXISTS" ||
+        error.message === "ADOPTED_EDITOR_DRAFT_CONFLICT"
+      )) {
         setStatus("READY");
-        Alert.alert(t("tripCreate.retainedDraftItemExists"), undefined, [
+        Alert.alert(t(error.message === "GUEST_P1_RESTORE_ITEM_EXISTS"
+          ? "tripCreate.retainedDraftItemExists" : "tripCreate.adoptedDraftConflict"), undefined, [
           { text: t("common.cancel"), style: "cancel" },
           {
             text: t("actionIsland.discard"), style: "destructive",
@@ -707,13 +724,14 @@ export function P1PlanEditor({
           style={styles.body}
           contentContainerStyle={styles.content}
         >
-          {adoptedChoices?.scope.generation === generation && adoptedChoices.tripId === tripId
+          {adoptedChoices?.scope.generation === generation && adoptedChoices.tripId === tripId &&
+            adoptedChoices.itemId === itemId
             ? adoptedChoices.entries.map((entry) => (
                 <UiButton
                   key={`${entry.slot.adoptionId}:${entry.slot.id}`}
                   variant="text"
                   disabled={saving || status === "LOADING"}
-                  label={t("tripCreate.resumeDraft", { name: entry.snapshot.fields.title || t("tripCreate.newPlan") })}
+                  label={t("tripCreate.resumeDraft", { name: entry.title || fields?.title || t("tripCreate.newPlan") })}
                   onPress={() => void openAdoptedDraft(entry)}
                 />
               ))
