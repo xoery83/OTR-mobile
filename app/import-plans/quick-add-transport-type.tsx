@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import {
   TransportTypeHandoffContext,
   transportPickerTypes,
@@ -17,7 +17,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
 export default function QuickAddTransportTypeRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedTransportType />;
 }
 

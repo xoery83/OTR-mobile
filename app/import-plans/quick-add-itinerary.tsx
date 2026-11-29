@@ -9,7 +9,6 @@ import {
 } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import {
-  hostedManualItineraryEnabled,
   ManualItineraryExitContext,
   readManualItinerary,
   subscribeManualItinerary,
@@ -23,7 +22,7 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddItineraryRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled)
+  if (!hostedImportEnabled)
     return <Redirect href="/import-plans" />;
   return <HostedQuickAddItinerary />;
 }

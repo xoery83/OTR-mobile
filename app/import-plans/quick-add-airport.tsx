@@ -5,7 +5,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { FlightAirportPicker } from "@/features/day-feed/FlightAirportField";
 import { FlightAirportHandoffContext, type FlightAirportChoice } from "@/features/day-feed/hostedFlightAirport";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
@@ -13,7 +13,7 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddAirportRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedQuickAddAirport />;
 }
 

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { captureActiveChildRoutes } from "@/features/sheet-navigation/captureActiveChildRoutes";
-import { hostedManualItineraryEnabled, readManualItinerary, releaseManualItinerary, stageManualItinerary } from "./hostedManualItinerary";
+import { readManualItinerary, releaseManualItinerary, stageManualItinerary } from "./hostedManualItinerary";
 
 export function useHostedDayInsertion({
   active, today, tripId, generation, localOnly, tripStartDate, tripEndDate, onSaved,
@@ -39,7 +39,7 @@ export function useHostedDayInsertion({
   };
 
   return ({ date, startTime }: { date: string; startTime: string | null }) => {
-    if (!hostedImportEnabled || !hostedManualItineraryEnabled) return false;
+    if (!hostedImportEnabled) return false;
     const root = rootNavigation.getState();
     const rootOriginKey = root?.routes[root.index]?.key;
     const originRemainsSelected = root && captureActiveChildRoutes(navigation, root.key);

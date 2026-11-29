@@ -12,7 +12,7 @@ import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { HostedManualEditorContext, HostedManualEditorIntent, type ManualEditorHeaderProps } from "@/features/day-feed/ManualEditorHeader";
 import { isManualItineraryFamily, ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
 import { FlightAirportHandoffContext, OpenFlightAirportContext } from "@/features/day-feed/hostedFlightAirport";
-import { hostedManualItineraryEnabled, ManualItineraryExitContext, readManualItinerary, releaseManualItinerary, subscribeManualItinerary, type DetailEditorPresentation } from "@/features/day-feed/hostedManualItinerary";
+import { ManualItineraryExitContext, readManualItinerary, releaseManualItinerary, subscribeManualItinerary, type DetailEditorPresentation } from "@/features/day-feed/hostedManualItinerary";
 import { OpenParticipantPickerContext, ParticipantPickerHandoffContext } from "@/features/day-feed/participantPickerHandoff";
 import { CalendarRangePickerHandoffContext, OpenCalendarRangePickerContext } from "@/features/day-feed/calendarRangePickerHandoff";
 import { ItineraryClockHandoffContext, OpenItineraryClockContext } from "@/features/day-feed/itineraryClockPicker";
@@ -22,7 +22,7 @@ import { OpenTransportTypeContext, TransportTypeHandoffContext, type TransportTy
 import { t } from "@/ui/locale";
 
 export default function QuickAddItineraryEditorRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedQuickAddEditor />;
 }
 

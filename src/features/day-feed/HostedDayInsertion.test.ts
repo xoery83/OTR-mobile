@@ -49,7 +49,6 @@ vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPendin
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", async original => ({
   ...await original<typeof import("./hostedManualItinerary")>(),
-  hostedManualItineraryEnabled: true,
 }));
 vi.mock("./ManualItineraryContent", () => ({
   ManualItineraryChoices: "Choices",

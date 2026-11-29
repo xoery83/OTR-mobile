@@ -25,7 +25,6 @@ vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "scroll" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", () => ({
-  hostedManualItineraryEnabled: true,
   subscribeManualItinerary: () => () => {},
   readManualItinerary: () => state.owner,
 }));

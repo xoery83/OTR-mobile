@@ -9,7 +9,7 @@ import {
   formScanSourceOptions,
   type FormScanSource,
 } from "@/features/day-feed/formScanSourceHandoff";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -17,7 +17,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
 export default function QuickAddScanSourceRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedScanSource />;
 }
 

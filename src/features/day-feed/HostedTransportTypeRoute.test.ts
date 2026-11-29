@@ -21,7 +21,6 @@ vi.mock("expo-router", () => ({ Redirect: "redirect" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", () => ({
-  hostedManualItineraryEnabled: true,
   readManualItinerary: () => state.owner,
   subscribeManualItinerary: () => () => {},
 }));

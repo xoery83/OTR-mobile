@@ -10,7 +10,7 @@ import { activeImportSheetPage, ownsImportSheetOrigin } from "@/features/capture
 import { readImportManualFallback, releaseImportManualFallback } from "@/features/capture/hostedImportManual";
 import { useImportManualTripChoices } from "@/features/capture/useImportManualTripChoices";
 import {
-  hostedManualItineraryEnabled, readManualItinerary, releaseManualItinerary, stageManualItinerary,
+  readManualItinerary, releaseManualItinerary, stageManualItinerary,
   type HostedManualItinerary,
 } from "@/features/day-feed/hostedManualItinerary";
 import { isManualItineraryFamily, ManualItineraryChoices } from "@/features/day-feed/ManualItineraryContent";
@@ -22,7 +22,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 export default function ImportManualSheetRoute() {
   const { fallback } = useLocalSearchParams<{ fallback?: string }>();
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedImportManual key={`${generation}:${fallback ?? ""}`} fallback={fallback} generation={generation} />;
 }
 

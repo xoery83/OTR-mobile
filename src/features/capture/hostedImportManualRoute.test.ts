@@ -37,7 +37,6 @@ vi.mock("@/components/TripChoiceRow", () => ({ TripChoiceRow: "trip-choice" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", async original => ({
   ...(await original<typeof import("@/features/day-feed/hostedManualItinerary")>()),
-  hostedManualItineraryEnabled: true,
 }));
 vi.mock("@/features/day-feed/ManualItineraryContent", () => ({
   ManualItineraryChoices: "choices", isManualItineraryFamily: () => true,

@@ -23,7 +23,6 @@ import { createCaptureStaging } from "@/features/capture/captureStaging";
 import { pickCaptureMaterial } from "@/native/capturePicker";
 import { CaptureContent } from "@/features/capture/CaptureContent";
 import { releaseImportManualFallback, stageImportManualFallback } from "@/features/capture/hostedImportManual";
-import { hostedManualItineraryEnabled } from "@/features/day-feed/hostedManualItinerary";
 import { UiButton } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -249,7 +248,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
           onHostedBack={hostedChild && onHostedClose ? () => {
             if (isCurrent()) onHostedClose();
           } : undefined}
-          onOpenManualFallback={hosted && hostedManualItineraryEnabled ? request => {
+          onOpenManualFallback={hosted ? request => {
             const state = activeImportSheetPage(navigation, route.key);
             if (!state || !isCurrent() || canUseHostedSource?.() === false) return;
             const sourceKey = route.key;

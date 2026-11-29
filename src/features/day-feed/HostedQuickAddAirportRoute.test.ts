@@ -25,7 +25,6 @@ vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "scroll" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./FlightAirportField", () => ({ FlightAirportPicker: "airport-picker" }));
 vi.mock("./hostedManualItinerary", () => ({
-  hostedManualItineraryEnabled: true,
   readManualItinerary: () => state.owner,
   subscribeManualItinerary: () => () => {},
 }));
