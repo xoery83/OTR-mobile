@@ -258,8 +258,13 @@ it.each(["FUTURE", "TODAY", "PAST"] as const)(
     }
   },
 );
-it("keeps Link existing ahead of Add expense in Immersive", () => {
-  const html = render("TODAY", "I");
+it("omits the legacy expense link tile when there is no action", () => {
+  expect(render("TODAY", "I")).not.toContain(t("fidelity.linkExpense"));
+});
+
+it("keeps an explicitly wired Link existing ahead of Add expense in Immersive", () => {
+  const html = render("TODAY", "I", undefined, { ...facts, onLinkExpense: vi.fn() });
+  expect(html).toContain(t("fidelity.linkExpense"));
   expect(html.indexOf(t("fidelity.linkExpense"))).toBeLessThan(
     html.indexOf(t("fidelity.addExpense")),
   );

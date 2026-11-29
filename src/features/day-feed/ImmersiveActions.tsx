@@ -17,12 +17,13 @@ export function ImmersiveActions({
   useUiLocale();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
+  const tiles: Action[] = linkExpenseFirst
+    ? ["linkExpense", "addExpense", "addPhoto", "addAttachment"]
+    : ["addPhoto", "addAttachment", "addExpense", "linkExpense"];
+  const availableTiles = tiles.filter((kind) => kind !== "linkExpense" || actions.linkExpense);
   return (
     <View style={styles.actions}>
-      {(linkExpenseFirst
-        ? (["linkExpense", "addExpense", "addPhoto", "addAttachment"] as const)
-        : (["addPhoto", "addAttachment", "addExpense", "linkExpense"] as const)
-      ).map((kind) => (
+      {availableTiles.map((kind) => (
         <View key={kind} style={styles.cell}>
           <UiButton
             label={t(`fidelity.${kind}`)}

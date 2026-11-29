@@ -1929,11 +1929,10 @@ it("production renderer chain opens both same-day roles into one Rental detail w
     expect(html).toContain("09:00");
     expect(html).toContain("18:00");
     expect(html).not.toContain(t("p4.booking"));
-    for (const label of [t("fidelity.addExpense"), t("fidelity.linkExpense")]) {
-      expect(
-        state.presses.find((press) => press.accessibilityLabel === label)?.disabled,
-      ).toBe(true);
-    }
+    expect(
+      state.presses.find((press) => press.accessibilityLabel === t("fidelity.addExpense"))?.disabled,
+    ).toBe(true);
+    expect(html).not.toContain(t("fidelity.linkExpense"));
     expect(html).not.toContain(t("p4.edit"));
     state.presses
       .find((press) => press.accessibilityLabel === t("common.close"))!

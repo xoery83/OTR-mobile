@@ -192,8 +192,8 @@ it("Add expense carries the real Trip and departure date while unsupported actio
   await settle();
   render();
   const actions = state.nodes.filter((n) => n.action);
-  expect(actions).toHaveLength(4);
-  expect(actions.filter((n) => n.disabled)).toHaveLength(3);
+  expect(actions).toHaveLength(3);
+  expect(actions.filter((n) => n.disabled)).toHaveLength(2);
   actions.find((n) => !n.disabled).onPress();
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-item-expense",
