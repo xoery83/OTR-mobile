@@ -219,7 +219,8 @@ export function createUniversalV3Execution(deps: {
           retained.manifest,
           sources,
           selection,
-          retained.acceptedAt,
+          // Intake retention and Task execution have separate lifetimes; never renew an existing Task.
+          previous?.task.created_at ?? now(),
         );
         await owner.ownership.assertCurrent();
         if (Date.parse(draft.task.policy_snapshot.deadline!) <= Date.now()) return;

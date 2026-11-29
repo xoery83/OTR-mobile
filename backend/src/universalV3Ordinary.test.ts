@@ -14,7 +14,7 @@ type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["review without usage", "unknown"] as const)(
+it.each(["review without usage", "unknown", "delayed Analyze"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -212,6 +212,11 @@ it.each(["review without usage", "unknown"] as const)(
       expect((await start()).status).toBe(202);
       expect((await upload(Buffer.alloc(original.length, 1))).status).toBe(422);
       expect(send).not.toHaveBeenCalled();
+      // A retained intake can outlive the execution budget before its last upload.
+      const acceptedAt = new Date(Date.now() - 90 * 60_000).toISOString();
+      if (outcome === "delayed Analyze")
+        sql.prepare("UPDATE universal_material_intake SET v3_accepted_at=?")
+          .run(acceptedAt);
       expect((await upload()).status).toBe(204);
       const expectedState = outcome === "unknown" ? "OUTCOME_UNKNOWN" : "REVIEW_READY";
       await vi.waitFor(async () => {
@@ -221,6 +226,16 @@ it.each(["review without usage", "unknown"] as const)(
           expect(result.candidates[0].documentIds).toEqual([documentId]);
       });
       expect(send).toHaveBeenCalledTimes(1);
+      if (outcome === "delayed Analyze") {
+        const task = sql.prepare(
+          "SELECT created_at,policy_snapshot FROM intelligence_continuations",
+        ).get();
+        expect(Date.parse(String(task?.created_at))).toBeGreaterThan(Date.parse(acceptedAt));
+        expect(Date.parse(JSON.parse(String(task?.policy_snapshot)).deadline))
+          .toBeGreaterThan(Date.now());
+        expect(sql.prepare("SELECT v3_accepted_at FROM universal_material_intake").get()
+          ?.v3_accepted_at).toBe(acceptedAt);
+      }
       expect(legacySelect).not.toHaveBeenCalled();
       expect(coreCapability).not.toHaveBeenCalled();
       expect((await get("", "reader", "&execution=1")).status).toBe(404);
