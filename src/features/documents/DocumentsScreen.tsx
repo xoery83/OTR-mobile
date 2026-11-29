@@ -50,9 +50,9 @@ import { NavigationContextTitle } from "@/components/navigationChrome";
 import { AppIcon } from "@/components/AppIcon";
 import { GlobalMenu } from "@/components/GlobalMenu";
 import { SheetHeader } from "@/components/SheetHeader";
-import { UiButton, UiText } from "@/ui/controls";
+import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
 import { UiGlassSurface } from "@/ui/UiGlassSurface";
-import { UiChoiceChip, UiTextInput } from "@/ui/forms";
+import { UiChoiceChip, UiFilterChipRow, UiTextInput } from "@/ui/forms";
 import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -480,6 +480,7 @@ function DocumentsWorkspace({
                       chooser: activityChooser,
                       collapsed,
                       onSourceChange: setActivitySource,
+                      onFilterTouch: focused && tab === name ? onFilterTouch : undefined,
                       onScroll: (offset) => {
                         if (tab === "ACTIVITY") setCollapsed(offset > 6);
                       },
@@ -533,7 +534,7 @@ function DocumentsWorkspace({
                       }
                       visible={focused && tab === name}
                       isCurrent={() => active() && tab === name}
-                      onFilterTouch={onFilterTouch}
+                      onFilterTouch={focused && tab === name ? onFilterTouch : undefined}
                       onScrollOffset={(offset, distance, dragging) => {
                         if (tab === name)
                           setCollapsed((value) =>
@@ -640,9 +641,6 @@ function DocumentDirectory({
 }) {
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
-  useEffect(() => {
-    if (visible) return () => onFilterTouch?.(false);
-  }, [visible, onFilterTouch]);
   const [rows, setRows] = useState<DocumentListEntry[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<"DENIED" | "OFFLINE_UNKNOWN" | "FAILED" | null>(null);
@@ -889,6 +887,7 @@ function DocumentDirectory({
     searching ? query : "",
   );
   const filtered = groups.map((group) => group[0]);
+  const centerEmpty = !searchOnly && !loading && !error && !hasMore && !filtered.length;
   return (
     <View style={styles.body}>
       {searchOnly ? (
@@ -979,21 +978,13 @@ function DocumentDirectory({
           </ScrollView>
         </SafeAreaView>
       </Modal>
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        showsHorizontalScrollIndicator={false}
-        style={styles.filters}
-        contentContainerStyle={styles.filterContent}
-        onTouchStart={() => onFilterTouch?.(true)}
-        onTouchEnd={() => onFilterTouch?.(false)}
-        onTouchCancel={() => onFilterTouch?.(false)}
-      >
+      <UiFilterChipRow onTouching={onFilterTouch}>
         {filters
           .filter((filter) => scope === "TRIP" || filter !== "PRIVATE")
           .map((filter) => (
             <UiChoiceChip
               key={filter}
+              compact
               label={t(filterKey[filter])}
               selected={format === filter}
               onPress={() => {
@@ -1002,11 +993,12 @@ function DocumentDirectory({
               }}
             />
           ))}
-      </ScrollView>
+      </UiFilterChipRow>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.list,
+          centerEmpty && styles.emptyContent,
           bottomPadding > 0 && { paddingBottom: bottomPadding + visual.space.section },
         ]}
         ref={list}
@@ -1057,6 +1049,8 @@ function DocumentDirectory({
               onPress={() => setRefresh(refresh + 1)}
             />
           </View>
+        ) : centerEmpty ? (
+          <UiEmptyMessage>{t("importDocuments.empty")}</UiEmptyMessage>
         ) : !filtered.length ? (
           <UiText style={styles.message}>
             {t(hasMore ? "documents.searchPartial" : "importDocuments.empty")}
@@ -1218,12 +1212,9 @@ const createStyles = (colors: UiColors) =>
     },
     title: { ...visual.type.row, color: colors.textPrimary, flexShrink: 1 },
     meta: { ...visual.type.meta, color: colors.textSecondary },
-    filters: {
-      flexGrow: 0,
-      backgroundColor: colors.surface,
-    },
     filterContent: { gap: 8, paddingHorizontal: visual.space.page, paddingVertical: 8 },
     list: { paddingBottom: visual.space.section },
+    emptyContent: { flexGrow: 1 },
     message: { padding: visual.space.page, color: colors.textSecondary },
     row: {
       flexDirection: "row",

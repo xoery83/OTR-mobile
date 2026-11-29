@@ -8,8 +8,8 @@ import {
   View,
 } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
-import { UiButton, UiText } from "@/ui/controls";
-import { UiChoiceChip } from "@/ui/forms";
+import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
+import { UiChoiceChip, UiFilterChipRow } from "@/ui/forms";
 import { t, formatUiDate } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -44,6 +44,7 @@ export type ActivityDirectory = {
   collapsed: boolean;
   tripNames?: Readonly<Record<string, string>>;
   onSourceChange(source: ActivityView["source"]): void;
+  onFilterTouch?(touching: boolean): void;
   onScroll(offset: number): void;
 };
 
@@ -121,6 +122,7 @@ export function ImportActivityList({
         fact.sources.includes(source),
     );
   const visible = rows.filter(({ fact }) => status === "ALL" || fact.status === status);
+  const showEmpty = !loading && !error && !hasMore && !visible.length;
   return (
     <View style={styles.body}>
       {showImportActivitySourceFilter && !directory.collapsed ? (
@@ -133,6 +135,7 @@ export function ImportActivityList({
       <ScrollView
         ref={scroll}
         style={styles.body}
+        contentContainerStyle={showEmpty ? styles.emptyContent : undefined}
         contentInsetAdjustmentBehavior="never"
         stickyHeaderIndices={[0]}
         keyboardShouldPersistTaps="handled"
@@ -159,12 +162,8 @@ export function ImportActivityList({
             onMore();
         }}
       >
-        <View style={styles.filters}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chips}
-          >
+        <View>
+          <UiFilterChipRow onTouching={directory.onFilterTouch}>
             {statuses.map((value) => (
               <UiChoiceChip
                 key={value}
@@ -185,7 +184,7 @@ export function ImportActivityList({
                 }}
               />
             ))}
-          </ScrollView>
+          </UiFilterChipRow>
         </View>
         {loading ? (
           <UiText style={styles.message} accessibilityLiveRegion="polite">
@@ -197,8 +196,8 @@ export function ImportActivityList({
             {t("capture.activityError")}
           </UiText>
         ) : null}
-        {!loading && !error && !visible.length ? (
-          <UiText style={styles.message}>{t("activity.empty")}</UiText>
+        {showEmpty ? (
+          <UiEmptyMessage>{t("activity.empty")}</UiEmptyMessage>
         ) : null}
         {visible.map(({ job, fact }) => {
           const title =
@@ -321,12 +320,7 @@ export function ImportActivityList({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
-    filters: { backgroundColor: colors.background },
-    chips: {
-      paddingHorizontal: visual.space.page,
-      gap: visual.space.card,
-      paddingVertical: 2,
-    },
+    emptyContent: { flexGrow: 1 },
     row: {
       flexDirection: "row",
       alignItems: "center",

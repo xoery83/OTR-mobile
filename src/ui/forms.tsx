@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { View, Pressable, Text, StyleSheet, useWindowDimensions } from "react-native";
+import { useLayoutEffect, type ReactNode } from "react";
+import { View, Pressable, ScrollView, Text, StyleSheet, useWindowDimensions } from "react-native";
 import DateTimePicker, {
   type IOSNativeProps,
 } from "@react-native-community/datetimepicker";
@@ -11,6 +11,31 @@ import { visual } from "./visual";
 import { UiText } from "./controls";
 import { textInputStyles } from "./textInput";
 export { UiTextInput } from "./textInput";
+
+export function UiFilterChipRow({
+  children,
+  onTouching,
+}: {
+  children: ReactNode;
+  onTouching?(touching: boolean): void;
+}) {
+  const styles = useThemedStyles(createStyles);
+  useLayoutEffect(() => () => onTouching?.(false), [onTouching]);
+  return (
+    <ScrollView
+      horizontal
+      keyboardShouldPersistTaps="handled"
+      showsHorizontalScrollIndicator={false}
+      style={styles.filterChipRow}
+      contentContainerStyle={styles.filterChipContent}
+      onTouchStart={() => onTouching?.(true)}
+      onTouchEnd={() => onTouching?.(false)}
+      onTouchCancel={() => onTouching?.(false)}
+    >
+      {children}
+    </ScrollView>
+  );
+}
 // Keep the installed native picker. System-derived props update mounted modal hosts.
 // Locale override is reliable for the spinner mode used by these date sheets.
 export function UiDatePicker(
@@ -186,6 +211,8 @@ export function UiChoiceChip({
 
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
+    filterChipRow: { flexGrow: 0, backgroundColor: colors.background },
+    filterChipContent: { gap: visual.space.card, paddingHorizontal: visual.space.page, paddingVertical: 2 },
     actionCard: {
       flexGrow: 1,
       flexDirection: "row",

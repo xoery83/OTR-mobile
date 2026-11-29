@@ -23,12 +23,14 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/ui/forms", () => ({
-  UiChoiceChip: ({ label, onPress }: any) => {
+  UiFilterChipRow: ({ children }: any) => createElement("div", {}, children),
+  UiChoiceChip: ({ compact, label, onPress }: any) => {
     inputs.buttons.push({ label, onPress });
-    return createElement("button", {}, label);
+    return createElement("button", { "data-compact": compact }, label);
   },
 }));
 vi.mock("@/ui/controls", () => ({
+  UiEmptyMessage: ({ children }: any) => createElement("span", {}, children),
   UiText: ({ children, numberOfLines }: any) =>
     createElement("span", { "data-lines": numberOfLines }, children),
   UiButton: ({ label }: any) => createElement("button", {}, label),
@@ -85,6 +87,7 @@ it("renders one row per real Batch, no candidate count, and only loaded truthful
     }),
   );
   expect(html.match(/same.pdf/g)).toHaveLength(1);
+  expect(html).toContain('data-compact="true">activity.status.ALL');
   expect(html).toContain(
     "activity.outcome{&quot;status&quot;:&quot;capture.activityStatus.complete&quot;,&quot;count&quot;:1}",
   );

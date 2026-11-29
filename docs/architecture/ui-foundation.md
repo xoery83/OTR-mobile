@@ -69,6 +69,11 @@ avoid stale intrinsic widths; parent selection and actions remain unchanged. `Ui
 offers `size="large"` for equal, prominent empty-workspace choices (88pt minimum);
 the default action size, semantic variants and disabled behavior stay unchanged.
 
+Documents uses `UiFilterChipRow` and compact `UiChoiceChip` across Trip Documents,
+Personal Inbox and Import Activity. The row scrolls horizontally and, when nested
+in a pager, owns the gesture that starts on the row.
+Use `UiEmptyMessage` in the remaining list area for confirmed empty results.
+
 ## Localization and formatting
 
 `src/ui/catalogs.ts` contains populated `en` and `zh-Hans` dictionaries with

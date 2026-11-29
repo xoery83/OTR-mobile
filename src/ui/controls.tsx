@@ -15,6 +15,14 @@ export function UiText(props: TextProps) {
   // shortcut: observed native hot text sizing can retain stale measurement; remove after a host update passes hot-resize QA.
   return <Text key={fontScale} {...props} />;
 }
+export function UiEmptyMessage({ children }: { children: string }) {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <View style={styles.emptyMessage}>
+      <UiText style={styles.emptyLabel}>{children}</UiText>
+    </View>
+  );
+}
 export function UiButton({
   label,
   onPress,
@@ -76,6 +84,8 @@ export function UiSection({ title, children }: { title?: string; children: React
 }
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
+    emptyMessage: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: visual.space.page },
+    emptyLabel: { ...visual.type.row, color: colors.textSecondary, textAlign: "center" },
     button: {
       minHeight: 44,
       justifyContent: "center",
