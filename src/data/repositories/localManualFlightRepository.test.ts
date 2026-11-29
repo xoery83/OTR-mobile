@@ -1115,6 +1115,30 @@ it("uses an accepted sparse flight without a Manual create proof and patches onl
   expect(await f.core.pending(context)).toHaveLength(1);
 });
 
+it("changes participation on an accepted sparse P2 without rewriting its flight details", async () => {
+  const f = fixture();
+  const { tripId, itemId } = await acceptedFormalFlight(f, true);
+  const repo = createLocalManualFlightRepository(f.core, f.account, randomUUID, {
+    database: f.db,
+    scope: accountId => ({
+      accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true,
+    }),
+  });
+  const before = await repo.readForForm(tripId, itemId);
+  const edit = await repo.createDraft(tripId, itemId, Number(before.itemRevision));
+  const ctx = await f.core.captureContext(tripId);
+  const saved = await repo.save(edit, {
+    ...formalFields(), participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
+  }, () => true);
+  const queued = await f.core.pending(ctx);
+  expect(await repo.recover(structuredClone(edit))).toEqual(saved);
+  expect(queued.map(({ command }) => command)).toMatchObject([{
+    operationId: edit.operationId, command: "SET_ITEM_PARTICIPATION",
+    payload: { participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null } },
+  }]);
+  expect((await repo.readForForm(tripId, itemId)).schedule).toEqual(before.schedule);
+});
+
 it("existing Trip without an active linked Person cannot enter normal P2 creation", async () => {
   const author = fixture();
   const { tripId, bundle } = await acceptedFormalFlight(author);

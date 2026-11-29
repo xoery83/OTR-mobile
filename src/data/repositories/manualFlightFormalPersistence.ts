@@ -736,9 +736,6 @@ export function createFormalManualFlightPersistence(
           selfPersonId: row.self_person_id,
         });
         const participationChanged = json(participation) !== json(originalParticipation);
-        if (cloudEdit && participationChanged &&
-            !(await hasAcceptedManualFlightCreate(database, ctx, draft.itemId, row.field_state)))
-          throw Error("MANUAL_FLIGHT_PARTICIPATION_UNAVAILABLE");
         const payloads = cloudEdit
           ? [
               ...(patch ? [{ command: "SET_AUTHORED_FLIGHT_DETAILS", payload: { patch } }] : []),

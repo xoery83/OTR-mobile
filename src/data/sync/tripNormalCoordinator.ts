@@ -9,7 +9,6 @@ import {
   isReviewedSourceCreate,
   isManualDocumentTitleEdit,
   isManualP2DetailsPatch,
-  type CoreCommand,
   isNormalManualCreate,
   isNormalImportCoreCommand,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -98,13 +97,11 @@ export function createNativeNormalTripSyncRunner(
       await assertAccountRequestContext(account, requireActiveUserId);
       return acceptedEditableCoreItem(snapshot, context, itemId, family);
     };
-    const readOrdinaryP2PatchItem = async (
+    const ordinarySparseFlight = (
+      snapshot: Awaited<ReturnType<typeof core.acceptedSnapshot>>,
       context: AccountRequestContext,
-      command: CoreCommand,
+      itemId: string,
     ) => {
-      const snapshot = await core.acceptedSnapshot(context);
-      await assertAccountRequestContext(account, requireActiveUserId);
-      const itemId = command.target.id;
       const item = acceptedEditableCoreItem(snapshot, context, itemId, "P2");
       if (!snapshot || !item ||
         snapshot.graph.trip_flight_intents.find((intent) => intent.event_id === itemId)
@@ -296,14 +293,22 @@ export function createNativeNormalTripSyncRunner(
               await assertAccountRequestContext(account, requireActiveUserId);
               const createPerson = cloudManualCreatePerson(command);
               const expenseItem = expenseRelationItem(command);
+              const flightSnapshot = isManualP2DetailsPatch(command) ||
+                command.command === "SET_ITEM_PARTICIPATION"
+                ? await core.acceptedSnapshot(context)
+                : null;
+              const acceptedFlightParticipation = command.command === "SET_ITEM_PARTICIPATION" &&
+                flightSnapshot?.graph.itinerary_events.some(item =>
+                  item.id === command.target.id && item.experience_family === "P2");
+              await assertAccountRequestContext(account, requireActiveUserId);
               if (expenseItem) {
                 const item = await acceptedEditableItem(context, expenseItem);
                 if (!item || !command.baseVector.some(
                   (base) => base.kind === "ITEM" && base.id === expenseItem &&
                     base.revision === item.semantic_revision,
                 )) throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
-              } else if (isManualP2DetailsPatch(command)) {
-                const item = await readOrdinaryP2PatchItem(context, command);
+              } else if (isManualP2DetailsPatch(command) || acceptedFlightParticipation) {
+                const item = ordinarySparseFlight(flightSnapshot, context, command.target.id);
                 if (!item || !command.baseVector.some(base => base.kind === "ITEM" &&
                   base.id === item.id && base.revision === item.semantic_revision))
                   throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
@@ -467,8 +472,13 @@ export function createNativeNormalTripSyncRunner(
         resolveInstructionParent: instructionParent,
         isManualItem: async (tripId, itemId, family, command) => {
           const context = await core.captureContext(tripId);
-          if (family === "P2" && command && isManualP2DetailsPatch(command))
-            return !!(await readOrdinaryP2PatchItem(context, command));
+          if (family === "P2" && command &&
+              (isManualP2DetailsPatch(command) || command.command === "SET_ITEM_PARTICIPATION")) {
+            const snapshot = await core.acceptedSnapshot(context);
+            await assertAccountRequestContext(account, requireActiveUserId);
+            if (ordinarySparseFlight(snapshot, context, itemId)) return true;
+            if (isManualP2DetailsPatch(command)) return false;
+          }
           const pending = await core.pending(context);
           if (
             pending.some(

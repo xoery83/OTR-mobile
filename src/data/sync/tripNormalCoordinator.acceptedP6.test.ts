@@ -17,6 +17,7 @@ const f = vi.hoisted(() => ({
   apply: vi.fn(),
   accepted: vi.fn(),
   first: vi.fn(),
+  trip: vi.fn(),
   graph: vi.fn(),
   eligibility: vi.fn(),
   parent: null as null | ((tripId: string, command: any) => Promise<any>),
@@ -36,7 +37,7 @@ vi.mock("../db/database", () => ({
   readInitializedDatabase: async () => ({ getFirstAsync: f.first }),
 }));
 vi.mock("../repositories/tripRepository", () => ({
-  readLocalTripRepository: async () => ({}),
+  readLocalTripRepository: async () => ({ getTrip: f.trip }),
 }));
 vi.mock("../api/tripCoreV2Transport", () => ({
   createCoreV2Transport: () => ({
@@ -500,3 +501,48 @@ it.each([false, true])("uses the original P3 document link once the accepted par
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command);
   expect(f.refresh).toHaveBeenCalledOnce();
 });
+
+it.each([false, true])(
+  "rechecks sparse P2 participation just before POST when a Booking appears: %s",
+  async (bookingAtSubmit) => {
+    f.command.command = "SET_ITEM_PARTICIPATION";
+    f.command.payload = {
+      participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
+    };
+    f.operation.payloadJson = JSON.stringify(f.command);
+    f.first.mockResolvedValue({ create_operation_id: itemId });
+    f.trip.mockResolvedValue({ serverId: null });
+    const accepted = snapshot("P2");
+    const eligibleGraph = {
+      ...accepted.graph,
+      trip_flight_intents: [{ event_id: itemId, qualification: "SPARSE" }],
+      itinerary_transport_services: [],
+      trip_booking_item_links: [],
+    };
+    f.graph.mockResolvedValue(eligibleGraph);
+    f.accepted.mockResolvedValue({
+      ...accepted,
+      graph: {
+        ...eligibleGraph,
+        trip_booking_item_links: bookingAtSubmit ? [{ item_id: itemId, active: true }] : [],
+      },
+    });
+    f.capabilities.mockResolvedValue({
+      ...coreClosedCapabilities,
+      activationState: "ENABLED",
+      enabledCommands: [f.command.command],
+      enabledAdmissionModes: ["MANUAL"],
+      enabledFamilies: ["P2"],
+    });
+    if (bookingAtSubmit) {
+      await expect(run()).rejects.toThrow("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
+      expect(f.submit).not.toHaveBeenCalled();
+    } else {
+      await run();
+      expect(f.submit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ accountId, tripId }), f.command,
+      );
+    }
+    expect(f.receipt).toHaveBeenCalledBefore(f.capabilities);
+  },
+);
