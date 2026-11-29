@@ -347,12 +347,17 @@ it("opens AI connection settings from the same modal and preserves the draft whe
       expect(state.nodes.find((node) =>
         node.children === t("capture.connections.chatGptReadPrompt"),
       )?.selectable).toBe(true);
+      const draft = `https://chatgpt.com/?q=${encodeURIComponent(t("capture.connections.chatGptReadPrompt"))}`;
       button("capture.connections.startChatGPT").onPress();
+      button("capture.connections.openChatGPTDraftOnWeb").onPress();
       expect(child.html).not.toContain(t("capture.connections.notConnected"));
       button("capture.connections.openChatGPT").onPress();
       button("capture.connections.openClaude").onPress();
       expect(state.openURL.mock.calls).toEqual([
-        ["https://chatgpt.com/"], ["https://chatgpt.com/plugins"], ["https://claude.ai/customize/connectors"],
+        [draft],
+        [`${draft}&no_universal_links=1`],
+        ["https://chatgpt.com/plugins"],
+        ["https://claude.ai/customize/connectors"],
       ]);
     }
     expect(state.nodes.filter((n) => n.visible === true)).toHaveLength(1);

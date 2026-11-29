@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Linking, View, StyleSheet } from "react-native";
+import { Linking, Platform, View, StyleSheet } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -12,8 +12,12 @@ function AiConnectionOptions() {
   useUiLocale();
   const [error, setError] = useState(false);
   const styles = useThemedStyles(createStyles);
+  const starter = t("capture.connections.chatGptReadPrompt");
+  const draftUrl = `https://chatgpt.com/?q=${encodeURIComponent(starter)}` as const;
 
-  async function openPlatform(url: "https://chatgpt.com/" | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors") {
+  async function openPlatform(
+    url: `https://chatgpt.com/?q=${string}` | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors",
+  ) {
     setError(false);
     try {
       await Linking.openURL(url);
@@ -24,12 +28,19 @@ function AiConnectionOptions() {
 
   return (
     <>
-      <UiText style={styles.detail}>{t("capture.connections.chatGptStartHelp")}</UiText>
-      <UiText selectable style={styles.prompt}>{t("capture.connections.chatGptReadPrompt")}</UiText>
       <UiButton
         label={t("capture.connections.startChatGPT")}
-        onPress={() => void openPlatform("https://chatgpt.com/")}
+        onPress={() => void openPlatform(draftUrl)}
       />
+      <UiText style={styles.detail}>{t("capture.connections.chatGptStartHelp")}</UiText>
+      {Platform.OS === "ios" ? (
+        <UiButton
+          variant="text"
+          label={t("capture.connections.openChatGPTDraftOnWeb")}
+          onPress={() => void openPlatform(`${draftUrl}&no_universal_links=1`)}
+        />
+      ) : null}
+      <UiText selectable style={styles.prompt}>{starter}</UiText>
       <UiText style={styles.detail}>{t("capture.connections.chatGptAccountHelp")}</UiText>
       <UiButton
         variant="secondary"
