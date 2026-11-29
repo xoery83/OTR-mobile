@@ -13,7 +13,7 @@ import type { PublishedUniversalP1Reader } from "./universalP1SourcePg";
 import { createHash } from "node:crypto";
 import { createSustainedDevTripPorts } from "./tripSustainedRuntime";
 import { createTripPersonCloudCreatePgPort } from "./tripPersonCloudCreatePg";
-import { createTripMemberClaimPgPort } from "./tripMemberClaimPg";
+import { createTripMemberClaimPgPort, type MemberClaimPgOptions } from "./tripMemberClaimPg";
 import type { MemberClaimAuthorityPort } from "./tripMemberClaimAuthority";
 import {
   PersonCloudCreateError,
@@ -108,7 +108,7 @@ export async function loadDevTripCreateRuntime(
   environment: Record<string, string | undefined>,
   readUniversalP1?: PublishedUniversalP1Reader,
   options?: Readonly<{
-    memberClaim?: Readonly<{ inviteExpiresAt: string }>;
+    memberClaim?: MemberClaimPgOptions;
     claimGeneralOrigin?: true;
     selfTripNickname?: true;
     retainedPng?: import("./tripCoreV2RetainedPngRead").RetainedPngReader;
@@ -244,7 +244,7 @@ export async function loadDevTripCreateRuntime(
     const guard = () => {
       if (closed) throw new PersonCloudCreateError(503, "PERSON_CREATE_CLOSED");
     };
-    // Internal trusted server selection only; no existing mount/Env selects this port.
+    // The runtime wrapper selects either ordinary directed management or the exact finite port.
     const claim = options?.memberClaim
       ? createTripMemberClaimPgPort(rawCoreConnection, options.memberClaim)
       : undefined;

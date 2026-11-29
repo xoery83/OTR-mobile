@@ -49,12 +49,12 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-it("default keeps ordinary runtime but strips any unqualified Claim port", async () => {
+it("defaults to normal directed management when no finite selector is configured", async () => {
   const v = fixture(),
     runtime = await load(env);
   expect(runtime?.tripCreatePort).toBe(v.ordinary);
-  expect(runtime).not.toHaveProperty("memberClaimPort");
-  expect(f.load).toHaveBeenCalledWith(env, undefined, undefined);
+  expect(runtime).toHaveProperty("memberClaimPort.atomic", v.atomic);
+  expect(f.load).toHaveBeenCalledWith(env, undefined, { memberClaim: { mode: "DIRECTED_MANAGEMENT" } });
 });
 it.each([
   "invalid",
@@ -147,17 +147,25 @@ it("unknown QA mode never exposes the underlying Claim port", async () => {
   expect(v.atomic).not.toHaveBeenCalled();
 });
 
+it("does not promote an orphaned finite mode to ordinary management", async () => {
+  fixture();
+  const finiteOnly = { ...env, OTR_DEV_AUTH_MEMBER_CLAIM_QA_MODE: "RECOVERY_ONLY" };
+  const runtime = await load(finiteOnly);
+  expect(runtime).not.toHaveProperty("memberClaimPort");
+  expect(f.load).toHaveBeenCalledWith(finiteOnly, undefined, undefined);
+});
+
 it("returns the normal Reader without selecting a QA Claim authority", async () => {
   const v = fixture();
   const reader = { incoming: vi.fn(), recipients: vi.fn(), invitation: vi.fn() };
   f.load.mockResolvedValue({ tripCreatePort: v.ordinary, directedInviteReadPort: reader,
     memberClaimPort: { atomic: v.atomic }, close: v.close });
   const runtime = await load(env);
-  expect(f.load).toHaveBeenCalledWith(env, undefined, undefined);
+  expect(f.load).toHaveBeenCalledWith(env, undefined, { memberClaim: { mode: "DIRECTED_MANAGEMENT" } });
   if (!runtime || !("directedInviteReadPort" in runtime))
     throw Error("DIRECTED_READER_EXPECTED");
   expect(runtime.directedInviteReadPort).toBe(reader);
-  expect(runtime).not.toHaveProperty("memberClaimPort");
+  expect(runtime).toHaveProperty("memberClaimPort.atomic", v.atomic);
   await runtime.close();
   expect(v.close).toHaveBeenCalledOnce();
 });

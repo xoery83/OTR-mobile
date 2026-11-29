@@ -232,7 +232,9 @@ it("selects one normal Catalog, lazily binds actual method Trip and wakes only e
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.universal).not.toHaveBeenCalled();
   expect(mocks.originals).not.toHaveBeenCalled();
-  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, undefined);
+  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
+    memberClaim: { mode: "DIRECTED_MANAGEMENT" },
+  });
   const options = mocks.start.mock.calls[0][0];
   expect(options.publicationCatalogConnection).toBe(runtime.catalogConnection);
   const request = new Request(
@@ -324,7 +326,9 @@ it("binds owning published P1 reads only with the explicit Source Review activat
   mocks.continuous.mockResolvedValue({ readPublished, close: vi.fn() });
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
-  expect(mocks.trip).toHaveBeenCalledWith(process.env, readPublished, undefined);
+  expect(mocks.trip).toHaveBeenCalledWith(process.env, readPublished, {
+    memberClaim: { mode: "DIRECTED_MANAGEMENT" },
+  });
   expect(readPublished).not.toHaveBeenCalled();
 });
 
@@ -334,7 +338,9 @@ it.each([undefined, "0", "1"])("does not require the retired standing membership
   vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "0");
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
-  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, undefined);
+  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
+    memberClaim: { mode: "DIRECTED_MANAGEMENT" },
+  });
 });
 it("passes the separate General selector and existing ports without executing them", async () => {
   vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "1");
@@ -344,6 +350,7 @@ it("passes the separate General selector and existing ports without executing th
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
     claimGeneralOrigin: true,
+    memberClaim: { mode: "DIRECTED_MANAGEMENT" },
   });
   expect(mocks.start.mock.calls[0][0]).toMatchObject(ports);
 });

@@ -9,6 +9,7 @@ import {
   type NativeMemberClaimQaCase,
 } from "./tripMemberClaimQa";
 import type { PublishedUniversalP1Reader } from "./universalP1SourcePg";
+import type { MemberClaimPgOptions } from "./tripMemberClaimPg";
 
 // Non-secret Root selection only; normal Auth and the owning PG port still authorize.
 export async function loadDevTripCreateWithMemberClaimQaRuntime(
@@ -22,6 +23,7 @@ export async function loadDevTripCreateWithMemberClaimQaRuntime(
   const mode = environment.OTR_DEV_AUTH_MEMBER_CLAIM_QA_MODE;
   const nativeRaw = environment.OTR_DEV_AUTH_MEMBER_CLAIM_NATIVE_CONFIG;
   const nativeMode = environment.OTR_DEV_AUTH_MEMBER_CLAIM_NATIVE_MODE;
+  const finiteConfigured = [raw, mode, nativeRaw, nativeMode].some((value) => value !== undefined);
   if (nativeRaw !== undefined || nativeMode !== undefined) {
     try {
       if (raw !== undefined || mode !== undefined || nativeRaw === undefined ||
@@ -63,18 +65,23 @@ export async function loadDevTripCreateWithMemberClaimQaRuntime(
     }
   }
   const admission = nativeSelected ?? selected;
+  const memberClaim: MemberClaimPgOptions | undefined = admission
+    ? { inviteExpiresAt: admission.inviteExpiresAt }
+    : finiteConfigured
+      ? undefined
+      : { mode: "DIRECTED_MANAGEMENT" };
   const runtime = await loadDevTripCreateRuntime(
     environment,
     readUniversalP1,
-    admission || options
+    memberClaim || options
       ? {
           ...options,
-          ...(admission ? { memberClaim: { inviteExpiresAt: admission.inviteExpiresAt } } : {}),
+          ...(memberClaim ? { memberClaim } : {}),
         }
       : undefined,
   );
   if (!runtime) return runtime;
-  // Never expose an unqualified raw Claim port, including a failed wrapper path.
+  // A failed or stale finite selection remains closed.
   const { memberClaimPort: rawPort, ...ordinary } = {
     ...runtime,
     memberClaimPort: "memberClaimPort" in runtime ? runtime.memberClaimPort : undefined,
@@ -89,9 +96,14 @@ export async function loadDevTripCreateWithMemberClaimQaRuntime(
       console.info("MEMBER_CLAIM_QA_SELECTION_CLOSED");
     }
   }
+  const memberClaimPort = qa
+    ? selected && mode === "RECOVERY_ONLY"
+      ? createMemberClaimQaRecoveryOnly(qa.port, selected)
+      : qa.port
+    : finiteConfigured ? undefined : rawPort;
   return {
     ...ordinary,
-    ...(qa ? { memberClaimPort: selected && mode === "RECOVERY_ONLY" ? createMemberClaimQaRecoveryOnly(qa.port, selected) : qa.port } : {}),
+    ...(memberClaimPort ? { memberClaimPort } : {}),
     async close() {
       qa?.close();
       await runtime.close();
