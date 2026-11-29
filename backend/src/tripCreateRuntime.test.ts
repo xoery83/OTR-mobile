@@ -310,7 +310,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
     readOperation: vi.fn(),
   });
   f.metadata.mockReturnValue({ update: vi.fn(), receipt: vi.fn(), snapshot: vi.fn() });
-  const person = { create: vi.fn(), receipt: vi.fn(async () => null) };
+  const person = { existingOwnerV2: true as const, create: vi.fn(), receipt: vi.fn(async () => null) };
   f.person.mockReturnValue(person);
   const runtime = await loadDevTripCreateRuntime(environment);
   expect(f.pg).toHaveBeenCalledTimes(4);
@@ -326,7 +326,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
     undefined,
   );
   expect(runtime && "tripPersonCloudCreatePort" in runtime).toBe(true);
-  expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).not.toHaveProperty("existingOwnerV2");
+  expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).toHaveProperty("existingOwnerV2", true);
   if (!runtime || !("tripPersonCloudCreatePort" in runtime))
     throw Error("MISSING_PERSON_PORT");
   expect(
@@ -404,10 +404,10 @@ function claimFixture(guestAdoption?: boolean) {
   f.person.mockReturnValue({ create: vi.fn(), receipt: vi.fn() });
   return v;
 }
-it("preserves the explicitly qualified Person v2 port through the runtime close wrapper", async () => {
+it("mounts Person v2 in ordinary sustained v3 without a separate selector", async () => {
   const v = claimFixture();
   f.person.mockReturnValue({ existingOwnerV2: true, create: vi.fn(), receipt: vi.fn() });
-  const runtime = await loadDevTripCreateRuntime(environment, undefined, { existingPersonV2: true });
+  const runtime = await loadDevTripCreateRuntime(environment);
   expect(f.person).toHaveBeenCalledExactlyOnceWith(v.connection, { existingOwnerV2: true });
   expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).toHaveProperty("existingOwnerV2", true);
   await runtime?.close();

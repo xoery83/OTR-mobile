@@ -15,6 +15,13 @@ earlier read branches when the write switches are off.
 
 ## Root2 assembly
 
+The ordinary sustained v3 Capture runtime mounts Person Create v2 on the
+existing Person Gateway. Pair that Capture artifact with the v2 Person command
+and receipt functions and the combined scope helper. Validate the ordinary
+Owner/Organizer path and check that the matching Person routines are installed
+before the service can advertise v2. Preserve older v1 receipts on cutover and
+restore the prior compatible Capture artifact before any authorized SQL inverse.
+
 Latest available Root2 evidence for this lane is
 `R03_R08_CURRENT_DEV_READBACK_20261129.json` and the fresh routine comparisons in
 `R08_DIRECTED_JOIN_SQL_DELTA_20261129/DEV_CATALOG.json` in the Native Phase 1 receipts

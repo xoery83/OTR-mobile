@@ -111,7 +111,6 @@ export async function loadDevTripCreateRuntime(
     memberClaim?: Readonly<{ inviteExpiresAt: string }>;
     directedInviteRead?: true;
     memberAccess?: true;
-    existingPersonV2?: true;
     claimResolution?: true;
     claimGeneralOrigin?: true;
     selfTripNickname?: true;
@@ -242,7 +241,7 @@ export async function loadDevTripCreateRuntime(
       : undefined;
     const person = createTripPersonCloudCreatePgPort(
       createPersonPgConnection(config.personPg),
-      options?.existingPersonV2 === true ? { existingOwnerV2: true } : {},
+      { existingOwnerV2: true },
     );
     let closed = false;
     const guard = () => {
