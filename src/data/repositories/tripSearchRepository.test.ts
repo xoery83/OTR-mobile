@@ -126,7 +126,7 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
     const found = await guest.page(localInput);
     expect(found.results.map(({ id }) => id)).toEqual([item.itemId]);
     expect(await guest.resolve(found.results[0], found.proofs[0])).toMatchObject({
-      kind: "LOCAL_ITEM",
+      kind: "ITEM_DETAIL_ROUTE",
       family: "P1",
       tripId: localTripId,
       itemId: item.itemId,

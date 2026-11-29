@@ -5,7 +5,7 @@ import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
 import { createTripSearchRepository } from "./tripSearchRepository";
 import { getAccountGeneration } from "../auth/accountGeneration";
-import { tripCoreTransportIdentityMigration } from "../db/migrations/tripCoreTransportIdentity";
+import { coreFlightJourneyMigration } from "../db/migrations/coreFlightJourney";
 import {
   referenceTripV1Full,
   seedReferenceTripV1Full,
@@ -14,8 +14,8 @@ import {
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
 
-it("normal accepted Reference collection supports P4–6 temporary detail while null zones need an explicit same-generation view", async () => {
-  const f = fixture(true, tripCoreTransportIdentityMigration.id),
+it("opens an accepted date-only activity without inferring a zone and preserves named-zone detail", async () => {
+  const f = fixture(true, coreFlightJourneyMigration.id),
     account = f.getAccount;
   const core = createTripCoreV2Repository(f.db, account, sha256);
   const trips = createTripRepository(f.db, account, core);
@@ -64,16 +64,21 @@ it("normal accepted Reference collection supports P4–6 temporary detail while 
   const booking = page.results.find(
     (result) => result.title === "Reference Booking-only activity",
   )!;
-  expect(await reader.resolve(booking, page.proofs[0])).toBeNull();
+  expect(await reader.resolve(booking, page.proofs[0])).toEqual({
+    kind: "ITEM_DETAIL_ROUTE",
+    family: "P6",
+    itemId: booking.id,
+    tripId: booking.tripId,
+  });
   expect(
     await reader.resolve(booking, page.proofs[0], {
       ...view,
       generation: view.generation - 1,
     }),
-  ).toBeNull();
+  ).toMatchObject({ kind: "ITEM_DETAIL_ROUTE", tripId: booking.tripId });
   expect(
     await reader.resolve(booking, page.proofs[0], { ...view, tripId: "other" }),
-  ).toBeNull();
+  ).toMatchObject({ kind: "ITEM_DETAIL_ROUTE", tripId: booking.tripId });
   const opened = await reader.resolve(booking, page.proofs[0], view);
   expect(opened?.kind).toBe("ITEM");
   if (opened?.kind === "ITEM") {

@@ -397,7 +397,7 @@ it("restores the exact scroll after Immersive Close while retaining query and se
 });
 it("opens a local P1 through its existing detail stack without selecting the Trip", async () => {
   state.reader.resolve.mockResolvedValue({
-    kind: "LOCAL_ITEM",
+    kind: "ITEM_DETAIL_ROUTE",
     family: "P1",
     tripId: "trip",
     itemId: "item",
@@ -413,7 +413,7 @@ it("opens a local P1 through its existing detail stack without selecting the Tri
 });
 it("restores the pre-navigation position when the native stack resets the covered search list", async () => {
   state.reader.resolve.mockResolvedValue({
-    kind: "LOCAL_ITEM",
+    kind: "ITEM_DETAIL_ROUTE",
     family: "P1",
     tripId: "trip",
     itemId: "item",

@@ -469,7 +469,7 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
         const family = searchableItem(local);
         if (!family || !(await validate([value.proof]))) return null;
         return {
-          kind: "LOCAL_ITEM" as const,
+          kind: "ITEM_DETAIL_ROUTE" as const,
           family,
           itemId: local.itemId,
           tripId: value.trip.id,
@@ -489,6 +489,16 @@ function createSearchReader(source: SearchSource, account: () => Promise<string>
           (view?.tripId === result.tripId && view.generation === proof.scope.generation
             ? view.zone
             : undefined);
+      if (item.family === "P6" && item.schedule.shape === "CALENDAR" && date && !boundary.localTime && !zone) {
+        validateCalendarDate(date);
+        if (!(await validate([value.proof]))) return null;
+        return {
+          kind: "ITEM_DETAIL_ROUTE" as const,
+          family: "P6" as const,
+          itemId: item.itemId,
+          tripId: value.trip.id,
+        };
+      }
       // No inferred Trip zone: this target needs its recorded named boundary zone.
       if (!date || !zone || zone !== zone.trim() || /^[+-]/.test(zone)) return null;
       validateCalendarDate(date);

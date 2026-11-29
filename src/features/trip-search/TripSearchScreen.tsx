@@ -60,7 +60,7 @@ type Detail = Extract<
   NonNullable<Awaited<ReturnType<Reader["resolve"]>>>,
   { kind: "ITEM" }
 >;
-const localDetailRoute = {
+const itemDetailRoute = {
   P1: "/p1-detail",
   P2: "/p2-detail",
   P3: "/p3-detail",
@@ -343,9 +343,9 @@ function SearchContent({
           pathname: "/search-trip",
           params: { tripId: resolved.tripId, view: "home" },
         });
-      else if (resolved.kind === "LOCAL_ITEM")
+      else if (resolved.kind === "ITEM_DETAIL_ROUTE")
         router.push({
-          pathname: localDetailRoute[resolved.family],
+          pathname: itemDetailRoute[resolved.family],
           params: { tripId: resolved.tripId, itemId: resolved.itemId },
         });
       else setDetail(resolved);
