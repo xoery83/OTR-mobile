@@ -537,8 +537,8 @@ it("Member Access is explicit sustained composition only; no SQL runs at constru
   expect(fxt.connection.withLease).not.toHaveBeenCalled();
 });
 
-it("loads the selected normal Guest v2 release and routes two Accounts to the original owner", async () => {
-  const v = claimFixture(true);
+it("mounts ordinary Guest v2 on sustained v3 and routes both Accounts to PostgreSQL", async () => {
+  const v = claimFixture();
   const accounts = new Map([["alice", randomUUID()], ["bob", randomUUID()]]);
   const gateway = {
     validateAccessToken: async (token: string) => {
@@ -547,6 +547,7 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
     },
   } as unknown as DevBackendGateway;
   const issued = vi.fn(), staged = vi.fn();
+  let grantFailure: string | undefined;
   const lease: CorePgLease = {
     retire() {},
     async query(sql, parameters) {
@@ -560,6 +561,7 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
       if (!sql.includes("confirm_and_issue")) return { rows: [] };
       const [actor, body] = parameters ?? [];
       const request = JSON.parse(String(body));
+      if (grantFailure) throw Error(grantFailure);
       issued(actor, request);
       return { rows: [{ result: {
         ...request, status: "GRANTED", grantId: randomUUID(), policyVersion: "isolated",
@@ -568,15 +570,7 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
     },
   };
   v.connection.withLease.mockImplementation((work) => work(lease));
-  const runtime = await loadDevTripCreateRuntime({
-    ...environment,
-    OTR_DEV_AUTH_GUEST_ADOPTION: "1",
-    OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE: JSON.stringify({
-      accountId: accounts.get("alice"),
-      sourceGuestLocalId: randomUUID(),
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    }),
-  });
+  const runtime = await loadDevTripCreateRuntime(environment);
   if (!runtime || !("guestAdoptionRuntime" in runtime)) throw Error("MISSING_ADOPTION_RUNTIME");
   const handle = createDevBackendHandler({ gateway, guestAdoptionRuntime: runtime.guestAdoptionRuntime });
   expect(v.connection.withLease).not.toHaveBeenCalled();
@@ -658,17 +652,29 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
     expect((await stage("alice", await dataset(alice.input.targetAccountId, failure))).status).toBe(503);
   }
   expect(staged).toHaveBeenCalledTimes(2);
+  for (const error of ["AUTH_ADOPTION_POLICY_CLOSED", "UNDEFINED_FUNCTION"]) {
+    grantFailure = error;
+    const response = await handle(request("alice", alice.input));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "GUEST_ADOPTION_UNAVAILABLE" } });
+  }
+  expect(staged).toHaveBeenCalledTimes(2);
   await runtime.close();
 });
 
-it("defaults closed and preserves an explicitly selected finite DEV runtime when release is off", async () => {
-  const v = claimFixture();
-  expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
-  claimFixture(false);
-  expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
+it.each([undefined, false, true])("treats the legacy Guest mount field %s as optional compatibility", async legacyFlag => {
+  const fxt = claimFixture(legacyFlag);
+  const runtime = await loadDevTripCreateRuntime(environment);
+  expect(runtime).toHaveProperty("guestAdoptionRuntime.ports.v2", expect.any(Function));
+  expect(fxt.connection.withLease).not.toHaveBeenCalled();
+  await runtime?.close();
+});
+
+it.each([-60_000, 60_000])("retains the finite runtime at deadline offset %s without widening it", async deadlineOffset => {
+  const fxt = claimFixture(true);
   const scope = {
-    accountId: v.config.actorAccountId, sourceGuestLocalId: randomUUID(),
-    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    accountId: fxt.config.actorAccountId, sourceGuestLocalId: randomUUID(),
+    expiresAt: new Date(Date.now() + deadlineOffset).toISOString(),
   };
   const runtime = await loadDevTripCreateRuntime({
     ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1",
@@ -676,15 +682,25 @@ it("defaults closed and preserves an explicitly selected finite DEV runtime when
   });
   expect(runtime).toHaveProperty("guestAdoptionRuntime.scope", scope);
   expect(runtime).not.toHaveProperty("guestAdoptionRuntime.ports.v2");
+  expect(fxt.connection.withLease).not.toHaveBeenCalled();
+  await runtime?.close();
+});
+
+it("keeps ambiguous legacy settings closed", async () => {
+  const fxt = claimFixture(true);
+  const runtime = await loadDevTripCreateRuntime({
+    ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "0", OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE: "{}",
+  });
+  expect(runtime).toHaveProperty("guestAdoptionRuntime", undefined);
   await runtime?.close();
   await expect(loadDevTripCreateRuntime({
     ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1",
   })).rejects.toThrow("GUEST_ADOPTION_RUNTIME_UNAVAILABLE");
+  expect(fxt.connection.withLease).not.toHaveBeenCalled();
 });
 
-
 it.each([1, 2] as const)("recovers the original normal-account Journal in v%i while legacy writes stay closed", async version => {
-  const fxt = claimFixture(true);
+  const fxt = claimFixture();
   const targetAccountId = randomUUID();
   const otherAccountId = randomUUID();
   const input = {
@@ -719,7 +735,7 @@ it.each([1, 2] as const)("recovers the original normal-account Journal in v%i wh
     },
   };
   fxt.connection.withLease.mockImplementation(work => work(lease));
-  const runtime = await loadDevTripCreateRuntime({ ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1" });
+  const runtime = await loadDevTripCreateRuntime(environment);
   if (!runtime || !("guestAdoptionRuntime" in runtime)) throw Error("MISSING_ADOPTION_RUNTIME");
   const gateway = {
     async validateAccessToken(token: string) {

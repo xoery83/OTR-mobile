@@ -95,18 +95,21 @@ original receipts and normal Session composition remain pending.
 
 ### Normal authenticated v2 startup
 
-The Capture Backend entrypoint passes the v3 private Trip runtime's
-`guestAdoptionRuntime` into the normal authenticated route. An explicit
-`"guestAdoption": true` in the existing v3 release mount selects ordinary v2
-and read-only v1 status and receipt over the same Core connection and journal.
-When the release is unselected, a valid finite DEV selector can mount its
-existing bound runtime. Otherwise adoption stays closed. Mount ownership,
-mode, DEV host checks and finite QA prepared-input checks still apply.
+The sustained v3 Capture Backend mounts ordinary v2 and read-only v1 status
+and receipt over the existing Core connection and journal. Old v3 mounts still
+parse with or without `guestAdoption`. The field has no effect. The ordinary
+path needs no mount edit. A missing owning PostgreSQL function returns an
+unavailable response through the existing boundary. Database policy owns fresh
+grant, stage and publication. Cancellation and terminal reads retain their
+original grant and receipt rules.
 
-Keep the existing route until the Hosted writer verifies that the finite
-window is closed, its flags and scope are retired, and every unfinished v1
-attempt has reached a terminal state through its existing route. Select the
-ordinary release only after those checks pass. It has no v1 mutation port.
+An explicitly configured legacy finite runtime retains its original scope,
+including recovery after expiry. Expiry never switches it to ordinary access.
+An orphaned legacy scope leaves adoption unavailable. Keep the original finite
+configuration until the Hosted writer verifies the window is closed and every
+unfinished v1 attempt has reached a terminal state through its existing route.
+Close the database write policy and retire the old selector and scope before
+cutting over from that finite deployment.
 
 The server verifies the submitted canonical records, registry compatibility,
 Capture and P1 references, counts, request hashes and the original grant.
@@ -130,10 +133,9 @@ response recovery and cold Capture readback. The SQL source remains a
 disposable candidate. For actual operation, Root2 needs the owning composite
 grant, stage, publish, status, receipt and cancel functions, their v2 journal
 constraints, the principal patch including the duplicate Trip CREATE fence,
-and the existing database policy enabled within the authorized scope. Selecting
-the Backend field only wires the route. It runs no SQL at startup and cannot
-enable the database policy. Use the existing finite DEV selector for a bounded
-QA trial.
+and the existing database policy enabled within the authorized scope. Runtime
+startup does not query or enable the policy. Use the existing finite DEV
+selector for a bounded QA trial.
 
 A FULL original P1 Core receipt can give the committed revision of its exact
 Item via `targetVector`. Verify the operation and receipt digest from the

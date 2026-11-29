@@ -95,6 +95,7 @@ const sustainedTripCreateRuntimeSchema = z.strictObject({
   corePg: pgConfig,
   personPg: pgConfig,
   mcpApprovalPg: pgConfig.optional(),
+  // Parse old private mounts. PostgreSQL policy owns ordinary adoption writes.
   guestAdoption: z.boolean().optional(),
 });
 export const tripCreateRuntimeSchema = z.union([
@@ -187,10 +188,11 @@ export async function loadDevTripCreateRuntime(
       }
     }
 
-    // The selected normal release owns v2. Finite QA is a separate fallback.
-    const guestAdoptionRuntime = config.guestAdoption === true
-      ? createGuestAdoptionRuntime(rawCoreConnection)
-      : loadDevGuestAdoptionRuntime(environment, rawCoreConnection);
+    // A retained finite scope must never turn into ordinary access on expiry.
+    const guestAdoptionRuntime = loadDevGuestAdoptionRuntime(environment, rawCoreConnection) ??
+      (environment.OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE === undefined
+        ? createGuestAdoptionRuntime(rawCoreConnection)
+        : undefined);
     const tripConnection = createTripPgConnection(config.tripPg);
     const createPort = createTripPgStorage(tripConnection);
     if (environment.OTR_DEV_TRIP_PARENT_RECEIPT_READ_ENABLED === "1")

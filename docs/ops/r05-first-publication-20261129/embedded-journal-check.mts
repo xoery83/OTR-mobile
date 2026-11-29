@@ -397,6 +397,14 @@ try {
         call(issue, [actor, JSON.stringify({ ...expected, adoptionId: randomUUID(), resources })]),
         /AUTH_ADOPTION_POLICY_CLOSED/,
       );
+      await assert.rejects(call(
+        "SELECT otr_auth_guest_composite.seal_stage($1::uuid,$2,$3) AS value",
+        [actor, plan.canonicalText, plan.sha256],
+      ), /AUTH_ADOPTION_POLICY_CLOSED/);
+      await assert.rejects(call(
+        "SELECT otr_auth_guest_composite.begin_scope($1::uuid,$2::uuid,$3) AS value",
+        [actor, binding.adoptionId, plan.sha256],
+      ), /AUTH_ADOPTION_POLICY_CLOSED/);
       for (const [original, terminal] of [[legacy, legacyReceipt], [expected, first]] as const) {
         const status = await call(statusQuery, [actor, JSON.stringify(original)]);
         assert.equal(status.status, terminal.outcome);
