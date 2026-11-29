@@ -133,7 +133,7 @@ export function ManualItineraryContent({
     family === "P2" ? (
       <ManualFlightEditor
         {...props}
-        journeyMode={multiple || (aiFormEnabled && !localOnly) ? "CREATE" : undefined}
+        journeyMode={localOnly ? undefined : "CREATE"}
       />
     ) : family === "P1" ? (
       <P1PlanEditor {...props} initialStartTime={initialStartTime} />

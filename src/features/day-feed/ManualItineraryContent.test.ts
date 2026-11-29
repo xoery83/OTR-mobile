@@ -110,11 +110,11 @@ const props = {
   onClose: vi.fn(),
   onSaved: vi.fn(),
 };
-function render() {
+function render(hostedFamily?: "P2") {
   state.cursor = 0;
   state.buttons = [];
   state.editor = null;
-  return renderToStaticMarkup(createElement(ManualItineraryContent, props));
+  return renderToStaticMarkup(createElement(ManualItineraryContent, { ...props, hostedFamily }));
 }
 afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
@@ -172,6 +172,10 @@ it.each([
     expect(props.onSaved).toHaveBeenCalledWith("item-a");
   },
 );
+it("lets hosted manual P2 check the existing Journey capability without AI or a multiple-create hint", () => {
+  render("P2");
+  expect(state.editor).toMatchObject({ family: "P2", journeyMode: "CREATE" });
+});
 it("unsupported types cannot route to P1 even if a stale handler is invoked", () => {
   for (const label of ["flexible"]) {
     render();
