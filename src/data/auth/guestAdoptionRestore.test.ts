@@ -18,7 +18,7 @@ import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
 import { getAccountGeneration } from "./accountGeneration";
 import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
-import { restoreGuestAdoption, restoreGuestAdoptionV2 } from "./guestAdoptionRestore";
+import { preparePublishedGuestCaptureSession, restoreGuestAdoption, restoreGuestAdoptionV2 } from "./guestAdoptionRestore";
 vi.mock("./authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
 const databases: DatabaseSync[] = [];
@@ -384,6 +384,32 @@ it.each(["unchanged", "certificate", "revoked", "person", "item", "refresh-gener
   },
 );
 
+it("rejects a missing mapped traveler during the local Session lease", async () => {
+  const f = await setup();
+  await restoreGuestAdoption(f.database, f.transport, f.expected, f.checkpoint);
+  const reads = f.transport.targetReads;
+  const traveler = randomUUID();
+  f.sql.prepare(`INSERT INTO trip_core_person_bindings
+    (account_id,trip_id,person_id,linked_account_id,active,participating)
+    VALUES(?,?,?,NULL,1,1)`).run(f.accountId, f.tripId, traveler);
+  const repo = createTripCoreV2Repository(f.database, reads.account, hash);
+  const snapshot = await repo.acceptedSnapshot({ ...reads.scope, tripId: f.tripId });
+  expect(snapshot?.actor.personIds).toContain(traveler);
+  const { prepareCoreCacheTransitionCheck } = await import("../repositories/tripCoreTransitionQualification");
+  const prepare = prepareCoreCacheTransitionCheck(f.database, reads.scope, snapshot!,
+    [f.command.target.id], [f.owner, traveler]);
+  const { beginAccountTransition, endAccountTransition } = await import("./accountRequestContext");
+  const lease = await beginAccountTransition();
+  try {
+    await expect(prepare(lease)).resolves.toBeUndefined();
+    f.sql.prepare("DELETE FROM trip_core_person_bindings WHERE account_id=? AND trip_id=? AND person_id=?")
+      .run(f.accountId, f.tripId, traveler);
+    await expect(prepare(lease)).rejects.toThrow("CORE_TRANSITION_CACHE_MISMATCH");
+  } finally {
+    endAccountTransition(lease);
+  }
+});
+
 it("installs the same normal Core cache from the verified v2 original publication", async () => {
   const f = await setup();
   const old = JSON.parse(f.checkpoint.canonicalText);
@@ -423,13 +449,69 @@ it("installs the same normal Core cache from the verified v2 original publicatio
   const reads = f.transport.targetReads;
   const recover = () => restoreGuestAdoptionV2(
     f.database, reads, checkpoint, expected, { receipt, planSha256: receipt.planSha256 }, ports);
-  for (let run = 0; run < 2; run++) expect((await recover()).authority).toBe("NONE");
+  expect((await recover()).authority).toBe("NONE");
+  const readDiscovery = vi.mocked(reads.discovery.page);
+  readDiscovery.mockClear();
+  const prepared = JSON.parse(checkpoint.canonicalText);
+  const capture = {
+    read: vi.fn(async () => ({ preparation: prepared, mapped: null, restored: null })),
+    publication: {
+      recover: vi.fn(async () => receipt as Awaited<ReturnType<
+        NonNullable<Parameters<typeof preparePublishedGuestCaptureSession>[3]["publication"]>["recover"]
+      >>),
+      publish: vi.fn(async (): Promise<never> => { throw Error("NO_PUBLICATION_WRITE"); }),
+    },
+    resume: vi.fn(async () => ({
+      status: "LOCAL_READY" as const, authority: "NONE" as const, sourceRetained: true as const,
+      restored: {
+        ...binding, schemaId: "otr.auth.guest-capture-checkpoint/1" as const,
+        checkpoint: "CAPTURE_RESTORED" as const, contractVersion: 2 as const,
+        receiptSchemaId: "otr.auth.guest-adoption-receipt/2" as const,
+        receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256,
+        preparationSha256: checkpoint.sha256, planSha256: receipt.planSha256,
+        partitionSha256: partition.sha256, manifestSha256: manifest.sha256,
+        destinationMetadataSha256: "d".repeat(64),
+      },
+    })),
+  };
+  const { inventorySha256: _inventory, ...sessionBinding } = binding;
+  const prepare = () => preparePublishedGuestCaptureSession(sessionBinding, f.database, reads, capture, ports);
+  capture.read.mockResolvedValueOnce({ preparation: { ...prepared, drafts: [{}] }, mapped: null, restored: null });
+  await expect(prepare()).rejects.toThrow("DRAFT_RESTORE_REQUIRED");
+  expect(capture.publication.recover).not.toHaveBeenCalled();
+  capture.publication.recover.mockRejectedValueOnce(Error("GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN"));
+  await expect(prepare()).rejects.toThrow("PUBLICATION_OUTCOME_UNKNOWN");
+  expect(capture.resume).not.toHaveBeenCalled();
+  const captureReady = await capture.resume();
+  capture.resume.mockClear();
+  capture.resume.mockResolvedValueOnce({
+    ...captureReady, restored: { ...captureReady.restored, receiptId: randomUUID() },
+  });
+  await expect(prepare()).rejects.toThrow("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+  expect(reads.discovery.page).not.toHaveBeenCalled();
+  expect(capture.publication.publish).not.toHaveBeenCalled();
+  const session = await prepare();
+  expect(session.binding).toEqual({
+    sourceGuestLocalId: binding.sourceGuestLocalId, targetAccountId: binding.targetAccountId, adoptionId: binding.adoptionId,
+  });
+  expect(reads.discovery.page).toHaveBeenCalledTimes(1);
+  expect(capture.resume.mock.invocationCallOrder.at(-1)).toBeLessThan(readDiscovery.mock.invocationCallOrder[0]);
   const repo = createTripCoreV2Repository(f.database, reads.account, hash);
   const accepted = await repo.acceptedSnapshot({ ...reads.scope, tripId: f.tripId });
   expect(accepted?.actor.personId).toBe(f.owner);
   expect(accepted?.graph.itinerary_events[0].id).toBe(f.command.target.id);
   expect(f.sql.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual({ n: 0 });
   expect(f.transport.status).not.toHaveBeenCalled();
+  const { beginAccountTransition, endAccountTransition } = await import("./accountRequestContext");
+  const serverReads = ports.readAuthenticatedPublication.mock.calls.length;
+  const lease = await beginAccountTransition();
+  try {
+    await expect(session.qualifyLocalCache(lease)).resolves.toBeUndefined();
+  } finally {
+    endAccountTransition(lease);
+  }
+  expect(ports.readAuthenticatedPublication).toHaveBeenCalledTimes(serverReads);
+  expect(reads.discovery.page).toHaveBeenCalledTimes(1);
 });
 
 async function retainedFixture() {

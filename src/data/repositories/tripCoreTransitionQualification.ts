@@ -14,15 +14,18 @@ export function prepareCoreCacheTransitionCheck(
   scope: AccountScope,
   snapshot: CoreAcceptedSnapshot,
   requiredItemIds: readonly string[],
+  requiredPersonIds: readonly string[],
 ) {
   const accountId = coreUuid.parse(scope.accountId);
   const tripId = coreUuid.parse(snapshot.actor.tripId);
   const personId = coreUuid.parse(snapshot.actor.personId);
   const generation = scope.generation;
   const ids = [...new Set(requiredItemIds.map((id) => coreUuid.parse(id)))];
+  const people = [...new Set(requiredPersonIds.map((id) => coreUuid.parse(id)))];
   if (
     !snapshot.actor.active ||
     snapshot.actor.accountId !== accountId ||
+    people.some((id) => !snapshot.actor.personIds.includes(id)) ||
     ids.some(
       (id) =>
         !snapshot.graph.itinerary_events.some(
@@ -66,13 +69,14 @@ export function prepareCoreCacheTransitionCheck(
       );
       if (!current || canonicalCoreJson(current as Json) !== certificate)
         throw Error("CORE_TRANSITION_CACHE_STALE");
-      const own = await database.getAllAsync<{ person_id: string }>(
-        "SELECT person_id FROM trip_core_person_bindings WHERE account_id=? AND trip_id=? AND active=1 AND linked_account_id=?",
+      const bindings = await database.getAllAsync<{ person_id: string; linked_account_id: string | null }>(
+        "SELECT person_id,linked_account_id FROM trip_core_person_bindings WHERE account_id=? AND trip_id=? AND active=1",
         accountId,
         tripId,
-        accountId,
       );
-      if (own.length !== 1 || own[0].person_id !== personId)
+      const own = bindings.filter(({ linked_account_id }) => linked_account_id === accountId);
+      if (own.length !== 1 || own[0].person_id !== personId ||
+          people.some((id) => !bindings.some(({ person_id }) => person_id === id)))
         throw Error("CORE_TRANSITION_CACHE_MISMATCH");
       for (const id of ids) {
         if (

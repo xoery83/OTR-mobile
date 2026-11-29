@@ -23,6 +23,8 @@ import {
 import { guestAdoptionStatusRequestSchema } from "@/domain/auth/guestAdoptionStatus";
 import { prepareCoreCacheTransitionCheck } from "../repositories/tripCoreTransitionQualification";
 import type { AccountTransitionLease } from "./accountRequestContext";
+import type { createGuestCaptureAdoptionRecovery } from "./guestCaptureAdoptionRecovery";
+import { canonicalGuestCapture, guestCaptureDigest, guestCaptureBindingSchema, readGuestCapturePreparation } from "./guestCapturePartition";
 
 // The caller supplies the canonical Account database, never the Guest workspace.
 // Owning caches only: this does not install a Session or release the Guest source.
@@ -75,6 +77,52 @@ export async function restoreGuestAdoptionV2(
   return restorePublishedCore(database, reads, receipt, source);
 }
 
+// Owning v2 login preparation. Complete all authenticated and destination
+// reads before the Account coordinator acquires its Session transition lease.
+export async function preparePublishedGuestCaptureSession(
+  bindingInput: z.input<typeof guestCaptureBindingSchema>,
+  database: CoreDatabase,
+  reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
+  capture: Pick<ReturnType<typeof createGuestCaptureAdoptionRecovery>, "read" | "publication" | "resume">,
+  ports: GuestAdoptionV2RecoveryPorts,
+) {
+  const binding = guestCaptureBindingSchema.parse(bindingInput);
+  await ports.assertCurrent();
+  const { preparation } = await capture.read();
+  if (reads.scope.accountId !== binding.targetAccountId ||
+      preparation.sourceGuestLocalId !== binding.sourceGuestLocalId ||
+      preparation.targetAccountId !== binding.targetAccountId ||
+      preparation.adoptionId !== binding.adoptionId)
+    throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+  // The draft checkpoint preserves the source copy, but has no destination draft installer.
+  if (preparation.drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+  if (!capture.publication) throw Error("GUEST_ADOPTION_ORIGINAL_PUBLICATION_REQUIRED");
+  const { partition } = await readGuestCapturePreparation(preparation);
+  const receipt = await capture.publication.recover();
+  const canonicalText = canonicalGuestCapture(preparation);
+  const sha256 = await guestCaptureDigest(canonicalText);
+  if (receipt.preparationSha256 !== sha256)
+    throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+  const { restored } = await capture.resume();
+  await ports.assertCurrent();
+  if (restored.sourceGuestLocalId !== binding.sourceGuestLocalId ||
+      restored.targetAccountId !== binding.targetAccountId ||
+      restored.adoptionId !== binding.adoptionId ||
+      restored.preparationSha256 !== sha256 ||
+      restored.partitionSha256 !== preparation.partition.sha256 ||
+      restored.manifestSha256 !== partition.captureManifest.sha256 ||
+      restored.planSha256 !== receipt.planSha256 ||
+      restored.receiptId !== receipt.receiptId ||
+      restored.receiptSha256 !== receipt.receiptSha256)
+    throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+  const core = await restoreGuestAdoptionV2(database, reads,
+    { canonicalText, sha256, bytes: new TextEncoder().encode(canonicalText).byteLength },
+    { contractVersion: 2, ...binding, inventorySha256: preparation.inventorySha256 },
+    { receipt, planSha256: receipt.planSha256 }, ports);
+  await ports.assertCurrent();
+  return Object.freeze({ binding, qualifyLocalCache: core.qualifyLocalCache });
+}
+
 async function restorePublishedCore(
   database: CoreDatabase,
   reads: ReturnType<typeof createGuestAdoptionTransport>["targetReads"],
@@ -99,9 +147,11 @@ async function restorePublishedCore(
     await core.refresh(context, reads.core);
     const snapshot = await core.acceptedSnapshot(context);
     const original = source.trips.find((row) => row.create.tripId === trip.tripId)!;
+    const requiredPeople = trip.personMappings.map(({ targetPersonId }) => targetPersonId);
     if (
       !snapshot ||
       snapshot.actor.personId !== trip.ownerPersonId ||
+      requiredPeople.some((id) => !snapshot.actor.personIds.includes(id)) ||
       original.coreIntents.some(
         ({ command }) =>
           command.target.kind !== "ITEM" ||
@@ -119,6 +169,7 @@ async function restorePublishedCore(
         reads.scope,
         snapshot,
         original.coreIntents.map(({ command }) => command.target.id),
+        requiredPeople,
       ),
     );
   }
