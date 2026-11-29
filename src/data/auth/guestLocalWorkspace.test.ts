@@ -146,20 +146,26 @@ function fixture() {
     };
   }
   const files = recoveryFiles(guestId);
-  const assertNoImportSubmissions = vi.fn(
-    async ({ assertCurrent }: { assertCurrent(): Promise<void> }) => assertCurrent(),
+  const readImportInventory = vi.fn(
+    async ({ assertCurrent }: { assertCurrent(): Promise<void> }) => {
+      await assertCurrent();
+      return [];
+    },
   );
   const newOpener = () =>
     createGuestLocalWorkspaceOpener({
       readPrincipal: async () => principal,
       open,
       recoveryFiles,
-      assertNoImportSubmissions,
+      submissionReader: owner => ({
+        read: async () => null,
+        inventory: () => readImportInventory(owner),
+      }),
     });
   return {
     guestId,
     files,
-    assertNoImportSubmissions,
+    readImportInventory,
     databasePath: join(directory, `otr-guest-${guestId}.db`),
     opened,
     open,
@@ -2530,13 +2536,13 @@ it("keeps the Guest active when an orphan Import intent appears before Session i
   const prepared = await workspace.prepareEmptySessionInstall();
   const lease = await beginAccountTransition();
   try {
-    f.assertNoImportSubmissions.mockImplementationOnce(async ({ assertCurrent }) => {
+    f.readImportInventory.mockImplementationOnce(async ({ assertCurrent }) => {
       await assertCurrent();
       throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
     });
     await expect(prepared.qualify(lease)).rejects.toThrow("PREFLIGHT_REQUIRED");
-    expect(f.assertNoImportSubmissions).toHaveBeenCalledTimes(2);
-    expect(f.assertNoImportSubmissions).toHaveBeenLastCalledWith(expect.objectContaining({
+    expect(f.readImportInventory).toHaveBeenCalledTimes(2);
+    expect(f.readImportInventory).toHaveBeenLastCalledWith(expect.objectContaining({
       accountId: f.guestId,
       generation: workspace.scope.generation,
     }));
@@ -2904,4 +2910,29 @@ it("upgrades existing schema79 without changing its retained rows or old migrati
   expect(reopened.prepare("SELECT * FROM schema_migrations WHERE id<80 ORDER BY id").all()).toEqual(before);
   expect(reopened.prepare("SELECT * FROM retained_qa").all()).toEqual([{value:"original local intent"}]);
   expect(reopened.prepare("SELECT name FROM schema_migrations WHERE id=80").get()).toEqual({name:"account_private_profile_local"});
+});
+
+it("reads every frozen Submission file and blocks orphan attempted work without changing the original workspace", async () => {
+  const f = fixture();
+  const batchId = randomUUID();
+  const files = [{ batchId, variant: "pending", record: {
+    version: 2 as const, accountId: f.guestId, tripId: randomUUID(), batchId,
+    confirmBeforeSave: true, confirmed: false, resolutions: {},
+  } }];
+  const opener = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    recoveryFiles: () => ({ listAttempts: async () => [], read: async () => null, create: vi.fn() }),
+    submissionReader: owner => ({
+      read: async () => { throw Error("SCOPED_READ_NOT_REACHED"); },
+      inventory: async () => { await owner.assertCurrent(); return files; },
+    }),
+  });
+  const vault = await (await opener()).freezeForInventory();
+  try {
+    expect(await vault.readSubmissionInventory()).toEqual(files);
+    await expect(vault.verifyCaptureSource({})).rejects.toThrow("SOURCE_RECOVERY_REQUIRED");
+    expect(await vault.readSubmissionInventory()).toEqual(files);
+  } finally { await vault.release(); }
+  await expect(vault.readSubmissionInventory()).rejects.toThrow("FREEZE_RELEASED");
 });

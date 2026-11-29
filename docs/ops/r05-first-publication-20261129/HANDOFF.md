@@ -80,3 +80,13 @@ keeps its existing constraints.
   installed Session remain pending. No Hosted/DEV/real-account execution.
 
 Beta/TestFlight NO GO.
+
+## Native integration of the live freeze
+
+The existing inventory freeze now lists retained Import submission files and
+verifies an inert Capture manifest through the same already-open Guest SQLite
+connection. The freeze is checked across the read and covers orphan and pending
+intent files. Attempted work requires its owning receipt before qualification.
+This slice has no cold-source reopen path. Native cold recovery still requires a
+production read-only opening boundary, the complete owning Manifest, original
+receipts and normal Session composition.

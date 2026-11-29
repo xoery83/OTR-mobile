@@ -18,6 +18,9 @@ import {
   guestExternalInventorySchema,
 } from "./guestDatasetCensus";
 import { createGuestCaptureInventory } from "./guestCaptureInventory";
+import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
+import type { LocalCaptureDatabase } from "../repositories/localCaptureInboxRepository";
+import type { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
 import type { LaunchIdentity } from "./guestPrincipalRepository";
 import { getAccountGeneration } from "./accountGeneration";
 import {
@@ -65,6 +68,48 @@ type EmptySessionInstallMetadata = Readonly<{
     { status: "COUNTED"; inboxRows: number; payloadRows: number } | { status: "UNKNOWN" }
   >;
 }>;
+
+type ImportReaderFactory = typeof createScopedImportSubmissionReader;
+type FrozenOwner = Parameters<ImportReaderFactory>[0];
+
+async function verifyInertCapture(
+  database: LocalCaptureDatabase,
+  owner: FrozenOwner,
+  rawManifest: unknown,
+  sourceGeneration: number,
+  createReader: ImportReaderFactory,
+) {
+  const reader = createReader(owner);
+  // Enumerating the namespace catches orphan and interrupted replacement files.
+  // They are retained in place until their original Source/Task authority is supported.
+  async function assertNoAttemptedWork() {
+    if ((await reader.inventory()).length !== 0)
+      throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+  }
+  const readOnly = async (): Promise<never> => { throw Error("GUEST_CAPTURE_SOURCE_READ_ONLY"); };
+  await assertNoAttemptedWork();
+  await verifyFrozenGuestCaptureSource({
+    getFirstAsync: database.getFirstAsync.bind(database),
+    getAllAsync: database.getAllAsync.bind(database),
+    withTransactionAsync: database.withTransactionAsync.bind(database),
+    runAsync: readOnly,
+  }, {
+    sha256: tripCoreSha256Hex,
+    newId: () => { throw Error("GUEST_CAPTURE_SOURCE_READ_ONLY"); },
+    now: () => { throw Error("GUEST_CAPTURE_SOURCE_READ_ONLY"); },
+  }, rawManifest, {
+    accountId: owner.accountId,
+    generation: sourceGeneration,
+    assertFrozen: owner.assertCurrent,
+    async readSubmissionIntent(batch) {
+      // The complete namespace sweep before and after this read also covers batches with no Trip.
+      const tripId = batch.context.tripPrior?.id;
+      return tripId ? reader.read({ tripId, batchId: batch.batchId }) : null;
+    },
+  });
+  await assertNoAttemptedWork();
+  await owner.assertCurrent();
+}
 
 async function listGuestBusinessTables(database: GuestDatabase) {
   const tables = await database.getAllAsync<{ name: string }>(
@@ -135,12 +180,12 @@ export function createGuestLocalWorkspaceOpener(deps: {
   readPrincipal(): Promise<LaunchIdentity | null>;
   open(name: string): Promise<GuestDatabase>;
   recoveryFiles(localId: string): GuestRecoveryFiles;
-  assertNoImportSubmissions?(owner: {
-    accountId: string;
-    generation: number;
-    assertCurrent(): Promise<void>;
-  }): Promise<void>;
+  submissionReader?: ImportReaderFactory;
 }) {
+  async function submissionReader() {
+    return deps.submissionReader ??
+      (await import("../repositories/importSubmissionRepository")).createScopedImportSubmissionReader;
+  }
   const databases = new Map<
     string,
     ReturnType<typeof createMigratedDatabaseOpener<GuestDatabase>>
@@ -285,13 +330,13 @@ export function createGuestLocalWorkspaceOpener(deps: {
             assertGuestPublicationNotRequested(localId);
             if ((await deps.recoveryFiles(localId).listAttempts()).length !== 0)
               throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
-            if (!deps.assertNoImportSubmissions)
-              throw Error("GUEST_ADOPTION_IMPORT_CENSUS_REQUIRED");
-            await deps.assertNoImportSubmissions({
+            const createReader = await submissionReader();
+            const intents = await createReader({
               accountId: localId,
               generation,
               assertCurrent: () => assertFrozen(lease),
-            });
+            }).inventory();
+            if (intents.length) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
             await database.withTransactionAsync(async () => {
               const version = await getSchemaVersion(database);
               if (!(await isEmptySessionGuestSchema(database, version)))
@@ -370,6 +415,19 @@ export function createGuestLocalWorkspaceOpener(deps: {
                 readCensus,
                 readCaptureInventory,
               });
+            },
+            async readSubmissionInventory() {
+              const createReader = await submissionReader();
+              return withAccountApplyGate(() => createReader({
+                accountId: localId, generation, assertCurrent,
+              }).inventory());
+            },
+            async verifyCaptureSource(manifest: unknown) {
+              const createReader = await submissionReader();
+              await withAccountApplyGate(() => verifyInertCapture(
+                database, { accountId: localId, generation, assertCurrent },
+                manifest, generation, createReader,
+              ));
             },
             async readCaptureInventory() {
               await assertCurrent();
@@ -521,13 +579,6 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
-  async assertNoImportSubmissions(owner) {
-    const { createScopedImportSubmissionReader } = await import(
-      "../repositories/importSubmissionRepository"
-    );
-    const intents = await createScopedImportSubmissionReader(owner).inventory();
-    if (intents.length) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
-  },
   async open(name) {
     // Defer Native module evaluation for headless repository tests.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
