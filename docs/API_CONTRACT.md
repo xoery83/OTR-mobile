@@ -1642,3 +1642,12 @@ Existing unnamed canonical People may produce empty display labels in Settlement
 The default-closed DEV candidate defines two advisory POST routes under
 `/v2/trips/:tripId`. Request and response shapes, field permissions, errors, and
 limits are specified in the [Phase B Backend contract](ai-form-simplification/v2/PHASE_B_BACKEND.md).
+
+## MCP ingress safe HTTP log metadata — 30 November 2026
+
+The existing Backend HTTP event retains its opaque requestId/status/duration.
+Admitted MCP/OAuth entrances record their exact fixed pathname; dynamic approvals
+use `/mcp/operation-approvals/:operation`. Method is a standard HTTP method or OTHER.
+The log excludes queries, approval identifiers, credentials and payloads. It does not read the request body.
+This changes no response, correlation assignment, authorization or request admission.
+It supplies future metadata only and cannot attribute historical failed requests.

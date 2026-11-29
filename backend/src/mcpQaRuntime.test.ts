@@ -447,3 +447,48 @@ it("mounts managed DEV only with its own explicit config and injects the owning 
   expect(files.module).not.toHaveBeenCalled();
   expect(files.asset).not.toHaveBeenCalled();
 });
+
+it("logs bounded MCP ingress route/method without reading bodies or changing correlation and responses", async () => {
+  const gateway = { validateAccessToken: vi.fn(async () => null) } as unknown as DevBackendGateway;
+  const log = vi.fn();
+  const mcpHttp = vi.fn(async () => new Response("unchanged MCP reply", {
+    status: 401, headers: { "WWW-Authenticate": "Bearer", "X-Unchanged": "unit" },
+  }));
+  const handle = createDevBackendHandler({ gateway, mcpHttp, managedNativeConsent: {}, log, now: () => 7 });
+  const privateId = "11111111-1111-4111-8111-111111111111";
+  const cases = [
+    ["/mcp", "POST", "/mcp", "POST"],
+    ["/mcp/approve", "GET", "/mcp/approve", "GET"],
+    ["/.well-known/oauth-protected-resource/mcp", "GET", "/.well-known/oauth-protected-resource/mcp", "GET"],
+    ["/oauth/consent", "POST", "/oauth/consent", "POST"],
+    ["/oauth/consent/config", "GET", "/oauth/consent/config", "GET"],
+    ["/oauth/consent/app.js", "GET", "/oauth/consent/app.js", "GET"],
+    ["/oauth/consent/provider-callback", "GET", "/oauth/consent/provider-callback", "GET"],
+    [`/mcp/operation-approvals/${privateId}`, "POST", "/mcp/operation-approvals/:operation", "POST"],
+    ["/mcp", "PRIVATE_METHOD_SENTINEL", "/mcp", "OTHER"],
+  ];
+  for (const [path, method, route, loggedMethod] of cases) {
+    const request = new Request(`https://api-dev.xoery.art${path}?code=PRIVATE_QUERY`, {
+      method, headers: { Authorization: "Bearer PRIVATE_CREDENTIAL", "X-Request-Id": "opaque-input-id" },
+      ...(method === "POST" ? { body: JSON.stringify({ method: "tools/call", params: "PRIVATE_PAYLOAD" }) } : {}),
+    });
+    const clone = vi.spyOn(request, "clone");
+    const response = await handle(request);
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("unchanged MCP reply");
+    expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
+    expect(response.headers.get("X-Unchanged")).toBe("unit");
+    const id = response.headers.get("X-Request-Id");
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(log.mock.calls.at(-1)?.[0]).toEqual({ requestId: id, route, method: loggedMethod, status: 401, durationMs: 0 });
+    expect(mcpHttp).toHaveBeenLastCalledWith(request);
+    expect(request.headers.get("X-Request-Id")).toBe("opaque-input-id");
+    expect(request.bodyUsed).toBe(false);
+    expect(clone).not.toHaveBeenCalled();
+    clone.mockRestore();
+  }
+  expect(log).toHaveBeenCalledTimes(cases.length);
+  for (const secret of [privateId, "PRIVATE_QUERY", "PRIVATE_CREDENTIAL", "PRIVATE_PAYLOAD", "PRIVATE_METHOD_SENTINEL", "tools/call"])
+    expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
+  expect(gateway.validateAccessToken).not.toHaveBeenCalled();
+});

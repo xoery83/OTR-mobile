@@ -667,6 +667,7 @@ export type DevBackendGateway = {
 export type SafeLogEvent = {
   requestId: string;
   route: string;
+  method?: string;
   status: number;
   durationMs: number;
   singleFlightLeader?: boolean;
@@ -2739,6 +2740,7 @@ export function createDevBackendHandler({
     const startedAt = now();
     const requestId = randomUUID();
     let route = "unknown";
+    let mcpMethod: string | undefined;
     let response: Response;
     let myLedgerFlightLog:
       { leader: boolean; flight: MyLedgerFlight; keyCount: number } | undefined;
@@ -2746,7 +2748,11 @@ export function createDevBackendHandler({
     try {
       const url = new URL(request.url);
       if (mcpHttp && mcpIngressBodyLimit(url.pathname, request.method, !!managedNativeConsent) !== null) {
-        route = "/mcp/auth-resource";
+        // Admission above bounds paths; approval identity never enters the log.
+        route = url.pathname.startsWith("/mcp/operation-approvals/")
+          ? "/mcp/operation-approvals/:operation" : url.pathname;
+        mcpMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"]
+          .includes(request.method) ? request.method : "OTHER";
         response = (await mcpHttp(request)) ?? new Response(null, { status: 404 });
       } else if (guestAdoptionBodyLimit(url.pathname) !== null) {
         route = "/v1/auth/guest-adoptions/:operation";
@@ -3393,6 +3399,7 @@ export function createDevBackendHandler({
     log?.({
       requestId,
       route,
+      ...(mcpMethod ? { method: mcpMethod } : {}),
       status: response.status,
       durationMs: now() - startedAt,
       ...(myLedgerFlightLog
