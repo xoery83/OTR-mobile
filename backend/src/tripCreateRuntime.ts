@@ -187,7 +187,7 @@ export async function loadDevTripCreateRuntime(
       }
     }
 
-    // A finite QA window stays scoped even when the release also selects normal adoption.
+    // The selected normal release owns v2. Finite QA is a separate fallback.
     const guestAdoptionRuntime = config.guestAdoption === true
       ? createGuestAdoptionRuntime(rawCoreConnection)
       : loadDevGuestAdoptionRuntime(environment, rawCoreConnection);

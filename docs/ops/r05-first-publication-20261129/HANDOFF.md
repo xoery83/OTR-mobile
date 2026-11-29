@@ -139,3 +139,14 @@ describes the created revision only. Later frozen edits can advance that
 revision, and an unsent v1 EDIT draft has no recorded source revision. Continue
 to compare the mapped full editor baseline and use the independently accepted
 target revision for ordinary Save CAS. No additional runtime condition.
+
+### Normal runtime selection
+
+An explicitly selected release mounts ordinary v2 and read-only v1 status and
+receipt over the same immutable PostgreSQL journal. The finite QA runtime is
+selected only when the ordinary release is unselected. Before switching a host
+to the ordinary release, the Hosted writer checks the effective legacy window
+and reconciles any unfinished v1 attempt through its existing finite route.
+Keep that deployment on the existing route until each in-flight v1 attempt is
+terminal. The release runtime has no v1 mutation port. The database policy,
+normal Account checks, exact grant binding and transaction fences still apply.

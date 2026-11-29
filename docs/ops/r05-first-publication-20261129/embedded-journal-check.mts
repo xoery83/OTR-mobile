@@ -379,6 +379,38 @@ try {
     const trips = await db.query("SELECT count(*)::int AS count FROM public.trips");
     assert.equal(trips.rows[0].count, 0);
   }
+  if (!draftOnly) {
+    const legacy = { ...expected, adoptionId: randomUUID(), contractVersion: 1 };
+    const legacyResources = { trips: 1, people: 1, items: 0, files: 0, fileBytes: 0, liveDrafts: 0 };
+    const issue = "SELECT otr_auth_guest_composite.confirm_and_issue($1::uuid,$2::jsonb,true) AS value";
+    const statusQuery = "SELECT otr_auth_guest_composite.status($1::uuid,$2::jsonb) AS value";
+    const receiptQuery = "SELECT otr_auth_guest_composite.receipt($1::uuid,$2::jsonb,$3::uuid,$4) AS value";
+    const legacyReceipt = await gateway(async () => {
+      await call(issue, [actor, JSON.stringify({ ...legacy, resources: legacyResources })]);
+      return call(sqlCancel, [actor, JSON.stringify(legacy)]);
+    });
+    assert.equal(legacyReceipt.outcome, "CANCELLED");
+    await db.exec("SET SESSION AUTHORIZATION postgres");
+    await db.exec("UPDATE otr_auth_guest_composite.policy SET enabled=false");
+    await gateway(async () => {
+      await assert.rejects(
+        call(issue, [actor, JSON.stringify({ ...expected, adoptionId: randomUUID(), resources })]),
+        /AUTH_ADOPTION_POLICY_CLOSED/,
+      );
+      for (const [original, terminal] of [[legacy, legacyReceipt], [expected, first]] as const) {
+        const status = await call(statusQuery, [actor, JSON.stringify(original)]);
+        assert.equal(status.status, terminal.outcome);
+        assert.deepEqual(await call(receiptQuery, [
+          actor, JSON.stringify(original), status.receipt.receiptId, status.receipt.receiptSha256,
+        ]), terminal);
+        await assert.rejects(
+          call(statusQuery, [other, JSON.stringify({ ...original, targetAccountId: other })]),
+          /AUTH_ADOPTION_RECOVERY_FORBIDDEN/,
+        );
+      }
+    });
+    console.log("POLICY_CLOSED_ORIGINAL_V1_V2_READBACK_AND_CROSS_ACCOUNT_FENCES PASS");
+  }
   console.log(
     "PASS exact SQL delta on embedded PostgreSQL: stage/first publish/status/original receipt, IDs and version/account fences (synthetic owning rows)",
   );
