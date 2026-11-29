@@ -247,12 +247,15 @@ export function CoreDocumentDetail({
     (actionsState.documentRevision !== renameBasis.documentRevision ||
       actionsState.accessRevision !== renameBasis.accessRevision);
   const displayTitle = coreDocumentDisplayTitle({ ...entry, title: acceptedTitle ?? entry.title }, submittedText);
+  const initialRenameTitle = renameBasis
+    ? coreDocumentDisplayTitle({ ...entry, title: renameBasis.title }, submittedText)
+    : null;
   async function submitAction(itemId?: string) {
     if (saving.current || !current.current() || !actionsState) return;
     const relation = actionsState.links.find((link) => link.itemId === itemId);
     const basis = renameBasis;
     const title = draftName?.trim();
-    if (itemId ? !relation : !title || !basis || renameStale || title === basis.title || actionsState.renamePending) return;
+    if (itemId ? !relation : !title || !basis || renameStale || title === initialRenameTitle || actionsState.renamePending) return;
     saving.current = true;
     setSavingAction(true);
     setActionError(false);
@@ -395,7 +398,7 @@ export function CoreDocumentDetail({
       onRename={actionsState && !actionsState.renamePending ? () => {
         setActionError(false);
         setRenameBasis(actionsState);
-        setDraftName(actionsState.title);
+        setDraftName(coreDocumentDisplayTitle({ ...entry, title: actionsState.title }, submittedText));
       } : undefined}
       isCurrent={() => current.current()}
     >
@@ -416,7 +419,7 @@ export function CoreDocumentDetail({
           action={{
             label: t("ui.save"),
             onPress: () => void submitAction(),
-            disabled: savingAction || !actionsState || renameStale || !draftName.trim() || draftName.trim() === renameBasis?.title,
+            disabled: savingAction || !actionsState || renameStale || !draftName.trim() || draftName.trim() === initialRenameTitle,
           }}
         >
           <UiTextInput accessibilityLabel={t("documents.documentName")} value={draftName}
