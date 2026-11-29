@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { ItineraryClockHandoffContext } from "@/features/day-feed/itineraryClockPicker";
 import { UiButton, UiText } from "@/ui/controls";
@@ -16,7 +16,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
 export default function QuickAddClockRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedClock />;
 }
 

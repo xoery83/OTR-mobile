@@ -5,7 +5,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { HostedPlaceSearchHandoffContext } from "@/features/place-search/hostedPlaceSearch";
 import { PlaceSearchContent, type PlaceSearchResult, type PlaceSearchSurfaceProps } from "@/features/place-search/PlaceSearchSheet";
@@ -13,7 +13,7 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddPlaceRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedPlace />;
 }
 

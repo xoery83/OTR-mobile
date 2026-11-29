@@ -1,7 +1,9 @@
 import { createElement } from "react";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ManualItineraryContent } from "./ManualItineraryContent";
+import { ManualItineraryContent, type ManualItineraryFamily } from "./ManualItineraryContent";
+vi.mock("./AiFormAction", () => ({ aiFormEnabled: false }));
+vi.mock("./ManualCreateDrafts", () => ({ ManualCreateDrafts: "draft-workspace" }));
 vi.mock("@react-native-community/datetimepicker", () => ({ default: () => null }));
 vi.mock("@/data/operations/defaultUniversalP3SourceInterpreter", () => ({
   createDefaultUniversalP3SourceInterpreter: vi.fn(),
@@ -110,11 +112,11 @@ const props = {
   onClose: vi.fn(),
   onSaved: vi.fn(),
 };
-function render(hostedFamily?: "P2") {
+function render(hostedFamily?: ManualItineraryFamily, multiple?: boolean) {
   state.cursor = 0;
   state.buttons = [];
   state.editor = null;
-  return renderToStaticMarkup(createElement(ManualItineraryContent, { ...props, hostedFamily }));
+  return renderToStaticMarkup(createElement(ManualItineraryContent, { ...props, hostedFamily, multiple }));
 }
 afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
@@ -176,6 +178,11 @@ it("lets hosted manual P2 check the existing Journey capability without AI or a 
   render("P2");
   expect(state.editor).toMatchObject({ family: "P2", journeyMode: "CREATE" });
 });
+it.each(["P3", "P4", "P5"] as const)("keeps hosted %s manual multi-drafts with AI Form off", (family) => {
+  expect(render(family, true)).toContain("<draft-workspace");
+  expect(render(family)).not.toContain("<draft-workspace");
+  expect(state.editor.family).toBe(family);
+});
 it("unsupported types cannot route to P1 even if a stale handler is invoked", () => {
   for (const label of ["flexible"]) {
     render();
@@ -236,7 +243,7 @@ it("Guest local slice exposes only the approved P1/P3 writers and preserves norm
   expect(plan.disabled).toBe(false);
   expect(stay.disabled).toBe(false);
   stay.onPress();
-  render();
+  expect(render(undefined, true)).not.toContain("<draft-workspace");
   expect(state.editor.family).toBe("P3");
   expect(state.editor.sourceScan).toBeUndefined();
 });

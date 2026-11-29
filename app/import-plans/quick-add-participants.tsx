@@ -6,13 +6,13 @@ import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { PlanParticipantsPicker } from "@/features/day-feed/PlanParticipantsField";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
-import { hostedManualItineraryEnabled, readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { canApplyParticipation, ParticipantPickerHandoffContext } from "@/features/day-feed/participantPickerHandoff";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddParticipantsRoute() {
-  if (!hostedImportEnabled || !hostedManualItineraryEnabled) return <Redirect href="/import-plans" />;
+  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedParticipants />;
 }
 

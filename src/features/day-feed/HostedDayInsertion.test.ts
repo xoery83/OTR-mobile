@@ -49,7 +49,6 @@ vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPendin
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", async original => ({
   ...await original<typeof import("./hostedManualItinerary")>(),
-  hostedManualItineraryEnabled: true,
 }));
 vi.mock("./ManualItineraryContent", () => ({
   ManualItineraryChoices: "Choices",
@@ -108,7 +107,7 @@ it("captures the same Day bounds while covered, but rejects stale triggers and r
   const generation = getAccountGeneration();
   const onSaved = vi.fn();
   const show = useHostedDayInsertion({
-    active: true, today: false, tripId: "trip", generation, localOnly: true,
+    active: true, today: false, tripId: "trip", generation, localOnly: false,
     tripStartDate: "2026-11-23", tripEndDate: "2026-11-28", onSaved,
   });
   const candidate = { date: "2026-11-24", startTime: "10:30" };
@@ -116,6 +115,7 @@ it("captures the same Day bounds while covered, but rejects stale triggers and r
   const invocation = route.push.mock.calls[0]?.[0].params.invocation;
   const entry = readManualItinerary(invocation);
   expect(entry).toMatchObject({
+    multiple: true, localOnly: false,
     initialDate: candidate.date, initialStartTime: candidate.startTime,
     tripStartDate: "2026-11-23", tripEndDate: "2026-11-28",
   });
