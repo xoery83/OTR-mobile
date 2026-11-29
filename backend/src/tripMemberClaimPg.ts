@@ -27,12 +27,20 @@ const issueSchema = z.strictObject({
   expiresAt: z.iso.datetime({ offset: true }),
 });
 
-// Candidate only. Expiry comes from explicit server configuration, never a Native request.
+export type MemberClaimPgOptions = Readonly<
+  { inviteExpiresAt: string } | { mode: "DIRECTED_MANAGEMENT" }
+>;
+
+// Finite QA pins its expiry. Normal directed management lets the owning transaction set it.
 export function createTripMemberClaimPgPort(
   connection: CorePgConnection,
-  options: Readonly<{ inviteExpiresAt: string }>,
+  options: MemberClaimPgOptions,
 ): MemberClaimAuthorityPort {
-  const expiresAt = z.iso.datetime({ offset: true }).parse(options.inviteExpiresAt);
+  if (!("inviteExpiresAt" in options) && options.mode !== "DIRECTED_MANAGEMENT")
+    throw Error("MEMBER_CLAIM_MODE_INVALID");
+  const expiresAt = "inviteExpiresAt" in options
+    ? z.iso.datetime({ offset: true }).parse(options.inviteExpiresAt)
+    : null;
   return {
     async atomic(scope, work) {
       const actor = coreUuid.parse(scope.actorAccountId),
@@ -137,10 +145,11 @@ export function createTripMemberClaimPgPort(
                 await call("issue", {
                   personId: coreUuid.parse(personId),
                   target: target.parse(value),
-                  expiresAt,
+                  ...(expiresAt === null ? {} : { expiresAt }),
                 }),
               ),
             link: async (personId, account, inviteId, admission) => {
+              if (expiresAt === null) throw Error("MEMBER_CLAIM_RESOLUTION_REQUIRED");
               own(account);
               const proof = z
                 .strictObject({
@@ -163,6 +172,8 @@ export function createTripMemberClaimPgPort(
             },
             saveReceipt: async (receipt) => {
               const parsed = memberClaimReceiptSchema.parse(receipt);
+              if (expiresAt === null && (parsed.outcome === "LINKED" || parsed.outcome === "ALREADY_LINKED"))
+                throw Error("MEMBER_CLAIM_RESOLUTION_REQUIRED");
               if (parsed.actorAccountId !== actor || parsed.tripId !== trip)
                 throw Error("MEMBER_RECEIPT_BINDING");
               z.literal(true).parse(await call("saveReceipt", parsed));

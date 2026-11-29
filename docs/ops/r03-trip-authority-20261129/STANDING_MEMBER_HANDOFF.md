@@ -63,6 +63,24 @@ consent operations. The ordinary Caller passes a request ID to the existing
 decision view. The view, Person context and writes use the same persisted
 directed binding and current resolver or claimant in that Trip.
 
+For normal startup, pass `{ mode: "DIRECTED_MANAGEMENT" }` to the existing
+`createTripMemberClaimPgPort`. Keep the finite composition using its explicit
+`inviteExpiresAt`. The normal mode omits the dispatcher's expiry argument.
+The owning issue branch checks the exact registered recipient against the
+existing linked co-traveler rule and calculates 24 hours from the database
+clock, following the existing server expiry duration. The current Owner or
+Organizer, unlinked Person, recipient status and original issue receipt checks
+remain in the same Trip transaction. Normal management does not accept a new
+legacy direct link. Use the existing v2 resolution for claimant decisions.
+Historical receipts still use their original operation.
+
+Root2 needs the exact anchor from `directed-issue.local.sql` on the
+current-role-aware `trip_member_claim_transaction` in addition to the
+resolution deltas. The normal port depends on this SQL behavior. The
+ordinary and finite QA writers must be mutually exclusive for the same
+route. SQL continues to support existing finite QA link operations, so
+startup must never fall back to the finite port for an ordinary request.
+
 The existing resolver handles confirm, reject, choose another and create new.
 The latter two still require the original claimant's explicit consent. The
 same Trip lock covers request CAS, the live directed invite recheck and final

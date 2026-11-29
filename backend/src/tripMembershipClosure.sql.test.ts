@@ -9,6 +9,7 @@ import { definition } from "./__fixtures__/tripOrganizerPg";
 import { composeClaimResolutionPg } from "./tripClaimResolutionPg";
 import { createDirectedClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { executeMemberClaim } from "./tripMemberClaimAuthority";
+import { createTripMemberClaimPgPort } from "./tripMemberClaimPg";
 import { composeDirectedInviteReader } from "./tripDirectedInviteReadPg";
 import { createCoreMemberAccessPort } from "./tripCoreMemberAccess";
 import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
@@ -151,17 +152,57 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       : scenario === "STANDING_REJECT" ? "REJECT"
       : scenario === "STANDING_CREATE_NEW" ? "CREATE_NEW" : scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
     const incoming = composeDirectedInviteReader(connection, { enabled: true })!;
-    // A chooses an actual authorized prior co-traveler, not a guessed Account UUID.
-    const recipients = await incoming.recipients({ accountId: owner, tripId: trip });
+    const issuer = scenario === "STANDING_ALTERNATE" ? organizer : owner;
+    const issuingPort = standing ? createTripMemberClaimPgPort(connection, { mode: "DIRECTED_MANAGEMENT" }) : f.port();
+    if (standing) {
+      await admin();
+      await db.exec("SET otr.auth.directed_issue_fixture='DISPOSABLE'");
+      await db.exec(await file("docs/ops/r03-trip-authority-20261129/directed-issue.local.sql"));
+      if (issuer === organizer) {
+        await db.query(`INSERT INTO public.journey_members(id,trip_id,user_id,display_name,role,status)
+          VALUES (gen_random_uuid(),$1,$2,'Prior co-traveler C','group_member','linked')`, [elsewhere, organizer]);
+      }
+    }
+    const recipients = await incoming.recipients({ accountId: issuer, tripId: trip });
     const recipient = recipients?.recipients.find(row => row.accountId === b);
     if (!recipient) throw Error("NORMAL_RECIPIENT_REQUIRED");
     const issue = { kind: "ISSUE_TARGETED_INVITE" as const, operationId: randomUUID(), tripId: trip,
       personId: initialPerson, target: { kind: "REGISTERED_ACCOUNT" as const, accountId: recipient.accountId } };
-    const issued = await executeMemberClaim(issue, owner, f.port());
+    if (scenario === "STANDING_DIRECTED") {
+      const foreign = { ...issue, operationId: randomUUID(), target: { ...issue.target, accountId: outsider } };
+      expect(await executeMemberClaim(foreign, issuer, issuingPort)).toEqual({ status: "UNAVAILABLE" });
+      expect(f.sqlError()).toMatchObject({ message: "MEMBER_INVITE_TARGET_DENIED" });
+      expect(await executeMemberClaim({ ...issue, operationId: randomUUID() }, outsider, issuingPort)).toEqual({ status: "DENIED" });
+      await admin();
+      const foreignPerson = (await db.query<{ id: string }>("SELECT id FROM public.journey_members WHERE trip_id=$1 AND user_id=$2",
+        [elsewhere, b])).rows[0].id;
+      expect(await executeMemberClaim({ ...issue, personId: foreignPerson, operationId: randomUUID() }, issuer, issuingPort)).toEqual({ status: "DENIED" });
+      await admin();
+      await db.query("INSERT INTO public.journey_removed_users(trip_id,user_id,removed_by_user_id,reason) VALUES ($1,$2,$3,'MEMBER_REVOKED')",
+        [elsewhere, b, owner]);
+      expect(await executeMemberClaim({ ...issue, operationId: randomUUID() }, issuer, issuingPort)).toEqual({ status: "UNAVAILABLE" });
+      expect(f.sqlError()).toMatchObject({ message: "MEMBER_INVITE_TARGET_DENIED" });
+      await admin();
+      await db.query("DELETE FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2", [elsewhere, b]);
+      await admin();
+      expect((await db.query("SELECT id FROM public.journey_invites")).rows).toEqual([]);
+    }
+    const issued = await executeMemberClaim(issue, issuer, issuingPort);
     if (issued.status !== "ISSUED") throw Error(`INVITE_FAILED:${issued.status}`);
-    expect((await incoming.invitation({ accountId: b, inviteId: issued.inviteId }))?.invitation.personId).toBe(initialPerson);
+    const inbound = await incoming.invitation({ accountId: b, inviteId: issued.inviteId });
+    expect(inbound?.invitation.personId).toBe(initialPerson);
     expect(await incoming.invitation({ accountId: outsider, inviteId: issued.inviteId })).toBeNull();
     expect((await incoming.incoming!({ accountId: b }))?.invitations).toContainEqual({ tripId: trip, inviteId: issued.inviteId });
+    if (standing) {
+      await admin();
+      const rows = (await db.query("SELECT created_by,expires_at > now() + interval '23 hours' AS fresh, expires_at <= now() + interval '24 hours' AS capped FROM public.journey_invites WHERE id=$1", [issued.inviteId])).rows;
+      expect(rows).toEqual([{ created_by: issuer, fresh: true, capped: true }]);
+      expect(await executeMemberClaim(issue, issuer, issuingPort)).toEqual(issued);
+      const legacyClaim = { kind: "CLAIM_PERSON" as const, operationId: randomUUID(), personId: initialPerson,
+        tripId: trip, inviteId: issued.inviteId, explicitConsent: true as const };
+      expect(await executeMemberClaim(legacyClaim, b, issuingPort)).toEqual({ status: "UNAVAILABLE" });
+      expect((await incoming.invitation({ accountId: b, inviteId: issued.inviteId }))?.invitation.status).toBe("PENDING");
+    }
     const open = () => composeClaimResolutionPg(connection, createDirectedClaimResolutionSqlEffects(true), true)!;
     let authority = open();
     const bs = { actorAccountId: b, tripId: trip }, os = { actorAccountId: standing ? owner : organizer, tripId: trip };
