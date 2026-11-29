@@ -97,6 +97,7 @@ it.each(["METADATA", "TRAVELER"] as const)(
           : await tripPersonCloudCreateBoundary(request, actor, async () => true, {
               create: async (bodyActor, input) => {
                 expect(bodyActor).toBe(actor);
+                if (input.version !== 1) throw Error("EXPECTED_LEGACY_PERSON_REQUEST");
                 return (saved = {
                   receiptVersion: 1 as const,
                   actorAccountId: actor,

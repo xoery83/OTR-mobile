@@ -115,3 +115,11 @@ rejection. Reused existing request deadline and handler503 rather than adding a
 new authentication endpoint, retry engine, longer timeout or proof gate. Preserved
 signature/audience/scopes, current live grant verification, account isolation and
 original-operation receipt recovery. This does not claim all R11 incidents closed.
+
+## Native integration verification
+
+Independent review passed for the configured MCP and Consent POST paths.
+The legacy Person receipt test fixture checks its request version explicitly,
+so full MCP TypeScript passes. The earlier typecheck log remains historical.
+The configured-host and domain-adapter regressions passed locally. Hosted
+rollout and formal consumer recovery remain separate.
