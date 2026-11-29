@@ -56,6 +56,7 @@ export function UiDatePicker(
 }
 export function UiFormRow({
   compact = false,
+  singleLineHint = false,
   label,
   value,
   onPress,
@@ -68,6 +69,7 @@ export function UiFormRow({
   placeholder = false,
 }: {
   compact?: boolean;
+  singleLineHint?: boolean;
   placeholder?: boolean;
   leading?: ReactNode;
   trailing?: ReactNode;
@@ -102,7 +104,7 @@ export function UiFormRow({
           <UiText style={[styles.actionTitle, disabled && styles.disabledText]}>
             {label}
           </UiText>
-          <UiText style={[styles.actionHint, disabled && styles.disabledText]}>
+          <UiText numberOfLines={singleLineHint ? 1 : undefined} style={[styles.actionHint, disabled && styles.disabledText]}>
             {value}
           </UiText>
         </View>

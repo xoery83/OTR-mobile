@@ -16,6 +16,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -193,6 +194,8 @@ export function TripQuickAddPanel({
     close();
     action();
   };
+  const { width, fontScale } = useWindowDimensions();
+  const singleColumn = fontScale > 1.5 || width < 360 * fontScale;
   const knownDate = validSuggestedDate(suggested);
   const dateLabel = knownDate
     ? formatUiDate(new Date(`${knownDate}T12:00:00Z`), {
@@ -332,10 +335,11 @@ export function TripQuickAddPanel({
         }}
       />
       <View style={styles.grid}>
-        <View style={styles.tile}>
+        <View style={[styles.tile, singleColumn && styles.fullTile]}>
           <UiFormRow
             variant="action"
             compact
+            singleLineHint={!singleColumn}
             value={t("quickAdd.itineraryHint")}
             label={t("quickAdd.itinerary")}
             leading={
@@ -375,10 +379,11 @@ export function TripQuickAddPanel({
             }}
           />
         </View>
-        <View style={styles.tile}>
+        <View style={[styles.tile, singleColumn && styles.fullTile]}>
           <UiFormRow
             variant="action"
             compact
+            singleLineHint={!singleColumn}
             value={t("quickAdd.expenseHint")}
             label={t("quickAdd.expense")}
             leading={
@@ -390,10 +395,11 @@ export function TripQuickAddPanel({
             onPress={() => run(() => expense(knownDate))}
           />
         </View>
-        <View style={styles.tile}>
+        <View style={[styles.tile, singleColumn && styles.fullTile]}>
           <UiFormRow
             variant="action"
             compact
+            singleLineHint={!singleColumn}
             value={t("quickAdd.membersHint")}
             label={t("quickAdd.member")}
             leading={
@@ -409,10 +415,11 @@ export function TripQuickAddPanel({
             onPress={() => {}}
           />
         </View>
-        <View style={styles.tile}>
+        <View style={[styles.tile, singleColumn && styles.fullTile]}>
           <UiFormRow
             variant="action"
             compact
+            singleLineHint={!singleColumn}
             value={t("quickAdd.photosHint")}
             label={t("quickAdd.photos")}
             leading={
@@ -547,8 +554,9 @@ const createStyles = (c: UiColors) =>
     menuScroll: { flexGrow: 0, flexShrink: 1 },
     menuContent: { paddingHorizontal: visual.space.page, paddingVertical: visual.space.card, gap: visual.space.card },
     dates: { gap: visual.space.heading },
-    grid: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.card },
+    grid: { flexDirection: "row", flexWrap: "wrap", marginTop: visual.space.card, gap: visual.space.heading },
     tile: { flexBasis: "47%", flexGrow: 1 },
+    fullTile: { flexBasis: "100%" },
     icon: {
       width: 36,
       minHeight: 36,

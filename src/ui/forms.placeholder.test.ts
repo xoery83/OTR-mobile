@@ -1,6 +1,7 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import { UiFormRow, UiChoiceChip } from "./forms";
+import { UiText } from "./controls";
 import { UiTextInput } from "./textInput";
 import { lightPalette, darkPalette, type UiColors } from "./palette";
 const theme = vi.hoisted(() => ({ colors: {} as UiColors }));
@@ -23,8 +24,8 @@ it.each([lightPalette, darkPalette])("matches an empty date field to the canonic
   const input = UiTextInput({ placeholder: "Add a destination", value: "" });
   const empty = nodes(UiFormRow({ variant: "field", label: "Dates", value: "Dates to be decided", placeholder: true, onPress() {} }));
   const filled = nodes(UiFormRow({ variant: "field", label: "Dates", value: "Nov 4–8", onPress() {} }));
-  const emptyText = flatten(empty.find((n) => n.type === "Text" && n.props.children === "Dates to be decided")!.props.style);
-  const filledText = flatten(filled.find((n) => n.type === "Text" && n.props.children === "Nov 4–8")!.props.style);
+  const emptyText = flatten(empty.find((n) => n.type === UiText && n.props.children === "Dates to be decided")!.props.style);
+  const filledText = flatten(filled.find((n) => n.type === UiText && n.props.children === "Nov 4–8")!.props.style);
   const inputStyle = flatten(input.props.style);
   expect(emptyText.color).toBe(input.props.placeholderTextColor);
   expect(filledText.color).toBe(colors.textPrimary);
@@ -40,4 +41,18 @@ it.each([lightPalette, darkPalette])("keeps busy choice chips disabled for touch
   expect(chip.props.accessibilityState).toEqual({ selected: true, disabled: true });
   expect(flatten(nodes(chip).find((node) => node.type === "Text")!.props.style).color).toBe(colors.disabled);
   expect(UiChoiceChip({ label: "Synthetic choice", selected: false, onPress: vi.fn() }).props.disabled).toBe(false);
+});
+
+
+it("can fit an action hint to one visible line while retaining its accessibility text", () => {
+  theme.colors = lightPalette;
+  const action = UiFormRow({
+    variant: "action",
+    label: "Expense",
+    value: "Log costs",
+    singleLineHint: true,
+    onPress() {},
+  });
+  expect(action.props.accessibilityHint).toBe("Log costs");
+  expect(nodes(action).find((node) => node.type === UiText && node.props.children === "Log costs")?.props.numberOfLines).toBe(1);
 });
