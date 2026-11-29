@@ -146,15 +146,20 @@ function fixture() {
     };
   }
   const files = recoveryFiles(guestId);
+  const assertNoImportSubmissions = vi.fn(
+    async ({ assertCurrent }: { assertCurrent(): Promise<void> }) => assertCurrent(),
+  );
   const newOpener = () =>
     createGuestLocalWorkspaceOpener({
       readPrincipal: async () => principal,
       open,
       recoveryFiles,
+      assertNoImportSubmissions,
     });
   return {
     guestId,
     files,
+    assertNoImportSubmissions,
     databasePath: join(directory, `otr-guest-${guestId}.db`),
     opened,
     open,
@@ -2251,16 +2256,20 @@ async function useRegisteredSchema76() {
   });
 }
 
-async function useRegisteredSchema80() {
+async function useRegisteredGuestSchema(version: 80 | 83 = 80) {
   const actual = await vi.importActual<typeof import("../db/migrations")>("../db/migrations");
-  expect(actual.migrations.at(-1)).toMatchObject({ id: 80, name: "account_private_profile_local" });
-  const previous = migrations.splice(0, migrations.length, ...actual.migrations);
+  const registered = actual.migrations.filter(({ id }) => id <= version);
+  expect(registered.at(-1)).toMatchObject({
+    id: version,
+    name: version === 80 ? "account_private_profile_local" : "manual_form_local_documents",
+  });
+  const previous = migrations.splice(0, migrations.length, ...registered);
   cleanups.push(() => { migrations.splice(0, migrations.length, ...previous); });
 }
 
-it.each([76, 80])("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
-  else await useRegisteredSchema80();
+  else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");
   const { createAccountSwitchCoordinator } = await import("./accountSwitchCoordinator");
   const f = fixture();
@@ -2513,6 +2522,30 @@ it("detects a business row created between empty preparation and actual transiti
     prepared.release();
   }
 });
+it("keeps the Guest active when an orphan Import intent appears before Session install", async () => {
+  const { beginAccountTransition, endAccountTransition } =
+    await import("./accountRequestContext");
+  const f = fixture();
+  const workspace = await f.newOpener()();
+  const prepared = await workspace.prepareEmptySessionInstall();
+  const lease = await beginAccountTransition();
+  try {
+    f.assertNoImportSubmissions.mockImplementationOnce(async ({ assertCurrent }) => {
+      await assertCurrent();
+      throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+    });
+    await expect(prepared.qualify(lease)).rejects.toThrow("PREFLIGHT_REQUIRED");
+    expect(f.assertNoImportSubmissions).toHaveBeenCalledTimes(2);
+    expect(f.assertNoImportSubmissions).toHaveBeenLastCalledWith(expect.objectContaining({
+      accountId: f.guestId,
+      generation: workspace.scope.generation,
+    }));
+  } finally {
+    endAccountTransition(lease);
+    prepared.release();
+  }
+});
+
 it("cannot replay an empty preparation after an intervening account generation", async () => {
   const { beginAccountTransition, endAccountTransition } =
     await import("./accountRequestContext");
@@ -2833,7 +2866,7 @@ it("readonly owner never retries a failed initialization", async () => {
 
 it.each(["wrong name", "missing table", "wrong columns", "missing79", "unknown81"])(
   "rejects unqualified Profile80 layout: %s", async (kind) => {
-    await useRegisteredSchema80();
+    await useRegisteredGuestSchema();
     const f = fixture(), opener = f.newOpener(), workspace = await opener();
     const { sql } = f.opened[0];
     if (kind === "wrong name") sql.exec("UPDATE schema_migrations SET name='unqualified' WHERE id=80");
@@ -2846,7 +2879,7 @@ it.each(["wrong name", "missing table", "wrong columns", "missing79", "unknown81
   },
 );
 it("retains another Account private Profile and refuses empty Guest installation", async () => {
-  await useRegisteredSchema80();
+  await useRegisteredGuestSchema();
   const f = fixture(), opener = f.newOpener(), workspace = await opener();
   const { sql } = f.opened[0];
   sql.prepare("INSERT INTO account_private_profile_local VALUES(?,NULL,'{}','2026-11-21T00:00:00Z')").run(randomUUID());
@@ -2857,7 +2890,7 @@ it("retains another Account private Profile and refuses empty Guest installation
   expect(sql.prepare("SELECT * FROM account_private_profile_local").all()).toEqual(before);
 });
 it("upgrades existing schema79 without changing its retained rows or old migration markers", async () => {
-  await useRegisteredSchema80();
+  await useRegisteredGuestSchema();
   const profile = migrations.pop()!;
   const f = fixture();
   await f.newOpener()();

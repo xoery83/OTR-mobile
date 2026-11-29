@@ -24,6 +24,7 @@ import {
   assertAccountRequestGeneration,
   assertAccountTransitionLease,
   withAccountApplyGate,
+  type AccountTransitionLease,
 } from "./accountRequestContext";
 import { requireCommittedGuestPrincipal } from "./authRepository";
 import {
@@ -134,6 +135,11 @@ export function createGuestLocalWorkspaceOpener(deps: {
   readPrincipal(): Promise<LaunchIdentity | null>;
   open(name: string): Promise<GuestDatabase>;
   recoveryFiles(localId: string): GuestRecoveryFiles;
+  assertNoImportSubmissions?(owner: {
+    accountId: string;
+    generation: number;
+    assertCurrent(): Promise<void>;
+  }): Promise<void>;
 }) {
   const databases = new Map<
     string,
@@ -255,12 +261,37 @@ export function createGuestLocalWorkspaceOpener(deps: {
             if (inventoryFreezes.get(localId)?.token === token)
               inventoryFreezes.delete(localId);
           };
-          async function assertEmpty() {
+          async function assertFrozen(lease?: AccountTransitionLease) {
+            if (released || inventoryFreezes.get(localId)?.token !== token)
+              throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+            if (!lease) {
+              await localOwner();
+            } else {
+              assertAccountTransitionLease(lease);
+              if (lease.generation !== generation + 1)
+                throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+              const principal = await deps.readPrincipal();
+              if (principal?.kind !== "GUEST" || principal.localId !== localId)
+                throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+              assertAccountTransitionLease(lease);
+            }
+            if (released || inventoryFreezes.get(localId)?.token !== token)
+              throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+          }
+          async function assertEmpty(lease?: AccountTransitionLease) {
+            await assertFrozen(lease);
             tripDrafts.assertCurrent();
             p1Drafts?.assertCurrent();
             assertGuestPublicationNotRequested(localId);
             if ((await deps.recoveryFiles(localId).listAttempts()).length !== 0)
               throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+            if (!deps.assertNoImportSubmissions)
+              throw Error("GUEST_ADOPTION_IMPORT_CENSUS_REQUIRED");
+            await deps.assertNoImportSubmissions({
+              accountId: localId,
+              generation,
+              assertCurrent: () => assertFrozen(lease),
+            });
             await database.withTransactionAsync(async () => {
               const version = await getSchemaVersion(database);
               if (!(await isEmptySessionGuestSchema(database, version)))
@@ -282,24 +313,9 @@ export function createGuestLocalWorkspaceOpener(deps: {
               release,
               async qualify(lease) {
                 async function assertCurrent() {
-                  assertAccountTransitionLease(lease);
-                  if (
-                    released ||
-                    lease.generation !== generation + 1 ||
-                    inventoryFreezes.get(localId)?.token !== token
-                  )
-                    throw Error("GUEST_LOCAL_SCOPE_CHANGED");
-                  const current = await deps.readPrincipal();
-                  if (current?.kind !== "GUEST" || current.localId !== localId)
-                    throw Error("GUEST_LOCAL_SCOPE_CHANGED");
-                  await assertEmpty();
-                  const after = await deps.readPrincipal();
-                  if (after?.kind !== "GUEST" || after.localId !== localId)
-                    throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+                  await assertEmpty(lease);
                   assertGuestPublicationNotRequested(localId);
-                  assertAccountTransitionLease(lease);
-                  if (released || inventoryFreezes.get(localId)?.token !== token)
-                    throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+                  await assertFrozen(lease);
                 }
                 await assertCurrent();
                 return { assertCurrent };
@@ -505,6 +521,13 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async assertNoImportSubmissions(owner) {
+    const { createScopedImportSubmissionReader } = await import(
+      "../repositories/importSubmissionRepository"
+    );
+    const intents = await createScopedImportSubmissionReader(owner).inventory();
+    if (intents.length) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+  },
   async open(name) {
     // Defer Native module evaluation for headless repository tests.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
