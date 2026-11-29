@@ -3927,7 +3927,7 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
     graph.trip_item_document_links.filter((edge) => edge.item_id === item && edge.active),
   ).toHaveLength(2);
   graph = applyCoreCommand(graph, relation(otherItem, [a], 1), actor, stamp).graph;
-  const command = relation(item, [a], 3, true);
+  let command = relation(item, [a], 3, true) as ReturnType<typeof import("../../domain/trip/tripCoreV2Commands").validateCoreCommand>;
   const { validateCoreCommand, isNormalManualCoreCommand } =
     await import("../../domain/trip/tripCoreV2Commands");
   const { isManualLocalDocumentCommand } = await import("../sync/tripNormalSync");
@@ -3960,8 +3960,20 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
     initial.manifest,
     initial.pages,
   );
-  await local.repo.enqueue(ctx, command);
-  await local.repo.enqueue(ctx, command);
+  const available = await local.repo.readDocumentActions(ctx, a);
+  expect(available?.links).toEqual(expect.arrayContaining([
+    { itemId: item, itemRevision: 3 },
+    { itemId: otherItem, itemRevision: 2 },
+  ]));
+  const expected = { documentRevision: 1, itemRevision: 3, accessRevision: 1 };
+  await expect(local.repo.enqueueDocumentUnlink(ctx, item, a, { ...expected, itemRevision: 1 }))
+    .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  const queued = await local.repo.enqueueDocumentUnlink(ctx, item, a, expected);
+  expect(queued.enqueued).toBe(true);
+  await expect(local.repo.enqueueDocumentUnlink(ctx, item, a, expected))
+    .resolves.toEqual({ operationId: queued.operationId, enqueued: false });
+  command = (await local.repo.pending(ctx))[0].command;
+  expect(command.payload).toEqual({ add: [], remove: [a] });
   local.sql.close();
 
   const reopened = fixture(path, false);

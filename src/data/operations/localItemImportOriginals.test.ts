@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   retained: vi.fn(),
   task: vi.fn(),
   pending: vi.fn(),
+  originalName: vi.fn(),
   pickedBytes: new Uint8Array(),
   closePicked: vi.fn(),
 }));
@@ -25,7 +26,7 @@ vi.mock("../auth/accountGeneration", () => ({
 vi.mock("../auth/authRepository", () => ({
   requireAdoptedUserId: async () => h.accountId,
 }));
-vi.mock("../db/database", () => ({ readInitializedDatabase: async () => ({}) }));
+vi.mock("../db/database", () => ({ readInitializedDatabase: async () => ({ getFirstAsync: h.originalName }) }));
 vi.mock("../repositories/tripCoreSha256", () => ({
   tripCoreSha256Hex: async (bytes: Uint8Array) =>
     createHash("sha256").update(bytes).digest("hex"),
@@ -139,6 +140,7 @@ beforeEach(() => {
     existing: { state: "REVIEW_READY", candidates: [] },
   });
   h.pending.mockReset().mockResolvedValue([]);
+  h.originalName.mockReset().mockResolvedValue(null);
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://otr.test.invalid");
   h.read.mockReset();
   h.closePicked.mockReset();
@@ -203,6 +205,28 @@ it("lists and opens the owner’s original linked to a readable Item only on the
   expect(h.read).toHaveBeenCalledExactlyOnceWith(path);
 });
 
+it("keeps the retained original filename and verified bytes when the display title changes", async () => {
+  h.files.set(path, bytes);
+  h.snapshot!.graph.trip_operational_documents[0].title = "Renamed reservation";
+  h.originalName.mockResolvedValue({ title: "retained.txt" });
+  const scoped = await reader();
+  expect(await scoped.metadata()).toMatchObject([{ id, title: "Renamed reservation" }]);
+  expect(await scoped.original(id)).toMatchObject({
+    document: { id, title: "Renamed reservation", originalFilename: "retained.txt" },
+    bytes,
+  });
+  expect(h.originalName).toHaveBeenCalledWith(expect.stringContaining("CREATE_DOCUMENT_METADATA"), account, trip, id);
+});
+it("does not substitute the renamed title for an unknown original filename", async () => {
+  h.files.set(path, bytes);
+  const document = h.snapshot!.graph.trip_operational_documents[0];
+  document.title = "Renamed reservation";
+  document.field_state = { "trip_operational_documents.title": {
+    changed_revision: 2, state: "KNOWN", origin: "MANUAL", protected: false, evidence_ref: null,
+  } };
+  const scoped = await reader();
+  expect(await scoped.original(id)).toMatchObject({ document: { originalFilename: "" }, bytes });
+});
 it("hides the attachment when the current device lacks the original", async () => {
   const scoped = await reader();
   expect(await scoped.list()).toEqual([]);

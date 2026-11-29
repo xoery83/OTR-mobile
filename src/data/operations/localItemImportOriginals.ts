@@ -71,6 +71,9 @@ function localItemImportDocuments(
         mediaType,
         byteCount,
         originalFilename: title,
+        titleChanged: Number((row.field_state as {
+          "trip_operational_documents.title"?: { changed_revision?: number };
+        } | undefined)?.["trip_operational_documents.title"]?.changed_revision) > 1,
         linkedItemCount: graph.itinerary_events.filter(
           (item) =>
             item.trip_id === scope.tripId &&
@@ -113,8 +116,9 @@ export async function localItemImportOriginals(
     import("../repositories/tripCoreV2Repository"),
     import("../repositories/tripCoreSha256"),
   ]);
+  const database = await readInitializedDatabase();
   const repository = createTripCoreV2Repository(
-    await readInitializedDatabase(),
+    database,
     requireAdoptedUserId,
     tripCoreSha256Hex,
   );
@@ -129,7 +133,34 @@ export async function localItemImportOriginals(
       metadataOnly,
     );
   };
+  const retainedFilename = async (document: { id: string; sha256: string; byteCount: number }) => {
+    const original = await database.getFirstAsync<{ title: string }>(
+      `SELECT json_extract(canonical_intent_text,'$.payload.title') AS title
+       FROM trip_core_pending_intents WHERE account_id=? AND trip_id=?
+       AND json_extract(canonical_intent_text,'$.command')='CREATE_DOCUMENT_METADATA'
+       AND json_extract(canonical_intent_text,'$.target.id')=?
+       AND state='APPLIED' ORDER BY created_at,operation_id LIMIT 1`,
+      scope.accountId, scope.tripId, document.id,
+    );
+    if (original?.title) return original.title;
+    const captured = await database.getFirstAsync<{ title: string | null }>(
+      `SELECT CASE WHEN count(DISTINCT i.original_filename)=1 THEN min(i.original_filename) END AS title
+       FROM capture_submission_inputs i
+       JOIN capture_submission_batches b ON b.account_id=i.account_id AND b.batch_id=i.batch_id
+       WHERE i.account_id=? AND json_extract(b.context_json,'$.tripPrior.id')=?
+       AND i.acceptance_state='ACCEPTED' AND i.content_sha256=? AND i.content_byte_count=?
+       AND length(trim(i.original_filename))>0`,
+      scope.accountId, scope.tripId, document.sha256, document.byteCount,
+    );
+    return captured?.title || null;
+  };
   return {
+    documentActions: (id: string) => repository.readDocumentActions(scope, id),
+    renameDocument: (id: string, expected: { documentRevision: number; accessRevision: number }, title: string) =>
+      repository.enqueueDocumentRename(scope, id, expected, title),
+    unlinkDocumentItem: (id: string, itemId: string, expected: {
+      documentRevision: number; itemRevision: number; accessRevision: number;
+    }) => repository.enqueueDocumentUnlink(scope, itemId, id, expected),
     async list() {
       const available = (await documents()).filter(({ sha256, byteCount }) =>
         hasImportOriginal(scope.accountId, sha256, byteCount),
@@ -399,10 +430,17 @@ export async function localItemImportOriginals(
         document.byteCount,
       );
       if (!bytes) return null;
+      const filename = await retainedFilename(document);
       const current = (await documents()).find((entry) => entry.id === id);
       if (current?.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
         return null;
-      return { document: current, bytes };
+      return {
+        document: {
+          ...current,
+          originalFilename: filename ?? (current.titleChanged ? "" : current.originalFilename),
+        },
+        bytes,
+      };
     },
   };
 }

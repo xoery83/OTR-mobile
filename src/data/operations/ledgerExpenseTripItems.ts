@@ -180,3 +180,24 @@ function observeTripRelations<Row extends { id: string }>(
     },
   };
 }
+
+export async function openExpenseItemRelations(
+  itemId: string,
+  tripId: string,
+  generation: number,
+) {
+  if (!coreUuid.safeParse(itemId).success || !coreUuid.safeParse(tripId).success)
+    return null;
+  const repository = createTripCoreV2Repository(
+    await readInitializedDatabase(), requireAdoptedUserId, tripCoreSha256Hex,
+  );
+  const scope = await repository.captureContext(tripId);
+  if (scope.generation !== generation) return null;
+  const state = await repository.readExpenseItemChoices(scope, itemId);
+  if (!state) return null;
+  return {
+    ...state,
+    change: (choice: (typeof state.choices)[number]) =>
+      repository.enqueueExpenseItemRelation(scope, itemId, { ...state, ...choice }),
+  };
+}

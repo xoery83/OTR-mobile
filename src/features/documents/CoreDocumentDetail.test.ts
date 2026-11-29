@@ -6,6 +6,7 @@ import type { DocumentListEntry } from "./documentListPresentation";
 const harness = vi.hoisted(() => ({
   focus: undefined as (() => () => void) | undefined,
   metadata: vi.fn(),
+  documentActions: vi.fn(async () => null),
   batches: vi.fn(),
   relationships: vi.fn(),
 }));
@@ -19,6 +20,7 @@ vi.mock("react", async (load) => ({
 }));
 vi.mock("react-native", () => ({
   ScrollView: "main",
+  Modal: "div",
   Pressable: "button",
   View: "div",
   StyleSheet: { create: (style: unknown) => style, hairlineWidth: 1 },
@@ -29,6 +31,9 @@ vi.mock("expo-router", () => ({
   Stack: {},
   useFocusEffect: (start: () => () => void) => { harness.focus = start; },
 }));
+vi.mock("@/data/operations/ledgerActivity", () => ({ subscribeLedgerOperationalSyncCompletion: () => () => {} }));
+vi.mock("@/ui/forms", () => ({ UiTextInput: "input" }));
+vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: "div" }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "icon" }));
 vi.mock("@/components/SheetHeader", () => ({ SheetHeader: "header" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "button", UiText: "span" }));

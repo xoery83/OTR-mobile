@@ -31,6 +31,7 @@ import {
 import {
   validateCoreCommand,
   isNormalImportCoreCommand,
+  isManualItemDocumentUnlink,
   isReviewedSourceCreate,
 } from "../../domain/trip/tripCoreV2Commands";
 import {
@@ -827,6 +828,98 @@ export function createTripCoreV2Repository(
       if (!operationId) throw Error("CORE_EXPENSE_LINK_UNAVAILABLE");
       return operationId;
     }, () => announceLedgerQueueWorkAvailable());
+  }
+  async function readDocumentActions(ctx: AccountRequestContext, documentId: string) {
+    const snapshot = await acceptedSnapshot(ctx);
+    const document = snapshot?.graph.trip_operational_documents.find((row) => row.id === documentId);
+    if (!snapshot || !document || document.trip_id !== ctx.tripId ||
+        document.owner_account_id !== ctx.accountId || document.hidden_at !== null ||
+        !coreCanManage(snapshot.graph, snapshot.actor, "DOCUMENT", document))
+      return null;
+    const unresolved = (await pending(ctx)).filter(({ state, reconciled_revision }) =>
+      reconciled_revision === null && ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(state));
+    const links = snapshot.graph.trip_item_document_links.flatMap((edge) => {
+      if (edge.document_id !== documentId || !edge.active || edge.trip_id !== ctx.tripId ||
+          edge.linked_by !== ctx.accountId || document.custody !== "LOCAL_ONLY" ||
+          document.visibility !== "PRIVATE") return [];
+      const item = acceptedEditableCoreItem(snapshot, ctx, String(edge.item_id));
+      return item?.business_contract_version === 2 &&
+        !unresolved.some(({ command }) => command.target.kind === "ITEM" && command.target.id === item.id)
+        ? [{ itemId: String(item.id), itemRevision: Number(item.semantic_revision) }]
+        : [];
+    });
+    await assertContext(ctx);
+    return {
+      title: String(document.title),
+      documentRevision: Number(document.revision),
+      accessRevision: snapshot.certificate.access_revision,
+      unlinkPending: unresolved.some(({ command }) =>
+        command.command === "RECONCILE_ITEM_DOCUMENTS" &&
+        (command.payload as { remove: string[] }).remove.includes(documentId)),
+      renamePending: unresolved.some(({ command }) =>
+        command.target.kind === "DOCUMENT" && command.target.id === documentId),
+      links,
+    };
+  }
+  async function enqueueDocumentUnlink(
+    ctx: AccountRequestContext,
+    itemId: string,
+    documentId: string,
+    expected: { documentRevision: number; itemRevision: number; accessRevision: number },
+  ) {
+    return withAccountApplyGate(async () => {
+      let result: { operationId: string; enqueued: boolean } | undefined;
+      await database.withTransactionAsync(async () => {
+        const snapshot = await acceptedWithinTransaction(ctx);
+        const item = acceptedEditableCoreItem(snapshot, ctx, itemId);
+        const document = snapshot?.graph.trip_operational_documents.find((row) => row.id === documentId);
+        const edge = snapshot?.graph.trip_item_document_links.find((row) =>
+          row.item_id === itemId && row.document_id === documentId && row.trip_id === ctx.tripId);
+        if (!snapshot || !item || item.business_contract_version !== 2 || !document ||
+            document.trip_id !== ctx.tripId || document.hidden_at !== null ||
+            document.owner_account_id !== ctx.accountId || document.custody !== "LOCAL_ONLY" ||
+            document.visibility !== "PRIVATE" ||
+            !coreCanManage(snapshot.graph, snapshot.actor, "DOCUMENT", document) ||
+            edge?.linked_by !== ctx.accountId || !edge.active ||
+            document.revision !== expected.documentRevision || item.semantic_revision !== expected.itemRevision ||
+            snapshot.certificate.access_revision !== expected.accessRevision)
+          throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        const unresolved = (await pending(ctx)).filter(({ command, state, reconciled_revision }) =>
+          command.target.kind === "ITEM" && command.target.id === itemId &&
+          reconciled_revision === null && ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(state));
+        const prior = unresolved.find(({ command }) =>
+          isManualItemDocumentUnlink(command) &&
+          (command.payload as { remove: string[] }).remove[0] === documentId &&
+          command.baseVector.some((base) => base.kind === "DOCUMENT" && base.id === documentId &&
+            base.revision === expected.documentRevision) &&
+          command.baseVector.some((base) => base.kind === "ITEM" && base.id === itemId &&
+            base.revision === expected.itemRevision));
+        if (prior) {
+          result = { operationId: prior.command.operationId, enqueued: false };
+          return;
+        }
+        if (unresolved.length) throw Error("CORE_DOCUMENT_LINK_PENDING");
+        const saved = await enqueueWithinTransaction(ctx, {
+          contractVersion: 2,
+          intentVersion: 2,
+          operationId: createUuid(),
+          tripId: ctx.tripId,
+          command: "RECONCILE_ITEM_DOCUMENTS",
+          target: { kind: "ITEM", id: itemId },
+          baseVector: [
+            { kind: "DOCUMENT", id: documentId, revision: expected.documentRevision },
+            { kind: "ITEM", id: itemId, revision: expected.itemRevision },
+          ],
+          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+          payload: { add: [], remove: [documentId] },
+        });
+        result = { operationId: saved.operationId, enqueued: true };
+      });
+      await assertContext(ctx);
+      return result!;
+    }, ({ enqueued }) => {
+      if (enqueued) announceLedgerQueueWorkAvailable();
+    });
   }
   async function enqueueDocumentRename(
     ctx: AccountRequestContext,
@@ -2854,7 +2947,9 @@ export function createTripCoreV2Repository(
     enqueueConfirmedItemDocuments,
     readExpenseItemChoices,
     enqueueExpenseItemRelation,
+    readDocumentActions,
     enqueueDocumentRename,
+    enqueueDocumentUnlink,
     readP1DocumentLinkChoices,
     enqueueP1DocumentLink,
     commitManualBatch,
