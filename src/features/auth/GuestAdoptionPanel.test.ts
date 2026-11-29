@@ -28,8 +28,8 @@ vi.mock("react", async (original) => ({
   useEffect: (fn: () => unknown) => s.effects.push(fn),
 }));
 vi.mock("expo-router/react-navigation", () => ({ usePreventRemove: s.prevent }));
-vi.mock("@/data/auth/guestTripP1Adoption", () => ({
-  prepareGuestTripP1Adoption: s.prepare,
+vi.mock("@/data/auth/guestInertCaptureAdoption", () => ({
+  prepareGuestInertCaptureAdoption: s.prepare,
 }));
 vi.mock("@/data/auth/authRepository", () => ({
   readCommittedLocalPrincipal: s.principal,
@@ -167,6 +167,18 @@ it("renders cold recovery as Check status and cancels only through the recovered
   await vi.waitFor(() => expect(props.onCancel).toHaveBeenCalledOnce());
   expect(cancel).toHaveBeenCalledOnce();
   expect(publish).not.toHaveBeenCalled();
+  expect(s.prepare).not.toHaveBeenCalled();
+});
+it("offers the original publication recovery when a v2 cancellation loses to publication", async () => {
+  const cancel = vi.fn(async () => { throw Error("GUEST_CAPTURE_PUBLICATION_WON"); });
+  const publish = vi.fn(async () => {});
+  props.recoveredAttempt = { targetAccountId: "target", canCancel: true, cancel, publish };
+  press("auth.adoptionCancel");
+  await vi.waitFor(() => expect(render().some((node) => node.props.label === "auth.adoptionRetry")).toBe(true));
+  press("auth.adoptionRetry");
+  await vi.waitFor(() => expect(props.onComplete).toHaveBeenCalledOnce());
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(publish).toHaveBeenCalledOnce();
   expect(s.prepare).not.toHaveBeenCalled();
 });
 it("continues an original Capture publication through the normal coordinator only", async () => {

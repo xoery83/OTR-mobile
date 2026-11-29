@@ -152,10 +152,13 @@ export function createGuestHandoffInventory(deps: {
       return { schemaId: "otr.auth.guest-handoff-inventory/1" as const, census: stable, files, source };
     }),
     {
-      async prepareInertCapture(target: Parameters<Vault["prepareInertCapture"]>[0]) {
+      async prepareInertCapture(
+        target: Parameters<Vault["prepareInertCapture"]>[0],
+        originalPreparation?: Parameters<Vault["prepareInertCapture"]>[2],
+      ) {
         const handoff = await withFrozen(({ vault, drafts }) => {
           if (drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
-          return vault.prepareInertCapture(target, []);
+          return vault.prepareInertCapture(target, [], originalPreparation);
         });
         return Object.freeze({ ...handoff, async assertCurrent() {
           await handoff.assertCurrent();

@@ -7,6 +7,8 @@ import type {
 
 const checkpoints = new Set<GuestRecoveryCheckpoint>([
   "prepared",
+  "preflight-local",
+  "preflight-requested",
   "publish-requested",
   "cancelled",
   "cancel-requested",

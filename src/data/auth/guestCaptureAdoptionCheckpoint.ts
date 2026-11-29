@@ -45,11 +45,35 @@ const requestedSchema = guestAdoptionPublicationV2RequestSchema.extend({
 const cancellationRequestedSchema = guestAdoptionStatusV2RequestSchema.extend({
   checkpoint: z.literal("CANCEL_REQUESTED"),
   preparationSha256: coreHash,
+  basis: z.literal("LOCAL_UNSTARTED").optional(),
+});
+const localPreflightSchema = cancellationRequestedSchema.omit({ basis: true }).extend({
+  checkpoint: z.enum(["PREFLIGHT_LOCAL", "PREFLIGHT_REQUESTED"]),
 });
 const cancelledSchema = cancellationRequestedSchema.extend({
   checkpoint: z.literal("CANCELLED"),
-  receiptSha256: coreHash,
+  receiptSha256: coreHash.optional(),
 });
+// A crash between the two local writes may leave only the preflight-local bookmark.
+// A dispatch/terminal marker without its preparation is never an empty attempt.
+export async function assertNoV2PreparationHistoryConflict(
+  files: GuestRecoveryFiles, sourceGuestLocalId: string, adoptionId: string,
+) {
+  for (const name of ["preflight-requested", "publish-requested", "cancel-requested",
+    "cancellation-receipt", "cancelled", "capture-mapped", "capture-restored"] as const) {
+    if (await files.read(adoptionId, name) !== null) {
+      noteGuestPublicationRequested(sourceGuestLocalId);
+      throw Error("GUEST_CAPTURE_PREPARATION_REQUIRED");
+    }
+  }
+  const raw = await files.read(adoptionId, "preflight-local");
+  if (raw === null) return;
+  const marker = localPreflightSchema.parse(JSON.parse(raw));
+  if (marker.checkpoint !== "PREFLIGHT_LOCAL" || marker.adoptionId !== adoptionId ||
+      marker.sourceGuestLocalId !== sourceGuestLocalId || canonical(marker) !== raw)
+    throw Error("GUEST_CAPTURE_PREFLIGHT_CHECKPOINT_MISMATCH");
+}
+
 type Mapped = z.infer<typeof guestCaptureMappedSchema>;
 type Prepared = Awaited<ReturnType<typeof readGuestCapturePreparation>>;
 
@@ -59,6 +83,7 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
   files: GuestRecoveryFiles;
   assertCurrent(): Promise<void>;
   qualifyPartition?: GuestCapturePartitionQualifier;
+  isRetiredLegacyAttemptWithinGate?(adoptionId: string): Promise<boolean>;
   qualifyPublication?(input: {
     preparation: Prepared["preparation"];
     preparationSha256: string;
@@ -172,6 +197,16 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
     const prepared = await load(true);
     const requested = await readPublicationRequest(prepared, false);
     const snapshot = await readLocalSnapshot(prepared);
+    const originalPin = { ...expectedCancellation(prepared), preparationSha256: prepared.preparationSha256 };
+    const [rawLocal, rawPreflight] = await Promise.all([
+      deps.files.read(id, "preflight-local"), deps.files.read(id, "preflight-requested"),
+    ]);
+    if ((rawLocal !== null && rawLocal !== canonical(localPreflightSchema.parse({
+          ...originalPin, checkpoint: "PREFLIGHT_LOCAL",
+        }))) || (rawPreflight !== null && rawPreflight !== canonical(localPreflightSchema.parse({
+          ...originalPin, checkpoint: "PREFLIGHT_REQUESTED",
+        })))) throw Error("GUEST_CAPTURE_PREFLIGHT_CHECKPOINT_MISMATCH");
+    const canCancelLocally = rawLocal !== null && rawPreflight === null && !requested && !snapshot.mapped;
     const [rawCancelRequest, rawReceipt, rawCancelled] = await Promise.all([
       deps.files.read(id, "cancel-requested"),
       deps.files.read(id, "cancellation-receipt"),
@@ -183,9 +218,13 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
     if (requested && snapshot.mapped && requested.planSha256 !== snapshot.mapped.planSha256)
       throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+    const parsedCancel = rawCancelRequest === null ? null : cancellationRequestedSchema.parse(JSON.parse(rawCancelRequest));
+    const localCancellation = parsedCancel?.basis === "LOCAL_UNSTARTED";
+    if (localCancellation && (!canCancelLocally || rawReceipt !== null))
+      throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
     const cancellation = cancellationRequestedSchema.parse({
-      ...expectedCancellation(prepared), checkpoint: "CANCEL_REQUESTED",
-      preparationSha256: prepared.preparationSha256,
+      ...originalPin, checkpoint: "CANCEL_REQUESTED",
+      ...(localCancellation ? { basis: "LOCAL_UNSTARTED" } : {}),
     });
     if (rawCancelRequest !== null && rawCancelRequest !== canonical(cancellation))
       throw Error("GUEST_ADOPTION_CANCELLATION_CHECKPOINT_MISMATCH");
@@ -197,14 +236,16 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       if (canonical(cancellationReceipt) !== rawReceipt)
         throw Error("GUEST_CAPTURE_NONCANONICAL");
     }
-    if (rawCancelled !== null && (!cancellationReceipt ||
+    if (rawCancelled !== null && (!(localCancellation || cancellationReceipt) ||
         rawCancelled !== canonical(cancelledSchema.parse({
-          ...cancellation, checkpoint: "CANCELLED", receiptSha256: cancellationReceipt.receiptSha256,
+          ...cancellation, checkpoint: "CANCELLED",
+          ...(cancellationReceipt ? { receiptSha256: cancellationReceipt.receiptSha256 } : {}),
         }))))
       throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
     await deps.assertCurrent();
     return { ...snapshot, requested, cancelRequested: rawCancelRequest !== null,
-      cancellationReceipt, cancelled: rawCancelled !== null, preparationSha256: prepared.preparationSha256 };
+      cancellationReceipt, cancelled: rawCancelled !== null, canCancelLocally, localCancellation,
+      preparationSha256: prepared.preparationSha256 };
   }
   const api = {
     // Readback is recovery material only; it does not issue a fresh authority proof.
@@ -214,25 +255,50 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
     async beginCancellation(assertAuthorizedWithinGate: () => Promise<void>) {
       return pinned(async () => {
         const local = await readLocalStatusWithinGate();
-        if (local.cancelRequested || local.mapped) return false;
+        if (local.cancelRequested || local.mapped) return null;
         const marker = cancellationRequestedSchema.parse({
           ...expectedCancellation(local),
           checkpoint: "CANCEL_REQUESTED",
           preparationSha256: local.preparationSha256,
+          ...(local.canCancelLocally ? { basis: "LOCAL_UNSTARTED" } : {}),
         });
-        await assertAuthorizedWithinGate();
+        if (!local.canCancelLocally) await assertAuthorizedWithinGate();
         // Only a successful creator may dispatch; an uncertain local write is read-only recovery.
         noteGuestPublicationRequested(binding.sourceGuestLocalId);
         await deps.files.create(id, "cancel-requested", canonical(marker));
         if (await deps.files.read(id, "cancel-requested") !== canonical(marker))
           throw Error("GUEST_CAPTURE_WRITE_UNCONFIRMED");
-        return true;
+        return local.canCancelLocally ? "LOCAL_UNSTARTED" as const : "SERVER" as const;
+      });
+    },
+    finishLocalCancellation(closeCredentialWithinGate: () => Promise<void>) {
+      return pinned(async () => {
+        const local = await readLocalStatusWithinGate();
+        if (!local.localCancellation || !local.canCancelLocally)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+        await closeCredentialWithinGate();
+        await immutable("cancelled", cancelledSchema.parse({
+          ...expectedCancellation(local), checkpoint: "CANCELLED", basis: "LOCAL_UNSTARTED",
+          preparationSha256: local.preparationSha256,
+        }));
+      });
+    },
+    beginPreflight(assertFrozen: () => Promise<void>) {
+      return pinned(async () => {
+        const local = await readLocalStatusWithinGate();
+        if (local.cancelRequested || local.requested)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+        await assertFrozen();
+        await immutable("preflight-requested", localPreflightSchema.parse({
+          ...expectedCancellation(local), checkpoint: "PREFLIGHT_REQUESTED",
+          preparationSha256: local.preparationSha256,
+        }));
       });
     },
     recordServerCancellation(raw: unknown) {
       return pinned(async () => {
         const local = await readLocalStatusWithinGate();
-        if (!local.cancelRequested || local.mapped)
+        if (!local.cancelRequested || local.localCancellation || local.mapped)
           throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
         const receipt = await validateCancellation(raw, local, local.requested);
         await immutable("cancellation-receipt", receipt);
@@ -261,7 +327,10 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
         for (const other of await deps.files.listAttempts()) {
           if (other === id) continue;
           const previous = await deps.files.read(other, "prepared");
-          if (previous === null) continue;
+          if (previous === null) {
+            await assertNoV2PreparationHistoryConflict(deps.files, binding.sourceGuestLocalId, other);
+            continue;
+          }
           if (await deps.files.read(other, "cancel-requested") !== null &&
               await deps.files.read(other, "cancelled") !== null) {
             const previousBinding = guestCaptureBindingSchema.strip().parse(JSON.parse(previous));
@@ -273,10 +342,19 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
             }).readLocalStatusWithinGate();
             if (previousStatus.cancelled) continue;
           }
+          if (await deps.isRetiredLegacyAttemptWithinGate?.(other)) continue;
           throw Error("GUEST_CAPTURE_OTHER_ATTEMPT_REQUIRES_RECONCILIATION");
         }
+        const preparationSha256 = await guestCaptureDigest(canonical(result.preparation));
+        if (await deps.files.read(id, "prepared") === null) {
+          // Mark only new local work. An older PREPARED cannot prove no send.
+          await assertNoV2PreparationHistoryConflict(deps.files, binding.sourceGuestLocalId, id);
+          await immutable("preflight-local", localPreflightSchema.parse({
+            ...expectedCancellation(result), checkpoint: "PREFLIGHT_LOCAL", preparationSha256,
+          }));
+        }
         await immutable("prepared", result.preparation);
-        return { preparation: result.preparation, preparationSha256: await guestCaptureDigest(canonical(result.preparation)) };
+        return { preparation: result.preparation, preparationSha256 };
       });
     },
     publicationRequest: () => pinned(async () => {

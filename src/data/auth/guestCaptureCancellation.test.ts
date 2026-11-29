@@ -9,20 +9,20 @@ import {
 } from "./__fixtures__/guestCaptureRecoverySqlite";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { createGuestCaptureCancellation } from "./guestCaptureCancellation";
-import { canonicalGuestCapture, guestCaptureDigest } from "./guestCapturePartition";
+import { canonicalGuestCapture, guestCaptureDigest, readGuestCapturePreparation } from "./guestCapturePartition";
 import { createGuestAdoptionRecovery, type GuestRecoveryFiles } from "./guestAdoptionRecovery";
 import { hasGuestPublicationHold } from "./guestPublicationHold";
 
 afterEach(cleanupGuestCaptureFixture);
 type V2 = ReturnType<typeof createGuestAdoptionTransport>["v2"];
 
-async function setup(marked = false) {
+async function setup(marked = false, unstarted = false) {
   const f = await guestCaptureRecoveryFixture();
   const { sourceGuestLocalId, targetAccountId, adoptionId, inventorySha256 } = f.preparation;
   const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
   const expected = { ...binding, inventorySha256, contractVersion: 2 as const };
   const prepared = canonicalGuestCapture(f.preparation);
-  const raw = new Map([["prepared", prepared]]);
+  const raw = new Map(unstarted ? [] : [["prepared", prepared]]);
   const files: GuestRecoveryFiles = {
     async listAttempts() { return [adoptionId]; },
     async read(_id, checkpoint) { return raw.get(checkpoint) ?? null; },
@@ -32,7 +32,11 @@ async function setup(marked = false) {
     },
   };
   const assertCurrent = vi.fn(async () => {});
-  const checkpoint = () => createGuestCaptureAdoptionCheckpoint({ binding, files, assertCurrent });
+  const qualifying = await readGuestCapturePreparation(f.preparation);
+  const checkpoint = () => createGuestCaptureAdoptionCheckpoint({
+    binding, files, assertCurrent, async qualifyPartition() { return qualifying.expected; },
+  });
+  if (unstarted) await checkpoint().prepare(f.preparation);
   const preparationSha256 = await guestCaptureDigest(prepared);
   const planSha256 = "c".repeat(64);
   if (marked) await checkpoint().beginPublication({ ...expected, planSha256 }, preparationSha256);
@@ -60,8 +64,11 @@ async function setup(marked = false) {
   let revoked = false;
   const revoke = vi.fn(async () => { revoked = true; });
   const auth = vi.fn(async () => {});
+  const closeUnstartedCredential = vi.fn(async () => {});
+  const assertUnstartedCredentialClosedWithinGate = vi.fn(async () => {});
   const action = () => createGuestCaptureCancellation(checkpoint(), { status, receipt, cancel }, {
     assertCurrent, assertAuthorizedWithinGate: auth, revoke,
+    closeUnstartedCredential, assertUnstartedCredentialClosedWithinGate,
     async assertRevokedWithinGate() { if (!revoked) throw Error("VERIFICATION_NOT_REVOKED"); },
   });
   const scan = () => createGuestAdoptionRecovery({
@@ -69,7 +76,7 @@ async function setup(marked = false) {
     files, assertGuest: assertCurrent,
   }).inspectPendingAttempts();
   return { raw, files, binding, expected, cancelled, checkpoint, action, cancel, status, receipt, revoke, auth, assertCurrent, scan,
-    tripId: f.preparation.tripIds[0] };
+    tripId: f.preparation.tripIds[0], closeUnstartedCredential, assertUnstartedCredentialClosedWithinGate };
 }
 
 it("writes the original cancellation before revoking the provisional Session and finalizes without discarding source", async () => {
@@ -155,11 +162,41 @@ it("recovers PUBLISHED as the original winner without revoking the Session or se
   expect(await f.action().cancel()).toBe("PUBLISHED");
   expect(await f.action().reconcile()).toBe("PUBLISHED");
   await expect(f.scan()).resolves.toEqual({
-    legacy: [], capture: { binding: f.binding, publicationRequested: true, cancelRequested: true },
+    legacy: [], capture: { binding: f.binding, publicationRequested: true, cancelRequested: true, canCancelLocally: false },
   });
   expect(hasGuestPublicationHold(f.binding.sourceGuestLocalId)).toBe(true);
   expect(f.cancel).toHaveBeenCalledOnce();
   expect(f.revoke).not.toHaveBeenCalled();
   expect(f.raw.has("cancellation-receipt")).toBe(false);
   expect(f.raw.has("cancelled")).toBe(false);
+});
+
+it("archives a provably new, never dispatched prepared attempt without needing a server grant or Session", async () => {
+  const f = await setup(false, true);
+  f.auth.mockRejectedValueOnce(Error("NO_PROVISIONAL_SESSION"));
+  expect(await f.action().cancel()).toBe("CANCELLED");
+  expect(f.closeUnstartedCredential).toHaveBeenCalledOnce();
+  expect(f.assertUnstartedCredentialClosedWithinGate).toHaveBeenCalledOnce();
+  expect(f.cancel).not.toHaveBeenCalled();
+  expect(f.status).not.toHaveBeenCalled();
+  expect(f.raw.has("cancellation-receipt")).toBe(false);
+  expect(await f.checkpoint().readLocalStatus()).toMatchObject({
+    localCancellation: true, canCancelLocally: true, cancelled: true,
+  });
+});
+
+it("never closes a source locally after durable preflight dispatch intent", async () => {
+  const f = await setup(false, true);
+  await f.checkpoint().beginPreflight(async () => {});
+  f.cancel.mockRejectedValueOnce(Error("NO_CONFIRMED_RESPONSE"));
+  f.status.mockResolvedValueOnce({ ...f.expected, status: "NOT_FOUND", nextAction: "QUERY_SERVER_STATUS" });
+  await expect(f.action().cancel()).rejects.toThrow("CANCELLATION_OUTCOME_UNKNOWN");
+  expect(f.cancel).toHaveBeenCalledOnce();
+  expect(f.closeUnstartedCredential).not.toHaveBeenCalled();
+  expect(f.raw.has("cancelled")).toBe(false);
+  expect(await f.checkpoint().readLocalStatus()).toMatchObject({
+    localCancellation: false, canCancelLocally: false, cancelled: false,
+  });
+  await expect(f.checkpoint().beginPreflight(async () => {}))
+    .rejects.toThrow("CANCELLATION_RECONCILIATION_REQUIRED");
 });

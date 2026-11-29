@@ -1,3 +1,4 @@
+import type { LocalSession } from "@/domain/auth/localSession";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { guestCaptureBindingSchema } from "./guestCapturePartition";
 import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
@@ -9,13 +10,15 @@ type Transport = Pick<ReturnType<typeof createGuestAdoptionTransport>["v2"], "st
 
 // A cancel request is one-shot. An existing intent may only be reconciled.
 export function createGuestCaptureCancellation(
-  checkpoint: Pick<Checkpoint, "readLocalStatus" | "beginCancellation" | "recordServerCancellation" | "finishServerCancellation">,
+  checkpoint: Pick<Checkpoint, "readLocalStatus" | "beginCancellation" | "recordServerCancellation" | "finishServerCancellation" | "finishLocalCancellation">,
   transport: Transport,
   deps: {
     assertCurrent(): Promise<void>;
     assertAuthorizedWithinGate(): Promise<void>;
     revoke(): Promise<void>;
     assertRevokedWithinGate(): Promise<void>;
+    closeUnstartedCredential?(): Promise<void>;
+    assertUnstartedCredentialClosedWithinGate?(): Promise<void>;
   },
 ) {
   async function run(send: boolean) {
@@ -31,10 +34,24 @@ export function createGuestCaptureCancellation(
       return "CANCELLED" as const;
     }
     if (original.cancellationReceipt) return finish();
+    async function finishUnstarted() {
+      if (!deps.closeUnstartedCredential || !deps.assertUnstartedCredentialClosedWithinGate)
+        throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+      await deps.assertCurrent();
+      await deps.closeUnstartedCredential();
+      await deps.assertCurrent();
+      await checkpoint.finishLocalCancellation(deps.assertUnstartedCredentialClosedWithinGate);
+      return "CANCELLED" as const;
+    }
+    if (original.localCancellation) return finishUnstarted();
 
     const { adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256 } = original.preparation;
     const expected = { contractVersion: 2 as const, adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256 };
-    if (send && !original.cancelRequested && !original.mapped && await checkpoint.beginCancellation(deps.assertAuthorizedWithinGate)) {
+    let choice: Awaited<ReturnType<Checkpoint["beginCancellation"]>> = null;
+    if (send && !original.cancelRequested && !original.mapped)
+      choice = await checkpoint.beginCancellation(deps.assertAuthorizedWithinGate);
+    if (choice === "LOCAL_UNSTARTED") return finishUnstarted();
+    if (choice === "SERVER") {
       let receipt;
       try {
         await deps.assertCurrent();
@@ -72,8 +89,10 @@ export function createGuestCaptureCancellation(
 export async function openGuestCaptureCancellation(
   input: ReturnType<typeof guestCaptureBindingSchema.parse>,
   signal?: AbortSignal,
+  ephemeralSession?: LocalSession,
 ) {
   const binding = guestCaptureBindingSchema.parse(input);
+  const ephemeral = ephemeralSession && structuredClone(ephemeralSession);
   const generation = getAccountGeneration();
   const scope = { kind: "GUEST" as const, localId: binding.sourceGuestLocalId, generation };
   const [
@@ -99,19 +118,7 @@ export async function openGuestCaptureCancellation(
     binding, files: createGuestRecoveryFiles(scope.localId), assertCurrent,
   });
   const transport = createGuestAdoptionTransport(scope, binding, { signal });
-  return createGuestCaptureCancellation(checkpoint, transport.v2, {
-    assertCurrent,
-    async assertAuthorizedWithinGate() {
-      await assertCurrent();
-      if ((await guestVerificationSession.readForLocalCache(binding, generation)).status !== "SESSION")
-        throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
-    },
-    async assertRevokedWithinGate() {
-      await assertCurrent();
-      if ((await guestVerificationSession.readForLocalCache(binding, generation)).status !== "REVOKED")
-        throw Error("GUEST_VERIFICATION_REVOCATION_PENDING");
-    },
-    async revoke() {
+  async function revoke(assertNeverDispatchedWithinGate?: () => Promise<void>) {
       await guestVerificationSession.revoke(binding, async session => {
         try {
           await revokeSupabaseDevSession(session.accessToken!, { signal });
@@ -128,7 +135,41 @@ export async function openGuestCaptureCancellation(
               error.invalidSessionReason === "provider_refresh_rejected") return null;
           throw error;
         }
+      }, assertNeverDispatchedWithinGate);
+  }
+
+  return createGuestCaptureCancellation(checkpoint, transport.v2, {
+    assertCurrent,
+    async assertAuthorizedWithinGate() {
+      await assertCurrent();
+      if ((await guestVerificationSession.readForLocalCache(binding, generation)).status !== "SESSION")
+        throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
+    },
+    async assertRevokedWithinGate() {
+      await assertCurrent();
+      if ((await guestVerificationSession.readForLocalCache(binding, generation)).status !== "REVOKED")
+        throw Error("GUEST_VERIFICATION_REVOCATION_PENDING");
+    },
+    revoke: () => revoke(),
+    async closeUnstartedCredential() {
+      const verified = await guestVerificationSession.readUnstartedForCleanup(binding);
+      if ((verified.status === "ABSENT" || verified.status === "PENDING_WRITE") && ephemeral) {
+        if (ephemeral.identity?.userId !== binding.targetAccountId || !ephemeral.accessToken)
+          throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+        await assertCurrent();
+        try {
+          await revokeSupabaseDevSession(ephemeral.accessToken, { signal });
+        } catch (error) {
+          if (!(error instanceof SupabaseDevAuthError && error.kind === "invalid_session")) throw error;
+        }
+      }
+      await revoke(async () => {
+        const local = await checkpoint.readLocalStatusWithinGate();
+        if (!local.localCancellation || !local.canCancelLocally)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
       });
     },
+    assertUnstartedCredentialClosedWithinGate: () =>
+      guestVerificationSession.assertUnstartedCredentialClosedWithinGate(binding, generation),
   });
 }

@@ -569,6 +569,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
             async prepareInertCapture(
               target: Parameters<typeof prepareGuestInertCapture>[1],
               drafts: Parameters<typeof prepareGuestInertCapture>[2],
+              originalPreparation?: Parameters<typeof prepareGuestInertCapture>[3],
             ) {
               const checkFiles = deps.assertNoGuestExternalFiles;
               if (!checkFiles) throw Error("GUEST_CAPTURE_FILE_CENSUS_UNAVAILABLE");
@@ -588,7 +589,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
                     throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
                   await assertCurrent();
                 },
-              }, target, drafts);
+              }, target, drafts, originalPreparation);
             },
             async buildCaptureManifest(projection: unknown) {
               const createReader = await submissionReader();

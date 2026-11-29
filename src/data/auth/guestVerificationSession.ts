@@ -191,6 +191,25 @@ export function createGuestVerificationSession(deps: {
     await check();
     return { status: "SESSION", session };
   }
+  async function priorRevokedWithoutSlot(raw: string, binding: GuestVerificationBinding, check: () => Promise<void>) {
+    const record = decodeRecord(raw);
+    if (record.sourceGuestLocalId !== binding.sourceGuestLocalId ||
+        record.adoptionId === binding.adoptionId || record.phase !== "REVOKED") return false;
+    const slot = await deps.storage.getItem(deps.accountSessionKey(record.targetAccountId));
+    await check();
+    return slot === null;
+  }
+  async function readUnstartedValue(binding: GuestVerificationBinding, check: () => Promise<void>) {
+    const raw = await deps.storage.getItem(metadataKey(binding.sourceGuestLocalId));
+    await check();
+    if (raw === null || await priorRevokedWithoutSlot(raw, binding, check)) {
+      const slot = await deps.storage.getItem(deps.accountSessionKey(binding.targetAccountId));
+      await check();
+      if (slot !== null) throw Error("GUEST_VERIFICATION_SLOT_OCCUPIED");
+      return { status: "ABSENT" as const };
+    }
+    return readValue(binding, check);
+  }
   return {
     async store(
       input: GuestVerificationBinding,
@@ -325,10 +344,28 @@ export function createGuestVerificationSession(deps: {
         throw redact(error);
       }
     },
+    async readUnstartedForCleanup(input: GuestVerificationBinding) {
+      return pinned(input, readUnstartedValue);
+    },
+    async assertUnstartedCredentialClosedWithinGate(input: GuestVerificationBinding, generation: number) {
+      const binding = bindingSchema.parse(input);
+      const check = async () => {
+        assertAccountRequestGeneration({ accountId: binding.sourceGuestLocalId, generation });
+        await deps.assertGuest(binding.sourceGuestLocalId);
+        assertAccountRequestGeneration({ accountId: binding.sourceGuestLocalId, generation });
+      };
+      await check();
+      const state = await readUnstartedValue(binding, check);
+      if ((state.status !== "ABSENT" && state.status !== "REVOKED") ||
+          await deps.storage.getItem(deps.accountSessionKey(binding.targetAccountId)) !== null)
+        throw Error("GUEST_VERIFICATION_REVOCATION_PENDING");
+      await check();
+    },
     async revoke(
       input: GuestVerificationBinding,
       revokeSession: (session: LocalSession) => Promise<void>,
       refreshSession?: (session: LocalSession) => Promise<LocalSession | null>,
+      assertNeverDispatchedWithinGate?: () => Promise<void>,
     ) {
       const binding = Object.freeze(bindingSchema.parse(input));
       const key = canonicalCoreJson(binding as Json);
@@ -351,12 +388,23 @@ export function createGuestVerificationSession(deps: {
           const raw = await deps.storage.getItem(key);
           await check();
           if (raw === null) return null;
+          if (assertNeverDispatchedWithinGate && await priorRevokedWithoutSlot(raw, binding, check)) {
+            await assertNeverDispatchedWithinGate();
+            return null;
+          }
           const record = parseRecord(raw, binding);
           const slot = deps.accountSessionKey(binding.targetAccountId);
           const credential = await deps.storage.getItem(slot);
           await check();
           if (credential === null) {
             if (record.phase === "REVOKED") return null;
+            if (record.phase === "PERSISTING" && assertNeverDispatchedWithinGate) {
+              await assertNeverDispatchedWithinGate();
+              await check();
+              await deps.storage.setItem(key, JSON.stringify({ ...record, phase: "REVOKED" }));
+              await check();
+              return null;
+            }
             throw Error("GUEST_VERIFICATION_SESSION_MISSING");
           }
           let session: ReturnType<typeof validateSession>;

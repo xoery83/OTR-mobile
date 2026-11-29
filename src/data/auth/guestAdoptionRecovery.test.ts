@@ -215,7 +215,7 @@ it("allows an inert Capture checkpoint to reopen, then holds Guest after the dur
   }));
   expect(await f.open().inspectPublicationRequests()).toEqual([]);
   expect(await f.open().inspectPendingAttempts()).toEqual({
-    legacy: [], capture: { binding: { adoptionId, sourceGuestLocalId, targetAccountId }, publicationRequested: true, cancelRequested: false },
+    legacy: [], capture: { binding: { adoptionId, sourceGuestLocalId, targetAccountId }, publicationRequested: true, cancelRequested: false, canCancelLocally: false },
   });
   expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
   expect(await f.open().inspectPreparedAttempts()).toEqual([]);
@@ -237,7 +237,7 @@ it("holds an original v2 cancellation without a publication marker", async () =>
     legacy: [], capture: {
       binding: { adoptionId, sourceGuestLocalId, targetAccountId },
       publicationRequested: false,
-      cancelRequested: true,
+      cancelRequested: true, canCancelLocally: false,
     },
   });
   expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);

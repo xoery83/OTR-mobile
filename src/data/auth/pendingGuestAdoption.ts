@@ -38,15 +38,25 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
     if (!capture.publicationRequested)
       throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");
   }
-  if (capture?.publicationRequested) {
-    if (hasActiveGuestInventory(scope.localId))
-      throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");
+  if (capture) {
     const { binding } = capture;
-    const verified = await guestVerificationSession.read(binding);
+    const verified = capture.canCancelLocally
+      ? await guestVerificationSession.readUnstartedForCleanup(binding)
+      : await guestVerificationSession.read(binding);
     current();
+    if (!capture.publicationRequested &&
+        (verified.status === "ABSENT" || verified.status === "PENDING_WRITE")) return null;
     if (verified.status !== "SESSION" || verified.session.identity?.userId !== binding.targetAccountId)
       throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
-    return { session: verified.session, generation, signal, attempt: undefined, resumePublishedCapture: true as const };
+    if (capture.publicationRequested)
+      return { session: verified.session, generation, signal, attempt: undefined, resumePublishedCapture: true as const };
+    const { prepareGuestInertCaptureAdoption } = await import("./guestInertCaptureAdoption");
+    current();
+    const attempt = await prepareGuestInertCaptureAdoption(
+      verified.session, binding.targetAccountId, generation, signal,
+    );
+    current();
+    return { session: verified.session, generation, signal, attempt };
   }
   if (!attempts.length) return null;
   if (attempts.length !== 1 || hasActiveGuestInventory(scope.localId))

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAuthRepository, type SecureSessionStorage } from "./authSessionRepository";
 import { withAccountApplyGate } from "./accountRequestContext";
-import { advanceAccountGeneration } from "./accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 
 const guest = "10000000-0000-4000-8000-000000000001";
 const account = "20000000-0000-4000-8000-000000000001";
@@ -563,4 +563,25 @@ describe("provisional target cache getter in existing Account repository gates",
       ),
     ).rejects.toThrow("IDENTITY_MISMATCH");
   });
+});
+
+it("closes an unstarted verification write only with the owning proof and no stored credential", async () => {
+  const f = await fixture();
+  f.fail(key => { if (key === slot) throw Error("WRITE_REJECTED"); });
+  await expect(f.repo.guestVerification.store(binding, session())).rejects.toThrow();
+  expect(await f.repo.guestVerification.read(binding)).toEqual({ status: "PENDING_WRITE" });
+  f.fail();
+  const provider = async () => { throw Error("NO_CREDENTIAL_TO_REVOKE"); };
+  await expect(f.repo.guestVerification.revoke(binding, provider)).rejects.toThrow("SESSION_MISSING");
+  await expect(f.repo.guestVerification.revoke(binding, provider, undefined, async () => {
+    throw Error("PREFLIGHT_OUTCOME_UNKNOWN");
+  })).rejects.toThrow();
+  expect(await f.repo.guestVerification.read(binding)).toEqual({ status: "PENDING_WRITE" });
+  await f.repo.guestVerification.revoke(binding, provider, undefined, async () => {});
+  await withAccountApplyGate(() => f.repo.guestVerification.assertUnstartedCredentialClosedWithinGate(binding, getAccountGeneration()));
+  const next = { ...binding, adoptionId: "30000000-0000-4000-8000-000000000002" };
+  expect(await f.repo.guestVerification.readUnstartedForCleanup(next)).toEqual({ status: "ABSENT" });
+  await f.repo.guestVerification.store(next, session());
+  expect(await f.repo.guestVerification.read(next)).toMatchObject({ status: "SESSION" });
+  expect(await f.repo.listAccounts()).toEqual([]);
 });

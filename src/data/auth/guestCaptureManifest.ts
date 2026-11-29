@@ -27,6 +27,7 @@ export async function buildFrozenGuestCaptureManifest(
     assertNoSubmissionFiles(): Promise<void>;
   },
   rawProjection: unknown,
+  sourceGeneration = owner.generation,
 ) {
   const checkpoint = guestSourceCheckpointSchema.parse(rawProjection);
   const projection = guestTripP1ProjectionV2Schema.parse(await readGuestCaptureCanonical(checkpoint));
@@ -51,7 +52,7 @@ export async function buildFrozenGuestCaptureManifest(
   const submissions = createCaptureSubmissionTransactionStore(readOnly, storage);
   const manifest: GuestCaptureHandoff = {
     schemaId: "otr.auth.guest-capture-handoff/1",
-    sourceGuestLocalId: owner.accountId, sourceGeneration: owner.generation,
+    sourceGuestLocalId: owner.accountId, sourceGeneration,
     sourceSqliteVersion: projection.sqliteVersion, registryQualificationSha256: projection.registrySha256,
     targetAccountId: projection.targetAccountId, adoptionId: projection.adoptionId,
     inventorySha256: projection.inventorySha256, serverProjectionSha256: checkpoint.sha256,

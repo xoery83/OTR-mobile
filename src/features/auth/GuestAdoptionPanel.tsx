@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePreventRemove } from "expo-router/react-navigation";
 import type { LocalSession } from "@/domain/auth/localSession";
-import { prepareGuestTripP1Adoption } from "@/data/auth/guestTripP1Adoption";
+import { prepareGuestInertCaptureAdoption } from "@/data/auth/guestInertCaptureAdoption";
 import {
   readCommittedLocalPrincipal,
   readCommittedLocalSession,
@@ -11,6 +11,13 @@ import { assertAccountRequestGeneration } from "@/data/auth/accountRequestContex
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
+
+type GuestAdoptionAttempt = {
+  targetAccountId: string;
+  readonly canCancel: boolean;
+  publish(): Promise<unknown>;
+  cancel(): Promise<void>;
+};
 
 export function GuestAdoptionPanel({
   session,
@@ -30,11 +37,11 @@ export function GuestAdoptionPanel({
   onFinished(): void;
   onCancel(): void;
   onBusyChange(busy: boolean): void;
-  recoveredAttempt?: Awaited<ReturnType<typeof prepareGuestTripP1Adoption>>;
+  recoveredAttempt?: GuestAdoptionAttempt;
   resumePublishedCapture?: boolean;
 }) {
   useUiLocale();
-  const attempt = useRef<Awaited<ReturnType<typeof prepareGuestTripP1Adoption>> | null>(
+  const attempt = useRef<GuestAdoptionAttempt | null>(
     recoveredAttempt ?? null,
   );
   const running = useRef(false);
@@ -69,7 +76,7 @@ export function GuestAdoptionPanel({
         setLocked(true);
         setStage("auth.adoptionCancelling");
         if (!attempt.current)
-          attempt.current = await prepareGuestTripP1Adoption(
+          attempt.current = await prepareGuestInertCaptureAdoption(
             session,
             session.identity!.userId,
             generation,
@@ -103,7 +110,7 @@ export function GuestAdoptionPanel({
       } else {
         if (!resumePublishedCapture) {
           if (!attempt.current)
-            attempt.current = await prepareGuestTripP1Adoption(
+            attempt.current = await prepareGuestInertCaptureAdoption(
               session,
               session.identity!.userId,
               generation,
@@ -118,8 +125,10 @@ export function GuestAdoptionPanel({
       }
       setLocked(false);
       setFinished(true);
-    } catch {
+    } catch (error) {
       if (!signal.aborted) {
+        if (error instanceof Error && error.message === "GUEST_CAPTURE_PUBLICATION_WON")
+          setCancelling(false);
         setFailed(true);
         if (!attempt.current && !resumePublishedCapture) setLocked(false);
       }

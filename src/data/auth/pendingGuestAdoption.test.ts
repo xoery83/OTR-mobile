@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 import { readPendingGuestAdoption } from "./pendingGuestAdoption";
 import { createAuthRepository } from "./authSessionRepository";
-const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn(), reconcile: vi.fn(), openingCancellation: vi.fn() }));
+const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn(), reconcile: vi.fn(), openingCancellation: vi.fn(), prepareCapture: vi.fn() }));
 vi.mock("./guestTripP1Adoption", () => ({ prepareGuestTripP1Adoption: prepared.resume }));
-const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), read: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
-vi.mock("./authRepository", () => ({ clearLocalSession: vi.fn(), readCommittedLocalPrincipal: m.principal, guestVerificationSession: { read: m.read, revoke: m.revoke } }));
+const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), read: vi.fn(), readUnstarted: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
+vi.mock("./authRepository", () => ({ clearLocalSession: vi.fn(), readCommittedLocalPrincipal: m.principal, guestVerificationSession: { read: m.read, readUnstartedForCleanup: m.readUnstarted, revoke: m.revoke } }));
 vi.mock("./guestAdoptionRecovery", () => ({ openGuestAdoptionRecovery: async () => ({ inspectPendingAttempts: async () => ({
   legacy: [...await m.inspect(), ...await prepared.inspect()],
   capture: prepared.capture(),
@@ -18,6 +18,9 @@ vi.mock("./guestCaptureCancellation", () => ({
     await prepared.openingCancellation();
     return { reconcile: prepared.reconcile };
   },
+}));
+vi.mock("./guestInertCaptureAdoption", () => ({
+  prepareGuestInertCaptureAdoption: prepared.prepareCapture,
 }));
 beforeEach(() => { vi.resetAllMocks(); prepared.inspect.mockResolvedValue([]); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -32,12 +35,13 @@ function fixture() {
   m.revoke.mockResolvedValue(undefined);
   return { preparation, prior, session, signal: new AbortController().signal };
 }
-it("routes an original Capture request to Session recovery without starting legacy publication", async () => {
+it("routes an original Capture request with a still-frozen source to Session recovery", async () => {
   const f = fixture();
   const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
   const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
   m.inspect.mockResolvedValue([]);
   prepared.capture.mockReturnValue({ binding, publicationRequested: true });
+  m.frozen.mockReturnValue(true);
   const pending = await readPendingGuestAdoption(f.signal);
   expect(pending).toEqual({
     session: f.session, generation: getAccountGeneration(), signal: f.signal, resumePublishedCapture: true,
@@ -71,6 +75,36 @@ it("does not reconcile a cancellation after the reader's generation changes", as
   prepared.openingCancellation.mockImplementationOnce(async () => advanceAccountGeneration());
   await expect(readPendingGuestAdoption(f.signal)).rejects.toThrow("Account changed");
   expect(prepared.reconcile).not.toHaveBeenCalled();
+});
+it("opens an existing inert Capture preparation without publishing on mount", async () => {
+  const f = fixture();
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
+  m.inspect.mockResolvedValue([]);
+  prepared.capture.mockReturnValue({
+    binding: { sourceGuestLocalId, targetAccountId, adoptionId },
+    publicationRequested: false, cancelRequested: false,
+  });
+  const attempt = { targetAccountId, canCancel: true, publish: vi.fn(), cancel: vi.fn() };
+  prepared.prepareCapture.mockResolvedValue(attempt);
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toMatchObject({ attempt, session: f.session });
+  expect(prepared.prepareCapture).toHaveBeenCalledExactlyOnceWith(
+    f.session, targetAccountId, getAccountGeneration(), f.signal,
+  );
+  expect(attempt.publish).not.toHaveBeenCalled();
+  expect(prepared.resume).not.toHaveBeenCalled();
+});
+it("lets normal sign-in resume a never-dispatched preparation after an older closed credential", async () => {
+  const f = fixture();
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
+  m.inspect.mockResolvedValue([]);
+  prepared.capture.mockReturnValue({
+    binding: { sourceGuestLocalId, targetAccountId, adoptionId },
+    publicationRequested: false, cancelRequested: false, canCancelLocally: true,
+  });
+  m.readUnstarted.mockResolvedValue({ status: "ABSENT" });
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
+  expect(m.read).not.toHaveBeenCalled();
+  expect(prepared.prepareCapture).not.toHaveBeenCalled();
 });
 it("reads the original target/attempt after restart without preflight or publication", async () => {
   const f = fixture();

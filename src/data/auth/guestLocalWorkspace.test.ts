@@ -3015,8 +3015,19 @@ it("seals current SQLite Trip/P1 and verified Capture originals into the existin
     checkFiles.mockRejectedValueOnce(Error("GUEST_CAPTURE_EXTERNAL_FILES_REQUIRE_RESTORE"));
     await expect(duplicate.assertCurrent()).rejects.toThrow("EXTERNAL_FILES_REQUIRE_RESTORE");
     await duplicate.resumeGuestBeforePublication();
+    advanceAccountGeneration();
+    const recovered = createGuestHandoffInventory({
+      openWorkspace: opener,
+      tripDrafts: createGuestTripDraftInventory(async () => {}),
+      p1Drafts: createGuestP1DraftInventory(async () => {}),
+    });
+    const previous = await recovered.prepareInertCapture(target, preparation);
+    expect(previous.scope.generation).toBeGreaterThan(handoff.scope.generation);
+    expect(previous.preparation).toEqual(preparation);
+    expect(previous.preflight).toEqual(preflight);
+    await previous.resumeGuestBeforePublication();
     checkFiles.mockRejectedValueOnce(Error("GUEST_CAPTURE_EXTERNAL_FILES_REQUIRE_RESTORE"));
-    await expect(renew.prepareInertCapture(target)).rejects.toThrow("EXTERNAL_FILES_REQUIRE_RESTORE");
+    await expect(recovered.prepareInertCapture(target, preparation)).rejects.toThrow("EXTERNAL_FILES_REQUIRE_RESTORE");
     expect(f.opened[0].sql.prepare("SELECT * FROM local_capture_payloads").all()).toEqual(before);
     expect(f.opened[0].sql.prepare("SELECT id,entity_id FROM sync_operations ORDER BY id").all()).toEqual(pending);
   } finally { await handoff.resumeGuestBeforePublication(); }

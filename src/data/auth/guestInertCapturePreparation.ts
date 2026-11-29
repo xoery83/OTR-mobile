@@ -1,3 +1,4 @@
+import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { guestAdoptionPreflightV2RequestSchema } from "@/domain/auth/guestAdoptionPreflight";
 import type { createGuestDatasetCensus } from "./guestDatasetCensus";
 import type { createGuestCaptureInventory } from "./guestCaptureInventory";
@@ -42,6 +43,7 @@ export async function prepareGuestInertCapture(
   },
   target: { adoptionId: string; targetAccountId: string },
   drafts: GuestCapturePreparation["drafts"],
+  originalPreparation?: GuestCapturePreparation,
 ) {
   const { scope, database, assertCurrent } = deps;
   const binding = guestCaptureBindingSchema.parse({ ...target, sourceGuestLocalId: scope.localId });
@@ -72,10 +74,14 @@ export async function prepareGuestInertCapture(
     inventorySha256: initial.inventorySha256, sqliteVersion: initial.sqliteVersion,
     registrySha256, totals, trips, cloudAuthority: false,
   }));
+  // The original generation is part of the sealed format; guards use today's scope.
+  const sourceGeneration = originalPreparation
+    ? guestCaptureHandoffSchema.parse((await readGuestCapturePreparation(originalPreparation)).manifest).sourceGeneration
+    : scope.generation;
   const manifest = await withAccountApplyGate(() => buildFrozenGuestCaptureManifest(database, {
     accountId: scope.localId, generation: scope.generation,
     assertCurrent, assertNoSubmissionFiles: deps.assertNoUnsupportedFiles,
-  }, source));
+  }, source, sourceGeneration));
   const pin = (values: { id: string; sha256: string; bytes: number }[]) =>
     canonicalGuestCapture(values.map(({ id, sha256, bytes }) => ({ id, sha256, bytes }))
       .sort((a, b) => a.id.localeCompare(b.id)));
@@ -98,6 +104,8 @@ export async function prepareGuestInertCapture(
       files: manifest.payloads.length, fileBytes: capture.verifiedBytes, liveDrafts: 0 },
   });
   const canonicalPreparation = canonicalGuestCapture(preparation);
+  if (originalPreparation && canonicalPreparation !== canonicalGuestCapture(originalPreparation))
+    throw Error("GUEST_CAPTURE_ORIGINAL_CHANGED");
   const qualifyPartition: GuestCapturePartitionQualifier = async (candidate) => {
     await assertCurrent();
     await deps.assertNoUnsupportedFiles();

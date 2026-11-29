@@ -377,8 +377,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
               try {
                 await accountSwitch.activateSession(session, generation, adoption.signal);
               } catch (error) {
-                if (adoption.resumePublishedCapture && !adoption.signal.aborted &&
-                    generation !== getAccountGeneration()) {
+                if (!adoption.signal.aborted && generation !== getAccountGeneration()) {
                   const { signal } = adoption;
                   setLoading(true);
                   try {
@@ -387,8 +386,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
                       await load(signal);
                       if (!signal.aborted)
                         setAdoption((current) => current === adoption ? null : current);
-                    } else if (pending.resumePublishedCapture &&
-                               pending.session.identity?.userId === session.identity?.userId) {
+                    } else if (pending.session.identity?.userId === session.identity?.userId) {
                       if (!signal.aborted)
                         setAdoption((current) => current === adoption ? pending : current);
                     } else {

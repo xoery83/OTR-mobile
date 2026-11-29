@@ -10,7 +10,7 @@ type Transport = Pick<ReturnType<typeof createGuestAdoptionTransport>["v2"],
 // Reuse the owning immutable checkpoint and the original finite in-app transport.
 // The caller freezes the Guest source and owns current Session verification.
 export function createGuestAdoptionV2Publication(
-  checkpoint: Pick<Checkpoint, "read" | "publicationRequest" | "beginPublication">,
+  checkpoint: Pick<Checkpoint, "read" | "publicationRequest" | "beginPublication" | "beginPreflight">,
   transport: Transport,
   assertCurrent: () => Promise<void>,
   assertFrozenBeforePublication: () => Promise<void> = assertCurrent,
@@ -46,7 +46,6 @@ export function createGuestAdoptionV2Publication(
           throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
         return recover();
       }
-      await assertFrozenBeforePublication();
       const { preparation, mapped } = await checkpoint.read();
       if (mapped) throw Error("GUEST_CAPTURE_ALREADY_PUBLISHED");
       if (
@@ -58,6 +57,8 @@ export function createGuestAdoptionV2Publication(
         throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
       const canonicalText = canonicalGuestCapture(preparation);
       const sha256 = await guestCaptureDigest(canonicalText);
+      await checkpoint.beginPreflight(assertFrozenBeforePublication);
+      await assertCurrent();
       const grant = await transport.preflight(preflight, confirmedTargetAccountId);
       await assertFrozenBeforePublication();
       const { planSha256 } = await transport.stage({

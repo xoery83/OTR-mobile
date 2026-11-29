@@ -13,7 +13,7 @@ import {
 import { guestVerificationSession, requireCommittedGuestPrincipal } from "./authRepository";
 import { verifyGuestSourceCheckpoint } from "./guestTripP1SourceSchema";
 import { guestCaptureBindingSchema, guestCapturePreparationSchema } from "./guestCapturePartition";
-import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
+import { assertNoV2PreparationHistoryConflict, createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { validateGuestAdoptionCancellationReceipt } from "@/domain/auth/guestAdoptionReceipt";
 import {
   guestAdoptionBindingSchema as binding,
@@ -32,7 +32,10 @@ const transitionSchema = binding.extend({
   checkpoint: z.enum(["PUBLISH_REQUESTED", "CANCELLED"]),
   preparationSha256: digest,
 });
-export type GuestRecoveryCheckpoint = "prepared" | "publish-requested" | "cancel-requested" | "cancelled" | "cancellation-receipt" | "capture-mapped" | "capture-restored";
+export type GuestRecoveryCheckpoint =
+  | "prepared" | "preflight-local" | "preflight-requested"
+  | "publish-requested" | "cancel-requested" | "cancelled"
+  | "cancellation-receipt" | "capture-mapped" | "capture-restored";
 export type GuestRecoveryFiles = {
   listAttempts(): Promise<string[]>;
   read(adoptionId: string, checkpoint: GuestRecoveryCheckpoint): Promise<string | null>;
@@ -94,8 +97,10 @@ export function createGuestAdoptionRecovery(deps: {
   async function readState(adoptionId: string, targetAccountId?: string) {
     coreUuid.parse(adoptionId);
     if (targetAccountId !== undefined) coreUuid.parse(targetAccountId);
-    const [raw, publish, cancelRequest, cancel, cancellation, captureMapped, captureRestored] = await Promise.all([
+    const [raw, localPreflight, requestedPreflight, publish, cancelRequest, cancel, cancellation, captureMapped, captureRestored] = await Promise.all([
       deps.files.read(adoptionId, "prepared"),
+      deps.files.read(adoptionId, "preflight-local"),
+      deps.files.read(adoptionId, "preflight-requested"),
       deps.files.read(adoptionId, "publish-requested"),
       deps.files.read(adoptionId, "cancel-requested"),
       deps.files.read(adoptionId, "cancelled"),
@@ -113,18 +118,23 @@ export function createGuestAdoptionRecovery(deps: {
         files: deps.files,
         assertCurrent: deps.assertGuest,
       });
-      const { requested, cancelRequested, cancelled } = await checkpoint.readLocalStatusWithinGate();
+      const { requested, cancelRequested, cancelled, canCancelLocally } =
+        await checkpoint.readLocalStatusWithinGate();
       if (cancelled) return null;
-      return { captureBinding, publicationRequested: requested !== null, cancelRequested };
+      return { captureBinding, publicationRequested: requested !== null, cancelRequested, canCancelLocally };
     }
     if (captureMapped !== null || captureRestored !== null)
       throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
     if (raw === null) {
-      if (publish !== null || cancelRequest !== null || cancel !== null || cancellation !== null)
+      if (requestedPreflight !== null || publish !== null ||
+          cancelRequest !== null || cancel !== null || cancellation !== null)
         throw Error("GUEST_ADOPTION_RECOVERY_ORPHAN");
+      if (localPreflight !== null)
+        await assertNoV2PreparationHistoryConflict(deps.files, scope.localId, adoptionId);
       return null;
     }
-    if (cancelRequest !== null) throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
+    if (localPreflight !== null || requestedPreflight !== null || cancelRequest !== null)
+      throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
     const prepared = await checkedPreparation(raw, adoptionId, targetAccountId);
     for (const [text, checkpoint] of [
       [publish, "PUBLISH_REQUESTED"],
@@ -173,6 +183,7 @@ export function createGuestAdoptionRecovery(deps: {
         binding: z.infer<typeof guestCaptureBindingSchema>;
         publicationRequested: boolean;
         cancelRequested: boolean;
+        canCancelLocally: boolean;
       } | null = null;
       for (const id of await deps.files.listAttempts()) {
         const state = await readState(id);
@@ -182,6 +193,7 @@ export function createGuestAdoptionRecovery(deps: {
             binding: state.captureBinding,
             publicationRequested: state.publicationRequested,
             cancelRequested: state.cancelRequested,
+            canCancelLocally: state.canCancelLocally,
           };
         } else if (state && state.nextAction !== "REMAIN_GUEST") {
           legacy.push(state);
@@ -262,6 +274,13 @@ export function createGuestAdoptionRecovery(deps: {
     },
     inspectPublicationRequests() {
       return pinned(async () => (await scan()).publications);
+    },
+    // The caller already owns the Account apply gate while admitting a new v2 attempt.
+    async isRetiredLegacyAttemptWithinGate(adoptionId: string) {
+      await deps.assertGuest();
+      const state = await readState(adoptionId);
+      await deps.assertGuest();
+      return state !== null && "nextAction" in state && state.nextAction === "REMAIN_GUEST";
     },
     inspectPendingAttempts() {
       return pinned(async () => {
