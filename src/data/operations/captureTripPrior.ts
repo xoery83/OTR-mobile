@@ -42,10 +42,12 @@ export async function listCaptureTripPriors(
   }
   const cached = await (await readLocalTripDiscoveryRepository()).readMerged();
   await assertAccountRequestContext(scope, requireActiveUserId);
-  // Local edits win. Discovery supplies labels only; Source still qualifies authority.
+  // Local edits win. Discovery supplies display metadata only; Source still qualifies authority.
   return [
     ...new Map(
-      [...cached.trips, ...trips].map(({ id, name }) => [id, { id, name }]),
+      [...cached.trips, ...trips].map(({ id, name, startDate, endDate, createdAt }) =>
+        [id, { id, name, startDate, endDate, createdAt }],
+      ),
     ).values(),
   ];
 }

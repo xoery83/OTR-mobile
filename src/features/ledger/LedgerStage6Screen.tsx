@@ -50,7 +50,7 @@ import PagerView from "react-native-pager-view";
 
 import { useTripView } from "@/features/day-feed/TripViewContext";
 import { AppIcon } from "@/components/AppIcon";
-import { TripChoiceRow } from "@/components/TripChoiceRow";
+import { TripChoiceRow, TripPickerSearch, TripPickerSectionTitle, TripPickerStatus } from "@/components/TripChoiceRow";
 import { visual as cv } from "@/ui/visual";
 import { GlobalMenu } from "@/components/GlobalMenu";
 import {
@@ -1758,16 +1758,7 @@ export function LedgerJourneyPickerFields({
   const dismissal = useSheetScrollDismissal(hosted);
   return (
     <View style={styles.picker}>
-      <TextInput
-        accessibilityLabel={t("ledger.searchJourneys")}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={onQuery}
-        placeholder={t("ledger.searchJourneys")}
-        returnKeyType="search"
-        style={styles.search}
-        value={query}
-      />
+      <TripPickerSearch label={t("ledger.searchJourneys")} value={query} onChangeText={onQuery} />
       <SectionList
         {...dismissal}
         automaticallyAdjustKeyboardInsets={hosted}
@@ -1779,7 +1770,7 @@ export function LedgerJourneyPickerFields({
           <Text style={styles.empty}>{t("ledger.noMatchingJourneys")}</Text>
         }
         renderSectionHeader={({ section }) => (
-          <Text style={styles.journeySectionTitle}>
+          <TripPickerSectionTitle>
             {t(
               section.title === "Active"
                 ? "ledger.active"
@@ -1787,7 +1778,7 @@ export function LedgerJourneyPickerFields({
                   ? "ledger.upcoming"
                   : "ledger.past",
             )}
-          </Text>
+          </TripPickerSectionTitle>
         )}
         renderItem={({ item }) => {
           const selected = item.journeyId === selectedJourney;
@@ -1861,38 +1852,8 @@ function JourneyRow({
 
 function JourneyStatusTag({ status }: { status: "ACTIVE" | "UPCOMING" | "PAST" }) {
   useUiLocale();
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View
-      style={[
-        styles.journeyStatusTag,
-        status === "ACTIVE"
-          ? styles.activeStatus
-          : status === "UPCOMING"
-            ? styles.upcomingStatus
-            : styles.pastStatus,
-      ]}
-    >
-      <Text
-        style={[
-          styles.journeyStatusText,
-          status === "ACTIVE"
-            ? styles.activeStatusText
-            : status === "UPCOMING"
-              ? styles.upcomingStatusText
-              : styles.pastStatusText,
-        ]}
-      >
-        {t(
-          status === "ACTIVE"
-            ? "ledger.active"
-            : status === "UPCOMING"
-              ? "ledger.upcoming"
-              : "ledger.past",
-        )}
-      </Text>
-    </View>
-  );
+  const key = status === "ACTIVE" ? "active" : status === "UPCOMING" ? "upcoming" : "past";
+  return <TripPickerStatus status={key} label={t(`ledger.${key}`)} />;
 }
 
 function DebugRow({
@@ -2359,16 +2320,6 @@ const createStyles = (colors: UiColors) => {
       padding: 14,
     },
     picker: { backgroundColor: colors.background, flex: 1 },
-    search: {
-      backgroundColor: colors.separator,
-      borderRadius: 10,
-      color: colors.textPrimary,
-      fontSize: 16,
-      marginHorizontal: 16,
-      marginVertical: 10,
-      minHeight: 44,
-      paddingHorizontal: 12,
-    },
     pickerList: { padding: 16, paddingBottom: 40 },
     journeySectionTitle: {
       backgroundColor: colors.background,
@@ -2385,13 +2336,6 @@ const createStyles = (colors: UiColors) => {
       gap: 5,
       marginTop: 4,
     },
-    journeyStatusTag: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3 },
-    journeyStatusText: { fontSize: 10, fontWeight: "800" },
-    activeStatus: { backgroundColor: colors.successSurface },
-    activeStatusText: { color: colors.success },
-    upcomingStatus: { backgroundColor: colors.infoSurface },
-    upcomingStatusText: { color: colors.info },
-    pastStatus: { backgroundColor: colors.separator },
-    pastStatusText: { color: colors.textSecondary },
+
   });
 };

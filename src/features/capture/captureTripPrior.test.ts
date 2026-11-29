@@ -71,7 +71,7 @@ it("Activity scope labels can use the authorized local catalog without an extra 
       await listCaptureTripPriors(await captureAccountScope(f.getAccount), {
         refresh: false,
       }),
-    ).toContainEqual({ id: tripId, name: "Actual Trip" });
+    ).toContainEqual(expect.objectContaining({ id: tripId, name: "Actual Trip", startDate: null, endDate: null }));
     expect(refreshTripDiscoveryCache).not.toHaveBeenCalled();
   } finally {
     if (before === undefined)

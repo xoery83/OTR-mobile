@@ -33,14 +33,19 @@ vi.mock("@/components/SheetHost", () => ({
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "SheetScrollView" }));
-vi.mock("@/components/TripChoiceRow", () => ({ TripChoiceRow: "TripChoiceRow" }));
+vi.mock("@/components/TripChoiceRow", () => ({
+  TripChoiceRow: "TripChoiceRow",
+  TripPickerSearch: "TripPickerSearch",
+  TripPickerSectionTitle: "TripPickerSectionTitle",
+  TripPickerStatus: "TripPickerStatus",
+}));
 vi.mock("@/features/documents/DocumentSearchFilterFields", () => ({ DocumentSearchFilterFields: "FilterFields" }));
 vi.mock("@/features/capture/captureTripPrior", () => ({
   listCaptureTripPriors: vi.fn(),
   readCaptureTripPrior: qa.readPrior,
 }));
 vi.mock("@/ui/controls", () => ({ UiEmptyMessage: "EmptyMessage", UiText: "Text" }));
-vi.mock("@/ui/forms", () => ({ UiTextInput: "Input" }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 
 afterEach(() => {
@@ -89,18 +94,29 @@ it("clears Trip selection busy state during close so an interrupted close can be
   qa.invocation = openDocumentsTripPicker(picker);
   const setSelecting = vi.fn();
   const render = (selecting: boolean, query = "") => {
-    qa.useState.mockReturnValueOnce([[trip], vi.fn()]);
+    qa.useState.mockReturnValueOnce([[
+      { ...trip, startDate: null, endDate: null, createdAt: null },
+      { id: "past", name: "Past Test", startDate: "2000-01-01", endDate: "2000-01-03", createdAt: null },
+    ], vi.fn()]);
     qa.useState.mockReturnValueOnce([false, vi.fn()]);
     qa.useState.mockReturnValueOnce([selecting, setSelecting]);
     qa.useState.mockReturnValueOnce([query, vi.fn()]);
     const choiceList = DocumentsTripPickerRoute().props.children;
-    const list = choiceList.type(choiceList.props).props.children[1];
+    const content = choiceList.type(choiceList.props);
+    const list = content.type(content.props).props.children.props.children.props.children[1];
     return list.props.children;
   };
   let resolvePrior: (value: typeof trip) => void = () => {};
   qa.readPrior.mockReturnValueOnce(new Promise<typeof trip>((resolve) => { resolvePrior = resolve; }));
   expect(render(false, "missing").props.children).toBe("No matching Trips.");
-  const matched = render(false, "TRIP")[0];
+  const undated = render(false, "TRIP").filter(Boolean)[0];
+  expect(undated.props.children[0].props.children).toBe("Dates to be decided");
+  const matched = undated.props.children[1];
+  const past = render(false, "Past Test").filter(Boolean)[0];
+  expect(past.props.children[0].props.children).toBe("Past");
+  expect(past.props.children[1].props.status.props.status).toBe("past");
+  expect(past.props.children[1].props.children.props.children).toMatch(/2000/);
+  const selectedRow = () => render(false, "Trip").filter(Boolean)[0].props.children[1];
   expect(matched.props.selected).toBe(true);
   matched.props.onPress();
   // A cancel starts and is interrupted while the prior read is outstanding.
@@ -116,14 +132,14 @@ it("clears Trip selection busy state during close so an interrupted close can be
     qa.exitAttempt += 1;
     qa.exitPending = true;
   });
-  render(false)[0].props.onPress();
+  selectedRow().props.onPress();
   await Promise.resolve();
   expect(setSelecting.mock.calls).toEqual([[true], [false]]);
-  expect(render(false)[0].props.disabled).toBe(true);
+  expect(selectedRow().props.disabled).toBe(true);
   expect(picker.select).not.toHaveBeenCalled();
 
   qa.exitPending = false;
-  const retry = render(false)[0];
+  const retry = selectedRow();
   expect(retry.props.disabled).toBe(false);
   retry.props.onPress();
   await Promise.resolve();

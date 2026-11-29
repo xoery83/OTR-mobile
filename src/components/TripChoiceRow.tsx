@@ -2,9 +2,54 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { AppIcon } from "./AppIcon";
 import { UiText } from "@/ui/controls";
+import { UiTextInput } from "@/ui/forms";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { visual } from "@/ui/visual";
+
+export function TripPickerSearch({ label, value, onChangeText }: {
+  label: string;
+  value: string;
+  onChangeText(value: string): void;
+}) {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <UiTextInput
+      accessibilityLabel={label}
+      autoCapitalize="none"
+      autoCorrect={false}
+      onChangeText={onChangeText}
+      placeholder={label}
+      returnKeyType="search"
+      style={styles.search}
+      value={value}
+      variant="bare"
+    />
+  );
+}
+
+export function TripPickerSectionTitle({ children }: { children: string }) {
+  const styles = useThemedStyles(createStyles);
+  return <UiText accessibilityRole="header" style={styles.sectionTitle}>{children}</UiText>;
+}
+
+export function TripPickerStatus({ status, label }: {
+  status: "active" | "upcoming" | "past";
+  label: string;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
+  const [backgroundColor, color] = {
+    active: [colors.successSurface, colors.success],
+    upcoming: [colors.infoSurface, colors.info],
+    past: [colors.separator, colors.textSecondary],
+  }[status];
+  return (
+    <View style={[styles.tag, { backgroundColor }]}>
+      <UiText style={[styles.tagText, { color }]}>{label}</UiText>
+    </View>
+  );
+}
 
 export function TripChoiceRow({
   title,
@@ -52,6 +97,25 @@ export function TripChoiceRow({
 }
 
 const createStyles = (colors: UiColors) => StyleSheet.create({
+  search: {
+    backgroundColor: colors.separator,
+    borderRadius: 10,
+    fontSize: 16,
+    marginHorizontal: visual.space.page,
+    marginVertical: 10,
+    minHeight: 44,
+    paddingHorizontal: 12,
+  },
+  sectionTitle: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: "800",
+    paddingBottom: 7,
+    paddingTop: 12,
+    textTransform: "uppercase",
+  },
+  tag: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3 },
+  tagText: { fontSize: 10, fontWeight: "800" },
   row: {
     alignItems: "center",
     backgroundColor: colors.surface,
