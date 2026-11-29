@@ -1,19 +1,46 @@
-import { View, StyleSheet } from "react-native";
+import { useState } from "react";
+import { Linking, View, StyleSheet } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
+import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
-// Discovery only. No address, provider connection or authorization is fabricated.
+function AiConnectionOptions() {
+  useUiLocale();
+  const [error, setError] = useState(false);
+  const styles = useThemedStyles(createStyles);
+
+  async function openPlatform(url: "https://chatgpt.com/" | "https://claude.ai/") {
+    setError(false);
+    try {
+      await Linking.openURL(url);
+    } catch {
+      setError(true);
+    }
+  }
+
+  return (
+    <>
+      <UiText style={styles.detail}>{t("capture.connections.manageAuthorization")}</UiText>
+      <UiButton label={t("capture.connections.openChatGPT")} onPress={() => void openPlatform("https://chatgpt.com/")} />
+      <UiButton variant="secondary" label={t("capture.connections.openClaude")} onPress={() => void openPlatform("https://claude.ai/")} />
+      {error ? (
+        <UiText accessibilityRole="alert" style={styles.detail}>{t("capture.connections.openFailed")}</UiText>
+      ) : null}
+    </>
+  );
+}
 export function CaptureConnections({
   page,
   onBack,
 }: {
   page: "email" | "ai";
-  onBack(): void;
+  onBack?(): void;
 }) {
+  useUiLocale();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   return (
@@ -49,32 +76,11 @@ export function CaptureConnections({
             onPress={() => undefined}
           />
         </>
-      ) : (
-        <>
-          <View style={styles.row}>
-            <AppIcon name="link" size={24} color={colors.accent} />
-            <View style={styles.copy}>
-              <UiText style={styles.title}>{t("capture.connections.plugins")}</UiText>
-              <UiText style={styles.detail}>
-                {t("capture.connections.notConnected")}
-              </UiText>
-            </View>
-          </View>
-          <UiButton
-            label={t("capture.connections.connectAI")}
-            disabled
-            onPress={() => undefined}
-          />
-        </>
-      )}
-      <UiText style={styles.detail}>
-        {t(
-          page === "email"
-            ? "capture.composer.emailUnavailable"
-            : "capture.composer.aiUnavailable",
-        )}
-      </UiText>
-      <UiButton variant="text" label={t("common.back")} onPress={onBack} />
+      ) : <AiConnectionOptions />}
+      {page === "email" ? (
+        <UiText style={styles.detail}>{t("capture.composer.emailUnavailable")}</UiText>
+      ) : null}
+      {onBack ? <UiButton variant="text" label={t("common.back")} onPress={onBack} /> : null}
     </View>
   );
 }

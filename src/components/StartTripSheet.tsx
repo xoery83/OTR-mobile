@@ -123,7 +123,6 @@ export function StartTripChoices({
   const colors = useUiTheme();
   return (
     <View style={styles.content}>
-      <UiText style={styles.meta}>{t("createTripV2.startHint")}</UiText>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("actionIsland.importPlans")}

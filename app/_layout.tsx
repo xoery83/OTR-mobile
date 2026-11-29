@@ -445,6 +445,10 @@ export default function RootLayout() {
               options={{ headerShown: true, headerTitle: t("navigation.settings") }}
             />
             <Stack.Screen
+              name="settings-ai-connections"
+              options={{ headerShown: true, headerTitle: t("capture.composer.aiTitle") }}
+            />
+            <Stack.Screen
               name="settings-language"
               options={{ headerShown: true, headerTitle: t("navigation.language") }}
             />

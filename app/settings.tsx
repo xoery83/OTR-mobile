@@ -109,6 +109,11 @@ export default function SettingsRoute() {
           label={t(kind === "GUEST" ? "navigation.signIn" : "settings.manageAccount")}
           onPress={() => router.push(kind === "GUEST" ? "/foundation" : "/account")}
         />
+        <SettingRow
+          icon="link"
+          label={t("capture.composer.aiTitle")}
+          onPress={() => router.push("/settings-ai-connections")}
+        />
       </View>
       <AppleAccountConnection
         headingStyle={[styles.sectionTitle, { textTransform: "none" }]}

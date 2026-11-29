@@ -1123,19 +1123,19 @@ export const en = {
   "capture.connections.mailbox": "Email inbox",
   "capture.connections.notConnected": "Not connected",
   "capture.connections.connectMailbox": "Connect email inbox",
-  "capture.connections.plugins": "AI plugins",
-  "capture.connections.connectAI": "Connect an AI provider",
   "capture.connections.targetError":
     "Trips could not be loaded or selected. Your draft is retained.",
   "capture.composer.emailInstruction": "Forward or connect your email",
   "capture.composer.aiInstruction": "Explore AI connections",
   "capture.composer.emailTitle": "Email Import",
   "capture.composer.aiTitle": "AI Connections",
+  "capture.connections.manageAuthorization": "Manage your OTR authorization in the AI platform.",
+  "capture.connections.openChatGPT": "Open ChatGPT",
+  "capture.connections.openClaude": "Open Claude",
+  "capture.connections.openFailed": "Could not open the AI platform. Try again.",
   "capture.composer.contextTitle": "Import target",
   "capture.composer.emailUnavailable":
     "Email forwarding and mailbox connections are not available in this build. No forwarding address is configured by this screen.",
-  "capture.composer.aiUnavailable":
-    "AI connections are not available in this build. No provider connection or automatic import is active here.",
   "capture.composer.contextUnavailable":
     "Changing the target of this draft is not available yet. You can close this panel and open Import from the intended trip.",
   "capture.composer.voiceUnavailable":
@@ -1449,7 +1449,6 @@ export const en = {
     "Trip details aren't editable right now. Showing content saved on this device.",
   "createTripV2.customRequired":
     "Add this place as a custom destination to keep its name.",
-  "createTripV2.startHint": "How would you like to get started?",
   "createTripV2.importHint": "Add travel plans from emails, files, photos or links.",
   "createTripV2.manualHint": "Start with a name and build your trip at your own pace.",
   "createTripV2.title": "Create Trip",
@@ -4816,18 +4815,18 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.connections.mailbox": "电子邮箱",
   "capture.connections.notConnected": "未连接",
   "capture.connections.connectMailbox": "连接电子邮箱",
-  "capture.connections.plugins": "AI 插件",
-  "capture.connections.connectAI": "连接 AI 服务",
   "capture.connections.targetError": "暂时无法加载或选择旅行。草稿已保留。",
   "capture.composer.emailInstruction": "转发邮件或连接邮箱",
   "capture.composer.aiInstruction": "查看 AI 连接",
   "capture.composer.emailTitle": "邮件导入",
   "capture.composer.aiTitle": "AI 连接",
+  "capture.connections.manageAuthorization": "请在 AI 平台中管理已有的 OTR 授权。",
+  "capture.connections.openChatGPT": "打开 ChatGPT",
+  "capture.connections.openClaude": "打开 Claude",
+  "capture.connections.openFailed": "暂时无法打开 AI 平台，请重试。",
   "capture.composer.contextTitle": "导入目标",
   "capture.composer.emailUnavailable":
     "此版本尚不支持邮件转发和邮箱连接。本页面未配置转发地址。",
-  "capture.composer.aiUnavailable":
-    "此版本尚不支持 AI 连接。此处没有已启用的服务商连接或自动导入。",
   "capture.composer.contextUnavailable":
     "暂不支持更改此草稿的目标。你可以关闭面板，从目标旅行重新打开导入。",
   "capture.composer.voiceUnavailable": "暂不支持应用内语音输入，可以使用键盘听写。",
@@ -5128,7 +5127,6 @@ export const zhHans: Record<MessageKey, string> = {
   "myTrips.cachedDetails": "此设备已保存旅行摘要，打开后可查看当前可用内容。",
   "tripHome.metadataEditUnavailable": "旅行资料暂不可编辑，当前显示此设备已保存的内容。",
   "createTripV2.customRequired": "请添加为自定义目的地以保留这个地点名称。",
-  "createTripV2.startHint": "你想从哪一步开始？",
   "createTripV2.importHint": "从邮件、文件、照片或链接添加旅行安排。",
   "createTripV2.manualHint": "从旅行名称开始，按自己的节奏安排行程。",
   "createTripV2.title": "创建旅行",
