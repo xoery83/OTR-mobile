@@ -38,7 +38,7 @@ import {
   coreHashValue,
   validateCoreReadCollection,
 } from "../../domain/trip/tripCoreV2Read";
-import type { CoreReceiptProjection } from "../../domain/trip/tripCoreV2Receipt";
+import type { CoreReceipt, CoreReceiptProjection } from "../../domain/trip/tripCoreV2Receipt";
 import { validateCoreReceipt } from "../../domain/trip/tripCoreV2Receipt";
 import {
   emptyCoreGraph,
@@ -2241,6 +2241,41 @@ export function createTripCoreV2Repository(
       command: validateCoreCommand(JSON.parse(r.canonical_intent_text)),
     }));
   }
+  function coversExpenseRelation(receipt: CoreReceipt, graph: CoreGraph) {
+    const edge = receipt.targetVector.find((entry) => entry.kind === "EXPENSE_LINK");
+    const item = receipt.targetVector.find((entry) => entry.kind === "ITEM");
+    if (!edge || !item || item.committedRevision === null) return false;
+    // Expense edges are mirrored as relations and use revision 1 while present.
+    const present = graph.expense_links.some((row) => row.id === edge.id);
+    const matches = receipt.command === "LINK_EXPENSE"
+      ? edge.committedRevision === 1 && present
+      : edge.committedRevision === null && !present;
+    return matches && graph.itinerary_events.some((row) =>
+      row.id === item.id && Number(row.semantic_revision) >= item.committedRevision!);
+  }
+  async function canReconcileExpenseReceipt(ctx: AccountRequestContext, graph: CoreGraph) {
+    await assertContext(ctx);
+    await scope(ctx);
+    const receipts = await database.getAllAsync<{ body_json: string }>(
+      `SELECT r.body_json FROM trip_core_pending_intents i
+       JOIN trip_core_trip_core_command_receipts r USING (account_id,trip_id,operation_id,intent_sha256)
+       WHERE i.account_id=? AND i.trip_id=? AND i.state='APPLIED' AND i.reconciled_revision IS NULL
+         AND json_extract(i.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE')`,
+      ctx.accountId,
+      ctx.tripId,
+    );
+    let covered = false;
+    for (const { body_json } of receipts) {
+      const receipt = await validateCoreReceipt(JSON.parse(body_json), hash);
+      if (coversExpenseRelation(receipt, graph)) {
+        covered = true;
+        break;
+      }
+    }
+    await scope(ctx);
+    await assertContext(ctx);
+    return covered;
+  }
   async function beginRefresh(
     ctx: AccountRequestContext,
     accessRevision: number,
@@ -2373,18 +2408,20 @@ export function createTripCoreV2Repository(
           const receipt = await validateCoreReceipt(JSON.parse(r.body_json), hash);
           if (!["APPLIED", "NO_CHANGE"].includes(receipt.outcome)) continue;
           const material = [...receipt.result.created, ...receipt.result.changed];
-          const covered = receipt.targetVector
-            .filter((v) => material.some((r) => r.kind === v.kind && r.id === v.id))
-            .every(
-              (v) =>
-                v.committedRevision !== null &&
-                validated.records.some(
+          const expenseRelation =
+            receipt.command === "LINK_EXPENSE" || receipt.command === "UNLINK_EXPENSE";
+          const covered = expenseRelation
+            ? coversExpenseRelation(receipt, validated.graph)
+            : receipt.targetVector
+              .filter((v) => material.some((r) => r.kind === v.kind && r.id === v.id))
+              .every((v) =>
+                v.committedRevision !== null && validated.records.some(
                   (record) =>
                     record.kind === v.kind &&
                     record.id === v.id &&
                     record.revision >= v.committedRevision!,
                 ),
-            );
+              );
           if (covered)
             await database.runAsync(
               "UPDATE trip_core_pending_intents SET reconciled_revision=? WHERE account_id=? AND trip_id=? AND operation_id=?",
@@ -2928,6 +2965,7 @@ export function createTripCoreV2Repository(
     readGraph,
     manualReadSnapshot,
     acceptedSnapshot,
+    canReconcileExpenseReceipt,
     readAcceptedPeopleConnections,
     combinedSnapshot,
     readLocalCombinedWithinTransaction,

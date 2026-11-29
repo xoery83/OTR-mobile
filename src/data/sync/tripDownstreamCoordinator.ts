@@ -17,12 +17,12 @@ import {
   subscribeAccountGeneration,
 } from "../auth/accountGeneration";
 
-// A validated unchanged collection does not rewrite SQLite or disturb pending work.
+// A validated unchanged collection only needs reinstallation for an unreconciled expense receipt.
 export async function refreshCoreDownstream(
   core: Pick<
     ReturnType<typeof createTripCoreV2Repository>,
     "acceptedSnapshot" | "refresh"
-  >,
+  > & Partial<Pick<ReturnType<typeof createTripCoreV2Repository>, "canReconcileExpenseReceipt">>,
   context: AccountRequestContext,
   transport: CoreReadTransport,
   readAccessLoss?: ReturnType<typeof createMemberAccessLossAdapter>,
@@ -46,14 +46,15 @@ export async function refreshCoreDownstream(
   const m = result.manifest,
     c = before?.certificate;
   if (
-    c &&
+    before && c &&
     c.epoch === m.epoch &&
     coreRevision.parse(JSON.parse(c.revision)) === m.revision &&
     c.access_revision === m.accessRevision &&
     c.roster_hash === m.participatingRosterHash &&
     c.actor_person_binding_hash === m.actorPersonBindingHash &&
     c.ordinary_order_version === (m.ordinaryOrderVersion ?? 0) &&
-    (c.flight_journey_version ?? 0) === (m.flightJourneyVersion ?? 0)
+    (c.flight_journey_version ?? 0) === (m.flightJourneyVersion ?? 0) &&
+    !(await core.canReconcileExpenseReceipt?.(context, before.graph))
   )
     return false;
   await core.refresh(context, { collection: async () => result });

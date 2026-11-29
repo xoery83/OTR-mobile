@@ -221,6 +221,63 @@ it("queues expense relations with fresh CAS, and uses the owning Item rather tha
   expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
     pending: null, needsReview: true,
   });
+  async function applyExpenseReceipt(input: typeof command, graph: typeof accepted) {
+    const receipt = await executeCoreCommandV2({
+      withLockedCommand: async (_scope, work) => work({
+        actor,
+        readReceipt: async () => null,
+        hasLegacyOperation: async () => false,
+        canReadReceipt: async () => true,
+        enabledCommands: async () => ["LINK_EXPENSE", "UNLINK_EXPENSE"],
+        readLockedGraph: async () => graph,
+        verifyAdmission: async () => undefined,
+        verifyExpenseLink: async () => proof,
+        lifecycleGraphHash: async () => undefined,
+        commit: async () => randomUUID(),
+      }),
+    }, account, trip, input, hash, () => stamp);
+    if (receipt.projection !== "FULL") throw Error("FULL_REQUIRED");
+    expect(receipt.receipt.outcome).toBe("APPLIED");
+    await f.repo.applyReceipt(ctx, receipt.receipt);
+  }
+  await applyExpenseReceipt(command, accepted);
+  // A newer Item alone is insufficient if the expected link has not arrived.
+  await install({ ...linked.graph, expense_links: [] }, 4);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({ pending: operationId });
+  const { refreshCoreDownstream } = await import("../sync/tripDownstreamCoordinator");
+  const missingLink = await buildCoreActorCollection({ ...linked.graph, expense_links: [] }, actor,
+    { epoch, revision: 4, accessRevision: 1, generatedAt: stamp },
+    [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+    hash, [], [expenseId]);
+  const unchangedMissing = { collection: async () => missingLink };
+  expect(await refreshCoreDownstream(f.repo, ctx, unchangedMissing)).toBe(false);
+  expect(await refreshCoreDownstream(f.repo, ctx, unchangedMissing)).toBe(false);
+  await install(linked.graph, 5);
+  // Model an installed older client that accepted the same collection but left the receipt pending.
+  f.sql.prepare("UPDATE trip_core_pending_intents SET reconciled_revision=NULL WHERE operation_id=?")
+    .run(operationId);
+  const acceptedLink = await buildCoreActorCollection(linked.graph, actor,
+    { epoch, revision: 5, accessRevision: 1, generatedAt: stamp },
+    [{ person_id: person, account_id: account, active: true, participating: true, revision: 1 }],
+    hash, [], [expenseId]);
+  const sameRevision = { collection: async () => acceptedLink };
+  expect(await refreshCoreDownstream(f.repo, ctx, sameRevision)).toBe(true);
+  expect(await refreshCoreDownstream(f.repo, ctx, sameRevision)).toBe(false);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+    pending: null, choices: expect.arrayContaining([expect.objectContaining({ expenseId, linkId })]),
+  });
+  const originalUnlinkId = await f.repo.enqueueExpenseItemRelation(ctx, item, { ...initial, linkId, itemRevision: 2 });
+  const originalUnlink = (await f.repo.pending(ctx, originalUnlinkId))[0].command;
+  await applyExpenseReceipt(originalUnlink, linked.graph);
+  const withoutLink = applyCoreCommand(linked.graph, originalUnlink, actor, stamp, false,
+    undefined, false, undefined, undefined, proof).graph;
+  // An advanced Item still cannot reconcile UNLINK while the same edge remains visible.
+  await install({ ...withoutLink, expense_links: linked.graph.expense_links }, 6);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({ pending: originalUnlinkId });
+  await install(withoutLink, 7);
+  expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+    pending: null, choices: expect.arrayContaining([expect.objectContaining({ expenseId, linkId: null })]),
+  });
   const folder = mkdtempSync(join(tmpdir(), "otr-r15-"));
   folders.push(folder);
   const path = join(folder, "cold.sqlite");
