@@ -1480,7 +1480,8 @@ function LocalTripContent({
           }}
         />
       ) : null}
-      {!selected && serverParentPeopleEnabled ? (
+      {serverParentPeopleEnabled &&
+        (!selected || (guest === false && selected.serverId === selected.id && !peopleAuthoringContext)) ? (
         <ServerParentTripPeople
           showInvitation={guest === false}
           tripId={metadata.id}

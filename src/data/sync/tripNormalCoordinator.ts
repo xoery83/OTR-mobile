@@ -302,6 +302,15 @@ export function createNativeNormalTripSyncRunner(
                   throw Error("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
                 if (!instructionSubmissionEnabled())
                   throw Error("CORE_INSTRUCTION_SYNC_CLOSED");
+              } else if (command.command === "SET_FLIGHT_JOURNEY") {
+                const snapshot = await core.acceptedSnapshot(context);
+                await assertAccountRequestContext(account, requireActiveUserId);
+                if (!snapshot || snapshot.certificate.flight_journey_version !== 1 ||
+                    !snapshot.actor.active || !snapshot.actor.personId ||
+                    snapshot.actor.accountId !== context.accountId ||
+                    snapshot.actor.tripId !== context.tripId)
+                  throw Error("CORE_FLIGHT_JOURNEY_DEPENDENCY_PENDING");
+                // Worker and server validate service enablement and the full affected CAS vector.
               } else if (!local?.create_operation_id && isNormalManualCreate(command)) {
                 const snapshot = await core.acceptedSnapshot(context);
                 await assertAccountRequestContext(context, requireActiveUserId);
@@ -399,7 +408,8 @@ export function createNativeNormalTripSyncRunner(
             (item) => item.command.operationId === target.operationId,
           );
           if (intent?.state === "APPLIED") {
-            const row = isManualDocumentTitleEdit(intent.command)
+            const row = isManualDocumentTitleEdit(intent.command) ||
+              intent.command.command === "SET_FLIGHT_JOURNEY"
               ? null
               : await database.getFirstAsync<{
                   create_operation_id: string;
@@ -416,6 +426,7 @@ export function createNativeNormalTripSyncRunner(
               if (
                 !isReviewedSourceCreate(command) &&
                 !isManualAcceptedEditCommand(command) &&
+                command.command !== "SET_FLIGHT_JOURNEY" &&
                 !isManualInstructionEditCommand(command) &&
                 !isManualLocalDocumentCommand(command) &&
                 !isNormalManualCreate(command) &&

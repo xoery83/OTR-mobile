@@ -1349,7 +1349,7 @@ function instructionQueueRow(f: ReturnType<typeof fixture>) {
   };
 }
 
-it("selects the independent Flight Journey operation from the original Trip queue", async () => {
+it("selects the independent Flight Journey operation without original Trip CREATE lineage", async () => {
   const f = fixture();
   const operationId = randomUUID();
   const journeyId = randomUUID();
@@ -1368,7 +1368,7 @@ it("selects the independent Flight Journey operation from the original Trip queu
     ],
     payload: { itemIds },
   };
-  f.deps.database.getAllAsync.mockResolvedValueOnce([
+  f.deps.database.getAllAsync.mockReset().mockResolvedValueOnce([]).mockResolvedValue([
     {
       id: operationId,
       trip_id: f.tripId,

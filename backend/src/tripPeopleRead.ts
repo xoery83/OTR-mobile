@@ -1,8 +1,11 @@
 import { z } from "zod";
-import { coreUuid, coreHash } from "../../src/domain/trip/tripCoreV2";
+import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
+import { rosterSnapshotSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import type { CorePgLease } from "./tripCoreV2PgStorage";
+
+export { rosterSnapshotSchema };
 
 const rowSchema = z.strictObject({
   personId: coreUuid,
@@ -15,37 +18,6 @@ const rowSchema = z.strictObject({
   participationActive: z.boolean(),
   participationRevision: z.number().int().nonnegative().safe(),
 });
-const personSchema = z
-  .strictObject({
-    personId: coreUuid,
-    ledgerMemberId: coreUuid.nullable(),
-    memberMappingStatus: z.enum(["VERIFIED", "UNAVAILABLE"]),
-    mappingReasonCode: z.string().min(1).nullable(),
-    displayName: z.string(),
-    role: z.enum(["OWNER", "ORGANIZER", "MEMBER"]).nullable(),
-    participationActive: z.boolean().nullable(),
-    participationRevision: z.number().int().nonnegative().safe().nullable(),
-  })
-  .refine((p) =>
-    p.memberMappingStatus === "VERIFIED"
-      ? p.ledgerMemberId !== null && p.mappingReasonCode === null
-      : p.ledgerMemberId === null && p.mappingReasonCode !== null,
-  );
-export const rosterSnapshotSchema = z
-  .strictObject({
-    tripId: coreUuid,
-    actorAccountId: coreUuid,
-    rosterHash: coreHash,
-    complete: z.boolean(),
-    memberMappingsComplete: z.boolean(),
-    memberMappingHash: coreHash,
-    people: z.array(personSchema).max(20000),
-  })
-  .refine(
-    (r) =>
-      r.memberMappingsComplete ===
-      r.people.every((p) => p.memberMappingStatus === "VERIFIED"),
-  );
 export async function readRosterRows(lease: CorePgLease, actor: string, trip: string) {
   return z
     .array(rowSchema)
@@ -152,6 +124,7 @@ export async function tripPeopleBoundary(
   actor: string,
   canRead: (actor: string, trip: string) => Promise<boolean>,
   read?: { people?(actor: string, trip: string): Promise<unknown> },
+  existingPersonV2?: true,
 ) {
   const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
@@ -180,7 +153,13 @@ export async function tripPeopleBoundary(
     const result = rosterSnapshotSchema.parse(await read.people(actor, match[1]));
     if (result.actorAccountId !== actor || result.tripId !== match[1])
       return fail(503, "RESULT_MISMATCH");
-    return reply(200, result);
+    return reply(200, {
+      ...result,
+      ...(existingPersonV2 === true &&
+      request.headers.get("OTR-Person-Create-Version") === "2"
+        ? { existingPersonV2 }
+        : {}),
+    });
   } catch (error) {
     return error instanceof Error && error.message === "NOT_VISIBLE"
       ? fail(403, "NOT_VISIBLE")

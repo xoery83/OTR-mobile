@@ -696,7 +696,7 @@ it("normal standalone P2 needs neither explicit QA config nor a P2-specific flag
     accountId: a,
     newTripsFrom: "1970-01-01T00:00:00.000Z",
     acceptedCloudTrip: true,
-    journeyEnabled: false,
+    journeyEnabled: true,
   });
 });
 

@@ -7,10 +7,10 @@ import {
 } from "../auth/accountRequestContext";
 import {
   personCloudCreateKind,
-  personCloudCreateSchema,
-  personCloudCreateReceiptSchema,
-  type PersonCloudCreate,
-  type PersonCloudCreateReceipt,
+  personCloudCreateCommandSchema,
+  personCloudCreateCommandReceiptSchema,
+  type PersonCloudCreateCommand,
+  type PersonCloudCreateCommandReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
 import type { createTripPersonCloudCreateRepository } from "../repositories/tripPersonCloudCreateRepository";
 import type { SyncWorker } from "./syncEngine";
@@ -19,11 +19,11 @@ export type PersonCloudTransport = {
   receipt(
     scope: AccountRequestContext,
     operationId: string,
-  ): Promise<PersonCloudCreateReceipt | null>;
+  ): Promise<PersonCloudCreateCommandReceipt | null>;
   create(
     scope: AccountRequestContext,
-    request: PersonCloudCreate,
-  ): Promise<PersonCloudCreateReceipt>;
+    request: PersonCloudCreateCommand,
+  ): Promise<PersonCloudCreateCommandReceipt>;
 };
 export function createPersonCloudTransport(
   account: () => Promise<string>,
@@ -50,7 +50,7 @@ export function createPersonCloudTransport(
           scope,
         ).get(
           `/v2/trips/${scope.tripId}/person-create-operations/${operation}`,
-          personCloudCreateReceiptSchema,
+          personCloudCreateCommandReceiptSchema,
         );
         await guard(scope);
         return result;
@@ -81,7 +81,7 @@ export function createPersonCloudTransport(
       ).post(
         `/v2/trips/${scope.tripId}/people`,
         request,
-        personCloudCreateReceiptSchema,
+        personCloudCreateCommandReceiptSchema,
         { "Idempotency-Key": request.operationId },
       );
       await guard(scope);
@@ -105,7 +105,7 @@ export function createPersonCloudSyncWorker(
         throw Error("PERSON_QUEUE_BINDING");
       const scope = await captureAccountRequestContext(op.tripId, account);
       if (scope.accountId !== op.ownerUserId) throw Error("PERSON_ACCOUNT_CHANGED");
-      const request = personCloudCreateSchema.parse(JSON.parse(op.payloadJson));
+      const request = personCloudCreateCommandSchema.parse(JSON.parse(op.payloadJson));
       if (
         request.personId !== op.entityId ||
         request.operationId !== op.id ||

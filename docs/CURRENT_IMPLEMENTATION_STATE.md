@@ -1,3 +1,10 @@
+## Physical Acceptance Phase 01 and R10 qualification · 29 November 2026 NZDT
+
+- Source integration composes Journey, Guest Adoption local recovery, Expense relations, Document Rename, Organizer, and Auth Membership. Runtime gates, prior Operations and authorized readback remain. This is source integration. Each protected DEV path still requires its owning acceptance.
+- Ordinary Add Traveler reuses the two existing entry points, repository, SELECT and Worker. An authorized People response can advertise Person v2 without changing existing clients. Current Account/Trip/Person and accepted epoch/access revision are bound to the original request. Old v1 queue entries and provisional parent dependencies retain their formats. The formal existing-Trip Person port remains default closed.
+- An accepted Journey-capable Trip no longer needs a local Trip CREATE or a local leg receipt for a cold read. New edits still pass normal Core role/Item checks, current service capability, full CAS and original receipt recovery. Offline provisional Trip ordering, sparse-flight eligibility and Hosted guard/scope remain.
+- iPad baseline identified as isolated Account QA Build546, SQLite83, four completed Operation rows and no Pending/UNKNOWN in the pre-upgrade snapshot. See the [Journey handoff](ops/r10-journey-20261129/HANDOFF.md) for the formal acceptance boundary. Beta/TestFlight **NO GO**.
+
 ## Ordinary edit authority and offline cloud Trip editing · 29 November 2026 NZDT
 
 - P1/P3–P6 normal edit recognizes valid accepted creation history of any supported source. Clean devices use their authorized accepted state. Existing Operation integrity checks, current Actor/Trip/Item, CAS and original recovery remain. P2 authored details still have a server-side same-device-independent but Manual-origin receipt restriction requiring Root1 contract work.
@@ -16,7 +23,7 @@
 ## P2 normal save on an existing Trip · 29 November 2026 NZDT
 
 - Standalone P2 reuses normal Account Cloud Sync and the accepted Core Actor/Trip on an existing synchronized Trip. An offline provisional Trip still requires its original local CREATE. A synchronized sparse Item can open on a clean device from its accepted authored state. The Core submit path still owns Item permissions, source rules, CAS and immutable receipts.
-- No new environment switch, endpoint, schema, queue, or proof. Journey uses its original rollout and local parent requirements. R10/N25 DEV execution remains pending a safe exact-Trip path. No C0 activation or protected writes. Beta/TestFlight **NO GO**.
+- No new environment switch, endpoint, schema, queue, or proof. At that checkpoint Journey retained its historical client restrictions. Physical Acceptance Phase 01 supersedes that client requirement; R10/N25 DEV still needs a qualified exact Trip and server window. No C0 activation or protected writes. Beta/TestFlight **NO GO**.
 
 ## R13 Document management — 29 November 2026 NZDT
 

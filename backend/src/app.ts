@@ -3030,6 +3030,7 @@ export function createDevBackendHandler({
         const actor = await authenticateNormalAccount(request, gateway);
         response = await tripPeopleBoundary(
           request, actor.id, (a, t) => gateway.canReadTrip(a, t), coreConnection?.read,
+          tripPersonCloudCreatePort?.existingOwnerV2,
         );
       } else if (/^\/v2\/trips\/[^/]+\/items(?:\/[^/]+(?:\/lifecycle)?)?$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/items/:itemId";

@@ -2,6 +2,7 @@ import type { CoreInstructionParentScope } from "@/domain/trip/tripCoreInstructi
 import {
   personCloudCreateKind,
   personCloudCreateSchema,
+  personCloudCreateCommandSchema,
 } from "@/domain/trip/tripPersonCloudCreate";
 import type * as SQLite from "expo-sqlite";
 import { z } from "zod";
@@ -46,7 +47,11 @@ type Row = {
 };
 export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
  LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
- WHERE op.owner_user_id=? AND op.created_at>=? AND trip.id IS NULL
+ WHERE op.owner_user_id=? AND (
+   (op.created_at>=? AND trip.id IS NULL)
+   OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE'
+     AND CASE WHEN json_valid(op.payload_json) THEN json_extract(op.payload_json,'$.version')=2 ELSE 0 END)
+ )
  AND ((op.entity_type='TRIP' AND op.operation_type='UPDATE_TRIP_METADATA')
  OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE')
  OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK'))
@@ -87,7 +92,7 @@ export function serverParentQueueKind(
       operation.entity_type === "TRIP_PERSON" &&
       operation.operation_type === personCloudCreateKind
     ) {
-      const person = personCloudCreateSchema.parse(raw);
+      const person = personCloudCreateCommandSchema.parse(raw);
       return person.operationId === operation.id &&
         person.tripId === operation.trip_id &&
         person.personId === operation.entity_id
@@ -121,7 +126,7 @@ export const cloudSourceP1QueueSql = `SELECT op.*,intent.state AS intent_state F
        WHERE op.owner_user_id=? AND (
          (op.created_at>=? AND trip.create_operation_id IS NULL)
          OR CASE WHEN json_valid(intent.canonical_intent_text) THEN
-           json_extract(intent.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE')
+           json_extract(intent.canonical_intent_text,'$.command') IN ('LINK_EXPENSE','UNLINK_EXPENSE','SET_FLIGHT_JOURNEY')
            OR (json_extract(intent.canonical_intent_text,'$.command')='SET_ITEM_TEXT'
                AND json_extract(intent.canonical_intent_text,'$.target.kind')='DOCUMENT')
            ELSE 0 END
@@ -245,6 +250,7 @@ function cloudCommand(
       command.tripId !== operation.trip_id ||
       command.target.id !== operation.entity_id ||
       (command.target.kind !== "ITEM" &&
+        command.command !== "SET_FLIGHT_JOURNEY" &&
         !expenseRelationItem(command) &&
         !isManualLocalDocumentCommand(command) &&
         !(instruction && isManualInstructionEditCommand(command))) ||
@@ -415,7 +421,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               continue;
             }
             // Relation commands use the accepted Core collection queue below.
-            if (expenseRelationItem(command)) continue;
+            if (expenseRelationItem(command) || command.command === "SET_FLIGHT_JOURNEY") continue;
             if (isManualDocumentTitleEdit(command)) continue; // Accepted-document queue below.
             const instruction = isManualInstructionEditCommand(command);
             const recoveringInstruction =
@@ -428,7 +434,6 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               command.tripId !== row.trip_id ||
               command.target.id !== operation.entity_id ||
               (command.target.kind !== "ITEM" &&
-                command.command !== "SET_FLIGHT_JOURNEY" &&
                 !isManualLocalDocumentCommand(command) &&
                 !(instruction && deps.instructionSubmissionEnabled?.())) ||
               (command.admission.mode !== "MANUAL" &&
@@ -457,8 +462,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               isReviewedSourceCreate(command) ||
               isNormalImportCoreCommand(command) ||
               (isNormalManualCoreCommand(command) &&
-                (command.command === "SET_FLIGHT_JOURNEY" ||
-                  isNormalManualCreate(command) ||
+                (isNormalManualCreate(command) ||
                   isManualLocalDocumentCommand(command) ||
                   (
                     await Promise.all(
@@ -575,6 +579,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         } else if (
           manual &&
           !recovering &&
+          command.command !== "SET_FLIGHT_JOURNEY" &&
           !isManualLocalDocumentCommand(command) &&
           !isNormalManualCreate(command) &&
           !isNormalImportCoreCommand(command)

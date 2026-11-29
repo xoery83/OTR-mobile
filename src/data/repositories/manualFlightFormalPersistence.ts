@@ -30,7 +30,6 @@ import {
   readLocalManualSnapshotWithinTransaction,
 } from "./tripLocalManualReadRepository";
 import {
-  hasAcceptedManualCreate,
   hasAcceptedManualFlightCreate,
 } from "./acceptedManualCreate";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
@@ -155,9 +154,8 @@ export function createFormalManualFlightPersistence(
         accepted.actor.tripId !== ctx.tripId)
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
-    // Journey keeps the existing gate and parent contract. A standalone cloud Trip
-    // already has an accepted parent; only provisional Trips need the local CREATE.
-    if (!accepted || journey || !enabled.acceptedCloudTrip)
+    // The accepted collection is the parent on every synced device.
+    if (!accepted || (!journey && !enabled.acceptedCloudTrip))
       await requireLocalCreate(ctx, enabled.newTripsFrom);
     const value = await readLocalManualSnapshotWithinTransaction(
       database,
@@ -193,6 +191,8 @@ export function createFormalManualFlightPersistence(
       !coreCanManage(snapshot.graph, snapshot.actor, "ITEM", row)
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+    if (journey && snapshot.cert?.flight_journey_version === 1 && !snapshot.predictedIds.has(itemId))
+      return row;
     const pendingCreate =
       snapshot.predictedIds.has(itemId) &&
       (await database.getFirstAsync(
@@ -207,9 +207,8 @@ export function createFormalManualFlightPersistence(
     if (
       !pendingCreate &&
       !(snapshot.cert &&
-        (journey
-          ? await hasAcceptedManualCreate(database, ctx, itemId, "P2")
-          : await hasAcceptedManualFlightCreate(database, ctx, itemId, row.field_state)))
+        !journey &&
+        (await hasAcceptedManualFlightCreate(database, ctx, itemId, row.field_state)))
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     return row;

@@ -198,11 +198,12 @@ export function nativeTripAuthoredCloudTravelers(accountId: string | null) {
   );
 }
 
-// Standalone P2 uses normal Cloud Sync. Journey remains on its existing explicit rollout.
+// Supported cloud Trips use the normal worker and verify Journey capability at dispatch.
 export function nativeTripQaFormalManualFlightScope(accountId: string) {
   const scope = readConfiguration(accountId);
-  const journeyEnabled = process.env.EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED === "true";
   const acceptedCloudTrip = isGeneralAccountCloudSyncEnabled();
+  const journeyEnabled = acceptedCloudTrip ||
+    process.env.EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED === "true";
   return (acceptedCloudTrip || journeyEnabled) &&
     scope?.version === 2 &&
     scope.accountId === accountId &&

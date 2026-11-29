@@ -41,10 +41,14 @@ import {
   type PersonCloudCreate,
   type PersonCloudCreateReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
+const rosterRead = vi.hoisted(() => vi.fn());
 const parentRead = vi.hoisted(() => vi.fn());
 const ensureActor = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../sync/ledgerReportingCoordinator", () => ({
   ensureJourneyLedgerActor: ensureActor,
+}));
+vi.mock("../api/authenticatedClient", () => ({
+  createAuthenticatedApiClient: () => ({ get: rosterRead }),
 }));
 vi.mock("../sync/tripCreateTransport", () => ({
   createTripCreateTransport: () => ({ parentReceipt: parentRead }),
@@ -62,6 +66,7 @@ afterEach(() => {
   vi.mocked(requireAdoptedUserId).mockReset();
   vi.mocked(readInitializedDatabase).mockReset();
   parentRead.mockReset();
+  rosterRead.mockReset().mockResolvedValue({});
   ensureActor.mockReset().mockResolvedValue(undefined);
   handles.splice(0).forEach((db) => db.close());
   folders.splice(0).forEach((p) => rmSync(p, { recursive: true }));
@@ -295,11 +300,81 @@ it("uses the existing parent transport inside the scoped save facade and returns
   parentRead.mockResolvedValue(f.parent);
   const result = await saveServerParentTripTraveler(f.scope, input);
   expect(parentRead).toHaveBeenCalledWith(f.scope);
-  expect(result.request.tripCreateOperationId).toBe(f.parent.operationId);
+  expect(result.request).toMatchObject({ version: 1, tripCreateOperationId: f.parent.operationId });
   expect(result.people.find((p) => p.personId === input.personId)).toMatchObject({
     displayName: input.displayName,
     localState: "LOCAL_PENDING",
   });
+});
+
+it.each([
+  ["OWNER", saveAuthoredTripTraveler],
+  ["ORGANIZER", saveServerParentTripTraveler],
+] as const)("uses the existing Trip and retains the v2 Person command for %s", async (role, save) => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  rosterRead.mockResolvedValue({
+    actorAccountId: f.account,
+    tripId: f.trip,
+    complete: true,
+    existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role, participationActive: true }],
+  });
+  const input = f.authored("New traveler");
+  const saved = await save(f.scope, input);
+  expect(saved.request).toMatchObject({
+    version: 2, expectedEpoch: f.parent.coreEpoch, expectedAccessRevision: 1,
+    personId: input.personId, operationId: input.operationId,
+  });
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT status,dependency_operation_id FROM sync_operations WHERE id=?")
+    .get(input.operationId)).toEqual({ status: "PENDING", dependency_operation_id: null });
+  f.reopen();
+  rosterRead.mockRejectedValue(new Error("The original Save must not request new qualification"));
+  expect((await save(f.scope, input)).request).toEqual(saved.request);
+  expect(rosterRead).toHaveBeenCalledTimes(1);
+  await f.repo.resume(f.scope, input.operationId);
+  const receipt = {
+    receiptVersion: 2 as const,
+    actorAccountId: f.account,
+    request: saved.request,
+    person: {
+      personId: input.personId, tripId: f.trip, displayName: input.displayName,
+      status: "unlinked" as const, userId: null, participationActive: true as const,
+      participationRevision: 0 as const,
+    },
+    acceptedAt: "2026-11-29T01:00:00Z",
+  };
+  if (receipt.request.version !== 2) throw Error("Fixture did not prepare a v2 request");
+  const accepted = { ...receipt, request: receipt.request };
+  const create = vi.fn(async () => accepted);
+  const readOriginal = vi.fn(async () => accepted);
+  const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
+    accountId: f.account, tripId: f.trip, operationId: input.operationId,
+  });
+  await createSyncEngine(queue, createPersonCloudSyncWorker(
+    f.repo, { create, receipt: readOriginal }, f.readAccount,
+  ), undefined, (operation) => operation.operationType === personCloudCreateKind)
+    .run("AUTHENTICATED_ONLINE");
+  expect(create).not.toHaveBeenCalled();
+  expect(readOriginal).toHaveBeenCalledWith(f.scope, input.operationId);
+  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
+    .get(input.operationId)).toEqual({ status: "COMPLETED" });
+});
+
+it("does not use the legacy parent when an enabled v2 roster denies the caller", async () => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  rosterRead.mockResolvedValue({
+    actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "MEMBER", participationActive: true }],
+  });
+  await expect(saveServerParentTripTraveler(f.scope, f.authored("Denied")))
+    .rejects.toThrow("PERSON_CREATE_FORBIDDEN");
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
 });
 
 it("qualifies only the original Owner through an owning parent read without creating a Person or queue", async () => {
@@ -529,7 +604,7 @@ it("the UI adapter binds one authoring operation to its opening Account and exis
   const input = Object.freeze({ operationId, personId, displayName });
   const first = await saveAuthoredTripTraveler(scope, input);
   expect(await saveAuthoredTripTraveler(scope, input)).toEqual(first);
-  expect(first.request.tripCreateOperationId).toBe(f.create);
+  expect(first.request).toMatchObject({ version: 1, tripCreateOperationId: f.create });
   expect(first.request.tripId).toBe(f.trip);
   expect(first.request.dataOwnership).toBe("CLOUD_SHARED_AUTHORED");
   expect(first.people.find((person) => person.personId === personId)).toMatchObject({

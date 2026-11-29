@@ -89,3 +89,17 @@ it("rejects query forgery and denies before invoking the owning reader", async (
   ).toBe(403);
   expect(people).not.toHaveBeenCalled();
 });
+
+
+it("announces Person v2 only to opted-in readers with the write port installed", async () => {
+  const snapshot = await projectTripRoster([row], actor, trip, hash);
+  const read = { people: async () => snapshot };
+  const path = `https://local.test/v2/trips/${trip}/people`;
+  const get = (optIn: boolean, enabled?: true) => tripPeopleBoundary(
+    new Request(path, optIn ? { headers: { "OTR-Person-Create-Version": "2" } } : {}),
+    actor, async () => true, read, enabled,
+  );
+  expect(await (await get(false, true)).json()).toEqual(snapshot);
+  expect(await (await get(true)).json()).toEqual(snapshot);
+  expect(await (await get(true, true)).json()).toEqual({ ...snapshot, existingPersonV2: true });
+});

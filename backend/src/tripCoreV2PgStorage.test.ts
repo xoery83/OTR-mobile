@@ -1518,7 +1518,12 @@ it("rechecks Journey scope at actual admission after capability expiry", async (
     await storage.withLockedCommand(commandScope(), async (tx) => {
       expect(await tx.enabledCommands()).toContain("SET_FLIGHT_JOURNEY");
       clock.mockReturnValue(now + 1);
-      await expect(tx.verifyAdmission({ command: "SET_FLIGHT_JOURNEY" } as never,
+      const command = {
+        command: "SET_FLIGHT_JOURNEY",
+        baseVector: [],
+        admission: { mode: "MANUAL" },
+      };
+      await expect(tx.verifyAdmission(command as never,
         "a".repeat(64), emptyCoreGraph())).rejects.toThrow("CORE_CAPABILITY_CLOSED");
     });
     expect(f.queries.some((q) => q.sql.includes("set_config('otr.core.flight_journey_id'"))).toBe(false);
