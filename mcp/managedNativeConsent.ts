@@ -13,7 +13,7 @@ import {
   managedDevBetaIssuer as issuer,
   managedDevBetaResource as resource,
 } from "./betaOAuth";
-import type { OAuthGrant, OAuthOptions } from "./oauth";
+import { isOAuthCredentialRejection, OAuthDependencyUnavailable, type OAuthGrant, type OAuthOptions } from "./oauth";
 import type { ManagedRenameGate } from "./managedRename";
 
 type Session = {
@@ -94,7 +94,7 @@ const claims = z.object({
 });
 const user = z.object({
   id: z.uuid(),
-  is_anonymous: z.literal(false),
+  is_anonymous: z.boolean(),
   deleted_at: z.string().nullish(),
   banned_until: z.iso.datetime({ offset: true }).nullish(),
 });
@@ -140,10 +140,9 @@ export function managedNativeAuthorization(options: {
       }),
     );
     if (!response.ok) {
-      await response.body?.cancel();
-      if (response.status === 429 || response.status >= 500)
-        throw Error("MCP_ISSUER_UNAVAILABLE");
-      return null;
+      void response.body?.cancel().catch(() => undefined);
+      if (response.status === 401 || response.status === 403) return undefined;
+      throw new OAuthDependencyUnavailable();
     }
     return readBoundedJson(response, 65536, boundary);
   };
@@ -152,12 +151,13 @@ export function managedNativeAuthorization(options: {
     const boundary = createRequestBoundary(10000, signal);
     try {
       // The OAuth bearer must still resolve at the issuer before OTR can use its consent.
-      const identity = z
-        .object({ sub: z.uuid() })
-        .safeParse(await readAuth(token, "/oauth/userinfo", boundary));
-      if (!identity.success || identity.data.sub !== session.accountId) return null;
+      const rawIdentity = await readAuth(token, "/oauth/userinfo", boundary);
+      if (rawIdentity === undefined) return null;
+      const identity = z.object({ sub: z.uuid() }).safeParse(rawIdentity);
+      if (!identity.success) throw new OAuthDependencyUnavailable();
+      if (identity.data.sub !== session.accountId) return null;
       const profile = await readAuth(token, "/user", boundary);
-      if (profile === null) return null;
+      if (profile === undefined) return null;
       const current = user.parse(profile);
       const account = classifySupabaseAuthAccount(current);
       return account &&
@@ -320,9 +320,10 @@ export function managedNativeAuthorization(options: {
           ? reply(200, result)
           : reply(409, { error: "OTR_CONSENT_UNAVAILABLE" });
       } catch (error) {
-        const unavailable = error instanceof Error &&
-          (error.message === "MCP_CONSENT_STORE_UNAVAILABLE" ||
-           error.message === "MCP_ISSUER_UNAVAILABLE");
+        const unavailable = error instanceof OAuthDependencyUnavailable ||
+          (error instanceof Error &&
+            (error.message === "MCP_CONSENT_STORE_UNAVAILABLE" ||
+             error.message === "MCP_ISSUER_UNAVAILABLE"));
         if (decisionId || stage === "issuer_grant" || stage === "consent_read") {
           console.info(JSON.stringify({
             event: "mcp_managed_consent_confirmation_failed",
@@ -330,7 +331,8 @@ export function managedNativeAuthorization(options: {
             ...(consentRequestId ? { consentRequestId } : {}),
             stage,
             status: unavailable ? 503 : 403,
-            failureCategory: error instanceof z.ZodError ? "INVALID_RESPONSE" :
+            failureCategory: error instanceof OAuthDependencyUnavailable ? "MCP_AUTH_UNAVAILABLE" :
+              error instanceof z.ZodError ? "INVALID_RESPONSE" :
               error instanceof Error && ["MCP_CONSENT_STORE_UNAVAILABLE", "MCP_ISSUER_UNAVAILABLE", "MANAGED_CONSENT_UNAVAILABLE"].includes(error.message)
                 ? error.message : "OTHER",
             ...(error instanceof Error && (
@@ -427,9 +429,9 @@ export function managedNativeAuthorization(options: {
         );
         return { ...grant, ...(await bind(grant, signal, { accessToken: token })) };
       } catch (error) {
-        if (stage === "jwt") return null;
+        if (stage === "jwt" && isOAuthCredentialRejection(error)) return null;
         console.info(JSON.stringify({ event: "mcp_managed_authorization_unavailable", stage }));
-        throw error;
+        throw new OAuthDependencyUnavailable();
       }
     },
     discoveryIdentity(request: Request) {

@@ -1,0 +1,97 @@
+
+ RUN  v4.1.11 /Users/xoery/Project/otr-mobile-import/mcp-r11-transport-20261129
+
+························································stdout | mcp/managedNativeAvailability.test.ts > formal configured host reports JWKS 429 as unavailable
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > serves exact Trip metadata and withholds it if authorization changes during a later read
+{"event":"universal_source_pdf_timing","requestId":"91039c88-7d02-44dc-b7c9-d0b1a8a8e0c7","action":"metadata-read","status":200,"totalMs":2,"phases":{"auth":{"count":1,"totalMs":0,"maxMs":0,"failures":{}}}}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > serves exact Trip metadata and withholds it if authorization changes during a later read
+{"event":"universal_source_pdf_timing","requestId":"c3a11823-88e8-4e8f-882f-272b936d2091","action":"metadata-read","status":200,"totalMs":1,"phases":{"auth":{"count":1,"totalMs":0,"maxMs":0,"failures":{}}}}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > serves exact Trip metadata and withholds it if authorization changes during a later read
+{"event":"mcp_backend_request_unavailable","method":"GET"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host reports JWKS 500 as unavailable
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > serves exact Trip metadata and withholds it if authorization changes during a later read
+{"event":"universal_source_pdf_timing","requestId":"7a22be05-01ff-4050-93be-628c490541ba","action":"metadata-read","status":200,"totalMs":0,"phases":{"auth":{"count":1,"totalMs":0,"maxMs":0,"failures":{}}}}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host reports JWKS 503 as unavailable
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host distinguishes JWKS network from rejection
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host distinguishes JWKS timeout from rejection
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host distinguishes JWKS invalid-json from rejection
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host distinguishes JWKS invalid-jwks from rejection
+{"event":"mcp_managed_authorization_unavailable","stage":"jwt"}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > 'Managed DEV completed write' preserves the original operation outcome
+{"event":"mcp_metadata_authorization_rejected","stage":"admission"}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > 'Managed DEV completed write' preserves the original operation outcome
+{"event":"mcp_metadata_authorization_rejected","stage":"admission"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host rejects malformed successful issuer JSON as unavailable: {"userinfo":{}}
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host rejects malformed successful issuer JSON as unavailable: {"userinfo":null}
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+········stdout | backend/src/mcpBetaAccountBinding.test.ts > 'Managed DEV response loss' preserves the original operation outcome
+{"event":"mcp_metadata_authorization_rejected","stage":"admission"}
+
+stdout | backend/src/mcpBetaAccountBinding.test.ts > 'Managed DEV response loss' preserves the original operation outcome
+{"event":"mcp_metadata_authorization_rejected","stage":"admission"}
+
+stdout | mcp/managedNativeAvailability.test.ts > formal configured host rejects malformed successful issuer JSON as unavailable: {"profile":{}}
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+········stdout | mcp/managedNativeAvailability.test.ts > formal configured host rejects malformed successful issuer JSON as unavailable: {"profile":null}
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+·······stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 429 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"1c77d3e5-2ac8-4a5b-8b42-305f9d3af03d","consentRequestId":"1c77d3e5-2ac8-4a5b-8b42-305f9d3af03d","stage":"issuer_grant","status":503,"failureCategory":"MCP_AUTH_UNAVAILABLE","aborted":false,"durationMs":1}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 500 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"82f40d85-8435-4f93-9218-120e149cf993","consentRequestId":"82f40d85-8435-4f93-9218-120e149cf993","stage":"issuer_grant","status":503,"failureCategory":"MCP_AUTH_UNAVAILABLE","aborted":false,"durationMs":0}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 503 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"d61331e5-c7f0-485e-a6e8-0a80b7ddab92","consentRequestId":"d61331e5-c7f0-485e-a6e8-0a80b7ddab92","stage":"issuer_grant","status":503,"failureCategory":"MCP_AUTH_UNAVAILABLE","aborted":false,"durationMs":1}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST retains issuer 401 denial without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"66aea89e-4a91-4e38-94a3-7b4ea7e1ceb2","consentRequestId":"66aea89e-4a91-4e38-94a3-7b4ea7e1ceb2","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_GRANT_RESPONSE_INVALID","aborted":false,"durationMs":1}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST retains issuer 403 denial without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"424e903b-80c8-4bca-b2f1-d16f69078449","consentRequestId":"424e903b-80c8-4bca-b2f1-d16f69078449","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_GRANT_RESPONSE_INVALID","aborted":false,"durationMs":1}
+
+·········································stdout | mcp/managedDevBeta.test.ts > uses the same signed native session for live user and private Consent and stays read-only
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"44444444-4444-4444-8444-444444444444","consentRequestId":"44444444-4444-4444-8444-444444444444","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_ACTIVE_GRANT_MISSING","aborted":false,"durationMs":0}
+
+stdout | mcp/managedDevBeta.test.ts > uses the same signed native session for live user and private Consent and stays read-only
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"44444444-4444-4444-8444-444444444444","consentRequestId":"44444444-4444-4444-8444-444444444444","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_ACTIVE_GRANT_MISSING","aborted":false,"durationMs":1}
+
+stdout | mcp/managedDevBeta.test.ts > uses the same signed native session for live user and private Consent and stays read-only
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"44444444-4444-4444-8444-444444444444","consentRequestId":"44444444-4444-4444-8444-444444444444","stage":"consent_read","status":503,"failureCategory":"MCP_CONSENT_STORE_UNAVAILABLE","aborted":false,"durationMs":1}
+
+·······stdout | mcp/managedDevBeta.test.ts > uses the same signed native session for live user and private Consent and stays read-only
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+stdout | mcp/managedDevBeta.test.ts > uses the same signed native session for live user and private Consent and stays read-only
+{"event":"mcp_managed_authorization_unavailable","stage":"consent"}
+
+··
+
+ Test Files  8 passed (8)
+      Tests  129 passed (129)
+   Start at  21:50:32
+   Duration  2.30s (transform 6.64s, setup 91ms, import 11.46s, tests 1.27s, environment 2ms)
+

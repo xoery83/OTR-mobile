@@ -12,6 +12,7 @@ import { createMcpBetaAccountBinding } from "../backend/src/mcpBetaAccountBindin
 import type { BackendDependencies } from "../backend/src/app";
 import {
   createOAuthAuthorizer,
+  OAuthDependencyUnavailable,
   protectedResourceMetadata,
   type OAuthGrant,
   type OAuthOptions,
@@ -136,12 +137,19 @@ export function createBetaPrincipalVerifier(
               ...(pin ? { "X-OTR-Consent-Version": "1" } : {}),
             },
           }),
-        );
+        ).catch(() => {
+          throw new OAuthDependencyUnavailable();
+        });
         if (!response.ok) {
-          await response.body?.cancel();
-          throw Error("MCP_PROVIDER_REJECTED");
+          // Denials remain closed; outages/rate limits must not trigger reauthentication.
+          void response.body?.cancel().catch(() => undefined);
+          if (response.status === 401 || response.status === 403)
+            throw Error("MCP_PROVIDER_REJECTED");
+          throw new OAuthDependencyUnavailable();
         }
-        return readBoundedJson(response, 65536, boundary);
+        return readBoundedJson(response, 65536, boundary).catch(() => {
+          throw new OAuthDependencyUnavailable();
+        });
       };
       const user = userSchema.parse(await get("/user"));
       const account = classifySupabaseAuthAccount(user);
@@ -192,7 +200,8 @@ export function createBetaPrincipalVerifier(
         Date.parse(exact[0].granted_at) <= Date.now()
         ? account
         : null;
-    } catch {
+    } catch (error) {
+      if (error instanceof OAuthDependencyUnavailable) throw error;
       return null;
     } finally {
       boundary.close();

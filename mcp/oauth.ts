@@ -1,10 +1,28 @@
 import { createRequestBoundary, readBoundedBytes } from "../src/data/api/requestBoundary";
-import { jwtVerify, type JWTVerifyGetKey, type CryptoKey } from "jose";
+import { errors, jwtVerify, type JWTVerifyGetKey, type CryptoKey } from "jose";
 import { z } from "zod";
 import type { BetaBackend } from "./beta";
 import type { BackendRead } from "./read";
 import type { BackendMutation } from "./mutation";
 import type { McpAuthorization } from "./server";
+
+export class OAuthDependencyUnavailable extends Error {
+  constructor() {
+    super("MCP_AUTH_UNAVAILABLE");
+  }
+}
+
+export function isOAuthCredentialRejection(error: unknown): boolean {
+  return error instanceof z.ZodError ||
+    error instanceof errors.JWTClaimValidationFailed ||
+    error instanceof errors.JWTExpired ||
+    error instanceof errors.JWTInvalid ||
+    error instanceof errors.JWSInvalid ||
+    error instanceof errors.JWSSignatureVerificationFailed ||
+    error instanceof errors.JWKSNoMatchingKey ||
+    error instanceof errors.JOSEAlgNotAllowed ||
+    error instanceof errors.JOSENotSupported;
+}
 
 export type ManagedConsentEvidence = Readonly<{ evidenceId: string; sessionId: string; policyHash: string }>;
 
@@ -133,8 +151,10 @@ export function createOAuthAuthorizer(options: OAuthOptions) {
         ...(ports.backend ? { backend: ports.backend } : {}),
         ...(ports.betaBackend ? { betaBackend: ports.betaBackend } : {}),
       };
-    } catch {
-      return null;
+    } catch (error) {
+      // Unavailable verification is not evidence of an invalid or revoked grant.
+      if (isOAuthCredentialRejection(error)) return null;
+      throw new OAuthDependencyUnavailable();
     }
   };
 }

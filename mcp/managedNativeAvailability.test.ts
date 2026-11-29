@@ -1,0 +1,282 @@
+import { randomUUID } from "node:crypto";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterEach, expect, it, vi } from "vitest";
+import { createManagedDevConfiguredHost } from "./managedDevBeta";
+import { betaCapabilities } from "./beta";
+import {
+  managedDevBetaIssuer as issuer,
+  managedDevBetaResource as resource,
+} from "./betaOAuth";
+import type { BackendDependencies } from "../backend/src/app";
+import type { ManagedNativeConsent } from "./managedNativeConsent";
+
+afterEach(() => vi.unstubAllGlobals());
+async function fixture(
+  overrides: {
+    jwks?: () => Promise<Response>;
+    userinfo?: unknown;
+    profile?: unknown;
+    denial?: number;
+    badSignature?: boolean;
+    anonymousProfile?: boolean;
+  } = {},
+) {
+  const accountId = randomUUID(),
+    clientId = randomUUID(),
+    sessionId = randomUUID();
+  const keys = await generateKeyPair("ES256"),
+    jwk = await exportJWK(keys.publicKey);
+  const signingKey = overrides.badSignature
+    ? (await generateKeyPair("ES256")).privateKey
+    : keys.privateKey;
+  const token = await new SignJWT({
+    client_id: clientId,
+    session_id: sessionId,
+    role: "authenticated",
+    is_anonymous: false,
+    scope: "openid",
+  })
+    .setIssuer(issuer)
+    .setAudience(resource)
+    .setSubject(accountId)
+    .setIssuedAt()
+    .setExpirationTime("1m")
+    .setProtectedHeader({ alg: "ES256", typ: "JWT" })
+    .sign(signingKey);
+  const firstPartyToken = await new SignJWT({
+    session_id: sessionId,
+    role: "authenticated",
+    is_anonymous: false,
+  })
+    .setIssuer(issuer)
+    .setAudience("authenticated")
+    .setSubject(accountId)
+    .setIssuedAt()
+    .setExpirationTime("1m")
+    .setProtectedHeader({ alg: "ES256", typ: "JWT" })
+    .sign(keys.privateKey);
+  const challengeId = randomUUID();
+  const policy = {
+    contractVersion: 1,
+    policy: {
+      id: "otr.beta",
+      version: "unit",
+      resource,
+      permissions: betaCapabilities.map((c) => c.capabilityId),
+      business_scopes: ["otr.trips.read", "otr.trips.write"],
+      allow_reuse: false,
+      grant_ttl_seconds: 600,
+    },
+    policyHash: "a".repeat(64),
+    identityScopes: ["openid", "offline_access"],
+  };
+  const consent: ManagedNativeConsent = {
+    version: "managed-api-v1",
+    getOrCreateChallenge: vi.fn(),
+    inspectById: vi.fn(async () => ({
+      id: challengeId,
+      accountId,
+      state: "PENDING",
+      expiresAt: Date.now() + 60000,
+      policy: {
+        policyId: policy.policy.id,
+        policyVersion: policy.policy.version,
+        policyHash: policy.policyHash,
+      },
+    })),
+    decideById: vi.fn(),
+    readBinding: vi.fn(async () => ({
+      issuer,
+      accountId,
+      clientId,
+      sessionId,
+      evidenceId: randomUUID(),
+      policyId: policy.policy.id,
+      policyVersion: policy.policy.version,
+      policyHash: policy.policyHash,
+      expiresAt: Date.now() + 60000,
+    })),
+  };
+  const provider = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).endsWith("/.well-known/jwks.json"))
+      return overrides.jwks ? overrides.jwks() : Response.json({ keys: [jwk] });
+    if (overrides.denial) return new Response(null, { status: overrides.denial });
+    if (String(url) === issuer + "/user/oauth/grants")
+      return Response.json([
+        {
+          client: { id: clientId },
+          scopes: ["openid"],
+          granted_at: new Date().toISOString(),
+        },
+      ]);
+    if (String(url) === issuer + "/oauth/userinfo")
+      return Response.json(
+        "userinfo" in overrides ? overrides.userinfo : { sub: accountId },
+      );
+    if (String(url) === issuer + "/user")
+      return Response.json(
+        "profile" in overrides
+          ? overrides.profile
+          : { id: accountId, is_anonymous: overrides.anonymousProfile ?? false },
+      );
+    throw Error("UNEXPECTED_TEST_TARGET");
+  });
+  vi.stubGlobal("fetch", provider);
+  const build = vi.fn();
+  const host = createManagedDevConfiguredHost(
+    JSON.stringify({
+      expiresAt: null,
+      managedDev: {
+        accountId,
+        clientId,
+        redirectUri: "https://chatgpt.com/connector/oauth/unit",
+      },
+      consentPolicy: policy,
+    }),
+    "sb_publishable_synthetic_managed_dev_test_only",
+    {
+      gateway: {
+        validateAccessToken: vi.fn(async () => ({
+          id: accountId,
+          accountClass: "NORMAL_ACCOUNT",
+        })),
+      },
+    } as unknown as BackendDependencies,
+    build,
+    new Uint8Array([4]),
+    consent,
+  );
+  const request = () =>
+    new Request(resource, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+  const consentRequest = (action = "decide") =>
+    new Request(new URL("/oauth/consent", resource), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${firstPartyToken}`,
+        "Content-Type": "application/json",
+        Origin: new URL(resource).origin,
+      },
+      body: JSON.stringify({
+        action,
+        id: challengeId,
+        ...(action === "decide" ? { allow: true } : {}),
+      }),
+    });
+  return { host, request, consentRequest, provider, consent, build };
+}
+it.each([429, 500, 503])(
+  "formal configured host reports JWKS %s as unavailable",
+  async (status) => {
+    const f = await fixture({ jwks: async () => new Response(null, { status }) });
+    const response = await f.host(f.request());
+    expect(response?.status).toBe(503);
+    expect(response?.headers.has("WWW-Authenticate")).toBe(false);
+    expect(f.provider).toHaveBeenCalledTimes(1);
+    expect(f.consent.readBinding).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it.each(["network", "timeout", "invalid-json", "invalid-jwks"])(
+  "formal configured host distinguishes JWKS %s from rejection",
+  async (kind) => {
+    const f = await fixture({
+      jwks: async () => {
+        if (kind === "network") throw new TypeError("private synthetic failure");
+        if (kind === "timeout")
+          throw new DOMException("synthetic timeout", "TimeoutError");
+        return kind === "invalid-json"
+          ? new Response("not-json")
+          : Response.json({ keys: "invalid" });
+      },
+    });
+    const response = await f.host(f.request());
+    expect(response?.status).toBe(503);
+    expect(await response?.text()).not.toContain("private");
+    expect(f.consent.readBinding).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it.each([{ userinfo: {} }, { userinfo: null }, { profile: {} }, { profile: null }])(
+  "formal configured host rejects malformed successful issuer JSON as unavailable: %j",
+  async (overrides) => {
+    const f = await fixture(overrides);
+    expect((await f.host(f.request()))?.status).toBe(503);
+    expect(f.consent.readBinding).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it.each([401, 403])(
+  "formal configured host preserves explicit issuer %s denial",
+  async (denial) => {
+    const f = await fixture({ denial });
+    expect((await f.host(f.request()))?.status).toBe(401);
+    expect(f.consent.readBinding).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it("formal configured host preserves signature rejection", async () => {
+  const f = await fixture({ badSignature: true });
+  expect((await f.host(f.request()))?.status).toBe(401);
+  expect(f.provider).toHaveBeenCalledTimes(1);
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+});
+it("formal configured host still discovers tools through valid issuer and private Consent", async () => {
+  const f = await fixture();
+  const response = await f.host(f.request());
+  expect(response?.status).toBe(200);
+  expect(await response?.text()).toContain("get_trip");
+  expect(f.consent.readBinding).toHaveBeenCalledTimes(1);
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it.each([
+  { userinfo: { sub: randomUUID() } },
+  { profile: { id: randomUUID(), is_anonymous: false } },
+])("formal configured host preserves foreign account denial: %j", async (overrides) => {
+  const f = await fixture(overrides);
+  expect((await f.host(f.request()))?.status).toBe(401);
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it.each([429, 500, 503])(
+  "configured Host Consent POST preserves issuer %s as 503 without deciding",
+  async (denial) => {
+    const f = await fixture({ denial });
+    const response = await f.host(f.consentRequest());
+    expect(response?.status).toBe(503);
+    expect(await response?.json()).toEqual({ error: "OTR_CONSENT_UNAVAILABLE" });
+    expect(f.consent.inspectById).not.toHaveBeenCalled();
+    expect(f.consent.decideById).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it.each([401, 403])(
+  "configured Host Consent POST retains issuer %s denial without deciding",
+  async (denial) => {
+    const f = await fixture({ denial });
+    expect((await f.host(f.consentRequest()))?.status).toBe(403);
+    expect(f.consent.decideById).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+it("configured Host Consent POST valid inspect uses the existing read path without deciding", async () => {
+  const f = await fixture();
+  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(200);
+  expect(f.consent.inspectById).toHaveBeenCalledTimes(1);
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+});
+it("configured Host rejects an explicitly anonymous well-formed issuer profile as 401", async () => {
+  const f = await fixture({ anonymousProfile: true });
+  expect((await f.host(f.request()))?.status).toBe(401);
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect(f.build).not.toHaveBeenCalled();
+});

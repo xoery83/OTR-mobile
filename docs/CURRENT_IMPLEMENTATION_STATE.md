@@ -1,5 +1,15 @@
 ## Beta Native handoff · 29 November 2026 NZDT
 
+## MCP R11/BETA15 local transport classification — 29 November 2026
+
+Candidate from Main `ab79c15c`: actual configured managed Host and lower-level
+issuer/JWKS unavailability now follow existing MCP503,
+while real credential/grant denial remains closed. 129 targeted tests (including24 configured-Host cases), scoped typing
+and Node24 bundles PASS; Consent POST typed-error regression is corrected. Full MCP typing is blocked by unchanged domainAdapter fixture.
+Independent review/Main integration remain Native-owned and pending. No Hosted,
+OTP, SQL, Provider, mutation or original Google replay. Historical timeout/transport
+correlation remains NOT_PROVEN. See `ops/mcp-r11-beta15-20261129/HANDOFF.md`.
+
 - **R10/N25 CLOSED / FORMAL PASS 4/4 (BETA05).** The accepted Build634 iPad run completed reorder and single-leg removal. Independent readback confirmed the original four flights and nine receipts, plus two APPLIED receipts. The same private Journey contains QA9623 → QA9622, with QA9624 readable as a standalone flight. Journey writes were closed and authorized reads and iPad process cold recovery passed. The existing Beta Continuous Delivery Queue holds the independent readback and prior window evidence. Only the unified Beta smoke check remains.
 - **R13–R15.** Normal document and expense relationship entry points are on Main. Build634 R15 LINK was formally accepted; the original edge and receipt survived the closed-window iPad/SQLite cold restart. Device Hub could show the original Trips list but could not open the detail screen after restart. Remaining: cold read from both details, one UNLINK of the original edge, independent readback of the unchanged expense and other relationships, and cold recovery. Keep the original LINK. R13 Rename and R14 single unlink still require a qualified document session and readable original, and Root2 coordinates the exact DEV scope and close procedure before authorization.
 - **Native priorities.** R05 includes the v2 publisher and local recovery in Main. Normal login still needs the existing Guest freeze and Capture/Draft/Core restore connected to the Account transition and original publication receipt. Attempted Source/Task entries require owning receipt and coverage before that partition can publish. R03/R07/R08 already include ordinary Add Traveler v2, directed Claim and recipient access-loss read consumption. The normal People sheet now consumes the current Owner and target binding through the existing authenticated People read. Appoint, demote and remove use the original attempt store. Removal has its own authority and confirmation. A stale Person-to-Account binding is rejected before POST. Formal A/B verification and a qualified DEV installation remain open. R22/R23 AI Form P2–P5 and mixed Import are on Main; use the existing Task, Review and Save surfaces and verify the current runtime and device build before treating their formal acceptance as complete.

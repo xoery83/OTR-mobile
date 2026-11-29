@@ -1,0 +1,71 @@
+
+ RUN  v4.1.11 /Users/xoery/Project/otr-mobile-import/mcp-r11-transport-20261129
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 429 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"271f197e-5248-4aed-854d-5d8c4ecaccb8","consentRequestId":"271f197e-5248-4aed-854d-5d8c4ecaccb8","stage":"issuer_grant","status":403,"failureCategory":"OTHER","aborted":false,"durationMs":6}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 500 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"04d1e9aa-b8ca-4dd1-adb4-b13c7e17ce54","consentRequestId":"04d1e9aa-b8ca-4dd1-adb4-b13c7e17ce54","stage":"issuer_grant","status":403,"failureCategory":"OTHER","aborted":false,"durationMs":0}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 503 as 503 without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"c6ea4272-cbfc-4fc8-89c7-788a38cfc188","consentRequestId":"c6ea4272-cbfc-4fc8-89c7-788a38cfc188","stage":"issuer_grant","status":403,"failureCategory":"OTHER","aborted":false,"durationMs":0}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST retains issuer 401 denial without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"737862f6-4a25-4569-96f1-493f77230a8a","consentRequestId":"737862f6-4a25-4569-96f1-493f77230a8a","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_GRANT_RESPONSE_INVALID","aborted":false,"durationMs":0}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host Consent POST retains issuer 403 denial without deciding
+{"event":"mcp_managed_consent_confirmation_failed","decisionId":"5fa60043-83d8-4edb-8a46-c5e6a687c930","consentRequestId":"5fa60043-83d8-4edb-8a46-c5e6a687c930","stage":"issuer_grant","status":403,"failureCategory":"OTHER","reason":"MCP_ISSUER_GRANT_RESPONSE_INVALID","aborted":false,"durationMs":0}
+
+stdout | mcp/managedNativeAvailability.test.ts > configured Host rejects an explicitly anonymous well-formed issuer profile as 401
+{"event":"mcp_managed_authorization_unavailable","stage":"issuer"}
+
+-----------------xxx···x
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 429 as 503 without deciding
+ FAIL  mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 500 as 503 without deciding
+ FAIL  mcp/managedNativeAvailability.test.ts > configured Host Consent POST preserves issuer 503 as 503 without deciding
+AssertionError: expected 403 to be 503 // Object.is equality
+
+- Expected
++ Received
+
+- 503
++ 403
+
+ ❯ mcp/managedNativeAvailability.test.ts:255:30
+    253|     const f = await fixture({ denial });
+    254|     const response = await f.host(f.consentRequest());
+    255|     expect(response?.status).toBe(503);
+       |                              ^
+    256|     expect(await response?.json()).toEqual({ error: "OTR_CONSENT_UNAVA…
+    257|     expect(f.consent.inspectById).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  mcp/managedNativeAvailability.test.ts > configured Host rejects an explicitly anonymous well-formed issuer profile as 401
+AssertionError: expected 503 to be 401 // Object.is equality
+
+- Expected
++ Received
+
+- 401
++ 503
+
+ ❯ mcp/managedNativeAvailability.test.ts:279:47
+    277| it("configured Host rejects an explicitly anonymous well-formed issuer…
+    278|   const f = await fixture({ anonymousProfile: true });
+    279|   expect((await f.host(f.request()))?.status).toBe(401);
+       |                                               ^
+    280|   expect(f.consent.readBinding).not.toHaveBeenCalled();
+    281|   expect(f.build).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 3 passed | 17 skipped (24)
+   Start at  21:50:08
+   Duration  1.80s (transform 1.17s, setup 6ms, import 1.68s, tests 41ms, environment 0ms)
+

@@ -1,0 +1,34 @@
+{
+  "package": "R11/BETA15",
+  "status": "LOCAL_VERIFIED_REVIEW_PENDING",
+  "baseline": "ab79c15c148d0bd63bfa40b844a961eada3e2961",
+  "recordedAt": "2026-11-29T08:51:10.009608+00:00",
+  "tests": {
+    "suites": 8,
+    "passed": 129,
+    "newCases": 35,
+    "managedConfiguredHostNewCases": 24
+  },
+  "scopedTypecheck": "PASS",
+  "build": "PASS",
+  "fullMcpTypecheck": "BLOCKED_UNCHANGED_DOMAIN_ADAPTER_FIXTURE",
+  "independentCodeReview": "PENDING",
+  "visual": "NOT_RUN_NO_UI_CHANGE",
+  "mainIntegration": "PENDING_NATIVE",
+  "hostedConsumer": "NOT_RUN",
+  "originalGoogleOperation": "298bc98b-e844-4269-ad78-1e244b708cc9",
+  "originalReceipt": "0f5eb507-d39f-4700-aca7-da2a5c22d31c",
+  "replays": 0,
+  "sha256": {
+    "mcp/oauth.ts": "574f925c34ad0fad75bf0c7bf428aba8b019f617952f8b8a16ccc94dc71ac9c2",
+    "mcp/betaOAuth.ts": "84e293ef1a9e99affbc7f7927d55219f3c678e3b6b83dba3a955d84b7e481a9b",
+    "mcp/managedNativeConsent.ts": "21d6429d7a97c0924ae2882f9201061aa09e037b69d1c1b42a9f067edd968f22",
+    "mcp/oauthAvailability.test.ts": "0921994001fd5a4dbe9f72cbe81f51fb21e4b44578f58172d6645d856a46bba0",
+    "mcp/managedNativeAvailability.test.ts": "45b9f4b2ca23d90296068a4d6aeaee23c707d7afaaedcc3fd48fcad1f05e8625"
+  },
+  "supersedes": [
+    "f1efbc2dc77a83430ed6d082e0bd1d079eaaa0ad",
+    "1119a1af53136ca93dc45fccbe3a01a68049b1cc"
+  ],
+  "nativeReviewFinding": "Actual configured managed authorization and shared-helper Consent POST findings corrected; final focused re-review pending"
+}
