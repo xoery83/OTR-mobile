@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 import { getAccountGeneration } from "./accountGeneration";
 import { readPendingGuestAdoption } from "./pendingGuestAdoption";
 import { createAuthRepository } from "./authSessionRepository";
-const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn() }));
+const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn() }));
 vi.mock("./guestTripP1Adoption", () => ({ prepareGuestTripP1Adoption: prepared.resume }));
 const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), read: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
 vi.mock("./authRepository", () => ({ clearLocalSession: vi.fn(), readCommittedLocalPrincipal: m.principal, guestVerificationSession: { read: m.read, revoke: m.revoke } }));
-vi.mock("./guestAdoptionRecovery", () => ({ openGuestAdoptionRecovery: async () => ({ inspectPublicationRequests: m.inspect, inspectPreparedAttempts: prepared.inspect, recordServerCancellation: m.record, finishServerCancellation: m.finish }) }));
+vi.mock("./guestAdoptionRecovery", () => ({ openGuestAdoptionRecovery: async () => ({ inspectPendingAttempts: async () => ({
+  legacy: [...await m.inspect(), ...await prepared.inspect()],
+  capture: prepared.capture(),
+}), inspectPublicationRequests: m.inspect, recordServerCancellation: m.record, finishServerCancellation: m.finish }) }));
 vi.mock("./guestLocalWorkspace", () => ({ hasActiveGuestInventory: m.frozen }));
 vi.mock("./guestAdoptionTransport", () => ({ createGuestAdoptionTransport: () => ({ status: m.status, receipt: m.receipt, cancel: m.cancel }) }));
 beforeEach(() => { vi.resetAllMocks(); prepared.inspect.mockResolvedValue([]); });
@@ -23,13 +26,28 @@ function fixture() {
   m.revoke.mockResolvedValue(undefined);
   return { preparation, prior, session, signal: new AbortController().signal };
 }
+it("routes an original Capture request to Session recovery without starting legacy publication", async () => {
+  const f = fixture();
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
+  const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
+  m.inspect.mockResolvedValue([]);
+  prepared.capture.mockReturnValue({ binding, publicationRequested: true });
+  const pending = await readPendingGuestAdoption(f.signal);
+  expect(pending).toEqual({
+    session: f.session, generation: getAccountGeneration(), signal: f.signal, resumePublishedCapture: true,
+  });
+  expect(m.read).toHaveBeenCalledWith(binding);
+  expect(prepared.resume).not.toHaveBeenCalled();
+  expect(m.status).not.toHaveBeenCalled();
+  expect(m.cancel).not.toHaveBeenCalled();
+});
 it("reads the original target/attempt after restart without preflight or publication", async () => {
   const f = fixture();
   const pending = (await readPendingGuestAdoption(f.signal))!;
   expect(pending.generation).toBe(getAccountGeneration());
   expect(pending.session).toBe(f.session);
   m.status.mockResolvedValue({ status: "IN_PROGRESS" });
-  await expect(pending.attempt.publish()).rejects.toThrow("AUTHORITATIVE_STATUS_REQUIRED");
+  await expect(pending.attempt!.publish()).rejects.toThrow("AUTHORITATIVE_STATUS_REQUIRED");
   expect(m.cancel).not.toHaveBeenCalled();
   expect(m.receipt).not.toHaveBeenCalled();
 });
@@ -56,12 +74,12 @@ it.each(["foreign-session", "multiple-attempts", "publication-and-prepared"])("r
 it("does not release or revoke on unresolved cancellation; records server proof before revoking", async () => {
   const f = fixture(), pending = (await readPendingGuestAdoption(f.signal))!;
   m.cancel.mockRejectedValueOnce(Error("UNRESOLVED"));
-  await expect(pending.attempt.cancel()).rejects.toThrow("UNRESOLVED");
+  await expect(pending.attempt!.cancel()).rejects.toThrow("UNRESOLVED");
   expect(m.record).not.toHaveBeenCalled();
   expect(m.revoke).not.toHaveBeenCalled();
   const receipt = { outcome: "CANCELLED" };
   m.cancel.mockResolvedValue(receipt);
-  await pending.attempt.cancel();
+  await pending.attempt!.cancel();
   expect(m.record).toHaveBeenCalledWith(f.preparation.adoptionId, f.preparation.targetAccountId, receipt);
   expect(m.record.mock.invocationCallOrder[0]).toBeLessThan(m.revoke.mock.invocationCallOrder[0]);
   expect(m.revoke.mock.invocationCallOrder[0]).toBeLessThan(m.finish.mock.invocationCallOrder[0]);
@@ -141,7 +159,7 @@ it("persists prepared cancellation before credential UNKNOWN and resumes after r
   const receipt = { outcome: "CANCELLED" };
   m.cancel.mockResolvedValue(receipt);
   m.revoke.mockRejectedValueOnce(Error("LOGOUT_UNKNOWN"));
-  await expect(pending.attempt.cancel()).rejects.toThrow("LOGOUT_UNKNOWN");
+  await expect(pending.attempt!.cancel()).rejects.toThrow("LOGOUT_UNKNOWN");
   expect(m.record).toHaveBeenCalledWith(f.preparation.adoptionId, f.preparation.targetAccountId, receipt);
   expect(m.record.mock.invocationCallOrder[0]).toBeLessThan(m.revoke.mock.invocationCallOrder[0]);
   prepared.inspect.mockResolvedValue([{ ...f.prior, nextAction: "RESUME_PREFLIGHT", cancellationReceipt: receipt }]);

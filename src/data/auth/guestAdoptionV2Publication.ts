@@ -12,6 +12,7 @@ export function createGuestAdoptionV2Publication(
   checkpoint: Pick<Checkpoint, "read" | "publicationRequest" | "beginPublication">,
   transport: Transport,
   assertCurrent: () => Promise<void>,
+  assertFrozenBeforePublication: () => Promise<void> = assertCurrent,
 ) {
   async function recover() {
     await assertCurrent();
@@ -44,6 +45,7 @@ export function createGuestAdoptionV2Publication(
           throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
         return recover();
       }
+      await assertFrozenBeforePublication();
       const { preparation, mapped } = await checkpoint.read();
       if (mapped) throw Error("GUEST_CAPTURE_ALREADY_PUBLISHED");
       if (
@@ -56,6 +58,7 @@ export function createGuestAdoptionV2Publication(
       const canonicalText = canonicalGuestCapture(preparation);
       const sha256 = await guestCaptureDigest(canonicalText);
       const grant = await transport.preflight(preflight, confirmedTargetAccountId);
+      await assertFrozenBeforePublication();
       const { planSha256 } = await transport.stage({
         grant,
         preparation: {
@@ -67,7 +70,7 @@ export function createGuestAdoptionV2Publication(
       const { resources: _resources, ...expected } = preflight;
       const request = { ...expected, planSha256 };
       await assertCurrent();
-      if (!(await checkpoint.beginPublication(request, sha256))) return recover();
+      if (!(await checkpoint.beginPublication(request, sha256, assertFrozenBeforePublication))) return recover();
       await assertCurrent();
       const receipt = await transport.publish(request);
       await assertCurrent();

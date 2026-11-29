@@ -32,7 +32,7 @@ const transitionSchema = binding.extend({
   checkpoint: z.enum(["PUBLISH_REQUESTED", "CANCELLED"]),
   preparationSha256: digest,
 });
-export type GuestRecoveryCheckpoint = "prepared" | "publish-requested" | "cancelled" | "cancellation-receipt" | "capture-mapped" | "capture-restored";
+export type GuestRecoveryCheckpoint = "prepared" | "publish-requested" | "cancel-requested" | "cancelled" | "cancellation-receipt" | "capture-mapped" | "capture-restored";
 export type GuestRecoveryFiles = {
   listAttempts(): Promise<string[]>;
   read(adoptionId: string, checkpoint: GuestRecoveryCheckpoint): Promise<string | null>;
@@ -251,20 +251,16 @@ export function createGuestAdoptionRecovery(deps: {
     inspectPublicationRequests() {
       return pinned(async () => (await scan()).publications);
     },
+    inspectPendingAttempts() {
+      return pinned(async () => {
+        const { legacy, capture } = await scan();
+        return { legacy, capture };
+      });
+    },
     inspectPreparedAttempts() {
       return pinned(async () => (await scan()).legacy.filter(
         (state) => state.nextAction === "RESUME_PREFLIGHT",
       ));
-    },
-    findCapturePublication(targetAccountId: string) {
-      coreUuid.parse(targetAccountId);
-      return pinned(async () => {
-        const { capture } = await scan();
-        if (!capture?.publicationRequested) return null;
-        if (capture.binding.targetAccountId !== targetAccountId)
-          throw Error("GUEST_CAPTURE_RECOVERY_SCOPE");
-        return capture.binding;
-      });
     },
     read: (adoptionId: string, targetAccountId?: string) =>
       pinned(() => read(adoptionId, targetAccountId)),

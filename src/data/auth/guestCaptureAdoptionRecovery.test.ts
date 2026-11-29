@@ -462,8 +462,6 @@ it("reopens the original nonempty SQLite for its bound v2 publication marker wit
       inventory: async () => { await owner.assertCurrent(); return []; },
     }),
   });
-  await expect(opener.findCapturePublication(sourceGuestLocalId, targetAccountId)).resolves.toEqual(binding);
-  await expect(opener.findCapturePublication(sourceGuestLocalId, randomUUID())).rejects.toThrow("GUEST_CAPTURE_RECOVERY_SCOPE");
   expect(readOnly).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
   expect(verifyTarget).not.toHaveBeenCalled();
@@ -473,6 +471,18 @@ it("reopens the original nonempty SQLite for its bound v2 publication marker wit
   await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).resolves.toEqual(prepared.preparation);
   expect(readOnly).toHaveBeenCalledTimes(1);
   expect(open).not.toHaveBeenCalled();
+  let expiredRead: (() => Promise<unknown>) | undefined;
+  await expect(opener.withCaptureSourceForPublicationRecovery(binding, async source => {
+    expiredRead = () => source.database.getFirstAsync("SELECT 1");
+    // The factory runs outside the Account gate; existing repository calls can take it.
+    await expect(withAccountApplyGate(() => expiredRead!())).resolves.toBeTruthy();
+    await expect(source.database.runAsync("DELETE FROM local_capture_payloads")).rejects.toThrow("SOURCE_READ_ONLY");
+    await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).rejects.toThrow("RECOVERY_IN_PROGRESS");
+    throw Error("FIXTURE_STOP");
+  })).rejects.toThrow("FIXTURE_STOP");
+  await expect(expiredRead!()).rejects.toThrow("PUBLICATION_MISMATCH");
+  await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).resolves.toEqual(prepared.preparation);
+  expect(readOnly).toHaveBeenCalledTimes(3);
   await s.unchangedSource();
 });
 

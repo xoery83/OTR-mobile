@@ -61,6 +61,7 @@ export function createAuthRepository(
     preparePublishedGuest?: (
       localId: string,
       targetAccountId: string,
+      signal?: AbortSignal,
     ) => Promise<PublishedGuestSessionPreparation>;
   } = {},
 ) {
@@ -282,7 +283,8 @@ export function createAuthRepository(
     guestVerification,
     // Preparation opens the canonical Guest workspace before the transition gate.
     // Only the owning zero-data reader may qualify installation under that gate.
-    async prepareSessionInstall(session: LocalSession) {
+    async prepareSessionInstall(session: LocalSession, signal?: AbortSignal) {
+      if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
       const candidate = JSON.parse(JSON.stringify(session)) as LocalSession;
       const principal = await launch.readStoredIdentity();
       if (
@@ -307,7 +309,9 @@ export function createAuthRepository(
         const prepared = await options.preparePublishedGuest(
           localId,
           candidate.identity.userId,
+          signal,
         );
+        if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
         const binding = { ...prepared.binding };
         if (
           binding.sourceGuestLocalId !== localId ||

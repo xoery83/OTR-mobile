@@ -22,10 +22,18 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
   };
   current();
   const recovery = await openGuestAdoptionRecovery(scope);
-  const publications = await recovery.inspectPublicationRequests();
-  const preparations = await recovery.inspectPreparedAttempts();
-  const attempts = [...publications, ...preparations];
+  const { legacy: attempts, capture } = await recovery.inspectPendingAttempts();
   current();
+  if (capture?.publicationRequested) {
+    if (hasActiveGuestInventory(scope.localId))
+      throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");
+    const { binding } = capture;
+    const verified = await guestVerificationSession.read(binding);
+    current();
+    if (verified.status !== "SESSION" || verified.session.identity?.userId !== binding.targetAccountId)
+      throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
+    return { session: verified.session, generation, signal, attempt: undefined, resumePublishedCapture: true as const };
+  }
   if (!attempts.length) return null;
   if (attempts.length !== 1 || hasActiveGuestInventory(scope.localId))
     throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");

@@ -161,8 +161,9 @@ describe("account switch boundary", () => {
     });
     const writeSession = vi.fn();
     const restartSync = vi.fn();
+    const pauseSync = vi.fn(() => draining);
     const coordinator = createAccountSwitchCoordinator({
-      pauseSync: () => draining,
+      pauseSync,
       restartSync,
       readSession: async () => session("user-a"),
       writeSession,
@@ -177,6 +178,7 @@ describe("account switch boundary", () => {
       getAccountGeneration(),
       cancel.signal,
     );
+    await vi.waitFor(() => expect(pauseSync).toHaveBeenCalledOnce());
     cancel.abort();
     release();
     await expect(pending).rejects.toThrow("AUTH_ACTIVATION_CANCELED");

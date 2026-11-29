@@ -589,8 +589,12 @@ it("first v2 publication executes the frozen Core records once and retains the e
       return terminal;
     }),
   };
-  const attempt = () => createGuestAdoptionV2Publication(local(), transport, async () => {});
+  const assertFrozenBeforePublication = vi.fn(async () => {
+    if (files.has("publish-requested")) throw Error("FROZEN_SOURCE_IS_ALREADY_HELD");
+  });
+  const attempt = () => createGuestAdoptionV2Publication(local(), transport, async () => {}, assertFrozenBeforePublication);
   await expect(attempt().publish(request, target)).rejects.toThrow(unavailable);
+  expect(assertFrozenBeforePublication).toHaveBeenCalledTimes(3);
   expect(h.state().graph.itinerary_events).toEqual([
     expect.objectContaining({ id: original.core.body.trips[0].coreIntents[0].command.target.id,
       owner_account_id: target, self_person_id: h.owner }),
@@ -605,6 +609,7 @@ it("first v2 publication executes the frozen Core records once and retains the e
   const recovered = await attempt().recover();
   expect(recovered).toEqual(terminal);
   expect(await attempt().publish(request, target)).toEqual(terminal);
+  expect(assertFrozenBeforePublication).toHaveBeenCalledTimes(3);
   expect(transport.publish).toHaveBeenCalledOnce();
   const tripId = recovered.trips[0].tripId;
   const bundle = await buildCoreActorCollection(h.state().graph, {

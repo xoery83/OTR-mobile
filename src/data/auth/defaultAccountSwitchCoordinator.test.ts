@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultAccountSwitchCoordinator } from "./defaultAccountSwitchCoordinator";
-import { advanceAccountGeneration } from "./accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 import { ApiClientError } from "@/data/api/client";
 
 const mocks = vi.hoisted(() => ({
@@ -99,11 +99,59 @@ describe("normal Account logout composition", () => {
 
 it("wires the owning session preparation into normal activation", async () => {
   const clear = vi.fn();
+  const signal = new AbortController().signal;
   await createDefaultAccountSwitchCoordinator({
     clearInMemoryState: clear,
-  }).activateSession(mocks.session);
-  expect(mocks.prepare).toHaveBeenCalledWith(mocks.session);
+  }).activateSession(mocks.session, undefined, signal);
+  expect(mocks.prepare).toHaveBeenCalledWith(mocks.session, signal);
   expect(mocks.prepare).toHaveBeenCalledBefore(clear);
   expect(mocks.install).toHaveBeenCalledOnce();
   expect(mocks.release).toHaveBeenCalledOnce();
+});
+
+it.each(["preparation", "sync drain"] as const)(
+  "aborting during %s releases preparation without advancing the account",
+  async (stage) => {
+    const generation = getAccountGeneration();
+    const controller = new AbortController();
+    const clear = vi.fn();
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    if (stage === "preparation") {
+      mocks.prepare.mockImplementationOnce(async () => {
+        await wait;
+        return { install: mocks.install, release: mocks.release };
+      });
+    } else {
+      mocks.pause.mockImplementationOnce(() => wait);
+    }
+    const pending = createDefaultAccountSwitchCoordinator({
+      clearInMemoryState: clear,
+    }).activateSession(mocks.session, generation, controller.signal);
+    await vi.waitFor(() =>
+      expect(stage === "preparation" ? mocks.prepare : mocks.pause).toHaveBeenCalledOnce(),
+    );
+    controller.abort();
+    release();
+    await expect(pending).rejects.toThrow("AUTH_ACTIVATION_CANCELED");
+    expect(mocks.prepare).toHaveBeenCalledWith(mocks.session, controller.signal);
+    expect(getAccountGeneration()).toBe(generation);
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(mocks.clear).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(mocks.release).toHaveBeenCalledOnce();
+    expect(mocks.pause).toHaveBeenCalledTimes(stage === "preparation" ? 0 : 1);
+  },
+);
+
+it("does not start production Session preparation for a stale screen generation", async () => {
+  const previousGeneration = getAccountGeneration();
+  advanceAccountGeneration();
+  const clear = vi.fn();
+  await expect(createDefaultAccountSwitchCoordinator({ clearInMemoryState: clear })
+    .activateSession(mocks.session, previousGeneration))
+    .rejects.toThrow("account changed");
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(mocks.pause).not.toHaveBeenCalled();
+  expect(clear).not.toHaveBeenCalled();
 });

@@ -75,6 +75,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
     generation: number;
     signal: AbortSignal;
     attempt?: NonNullable<Awaited<ReturnType<typeof readPendingGuestAdoption>>>["attempt"];
+    resumePublishedCapture?: boolean;
   } | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -87,43 +88,45 @@ export function AccountManagementScreen({ authBoundary = false }) {
     [queryClient],
   );
 
-  const load = async () => {
+  const load = async (signal?: AbortSignal) => {
     const next = await readAccountView();
+    if (signal?.aborted) return;
     setAccounts(next.accounts);
     setActorDisplayName(next.displayName);
     setRole(next.role);
-    if (!next.accounts.some((account) => account.active) && authBoundary)
-      setShowLogin(true);
+    if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
   };
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    const { signal } = getScreenScope();
     let active = true;
+    setLoading(true);
+    setBusy(false);
+    setError(null);
+    setAdoption((current) => current?.signal.aborted ? null : current);
     void readAccountView()
       .then(async (next) => {
-        if (!active) return;
+        if (!active || signal.aborted) return;
         setAccounts(next.accounts);
         setActorDisplayName(next.displayName);
         setRole(next.role);
-        if (!next.accounts.some((account) => account.active) && authBoundary)
-          setShowLogin(true);
+        if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
         if (
           process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
           process.env.EXPO_PUBLIC_OTR_GUEST_ADOPTION_ENABLED === "true"
         ) {
-          const pending = await readPendingGuestAdoption(screenScope.current.signal);
-          if (active && pending) setAdoption(pending);
+          const pending = await readPendingGuestAdoption(signal);
+          if (active && !signal.aborted && pending) setAdoption(pending);
         }
       })
       .catch(() => {
-        if (active) setError(t("account.loadFailed"));
+        if (active && !signal.aborted) setError(t("account.loadFailed"));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [authBoundary]);
+    return () => { active = false; };
+  }, [authBoundary, getScreenScope, setAdoption, setBusy, setError, setLoading, setShowLogin]));
 
   useEffect(() => {
     if (!showLogin || (hostedSignInEnabled && !devSelector)) return;
@@ -158,7 +161,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
           onPress: () => {
             setBusy(true);
             void removeLocalAccount(account.userId)
-              .then(load)
+              .then(() => load())
               .catch(() => setError(t("account.removeFailed")))
               .finally(() => setBusy(false));
           },
@@ -273,10 +276,10 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const openSignInAtBoundary = useEffectEvent(openHostedSignIn);
 
   useEffect(() => {
-    if (!hostedSignInEnabled || !authBoundary || devSelector || loading || adoption || !showLogin || openedAtBoundary.current) return;
+    if (!hostedSignInEnabled || !authBoundary || devSelector || loading || error || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, devSelector, loading, adoption, showLogin]);
+  }, [authBoundary, devSelector, loading, error, adoption, showLogin]);
 
   const active = accounts.find((account) => account.active);
   const remembered = accounts.filter(
@@ -359,7 +362,9 @@ export function AccountManagementScreen({ authBoundary = false }) {
 
         {adoption ? (
           <GuestAdoptionPanel
+            key={adoption.generation}
             recoveredAttempt={adoption.attempt}
+            resumePublishedCapture={adoption.resumePublishedCapture}
             onBusyChange={setBusy}
             session={adoption.session}
             generation={adoption.generation}
@@ -368,11 +373,39 @@ export function AccountManagementScreen({ authBoundary = false }) {
               setAdoption(null);
               setShowLogin(false);
             }}
-            onComplete={(session, generation) =>
-              accountSwitch
-                .activateSession(session, generation, adoption.signal)
-                .then(() => undefined)
-            }
+            onComplete={async (session, generation) => {
+              try {
+                await accountSwitch.activateSession(session, generation, adoption.signal);
+              } catch (error) {
+                if (adoption.resumePublishedCapture && !adoption.signal.aborted &&
+                    generation !== getAccountGeneration()) {
+                  const { signal } = adoption;
+                  setLoading(true);
+                  try {
+                    const pending = await readPendingGuestAdoption(signal);
+                    if (!pending) {
+                      await load(signal);
+                      if (!signal.aborted)
+                        setAdoption((current) => current === adoption ? null : current);
+                    } else if (pending.resumePublishedCapture &&
+                               pending.session.identity?.userId === session.identity?.userId) {
+                      if (!signal.aborted)
+                        setAdoption((current) => current === adoption ? pending : current);
+                    } else {
+                      throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
+                    }
+                  } catch {
+                    if (!signal.aborted) {
+                      setError(t("account.loadFailed"));
+                      setAdoption((current) => current === adoption ? null : current);
+                    }
+                  } finally {
+                    if (!signal.aborted) setLoading(false);
+                  }
+                }
+                throw error;
+              }
+            }}
             onFinished={() => {
               if (router.canGoBack()) router.back();
               else router.replace(returnTo);

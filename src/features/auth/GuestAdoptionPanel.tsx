@@ -21,6 +21,7 @@ export function GuestAdoptionPanel({
   onCancel,
   onBusyChange,
   recoveredAttempt,
+  resumePublishedCapture = false,
 }: {
   session: LocalSession;
   generation: number;
@@ -30,6 +31,7 @@ export function GuestAdoptionPanel({
   onCancel(): void;
   onBusyChange(busy: boolean): void;
   recoveredAttempt?: Awaited<ReturnType<typeof prepareGuestTripP1Adoption>>;
+  resumePublishedCapture?: boolean;
 }) {
   useUiLocale();
   const attempt = useRef<Awaited<ReturnType<typeof prepareGuestTripP1Adoption>> | null>(
@@ -37,10 +39,10 @@ export function GuestAdoptionPanel({
   );
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [locked, setLocked] = useState(!!recoveredAttempt);
-  const [failed, setFailed] = useState(!!recoveredAttempt);
+  const [locked, setLocked] = useState(!!recoveredAttempt || resumePublishedCapture);
+  const [failed, setFailed] = useState(!!recoveredAttempt || resumePublishedCapture);
   const [finished, setFinished] = useState(false);
-  const [canCancel, setCanCancel] = useState(true);
+  const [canCancel, setCanCancel] = useState(!resumePublishedCapture);
   const [cancelling, setCancelling] = useState(false);
   const [stage, setStage] = useState<
     | "auth.adoptionCheck"
@@ -56,7 +58,7 @@ export function GuestAdoptionPanel({
     return () => cancelAnimationFrame(frame);
   }, [finished, locked, signal, onFinished]);
   async function run(cancel: boolean) {
-    if (running.current || signal.aborted) return;
+    if (running.current || signal.aborted || (cancel && resumePublishedCapture)) return;
     running.current = true;
     setBusy(true);
     onBusyChange(true);
@@ -99,15 +101,17 @@ export function GuestAdoptionPanel({
         if (signal.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
         await onComplete(retained, currentGeneration);
       } else {
-        if (!attempt.current)
-          attempt.current = await prepareGuestTripP1Adoption(
-            session,
-            session.identity!.userId,
-            generation,
-            signal,
-          );
-        setStage("auth.adoptionTransfer");
-        await attempt.current.publish();
+        if (!resumePublishedCapture) {
+          if (!attempt.current)
+            attempt.current = await prepareGuestTripP1Adoption(
+              session,
+              session.identity!.userId,
+              generation,
+              signal,
+            );
+          setStage("auth.adoptionTransfer");
+          await attempt.current.publish();
+        }
         setStage("auth.adoptionVerify");
         if (signal.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
         await onComplete(session, generation);
@@ -117,13 +121,13 @@ export function GuestAdoptionPanel({
     } catch {
       if (!signal.aborted) {
         setFailed(true);
-        if (!attempt.current) setLocked(false);
+        if (!attempt.current && !resumePublishedCapture) setLocked(false);
       }
     } finally {
       running.current = false;
       if (!signal.aborted) {
         setBusy(false);
-        setCanCancel(attempt.current?.canCancel ?? true);
+        setCanCancel(!resumePublishedCapture && (attempt.current?.canCancel ?? true));
         onBusyChange(false);
         setStage(null);
       }

@@ -20,8 +20,10 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   binding: Binding;
   context: AccountRequestContext;
   getAccountId(): Promise<string>;
-  // Both the frozen Guest source and target Account generation must still be current.
+  // Guest/principal scope must remain valid even after the original request is durable.
   assertCurrent(): Promise<void>;
+  // Separate editor/file freeze guard that is valid only before the marker.
+  assertFrozenBeforePublication?(): Promise<void>;
   files: GuestRecoveryFiles;
   qualification: Omit<GuestAdoptionV2RecoveryPorts, "assertCurrent">;
   transport?: ReturnType<typeof createGuestAdoptionTransport>["v2"];
@@ -91,7 +93,7 @@ export function createGuestCaptureAdoptionRecovery(deps: {
     verifyDestination: async () => capture.verifyDestination(),
   });
   const publication = deps.transport
-    ? createGuestAdoptionV2Publication(checkpoint, deps.transport, current)
+    ? createGuestAdoptionV2Publication(checkpoint, deps.transport, current, deps.assertFrozenBeforePublication)
     : undefined;
   capture = createGuestCaptureRestore({
     ...deps.capture, context, getAccountId: deps.getAccountId, assertCurrent: current,

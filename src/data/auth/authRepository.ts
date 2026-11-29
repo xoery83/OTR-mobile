@@ -18,11 +18,11 @@ const secureStoreAdapter: SecureSessionStorage = {
 };
 
 const authRepository = createAuthRepository(secureStoreAdapter, createUuid, {
-  async preparePublishedGuest(localId, targetAccountId) {
+  async preparePublishedGuest(localId, targetAccountId, signal) {
     const { preparePublishedGuestSession } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require("./guestLocalWorkspace") as typeof import("./guestLocalWorkspace");
-    return preparePublishedGuestSession(localId, targetAccountId);
+    return preparePublishedGuestSession(localId, targetAccountId, signal);
   },
   async prepareEmptyGuest(localId) {
     // Lazy evaluation preserves the existing Auth/workspace dependency boundary.

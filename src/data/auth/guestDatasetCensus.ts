@@ -6,7 +6,7 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { withAccountApplyGate } from "./accountRequestContext";
-import { getSchemaVersion, type MigrationDatabase } from "../db/migrationRunner";
+import { getSchemaVersion } from "../db/migrationRunner";
 import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { requireLocalTripPersonCreator } from "../repositories/localTripPersonRepository";
@@ -56,7 +56,7 @@ const sha = (value: unknown) =>
 
 // Inventory metadata only: no conversion, upload, receipt or Session installation.
 export function createGuestDatasetCensus(
-  database: CoreDatabase & MigrationDatabase,
+  database: CoreDatabase,
   localOwner: () => Promise<string>,
   scope: Readonly<{ kind: "GUEST"; localId: string; generation: number }>,
 ) {

@@ -1,0 +1,167 @@
+import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
+import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
+import { guestAdoptionStatusV2RequestSchema } from "@/domain/auth/guestAdoptionReceiptV2";
+import { openDatabase } from "../db/database";
+import { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
+import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
+import { createGuestCaptureAdoptionRecovery } from "./guestCaptureAdoptionRecovery";
+import { createGuestAdoptionTransport } from "./guestAdoptionTransport";
+import { preparePublishedGuestCaptureSession } from "./guestAdoptionRestore";
+import { createGuestDatasetCensus } from "./guestDatasetCensus";
+import { withGuestCaptureSourceForPublicationRecovery } from "./guestLocalWorkspace";
+import {
+  canonicalGuestCapture, guestCaptureBindingSchema, readGuestCapturePreparation,
+} from "./guestCapturePartition";
+import type { GuestAdoptionV2RecoveryPorts } from "./guestAdoptionReceiptV2Qualification";
+
+type Binding = ReturnType<typeof guestCaptureBindingSchema.parse>;
+
+// Called by login before the Session transition. Owns the lifetime of the
+// original read-only copy and can only recover an existing v2 publication.
+export function createPublishedGuestCaptureLogin(deps: {
+  withSource: typeof withGuestCaptureSourceForPublicationRecovery;
+  openTarget(): Promise<CoreDatabase>;
+  transport(
+    ...args: Parameters<typeof createGuestAdoptionTransport>
+  ): Pick<ReturnType<typeof createGuestAdoptionTransport>, "v2" | "targetReads">;
+  targetFiles: typeof createScopedImportSubmissionReader;
+}) {
+  return async function preparePublishedGuestCaptureLogin(input: Binding, signal?: AbortSignal) {
+    const binding = guestCaptureBindingSchema.parse(input);
+    const checkSignal = () => {
+      if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+    };
+    checkSignal();
+    return deps.withSource(binding, async source => {
+      const prepared = await readGuestCapturePreparation(source.preparation);
+      if (prepared.preparation.drafts.length)
+        throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+      const manifest = guestCaptureHandoffSchema.parse(prepared.manifest);
+      const transport = deps.transport(source.scope, binding, { signal });
+      const reads = transport.targetReads;
+      async function assertSource() {
+        checkSignal();
+        await source.assertCurrent();
+        checkSignal();
+      }
+      await assertSource();
+      if (reads.scope.accountId !== binding.targetAccountId ||
+          await reads.account() !== binding.targetAccountId)
+        throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
+      const census = createGuestDatasetCensus(source.database, async () => {
+        await assertSource();
+        return binding.sourceGuestLocalId;
+      }, source.scope);
+      await source.assertFilesCurrent();
+      const original = await census({
+        sourceGuestLocalId: binding.sourceGuestLocalId,
+        generation: source.scope.generation,
+        files: {
+          status: "COMPLETE",
+          entries: manifest.payloads.map(({ sourcePayloadId, sha256, byteCount }) => ({
+            id: sourcePayloadId, sha256, bytes: byteCount,
+          })),
+        },
+        liveDrafts: { status: "COMPLETE", entries: [] },
+      }, "INERT_CAPTURE");
+      if (!original.readyForServerPreflight ||
+          original.inventorySha256 !== prepared.preparation.inventorySha256 ||
+          original.sqliteVersion !== manifest.sourceSqliteVersion ||
+          canonicalGuestCapture(original.tripIds) !== canonicalGuestCapture(prepared.preparation.tripIds))
+        throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+      await source.assertFilesCurrent();
+
+      const pinned = canonicalGuestCapture(prepared.preparation);
+      const qualification = {
+        async qualifyPartition(candidate) {
+          await assertSource();
+          if (canonicalGuestCapture(candidate.preparation) !== pinned)
+            throw Error("GUEST_CAPTURE_PARTITION_PROOF_MISMATCH");
+          await source.assertFilesCurrent();
+          return structuredClone(prepared.expected);
+        },
+        async qualifyRegistry(projection) {
+          await assertSource();
+          // The source opener checked the registry on this same query-only copy.
+          if (canonicalGuestCapture(projection) !== prepared.partition.serverProjection.canonicalText ||
+              projection.registrySha256 !== manifest.registryQualificationSha256)
+            throw Error("GUEST_CAPTURE_SCHEMA_UNSUPPORTED");
+          return { ...binding, inventorySha256: projection.inventorySha256,
+            sqliteVersion: projection.sqliteVersion, registrySha256: projection.registrySha256,
+            projectionSha256: prepared.partition.serverProjection.sha256 };
+        },
+        async readAuthenticatedPublication(input) {
+          const { receiptId, receiptSha256, ...request } = input;
+          const status = await transport.v2.status(guestAdoptionStatusV2RequestSchema.parse(request));
+          if (status.status !== "PUBLISHED" ||
+              status.receipt.receiptId !== receiptId || status.receipt.receiptSha256 !== receiptSha256)
+            throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+          const receipt = await transport.v2.receipt({ ...request, receiptId, receiptSha256 });
+          await assertSource();
+          return { status, receipt };
+        },
+      } satisfies Omit<Required<GuestAdoptionV2RecoveryPorts>, "assertCurrent">;
+
+      const database = await deps.openTarget();
+      await assertSource();
+      const targetFiles = deps.targetFiles({
+        ...reads.scope,
+        async assertCurrent() {
+          await assertSource();
+          if (await reads.account() !== binding.targetAccountId)
+            throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
+        },
+      });
+      const recovery = createGuestCaptureAdoptionRecovery({
+        binding,
+        context: { ...reads.scope, tripId: "" },
+        getAccountId: reads.account,
+        assertCurrent: assertSource,
+        files: source.files,
+        qualification,
+        transport: transport.v2,
+        source: {
+          database: source.database,
+          scope: {
+            accountId: binding.sourceGuestLocalId, generation: manifest.sourceGeneration,
+            assertFrozen: assertSource, readSubmissionIntent: source.readSubmissionIntent,
+          },
+        },
+        capture: {
+          database,
+          storage: {
+            sha256: tripCoreSha256Hex,
+            newId() { throw Error("GUEST_CAPTURE_RECOVERY_FIXED_ID_REQUIRED"); },
+            now() { throw Error("GUEST_CAPTURE_RECOVERY_ORIGINAL_TIMESTAMP_REQUIRED"); },
+          },
+          async assertTripReadable(tripId) {
+            await reads.core.collection({ ...reads.scope, tripId });
+          },
+          async sourceBytes(sourcePayloadId) {
+            const row = await source.database.getFirstAsync<{ bytes: Uint8Array }>(
+              "SELECT bytes FROM local_capture_payloads WHERE account_id=? AND id=?",
+              binding.sourceGuestLocalId, sourcePayloadId,
+            );
+            if (!(row?.bytes instanceof Uint8Array)) throw Error("GUEST_CAPTURE_ORIGINAL_MISSING");
+            return row.bytes;
+          },
+          async readSubmissionIntent(batch) {
+            const pending = await targetFiles.inventory();
+            return pending.find(entry => entry.batchId === batch.batchId)?.record ?? null;
+          },
+        },
+      });
+      return preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
+        assertCurrent: assertSource,
+        ...qualification,
+      });
+    });
+  }
+}
+
+export const preparePublishedGuestCaptureLogin = createPublishedGuestCaptureLogin({
+  withSource: withGuestCaptureSourceForPublicationRecovery,
+  openTarget: openDatabase,
+  transport: createGuestAdoptionTransport,
+  targetFiles: createScopedImportSubmissionReader,
+});

@@ -17,7 +17,7 @@ export type AccountSwitchDependencies = {
   restartSync(): Promise<unknown>;
   readSession(): Promise<LocalSession | null>;
   writeSession(session: LocalSession): Promise<void>;
-  prepareSessionInstall?(session: LocalSession): Promise<PreparedSessionInstall>;
+  prepareSessionInstall?(session: LocalSession, signal?: AbortSignal): Promise<PreparedSessionInstall>;
   clearSession(): Promise<void>;
   selectAccount(userId: string): Promise<boolean>;
   adoptLocalState(userId: string): Promise<void>;
@@ -90,6 +90,7 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
     prepare?: () => Promise<void>,
     releasePrepared?: () => void,
     retainInstalled?: () => boolean,
+    signal?: AbortSignal,
   ) {
     if (switching) throw new Error("An account transition is already in progress.");
     switching = true;
@@ -103,15 +104,27 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
       preparedReleased = true;
       releasePrepared?.();
     };
+    const checkCancellation = () => {
+      if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+      if (expectedGeneration !== getAccountGeneration())
+        throw Error("The account changed before authentication completed.");
+    };
+    const readAccountBeforeTransition = async () => {
+      const accountId = await readAccountId();
+      checkCancellation();
+      return accountId;
+    };
     try {
+      checkCancellation();
       await prepare?.();
+      checkCancellation();
       // Draining existing sync may wait for network; it must not hold the gate.
       paused = true;
       await dependencies.pauseSync();
       lease = await beginAccountTransition({
-        accountId: await readAccountId(),
+        accountId: await readAccountBeforeTransition(),
         generation: expectedGeneration,
-        getAccountId: readAccountId,
+        getAccountId: readAccountBeforeTransition,
       });
       if (!lease) throw new Error("The account changed before authentication completed.");
       previous = await dependencies.readSession();
@@ -190,10 +203,11 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
         async () => {
           if (signal?.aborted) throw new Error("AUTH_ACTIVATION_CANCELED");
           if (dependencies.prepareSessionInstall)
-            prepared = await dependencies.prepareSessionInstall(candidate);
+            prepared = await dependencies.prepareSessionInstall(candidate, signal);
         },
         () => prepared?.release(),
         () => prepared?.retainSessionOnFailure === true,
+        signal,
       );
     },
     async logout() {

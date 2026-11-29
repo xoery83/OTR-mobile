@@ -214,10 +214,9 @@ it("allows an inert Capture checkpoint to reopen, then holds Guest after the dur
     preparationSha256: hash(canonical(capture)), planSha256: hash("plan"),
   }));
   expect(await f.open().inspectPublicationRequests()).toEqual([]);
-  expect(await f.open().findCapturePublication(targetAccountId)).toEqual({
-    adoptionId, sourceGuestLocalId, targetAccountId,
+  expect(await f.open().inspectPendingAttempts()).toEqual({
+    legacy: [], capture: { binding: { adoptionId, sourceGuestLocalId, targetAccountId }, publicationRequested: true },
   });
-  await expect(f.open().findCapturePublication(randomUUID())).rejects.toThrow("RECOVERY_SCOPE");
   expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
   expect(await f.open().inspectPreparedAttempts()).toEqual([]);
   expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);

@@ -169,6 +169,19 @@ it("renders cold recovery as Check status and cancels only through the recovered
   expect(publish).not.toHaveBeenCalled();
   expect(s.prepare).not.toHaveBeenCalled();
 });
+it("continues an original Capture publication through the normal coordinator only", async () => {
+  props.resumePublishedCapture = true;
+  const tree = render();
+  expect(tree.find((node) => node.props.label === "auth.adoptionCancel")?.props.disabled).toBe(true);
+  expect(s.prepare).not.toHaveBeenCalled();
+  press("auth.adoptionCancel");
+  expect(props.onCancel).not.toHaveBeenCalled();
+  press("auth.adoptionRetry");
+  await vi.waitFor(() =>
+    expect(props.onComplete).toHaveBeenCalledWith(session, props.generation),
+  );
+  expect(s.prepare).not.toHaveBeenCalled();
+});
 it("resumes a retained same-Account Session through the ordinary coordinator without replaying Guest publication", async () => {
   const retained = { ...session, refreshToken: "refreshed-local-fixture" };
   s.principal.mockResolvedValue({ kind: "ACCOUNT", accountId: "target" });

@@ -171,7 +171,7 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       });
     },
     publicationRequest: () => pinned(async () => readPublicationRequest(await load())),
-    beginPublication(input: unknown, preparationSha256: string) {
+    beginPublication(input: unknown, preparationSha256: string, assertFrozenBeforePublication?: () => Promise<void>) {
       const request = guestAdoptionPublicationV2RequestSchema.parse(input);
       assertBinding(request);
       return pinned(async () => {
@@ -188,6 +188,8 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
         const value = requestedSchema.parse({ ...request, checkpoint: "PUBLISH_REQUESTED", preparationSha256 });
         const text = canonical(value);
         await deps.assertCurrent();
+        // Called under this gate, before the immutable request makes Guest editing unavailable.
+        await assertFrozenBeforePublication?.();
         noteGuestPublicationRequested(binding.sourceGuestLocalId);
         // An uncertain create means read-only recovery. Only the successful creator can send.
         await deps.files.create(id, "publish-requested", text);

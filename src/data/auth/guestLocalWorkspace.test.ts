@@ -62,6 +62,10 @@ vi.mock("./authRepository", () => ({
     throw Error("GUEST_PRINCIPAL_NOT_CONFIGURED");
   }),
 }));
+vi.mock("./guestAdoptionTransport", () => ({ createGuestAdoptionTransport: accountOpener }));
+vi.mock("expo-file-system", () => ({
+  File: vi.fn(), Directory: vi.fn(), Paths: {},
+}));
 vi.mock("../files/tripPhotoFileStore", () => ({
   retainTripPhoto: accountOpener,
   resolveRetainedTripPhoto: accountOpener,
@@ -3042,7 +3046,134 @@ it("does not fall back with an orphan v2 publication marker or open a Guest data
       create: vi.fn(),
     }),
   });
-  await expect(opener.findCapturePublication(f.guestId, randomUUID())).rejects.toThrow("RECOVERY_ORPHAN");
+  await expect(opener()).rejects.toThrow("RECOVERY_ORPHAN");
   expect(hasGuestPublicationHold(f.guestId)).toBe(true);
   expect(f.open).not.toHaveBeenCalled();
 });
+
+it("runs the v2 login factory against the original Guest and target SQLite with only the original publication reads", async () => {
+  await useRegisteredGuestSchema(83);
+  const f = fixture();
+  const { createPublishedGuestCaptureLogin } = await import("./guestCaptureLoginRecovery");
+  const { createGuestCaptureAdoptionCheckpoint } = await import("./guestCaptureAdoptionCheckpoint");
+  const { buildCoreActorCollection } = await import("../../../backend/src/tripCoreV2Collection");
+  const { emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
+  const { coreHashValue } = await import("@/domain/trip/tripCoreV2Read");
+  const { guestTripP1ProjectionV2Schema } = await import("./guestTripP1ProjectionV2");
+  const { beginAccountTransition, endAccountTransition } = await import("./accountRequestContext");
+  const binding = { sourceGuestLocalId: f.guestId, adoptionId: randomUUID(), targetAccountId: randomUUID() };
+  const scope = { accountId: binding.targetAccountId, generation: getAccountGeneration() };
+  const openCopy = vi.fn(async () => {
+    const db = new DatabaseSync(f.databasePath, { readOnly: true });
+    return {
+      async getFirstAsync<T>(sql: string, ...params: never[]) { return (db.prepare(sql).get(...params) ?? null) as T | null; },
+      async getAllAsync<T>(sql: string, ...params: never[]) { return db.prepare(sql).all(...params) as T[]; },
+      async runAsync(): Promise<never> { throw Error("FIXTURE_READ_ONLY"); },
+      async withTransactionAsync(work: () => Promise<void>) { await work(); },
+      async closeAsync() { db.close(); },
+    };
+  });
+  const submissionReader: typeof import("../repositories/importSubmissionRepository").createScopedImportSubmissionReader =
+    (owner) => ({
+      async read() { await owner.assertCurrent(); return null; },
+      async inventory() { await owner.assertCurrent(); return []; },
+    });
+  const workspace = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    recoveryFiles: () => f.files,
+    openCaptureRecoveryReadOnly: openCopy,
+    async assertNoGuestExternalFiles() {},
+    submissionReader,
+    async verifyCaptureRecoveryTarget() { return scope.accountId; },
+  });
+  const guest = await workspace();
+  const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
+  await guest.trips.createTrip(trip);
+  const original = await captureFixture(f);
+  const originalDatabase = readFileSync(f.databasePath);
+  const handoff = await createGuestHandoffInventory({
+    openWorkspace: async () => guest,
+    tripDrafts: createGuestTripDraftInventory(async () => {}),
+    p1Drafts: createGuestP1DraftInventory(async () => {}),
+  }).prepareInertCapture({ adoptionId: binding.adoptionId, targetAccountId: scope.accountId });
+  const checkpoint = createGuestCaptureAdoptionCheckpoint({
+    binding, files: f.files, assertCurrent: async () => {}, ...handoff.prepublishQualification,
+  });
+  const { preparationSha256 } = await checkpoint.prepare(handoff.preparation);
+  const planSha256 = "c".repeat(64);
+  const { resources: _resources, ...request } = handoff.preflight;
+  const source = guestTripP1ProjectionV2Schema.parse(JSON.parse(handoff.preparation.source.canonicalText));
+  const owner = randomUUID();
+  const time = "2026-11-29T00:00:00Z";
+  const body = {
+    ...request, schemaId: "otr.auth.guest-adoption-receipt/2" as const, receiptId: randomUUID(),
+    grantId: randomUUID(), policyVersion: "ISOLATED_LOCAL_TEST", recordedAt: time,
+    outcome: "PUBLISHED" as const, preparationSha256, planSha256, executionSha256: "d".repeat(64),
+    trips: [{
+      tripId: trip.tripId, createOperationId: trip.operationId,
+      ownerPersonId: owner, sourceCreatorPersonId: source.trips[0].creator.personId,
+      personMappings: [{ sourcePersonId: source.trips[0].creator.personId, targetPersonId: owner }],
+      ledgerSnapshotSha256: "e".repeat(64),
+      operations: [{ queueId: trip.operationId, operationId: trip.operationId, kind: "TRIP_CREATE" as const,
+        owningReceiptSha256: "f".repeat(64), domainReceiptId: null, sourceIntentSha256: null, mappedIntentSha256: null }],
+    }],
+  };
+  const receipt = { ...body, receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body, tripCoreSha256Hex) };
+  const actor = { accountId: scope.accountId, tripId: trip.tripId, active: true,
+    canManageShared: false, personId: owner, personIds: [owner] };
+  const collection = await buildCoreActorCollection(emptyCoreGraph(), actor, {
+    epoch: randomUUID(), revision: 1, accessRevision: 1, generatedAt: time,
+  }, [{ person_id: owner, account_id: scope.accountId, active: true, participating: true, revision: 1 }], tripCoreSha256Hex);
+  const target = serializeDatabaseTransactions(await f.connect("isolated-target.db"));
+  await runMigrations(target);
+  const targetSql = f.opened.at(-1)!.sql;
+  const published = { ...request, status: "PUBLISHED" as const,
+    nextAction: "READ_PUBLICATION_RECEIPT" as const, receipt: { receiptId: receipt.receiptId, receiptSha256: receipt.receiptSha256 } };
+  const status = vi.fn(async () => published);
+  const recoverReceipt = vi.fn(async () => receipt);
+  const forbidden = vi.fn(async (): Promise<never> => { throw Error("NO_NEW_ORIGINAL_OPERATION"); });
+  const prepareLogin = createPublishedGuestCaptureLogin({
+    withSource: workspace.withCaptureSourceForPublicationRecovery,
+    async openTarget() { return target; },
+    targetFiles: submissionReader,
+    transport: () => ({
+      v2: { preflight: forbidden, stage: forbidden, publish: forbidden, status, receipt: recoverReceipt },
+      targetReads: {
+        scope, async account() { return scope.accountId; },
+        async ensureProfile() { return null as never; },
+        discovery: { async page() {
+          return { trips: [{ id: trip.tripId, name: trip.name, destination: null, startDate: trip.startDate,
+            endDate: trip.endDate, createdAt: time }], nextCursor: null };
+        } },
+        core: { async collection() { return collection; }, async receipt() { return null; } },
+      },
+    }),
+  });
+  try {
+    await expect(prepareLogin(binding)).rejects.toThrow("PUBLICATION_REQUIRED");
+    expect(openCopy).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
+    await checkpoint.beginPublication({ ...request, planSha256 }, preparationSha256);
+    status.mockResolvedValueOnce({ ...request, status: "IN_PROGRESS", nextAction: "QUERY_SERVER_STATUS" } as unknown as typeof published);
+    await expect(prepareLogin(binding)).rejects.toThrow("PUBLICATION_OUTCOME_UNKNOWN");
+    expect(recoverReceipt).not.toHaveBeenCalled();
+    expect(targetSql.prepare("SELECT count(*) n FROM local_capture_payloads").get()).toEqual({ n: 0 });
+    const first = await prepareLogin(binding);
+    const retry = await prepareLogin(binding);
+    expect(first.binding).toEqual(binding);
+    expect(retry.binding).toEqual(binding);
+    expect(targetSql.prepare("SELECT id,sha256,bytes FROM local_capture_payloads WHERE account_id=?").all(scope.accountId))
+      .toEqual([{ id: original.payloadId, sha256: original.sha256, bytes: original.bytes }]);
+    expect(targetSql.prepare("SELECT count(*) n FROM sync_operations").get()).toEqual({ n: 0 });
+    const requestCount = status.mock.calls.length;
+    const lease = await beginAccountTransition();
+    try { await expect(retry.qualifyLocalCache(lease)).resolves.toBeUndefined(); }
+    finally { endAccountTransition(lease); }
+    expect(status).toHaveBeenCalledTimes(requestCount);
+    expect(forbidden).not.toHaveBeenCalled();
+    expect(readFileSync(f.databasePath)).toEqual(originalDatabase);
+  } finally {
+    if (!hasGuestPublicationHold(f.guestId)) await handoff.resumeGuestBeforePublication();
+  }
+}, 15000);
