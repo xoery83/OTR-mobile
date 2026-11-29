@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { lightPalette, darkPalette, type UiColors } from "@/ui/palette";
 import { ExperienceBottomShell } from "./ExperienceBottomShell";
+import { readHostedTripCreate, releaseHostedTripCreate } from "@/features/day-feed/hostedTripCreate";
 import { readStartTrip, releaseStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 vi.mock("expo-modules-core", () => ({
   requireOptionalNativeModule: () => state.glassCapability,
@@ -941,7 +942,7 @@ it("stages a hosted start chooser and launches Create only from the exact restor
   expect(entry).toBeDefined();
   state.currentRouteKey = "other-trip-route";
   entry?.create();
-  expect(state.setParams).not.toHaveBeenCalled();
+  expect(state.push).toHaveBeenCalledTimes(1);
   state.currentRouteKey = "trips";
   const frames: (() => void)[] = [];
   vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
@@ -954,15 +955,27 @@ it("stages a hosted start chooser and launches Create only from the exact restor
     state.activePath = "/trip";
     ExperienceBottomShell({ visible: true, pathname: "/trip" });
     expect(frames).toHaveLength(1);
-    expect(state.setParams).not.toHaveBeenCalled();
+    expect(state.push).toHaveBeenCalledTimes(1);
     frames[0]();
-    expect(state.setParams).toHaveBeenCalledExactlyOnceWith({ tripId: "", date: "", zone: "", view: "create" });
+    expect(state.push).toHaveBeenCalledTimes(2);
+    const create = state.push.mock.lastCall?.[0];
+    expect(create).toEqual({ pathname: "/trip-create", params: { invocation: expect.any(String) } });
+    const createInvocation = create.params.invocation;
+    try {
+      expect(readHostedTripCreate(createInvocation)).toMatchObject({
+        originRouteKey: "trips",
+        generation: state.generation,
+      });
+    } finally {
+      releaseHostedTripCreate(createInvocation);
+    }
 
     entry?.create();
     ExperienceBottomShell({ visible: true, pathname: "/trip" });
     state.currentRouteKey = "another-trips-instance";
     frames[1]();
-    expect(state.setParams).toHaveBeenCalledOnce();
+    expect(state.push).toHaveBeenCalledTimes(2);
+    expect(state.setParams).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();
   }
