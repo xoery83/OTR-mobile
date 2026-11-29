@@ -9,12 +9,16 @@ import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
 import { createUniversalV3Execution } from "./universalV3Execution";
 import { createUniversalV3Intake } from "./universalV3Intake";
 import { assertCustodyPayload } from "./externalIntegrationPersistence";
+import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
+import { createIntelligenceContinuationRepository } from "../../src/data/repositories/intelligenceContinuationRepository";
+import { captureAccountRequestContext } from "../../src/data/auth/accountRequestContext";
+import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 
 type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["review without usage", "unknown", "delayed Analyze"] as const)(
+it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -134,6 +138,7 @@ it.each(["review without usage", "unknown", "delayed Analyze"] as const)(
       const coreCapability = vi.fn(() => {
         throw Error("CORE_GATE_UNAVAILABLE");
       });
+      const starts: Promise<void>[] = [];
       const make = () => {
         const db = initializeUniversalTaskDatabase(sql);
         const intake = createUniversalV3Intake(db, join(root, "spool"));
@@ -167,7 +172,14 @@ it.each(["review without usage", "unknown", "delayed Analyze"] as const)(
           gateway,
           coreConnection: { read: { capabilities: coreCapability } } as never,
           universalV3Intake: intake,
-          universalV3Execution: execution,
+          universalV3Execution: {
+            ...execution,
+            start(...args: Parameters<typeof execution.start>) {
+              const pending = execution.start(...args);
+              starts.push(pending);
+              return pending;
+            },
+          },
         });
       };
       let handle = make();
@@ -212,6 +224,37 @@ it.each(["review without usage", "unknown", "delayed Analyze"] as const)(
       expect((await start()).status).toBe(202);
       expect((await upload(Buffer.alloc(original.length, 1))).status).toBe(422);
       expect(send).not.toHaveBeenCalled();
+      if (outcome === "expired retained Task") {
+        const db = initializeUniversalTaskDatabase(sql);
+        const intake = createUniversalV3Intake(db, join(root, "spool"));
+        const getAccountId = async () => actor;
+        const ctx = await captureAccountRequestContext(trip, getAccountId);
+        const neverAttempt = vi.fn(async () => { throw Error("UNEXPECTED_ATTEMPT"); });
+        const repository = createIntelligenceContinuationRepository(db, {
+          getAccountId, now: () => new Date().toISOString(), sha256: async bytes => sha(bytes),
+          validateAdmission: async () => {}, validateImportIntakePins: intake.validateImportIntakePins,
+          validateAttemptAdmission: neverAttempt, eligibleWait: async () => false,
+          verifyRecovery: neverAttempt,
+        });
+        const draft = await buildUniversalV3TaskDraft({ accountId: actor, analysisId: analysis },
+          universalV3Manifest.parse(manifest), [{ index: 0, sourceId: "S0", mime: "text/plain", modality: "TEXT",
+            sha256: sha(original), bytes: original }], undefined,
+          new Date(Date.now() - 90 * 60_000).toISOString());
+        await repository.create(ctx, draft.task);
+        const retained = sql.prepare("SELECT * FROM intelligence_continuations").get();
+        expect((await upload()).status).toBe(204);
+        await Promise.all(starts);
+        expect((await (await get("", "editor", "&execution=1")).json()).state).toBe("NEEDS_ACTION");
+        sql.close(); sql = new DatabaseSync(database); handle = make();
+        expect((await start()).status).toBe(202);
+        expect((await upload()).status).toBe(204);
+        await Promise.all(starts);
+        expect(sql.prepare("SELECT * FROM intelligence_continuations").get()).toEqual(retained);
+        expect(sql.prepare("SELECT count(*) n FROM intelligence_continuation_attempts").get()?.n).toBe(0);
+        expect(neverAttempt).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+        return;
+      }
       // A retained intake can outlive the execution budget before its last upload.
       const acceptedAt = new Date(Date.now() - 90 * 60_000).toISOString();
       if (outcome === "delayed Analyze")
