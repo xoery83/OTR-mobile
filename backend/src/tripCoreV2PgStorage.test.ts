@@ -803,8 +803,8 @@ const authoredDetails = () => ({
     time: coreDateBoundary("2026-12-14"),
   },
 });
-async function manualSparseFixture(change?: string, betaLifecycle?: true) {
-  const f = fixture(undefined, true, betaLifecycle ? { betaLifecycle } : undefined),
+async function manualSparseFixture(change?: string, betaLifecycle?: true, sustainedDev?: true) {
+  const f = fixture(undefined, true, betaLifecycle ? { betaLifecycle, sustainedDev } : undefined),
     query = f.lease.query;
   const created = validateCoreCommand(command());
   const intent = await coreHashValue("otr-trip-core-intent-v2", created, hash);
@@ -863,7 +863,8 @@ async function manualSparseFixture(change?: string, betaLifecycle?: true) {
     outcome: "APPLIED",
   };
   f.lease.query = async (sql, params) =>
-    sql.includes("FROM public.trip_core_activation_gate WHERE singleton")
+    (sql.includes("FROM public.trip_core_activation_gate WHERE singleton") ||
+      sql.includes("FROM public.trip_sustained_core_capabilities"))
       ? {
           rows: [
             {
@@ -911,6 +912,7 @@ async function manualSparseFixture(change?: string, betaLifecycle?: true) {
         tripId: trip,
         operationId: c.operationId,
         baseVector: c.baseVector,
+        ...(sustainedDev ? { manualCompatibility: "MANUAL" as const } : {}),
       },
       (tx) => tx.verifyAdmission(c, "a".repeat(64), g),
     );
@@ -1586,3 +1588,29 @@ it("sets a title-only document scope for ordinary Manual Core, subject to the cu
   open = false;
   await expect(admit()).rejects.toThrow("CORE_CAPABILITY_CLOSED");
 });
+
+it.each(["field patch", "full snapshot"])(
+  "passes a server-derived selector to the existing P2 lock for %s",
+  async (shape) => {
+    const f = await manualSparseFixture("missingReceipt", true, true);
+    const query = f.lease.query;
+    let selector: unknown;
+    f.lease.query = async (sql, params) => {
+      if (sql.includes("set_config('otr.core.p2_field_patch'")) selector = params?.[6];
+      if (sql.includes("public.trip_core_lock_item_manage")) {
+        return { rows: [{ trip_core_lock_item_manage: selector === "1" }] };
+      }
+      return query(sql, params);
+    };
+    const edit = validateCoreCommand({
+      ...command(),
+      command: "SET_AUTHORED_FLIGHT_DETAILS",
+      payload: shape === "field patch" ? { patch: { flightNumberLiteral: "NZ123" } } : authoredDetails(),
+      baseVector: [{ kind: "ITEM", id, revision: 1 }],
+    });
+    if (shape === "field patch") await expect(f.verify(edit)).resolves.toBeUndefined();
+    else await expect(f.verify(edit)).rejects.toThrow("MANUAL_FLIGHT_CREATE_RECEIPT_REQUIRED");
+    expect(selector).toBe(shape === "field patch" ? "1" : "");
+    expect(f.queries.some(q => q.sql.includes("canonical_intent_text,intent_sha256,receipt_sha256,body,outcome"))).toBe(false);
+  },
+);
