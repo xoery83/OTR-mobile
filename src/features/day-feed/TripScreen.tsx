@@ -87,6 +87,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewProps,
 } from "react-native";
 import {
   router,
@@ -1597,6 +1598,8 @@ function TripContent({
       title: moveActive ? "" : headerTitle,
       headerTransparent: true,
       headerShown: !!params.importJobId || !dayActive || (!readingOnly && !moveActive),
+      // Day is a view inside Trip Home. A native pop previews My Trips underneath it.
+      ...(pathname === "/trip-home" ? { gestureEnabled: !dayActive } : {}),
       fullScreenGestureEnabled: immersiveHome,
       headerStyle: {
         backgroundColor:
@@ -1662,6 +1665,7 @@ function TripContent({
     navigation,
     appearance,
     params.importJobId,
+    pathname,
     today,
     headerTitle,
     styles.navTitle,
@@ -1684,6 +1688,52 @@ function TripContent({
     wrapClock: move.wrapClock,
   };
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const daySwipeHandlers: ViewProps = {
+    ...move.touchHandlers,
+    onStartShouldSetResponderCapture: (event) => {
+      swipeStart.current =
+        !dayActive || move.active || event.nativeEvent.touches.length !== 1
+          ? null
+          : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+      return false;
+    },
+    onMoveShouldSetResponderCapture: (event) => {
+      if (move.touchHandlers.onMoveShouldSetResponderCapture?.()) {
+        swipeStart.current = null;
+        return true;
+      }
+      if (event.nativeEvent.touches.length !== 1) swipeStart.current = null;
+      const start = swipeStart.current;
+      return (
+        !!start &&
+        dayActive &&
+        !move.active &&
+        event.nativeEvent.pageX - start.x > 30 &&
+        Math.abs(event.nativeEvent.pageY - start.y) < 20
+      );
+    },
+    onTouchCancel: () => {
+      swipeStart.current = null;
+      move.touchHandlers.onTouchCancel?.();
+    },
+    onResponderTerminate: () => {
+      swipeStart.current = null;
+      move.touchHandlers.onResponderTerminate?.();
+    },
+    onResponderRelease: (event) => {
+      if (move.active) return move.touchHandlers.onResponderRelease();
+      const start = swipeStart.current;
+      swipeStart.current = null;
+      if (
+        start &&
+        dayActive &&
+        generation === getAccountGeneration() &&
+        event.nativeEvent.pageX - start.x > 80 &&
+        Math.abs(event.nativeEvent.pageY - start.y) < 40
+      )
+        router.setParams({ view: "home" });
+    },
+  };
   const homeContent = (
     <ScrollView
       scrollsToTop={!dayActive}
@@ -1792,56 +1842,7 @@ function TripContent({
   const dayContent =
     visibleTrip && dayContext && (visibleTrip.localManual || visibleTrip.observed) ? (
       <>
-        <View
-          style={styles.root}
-          {...move.touchHandlers}
-          onStartShouldSetResponderCapture={(event) => {
-            swipeStart.current =
-              move.active || event.nativeEvent.touches.length !== 1
-                ? null
-                : {
-                    x: event.nativeEvent.pageX,
-                    y: event.nativeEvent.pageY,
-                  };
-            return false;
-          }}
-          onMoveShouldSetResponderCapture={(event) => {
-            if (move.touchHandlers.onMoveShouldSetResponderCapture?.()) {
-              swipeStart.current = null;
-              return true;
-            }
-            if (event.nativeEvent.touches.length !== 1) swipeStart.current = null;
-            const start = swipeStart.current;
-            return (
-              !!start &&
-              dayActive &&
-              !move.active &&
-              event.nativeEvent.touches.length === 1 &&
-              event.nativeEvent.pageX - start.x > 30 &&
-              Math.abs(event.nativeEvent.pageY - start.y) < 20
-            );
-          }}
-          onTouchCancel={() => {
-            swipeStart.current = null;
-            move.touchHandlers.onTouchCancel?.();
-          }}
-          onResponderTerminate={() => {
-            swipeStart.current = null;
-            move.touchHandlers.onResponderTerminate?.();
-          }}
-          onResponderRelease={(event) => {
-            if (move.active) return move.touchHandlers.onResponderRelease();
-            const start = swipeStart.current;
-            swipeStart.current = null;
-            if (
-              start &&
-              generation === getAccountGeneration() &&
-              event.nativeEvent.pageX - start.x > 80 &&
-              Math.abs(event.nativeEvent.pageY - start.y) < 40
-            )
-              router.setParams({ view: "home" });
-          }}
-        >
+        <View style={styles.root} {...daySwipeHandlers}>
           <DayFeed
             bottomInset={bottomBarHeight}
             presentation={{
@@ -2260,7 +2261,7 @@ function TripContent({
   // Keep the requested Day shell while its local reader resolves; never paint the old Today root.
   if (dayActive && !visibleTrip)
     return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]}>
+      <View style={[styles.root, { paddingTop: dayTopInset }]} {...daySwipeHandlers}>
         <ThemedText
           accessibilityRole={status === "UNAVAILABLE" ? "alert" : undefined}
           style={styles.meta}
@@ -2271,7 +2272,7 @@ function TripContent({
     );
   if (dayActive && !dayContent)
     return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]}>
+      <View style={[styles.root, { paddingTop: dayTopInset }]} {...daySwipeHandlers}>
         <ThemedText accessibilityRole="alert" style={styles.meta}>
           {t("dayFeed.unavailable")}
         </ThemedText>

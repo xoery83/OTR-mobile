@@ -1256,6 +1256,15 @@ it("keeps unresolved Day entry in its loading shell rather than the legacy Today
   expect(find(node, "ScrollView")).toBeNull();
   expect(find(node, LocalTripWorkspace)).toBeNull();
   expect(find(node, "ThemedText").children).toBe("dayFeed.loading");
+  const host = node.props as any;
+  const event = (pageX: number) => ({
+    nativeEvent: { pageX, pageY: 300, touches: [{}] },
+  });
+  host.onStartShouldSetResponderCapture(event(10));
+  expect(host.onMoveShouldSetResponderCapture(event(90))).toBe(true);
+  host.onResponderRelease(event(150));
+  expect(state.params).toHaveBeenCalledWith({ view: "home" });
+  expect(state.back).not.toHaveBeenCalled();
 });
 
 it("keeps Trip title until the textual introduction scrolls off, then shows the visible date range", async () => {
@@ -1753,16 +1762,20 @@ it("opens real P2 through the native detail route with the originating Item", as
   });
 });
 
-it("returns a Day back gesture to the same Trip Home before allowing My Trips", async () => {
+it("disables the native pop preview on Day and re-enables it when Home is visible", async () => {
   state.routeMode = "day";
+  state.mount = true;
   render();
+  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(false);
   expect(state.preventRemove).toBeTypeOf("function");
   state.preventRemove!({ data: { action: { type: "POP" } } });
   expect(state.params).toHaveBeenCalledWith({ view: "home" });
   expect(state.back).not.toHaveBeenCalled();
   state.routeMode = "home";
+  state.mount = true;
   render();
   expect(state.preventRemove).toBeNull();
+  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(true);
 });
 
 it("keeps Home and Day in stable mounted slots across same-Trip switches", async () => {
