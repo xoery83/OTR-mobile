@@ -42,17 +42,26 @@ preimage, inverse or execution authorization.
 
 Retain the installed Join/Claim Gateway authority and the separately reviewed
 two-function resolver/state delta. It shares the R03 current role predicate.
-Do not generalize the Directed Claim finite policy in this packet. The initial
-`saveRequest` insert in `tripClaimResolutionState.sql` checks the stored target
-Person is unlinked and the supplied Actor matches. Recipient-bound origin
-qualification is done earlier in the Backend engine and again at finalization,
-while this initial SQL branch itself accepts the supplied source fingerprint.
-Before removing the finite Actor/Trip filter, make that branch independently
-revalidate the original directed invite, recipient, Person, source fingerprint
-and expiry. Keep consent, resolver role after demotion, locked finalize, receipt
-and request revision checks. The provisional read policy and its expiry are a
-separate risk control. The current Directed-only packet does not qualify General,
-provisional access or Create New.
+Apply the R07 source delta over the existing Directed Join postimage. Keep the
+runtime close guard and the existing policy default off. The policy CHECK
+adds an enabled shape with null Trip and times, an empty Actor list, and
+provisional reads disabled. In that shape, the existing authenticated
+`submitPendingClaim` operation path accepts only the initial directed request
+and its v2 receipt. The provisional step returns null. Existing finite policy
+still governs approval, alternate Person, Create New, link and provisional reads.
+
+`saveRequest` reuses the existing origin query under the Trip lock. It checks
+recipient, Trip, exact unlinked Person, current invite state, access, expiry
+and canonical source fingerprint before insertion. The same lock prevents a
+second pending request for that invitation and recipient. Standing mode accepts
+only the directed source. The existing finite branch still accepts its
+qualifying General source through `origin`. Original operation recovery uses
+the existing receipt path, including after the policy is disabled.
+
+Root2 should compose the function hunks and the single existing policy
+constraint against fresh definitions, preserving current function OID,
+owner, ACL and dependent triggers. This source candidate needs a protected
+installation and normal A/B DEV acceptance before release qualification.
 
 Isolated PostgreSQL covers switches off, unpinned enablement, creator/Traveler
 denial, foreign target, stale CAS, accepted Organizer and revoke operations,
