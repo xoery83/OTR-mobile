@@ -23,6 +23,7 @@
 ## R23 Import receipt recovery · 30 November 2026 NZDT
 
 - After an ambiguous V3 Analyze submission response, the client checks the original Import Batch once through the existing execution read. A confirmed task resumes in place. If the read cannot confirm a task, the original error is preserved. The client sends no additional Analyze. Independent review and 124 targeted tests passed. Normal iPad and Shared DEV acceptance remains open.
+- The owning Import capability transport recognizes an older router's explicit missing-endpoint response. A private or unclassified capability denial remains an error and cannot start or recover through the legacy path. No runtime policy or server route changes are required.
 
 ## Search final entry and Journey entry · iPad Build629 · 29 November 2026 NZDT
 

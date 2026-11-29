@@ -170,8 +170,17 @@ export function createUniversalImportTransport(
     async localFirstCapability(context: AccountRequestContext, analysisId: string) {
       return scoped(context, async (api) => {
         const id = z.uuid().parse(analysisId);
-        return api.get(`${path(id)}/intake/capability?tripId=${encodeURIComponent(context.tripId)}`,
-          universalV3Capability);
+        try {
+          return await api.get(
+            `${path(id)}/intake/capability?tripId=${encodeURIComponent(context.tripId)}`,
+            universalV3Capability,
+          );
+        } catch (error) {
+          // The older router's missing endpoint is distinct from a private Trip denial.
+          if (error instanceof ApiClientError && error.status === 404 && error.code === "NOT_FOUND")
+            return { localFirst: false, existing: null };
+          throw error;
+        }
       });
     },
     async readLocalFirstExecution(context: AccountRequestContext, analysisId: string) {

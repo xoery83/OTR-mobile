@@ -245,6 +245,27 @@ it("keeps owning GET recovery alive when Results arrive before terminal Task act
   expect(h.start).not.toHaveBeenCalled();
 });
 
+it("never starts the legacy consumer after a denied V3 capability read", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => {
+      throw new ApiClientError("capability unavailable", "http", 404);
+    },
+  });
+  try {
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    await Harness().start();
+    expect(Harness().unavailable).toBe(true);
+    expect(h.recover).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.stageV3).not.toHaveBeenCalled();
+  } finally {
+    h.transport.mockReset();
+  }
+});
+
 it.each([
   ["UNIVERSAL_SOURCE_PREPARATION_BLOCKED", "UNIVERSAL_SOURCE_PREPARATION_BLOCKED", false],
   ["SOURCE_PRIVATE_ORIGINAL_NAME", "UNCLASSIFIED", false],

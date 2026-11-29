@@ -149,13 +149,7 @@ export function useUniversalCapture(
               if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
             },
           });
-          const capability = await transport
-            .localFirstCapability(context, analysis)
-            .catch((error) => {
-              if (isCaptureRequestError(error) && error.status === 404)
-                return { localFirst: false, existing: null };
-              throw error;
-            });
+          const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
           localFirstTransport.current = capability.localFirst
             ? { context, transport, accountId }
