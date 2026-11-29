@@ -326,7 +326,6 @@ it("adds a Guest traveler to an existing Trip and reopens the same Person withou
   const reopened = await f.newOpener()();
   expect((await reopened.currency.readSetup(trip.tripId)).members).toMatchObject({
     state: "AVAILABLE",
-    namedCount: 2,
     people: [
       expect.objectContaining({ isCurrentActor: true }),
       {
@@ -338,7 +337,7 @@ it("adds a Guest traveler to an existing Trip and reopens the same Person withou
   });
   expect((await reopened.currency.readSetup(otherTrip.tripId)).members).toMatchObject({
     state: "AVAILABLE",
-    namedCount: 1,
+    people: [expect.objectContaining({ isCurrentActor: true })],
   });
   expect((await reopened.plan.createDraft(trip.tripId)).participantOptions).toEqual(
     expect.arrayContaining([expect.objectContaining({ personId: person.personId })]),

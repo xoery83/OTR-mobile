@@ -1242,7 +1242,6 @@ function LocalTripContent({
         const result = await saveAuthoredTripTraveler(origin, input);
         if (!alive.current || generation !== getAccountGeneration())
           throw Error("PEOPLE_CONTEXT_CHANGED");
-        const named = result.people.filter((person) => person.displayName.trim());
         const visible = result.people.filter(
           (person) =>
             person.displayName.trim() || person.personId === selected!.ownerPersonId,
@@ -1255,7 +1254,6 @@ function LocalTripContent({
                 ...current,
                 members: {
                   state: "AVAILABLE",
-                  namedCount: named.length,
                   people: visible.map(({ personId, displayName, localState }) => ({
                     personId,
                     displayName,

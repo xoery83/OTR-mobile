@@ -140,7 +140,9 @@ export function TripMembersRoster({
       {roster ? (
         <>
           <UiText style={styles.meta}>
-            {t("tripForm.namedPeople", { count: formatUiNumber(roster.namedCount) })}
+            {t(roster.people.length === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", {
+              count: formatUiNumber(roster.people.length),
+            })}
           </UiText>
           {[true, false].map((actor) => {
             const people = roster.people.filter(
@@ -182,7 +184,7 @@ export function TripMembersRoster({
               </View>
             ) : null;
           })}
-          <UiText style={styles.meta}>{t("tripForm.namedPeopleHint")}</UiText>
+          <UiText style={styles.meta}>{t("tripForm.peopleHint")}</UiText>
         </>
       ) : (
         <UiText style={styles.meta}>{t("tripForm.membersUnknown")}</UiText>

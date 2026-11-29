@@ -79,7 +79,6 @@ const setup = (): TripPreparationSetup => ({
   connections: "UNKNOWN",
   members: {
     state: "AVAILABLE",
-    namedCount: 0,
     people: [{ personId: randomUUID(), displayName: "", isCurrentActor: true }],
   },
 });
@@ -152,7 +151,6 @@ it("keeps Add closed until formal OriginalOwner qualification, then saves throug
     expect.objectContaining({
       members: {
         state: "AVAILABLE",
-        namedCount: 1,
         people: [
           { personId: owner(), displayName: "", isCurrentActor: true },
           {
@@ -285,7 +283,6 @@ it("does not reactivate old qualification after Actor changes away and back whil
       ...original,
       members: {
         state: "AVAILABLE",
-        namedCount: 0,
         people: [{ personId: randomUUID(), displayName: "", isCurrentActor: true }],
       },
     },

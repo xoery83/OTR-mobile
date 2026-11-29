@@ -39,7 +39,16 @@ beforeEach(() => {
       permission: "OWNER",
       lock: "NOT_OBSERVED",
     },
-    members: { state: "AVAILABLE", namedCount: 3, people: [] },
+    members: {
+      state: "AVAILABLE",
+      people: [
+        { personId: "p1", displayName: "Alice", isCurrentActor: false },
+        { personId: "self", displayName: "", isCurrentActor: true },
+        { personId: "p2", displayName: "Bo", isCurrentActor: false },
+        { personId: "p3", displayName: "Chen", isCurrentActor: false },
+        { personId: "p4", displayName: "Dani", isCurrentActor: false },
+      ],
+    },
     invitations: "UNKNOWN",
     connections: "UNKNOWN",
   };
@@ -78,10 +87,22 @@ it("never substitutes fake currency or invitation counts for unknown facts", () 
   expect(row.props.value).toBe("tripForm.currencyUnknown");
   expect(row.props.disabled).toBe(true);
   const named = JSON.stringify(summary(setup));
-  expect(named).toContain("tripForm.namedPeople:3");
-  expect(named).not.toContain("tripForm.namedPeopleHint");
+  expect(named).toContain("tripForm.peopleCount.many:5");
+  expect(named).not.toContain("tripForm.peopleHint");
   expect(named).not.toContain("invited");
   expect(JSON.stringify(summary(null))).toContain("tripForm.membersUnknown");
+});
+
+it("shows an unnamed current traveler first and derives overflow from the displayed roster", () => {
+  const [row] = Children.toArray(summary(setup).props.children) as any[];
+  const avatars = Children.toArray(row.props.trailing.props.children) as any[];
+  expect(avatars).toHaveLength(5);
+  expect(avatars[0].props.children.props.name).toBe("person.fill");
+  expect(avatars[1].props.children.props.children).toBe("A");
+  expect(avatars[4].props.children.props.children.join("")).toBe("+1");
+  if (setup.members.state !== "AVAILABLE") throw new Error("test setup");
+  setup.members.people = [setup.members.people[1]];
+  expect(JSON.stringify(summary(setup))).toContain("tripForm.peopleCount.one:1");
 });
 
 it("forwards Person authoring only to the matching Trip and generation", () => {

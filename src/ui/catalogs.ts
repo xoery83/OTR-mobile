@@ -856,8 +856,8 @@ export const en = {
   "tripForm.travelerCountRange": "Enter a whole number from 1 to 100.",
   "tripForm.travelerNamesRetained":
     "Names were kept. Clear the last entered names before reducing the number of fields.",
-  "tripForm.namedPeopleHint":
-    "Includes the creator when listed. Names do not indicate account connections or invitations.",
+  "tripForm.peopleHint":
+    "Listed travelers may not have joined with an account yet.",
   "tripForm.dates": "Travel dates (optional)",
   "tripForm.dateTitle": "Travel dates",
   "tripForm.chooseStart": "Choose a start date, then an end date.",
@@ -872,7 +872,8 @@ export const en = {
   "tripForm.currencyReadOnly": "{code}",
   "tripForm.currencyUnknown": "Currency unavailable",
   "tripForm.changeCover": "Change cover",
-  "tripForm.namedPeople": "Named people: {count}",
+  "tripForm.peopleCount.one": "{count} person",
+  "tripForm.peopleCount.many": "{count} people",
   "tripForm.prepare": "Prepare your trip",
   "tripForm.membersUnknown": "Member details unavailable",
   "dayShell.calendar.open": "Choose a date",
@@ -4570,8 +4571,8 @@ export const zhHans: Record<MessageKey, string> = {
   "tripForm.travelerCountRange": "请输入 1 到 100 之间的整数。",
   "tripForm.travelerNamesRetained":
     "姓名已保留。请先清空末尾已填写的姓名，再减少姓名栏数量。",
-  "tripForm.namedPeopleHint":
-    "创建者在名单中时也计入人数。姓名不代表账号已连接或已发出邀请。",
+  "tripForm.peopleHint":
+    "名单中的同行人可能尚未使用账号加入。",
   "tripForm.dates": "旅行日期（可选）",
   "tripForm.dateTitle": "旅行日期",
   "tripForm.chooseStart": "先选择开始日期，再选择结束日期。",
@@ -4586,7 +4587,8 @@ export const zhHans: Record<MessageKey, string> = {
   "tripForm.currencyReadOnly": "{code}",
   "tripForm.currencyUnknown": "暂无法读取币种",
   "tripForm.changeCover": "更改封面",
-  "tripForm.namedPeople": "已命名人员：{count}",
+  "tripForm.peopleCount.one": "{count} 人",
+  "tripForm.peopleCount.many": "{count} 人",
   "tripForm.prepare": "准备旅行",
   "tripForm.membersUnknown": "暂无法读取成员信息",
   "dayShell.calendar.open": "选择日期",

@@ -26,6 +26,7 @@ import { TripCoverPicker } from "./TripCoverPicker";
 import { TripMembersSummary } from "./TripSetupRows";
 import { TripMembersRoster, TripMembersSheet } from "./TripMembersSheet";
 
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 
 const hooks = vi.hoisted(() => ({
@@ -80,7 +81,7 @@ vi.mock("@/ui/controls", () => ({
   UiSection: "UiSection",
 }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/locale", () => ({
   t: (key: string, params: any = {}) => [key, ...Object.values(params)].join(":"),
@@ -329,7 +330,7 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   });
   const setup = await f.setup.read(trip.id);
   if (setup.members.state !== "AVAILABLE") throw new Error("missing real roster");
-  expect(setup.members.namedCount).toBe(4);
+  expect(setup.members.people).toHaveLength(4);
   expect(setup.members.people.filter((p) => p.isCurrentActor)).toHaveLength(1);
   let mounted: string | null = null;
   function summary(value: TripPreparationSetup | null, id = trip.id) {
@@ -382,6 +383,6 @@ it("opens a real actor plus three local named people and clears the sheet on acc
     .filter((n) => n.type === UiText)
     .map((n) => n.props.children);
   expect(unknownLabels).toContain("tripForm.membersUnknown");
-  expect(unknownLabels).not.toContain("tripForm.namedPeople:0");
+  expect(unknownLabels).not.toContain("tripForm.peopleCount.many:0");
   expect(unknownLabels).not.toContain("Creator");
 });

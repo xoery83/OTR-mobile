@@ -29,7 +29,6 @@ export type TripPreparationSetup = {
     | { state: "UNKNOWN" }
     | {
         state: "AVAILABLE";
-        namedCount: number;
         people: {
           personId: string;
           displayName: string;
@@ -92,14 +91,12 @@ export function createTripPreparationSetupRepository(
             try {
               const people = await persons.listTripPersons(tripId);
               if (people.some((person) => person.personId === actor.memberId)) {
-                const named = people.filter((person) => person.displayName.trim());
                 const visible = people.filter(
                   (person) =>
                     person.displayName.trim() || person.personId === actor.memberId,
                 );
                 result.members = {
                   state: "AVAILABLE",
-                  namedCount: named.length,
                   people: visible.map(({ personId, displayName, localState }) => ({
                     personId,
                     displayName,

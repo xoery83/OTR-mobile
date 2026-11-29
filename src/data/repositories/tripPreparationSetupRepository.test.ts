@@ -83,7 +83,6 @@ it("reads actual currency/scale, owner and named people without guessing invitat
     },
     members: {
       state: "AVAILABLE",
-      namedCount: 2,
       people: [
         { personId: "owner", displayName: "Local owner" },
         { personId: "named", displayName: "Tina" },
@@ -115,7 +114,7 @@ it("preserves three local-pending identities separately from the exact current A
   const setup = await f.read();
   expect(setup.members.state).toBe("AVAILABLE");
   if (setup.members.state !== "AVAILABLE") throw new Error("Expected real roster");
-  expect(setup.members.namedCount).toBe(4);
+  expect(setup.members.people).toHaveLength(4);
   expect(setup.members.people.filter((p) => p.localState === "LOCAL_PENDING")).toEqual(
     expect.arrayContaining([
       {
@@ -232,7 +231,7 @@ it("retains members if the independent settings read fails", async () => {
   f.fail("SELECT source.*");
   expect(await f.read()).toMatchObject({
     currency: { state: "UNKNOWN" },
-    members: { state: "AVAILABLE", namedCount: 2 },
+    members: { state: "AVAILABLE" },
   });
 });
 
@@ -276,7 +275,6 @@ it("retains the exact unnamed current Actor without counting unnamed placeholder
   const setup = await f.read();
   expect(setup.members).toMatchObject({
     state: "AVAILABLE",
-    namedCount: 1,
     people: [
       { personId: "owner", displayName: "", isCurrentActor: true },
       { personId: "named", displayName: "Tina", isCurrentActor: false },

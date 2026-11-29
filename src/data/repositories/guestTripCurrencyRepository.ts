@@ -93,7 +93,6 @@ export function createGuestTripCurrencyRepository(
             },
             members: {
               state: "AVAILABLE",
-              namedCount: roster.length + Number(!!displayName.trim()),
               people: [
                 { personId: creator.personId, displayName, isCurrentActor: true },
                 ...roster.map(({ personId, displayName }) => ({

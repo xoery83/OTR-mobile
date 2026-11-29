@@ -1442,7 +1442,6 @@ it("opens the existing Members sheet from a scoped local menu only when real set
     currency: { state: "UNAVAILABLE" },
     members: {
       state: "AVAILABLE",
-      namedCount: 1,
       people: [
         {
           personId: "person-a",
@@ -1510,7 +1509,6 @@ it.each([
       currency: { state: "UNKNOWN" },
       members: {
         state: "AVAILABLE",
-        namedCount: kind === "unnamed-owner" ? 0 : 1,
         people: [
           {
             personId: kind === "different-person" ? "another-person" : "owner-person",
@@ -1564,7 +1562,7 @@ it.each([
       isCurrentActor: true,
       displayName: kind === "unnamed-owner" ? "" : "Owner",
     });
-    expect(updated.namedCount).toBe(kind === "unnamed-owner" ? 1 : 2);
+    expect(updated.people).toHaveLength(2);
     expect(
       updated.people.find((person: any) => person.personId === input.personId),
     ).toMatchObject({
@@ -1802,7 +1800,7 @@ it.each(["another route", "Day on the same route", "legacy roster", "roster befo
     state.preparation.onSetup({
       context: { accountId: "actor", tripId: current.id, generation: getAccountGeneration() },
       currency: { state: "UNAVAILABLE" },
-      members: { state: "AVAILABLE", namedCount: 0, people: [] },
+      members: { state: "AVAILABLE", people: [] },
       invitations: "UNKNOWN",
       connections: "UNKNOWN",
     });

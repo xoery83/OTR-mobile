@@ -130,8 +130,6 @@ export function ServerParentTripPeople({
           ...currentSetup,
           members: {
             state: "AVAILABLE",
-            namedCount: result.people.filter((person) => person.displayName.trim())
-              .length,
             people: result.people
               .filter((person) => person.displayName.trim() || person.personId === owner)
               .map(({ personId, displayName, localState }) => ({

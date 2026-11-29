@@ -3,11 +3,12 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
+import { AppIcon } from "@/components/AppIcon";
 import { UiText } from "@/ui/controls";
 import { UiFormRow } from "@/ui/forms";
 import { formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { useThemedStyles } from "@/ui/theme";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { tripRangeLabel } from "./TripCalendarRangeField";
@@ -159,17 +160,44 @@ function ScopedMembersSummary({
 }) {
   useUiLocale();
   const [open, setOpen] = useState(false);
+  const people = setup?.members.state === "AVAILABLE" ? setup.members.people : null;
+  const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
+  const ordered = [...(people ?? [])].sort((left, right) =>
+    Number(right.isCurrentActor) - Number(left.isCurrentActor),
+  );
+  const preview = ordered.slice(0, 4);
+  const remaining = ordered.length - preview.length;
   return (
     <>
       <UiFormRow
         label={t("people.title")}
         value={
-          setup?.members.state === "AVAILABLE"
-            ? t("tripForm.namedPeople", {
-                count: formatUiNumber(setup.members.namedCount),
+          people
+            ? t(people.length === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", {
+                count: formatUiNumber(people.length),
               })
             : t("tripForm.membersUnknown")
         }
+        trailing={preview.length ? (
+          <View style={styles.avatars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {preview.map((person, index) => {
+              const initial = Array.from(person.displayName.trim())[0]?.toLocaleUpperCase();
+              return (
+                <View key={person.personId} style={[styles.avatar, index > 0 && styles.overlap, person.isCurrentActor && styles.ownAvatar]}>
+                  {initial
+                    ? <UiText style={[styles.initial, person.isCurrentActor && styles.ownInitial]} numberOfLines={1} maxFontSizeMultiplier={1.2}>{initial}</UiText>
+                    : <AppIcon name="person.fill" size={14} color={person.isCurrentActor ? colors.accent : colors.textSecondary} />}
+                </View>
+              );
+            })}
+            {remaining ? (
+              <View style={[styles.avatar, styles.overlap, styles.overflow]}>
+                <UiText style={styles.initial} maxFontSizeMultiplier={1.2}>+{formatUiNumber(remaining)}</UiText>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         onPress={() => setOpen(true)}
       />
       <TripMembersSheet
@@ -206,4 +234,20 @@ const createStyles = (c: UiColors) =>
       paddingVertical: visual.space.heading,
     },
     title: { ...visual.type.section, color: c.textPrimary },
+    avatars: { flexDirection: "row", alignItems: "center" },
+    avatar: {
+      width: 30,
+      height: 30,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: visual.radius.pill,
+      borderWidth: 2,
+      borderColor: c.surface,
+      backgroundColor: c.controlTrack,
+    },
+    overlap: { marginStart: -8 },
+    ownAvatar: { backgroundColor: c.accentSurface },
+    initial: { ...visual.type.action, color: c.textSecondary },
+    ownInitial: { color: c.accent },
+    overflow: { minWidth: 30, width: "auto", paddingHorizontal: 4 },
   });

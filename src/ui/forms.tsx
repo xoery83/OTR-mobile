@@ -151,7 +151,7 @@ export function UiFormRow({
       >
         {value}
       </UiText>
-      {field ? trailing : null}
+      {trailing}
     </Pressable>
   );
   return field ? (
