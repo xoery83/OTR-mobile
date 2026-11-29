@@ -7,6 +7,9 @@ import {
   retainCaptureDraftSelection,
   saveCaptureDraft,
   adoptCaptureDraft,
+  readCaptureDraftInventory,
+  adoptCaptureDraftInventory,
+  captureDraftInventoryCheckpoint,
 } from "./captureDraftRepository";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
@@ -16,6 +19,16 @@ const storage = vi.hoisted(() => ({
   root: "file:///app/Documents",
   onBytes: null as ((uri: string) => void) | null,
   beforeMove: null as ((source: string, destination: string) => void) | null,
+  frozen: new Set<string>(),
+  published: new Set<string>(),
+}));
+vi.mock("../auth/guestLocalWorkspace", () => ({
+  hasActiveGuestInventory: (account: string) => storage.frozen.has(account),
+}));
+vi.mock("../auth/guestPublicationHold", () => ({
+  assertGuestPublicationNotRequested: (account: string) => {
+    if (storage.published.has(account)) throw Error("GUEST_PUBLICATION_PENDING");
+  },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => randomUUID() }));
 vi.mock("expo-file-system", () => {
@@ -27,6 +40,22 @@ vi.mock("expo-file-system", () => {
         .join("/");
     }
     create() {}
+    get name() {
+      return this.uri.split("/").at(-1)!;
+    }
+    list(): (Directory | File)[] {
+      const found = new Map<string, Directory | File>();
+      for (const path of storage.files.keys()) {
+        if (!path.startsWith(this.uri + "/")) continue;
+        const tail = path.slice(this.uri.length + 1),
+          name = tail.split("/")[0];
+        found.set(
+          name,
+          tail.includes("/") ? new Directory(this, name) : new File(this, name),
+        );
+      }
+      return [...found.values()];
+    }
   }
   class File {
     uri: string;
@@ -37,6 +66,9 @@ vi.mock("expo-file-system", () => {
     }
     get exists() {
       return storage.files.has(this.uri);
+    }
+    get name() {
+      return this.uri.split("/").at(-1)!;
     }
     get size() {
       return storage.files.get(this.uri)?.length ?? 0;
@@ -52,6 +84,10 @@ vi.mock("expo-file-system", () => {
     }
     async bytes() {
       storage.onBytes?.(this.uri);
+      if (!this.exists) throw Error("missing");
+      return storage.files.get(this.uri)!.slice();
+    }
+    bytesSync() {
       if (!this.exists) throw Error("missing");
       return storage.files.get(this.uri)!.slice();
     }
@@ -96,7 +132,10 @@ const other = "20000000-0000-4000-8000-000000000002";
 beforeEach(() => {
   storage.files.clear();
   storage.root = "file:///app/Documents";
-  storage.onBytes = null; storage.beforeMove = null;
+  storage.onBytes = null;
+  storage.beforeMove = null;
+  storage.frozen.clear();
+  storage.published.clear();
 });
 
 async function adoption() {
@@ -106,9 +145,199 @@ async function adoption() {
   const context = await captureAccountRequestContext(owner.tripPrior, account);
   const assertSourceGuest = vi.fn(async () => {}); // Synthetic frozen-source Auth capability.
   const auth = { context, account, assertSourceGuest };
-  return { target, auth, run: () => adoptCaptureDraft(owner, target, auth),
-    switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
+  return {
+    target,
+    auth,
+    run: () => adoptCaptureDraft(owner, target, auth),
+    switch() {
+      accountId = randomUUID();
+      advanceAccountGeneration();
+    },
+  };
 }
+
+async function inventoryAdoption() {
+  const a = await adoption();
+  const source = {
+    accountId: owner.accountId,
+    generation: a.auth.context.generation,
+    assertCurrent: a.auth.assertSourceGuest,
+  };
+  const proof = await readCaptureDraftInventory(source);
+  const pinned = captureDraftInventoryCheckpoint(proof).canonicalText;
+  const auth = {
+    ...a.auth,
+    binding: {
+      sourceGuestLocalId: owner.accountId,
+      targetAccountId: a.target.accountId,
+      adoptionId: randomUUID(),
+    },
+    assertPublished: vi.fn(async (value: typeof proof) => {
+      if (captureDraftInventoryCheckpoint(value).canonicalText !== pinned)
+        throw Error("PARTITION_CHANGED");
+    }),
+    assertTripReadable: vi.fn(async () => {}),
+  };
+  return {
+    ...a,
+    source,
+    proof,
+    auth,
+    restore: () => adoptCaptureDraftInventory(proof, auth),
+  };
+}
+
+it("restores all frozen composer slots into the normal target editor after cold relocation, without submitting", async () => {
+  await draft();
+  saveCaptureDraft(
+    { ...owner, tripPrior: null },
+    { editorText: "Unassigned note", items: [], selecting: false, error: null },
+  );
+  const a = await inventoryAdoption();
+  const sourceBefore = [...storage.files].filter(([path]) =>
+    path.includes(owner.accountId),
+  );
+  expect(a.proof.uncovered).toEqual([]);
+  const result = await a.restore();
+  expect(result.drafts).toHaveLength(2);
+  expect(JSON.parse(result.readback.canonicalText)).toMatchObject({ accountId: a.target.accountId });
+  expect(result.readback.sha256).toMatch(/^[a-f0-9]{64}$/);
+  expect(a.auth.assertPublished).toHaveBeenCalledTimes(2);
+  for (const [path, bytes] of [...storage.files]) {
+    storage.files.delete(path);
+    storage.files.set(path.replace(storage.root, "file:///cold/Documents"), bytes);
+  }
+  storage.root = "file:///cold/Documents";
+  const saved = (await readCaptureDraft(a.target))!;
+  const picker = vi.fn(async () => []);
+  const editor = createCaptureStaging(picker, () => true, a.target);
+  expect(editor.restore(saved)).toBe(true);
+  expect(editor.getDraftSnapshot().editorText).toBe("Additional note");
+  expect(editor.getDraftSnapshot().items.map((item) => item.stagingId)).toEqual(
+    saved.items.map((item) => item.stagingId),
+  );
+  expect(await readCaptureDraftPreview(a.target.accountId, saved.items[0])).toEqual({
+    text: "Original travel text",
+  });
+  expect((await readCaptureDraft({ ...a.target, tripPrior: null }))?.editorText).toBe(
+    "Unassigned note",
+  );
+  expect(picker).not.toHaveBeenCalled();
+  for (const [path, bytes] of sourceBefore)
+    expect(
+      storage.files.get(path.replace("file:///app/Documents", storage.root)),
+    ).toEqual(bytes);
+});
+
+it("inventories valid orphan originals and copies them without treating pending or unknown files as covered", async () => {
+  const { selection } = await draft();
+  saveCaptureDraft(owner, {
+    editorText: "Keep original privately",
+    items: [],
+    selecting: false,
+    error: null,
+  });
+  const a = await inventoryAdoption();
+  expect(a.proof.files.some((file) => file.store === "import-originals")).toBe(true);
+  await a.restore();
+  expect(
+    storage.files.has(
+      selection.temporaryUri!.replace(owner.accountId, a.target.accountId),
+    ),
+  ).toBe(true);
+  storage.files.set(
+    `${storage.root}/import-drafts/${owner.accountId}/.pending-not-committed`,
+    new Uint8Array([1]),
+  );
+  const changed = await readCaptureDraftInventory(a.source);
+  expect(changed.uncovered).toContain("import-drafts/.pending-not-committed");
+  await expect(adoptCaptureDraftInventory(changed, a.auth)).rejects.toThrow(
+    "ADOPTION_SCOPE",
+  );
+});
+
+it("requires original publication and frozen source pins before target restore", async () => {
+  await draft();
+  const a = await inventoryAdoption();
+  a.auth.assertPublished.mockRejectedValueOnce(Error("PUBLICATION_UNVERIFIED"));
+  await expect(a.restore()).rejects.toThrow("PUBLICATION_UNVERIFIED");
+  expect(
+    [...storage.files.keys()].some((path) =>
+      path.includes(`/import-drafts/${a.target.accountId}/`),
+    ),
+  ).toBe(false);
+  saveCaptureDraft(owner, {
+    editorText: "New Guest edit",
+    items: [],
+    selecting: false,
+    error: null,
+  });
+  await expect(a.restore()).rejects.toThrow("SOURCE_CHANGED");
+});
+
+it("retains unrecognized draft metadata as uncovered instead of silently adopting a lossy record", async () => {
+  await draft();
+  const a = await inventoryAdoption();
+  const path = [...storage.files.keys()].find(path => path.includes(owner.accountId) && path.endsWith(".json"))!;
+  const raw = JSON.parse(new TextDecoder().decode(storage.files.get(path)!));
+  storage.files.set(path, new TextEncoder().encode(JSON.stringify({ ...raw, futureField: "keep me" })));
+  const proof = await readCaptureDraftInventory(a.source);
+  expect(proof.uncovered).toContain(`import-drafts/${owner.tripPrior}.json`);
+  await expect(adoptCaptureDraftInventory(proof, a.auth)).rejects.toThrow("ADOPTION_SCOPE");
+  expect(JSON.parse(new TextDecoder().decode(storage.files.get(path)!)).futureField).toBe("keep me");
+});
+
+it("refuses a late target edit during final publication readback without overwriting it", async () => {
+  await draft(); const a = await inventoryAdoption();
+  a.auth.assertPublished.mockImplementationOnce(async () => {});
+  a.auth.assertPublished.mockImplementationOnce(async () => {
+    saveCaptureDraft(a.target, { editorText: "Keep target edit", items: [], selecting: false, error: null });
+  });
+  await expect(a.restore()).rejects.toThrow("RESTORE_UNCONFIRMED");
+  expect((await readCaptureDraft(a.target))?.editorText).toBe("Keep target edit");
+  expect((await readCaptureDraft(owner))?.editorText).toBe("Additional note");
+});
+
+it("pins actual destination bytes and rejects invalid UTF-8 instead of hashing replacement text", async () => {
+  await draft();
+  saveCaptureDraft(owner, { editorText: "Original \ufffd", items: [], selecting: false, error: null });
+  const a = await inventoryAdoption();
+  a.auth.assertPublished.mockImplementationOnce(async () => {});
+  a.auth.assertPublished.mockImplementationOnce(async () => {
+    const path = [...storage.files.keys()].find(path => path.includes(`/import-drafts/${a.target.accountId}/`) && path.endsWith(".json"))!;
+    const bytes = storage.files.get(path)!;
+    const offset = bytes.findIndex((byte, i) => byte === 0xef && bytes[i + 1] === 0xbf && bytes[i + 2] === 0xbd);
+    expect(offset).toBeGreaterThan(0);
+    storage.files.set(path, new Uint8Array([...bytes.slice(0, offset), 0xff, ...bytes.slice(offset + 3)]));
+  });
+  await expect(a.restore()).rejects.toThrow("RESTORE_UNCONFIRMED");
+});
+
+it("fences the normal composer persistence and in-flight picker while Guest files are frozen or published", async () => {
+  const { selection, staging } = await draft();
+  const before = new Map(storage.files);
+  storage.frozen.add(owner.accountId);
+  expect(() => saveCaptureDraft(owner, staging.getDraftSnapshot())).toThrow(
+    "GUEST_INVENTORY_FROZEN",
+  );
+  await expect(retainCaptureDraftSelection(owner.accountId, selection)).rejects.toThrow(
+    "GUEST_INVENTORY_FROZEN",
+  );
+  expect(storage.files).toEqual(before);
+  storage.frozen.clear();
+  storage.published.add(owner.accountId);
+  expect(() => saveCaptureDraft(owner, staging.getDraftSnapshot())).toThrow(
+    "GUEST_PUBLICATION_PENDING",
+  );
+  storage.published.clear();
+  storage.onBytes = () => {
+    storage.frozen.add(owner.accountId);
+  };
+  await expect(retainCaptureDraftSelection(owner.accountId, selection)).rejects.toThrow(
+    "GUEST_INVENTORY_FROZEN",
+  );
+  expect(storage.files).toEqual(before);
+});
 
 it("adopts the existing draft and original store without new formats, changed staging IDs or source deletion", async () => {
   const { selection } = await draft(), a = await adoption();
