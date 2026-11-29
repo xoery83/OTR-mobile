@@ -4,7 +4,6 @@ import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
 import { UiChoiceChip } from "@/ui/forms";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
-import { FormScanEntry } from "./SyntheticFormScan";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
 import {
   useCallback,
@@ -527,9 +526,6 @@ export function ManualFlightForm({
   return (
     <View style={styles.form}>
       <AiDraftReferences suggestion={initialSuggestion} />
-      {!aiFormEnabled && journeyMode !== "EDIT" && (
-        <FormScanEntry disabled={frozen || saving || picking} />
-      )}
       {grouped && ready ? (
         <View style={styles.summaryList}>
           {segments.map((segment, index) => (

@@ -1,7 +1,6 @@
 import { OpenTransportTypeContext, transportPickerTypes } from "./transportTypePickerHandoff";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
-import { FormScanEntry } from "./SyntheticFormScan";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AiAdditionalDrafts } from "./AiAdditionalDrafts";
@@ -567,11 +566,7 @@ export function P5TransportEditor({
                       }
                       untouchedTransportDefault={!itemId}
                     />
-                  ) : (
-                    <FormScanEntry
-                      disabled={saving || frozen || status === "UNAVAILABLE"}
-                    />
-                  )}
+                  ) : null}
                   {additionalSuggestions.length > 0 && (
                     <AiAdditionalDrafts
                       tripId={tripId}

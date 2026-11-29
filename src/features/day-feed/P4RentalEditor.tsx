@@ -5,7 +5,6 @@ import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
 import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualDraftSlot } from "./ManualCreateDrafts";
-import { FormScanEntry } from "./SyntheticFormScan";
 import { AppIcon } from "@/components/AppIcon";
 import { readLocalTripRepository } from "@/data/repositories/tripRepository";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
@@ -603,11 +602,7 @@ export function P4RentalEditor({
                         (itemId ? setAdditionalSuggestions : undefined)
                       }
                     />
-                  ) : (
-                    <FormScanEntry
-                      disabled={saving || frozen || status === "UNAVAILABLE"}
-                    />
-                  )}
+                  ) : null}
                   {additionalSuggestions.length > 0 && (
                     <AiAdditionalDrafts
                       tripId={tripId}

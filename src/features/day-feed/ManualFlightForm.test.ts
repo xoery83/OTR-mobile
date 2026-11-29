@@ -5,12 +5,6 @@ import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { ManualFlightForm, ManualFlightEditor } from "./ManualFlightForm";
 import { HostedManualEditorIntent } from "./ManualEditorHeader";
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: ({ children }: { children: ReactNode }) => createElement("main", null, children) }));
-vi.mock("./SyntheticFormScan", () => ({
-  FormScanEntry: (p: any) => {
-    state.nodes.push({ ...p, label: "formAutofill.scan" });
-    return null;
-  },
-}));
 vi.mock("./FlightEnrichmentAction", () => ({
   FlightEnrichmentAction: () => createElement("span", null, "flight-lookup"),
 }));
