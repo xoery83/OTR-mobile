@@ -56,7 +56,7 @@ OAuth client IDs, service credentials or the personal test conversation.
 - Official instructions https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
   — fetched official source; settings access is not OTR OAuth/Read/Write PASS.
 
-Use platformUrl for Open; guideUrl for a clearly labeled official-guide action.
+For existing connections, open the provider’s documented ChatGPT Plugins or Claude Connectors page directly. Keep these management links separate from an OTR installation URL.
 Do not embed an unverified deep link, install URL or prefilled prompt that claims
 automatic installation. Public users receive no temporary DEV connection steps.
 

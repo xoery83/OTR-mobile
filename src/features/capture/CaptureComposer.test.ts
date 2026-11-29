@@ -328,7 +328,7 @@ it("all attachments remain in one horizontal tray and removal only targets the s
   expect(props.onClear).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it("opens AI platforms from the same modal and preserves the draft when returning", () => {
+it("opens AI connection settings from the same modal and preserves the draft when returning", () => {
   for (const page of ["email", "ai"] as const) {
     state.hooks = [];
     const snapshot = { ...empty, editorText: "Keep this note" };
@@ -346,7 +346,7 @@ it("opens AI platforms from the same modal and preserves the draft when returnin
       expect(child.html).not.toContain(t("capture.connections.notConnected"));
       button("capture.connections.openChatGPT").onPress();
       button("capture.connections.openClaude").onPress();
-      expect(state.openURL.mock.calls).toEqual([["https://chatgpt.com/"], ["https://claude.ai/"]]);
+      expect(state.openURL.mock.calls).toEqual([["https://chatgpt.com/plugins"], ["https://claude.ai/customize/connectors"]]);
     }
     expect(state.nodes.filter((n) => n.visible === true)).toHaveLength(1);
     expect(button("capture.composer.submit")).toBeUndefined();
