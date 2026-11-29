@@ -1,0 +1,121 @@
+import { guestAdoptionPreflightV2RequestSchema } from "@/domain/auth/guestAdoptionPreflight";
+import type { createGuestDatasetCensus } from "./guestDatasetCensus";
+import type { createGuestCaptureInventory } from "./guestCaptureInventory";
+import { guestCensusTablesSha256 } from "./guestRegisteredFileQualification";
+import { readGuestTripP1Records } from "./guestTripP1Source";
+import { guestTripP1ProjectionV2Schema, type GuestTripP1ProjectionRegistryQualifier } from "./guestTripP1ProjectionV2";
+import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
+import {
+  canonicalGuestCapture, guestCaptureBindingSchema, guestCaptureDigest,
+  readGuestCapturePreparation, type GuestCapturePreparation, type GuestCapturePartitionQualifier,
+} from "./guestCapturePartition";
+import { migrations } from "../db/migrations";
+import { withAccountApplyGate } from "./accountRequestContext";
+
+async function seal(value: unknown) {
+  const canonicalText = canonicalGuestCapture(value);
+  return { canonicalText, sha256: await guestCaptureDigest(canonicalText),
+    bytes: new TextEncoder().encode(canonicalText).byteLength };
+}
+
+type Records = Parameters<typeof readGuestTripP1Records>[0];
+
+export async function readGuestCaptureRegistry(
+  database: Pick<Records["database"], "getAllAsync">,
+  sqliteVersion: number,
+) {
+  const registry = await database.getAllAsync<{ id: number; name: string }>(
+    "SELECT id,name FROM schema_migrations ORDER BY id");
+  const known = migrations.filter(({ id }) => id <= sqliteVersion).map(({ id, name }) => ({ id, name }));
+  if (known.at(-1)?.id !== sqliteVersion || canonicalGuestCapture(registry) !== canonicalGuestCapture(known))
+    throw Error("GUEST_CAPTURE_SCHEMA_UNSUPPORTED");
+  return guestCaptureDigest(canonicalGuestCapture(registry));
+}
+
+// Production source builder for the inert Capture + Trip/P1 partition.
+// Auth owns the freeze and the registered directory checks.
+export async function prepareGuestInertCapture(
+  deps: Omit<Records, "readCensus"> & {
+    readCensus: ReturnType<typeof createGuestDatasetCensus>;
+    readCaptureInventory: ReturnType<typeof createGuestCaptureInventory>;
+    assertNoUnsupportedFiles(): Promise<void>;
+  },
+  target: { adoptionId: string; targetAccountId: string },
+  drafts: GuestCapturePreparation["drafts"],
+) {
+  const { scope, database, assertCurrent } = deps;
+  const binding = guestCaptureBindingSchema.parse({ ...target, sourceGuestLocalId: scope.localId });
+  if (binding.targetAccountId === scope.localId) throw Error("GUEST_CAPTURE_SOURCE_SCOPE");
+  await assertCurrent();
+  if (drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+  await deps.assertNoUnsupportedFiles();
+  const capture = await deps.readCaptureInventory();
+  if (capture.status !== "CAPTURE_COMPLETE") throw Error("GUEST_CAPTURE_ORPHAN_PAYLOAD");
+  const readCensus = () => deps.readCensus({
+    sourceGuestLocalId: scope.localId, generation: scope.generation,
+    files: { status: "COMPLETE", entries: capture.entries.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })) },
+    liveDrafts: { status: "COMPLETE", entries: [] },
+  }, "INERT_CAPTURE");
+  const initial = await readCensus();
+  if (!initial.readyForServerPreflight || !initial.inventorySha256 ||
+      initial.sqliteVersion !== migrations.at(-1)?.id || initial.sqliteVersion !== capture.sqliteVersion)
+    throw Error("GUEST_CAPTURE_WORKSPACE_UNSUPPORTED");
+  const { census, trips, totals } = await readGuestTripP1Records({ ...deps, readCensus },
+    await guestCensusTablesSha256(initial.tables));
+  if (census.inventorySha256 !== initial.inventorySha256)
+    throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+
+  const registrySha256 = await readGuestCaptureRegistry(database, initial.sqliteVersion);
+  const source = await seal(guestTripP1ProjectionV2Schema.parse({
+    ...binding, schemaId: "otr.auth.guest-trip-p1-source/2", sourceKind: "GUEST",
+    coverage: "SERVER_TRIP_PERSON_P1_ONLY", capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
+    inventorySha256: initial.inventorySha256, sqliteVersion: initial.sqliteVersion,
+    registrySha256, totals, trips, cloudAuthority: false,
+  }));
+  const manifest = await withAccountApplyGate(() => buildFrozenGuestCaptureManifest(database, {
+    accountId: scope.localId, generation: scope.generation,
+    assertCurrent, assertNoSubmissionFiles: deps.assertNoUnsupportedFiles,
+  }, source));
+  const pin = (values: { id: string; sha256: string; bytes: number }[]) =>
+    canonicalGuestCapture(values.map(({ id, sha256, bytes }) => ({ id, sha256, bytes }))
+      .sort((a, b) => a.id.localeCompare(b.id)));
+  if (pin(capture.entries) !== pin(manifest.payloads.map(p => ({
+    id: p.sourcePayloadId, sha256: p.sha256, bytes: p.byteCount,
+  })))) throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+  const inventorySha256 = initial.inventorySha256;
+  const partition = await seal({
+    ...binding, schemaId: "otr.auth.guest-adoption-partition/1", inventorySha256,
+    serverProjection: source, captureManifest: await seal(manifest),
+  });
+  const { preparation, expected } = await readGuestCapturePreparation({
+    ...binding, schemaId: "otr.auth.guest-adoption-recovery/4", sourceKind: "GUEST",
+    checkpoint: "PREPARED", inventorySha256, tripIds: census.tripIds,
+    source, partition, drafts: [],
+  });
+  const preflight = guestAdoptionPreflightV2RequestSchema.parse({
+    ...binding, contractVersion: 2, inventorySha256,
+    resources: { trips: totals.trips, people: totals.people, items: totals.p1Items,
+      files: manifest.payloads.length, fileBytes: capture.verifiedBytes, liveDrafts: 0 },
+  });
+  const canonicalPreparation = canonicalGuestCapture(preparation);
+  const qualifyPartition: GuestCapturePartitionQualifier = async (candidate) => {
+    await assertCurrent();
+    await deps.assertNoUnsupportedFiles();
+    if (canonicalGuestCapture(candidate.preparation) !== canonicalPreparation)
+      throw Error("GUEST_CAPTURE_PARTITION_PROOF_MISMATCH");
+    await assertCurrent();
+    return structuredClone(expected);
+  };
+  const qualifyRegistry: GuestTripP1ProjectionRegistryQualifier = async (candidate) => {
+    await assertCurrent();
+    if (canonicalGuestCapture(candidate) !== source.canonicalText ||
+        registrySha256 !== await readGuestCaptureRegistry(database, initial.sqliteVersion))
+      throw Error("GUEST_CAPTURE_SCHEMA_UNSUPPORTED");
+    await assertCurrent();
+    return { ...binding, inventorySha256, registrySha256, sqliteVersion: initial.sqliteVersion,
+      projectionSha256: source.sha256 };
+  };
+  await assertCurrent();
+  return { preparation, preflight, assertFilesCurrent: deps.assertNoUnsupportedFiles,
+    prepublishQualification: { qualifyPartition, qualifyRegistry } };
+}

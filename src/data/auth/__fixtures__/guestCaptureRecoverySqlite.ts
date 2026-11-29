@@ -296,19 +296,20 @@ export async function guestCaptureRecoveryFixture(mode?: "MIXED_PENDING" | "PEND
   core.body.trips[0].coreIntents[0].command.tripId = tripId;
   await core.source();
   const { capabilityVersion: _capability, sourceTablesSha256: _tables, ...records } = core.body;
+  const registrySha256 = await guestCaptureDigest(captureHandoffJson(migrations.map(({ id, name }) => ({ id, name }))));
   const projection = await checkpoint({ ...records,
     schemaId: "otr.auth.guest-trip-p1-source/2",
     capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
     coverage: "SERVER_TRIP_PERSON_P1_ONLY", targetAccountId: account, adoptionId,
     inventorySha256: "b".repeat(64), sqliteVersion: migrations.at(-1)!.id,
-    registrySha256: "a".repeat(64),
+    registrySha256,
   });
   const manifest = guestCaptureHandoffSchema.parse({
     schemaId: "otr.auth.guest-capture-handoff/1",
     sourceGuestLocalId: sourceAccount,
     sourceGeneration: 1,
     sourceSqliteVersion: migrations.at(-1)!.id,
-    registryQualificationSha256: "a".repeat(64),
+    registryQualificationSha256: registrySha256,
     adoptionId,
     targetAccountId: account,
     inventorySha256: "b".repeat(64),

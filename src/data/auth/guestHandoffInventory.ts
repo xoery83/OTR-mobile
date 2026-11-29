@@ -18,7 +18,11 @@ export function createGuestHandoffInventory(deps: {
   tripDrafts: Pick<typeof guestTripDraftInventory, "freeze">;
   p1Drafts: Pick<typeof guestP1DraftInventory, "freeze">;
 }) {
-  return async () => {
+  type Vault = Awaited<ReturnType<GuestLocalWorkspace["freezeForInventory"]>>;
+  async function withFrozen<T>(collect: (input: {
+    vault: Vault;
+    drafts: readonly TripLease["entries"][number][];
+  }) => Promise<T>) {
     const workspace = await deps.openWorkspace();
     const vault = await workspace.freezeForInventory();
     const scope = vault.scope;
@@ -83,8 +87,6 @@ export function createGuestHandoffInventory(deps: {
     try {
       trips = await deps.tripDrafts.freeze(scope);
       p1 = await deps.p1Drafts.freeze(scope);
-      const source = await vault.readTripP1Source();
-      const files = source.files;
       const drafts = Object.freeze(
         [...trips.entries, ...p1.entries].map((entry) => Object.freeze({ ...entry })),
       );
@@ -93,6 +95,28 @@ export function createGuestHandoffInventory(deps: {
         if (!guestTripDraftHasOnlyStaticCovers(body))
           throw Error("GUEST_REGISTERED_FILES_QUALIFICATION_REQUIRED");
       }
+      await assertCurrent();
+      const result = await collect({ vault, drafts });
+      await assertCurrent();
+      return Object.freeze({ ...result, scope, drafts, assertCurrent, resumeGuestBeforePublication,
+        cloudAuthority: false as const });
+    } catch (error) {
+      try {
+        await resumeGuestBeforePublication();
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          "GUEST_HANDOFF_INVENTORY_RECOVERY_REQUIRED",
+        );
+      }
+      throw error;
+    }
+  }
+  return Object.assign(
+    () => withFrozen(async ({ vault, drafts }) => {
+      const scope = vault.scope;
+      const source = await vault.readTripP1Source();
+      const files = source.files;
       const census = await vault.readCensus({
         sourceGuestLocalId: scope.localId,
         generation: scope.generation,
@@ -114,7 +138,6 @@ export function createGuestHandoffInventory(deps: {
         tripIds: [...census.tripIds],
         drafts: [...drafts],
       });
-      await assertCurrent();
       // JSON input is now verified; do not expose a mutable preflight counter/table view.
       const stable = JSON.parse(
         canonicalCoreJson(census as unknown as Json),
@@ -126,29 +149,22 @@ export function createGuestHandoffInventory(deps: {
       Object.freeze(stable.tables);
       Object.freeze(stable.scope);
       Object.freeze(stable);
-      return Object.freeze({
-        schemaId: "otr.auth.guest-handoff-inventory/1" as const,
-        scope,
-        census: stable,
-        files,
-        source,
-        drafts,
-        assertCurrent,
-        resumeGuestBeforePublication,
-        cloudAuthority: false as const,
-      });
-    } catch (error) {
-      try {
-        await resumeGuestBeforePublication();
-      } catch (cleanupError) {
-        throw new AggregateError(
-          [error, cleanupError],
-          "GUEST_HANDOFF_INVENTORY_RECOVERY_REQUIRED",
-        );
-      }
-      throw error;
-    }
-  };
+      return { schemaId: "otr.auth.guest-handoff-inventory/1" as const, census: stable, files, source };
+    }),
+    {
+      async prepareInertCapture(target: Parameters<Vault["prepareInertCapture"]>[0]) {
+        const handoff = await withFrozen(({ vault, drafts }) => {
+          if (drafts.length) throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+          return vault.prepareInertCapture(target, []);
+        });
+        return Object.freeze({ ...handoff, async assertCurrent() {
+          await handoff.assertCurrent();
+          await handoff.assertFilesCurrent();
+          await handoff.assertCurrent();
+        } });
+      },
+    },
+  );
 }
 
 export const freezeGuestHandoffInventory = createGuestHandoffInventory({

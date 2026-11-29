@@ -128,20 +128,35 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
     const { checkpoint: _checkpoint, preparationSha256: _hash, ...request } = value;
     return request;
   }
+  async function readLocalSnapshot(prepared: Awaited<ReturnType<typeof load>>) {
+    const mapped = await readMapped(prepared);
+    const raw = await deps.files.read(id, "capture-restored");
+    const restored = raw === null ? null : guestCaptureRestoredSchema.parse(JSON.parse(raw));
+    if (restored) {
+      const { destinationMetadataSha256: _digest, ...parent } = restored;
+      if (!mapped || canonical({ ...parent, checkpoint: "CAPTURE_MAPPED" }) !== canonical(mapped) ||
+          canonical(restored) !== raw) throw Error("GUEST_CAPTURE_RESTORE_MISMATCH");
+    }
+    return { preparation: prepared.preparation, mapped, restored };
+  }
   const api = {
     // Readback is recovery material only; it does not issue a fresh authority proof.
-    read: () => pinned(async () => {
+    read: () => pinned(async () => readLocalSnapshot(await load())),
+    // Owning startup scans already hold the Account gate. Never acquire it here.
+    async readLocalStatusWithinGate() {
+      await deps.assertCurrent();
       const prepared = await load();
-      const mapped = await readMapped(prepared);
-      const raw = await deps.files.read(id, "capture-restored");
-      const restored = raw === null ? null : guestCaptureRestoredSchema.parse(JSON.parse(raw));
-      if (restored) {
-        const { destinationMetadataSha256: _digest, ...parent } = restored;
-        if (!mapped || canonical({ ...parent, checkpoint: "CAPTURE_MAPPED" }) !== canonical(mapped) ||
-            canonical(restored) !== raw) throw Error("GUEST_CAPTURE_RESTORE_MISMATCH");
+      const requested = await readPublicationRequest(prepared);
+      const snapshot = await readLocalSnapshot(prepared);
+      if (!requested && snapshot.mapped) {
+        noteGuestPublicationRequested(binding.sourceGuestLocalId);
+        throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
       }
-      return { preparation: prepared.preparation, mapped, restored };
-    }),
+      if (requested && snapshot.mapped && requested.planSha256 !== snapshot.mapped.planSha256)
+        throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+      await deps.assertCurrent();
+      return { ...snapshot, requested };
+    },
     async prepare(input: unknown) {
       await deps.assertCurrent();
       const result = await qualifyGuestCapturePreparation(input, deps.qualifyPartition);

@@ -1,3 +1,4 @@
+import { readGuestCapturePreparation } from "./guestCapturePartition";
 import * as authRepository from "./authRepository";
 import { createCaptureSubmissionRepository } from "../repositories/captureSubmissionRepository";
 import { guestP1DraftSnapshotSchema } from "@/domain/auth/guestP1Draft";
@@ -2951,5 +2952,97 @@ it("does not open or migrate Guest SQLite for an absent original v2 publication 
     sourceGuestLocalId: f.guestId, targetAccountId: randomUUID(), adoptionId: randomUUID(),
   })).rejects.toThrow("GUEST_CAPTURE_PUBLICATION_REQUIRED");
   expect(openCaptureRecoveryReadOnly).not.toHaveBeenCalled();
+  expect(f.open).not.toHaveBeenCalled();
+});
+
+it("seals current SQLite Trip/P1 and verified Capture originals into the existing v2 preparation", async () => {
+  await useRegisteredGuestSchema(83);
+  const f = fixture();
+  const checkFiles = vi.fn(async (id: string) => { expect(id).toBe(f.guestId); });
+  const opener = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    recoveryFiles: () => ({ listAttempts: async () => [], read: async () => null, create: vi.fn() }),
+    assertNoGuestExternalFiles: checkFiles,
+    submissionReader: owner => ({
+      read: async () => null,
+      inventory: async () => { await owner.assertCurrent(); return []; },
+    }),
+  });
+  const workspace = await opener();
+  const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
+  await workspace.trips.createTrip(trip);
+  const p1 = await workspace.plan.createDraft(trip.tripId);
+  await workspace.plan.save(p1, { ...p1.fields, title: "Frozen local walk", startDate: trip.startDate });
+  const original = await captureFixture(f);
+  const before = f.opened[0].sql.prepare("SELECT * FROM local_capture_payloads").all();
+  const pending = f.opened[0].sql.prepare("SELECT id,entity_id FROM sync_operations ORDER BY id").all();
+  const target = { adoptionId: randomUUID(), targetAccountId: randomUUID() };
+  const renew = createGuestHandoffInventory({
+    openWorkspace: async () => workspace,
+    tripDrafts: createGuestTripDraftInventory(async () => {}),
+    p1Drafts: createGuestP1DraftInventory(async () => {}),
+  });
+  const handoff = await renew.prepareInertCapture(target);
+  try {
+    const { preparation, preflight } = handoff;
+    const prepared = await readGuestCapturePreparation(preparation);
+    expect(preflight).toMatchObject({ ...target, sourceGuestLocalId: f.guestId,
+      contractVersion: 2, inventorySha256: preparation.inventorySha256,
+      resources: { trips: 1, people: 1, items: 1, files: 1, fileBytes: original.bytes.length, liveDrafts: 0 } });
+    expect(prepared.projection).toMatchObject({ sqliteVersion: 83, coverage: "SERVER_TRIP_PERSON_P1_ONLY",
+      trips: [{ create: { tripId: trip.tripId }, coreIntents: [{ command: { target: { id: p1.itemId } } }] }] });
+    const { qualifyPartition, qualifyRegistry } = handoff.prepublishQualification;
+    await expect(qualifyPartition(prepared)).resolves.toEqual(prepared.expected);
+    await expect(qualifyPartition({
+      ...prepared, preparation: { ...prepared.preparation, adoptionId: randomUUID() },
+    })).rejects.toThrow("PARTITION_PROOF_MISMATCH");
+    const projection = prepared.projection as Parameters<typeof qualifyRegistry>[0];
+    await expect(qualifyRegistry(projection)).resolves.toMatchObject({ projectionSha256: preparation.source.sha256 });
+    await expect(qualifyRegistry({ ...projection, registrySha256: "d".repeat(64) }))
+      .rejects.toThrow("SCHEMA_UNSUPPORTED");
+    expect(prepared.manifest).toMatchObject({ sourceGuestLocalId: f.guestId,
+      registryQualificationSha256: (prepared.projection as { registrySha256: string }).registrySha256,
+      payloads: [{ sourcePayloadId: original.payloadId, destinationPayloadId: original.payloadId, sha256: original.sha256 }] });
+    await handoff.resumeGuestBeforePublication();
+    const duplicate = await renew.prepareInertCapture(target);
+    expect(duplicate.preparation).toEqual(preparation);
+    expect(duplicate.preflight).toEqual(preflight);
+    checkFiles.mockRejectedValueOnce(Error("GUEST_CAPTURE_EXTERNAL_FILES_REQUIRE_RESTORE"));
+    await expect(duplicate.assertCurrent()).rejects.toThrow("EXTERNAL_FILES_REQUIRE_RESTORE");
+    await duplicate.resumeGuestBeforePublication();
+    checkFiles.mockRejectedValueOnce(Error("GUEST_CAPTURE_EXTERNAL_FILES_REQUIRE_RESTORE"));
+    await expect(renew.prepareInertCapture(target)).rejects.toThrow("EXTERNAL_FILES_REQUIRE_RESTORE");
+    expect(f.opened[0].sql.prepare("SELECT * FROM local_capture_payloads").all()).toEqual(before);
+    expect(f.opened[0].sql.prepare("SELECT id,entity_id FROM sync_operations ORDER BY id").all()).toEqual(pending);
+  } finally { await handoff.resumeGuestBeforePublication(); }
+});
+
+it("releases both existing draft editor freezes when v2 cannot restore their destination yet", async () => {
+  const f = await handoffFixture();
+  const handoff = createGuestHandoffInventory(f.deps);
+  await expect(handoff.prepareInertCapture({
+    targetAccountId: randomUUID(), adoptionId: randomUUID(),
+  })).rejects.toThrow("DRAFT_RESTORE_REQUIRED");
+  expect(f.tripResume).toHaveBeenCalledOnce();
+  expect(f.p1Resume).toHaveBeenCalledOnce();
+  const legacy = await handoff();
+  expect(legacy.drafts).toHaveLength(2);
+  await legacy.resumeGuestBeforePublication();
+});
+
+it("does not fall back with an orphan v2 publication marker or open a Guest database", async () => {
+  const f = fixture();
+  const adoptionId = randomUUID();
+  const opener = createGuestLocalWorkspaceOpener({
+    readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+    open: f.open,
+    recoveryFiles: () => ({ listAttempts: async () => [adoptionId],
+      read: async (_id, checkpoint) => checkpoint === "publish-requested" ? "{}" : null,
+      create: vi.fn(),
+    }),
+  });
+  await expect(opener.findCapturePublication(f.guestId, randomUUID())).rejects.toThrow("RECOVERY_ORPHAN");
+  expect(hasGuestPublicationHold(f.guestId)).toBe(true);
   expect(f.open).not.toHaveBeenCalled();
 });

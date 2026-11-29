@@ -38,15 +38,49 @@ type QueueRow = {
   claim_owner: string | null;
 };
 
-// Local domain evidence only; never an upload, identity conversion or publication grant.
-export async function readGuestTripP1Source(deps: {
+type RecordsReader = {
   database: CoreDatabase;
   scope: GuestDraftScope;
   owner(): Promise<string>;
   assertCurrent(): Promise<void>;
   readCensus: ReturnType<typeof createGuestDatasetCensus>;
+};
+
+// Local domain evidence only; never an upload, identity conversion or publication grant.
+export async function readGuestTripP1Source(deps: RecordsReader & {
   readCaptureInventory: ReturnType<typeof createGuestCaptureInventory>;
 }) {
+  const qualification = await readGuestRegisteredFileQualification({
+    ...deps,
+    async assertCurrent() {
+      await deps.assertCurrent();
+      if (await deps.owner() !== deps.scope.localId) throw Error("GUEST_SOURCE_SCOPE_CHANGED");
+      assertGuestPublicationNotRequested(deps.scope.localId);
+    },
+  });
+  const { census, totals, trips } = await readGuestTripP1Records(deps, qualification.sourceTablesSha256);
+  const body = {
+    schemaId: "otr.auth.guest-trip-p1-source/1" as const,
+    sourceKind: "GUEST" as const,
+    capabilityVersion: qualification.capabilityVersion,
+    sqliteVersion: census.sqliteVersion,
+    sourceGuestLocalId: deps.scope.localId,
+    sourceTablesSha256: qualification.sourceTablesSha256,
+    totals,
+    trips,
+    cloudAuthority: false as const,
+  };
+  const canonicalText = canonical(body);
+  const sha256 = await tripCoreSha256Hex(new TextEncoder().encode(canonicalText));
+  await deps.assertCurrent();
+  return Object.freeze({
+    schemaId: body.schemaId, sourceGuestLocalId: body.sourceGuestLocalId,
+    sourceTablesSha256: body.sourceTablesSha256,
+    canonicalText, sha256, files: qualification, totals, cloudAuthority: false as const,
+  });
+}
+
+export async function readGuestTripP1Records(deps: RecordsReader, sourceTablesSha256: string) {
   const { database, scope, owner } = deps;
   async function assertCurrent() {
     await deps.assertCurrent();
@@ -54,10 +88,6 @@ export async function readGuestTripP1Source(deps: {
     assertGuestPublicationNotRequested(scope.localId);
   }
   await assertCurrent();
-  const qualification = await readGuestRegisteredFileQualification({
-    ...deps,
-    assertCurrent,
-  });
   // Reuse owning readers with a read-only scope getter; never expose their mutation methods.
   const core = createTripCoreV2Repository(database, owner, tripCoreSha256Hex);
   const readTrip = createTripRepository(
@@ -345,7 +375,7 @@ export async function readGuestTripP1Source(deps: {
   )
     throw Error("GUEST_SOURCE_DUPLICATE_OPERATION");
   const census = await deps.readCensus();
-  if ((await guestCensusTablesSha256(census.tables)) !== qualification.sourceTablesSha256)
+  if ((await guestCensusTablesSha256(census.tables)) !== sourceTablesSha256)
     throw Error("GUEST_SOURCE_DATASET_CHANGED");
   const totals = Object.freeze({
     trips: projected.length,
@@ -355,28 +385,6 @@ export async function readGuestTripP1Source(deps: {
   });
   if (totals.trips !== census.totals.trips || totals.people !== census.totals.people)
     throw Error("GUEST_SOURCE_CENSUS_COVERAGE_REQUIRED");
-  const body = {
-    schemaId: "otr.auth.guest-trip-p1-source/1" as const,
-    sourceKind: "GUEST" as const,
-    capabilityVersion: qualification.capabilityVersion,
-    sqliteVersion: census.sqliteVersion,
-    sourceGuestLocalId: scope.localId,
-    sourceTablesSha256: qualification.sourceTablesSha256,
-    totals,
-    trips: projected,
-    cloudAuthority: false as const,
-  };
-  const canonicalText = canonical(body),
-    sha256 = await tripCoreSha256Hex(new TextEncoder().encode(canonicalText));
   await assertCurrent();
-  return Object.freeze({
-    schemaId: body.schemaId,
-    sourceGuestLocalId: body.sourceGuestLocalId,
-    sourceTablesSha256: body.sourceTablesSha256,
-    canonicalText,
-    sha256,
-    files: qualification,
-    totals,
-    cloudAuthority: false as const,
-  });
+  return { census, totals, trips: projected };
 }

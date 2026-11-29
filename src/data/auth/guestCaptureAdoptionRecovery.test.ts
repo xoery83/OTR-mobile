@@ -428,9 +428,15 @@ it("reopens the original nonempty SQLite for its bound v2 publication marker wit
   const { sourceGuestLocalId, targetAccountId, adoptionId } = prepared.preparation;
   const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
   const checkpoint = createGuestCaptureAdoptionCheckpoint({ binding, files: o.files, assertCurrent: async () => {} });
+  const { withAccountApplyGate } = await import("./accountRequestContext");
+  const readStatus = () => withAccountApplyGate(checkpoint.readLocalStatusWithinGate);
+  await expect(readStatus()).resolves.toMatchObject({ requested: null, mapped: null, restored: null });
   await checkpoint.beginPublication({ ...binding, contractVersion: 2,
     inventorySha256: prepared.preparation.inventorySha256, planSha256: s.data.planSha256
   }, prepared.preparationSha256);
+  await expect(readStatus()).resolves.toMatchObject({
+    requested: { ...binding, planSha256: s.data.planSha256 }, mapped: null, restored: null,
+  });
   const open = vi.fn();
   const verifyTarget = vi.fn(async () => targetAccountId);
   const readOnly = vi.fn(async (name: string) => {
@@ -456,6 +462,11 @@ it("reopens the original nonempty SQLite for its bound v2 publication marker wit
       inventory: async () => { await owner.assertCurrent(); return []; },
     }),
   });
+  await expect(opener.findCapturePublication(sourceGuestLocalId, targetAccountId)).resolves.toEqual(binding);
+  await expect(opener.findCapturePublication(sourceGuestLocalId, randomUUID())).rejects.toThrow("GUEST_CAPTURE_RECOVERY_SCOPE");
+  expect(readOnly).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(verifyTarget).not.toHaveBeenCalled();
   verifyTarget.mockResolvedValueOnce(randomUUID());
   await expect(opener.verifyCaptureSourceForPublicationRecovery(binding)).rejects.toThrow("TARGET_MISMATCH");
   expect(readOnly).not.toHaveBeenCalled();

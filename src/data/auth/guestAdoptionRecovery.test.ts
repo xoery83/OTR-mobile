@@ -25,6 +25,9 @@ import { advanceAccountGeneration, getAccountGeneration } from "./accountGenerat
 import { createGuestRecoveryFiles } from "./guestRecoveryFiles";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 
+import { hasGuestPublicationHold } from "./guestPublicationHold";
+import { guestCapturePreparationSchema } from "./guestCapturePartition";
+
 vi.mock("./authRepository", () => ({ requireCommittedGuestPrincipal: vi.fn(), guestVerificationSession: { readForLocalCache: vi.fn() } }));
 vi.mock("@/domain/localId", () => ({ createUuid: () => randomUUID() }));
 const nativeAccess = vi.hoisted(() => ({
@@ -170,6 +173,75 @@ function fixture() {
     },
   };
 }
+function capturePreparation(sourceGuestLocalId: string) {
+  function sealed(value: unknown) {
+    const canonicalText = canonical(value);
+    return { canonicalText, sha256: hash(canonicalText), bytes: Buffer.byteLength(canonicalText) };
+  }
+  const binding = { sourceGuestLocalId, adoptionId: randomUUID(), targetAccountId: randomUUID() };
+  const inventorySha256 = hash("capture inventory");
+  const source = sealed({});
+  return guestCapturePreparationSchema.parse({
+    ...binding,
+    schemaId: "otr.auth.guest-adoption-recovery/4",
+    sourceKind: "GUEST",
+    checkpoint: "PREPARED",
+    inventorySha256,
+    partition: sealed({
+      ...binding,
+      schemaId: "otr.auth.guest-adoption-partition/1",
+      inventorySha256,
+      serverProjection: source,
+      captureManifest: sealed({}),
+    }),
+    source,
+    tripIds: [],
+    drafts: [],
+  });
+}
+
+it("allows an inert Capture checkpoint to reopen, then holds Guest after the durable marker", async () => {
+  const f = fixture();
+  const capture = capturePreparation(f.scope.localId);
+  await f.files.create(capture.adoptionId, "prepared", canonical(capture));
+  expect(await f.open().inspectPublicationRequests()).toEqual([]);
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(false);
+
+  const { adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256 } = capture;
+  await f.files.create(adoptionId, "publish-requested", canonical({
+    adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256,
+    contractVersion: 2, checkpoint: "PUBLISH_REQUESTED",
+    preparationSha256: hash(canonical(capture)), planSha256: hash("plan"),
+  }));
+  expect(await f.open().inspectPublicationRequests()).toEqual([]);
+  expect(await f.open().findCapturePublication(targetAccountId)).toEqual({
+    adoptionId, sourceGuestLocalId, targetAccountId,
+  });
+  await expect(f.open().findCapturePublication(randomUUID())).rejects.toThrow("RECOVERY_SCOPE");
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
+  expect(await f.open().inspectPreparedAttempts()).toEqual([]);
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
+  await expect(f.open().read(capture.adoptionId)).rejects.toThrow("CAPTURE_VERSION_REQUIRED");
+});
+
+it("does not fall back to an active legacy attempt when Capture recovery exists", async () => {
+  const f = fixture();
+  await f.open().prepare(preparation(f.scope.localId));
+  const capture = capturePreparation(f.scope.localId);
+  await f.files.create(capture.adoptionId, "prepared", canonical(capture));
+  await expect(f.open().inspectPublicationRequests()).rejects.toThrow("RECOVERY_CONFLICT");
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
+});
+
+it("keeps a hold when Capture mapping exists without its original publication marker", async () => {
+  const f = fixture();
+  const capture = capturePreparation(f.scope.localId);
+  await f.files.create(capture.adoptionId, "prepared", canonical(capture));
+  await f.files.create(capture.adoptionId, "capture-mapped", "{}");
+  await expect(f.open().inspectPublicationRequests()).rejects.toThrow();
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
+});
+
 function preparation(sourceGuestLocalId: string): GuestAdoptionPreparation {
   const tripId = randomUUID(),
     itemId = randomUUID();

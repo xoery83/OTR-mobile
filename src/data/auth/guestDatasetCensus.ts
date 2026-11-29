@@ -39,6 +39,10 @@ const supported = new Set([
   "sync_operations",
   "trip_core_pending_intents",
 ]);
+const inertCaptureTables = new Set([
+  "local_capture_payloads", "local_capture_inbox",
+  "capture_submission_batches", "capture_submission_inputs",
+]);
 const bookkeeping = new Set(["schema_migrations", "sqlite_sequence"]);
 const supportedOperations = new Set([
   "TRIP:CREATE_TRIP",
@@ -56,7 +60,7 @@ export function createGuestDatasetCensus(
   localOwner: () => Promise<string>,
   scope: Readonly<{ kind: "GUEST"; localId: string; generation: number }>,
 ) {
-  return async (externalInput?: GuestExternalInventory) =>
+  return async (externalInput?: GuestExternalInventory, partition?: "INERT_CAPTURE") =>
     withAccountApplyGate(async () => {
       if ((await localOwner()) !== scope.localId)
         throw Error("GUEST_CENSUS_SCOPE_CHANGED");
@@ -132,7 +136,8 @@ export function createGuestDatasetCensus(
             tables.push({ name, rows: count, sha256: null });
             continue;
           }
-          if (!supported.has(name)) {
+          const captureTable = partition === "INERT_CAPTURE" && inertCaptureTables.has(name);
+          if (!supported.has(name) && !captureTable) {
             blockers.push(`UNSUPPORTED_TABLE:${name}`);
             tables.push({ name, rows: count, sha256: null });
             continue;
@@ -161,12 +166,20 @@ export function createGuestDatasetCensus(
               `SELECT DISTINCT ${quote(tripColumn)} FROM ${table}`,
             );
             if (
-              references.some((row) => !row[tripColumn] || !tripIds.has(row[tripColumn]!))
+              references.some((row) => {
+                const id = row[tripColumn];
+                return id === null ? !captureTable : !id || !tripIds.has(id);
+              })
             )
               throw Error("GUEST_CENSUS_FOREIGN_TRIP");
           }
+          // The Capture repository independently streams/verifies the actual original.
+          // Census pins the storage metadata without reading the whole BLOB roster.
+          const projection = captureTable && name === "local_capture_payloads"
+            ? "account_id,id,byte_count,sha256,length(bytes) AS original_bytes"
+            : "*";
           const rows = await database.getAllAsync<Record<string, Json>>(
-            `SELECT * FROM ${table}`,
+            `SELECT ${projection} FROM ${table}`,
           );
           if (
             name === "local_trip_containers" ||

@@ -20,6 +20,8 @@ import {
 import { createGuestCaptureInventory } from "./guestCaptureInventory";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { guestCaptureBindingSchema, readGuestCapturePreparation } from "./guestCapturePartition";
+import { prepareGuestInertCapture, readGuestCaptureRegistry } from "./guestInertCapturePreparation";
+import { guestTripP1ProjectionV2Schema } from "./guestTripP1ProjectionV2";
 import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
 import { copyFrozenGuestSqlite } from "./guestCaptureRecoverySqlite";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
@@ -187,11 +189,27 @@ export function createGuestLocalWorkspaceOpener(deps: {
   recoveryFiles(localId: string): GuestRecoveryFiles;
   openCaptureRecoveryReadOnly?(name: string): Promise<LocalCaptureDatabase & { closeAsync(): Promise<void> }>;
   submissionReader?: ImportReaderFactory;
+  assertNoGuestExternalFiles?(localId: string): Promise<void>;
   verifyCaptureRecoveryTarget?(scope: { kind: "GUEST"; localId: string; generation: number }, binding: ReturnType<typeof guestCaptureBindingSchema.parse>): Promise<string>;
 }) {
   async function submissionReader() {
     return deps.submissionReader ??
       (await import("../repositories/importSubmissionRepository")).createScopedImportSubmissionReader;
+  }
+  async function findCapturePublication(localId: string, targetAccountId: string) {
+    const generation = getAccountGeneration();
+    async function assertCurrent() {
+      assertAccountRequestGeneration({ accountId: localId, generation });
+      const principal = await deps.readPrincipal();
+      if (principal?.kind !== "GUEST" || principal.localId !== localId)
+        throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+      assertAccountRequestGeneration({ accountId: localId, generation });
+    }
+    return createGuestAdoptionRecovery({
+      scope: { kind: "GUEST", localId, generation },
+      files: deps.recoveryFiles(localId),
+      assertGuest: assertCurrent,
+    }).findCapturePublication(targetAccountId);
   }
   async function verifyCaptureSourceForPublicationRecovery(input: unknown) {
     const binding = guestCaptureBindingSchema.parse(input);
@@ -214,7 +232,8 @@ export function createGuestLocalWorkspaceOpener(deps: {
       throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
     const rawPreparation = await files.read(binding.adoptionId, "prepared");
     const { preparation } = await checkpoint.read();
-    const { manifest } = await readGuestCapturePreparation(preparation);
+    const { manifest, projection } = await readGuestCapturePreparation(preparation);
+    const source = guestTripP1ProjectionV2Schema.parse(projection);
     const captured = guestCaptureHandoffSchema.parse(manifest);
     if (captured.sourceGuestLocalId !== localId ||
         captured.targetAccountId !== binding.targetAccountId ||
@@ -240,6 +259,9 @@ export function createGuestLocalWorkspaceOpener(deps: {
       await check();
       const database = await open(`otr-guest-${localId}.db`);
       try {
+        if (source.registrySha256 !== captured.registryQualificationSha256 ||
+            source.registrySha256 !== await readGuestCaptureRegistry(database, source.sqliteVersion))
+          throw Error("GUEST_CAPTURE_SCHEMA_UNSUPPORTED");
         // Stored generation identifies the old manifest. The guard checks today's process generation.
         await verifyInertCapture(database, { accountId: localId, generation, assertCurrent: check },
           captured, captured.sourceGeneration, createReader);
@@ -484,6 +506,30 @@ export function createGuestLocalWorkspaceOpener(deps: {
                 accountId: localId, generation, assertCurrent,
               }).inventory());
             },
+            async prepareInertCapture(
+              target: Parameters<typeof prepareGuestInertCapture>[1],
+              drafts: Parameters<typeof prepareGuestInertCapture>[2],
+            ) {
+              const checkFiles = deps.assertNoGuestExternalFiles;
+              if (!checkFiles) throw Error("GUEST_CAPTURE_FILE_CENSUS_UNAVAILABLE");
+              const createReader = await submissionReader();
+              const reader = createReader({ accountId: localId, generation, assertCurrent });
+              const assertBeforePublication = async () => {
+                await assertCurrent();
+                assertGuestPublicationNotRequested(localId);
+              };
+              return prepareGuestInertCapture({
+                database, scope, owner: localOwner, assertCurrent: assertBeforePublication,
+                readCensus, readCaptureInventory,
+                async assertNoUnsupportedFiles() {
+                  await assertCurrent();
+                  await checkFiles(localId);
+                  if ((await reader.inventory()).length !== 0)
+                    throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+                  await assertCurrent();
+                },
+              }, target, drafts);
+            },
             async buildCaptureManifest(projection: unknown) {
               const createReader = await submissionReader();
               const owner = { accountId: localId, generation, assertCurrent };
@@ -643,7 +689,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
       },
     });
   }
-  return Object.assign(openGuestLocalWorkspace, { readInitializedGuestOwner, verifyCaptureSourceForPublicationRecovery });
+  return Object.assign(openGuestLocalWorkspace, { readInitializedGuestOwner, verifyCaptureSourceForPublicationRecovery, findCapturePublication });
 }
 
 export type GuestLocalWorkspace = Awaited<
@@ -653,6 +699,20 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async assertNoGuestExternalFiles(localId) {
+    const { Directory, Paths } = await import("expo-file-system");
+    const roots = new Directory(Paths.document).list();
+    // Existing per-account producers. Originals supported here are in Guest SQLite.
+    // Never inspect other accounts or treat an unreadable scope as empty.
+    for (const name of ["import-drafts", "import-originals", "trip-photos", "ledger-receipt-drafts"]) {
+      const root = roots.find((entry) => entry.name === name);
+      if (!root) continue;
+      if (!(root instanceof Directory)) throw Error("GUEST_CAPTURE_FILE_CENSUS_UNAVAILABLE");
+      const account = root.list().find((entry) => entry.name === localId);
+      if (account && (!(account instanceof Directory) || account.list().length > 0))
+        throw Error("GUEST_CAPTURE_EXTERNAL_FILES_REQUIRE_RESTORE");
+    }
+  },
   async openCaptureRecoveryReadOnly(name) {
     const [SQLite, { Directory, File, FileMode, Paths }] = await Promise.all([
       import("expo-sqlite"),
@@ -730,3 +790,5 @@ export const readInitializedGuestOwner =
 
 export const verifyGuestCaptureSourceForPublicationRecovery =
   openGuestLocalWorkspace.verifyCaptureSourceForPublicationRecovery;
+
+export const findGuestCapturePublicationForLogin = openGuestLocalWorkspace.findCapturePublication;
