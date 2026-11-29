@@ -1609,6 +1609,26 @@ actual state/effect composition remain unqualified. Evidence and minimum Native/
 DEV handoff: `docs/ops/auth-task04-organizer-20261129/HANDOFF.md`.
 
 
+### Auth four-choice Person integration — isolated source, 29 November 2026
+
+Existing Claim command/receipt version2 now reuses the existing Person command/
+receipt v1/v2 union for Create New. No stored original is upgraded. The existing
+create-person-context response version1 accepts exactly one preparation basis:
+legacy tripCreateOperationId, or current expectedEpoch+expectedAccessRevision.
+The current server prepares v2 from its request-bound Core state under the Trip
+lock; it no longer requires the creator device's Trip receipt. Pair updated Native
+and Backend source before activating this previously closed feature.
+
+Restored state/finalize SQL uses the same transaction for request CAS, current
+proposer authority, child Person operation, explicit claimant consent/link and
+outer immutable receipt. Failed parent receipt rolls back child and link. Legacy
+v1 receipt lookup sees a v2 namespace collision explicitly, never as absent. Actual
+Member Read and Owner-only Revoke remain their existing owning interfaces.
+Normal standalone Add Traveler's v2 producer/Worker is still Native source work;
+this integration completes the existing Claim Create New port, not that separate
+queue migration. Qualification/evidence: `docs/ops/auth-task05-membership-20261129/HANDOFF.md`.
+
+
 ### P5 legacy Manual compatibility — 21 November 2026
 
 Descriptor-free P5 NAME service commands retain the existing legal exact-empty string profile for identity fields; whitespace-only and NULL are not equivalent. Validation does not rewrite canonical intent or inject identity_state. Explicit identity-v1 commands remain strictly state/value validated and must never fall back to legacy; edits cannot implicitly remove a stored v1 descriptor. Descriptor-free legacy persistence omits the optional identity_state column only when both prior and resulting rows lack it, allowing the established Hosted schema without new SQL authority. Explicit v1 writes still require qualified storage. Existing Attempt/UNKNOWN recovery remains original-operation receipt-first; absence/404 is not proof of no commit.

@@ -1,56 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { createOrganizerPgFixture, definition } from "./__fixtures__/tripOrganizerPg";
-import { createTripMemberClaimPgPort } from "./tripMemberClaimPg";
+import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
 import { executeMemberClaim, type MemberClaimCommand } from "./tripMemberClaimAuthority";
 import { recoverMemberClaimReceipt } from "./tripMemberClaimRecovery";
-import { createClaimResolutionPgStorage } from "./tripClaimResolutionPg";
-import type { CorePgConnection } from "./tripCoreV2PgStorage";
 
 const modulePath = process.env.OTR_R03_PGLITE_MODULE, parentPath = process.env.OTR_R03_MEMBER_SQL;
-const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 it.skipIf(!modulePath || !parentPath)("uses current Organizer authority for issuance and approval, preserves signed Claim and original receipts after demotion", async () => {
-  const f = await createOrganizerPgFixture(modulePath!, parentPath!);
+  const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, owner, traveler, founder, other, trip, elsewhere, admin, gateway, execute, makeCommand } = f;
   const [target, second, deniedTarget, person, secondPerson, deniedPerson] = Array.from({ length: 6 }, randomUUID);
-  const [baseline, admission, delta] = await Promise.all([
-    file("docs/ops/auth-c04-20261103/pg-candidate/MEMBER_CLAIM_CANDIDATE.sql"),
-    file("docs/ops/auth-c04-20261103/link-read-state-context/INSTALL_CANDIDATE.sql"),
-    file("docs/ops/auth-task04-organizer-20261129/organizer-auth.local.sql"),
-  ]);
+  const { port, resolver, delta } = f;
   try {
     await admin();
-    await db.exec(`ALTER TABLE public.journey_members ADD COLUMN updated_at timestamptz;
-      CREATE TABLE public.journey_invites(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),trip_id uuid,token text,
-        created_by uuid,expires_at timestamptz,max_uses integer,used_count integer,is_active boolean);`);
-    for (const name of ["trip_directed_invite_targets", "trip_member_claim_receipts"]) {
-      const table = baseline.match(new RegExp(`CREATE TABLE public.${name} \\([\\s\\S]*?\\n\\);`))?.[0];
-      if (!table) throw Error("BASELINE_TABLE_REQUIRED");
-      await db.exec(table);
-    }
-    await db.exec(`ALTER TABLE public.trip_directed_invite_targets ADD COLUMN claim_transaction_id xid8,
-      ADD COLUMN claim_backend_pid integer,ADD COLUMN claim_operation_id uuid;`);
-    await db.exec(definition(admission, "trip_member_claim_transaction"));
-    await db.exec(definition(admission, "trip_member_claim_read_state_allowed"));
-    await db.exec(definition(baseline, "trip_member_claim_receipt_immutable"));
-    await db.exec(`CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON public.trip_member_claim_receipts
-      FOR EACH ROW EXECUTE FUNCTION public.trip_member_claim_receipt_immutable();
-      REVOKE ALL ON FUNCTION public.trip_member_claim_read_state_allowed(uuid) FROM PUBLIC;
-      GRANT EXECUTE ON FUNCTION public.trip_member_claim_transaction(text,jsonb) TO otr_trip_core_v2_gateway;
-      INSERT INTO auth.users(id) VALUES ('${target}'),('${second}'),('${deniedTarget}');
+    await db.exec(`INSERT INTO auth.users(id) VALUES ('${target}'),('${second}'),('${deniedTarget}');
       INSERT INTO public.journey_members(id,trip_id,display_name,role,status,linked_at)
         VALUES ('${person}','${trip}','First','group_member','unlinked',NULL),
           ('${secondPerson}','${trip}','Second','group_member','unlinked',NULL),
           ('${deniedPerson}','${trip}','Denied','group_member','unlinked',NULL);
       UPDATE public.trip_core_activation_gate SET organizer_enabled=true;`);
-    const connection: CorePgConnection = { async withLease(work) {
-      await gateway();
-      return work({ retire() {}, query: (sql, params) => db.query<Record<string, unknown>>(sql, params ? [...params] : []) });
-    } };
-    const port = () => createTripMemberClaimPgPort(connection, { inviteExpiresAt: new Date(Date.now() + 600000).toISOString() });
-    const resolver = (actorAccountId: string, tripId = trip) => createClaimResolutionPgStorage(connection)
-      .atomic({ actorAccountId, tripId }, tx => tx.resolver());
     const issue = (personId: string, accountId: string): MemberClaimCommand => ({ kind: "ISSUE_TARGETED_INVITE",
       operationId: randomUUID(), tripId: trip, personId, target: { kind: "REGISTERED_ACCOUNT", accountId } });
     const baseRevision = (await db.query<{ access_revision: number }>(

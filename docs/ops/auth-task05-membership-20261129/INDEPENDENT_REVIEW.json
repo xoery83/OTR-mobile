@@ -1,0 +1,65 @@
+{
+  "verdict": "SCOPED_SOURCE_AND_DISPOSABLE_PG_PASS",
+  "scope": "Task05 Auth incremental integration over c967 fixed source candidates and exact owning Core Person-v2 consumption",
+  "pins": {
+    "backend/sql/tripClaimResolutionState.sql": "aa7b6809ffed9985ea670345494327ed48094f1f9414cd19f7bd43865b8da30a",
+    "backend/sql/tripClaimResolutionFinalize.sql": "932ca18cb270bc257e1a38ce8639d414803fdfebd5bd70135b488af695373d02",
+    "backend/sql/tripDirectedInviteRead.sql": "dc3d3849c34c8ee75bc6d858360eef8c4beff0df9d674608454c81b21b318425",
+    "backend/src/tripClaimResolutionCore.ts": "8d2772c99aa3ae53a0306559c29142aac05c81040cce282d2eae8eaf172912f8",
+    "backend/src/tripClaimResolutionPg.ts": "55ce5634668c110e0a730939c8fecdb3ed9aa1ff4363705958f1ae5fd6ed8496",
+    "src/data/api/claimResolutionContracts.ts": "3a631da1ad35bde8125a7a9ceff583557b7bc3f0f8ad1fcb15b474874a86801e",
+    "src/data/operations/nativeDirectedInvitePorts.ts": "3f55a36f6de579e879f7b09fce47d7ab8c2ea25e42e3d16864758116e3c7902f",
+    "src/features/people/claimResolutionController.ts": "3dc6908cae7c1b92d810fda67e8ca5abf3dc431a660d008688c1a62944b916d2",
+    "backend/src/tripMembershipClosure.sql.test.ts": "4d77118a488887ac3f67d56ef172ba9dc82c46fda2e04104239239d9b482bd40",
+    "backend/src/__fixtures__/tripClaimMembershipPg.ts": "5276d5410ff20c30c8569da79ecd9a74d68f7e6d0261d0743a90a46c2926aa97",
+    "docs/ops/r03-trip-authority-20261129/person-v2.local.sql": "c29760c2efa4ea7e88d29df54739585cc42f82a6768e207d1c6c950f15a5855f",
+    "docs/ops/r03-trip-authority-20261129/HANDOFF.md": "516325304b86f1cabd6ca0d1116a300e65f5838f4d596ae1d52826eadc560127",
+    "src/data/operations/nativeDirectedInvitePorts.test.ts": "498fb89c58e69851e1930952b07d64f8c6ef4ea6c6125d151e3a837071543b24"
+  },
+  "coreOwningProvenance": {
+    "commit": "4c60e807a",
+    "exactGitObjectMatches": {
+      "docs/ops/r03-trip-authority-20261129/person-v2.local.sql": true,
+      "docs/ops/r03-trip-authority-20261129/HANDOFF.md": true
+    }
+  },
+  "findings": [],
+  "validation": {
+    "command": "OTR_R03_PGLITE_MODULE=<isolated PGlite> OTR_R03_MEMBER_SQL=<existing read-only Core member SQL> OTR_R03_PERSON_OWNER_SQL_DIR=<existing read-only Core Person owner SQL> npx vitest run --configLoader runner backend/src/tripMembershipClosure.sql.test.ts src/data/operations/nativeDirectedInvitePorts.test.ts",
+    "result": "8 passed,0 skipped:6 real disposable-PG composition cases +2 normal Native ports unit cases",
+    "priorBroadEvidence": "Parent reported189 affected checks/typecheck/lint; reused context only, not counted as independent run"
+  },
+  "checked": [
+    "Compared each restored SQL against exact c96741c6e git source; Finalize and DirectedRead unchanged, State reviewed only actual role/issuer/context/namespace deltas plus direct boundaries",
+    "Current resolver delegates shared owner/organizer authority; historical directed origin binds invite actual signed issuer without current-role requalification; expiry, recipient, Person and removed-user checks retained",
+    "Same-lease Trip-first lock remains before request/finalize/child writes; original request CAS, explicit consent/proposal digest and receipt/effect bindings preserved",
+    "Missing General bound-origin producer returns no origin without manufacturing authority; no new General issuer service introduced",
+    "Existing createPersonContext route version1 decodes either legacy Trip-create provenance or epoch/accessRevision pair exclusively, and Native prepares existing Person command v1/v2 union without immediate mutation",
+    "Claim wire version2 and canonical hash domains retained; Person command/child receipt union compatibility reused from existing owning Core contracts",
+    "Legacy v1 receipt lookup explicitly conflicts on v2 occupied operation rather than returning absent; precommit40001 maps conflict only, unknown COMMIT unchanged",
+    "Test fixture invokes actual State/Finalize/Person/trigger/Roster/role/removal pipeline with disposable policy/grants, not real Hosted login/authorization",
+    "Engine reuses one mayResolve result only for resolver commands while same Trip lock remains held; claimant consent retains own canRead path; SQL finalizer and Person qualified authority are still checked independently",
+    "Four actual local PG branches exercise Confirm/ChooseAnother/CreateNew/Reject, current roster reads and identity by Person ID despite equal display labels",
+    "Successful local branches exercise Owner organizer grant/demotion, retained Traveler access, Owner Member Removal, B formal own access-loss/read denial, and historical Claim receipt recovery without regrant",
+    "Injected parent receipt failure rolls back child Person/child Receipt/membership/request revision in the same PG transaction; original recovery returns ABSENT_UNCONFIRMED without redispatch",
+    "Organizer loss after CreateNew proposal before claimant consent rejects, leaves no child/membership and preserves request revision; original operation recovery only",
+    "Fixture null linked_at/default adjustment matches initial unlinked canonical shape; simple-query multi-SET adaptation only implements existing pg API behavior, not authorization bypass"
+  ],
+  "limits": [
+    "No Hosted install, protected Schema/RLS/GRANT approval or business execution window",
+    "Real local PGlite pipeline with synthetic QA accounts/fixture schema proves isolated transaction/permission integration, not Hosted Auth identities or real multi-session concurrency",
+    "Native ports2 are unit proofs only; actual Native UI, certified local cache adoption/cold process recovery remain separate",
+    "Core owning implementation review reused with exact source verification; no global Core/SQL audit or production operation",
+    "Standalone AddTraveler two save entry points and Worker remain Person v1 source-pending, per Native handoff. This is an implementation gap, not merely an environment gate; Claim-specific normal factory/page v2 consumption is the scope verified here."
+  ],
+  "finalTestIncrementalReview": {
+    "scope": "Only test input/entry fidelity changes, no product delta",
+    "independentResult": "6 passed,0 skipped; previous Nativeports2 not rerun",
+    "coverage": [
+      "Owner obtains B from actual authorized historical co-traveler recipients Reader before issue, B uses actual incoming and recipient-only detail; outsider detail null",
+      "Distinct same-name Persons remain bound by stable Person IDs; removal preserves Person row and historical user association",
+      "B retains separately authorized other-Trip membership and Roster read while target Trip returns formal own access-loss and denies read"
+    ],
+    "otherPinnedFilesChanged": []
+  }
+}

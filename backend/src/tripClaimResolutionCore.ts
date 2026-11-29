@@ -4,9 +4,9 @@ import { coreText, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   claimResolutionCommandSchema, claimResolutionScopeSchema, claimRequestSnapshotSchema,
   claimResolutionReceiptSchema, pendingClaimPreviewInputSchema, pendingClaimPreviewSchema,
-  claimResolutionRecoveryInputSchema, type ClaimResolutionAuthority,
+  claimResolutionRecoveryInputSchema, claimCreatePersonContextSchema, type ClaimResolutionAuthority,
 } from "../../src/data/api/claimResolutionContracts";
-import { personCloudCreateReceiptSchema } from "../../src/domain/trip/tripPersonCloudCreate";
+import { personCloudCreateCommandReceiptSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import { claimResolutionIntentDigest } from "./tripClaimResolutionAdapter";
 import type { CorePgLease } from "./tripCoreV2PgStorage";
 
@@ -122,12 +122,15 @@ export function createClaimResolutionCore(
         snapshot.consent.proposalDigest = snapshot.proposalDigest;
         row = { inviteId: command.inviteId, sourceFingerprint: p.fingerprint, snapshot };
       } else {
-        if (!row || !await canRead(tx, scope, row)) return { status: "DENIED" as const };
+        if (!row) return { status: "DENIED" as const };
+        // Trip is already locked: reuse one current resolver result for this decision.
+        const mayResolve = command.kind === "RESOLVE_CLAIM_REQUEST" ? await tx.resolver() : false;
+        if (command.kind === "RESOLVE_CLAIM_REQUEST" ? !mayResolve : !await canRead(tx, scope, row))
+          return { status: "DENIED" as const };
         if (before !== command.expectedRevision) return { status: "CONFLICT" as const, currentRevision: before };
         const s = row.snapshot;
         if (terminal(s) || Date.parse(s.expiresAt) <= Date.parse(now)) return { status: "DENIED" as const };
         if (command.kind === "RESOLVE_CLAIM_REQUEST") {
-          if (!await tx.resolver()) return { status: "DENIED" as const };
           const decision = command.decision;
           if (decision.kind === "REJECT") s.state = "REJECTED";
           else if (decision.kind === "CONFIRM") {
@@ -161,7 +164,7 @@ export function createClaimResolutionCore(
         linkedPersonId = effect.linkedPersonId;
         personCreateReceipt = effect.personCreateReceipt;
         if (row.snapshot.proposal.kind === "NEW_PERSON") {
-          const child = personCloudCreateReceiptSchema.parse(personCreateReceipt);
+          const child = personCloudCreateCommandReceiptSchema.parse(personCreateReceipt);
           if (child.actorAccountId !== row.snapshot.proposedByAccountId || !same(child.request, row.snapshot.proposal.create)) throw Error("CLAIM_CHILD_INTENT_MISMATCH");
         } else if (personCreateReceipt !== null) throw Error("CLAIM_UNEXPECTED_PERSON_CREATE");
       }
@@ -234,7 +237,7 @@ export function createDirectedClaimResolutionSqlEffects(enabled = false): ClaimR
       )).rows;
       if (rows.length !== 1 || !("result" in rows[0])) throw Error("CLAIM_FINALIZE_RESULT_MISSING");
       return z.strictObject({ linkedPersonId: claimResolutionScopeSchema.shape.actorAccountId,
-        personCreateReceipt: personCloudCreateReceiptSchema.nullable() }).parse(rows[0].result);
+        personCreateReceipt: personCloudCreateCommandReceiptSchema.nullable() }).parse(rows[0].result);
     },
   };
 }
@@ -419,10 +422,7 @@ export async function readClaimCreatePersonContextOnTransaction(
     [scope.actorAccountId, scope.tripId, JSON.stringify({ requestId })],
   )).rows;
   if (rows.length !== 1 || !("result" in rows[0])) throw Error("CLAIM_PERSON_CONTEXT_UNAVAILABLE");
-  const value = z.strictObject({ version: z.literal(1), actorAccountId: coreUuid, tripId: coreUuid,
-    requestId: coreUuid, requestRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    tripCreateOperationId: coreUuid,
-  }).nullable().parse(rows[0].result);
+  const value = claimCreatePersonContextSchema.nullable().parse(rows[0].result);
   if (value && (value.actorAccountId !== scope.actorAccountId || value.tripId !== scope.tripId || value.requestId !== requestId))
     throw Error("CLAIM_PERSON_CONTEXT_BINDING");
   return value;

@@ -206,7 +206,7 @@ export function createClaimResolutionPgStorage(connection: CorePgConnection, ass
           if (pending || methods || commitAttempted) lease.retire();
           else await lease.query("ROLLBACK").catch(() => lease.retire());
           // A COMMIT response failure remains unknown even if it carries SQLSTATE23505.
-          if (!commitAttempted && (error as { code?: unknown } | null)?.code === "23505")
+          if (!commitAttempted && ["23505", "40001"].includes(String((error as { code?: unknown } | null)?.code)))
             throw new ResolutionConflict("CLAIM_RESOLUTION_CONFLICT");
           if (!commitAttempted && (error as { code?: unknown } | null)?.code === "42501")
             throw new ResolutionDenied("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");

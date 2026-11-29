@@ -4,7 +4,7 @@ import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import type { createClaimResolutionRepository } from "@/data/repositories/claimResolutionRepository";
 import { claimResolutionCommandSchema, claimResolutionRequestViewSchema, type ClaimResolutionCommand } from "@/data/api/claimResolutionContracts";
-import { personCloudCreateSchema } from "@/domain/trip/tripPersonCloudCreate";
+import { personCloudCreateSchema, personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
 
@@ -19,7 +19,7 @@ export type ClaimResolutionControllerPorts = {
   attempts: Pick<Attempts, "readResolution" | "executeResolutionOnce" | "recoverResolution" | "clearResolvedResolution">;
   readPeople(context: AccountRequestContext): Promise<DirectedClaimPeopleReadback & { labels: readonly Person[] }>;
   // Prepare only: existing parent provenance, no Person creation/queue/dispatch before claimant consent.
-  prepareNewPerson?(context: AccountRequestContext, displayName: string, requestId: string, expectedRevision: number): Promise<z.infer<typeof personCloudCreateSchema>>;
+  prepareNewPerson?(context: AccountRequestContext, displayName: string, requestId: string, expectedRevision: number): Promise<z.infer<typeof personCloudCreateCommandSchema>>;
 };
 export type ClaimResolutionControllerState = Readonly<{
   phase: "LOADING" | "READY" | "BUSY" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE";
@@ -179,7 +179,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       if (choice === "CREATE_NEW") {
         const name = personCloudCreateSchema.shape.displayName.parse(state.newPersonName.trim());
         if (!ports.prepareNewPerson) throw Error("CLAIM_PERSON_INTENT_UNAVAILABLE");
-        const create = personCloudCreateSchema.parse(await ports.prepareNewPerson(model.context, name, requestId, state.view.snapshot.revision));
+        const create = personCloudCreateCommandSchema.parse(await ports.prepareNewPerson(model.context, name, requestId, state.view.snapshot.revision));
         await model.guard();
         if (create.tripId !== context.tripId || create.displayName !== name) throw Error("CLAIM_PERSON_INTENT_SCOPE");
         decision = { kind: choice, create };

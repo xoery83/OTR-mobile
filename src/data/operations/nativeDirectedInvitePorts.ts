@@ -5,7 +5,7 @@ import { createMemberClaimAttemptRepository } from "../repositories/memberClaimA
 import { createIncomingInvitationSelection } from "@/data/repositories/incomingInvitationSelection";
 import { refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
-import { personCloudCreateSchema } from "@/domain/trip/tripPersonCloudCreate";
+import { personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { createUuid } from "@/domain/localId";
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 
@@ -28,12 +28,12 @@ export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
       const parent = await resolutionReader.createPersonContext(context, requestId);
       if (!parent || parent.requestRevision !== expectedRevision)
         throw Error("CLAIM_PERSON_CONTEXT_CHANGED");
-      return personCloudCreateSchema.parse({
-        version: 1,
+      return personCloudCreateCommandSchema.parse({
+        ...(parent.tripCreateOperationId ? { version: 1, tripCreateOperationId: parent.tripCreateOperationId }
+          : { version: 2, expectedEpoch: parent.expectedEpoch, expectedAccessRevision: parent.expectedAccessRevision }),
         operationId: createUuid(),
         personId: createUuid(),
         tripId: context.tripId,
-        tripCreateOperationId: parent.tripCreateOperationId,
         dataOwnership: "CLOUD_SHARED_AUTHORED",
         displayName,
       });

@@ -1,0 +1,59 @@
+{
+  "authBase": "3b0402c8b17f16393a2102d26a62cce57131a98b",
+  "reusedHistory": "c96741c6e5bcfc8c24603f0091be9ba5042714ab",
+  "coreSource": "4c60e807a8cd41bcf331dcd1480ce194c714d7a9",
+  "status": "DIRECTED_MEMBERSHIP_LOCAL_FUNCTIONAL_PASS",
+  "functionalCases": [
+    "CONFIRM",
+    "CHOOSE_ANOTHER",
+    "CREATE_NEW",
+    "REJECT",
+    "CREATE_NEW_PARENT_RECEIPT_ROLLBACK",
+    "CREATE_NEW_PROPOSER_DEMOTED_BEFORE_CONSENT"
+  ],
+  "functionalPassed": 6,
+  "nativePortsPassed": 2,
+  "affectedChecksPassed": 189,
+  "countsOverlap": true,
+  "independentFinalPgPassed": 6,
+  "checks": [
+    "full tsc --noEmit PASS",
+    "scoped ESLint PASS",
+    "UI guard PASS",
+    "git diff --check PASS",
+    "review pins exact-match",
+    "Core exact source verified"
+  ],
+  "actualProof": "Recipient Reader\u2192Incoming/detail\u2192original Submit\u2192current Organizer decision\u2192consent where corrected\u2192SQL finalized Person/link\u2192immutable receipt/recovery\u2192normal roster read\u2192role grant/demotion\u2192Owner revoke\u2192self loss/reader denial; other Trip retained",
+  "remainingSource": [
+    "Native ordinary AddTraveler two producers and existing worker still v1: NATIVE-R03-PERSON-V2-CONSUME"
+  ],
+  "remainingAcceptance": [
+    "fresh Main source integration",
+    "precise protected packet and runtime/A-B qualification",
+    "normal Native screens and App cold restore",
+    "formal Hosted execution"
+  ],
+  "notRun": [
+    "Hosted SQL/deployment",
+    "normal QA Provider/OTP",
+    "formal role or membership change",
+    "Native device",
+    "Main merge/push"
+  ],
+  "pins": {
+    "backend/sql/tripClaimResolutionState.sql": "aa7b6809ffed9985ea670345494327ed48094f1f9414cd19f7bd43865b8da30a",
+    "backend/sql/tripClaimResolutionFinalize.sql": "932ca18cb270bc257e1a38ce8639d414803fdfebd5bd70135b488af695373d02",
+    "backend/sql/tripDirectedInviteRead.sql": "dc3d3849c34c8ee75bc6d858360eef8c4beff0df9d674608454c81b21b318425",
+    "backend/src/tripClaimResolutionCore.ts": "8d2772c99aa3ae53a0306559c29142aac05c81040cce282d2eae8eaf172912f8",
+    "backend/src/tripClaimResolutionPg.ts": "55ce5634668c110e0a730939c8fecdb3ed9aa1ff4363705958f1ae5fd6ed8496",
+    "src/data/api/claimResolutionContracts.ts": "3a631da1ad35bde8125a7a9ceff583557b7bc3f0f8ad1fcb15b474874a86801e",
+    "src/data/operations/nativeDirectedInvitePorts.ts": "3f55a36f6de579e879f7b09fce47d7ab8c2ea25e42e3d16864758116e3c7902f",
+    "src/features/people/claimResolutionController.ts": "3dc6908cae7c1b92d810fda67e8ca5abf3dc431a660d008688c1a62944b916d2",
+    "backend/src/tripMembershipClosure.sql.test.ts": "4d77118a488887ac3f67d56ef172ba9dc82c46fda2e04104239239d9b482bd40",
+    "backend/src/__fixtures__/tripClaimMembershipPg.ts": "5276d5410ff20c30c8569da79ecd9a74d68f7e6d0261d0743a90a46c2926aa97",
+    "docs/ops/r03-trip-authority-20261129/person-v2.local.sql": "c29760c2efa4ea7e88d29df54739585cc42f82a6768e207d1c6c950f15a5855f",
+    "docs/ops/r03-trip-authority-20261129/HANDOFF.md": "516325304b86f1cabd6ca0d1116a300e65f5838f4d596ae1d52826eadc560127",
+    "src/data/operations/nativeDirectedInvitePorts.test.ts": "498fb89c58e69851e1930952b07d64f8c6ef4ea6c6125d151e3a837071543b24"
+  }
+}

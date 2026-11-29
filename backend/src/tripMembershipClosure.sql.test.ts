@@ -1,0 +1,226 @@
+import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
+import { definition } from "./__fixtures__/tripOrganizerPg";
+import { composeClaimResolutionPg } from "./tripClaimResolutionPg";
+import { createDirectedClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
+import { executeMemberClaim } from "./tripMemberClaimAuthority";
+import { composeDirectedInviteReader } from "./tripDirectedInviteReadPg";
+import { createCoreMemberAccessPort } from "./tripCoreMemberAccess";
+import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
+import { claimResolutionIntentDigest } from "./tripClaimResolutionAdapter";
+import { coreMemberRevokeCommandSchema } from "../../src/domain/trip/tripCoreMemberAccess";
+import type { ClaimResolutionCommand } from "../../src/data/api/claimResolutionContracts";
+const modulePath = process.env.OTR_R03_PGLITE_MODULE, parentPath = process.env.OTR_R03_MEMBER_SQL;
+const ownerDir = process.env.OTR_R03_PERSON_OWNER_SQL_DIR;
+const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
+const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE"] as const)(
+  "closes normal invitation→%s→membership/read→role/demotion→Owner removal on the existing owning pipeline", async scenario => {
+  const choice = scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
+  const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
+  const { db, trip, owner, traveler: organizer, elsewhere, admin, connection } = f;
+  const [b, outsider, initialPerson, anotherPerson] = Array.from({ length: 4 }, randomUUID);
+  let stage = "setup";
+  try {
+    await f.applyAuthRoles();
+    await admin();
+    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE otr_trip_core_v2_writer;
+      CREATE ROLE otr_trip_person_command_gateway LOGIN NOINHERIT CONNECTION LIMIT 1;
+      CREATE SCHEMA otr_auth_guest_composite;
+      CREATE FUNCTION otr_auth_guest_composite.has_scope() RETURNS boolean LANGUAGE sql AS 'SELECT false';
+      CREATE FUNCTION otr_auth_guest_composite.scope_allowed(uuid,uuid,uuid,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+      CREATE TABLE public.trip_sustained_dev_policy(actor_account_id uuid,enabled boolean,revoked_at timestamptz);
+      CREATE TABLE public.trip_create_receipts(operation_id uuid);
+      CREATE TABLE public.trip_metadata_update_receipts(operation_id uuid);
+      INSERT INTO auth.users(id) VALUES ('${b}'),('${outsider}');
+      INSERT INTO public.journey_members(id,trip_id,display_name,role,status,linked_at)
+       VALUES ('${initialPerson}','${trip}','Traveler 李','group_member','unlinked',NULL),
+        ('${anotherPerson}','${trip}','Traveler 李','group_member','unlinked',NULL);
+      INSERT INTO public.journey_members(id,trip_id,user_id,display_name,role,status)
+       VALUES (gen_random_uuid(),'${elsewhere}','${owner}','Prior co-traveler A','group_member','linked'),
+        (gen_random_uuid(),'${elsewhere}','${b}','Prior co-traveler B','group_member','linked');
+      UPDATE public.trip_core_activation_gate SET organizer_enabled=true;`);
+    const personBase = await file("supabase/dev-forward/trip-sustained-sync/20261024000300_trip_person_cloud_create.sql");
+    const personTable = personBase.match(/CREATE TABLE public.trip_person_create_receipts \([\s\S]*?\n\);/)?.[0];
+    if (!personTable) throw Error("PERSON_TABLE_REQUIRED");
+    await db.exec(personTable);
+    await db.exec(definition(personBase, "trip_person_create_receipt_guard"));
+    await db.exec(`CREATE TRIGGER person_receipt_guard BEFORE INSERT OR UPDATE OR DELETE ON public.trip_person_create_receipts
+      FOR EACH ROW EXECUTE FUNCTION public.trip_person_create_receipt_guard();
+      SET otr.auth.claim_resolution_candidate='SOURCE_ONLY_20261115';`);
+    await db.exec(await file("backend/sql/tripClaimResolutionState.sql"));
+    await db.exec(await file("backend/sql/tripClaimResolutionFinalize.sql"));
+    for (const name of ["trip_sustained_dev_scope_allowed", "trip_person_cloud_create_command", "trip_person_cloud_create_result"])
+      await db.exec(await readFile(join(ownerDir!, `${name}.private.sql`), "utf8"));
+    await db.exec("SET otr.r03.local_fixture='DISPOSABLE'");
+    await db.exec(await file("docs/ops/r03-trip-authority-20261129/person-v2.local.sql"));
+    await db.exec(`CREATE OR REPLACE FUNCTION fixture_core_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF TG_TABLE_NAME='trip_core_read_state' AND session_user='postgres' THEN RETURN NEW; END IF;
+      IF TG_TABLE_NAME='trip_core_read_state' THEN
+       IF TG_OP='UPDATE' AND NEW.trip_id IS NOT DISTINCT FROM OLD.trip_id
+       AND NEW.epoch IS NOT DISTINCT FROM OLD.epoch AND NEW.revision=OLD.revision+1 AND NEW.access_revision=OLD.access_revision+1
+       AND public.trip_claim_resolution_read_state_allowed(NEW.trip_id) IS TRUE THEN RETURN NEW; END IF;
+      END IF;
+      IF public.trip_core_member_write_allowed(TG_TABLE_NAME,TG_OP,to_jsonb(NEW),to_jsonb(OLD)) IS NOT TRUE
+       THEN RAISE EXCEPTION 'FIXTURE_GUARD_REJECTED'; END IF; RETURN NEW; END $$;
+      GRANT EXECUTE ON FUNCTION public.trip_claim_resolution_state(text,uuid,uuid,jsonb),
+       public.trip_claim_resolution_finalize(uuid,uuid,text) TO otr_trip_core_v2_gateway;
+      UPDATE public.trip_claim_resolution_policy SET enabled=true,trip_id='${trip}',
+       actors=ARRAY['${owner}'::uuid,'${organizer}'::uuid,'${b}'::uuid],
+       opens_at=now()-interval '1 minute',closes_at=now()+interval '1 hour';
+      SET otr.auth.directed_reader_install='REVIEWED_DIRECTED_READER_CANDIDATE_20261114';`);
+    await db.exec(await file("backend/sql/tripDirectedInviteRead.sql"));
+    await db.exec("GRANT EXECUTE ON FUNCTION public.trip_directed_invite_read(text,uuid,uuid) TO otr_trip_core_v2_gateway");
+    const currentAccess = async () => {
+      await admin();
+      return (await db.query<{ access_revision: number }>("SELECT access_revision FROM public.trip_core_read_state WHERE trip_id=$1", [trip])).rows[0].access_revision;
+    };
+    const member = createCoreMemberAccessPort(connection, hash);
+    await member.execute(owner, trip, f.makeCommand(true, await currentAccess()));
+    const incoming = composeDirectedInviteReader(connection, { enabled: true })!;
+    // A chooses an actual authorized prior co-traveler, not a guessed Account UUID.
+    const recipients = await incoming.recipients({ accountId: owner, tripId: trip });
+    const recipient = recipients?.recipients.find(row => row.accountId === b);
+    if (!recipient) throw Error("NORMAL_RECIPIENT_REQUIRED");
+    const issue = { kind: "ISSUE_TARGETED_INVITE" as const, operationId: randomUUID(), tripId: trip,
+      personId: initialPerson, target: { kind: "REGISTERED_ACCOUNT" as const, accountId: recipient.accountId } };
+    const issued = await executeMemberClaim(issue, owner, f.port());
+    if (issued.status !== "ISSUED") throw Error(`INVITE_FAILED:${issued.status}`);
+    expect((await incoming.invitation({ accountId: b, inviteId: issued.inviteId }))?.invitation.personId).toBe(initialPerson);
+    expect(await incoming.invitation({ accountId: outsider, inviteId: issued.inviteId })).toBeNull();
+    expect((await incoming.incoming!({ accountId: b }))?.invitations).toContainEqual({ tripId: trip, inviteId: issued.inviteId });
+    const open = () => composeClaimResolutionPg(connection, createDirectedClaimResolutionSqlEffects(true), true)!;
+    let authority = open();
+    const bs = { actorAccountId: b, tripId: trip }, os = { actorAccountId: organizer, tripId: trip };
+    const requestId = randomUUID();
+    const previewInput = { requestId, inviteId: issued.inviteId, requestedPersonId: initialPerson };
+    const preview = await authority.previewPendingClaim(bs, previewInput);
+    if (!preview) throw Error("PREVIEW_REQUIRED");
+    const submit = { kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(), requestId,
+      expectedRevision: null, inviteId: issued.inviteId, requestedPersonId: initialPerson,
+      expectedPreviewDigest: preview.previewDigest, explicitConsent: true as const };
+    stage = "submit";
+    const pending = await authority.submitPendingClaim(bs, submit);
+    expect(pending.status).toBe("RECORDED");
+    const view = await authority.readRequestView!(os, requestId);
+    expect(view?.eligibleActions).toEqual(["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT"]);
+    const state = await authority.readRequest(bs, requestId);
+    if (!state) throw Error("REQUEST_REQUIRED");
+    let decision: Extract<ClaimResolutionCommand, { kind: "RESOLVE_CLAIM_REQUEST" }>["decision"];
+    if (choice === "CREATE_NEW") {
+      const context = await authority.readCreatePersonContext!(os, requestId);
+      if (!context?.expectedEpoch || context.expectedAccessRevision === undefined) throw Error("PERSON_CONTEXT_REQUIRED");
+      expect(context).not.toHaveProperty("tripCreateOperationId");
+      decision = { kind: choice, create: { version: 2, operationId: randomUUID(), personId: randomUUID(), tripId: trip,
+        displayName: "Traveler 李", dataOwnership: "CLOUD_SHARED_AUTHORED", expectedEpoch: context.expectedEpoch,
+        expectedAccessRevision: context.expectedAccessRevision } };
+    } else decision = choice === "CHOOSE_ANOTHER" ? { kind: choice, personId: anotherPerson } : { kind: choice };
+    const resolve = { kind: "RESOLVE_CLAIM_REQUEST" as const, operationId: randomUUID(), requestId,
+      expectedRevision: state.revision, decision };
+    const refused = await authority.resolveClaimRequest({ actorAccountId: outsider, tripId: trip }, resolve);
+    expect(refused.status).toBe("DENIED");
+    stage = "resolve";
+    let result = await authority.resolveClaimRequest(os, resolve);
+    expect(result.status, JSON.stringify(f.sqlError(), ["message", "code", "where"])).toBe("RECORDED");
+    let finalCommand: ClaimResolutionCommand = resolve, finalScope = os;
+    if (choice === "CHOOSE_ANOTHER" || choice === "CREATE_NEW") {
+      const awaited = await authority.readRequest(bs, requestId);
+      if (!awaited) throw Error("AWAITING_REQUEST_REQUIRED");
+      expect(awaited.state).toBe("AWAITING_CONSENT");
+      finalCommand = { kind: "CONSENT_TO_RESOLUTION", operationId: randomUUID(), requestId,
+        expectedRevision: awaited.revision, proposalDigest: awaited.proposalDigest, explicitConsent: true };
+      finalScope = bs;
+    stage = "consent";
+      if (scenario === "CREATE_NEW_LOST_ROLE") {
+        await member.execute(owner, trip, f.makeCommand(false, await currentAccess()));
+        await expect(authority.consentToResolution(bs, finalCommand)).rejects.toThrow();
+        await admin();
+        expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(0);
+        expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.journey_members WHERE user_id=$1 AND trip_id=$2", [b,trip])).rows[0].n).toBe(0);
+        expect((await authority.readRequest(bs, requestId))?.revision).toBe(awaited.revision);
+        expect(await authority.recoverOperation(bs, { operationId: finalCommand.operationId, requestId,
+          intentDigest: claimResolutionIntentDigest(bs, finalCommand) })).toEqual({ status: "ABSENT_UNCONFIRMED" });
+        return;
+      }
+      if (scenario === "CREATE_NEW_ROLLBACK") {
+        await admin();
+        await db.exec(`CREATE FUNCTION fixture_parent_receipt_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+          IF NEW.receipt_version=2 AND NEW.outcome='LINKED' THEN RAISE EXCEPTION 'INJECTED_PARENT_RECEIPT_FAILURE'; END IF;
+          RETURN NEW; END $$;
+          CREATE TRIGGER fail_parent BEFORE INSERT ON public.trip_member_claim_receipts
+           FOR EACH ROW EXECUTE FUNCTION fixture_parent_receipt_failure();`);
+        await expect(authority.consentToResolution(bs, finalCommand)).rejects.toThrow("INJECTED_PARENT_RECEIPT_FAILURE");
+        await admin();
+        expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(0);
+        if (decision.kind !== "CREATE_NEW") throw Error("CREATE_REQUIRED");
+        expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.journey_members WHERE id=$1", [decision.create.personId])).rows[0].n).toBe(0);
+        expect((await authority.readRequest(bs, requestId))?.revision).toBe(awaited.revision);
+        expect(await authority.recoverOperation(bs, { operationId: finalCommand.operationId, requestId,
+          intentDigest: claimResolutionIntentDigest(bs, finalCommand) })).toEqual({ status: "ABSENT_UNCONFIRMED" });
+        // Keep this original UNKNOWN; absence is not permission for another dispatch.
+        return;
+      }
+      result = await authority.consentToResolution(bs, finalCommand);
+      expect(result.status, JSON.stringify(f.sqlError(), ["message", "code", "where"])).toBe("RECORDED");
+    }
+    if (result.status !== "RECORDED") throw Error("FINAL_RECEIPT_REQUIRED");
+    expect(result.receipt.outcome).toBe(choice === "REJECT" ? "REJECTED" : "LINKED");
+    // New server composition: original recovery is read-only, never another mutation.
+    authority = open();
+    expect(await authority.recoverOperation(finalScope, { operationId: finalCommand.operationId, requestId,
+      intentDigest: claimResolutionIntentDigest(finalScope, finalCommand) })).toEqual({ status: "FOUND", receipt: result.receipt });
+    const replay = finalCommand.kind === "CONSENT_TO_RESOLUTION"
+      ? await authority.consentToResolution(finalScope, finalCommand)
+      : await authority.resolveClaimRequest(finalScope, finalCommand);
+    expect(replay.status).toBe("RECORDED");
+    if (replay.status === "RECORDED") expect(replay.receipt).toEqual(result.receipt);
+    await admin();
+    expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n)
+      .toBe(choice === "CREATE_NEW" ? 1 : 0);
+    const readPeople = (account: string, scopeTrip = trip) => connection.withLease(async lease => {
+      await lease.query("BEGIN");
+      try {
+        await lease.query("SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)", [account, scopeTrip]);
+        const roster = await projectTripRoster(await readRosterRows(lease, account, scopeTrip), account, scopeTrip, hash);
+        await lease.query("COMMIT"); return roster;
+      } catch (error) { await lease.query("ROLLBACK"); throw error; }
+    });
+    if (choice === "REJECT") {
+      await expect(readPeople(b)).rejects.toThrow();
+      return;
+    }
+    const linkedPerson = result.receipt.effects.linkedPersonId!;
+    expect(linkedPerson).toBe(choice === "CONFIRM" ? initialPerson : choice === "CHOOSE_ANOTHER" ? anotherPerson
+      : decision.kind === "CREATE_NEW" ? decision.create.personId : null);
+    stage = "member-read";
+    expect((await readPeople(b)).people.map(p => p.personId)).toContain(linkedPerson);
+    const role = (enabled: boolean, revision: number) => ({ ...f.makeCommand(enabled, revision),
+      payload: { personId: linkedPerson, targetAccountId: b, coreEpoch: f.epoch, enabled } });
+    stage = "role-grant";
+    await member.execute(owner, trip, role(true, await currentAccess()));
+    expect((await readPeople(b)).people.find(p => p.personId === linkedPerson)?.role).toBe("ORGANIZER");
+    stage = "role-demote";
+    await member.execute(owner, trip, role(false, await currentAccess()));
+    expect((await readPeople(b)).people.find(p => p.personId === linkedPerson)?.role).toBe("MEMBER");
+    const removal = coreMemberRevokeCommandSchema.parse({ ...f.makeCommand(false, await currentAccess()), command: "REVOKE_LINKED_MEMBER_ACCESS",
+      payload: { personId: linkedPerson, targetAccountId: b, coreEpoch: f.epoch } });
+    await admin(); await db.exec("UPDATE public.trip_core_activation_gate SET member_revoke_enabled=true");
+    stage = "member-revoke";
+    await member.execute(owner, trip, removal);
+    await expect(readPeople(b)).rejects.toThrow();
+    await admin();
+    expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.journey_members WHERE id=$1 AND user_id=$2", [linkedPerson,b])).rows[0].n).toBe(1);
+    expect(await member.observeAccessLoss(b, trip)).toMatchObject({ state: "ACCESS_REVOKED", accountId: b, personId: linkedPerson });
+    // Historical Claim recovery never removes the retained denial or regrants membership.
+    expect((await authority.recoverOperation(finalScope, { operationId: finalCommand.operationId, requestId,
+      intentDigest: claimResolutionIntentDigest(finalScope, finalCommand) })).status).toBe("FOUND");
+    await expect(readPeople(b)).rejects.toThrow();
+    await expect(readPeople(outsider)).rejects.toThrow();
+    expect(await member.observeAccessLoss(b, elsewhere)).toBeNull();
+    expect((await readPeople(b, elsewhere)).tripId).toBe(elsewhere);
+  } catch (error) { throw Error(`${choice}/${stage}: ${(error as Error).message}`, { cause: error }); }
+  finally { await db.close(); }
+}, 30000);

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { coreUuid } from "../../domain/trip/tripCoreV2";
 import {
   personCloudCreateSchema,
-  personCloudCreateReceiptSchema,
+  personCloudCreateCommandSchema, personCloudCreateCommandReceiptSchema,
 } from "../../domain/trip/tripPersonCloudCreate";
 
 const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -26,12 +26,12 @@ export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.extend({
 });
 const proposal = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("EXISTING_PERSON"), personId: coreUuid }),
-  z.strictObject({ kind: z.literal("NEW_PERSON"), create: personCloudCreateSchema }),
+  z.strictObject({ kind: z.literal("NEW_PERSON"), create: personCloudCreateCommandSchema }),
 ]);
 const decision = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("CONFIRM") }),
   z.strictObject({ kind: z.literal("CHOOSE_ANOTHER"), personId: coreUuid }),
-  z.strictObject({ kind: z.literal("CREATE_NEW"), create: personCloudCreateSchema }),
+  z.strictObject({ kind: z.literal("CREATE_NEW"), create: personCloudCreateCommandSchema }),
   z.strictObject({ kind: z.literal("REJECT") }),
 ]);
 const state = z.enum([
@@ -146,7 +146,7 @@ export const claimResolutionReceiptSchema = z
     acceptedAt: time,
     effects: z.strictObject({
       linkedPersonId: coreUuid.nullable(),
-      personCreateReceipt: personCloudCreateReceiptSchema.nullable(),
+      personCreateReceipt: personCloudCreateCommandReceiptSchema.nullable(),
       provisionalRevocation: revocation.nullable(),
     }),
   })
@@ -231,7 +231,13 @@ export function claimResolutionIntentText(scope: unknown, command: unknown) {
 }
 export const claimCreatePersonContextSchema = z.strictObject({
   version: z.literal(1), actorAccountId: coreUuid, tripId: coreUuid, requestId: coreUuid,
-  requestRevision: revision, tripCreateOperationId: coreUuid,
+  requestRevision: revision, tripCreateOperationId: coreUuid.optional(),
+  expectedEpoch: coreUuid.optional(), expectedAccessRevision: revision.optional(),
+}).superRefine((v, c) => {
+  const legacy = v.tripCreateOperationId !== undefined;
+  if (legacy ? v.expectedEpoch !== undefined || v.expectedAccessRevision !== undefined
+    : v.expectedEpoch === undefined || v.expectedAccessRevision === undefined)
+    c.addIssue({ code: "custom", message: "CLAIM_PERSON_CONTEXT_BINDING" });
 });
 export interface ClaimResolutionAuthority {
   readCreatePersonContext?(scope: ClaimResolutionScope, requestId: string):
