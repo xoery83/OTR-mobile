@@ -2,11 +2,16 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { claimCreatePersonContextSchema } from "../api/claimResolutionContracts";
 import { createNativeDirectedInvitePorts } from "./nativeDirectedInvitePorts";
-const f = vi.hoisted(() => ({ createPersonContext: vi.fn() }));
+import { captureAccountRequestContext } from "../auth/accountRequestContext";
+const f = vi.hoisted(() => ({
+  createPersonContext: vi.fn(), account: vi.fn(),
+  removal: { resolveMemberRemovalInput: vi.fn(), execute: vi.fn(), recover: vi.fn() },
+}));
+vi.mock("../api/memberRemovalTransport", () => ({ createMemberRemovalTransport: () => f.removal }));
 vi.mock("../sync/tripDownstreamCoordinator", () => ({
   refreshDirectedClaimPeople: vi.fn(),
 }));
-vi.mock("../auth/authRepository", () => ({ requireAdoptedUserId: vi.fn() }));
+vi.mock("../auth/authRepository", () => ({ requireAdoptedUserId: f.account }));
 vi.mock("../repositories/claimResolutionRepository", () => ({
   createClaimResolutionRepository: () => ({ createPersonContext: f.createPersonContext }),
 }));
@@ -61,4 +66,37 @@ it("prepares existing Person v2 from the current request/Core reference without 
   expect(storage.setItem).not.toHaveBeenCalled();
   expect(() => claimCreatePersonContextSchema.parse({ ...current, tripCreateOperationId: randomUUID() })).toThrow();
   expect(() => claimCreatePersonContextSchema.parse({ ...current, expectedEpoch: undefined })).toThrow();
+});
+
+it("uses server-qualified removal input and recovers only the original operation after response loss", async () => {
+  const accountId = randomUUID(), tripId = randomUUID(), personId = randomUUID();
+  const targetAccountId = randomUUID(), epoch = randomUUID(), operationId = randomUUID();
+  f.account.mockResolvedValue(accountId);
+  const context = await captureAccountRequestContext(tripId, f.account);
+  f.removal.resolveMemberRemovalInput.mockResolvedValue({
+    actorAccountId: accountId, tripId, personId, targetAccountId,
+    coreReference: { epoch, revision: 10, accessRevision: 7 }, canRemove: true,
+  });
+  f.removal.execute.mockRejectedValueOnce(Error("response lost"));
+  f.removal.recover.mockResolvedValueOnce(null);
+  const rows = new Map<string, string>();
+  const storage = { getItem: async (key: string) => rows.get(key) ?? null,
+    setItem: async (key: string, value: string) => { rows.set(key, value); },
+    deleteItem: async (key: string) => { rows.delete(key); } };
+  const ports = createNativeDirectedInvitePorts(storage);
+  const actions = await ports.memberAccess.readActions(context, personId);
+  expect(actions?.canRemove).toBe(true);
+  await expect(actions!.execute(operationId, "REMOVE"))
+    .rejects.toThrow("response lost");
+  const reopened = createNativeDirectedInvitePorts(storage);
+  const original = (await reopened.attempts.readMemberAccess(context))?.original;
+  expect(original).toMatchObject({ operationId, tripId,
+    baseVector: [{ kind: "TRIP_ACCESS", id: tripId, revision: 7 }],
+    payload: { personId, targetAccountId, coreEpoch: epoch } });
+  await expect(reopened.memberAccess.hasPending(context)).resolves.toBe(true);
+  await expect(reopened.memberAccess.recover(context)).resolves.toBeNull();
+  expect(f.removal.recover).toHaveBeenCalledExactlyOnceWith(context, original);
+  expect(f.removal.execute).toHaveBeenCalledTimes(1);
+  expect(f.removal.resolveMemberRemovalInput).toHaveBeenCalledTimes(2);
+  expect((await reopened.attempts.readMemberAccess(context))?.original).toEqual(original);
 });
