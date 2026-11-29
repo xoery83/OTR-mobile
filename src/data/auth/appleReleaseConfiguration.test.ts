@@ -4,14 +4,13 @@ import base from "../../../app.json";
 import eas from "../../../eas.json";
 
 afterEach(() => vi.unstubAllEnvs());
-it("enables the existing Guest Adoption UI only in the explicit DEV device QA profile", () => {
+it("keeps the DEV sign-in transport out of the production build profile", () => {
   expect(eas.build["apple-device-qa"].env).toMatchObject({
     EXPO_PUBLIC_OTR_SYNC_TRANSPORT: "dev",
-    EXPO_PUBLIC_OTR_GUEST_ADOPTION_ENABLED: "true",
     EXPO_PUBLIC_OTR_DEV_SUPABASE_URL: "https://tuqigdxrvrerfewsxqgm.supabase.co",
   });
   expect(eas.build.production.env).not.toHaveProperty(
-    "EXPO_PUBLIC_OTR_GUEST_ADOPTION_ENABLED",
+    "EXPO_PUBLIC_OTR_SYNC_TRANSPORT",
   );
 });
 it("adds Apple to DEV while preserving its existing identity and Google config", () => {

@@ -111,10 +111,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
         setActorDisplayName(next.displayName);
         setRole(next.role);
         if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
-        if (
-          process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
-          process.env.EXPO_PUBLIC_OTR_GUEST_ADOPTION_ENABLED === "true"
-        ) {
+        if (process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev") {
           const pending = await readPendingGuestAdoption(signal);
           if (active && !signal.aborted && pending) setAdoption(pending);
         }
@@ -232,7 +229,6 @@ export function AccountManagementScreen({ authBoundary = false }) {
       if (
         !signal.aborted &&
         process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
-        process.env.EXPO_PUBLIC_OTR_GUEST_ADOPTION_ENABLED === "true" &&
         error instanceof Error &&
         error.message === "GUEST_ADOPTION_PREFLIGHT_REQUIRED"
       ) {
