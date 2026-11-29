@@ -1,3 +1,5 @@
+import { createTripPersonCloudCreatePgPort } from "./tripPersonCloudCreatePg";
+import { tripPersonCloudCreateBoundary } from "./tripPersonCloudCreateHttp";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,9 +19,8 @@ const modulePath = process.env.OTR_R03_PGLITE_MODULE, parentPath = process.env.O
 const ownerDir = process.env.OTR_R03_PERSON_OWNER_SQL_DIR;
 const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE"] as const)(
+it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE", "DELEGATED_PERSON_HTTP"] as const)(
   "closes normal invitation→%s→membership/read→role/demotion→Owner removal on the existing owning pipeline", async scenario => {
-  const choice = scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
   const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, trip, owner, traveler: organizer, elsewhere, admin, connection } = f;
   const [b, outsider, initialPerson, anotherPerson] = Array.from({ length: 4 }, randomUUID);
@@ -27,7 +28,7 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOT
   try {
     await f.applyAuthRoles();
     await admin();
-    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE otr_trip_core_v2_writer;
+    await db.exec(`CREATE ROLE supabase_admin; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE otr_trip_core_v2_writer;
       CREATE ROLE otr_trip_person_command_gateway LOGIN NOINHERIT CONNECTION LIMIT 1;
       CREATE SCHEMA otr_auth_guest_composite;
       CREATE FUNCTION otr_auth_guest_composite.has_scope() RETURNS boolean LANGUAGE sql AS 'SELECT false';
@@ -80,6 +81,71 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOT
     };
     const member = createCoreMemberAccessPort(connection, hash);
     await member.execute(owner, trip, f.makeCommand(true, await currentAccess()));
+    if (scenario === "DELEGATED_PERSON_HTTP") {
+      stage = "delegated-person-http";
+      const accessRevision = await currentAccess();
+      await db.query("INSERT INTO public.trip_sustained_dev_policy VALUES($1,true,NULL),($2,true,NULL)", [owner, organizer]);
+      await db.exec(`GRANT EXECUTE ON FUNCTION
+        public.trip_person_cloud_create_command(uuid,uuid,uuid,jsonb),
+        public.trip_person_cloud_create_result(uuid,uuid,uuid)
+        TO otr_trip_person_command_gateway;`);
+      await db.exec(`CREATE OR REPLACE FUNCTION fixture_core_guard() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF TG_TABLE_NAME='trip_core_read_state' AND session_user='otr_trip_person_command_gateway' THEN
+          IF TG_OP='UPDATE' AND NEW.trip_id=OLD.trip_id AND NEW.epoch=OLD.epoch
+            AND NEW.revision=OLD.revision+1 AND NEW.access_revision=OLD.access_revision+1 THEN RETURN NEW; END IF;
+        END IF;
+        IF public.trip_core_member_write_allowed(TG_TABLE_NAME,TG_OP,to_jsonb(NEW),to_jsonb(OLD)) IS NOT TRUE
+          THEN RAISE EXCEPTION 'FIXTURE_GUARD_REJECTED'; END IF;
+        RETURN NEW; END $$;`);
+      let personError = "";
+      const personConnection = { withLease: async <T>(work: Parameters<typeof connection.withLease<T>>[0]) => {
+        await db.exec("SET SESSION AUTHORIZATION otr_trip_person_command_gateway");
+        return work({ retire() {}, query: async (sql, parameters) => {
+          try { return await db.query<Record<string, unknown>>(sql, parameters ? [...parameters] : []); }
+          catch (error) { personError = (error as Error).message; throw error; }
+        } });
+      } };
+      const defaultPort = createTripPersonCloudCreatePgPort(personConnection);
+      const port = createTripPersonCloudCreatePgPort(personConnection, { existingOwnerV2: true });
+      const canReadTrip = async (actor: string, scopeTrip: string) => connection.withLease(async lease => {
+        await lease.query("BEGIN");
+        try {
+          await lease.query("SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)", [actor, scopeTrip]);
+          await readRosterRows(lease, actor, scopeTrip);
+          await lease.query("COMMIT");
+          return true;
+        } catch {
+          await lease.query("ROLLBACK");
+          return false;
+        }
+      });
+      const command = {
+        version: 2, tripId: trip, personId: randomUUID(), operationId: randomUUID(),
+        expectedEpoch: f.epoch, expectedAccessRevision: accessRevision,
+        dataOwnership: "CLOUD_SHARED_AUTHORED", displayName: "Added by Organizer",
+      };
+      const endpoint = `https://fixture.invalid/v2/trips/${trip}`;
+      const post = (actor: string, p = port, body = command) => tripPersonCloudCreateBoundary(new Request(`${endpoint}/people`, {
+        method: "POST", headers: { "Idempotency-Key": body.operationId }, body: JSON.stringify(body),
+      }), actor, canReadTrip, p);
+      const recover = (actor: string) => tripPersonCloudCreateBoundary(new Request(
+        `${endpoint}/person-create-operations/${command.operationId}`,
+      ), actor, canReadTrip, port);
+      expect((await post(organizer, defaultPort)).status).toBe(503);
+      const saved = await post(organizer);
+      expect(saved.status, personError || await saved.clone().text()).toBe(201);
+      const receipt = await saved.json();
+      expect(receipt).toMatchObject({ receiptVersion: 2, actorAccountId: organizer, request: command });
+      expect(await (await recover(organizer)).json()).toEqual(receipt);
+      expect((await recover(b)).status).toBe(403);
+      await member.execute(owner, trip, f.makeCommand(false, await currentAccess()));
+      expect((await post(organizer, port, { ...command, expectedAccessRevision: await currentAccess(),
+        personId: randomUUID(), operationId: randomUUID() })).status).toBe(403);
+      await admin();
+      expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(1);
+      return;
+    }
+    const choice = scenario === "CREATE_NEW_ROLLBACK" || scenario === "CREATE_NEW_LOST_ROLE" ? "CREATE_NEW" : scenario;
     const incoming = composeDirectedInviteReader(connection, { enabled: true })!;
     // A chooses an actual authorized prior co-traveler, not a guessed Account UUID.
     const recipients = await incoming.recipients({ accountId: owner, tripId: trip });
@@ -221,6 +287,6 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "CHOOSE_ANOT
     await expect(readPeople(outsider)).rejects.toThrow();
     expect(await member.observeAccessLoss(b, elsewhere)).toBeNull();
     expect((await readPeople(b, elsewhere)).tripId).toBe(elsewhere);
-  } catch (error) { throw Error(`${choice}/${stage}: ${(error as Error).message}`, { cause: error }); }
+  } catch (error) { throw Error(`${scenario}/${stage}: ${(error as Error).message}`, { cause: error }); }
   finally { await db.close(); }
 }, 30000);

@@ -316,6 +316,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
     undefined,
   );
   expect(runtime && "tripPersonCloudCreatePort" in runtime).toBe(true);
+  expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).not.toHaveProperty("existingOwnerV2");
   if (!runtime || !("tripPersonCloudCreatePort" in runtime))
     throw Error("MISSING_PERSON_PORT");
   expect(
@@ -392,6 +393,14 @@ function claimFixture() {
   f.person.mockReturnValue({ create: vi.fn(), receipt: vi.fn() });
   return v;
 }
+it("preserves the explicitly qualified Person v2 port through the runtime close wrapper", async () => {
+  const v = claimFixture();
+  f.person.mockReturnValue({ existingOwnerV2: true, create: vi.fn(), receipt: vi.fn() });
+  const runtime = await loadDevTripCreateRuntime(environment, undefined, { existingPersonV2: true });
+  expect(f.person).toHaveBeenCalledExactlyOnceWith(v.connection, { existingOwnerV2: true });
+  expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).toHaveProperty("existingOwnerV2", true);
+  await runtime?.close();
+});
 it("explicit internal Claim composition reuses raw Core, exact server expiry and the existing close fence", async () => {
   const v = claimFixture(),
     atomic = vi.fn(async (_scope, work) => work({}));

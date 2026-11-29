@@ -23,7 +23,9 @@ pretending to verify an origin; current-Core Person context instead of a local
 Trip Create receipt; explicit v1/v2 receipt namespace collision fence.
 
 The normal runtime already composes these storage/effects through
-`tripCreateRuntime.ts`. No bootstrap rewrite, runtime flag activation or new route.
+`tripCreateRuntime.ts`. The existing Trip runtime now forwards a trusted, explicit Person v2 option through
+its close guard to the Person PG port. Runtime callers still use the default closed
+configuration. No new HTTP route.
 The restored SQL is **source-only, default closed**, not a ready Hosted installer.
 
 ## Complete isolated user chain
@@ -103,6 +105,20 @@ fixtures. SQL transactions, child writes, receipts and readers are actual local
 execution. These results do not prove real OAuth/OTP, Hosted ACLs, full Item/Document/
 Ledger transport, multiple physical sessions, native screen gestures or App process
 cold restore. Test databases close in finally; no Hosted or formal mutation occurred.
+
+## Standalone Person v2 follow-up
+
+An isolated HTTP request used the normal Person boundary, PG transport and fixed
+Core Person SQL. The explicitly qualified Organizer wrote one Person and recovered
+the original v2 receipt via GET. Default composition returned 503, the unrelated
+account could not read the receipt, and demotion denied a fresh write. The test
+uses an isolated read-state guard that checks the exact one-step revision shape.
+Live guard and ACL evidence remains part of formal DEV qualification.
+
+The existing runtime exposes a trusted internal option for the qualified port.
+Both the inner PG port and the outer runtime wrapper preserve the option. No
+server caller sets it by default. The Native V2 writer confirmed the standalone
+producers and Worker remain source work on its lane.
 
 ## Native source handoff — implemented versus missing
 
