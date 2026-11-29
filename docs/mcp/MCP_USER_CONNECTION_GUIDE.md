@@ -8,15 +8,14 @@ OTR, sign you in or authorize access.
 
 ## In OTR
 
-Use Settings → Connected AI when the Native entry has shipped. Today this route
-is a delivery target, not an installed-app claim. Choose a platform to read its
-current capability and connection instructions. Existing authorizations are
-managed in that platform; OTR does not yet display a server-verified connection
-status. You never need a second OTR app for another AI platform.
+Use **Settings → AI Connections**, or open AI Connections from Import. The
+two actions open the platform's connection management page. Select OTR there
+if it is already installed in your account. Current connection status is
+managed by the platform.
 
 ## ChatGPT
 
-Open [ChatGPT](https://chatgpt.com/). Once a public OTR entry is available, use that
+Open [ChatGPT Plugins](https://chatgpt.com/plugins). Once a public OTR entry is available, use that
 verified entry and complete the normal OTR browser login and explicit permission
 review. Return to ChatGPT, select OTR and ask it to read data you can access.
 Current [official custom-server instructions](https://developers.openai.com/api/docs/guides/custom-mcp-server)
@@ -28,7 +27,7 @@ Current read example: “Use OTR to list Trips I can access. Do not change any d
 
 ## Claude
 
-Open [Claude](https://claude.ai/). Its [official remote-connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+Open [Claude Connectors](https://claude.ai/customize/connectors). Its [official remote-connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 describes Customize → Connectors. If a direct OTR entry is not available, follow
 OTR's published instructions when they become available; no public server address
 is supplied here. A visible custom-connector form does not prove OTR is connected.
