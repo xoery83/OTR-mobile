@@ -622,7 +622,7 @@ export function ManualFlightForm({
                           departureDate: segment.departureDate,
                         }}
                       />
-                    ) : !aiFormEnabled ? (
+                    ) : ready ? (
                       <FlightEnrichmentAction
                         tripId={tripId}
                         value={segment}

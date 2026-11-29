@@ -11,7 +11,14 @@ vi.mock("./SyntheticFormScan", () => ({
     return null;
   },
 }));
-vi.mock("./FlightEnrichmentAction", () => ({ FlightEnrichmentAction: () => null }));
+vi.mock("./FlightEnrichmentAction", () => ({
+  FlightEnrichmentAction: () => createElement("span", null, "flight-lookup"),
+}));
+vi.mock("./AiFormAction", () => ({
+  get aiFormEnabled() { return state.aiFormEnabled; },
+  AiDraftReferences: () => null,
+  AiFormAction: () => createElement("span", null, "flight-ai-form"),
+}));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div" }));
 vi.mock("@/components/SheetHeader", () => ({
   SheetHeader: (p: any) => {
@@ -33,6 +40,7 @@ vi.mock("./ManualEditorPresentation", () => ({
 vi.mock("@/ui/theme", () => ({ useThemedStyles: (make: any) => make({}), useUiTheme: () => ({}) }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 const state = vi.hoisted(() => ({
+  aiFormEnabled: false,
   values: [] as any[],
   refs: [] as any[],
   cursor: 0,
@@ -195,6 +203,7 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 beforeEach(() => {
+  state.aiFormEnabled = false;
   state.cleanup.forEach((f) => f());
   state.cleanup = [];
   state.values = [];
@@ -230,6 +239,14 @@ async function ready(
   render();
   return { repo, draft };
 }
+it("retains the normal Flight lookup when the AI form is enabled but the draft has no AI binding", async () => {
+  state.aiFormEnabled = true;
+  await ready();
+  const html = render();
+  expect(html).toContain("flight-lookup");
+  expect(html).not.toContain("flight-ai-form");
+});
+
 it("requires explicit number/date and reports save only after the repository's committed outcome", async () => {
   const pending = deferred<any>(),
     save = vi.fn(
