@@ -551,6 +551,12 @@ const documentTitlePatch = z.strictObject({
   title: f.trip_operational_documentsSchema.shape.title,
 });
 
+export function isManualP2DetailsPatch(command: CoreCommand) {
+  return command.command === "SET_AUTHORED_FLIGHT_DETAILS" &&
+    command.admission.mode === "MANUAL" &&
+    Object.hasOwn(command.payload as object, "patch");
+}
+
 export function isManualDocumentTitleEdit(command: CoreCommand) {
   const base = command.baseVector[0];
   return command.command === "SET_ITEM_TEXT" && command.admission.mode === "MANUAL" &&

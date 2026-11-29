@@ -11,6 +11,7 @@ import {
   coreStoredBoundary,
   normalizeCoreClock,
 } from "@/domain/trip/tripCoreV2Temporal";
+import { emptyCoreBoundary, sparseFlightPatchSchema } from "@/domain/trip/tripCoreSparseFields";
 import { authoredFlightDetailsSchema } from "@/domain/trip/authoredFlightDetails";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
@@ -42,7 +43,7 @@ import type {
 type Core = ReturnType<typeof createTripCoreV2Repository>;
 type Snapshot = NonNullable<
   Awaited<ReturnType<typeof readLocalManualSnapshotWithinTransaction>>
->;
+> & { acceptedItemIds: ReadonlySet<string>; acceptedCloudTrip: boolean };
 type Command = ReturnType<typeof validateCoreCommand>;
 export type ManualFlightJourneyDraft = Readonly<{
   id: string;
@@ -165,7 +166,11 @@ export function createFormalManualFlightPersistence(
       accepted,
     );
     if (!value) throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
-    return value;
+    return {
+      ...value,
+      acceptedCloudTrip: enabled.acceptedCloudTrip === true,
+      acceptedItemIds: new Set(accepted?.graph.itinerary_events.map((row) => coreUuid.parse(row.id))),
+    };
   }
   async function editable(
     snapshot: Snapshot,
@@ -192,6 +197,8 @@ export function createFormalManualFlightPersistence(
     )
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     if (journey && snapshot.cert?.flight_journey_version === 1 && !snapshot.predictedIds.has(itemId))
+      return row;
+    if (!journey && snapshot.acceptedCloudTrip && snapshot.acceptedItemIds.has(itemId))
       return row;
     const pendingCreate =
       snapshot.predictedIds.has(itemId) &&
@@ -221,21 +228,56 @@ export function createFormalManualFlightPersistence(
       const annotation = snapshot.graph.trip_endpoint_details.find(
         (r) => r.event_id === itemId && r.role === role,
       );
-      if (!row) throw Error("MANUAL_FLIGHT_FORMAL_PROJECTION_MISMATCH");
+      const item = snapshot.graph.itinerary_events.find((entry) => entry.id === itemId);
+      if (!item || (!row && item.temporal_shape === "TRANSPORT"))
+        throw Error("MANUAL_FLIGHT_FORMAL_PROJECTION_MISMATCH");
       return {
-        airportCode: annotation?.airport_code ?? null,
-        name: row.authored_label ?? null,
-        terminal: annotation?.terminal ?? null,
-        time: coreStoredBoundary(row),
+        airportCode: (annotation?.airport_code as string | undefined) ?? null,
+        name: (row?.authored_label as string | undefined) ?? null,
+        terminal: (annotation?.terminal as string | undefined) ?? null,
+        time: row ? coreStoredBoundary(row)
+          : role === "ORIGIN" ? coreStoredBoundary(item, "start") : emptyCoreBoundary(),
       };
     };
-    return authoredFlightDetailsSchema.parse({
-      flightNumberLiteral: snapshot.graph.trip_flight_intents.find(
-        (r) => r.event_id === itemId,
-      )?.flight_number_literal,
-      origin: endpoint("ORIGIN"),
-      destination: endpoint("DESTINATION"),
-    });
+    const flightNumberLiteral = snapshot.graph.trip_flight_intents.find(
+      (r) => r.event_id === itemId,
+    )?.flight_number_literal;
+    if (typeof flightNumberLiteral !== "string")
+      throw Error("MANUAL_FLIGHT_FORMAL_PROJECTION_MISMATCH");
+    return { flightNumberLiteral, origin: endpoint("ORIGIN"), destination: endpoint("DESTINATION") };
+  }
+  function fieldPatch(
+    before: ReturnType<typeof detailsFor>,
+    next: ReturnType<typeof authoredFlightDetailsSchema.parse>,
+    fields: ManualFlightFields,
+  ) {
+    const patch: Partial<ReturnType<typeof sparseFlightPatchSchema.parse>> = {};
+    if (before.flightNumberLiteral !== next.flightNumberLiteral)
+      patch.flightNumberLiteral = next.flightNumberLiteral;
+    for (const side of ["origin", "destination"] as const) {
+      if (side === "destination" && !fields.destination) continue;
+      const old = before[side];
+      const candidate = next[side];
+      const endpoint: NonNullable<typeof patch.origin> = {};
+      if (fields[side]) {
+        for (const key of ["airportCode", "name", "terminal"] as const)
+          if (old[key] !== candidate[key]) endpoint[key] = candidate[key];
+      }
+      const time: NonNullable<typeof endpoint.time> = {};
+      if (old.time.local_date !== candidate.time.local_date)
+        time.local_date = candidate.time.local_date;
+      if (fields[side]) {
+        // The normal form exposes minutes. Equal displayed values retain stored precision.
+        if ((old.time.local_time ?? "").slice(0, 5) !== (candidate.time.local_time ?? "").slice(0, 5)) {
+          time.local_time = candidate.time.local_time;
+          time.clock_precision = candidate.time.clock_precision;
+        }
+        if (old.time.zone_id !== candidate.time.zone_id) time.zone_id = candidate.time.zone_id;
+      }
+      if (Object.keys(time).length) endpoint.time = time;
+      if (Object.keys(endpoint).length) patch[side] = endpoint;
+    }
+    return Object.keys(patch).length ? sparseFlightPatchSchema.parse(patch) : null;
   }
   function targetFacts(snapshot: Snapshot, itemId: string) {
     const item = snapshot.graph.itinerary_events.find((row) => row.id === itemId);
@@ -289,17 +331,21 @@ export function createFormalManualFlightPersistence(
       ...wanted,
     );
     if (!rows.length) return null;
-    if (rows.length !== 2) throw Error("MANUAL_FLIGHT_FORMAL_RETRY_MISMATCH");
+    if (rows.length !== 2 && draft.expectedRevision === undefined)
+      throw Error("MANUAL_FLIGHT_FORMAL_RETRY_MISMATCH");
     const commands: Command[] = [];
-    for (let index = 0; index < 2; index++) {
-      const row = rows.find((r) => r.operation_id === wanted[index])!;
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows.find((r) => r.operation_id === wanted[index]);
+      if (!row) throw Error("MANUAL_FLIGHT_FORMAL_RETRY_MISMATCH");
       const c = validateCoreCommand(JSON.parse(row.canonical_intent_text));
       const expected =
         draft.expectedRevision === undefined
           ? ["CREATE_SPARSE_FLIGHT", "SET_AUTHORED_FLIGHT_DETAILS"]
           : ["SET_AUTHORED_FLIGHT_DETAILS", "SET_ITEM_PARTICIPATION"];
       if (
-        c.command !== expected[index] ||
+        (c.command !== expected[index] &&
+          !(draft.expectedRevision !== undefined && rows.length === 1 && c.command === "SET_ITEM_PARTICIPATION")) ||
+        (rows.length === 1 && c.command === "SET_AUTHORED_FLIGHT_DETAILS" && !Object.hasOwn(c.payload as object, "patch")) ||
         c.admission.mode !== "MANUAL" ||
         c.operationId !== wanted[index] ||
         c.tripId !== ctx.tripId ||
@@ -340,12 +386,12 @@ export function createFormalManualFlightPersistence(
     }
     return commands;
   }
-  const result = (draft: ManualFlightDraft): FormalManualFlightSaved => ({
+  const result = (draft: ManualFlightDraft, commands: readonly Command[]): FormalManualFlightSaved => ({
     status: "LOCAL_COMMITTED",
     authority: "MANUAL_QUEUE",
     localStatus: "PENDING",
     itemId: draft.itemId,
-    operationIds: ids(draft),
+    operationIds: commands.map((command) => command.operationId),
   });
   const journeys = new WeakMap<
     ManualFlightJourneyDraft,
@@ -557,11 +603,10 @@ export function createFormalManualFlightPersistence(
       return withAccountApplyGate(async () => {
         let saved: FormalManualFlightSaved | null = null;
         await database.withTransactionAsync(async () => {
-          const snapshot = await current(ctx);
-          if (await retained(ctx, draft)) {
-            await editable(snapshot, ctx, draft.itemId);
-            saved = result(draft);
-          }
+          // The accepted reader still rejects a revoked Trip without requiring fresh edit authority.
+          await core.readAcceptedSnapshotWithinTransaction(ctx);
+          const original = await retained(ctx, draft);
+          if (original) saved = result(draft, original);
         });
         return saved;
       });
@@ -586,7 +631,7 @@ export function createFormalManualFlightPersistence(
         };
         const prior = await retained(ctx, draft);
         if (prior) {
-          const details = prior.find((c) => c.command === "SET_AUTHORED_FLIGHT_DETAILS")!;
+          const details = prior.find((c) => c.command === "SET_AUTHORED_FLIGHT_DETAILS");
           const supplied = authoredFlightDetailsSchema.parse({
             flightNumberLiteral: fields.flightNumberLiteral,
             origin: fields.origin ?? {
@@ -605,7 +650,15 @@ export function createFormalManualFlightPersistence(
               },
             },
           });
-          if (json(details.payload) !== json(supplied))
+          const opened = states.get(draft);
+          if (opened?.attempt && opened.attempt.fields !== normalized)
+            throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
+          if (details && !Object.hasOwn(details.payload as object, "patch") && json(details.payload) !== json(supplied))
+            throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
+          if (!opened?.attempt &&
+              draft.expectedRevision !== undefined &&
+              (!details || Object.hasOwn(details.payload as object, "patch")) &&
+              fieldPatch(detailsFor(snapshot, draft.itemId), supplied, fields))
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
           const participation = prior.find(
             (c) =>
@@ -613,14 +666,13 @@ export function createFormalManualFlightPersistence(
               c.command === "SET_ITEM_PARTICIPATION",
           )?.payload as { participation?: unknown };
           if (
-            fields.participation &&
-            json(participation?.participation) !== json(fields.participation) &&
+            fields.participation && participation &&
+            json(participation.participation) !== json(fields.participation) &&
             json(participation?.participation) !== json(bindSelf(fields.participation))
           )
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
-          await editable(snapshot, ctx, draft.itemId);
           if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
-          return { commands: [], result: async () => result(draft) };
+          return { commands: [], result: async () => result(draft, prior) };
         }
         const state = states.get(draft);
         if (!state) throw Error("MANUAL_FLIGHT_FORMAL_DRAFT_UNAVAILABLE");
@@ -673,8 +725,27 @@ export function createFormalManualFlightPersistence(
               }
             : coreDefaults("member").participation),
         );
-        const payloads =
-          draft.expectedRevision === undefined
+        const cloudEdit = row && snapshot.acceptedCloudTrip &&
+          snapshot.acceptedItemIds.has(draft.itemId);
+        const patch = cloudEdit ? fieldPatch(detailsFor(snapshot, draft.itemId), details, fields) : null;
+        const originalParticipation = row && bindSelf({
+          mode: row.participation_mode,
+          people: snapshot.graph.trip_item_participants
+            .filter((entry) => entry.item_id === draft.itemId && entry.active)
+            .map((entry) => entry.person_id).sort(),
+          selfPersonId: row.self_person_id,
+        });
+        const participationChanged = json(participation) !== json(originalParticipation);
+        if (cloudEdit && participationChanged &&
+            !(await hasAcceptedManualFlightCreate(database, ctx, draft.itemId, row.field_state)))
+          throw Error("MANUAL_FLIGHT_PARTICIPATION_UNAVAILABLE");
+        const payloads = cloudEdit
+          ? [
+              ...(patch ? [{ command: "SET_AUTHORED_FLIGHT_DETAILS", payload: { patch } }] : []),
+              ...(participationChanged
+                ? [{ command: "SET_ITEM_PARTICIPATION", payload: { participation } }] : []),
+            ]
+          : draft.expectedRevision === undefined
             ? [
                 {
                   command: "CREATE_SPARSE_FLIGHT",
@@ -733,7 +804,9 @@ export function createFormalManualFlightPersistence(
           result: async () => {
             const after = await current(ctx);
             await editable(after, ctx, draft.itemId);
-            const storedDetails = structuredClone(details);
+            const storedDetails = cloudEdit
+              ? detailsFor({ ...snapshot, graph }, draft.itemId)
+              : structuredClone(details);
             for (const side of ["origin", "destination"] as const) {
               const time = storedDetails[side].time;
               if (time.local_time !== null)
@@ -745,7 +818,7 @@ export function createFormalManualFlightPersistence(
             if (json(detailsFor(after, draft.itemId)) !== json(storedDetails))
               throw Error("MANUAL_FLIGHT_FORMAL_PROJECTION_MISMATCH");
             if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
-            return result(draft);
+            return result(draft, commands);
           },
         };
       }, originals);

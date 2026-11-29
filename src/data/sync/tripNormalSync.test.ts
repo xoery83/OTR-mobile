@@ -1083,6 +1083,46 @@ it.each(["P2", "P3", "P4"] as const)(
   },
 );
 
+it.each([
+  { localTrip: true, attempted: false },
+  { localTrip: false, attempted: false },
+  { localTrip: true, attempted: true },
+  { localTrip: false, attempted: true },
+])("routes an ordinary P2 patch through the original worker (local Trip $localTrip, attempted $attempted)", async ({ localTrip, attempted }) => {
+  const f = fixture();
+  const operationId = randomUUID();
+  const itemId = randomUUID();
+  const command = {
+    contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
+    command: "SET_AUTHORED_FLIGHT_DETAILS", target: { kind: "ITEM", id: itemId },
+    baseVector: [{ kind: "ITEM", id: itemId, revision: 5 }],
+    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+    payload: { patch: { flightNumberLiteral: "NZ127" } },
+  };
+  const queued = {
+    ...f.create, id: operationId, entity_id: itemId, idempotency_key: operationId,
+    entity_type: "TRIP_CORE_V2", operation_type: "CORE_V2_COMMAND",
+    payload_json: JSON.stringify(command), status: "PENDING",
+    attempt_count: attempted ? 1 : 0, intent_state: attempted ? "IN_FLIGHT" : "PENDING",
+  };
+  f.deps.database.getAllAsync.mockReset()
+    .mockResolvedValueOnce(localTrip ? [f.create] : [])
+    .mockResolvedValueOnce(localTrip ? [queued] : [])
+    .mockResolvedValueOnce(localTrip ? [] : [queued]).mockResolvedValue([]);
+  f.deps.isManualItem.mockImplementation(async (_trip, _id, family) => !attempted && family === "P2");
+  f.deps.participantsReady.mockResolvedValue(!attempted);
+  await f.run();
+  if (attempted) {
+    expect(f.deps.isManualItem).not.toHaveBeenCalled();
+    expect(f.deps.participantsReady).not.toHaveBeenCalled();
+  } else {
+    expect(f.deps.isManualItem).toHaveBeenCalledWith(f.tripId, itemId, "P2", command);
+  }
+  expect(f.deps.runP1).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.accountId, tripId: f.tripId, operationId,
+  });
+});
+
 it("keeps typed Instruction rows closed by default for both normal Trip and cloud-only selectors", async () => {
   for (const localTrip of [true, false]) {
     const f = fixture(),

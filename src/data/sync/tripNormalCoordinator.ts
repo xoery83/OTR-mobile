@@ -8,6 +8,8 @@ import { hasAcceptedManualFlightCreate } from "../repositories/acceptedManualCre
 import {
   isReviewedSourceCreate,
   isManualDocumentTitleEdit,
+  isManualP2DetailsPatch,
+  type CoreCommand,
   isNormalManualCreate,
   isNormalImportCoreCommand,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -95,6 +97,22 @@ export function createNativeNormalTripSyncRunner(
       const snapshot = await core.acceptedSnapshot(context);
       await assertAccountRequestContext(account, requireActiveUserId);
       return acceptedEditableCoreItem(snapshot, context, itemId, family);
+    };
+    const readOrdinaryP2PatchItem = async (
+      context: AccountRequestContext,
+      command: CoreCommand,
+    ) => {
+      const snapshot = await core.acceptedSnapshot(context);
+      await assertAccountRequestContext(account, requireActiveUserId);
+      const itemId = command.target.id;
+      const item = acceptedEditableCoreItem(snapshot, context, itemId, "P2");
+      if (!snapshot || !item ||
+        snapshot.graph.trip_flight_intents.find((intent) => intent.event_id === itemId)
+          ?.qualification !== "SPARSE" ||
+        snapshot.graph.itinerary_transport_services.some(service => service.event_id === itemId) ||
+        snapshot.graph.trip_booking_item_links.some(link => link.item_id === itemId && link.active))
+        return null;
+      return item;
     };
     const instructionParent = async (
       tripId: string,
@@ -284,6 +302,11 @@ export function createNativeNormalTripSyncRunner(
                   (base) => base.kind === "ITEM" && base.id === expenseItem &&
                     base.revision === item.semantic_revision,
                 )) throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
+              } else if (isManualP2DetailsPatch(command)) {
+                const item = await readOrdinaryP2PatchItem(context, command);
+                if (!item || !command.baseVector.some(base => base.kind === "ITEM" &&
+                  base.id === item.id && base.revision === item.semantic_revision))
+                  throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
               } else if (isManualDocumentTitleEdit(command)) {
                 const snapshot = await core.acceptedSnapshot(context);
                 const document = snapshot?.graph.trip_operational_documents.find((row) => row.id === command.target.id);
@@ -442,8 +465,10 @@ export function createNativeNormalTripSyncRunner(
         },
         instructionSubmissionEnabled,
         resolveInstructionParent: instructionParent,
-        isManualItem: async (tripId, itemId, family) => {
+        isManualItem: async (tripId, itemId, family, command) => {
           const context = await core.captureContext(tripId);
+          if (family === "P2" && command && isManualP2DetailsPatch(command))
+            return !!(await readOrdinaryP2PatchItem(context, command));
           const pending = await core.pending(context);
           if (
             pending.some(

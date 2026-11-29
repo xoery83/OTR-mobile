@@ -1048,7 +1048,6 @@ it("opens and saves an accepted P2 after a clean device cold start without eithe
   });
   expect(queued.map(({ command }) => [command.command, command.target.id, command.baseVector[0].revision])).toEqual([
     ["SET_AUTHORED_FLIGHT_DETAILS", itemId, 2],
-    ["SET_ITEM_PARTICIPATION", itemId, 3],
     ["CREATE_SPARSE_FLIGHT", create.itemId, null],
     ["SET_AUTHORED_FLIGHT_DETAILS", create.itemId, 1],
   ]);
@@ -1074,6 +1073,46 @@ it("edits a synchronized sparse P2 that has only its original date and number", 
   const draft = await repo.createDraft(tripId, itemId, 1);
   await repo.save(draft, formalFields(), () => true);
   expect((await repo.readForForm(tripId, itemId)).itemRevision).toBeGreaterThan(1);
+});
+
+it("uses an accepted sparse flight without a Manual create proof and patches only the edited field", async () => {
+  const f = fixture();
+  const { tripId, itemId } = await acceptedFormalFlight(f, true);
+  let newerRead = false;
+  const core = {
+    ...f.core,
+    manualReadSnapshot: async (...args: Parameters<typeof f.core.manualReadSnapshot>) => {
+      const snapshot = await f.core.manualReadSnapshot(...args);
+      if (newerRead)
+        snapshot.graph.trip_flight_intents.find(row => row.event_id === itemId)!.flight_number_literal = "NZ777";
+      return snapshot;
+    },
+  };
+  const repo = createLocalManualFlightRepository(core, f.account, randomUUID, {
+    database: f.db,
+    scope: accountId => ({
+      accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true,
+    }),
+  });
+  const before = await repo.readForForm(tripId, itemId);
+  const edit = await repo.createDraft(tripId, itemId, Number(before.itemRevision));
+  const fields = { ...formalFields(), flightNumberLiteral: "NZ127" };
+  const saved = await repo.save(edit, fields, () => true);
+  const context = await f.core.captureContext(tripId);
+  expect(saved).toMatchObject({ operationIds: [edit.operationId] });
+  expect((await f.core.pending(context)).map(({ command }) => command)).toMatchObject([{
+    operationId: edit.operationId, command: "SET_AUTHORED_FLIGHT_DETAILS",
+    baseVector: [{ kind: "ITEM", id: itemId, revision: before.itemRevision }],
+    payload: { patch: { flightNumberLiteral: "NZ127" } },
+  }]);
+  expect((await f.core.pending(context))[0].command.payload).toEqual({ patch: { flightNumberLiteral: "NZ127" } });
+  expect((await repo.readForForm(tripId, itemId)).schedule).toEqual(before.schedule);
+  expect(await repo.recover(structuredClone(edit))).toEqual(saved);
+  newerRead = true;
+  expect(await repo.save(edit, fields, () => true)).toEqual(saved);
+  await expect(repo.save(edit, { ...fields, flightNumberLiteral: "NZ128" }, () => true))
+    .rejects.toThrow("LOCAL_MANUAL_DRAFT_FROZEN");
+  expect(await f.core.pending(context)).toHaveLength(1);
 });
 
 it("existing Trip without an active linked Person cannot enter normal P2 creation", async () => {

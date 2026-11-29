@@ -15,6 +15,7 @@ import {
   isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
   isManualDocumentTitleEdit,
+  isManualP2DetailsPatch,
   isNormalImportCoreCommand,
   isNormalManualCreate,
 } from "@/domain/trip/tripCoreV2Commands";
@@ -147,7 +148,7 @@ export function isManualInstructionEditCommand(command: CoreCommand) {
 }
 // Positive prior-claim evidence only selects original receipt recovery. Its
 // absence is never proof that a new submission is allowed (in particular count0).
-function instructionNeedsReceiptRecovery(operation: Row) {
+function hasOriginalQueueAttempt(operation: Row) {
   return (
     (operation.attempt_count ?? 0) > 0 ||
     operation.intent_state === "IN_FLIGHT" ||
@@ -286,6 +287,7 @@ type Deps = {
     tripId: string,
     itemId: string,
     family: "P1" | "P2" | "P3" | "P4" | "P5" | "P6",
+    command?: CoreCommand,
   ): Promise<boolean>;
   isAcceptedExpenseItem?(tripId: string, itemId: string): Promise<boolean>;
   participantsReady(tripId: string, command: CoreCommand): Promise<boolean>;
@@ -427,7 +429,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             const recoveringInstruction =
               instruction &&
               !!deps.instructionSubmissionEnabled?.() &&
-              instructionNeedsReceiptRecovery(operation);
+              hasOriginalQueueAttempt(operation);
             if (
               operation.entity_type !== "TRIP_CORE_V2" ||
               command.operationId !== operation.id ||
@@ -449,7 +451,10 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
               deps.instructionSubmissionEnabled?.()
                 ? await deps.resolveInstructionParent?.(row.trip_id, command)
                 : null;
+            const recoveringFlight =
+              isManualP2DetailsPatch(command) && hasOriginalQueueAttempt(operation);
             const manual =
+              recoveringFlight ||
               (instruction &&
                 (recoveringInstruction ||
                   (instructionScope?.family === "P3" &&
@@ -473,6 +478,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
                             row.trip_id,
                             command.target.id,
                             family,
+                            command,
                           )),
                       ),
                     )
@@ -480,7 +486,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             await guard();
             if (manual) {
               const ready =
-                recoveringInstruction ||
+                recoveringInstruction || recoveringFlight ||
                 (await deps.participantsReady(row.trip_id, command));
               await guard();
               if (ready) {
@@ -561,7 +567,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           !!manual &&
           ((operation.attempt_count ?? 0) > 0 ||
             operation.intent_state === "IN_FLIGHT" ||
-            (!!instruction && instructionNeedsReceiptRecovery(operation)));
+            (!!instruction && hasOriginalQueueAttempt(operation)));
         if (expenseItem && !recovering) {
           if (!(await deps.isAcceptedExpenseItem?.(operation.trip_id, expenseItem))) continue;
         } else if (instruction && !recovering) {
@@ -589,7 +595,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             if (
               isManualAcceptedEditCommand(command, family) &&
               (await deps.isManualItem(
-                operation.trip_id, command.target.id, family,
+                operation.trip_id, command.target.id, family, command,
               ))
             ) {
               eligible = true;
