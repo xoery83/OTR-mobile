@@ -18,7 +18,7 @@
       "infoPlist": {
         "UIViewControllerBasedStatusBarAppearance": true,
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "Take a photo of a receipt to attach to a trip expense.",
+        "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
         "NSPhotoLibraryUsageDescription": "Choose a receipt to attach to a trip expense.",
         "UISupportedInterfaceOrientations": [
           "UIInterfaceOrientationPortrait",
@@ -58,7 +58,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Choose a receipt to attach to a trip expense.",
-          "cameraPermission": "Take a photo of a receipt to attach to a trip expense.",
+          "cameraPermission": "Take photos to import travel plans or attach receipts to trip expenses.",
           "microphonePermission": "Use the microphone only when you choose voice input to transcribe travel plans on this device."
         }
       ],
@@ -88,12 +88,14 @@
     "locales": {
       "en": {
         "ios": {
+          "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
           "NSMicrophoneUsageDescription": "Use the microphone only when you choose voice input to transcribe travel plans on this device.",
           "NSSpeechRecognitionUsageDescription": "Convert your spoken travel plans into editable text using on-device speech recognition."
         }
       },
       "zh-Hans": {
         "ios": {
+          "NSCameraUsageDescription": "拍照导入旅行计划，或为旅行支出添加收据。",
           "NSMicrophoneUsageDescription": "仅在你选择语音输入时使用麦克风，在本机将旅行计划转写为文字。",
           "NSSpeechRecognitionUsageDescription": "使用本机语音识别，将你说出的旅行计划转换为可编辑文字。"
         }
