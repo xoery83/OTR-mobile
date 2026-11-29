@@ -120,7 +120,10 @@ function VisiblePeopleSheet({
 export function TripMembersRoster({
   members,
   onInvitePerson,
-}: Pick<TripMembersProps, "members" | "onInvitePerson">) {
+  onManagePerson,
+}: Pick<TripMembersProps, "members" | "onInvitePerson"> & {
+  onManagePerson?(person: { personId: string; displayName: string }): void;
+}) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const roster = members?.state === "AVAILABLE" ? members : null;
@@ -165,6 +168,11 @@ export function TripMembersRoster({
                           onInvitePerson(person.personId);
                         }}
                       />
+                    ) : null}
+                    {!person.isCurrentActor && person.localState !== "LOCAL_PENDING" && onManagePerson ? (
+                      <UiButton variant="text" label={t("people.manageMember")} onPress={() => {
+                        if (latest.current === frame) onManagePerson(person);
+                      }} />
                     ) : null}
                     {person.localState === "LOCAL_PENDING" ? (
                       <UiText style={styles.meta}>{t("tripMembers.localPending")}</UiText>

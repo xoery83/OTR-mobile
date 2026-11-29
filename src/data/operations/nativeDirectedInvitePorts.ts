@@ -4,6 +4,8 @@ import { createDirectedInviteReadRepository } from "../repositories/directedInvi
 import { createMemberClaimAttemptRepository } from "../repositories/memberClaimAttemptRepository";
 import { createIncomingInvitationSelection } from "@/data/repositories/incomingInvitationSelection";
 import { refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
+import { createMemberRemovalTransport } from "../api/memberRemovalTransport";
+import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
 import { personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { createUuid } from "@/domain/localId";
@@ -12,11 +14,25 @@ import type { AccountRequestContext } from "../auth/accountRequestContext";
 // Uses the normal Auth token path and Auth's existing durable original-attempt store.
 export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
   const resolutionReader = createClaimResolutionRepository(requireAdoptedUserId);
-  const attempts = createMemberClaimAttemptRepository(storage, requireAdoptedUserId);
+  const attempts = createMemberClaimAttemptRepository(
+    storage, requireAdoptedUserId, undefined, undefined, undefined,
+    createMemberRemovalTransport(requireAdoptedUserId, tripCoreSha256Hex),
+  );
   return {
     account: requireAdoptedUserId,
     reader: createDirectedInviteReadRepository(requireAdoptedUserId),
     attempts,
+    memberAccess: {
+      async hasPending(context: AccountRequestContext) {
+        return Boolean(await attempts.readMemberAccess(context));
+      },
+      readActions: attempts.readMemberAccessActions,
+      async recover(context: AccountRequestContext) {
+        const receipt = await attempts.recoverMemberAccess(context);
+        return receipt && { operationId: receipt.operationId, outcome: receipt.outcome };
+      },
+      archive: attempts.clearResolvedMemberAccess,
+    },
     resolutionReader,
     async prepareNewResolutionPerson(
       context: AccountRequestContext,

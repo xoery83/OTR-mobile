@@ -220,17 +220,38 @@ it.each([true, false])("recovers Organizer enabled=%s through the same original 
 it("consumes Person-only input once and recovers a lost response without resolving the Person again", async () => {
   const f = await fixture();
   const { payload, operationId, baseVector } = f.command;
-  f.removal.resolveMemberRemovalInput.mockResolvedValueOnce({
+  f.removal.resolveMemberRemovalInput.mockResolvedValue({
     actorAccountId: actor, tripId: trip, personId: payload.personId,
     targetAccountId: payload.targetAccountId, canRemove: true, canSetOrganizer: false, targetIsOrganizer: false,
     coreReference: { epoch: payload.coreEpoch, revision: 17, accessRevision: baseVector[0].revision },
   });
   f.removal.execute.mockRejectedValueOnce(Error("lost response"));
-  const attempt = () => f.repository().executeMemberAccessForPersonOnce(f.context, operationId, payload.personId, "REMOVE");
+  const actions = await f.repository().readMemberAccessActions(f.context, payload.personId);
+  const attempt = () => actions!.execute(operationId, "REMOVE");
   await expect(attempt()).rejects.toThrow("lost response");
   await expect(attempt()).rejects.toThrow("RECOVER_ORIGINAL_REQUIRED");
-  expect(f.removal.resolveMemberRemovalInput).toHaveBeenCalledExactlyOnceWith(f.context, payload.personId);
+  expect(f.removal.resolveMemberRemovalInput.mock.calls).toEqual([
+    [f.context, payload.personId], [f.context, payload.personId],
+  ]);
   expect(f.removal.execute).toHaveBeenCalledExactlyOnceWith(f.context, f.command);
   expect(await f.repository().recoverMemberAccess(f.context)).toEqual(f.receipt);
   expect(f.removal.recover).toHaveBeenCalledExactlyOnceWith(f.context, f.command);
+});
+
+it("refuses to reuse a member confirmation after the same Person links to another Account", async () => {
+  const f = await fixture();
+  const { payload, operationId, baseVector } = f.command;
+  const authorized = {
+    actorAccountId: actor, tripId: trip, personId: payload.personId,
+    targetAccountId: payload.targetAccountId, canRemove: true, canSetOrganizer: true, targetIsOrganizer: false,
+    coreReference: { epoch: payload.coreEpoch, revision: 17, accessRevision: baseVector[0].revision },
+  };
+  f.removal.resolveMemberRemovalInput.mockResolvedValueOnce(authorized).mockResolvedValueOnce({
+    ...authorized, targetAccountId: randomUUID(),
+  });
+  const repository = f.repository();
+  const actions = await repository.readMemberAccessActions(f.context, payload.personId);
+  await expect(actions!.execute(operationId, "REMOVE")).rejects.toThrow("MEMBER_ACCESS_TARGET_UNAVAILABLE");
+  expect(f.removal.execute).not.toHaveBeenCalled();
+  expect(await repository.readMemberAccess(f.context)).toBeNull();
 });

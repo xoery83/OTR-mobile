@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRoute } from "expo-router/react-navigation";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { TripMembersRoster } from "@/features/day-feed/TripMembersSheet";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
+import { TripMemberManagement } from "@/features/people/TripMemberManagement";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
@@ -16,6 +17,10 @@ export default function TripMembersSheetIndex() {
   const navigation = useNavigation();
   const { key: rosterKey } = useRoute();
   const { requestCloseWithAction, isExitPending } = useSheetMotion();
+  const [managed, setManaged] = useState<{ invocation?: string; personId: string; displayName: string } | null>(null);
+  const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
+  const managementEnabled = Boolean(entry?.tripId && entry.onInvitePerson);
+  const managedPerson = managed?.invocation === invocation ? managed : null;
   useEffect(() => () => {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
   }, [invocation]);
@@ -31,7 +36,15 @@ export default function TripMembersSheetIndex() {
         router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
       },
     } : undefined}>
-      <TripMembersRoster members={entry?.members ?? null} onInvitePerson={entry?.onInvitePerson ? personId => {
+      {managementEnabled && entry?.tripId ? (
+        <TripMemberManagement key={JSON.stringify([invocation, managedPerson?.personId])} tripId={entry.tripId}
+          person={managedPerson} isCurrent={current}
+          onClose={() => setManaged(null)} />
+      ) : null}
+      <TripMembersRoster members={entry?.members ?? null}
+        onManagePerson={managementEnabled ? person => {
+          if (current()) setManaged({ ...person, invocation });
+        } : undefined} onInvitePerson={entry?.onInvitePerson ? personId => {
         if (!navigation.isFocused() || isExitPending()) return;
         const latest = read();
         const person = latest?.members?.state === "AVAILABLE"

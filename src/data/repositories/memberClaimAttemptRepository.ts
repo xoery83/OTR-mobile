@@ -28,6 +28,11 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { coreMemberRevokeCommandSchema, coreOrganizerCommandSchema, coreMemberRevokeReceiptSchema, coreOrganizerReceiptSchema, validateCoreMemberAccessReceipt, type CoreMemberAccessCommand, type CoreMemberRevokeCommand } from "@/domain/trip/tripCoreMemberAccess";
 import type { createMemberRemovalTransport } from "@/data/api/memberRemovalTransport";
 
+type MemberAccessInput = NonNullable<Awaited<ReturnType<
+  ReturnType<typeof createMemberRemovalTransport>["resolveMemberRemovalInput"]
+>>>;
+type MemberAccessAction = "REMOVE" | "APPOINT_ORGANIZER" | "DEMOTE_ORGANIZER";
+
 const retainedSchema = z.strictObject({
   version: z.literal(1),
   accountId: coreUuid,
@@ -227,11 +232,15 @@ export function createMemberClaimAttemptRepository(
       if (!result) throw Error("MEMBER_REMOVAL_RECEIPT_REQUIRED");
       return retainRemoval(context, original, result.receipt);
   }
+  function allowsMemberAccess(input: MemberAccessInput, action: MemberAccessAction) {
+    if (action === "REMOVE") return input.canRemove;
+    return input.canSetOrganizer && input.targetIsOrganizer === (action === "DEMOTE_ORGANIZER");
+  }
   async function executeMemberAccessForPersonOnce(
     context: AccountRequestContext,
     operationId: string,
-    personId: string,
-    action: "REMOVE" | "APPOINT_ORGANIZER" | "DEMOTE_ORGANIZER",
+    confirmed: MemberAccessInput,
+    action: MemberAccessAction,
   ) {
     if (!removal) throw Error("MEMBER_REMOVAL_CAPABILITY_CLOSED");
     context = Object.freeze({ ...context });
@@ -240,8 +249,12 @@ export function createMemberClaimAttemptRepository(
       if (await readAny(scope, operationId)) throw Error("MEMBER_CLAIM_OPERATION_ALREADY_RESOLVED");
       if (await readAny(scope)) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
     });
+    const personId = confirmed.personId;
     const input = await removal.resolveMemberRemovalInput(context, personId);
-    if (!input || !(action === "REMOVE" ? input.canRemove : input.canSetOrganizer))
+    if (!input || input.targetAccountId !== confirmed.targetAccountId ||
+      input.coreReference.epoch !== confirmed.coreReference.epoch ||
+      input.coreReference.accessRevision !== confirmed.coreReference.accessRevision ||
+      !allowsMemberAccess(confirmed, action) || !allowsMemberAccess(input, action))
       throw Error("MEMBER_ACCESS_TARGET_UNAVAILABLE");
     const target = { kind: "TRIP_ACCESS" as const, id: context.tripId };
     const base: Omit<CoreMemberAccessCommand, "command" | "payload"> = {
@@ -254,9 +267,10 @@ export function createMemberClaimAttemptRepository(
       admission: { mode: "MANUAL" as const, sourceIntentId: null, policyVersion: null },
     };
     const payload = { personId, targetAccountId: input.targetAccountId, coreEpoch: input.coreReference.epoch };
-    return executeMemberAccessOnce(context, action === "REMOVE"
+    const receipt = await executeMemberAccessOnce(context, action === "REMOVE"
       ? { ...base, command: "REVOKE_LINKED_MEMBER_ACCESS", payload }
       : { ...base, command: "SET_TRIP_ORGANIZER", payload: { ...payload, enabled: action === "APPOINT_ORGANIZER" } });
+    return { operationId: receipt.operationId, outcome: receipt.outcome };
   }
 
   async function recoverMemberAccess(context: AccountRequestContext, removalOnly = false) {
@@ -282,14 +296,16 @@ export function createMemberClaimAttemptRepository(
       });
   }
   return {
-    executeMemberAccessForPersonOnce,
     async readMemberAccessActions(context: AccountRequestContext, personId: string) {
+      context = Object.freeze({ ...context });
       const input = await removal?.resolveMemberRemovalInput(context, personId);
       if (!input) return null;
       return {
         canRemove: input.canRemove,
         canAppointOrganizer: input.canSetOrganizer && !input.targetIsOrganizer,
         canDemoteOrganizer: input.canSetOrganizer && input.targetIsOrganizer,
+        execute: (operationId: string, action: MemberAccessAction) =>
+          executeMemberAccessForPersonOnce(context, operationId, input, action),
       };
     },
     readMemberAccess: (context: AccountRequestContext) => scoped(context, readMemberAccess),
