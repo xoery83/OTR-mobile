@@ -17,3 +17,15 @@ export function hasGuestPublicationHold(localId: string) {
 export function assertGuestPublicationNotRequested(localId: string) {
   if (pending.has(localId)) throw Error("GUEST_PUBLICATION_STATUS_REQUIRED");
 }
+
+// Local composer custody has no server publication. Its durable target pin
+// uses this guard to keep original source writers frozen through a restart.
+const composerTargets = new Set<string>();
+
+export function noteGuestComposerTarget(localId: string) {
+  composerTargets.add(localId);
+}
+
+export function hasGuestComposerTarget(localId: string) {
+  return composerTargets.has(localId);
+}

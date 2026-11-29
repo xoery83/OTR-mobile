@@ -66,6 +66,7 @@ export function EmailOtpSignIn({
     | "auth.invalidCode"
     | "auth.rateLimited"
     | "auth.adoptionPending"
+    | "auth.adoptionResume"
     | "auth.nativeUpdateRequired"
     | "account.loginFailed"
     | null
@@ -138,6 +139,13 @@ export function EmailOtpSignIn({
         return;
       if (alive.current) {
         Keyboard.dismiss();
+        if (caught instanceof Error && (
+          caught.message === "GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED" ||
+          caught.message === "GUEST_ADOPTION_LOCAL_TARGET_MISMATCH"
+        )) {
+          setErrorKey("auth.adoptionResume");
+          return;
+        }
         setErrorKey(
           caught instanceof SupabaseDevAuthError && caught.kind === "rate_limited"
             ? "auth.rateLimited"

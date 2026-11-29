@@ -508,6 +508,7 @@ export const en = {
   "auth.rateLimited": "Please wait before trying again.",
   "auth.adoptionPending":
     "Your local data must be checked before sign-in can finish. Your data has been kept.",
+  "auth.adoptionResume": "Your draft is still on this device. Sign in with the same account to finish moving it.",
   "auth.adoptionTitle": "Keep your trips when you sign in",
   "auth.adoptionTarget": "Add the trips on this device to this account: {account}.",
   "auth.adoptionAdd": "Add trips to this account",
@@ -4263,6 +4264,7 @@ export const zhHans: Record<MessageKey, string> = {
   "auth.invalidCode": "验证码不正确或已过期，请核对或重新获取。",
   "auth.rateLimited": "请稍后再试。",
   "auth.adoptionPending": "完成登录前需要检查本地数据，你的数据已保留。",
+  "auth.adoptionResume": "草稿仍保留在本机。请使用上次登录的账户继续转移。",
   "auth.adoptionTitle": "登录后保留本机旅行",
   "auth.adoptionTarget": "将本机的旅行添加到此账户：{account}。",
   "auth.adoptionAdd": "将旅行添加到此账户",

@@ -172,7 +172,7 @@ export function createPublishedGuestCaptureLogin(deps: {
         ? async receipt => {
           await deps.restoreComposer!(composer, {
             binding, context: reads.scope, account: reads.account, assertSourceGuest: assertSource,
-            async assertPublished(proof) {
+            async assertSourceAuthorized(proof) {
               await exactComposer(proof);
               await exactComposer(await source.assertFilesCurrent());
               if (receipt.inventorySha256 !== original.inventorySha256)

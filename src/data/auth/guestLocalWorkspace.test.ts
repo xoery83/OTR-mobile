@@ -33,7 +33,7 @@ import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { runMigrations } from "../db/migrationRunner";
 import { migrations } from "../db/migrations";
 import { serializeDatabaseTransactions } from "../db/databaseConnection";
-import { createGuestLocalWorkspaceOpener } from "./guestLocalWorkspace";
+import { createGuestLocalWorkspaceOpener, hasActiveGuestInventory } from "./guestLocalWorkspace";
 import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 import type { LaunchIdentity } from "./guestPrincipalRepository";
 import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
@@ -2296,9 +2296,9 @@ it.each([76, 80, 83] as const)("installs and cold-restores a normal local Sessio
   };
   const open = f.newOpener();
   const repo = createAuthRepository(storage, () => f.guestId, {
-    async prepareEmptyGuest(localId) {
+    async prepareEmptyGuest(localId, target) {
       expect(localId).toBe(f.guestId);
-      return (await open()).prepareEmptySessionInstall();
+      return (await open()).prepareEmptySessionInstall(target);
     },
   });
   expect((await repo.readLocalAuthSnapshot()).principal).toEqual({
@@ -2345,6 +2345,159 @@ it.each([76, 80, 83] as const)("installs and cold-restores a normal local Sessio
     accountId,
   });
 });
+
+it("rebuilds a composer-only writer freeze from the durable target at Guest startup", async () => {
+  const { createAuthRepository } = await import("./authSessionRepository");
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: async (key: string) => values.get(key) ?? null,
+    setItem: async (key: string, value: string) => { values.set(key, value); },
+    deleteItem: async (key: string) => { values.delete(key); },
+  };
+  const localId = randomUUID();
+  await createAuthRepository(storage, () => localId).readLocalAuthSnapshot();
+  expect(hasActiveGuestInventory(localId)).toBe(false);
+  values.set(`otr.mobile.guest-composer-target.v1.${localId}`, JSON.stringify({
+    targetAccountId: randomUUID(), operationId: randomUUID(), inventorySha256: "a".repeat(64),
+  }));
+  expect((await createAuthRepository(storage).readLocalAuthSnapshot()).principal)
+    .toEqual({ kind: "GUEST", localId });
+  expect(hasActiveGuestInventory(localId)).toBe(true);
+  expect(hasActiveGuestInventory(randomUUID())).toBe(false);
+});
+
+it.each(["ready", "uncovered", "prior-operation", "trip-bound", "pin-write-before", "pin-write-lost"] as const)(
+  "qualifies composer-only login through the normal transition: %s", async (kind) => {
+    await useRegisteredGuestSchema(83);
+    const f = fixture();
+    const { createAuthRepository } = await import("./authSessionRepository");
+    const { createAccountSwitchCoordinator } = await import("./accountSwitchCoordinator");
+    const values = new Map<string, string>();
+    let failPinWrite = kind === "pin-write-before" || kind === "pin-write-lost";
+    const storage = {
+      getItem: async (key: string) => values.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        if (failPinWrite && key.includes("guest-composer-target")) {
+          failPinWrite = false;
+          if (kind === "pin-write-before") throw Error("PIN_WRITE_BEFORE");
+          values.set(key, value);
+          throw Error("PIN_WRITE_RESPONSE_LOST");
+        }
+        values.set(key, value);
+      },
+      deleteItem: async (key: string) => { values.delete(key); },
+    };
+    const firstAccount = randomUUID();
+    const secondAccount = randomUUID();
+    const input = (userId: string) => ({
+      accessToken: "isolated-normal-login", refreshToken: "isolated-normal-login",
+      expiresAt: "2026-12-01T00:00:00Z",
+      identity: { userId, email: "composer@example.test", displayName: "" },
+    });
+    const draft = {
+      version: 1 as const, owner: {
+        accountId: f.guestId, tripPrior: kind === "trip-bound" ? randomUUID() : null,
+      },
+      editorText: "  complete later  ", items: [{ stagingId: 8, source: "files" as const,
+        original: { sha256: "b".repeat(64), byteCount: 5 } }],
+    };
+    const originals = new Map<string, string>();
+    const copies: { accountId: string; operationId: string }[] = [];
+    let currentRepo: ReturnType<typeof createAuthRepository>;
+    const restore = vi.fn<typeof import("../repositories/captureDraftRepository").adoptCaptureDraftInventory>(
+      async (proof, auth) => {
+        await auth.assertSourceAuthorized(proof);
+        expect(await currentRepo.readLocalSession()).toBeNull();
+        expect(auth.context.generation).toBe(getAccountGeneration());
+        expect(await auth.account()).toBe(firstAccount);
+        expect(proof.files.find(file => file.draft)?.draft).toEqual(draft);
+        expect(proof.files.find(file => file.store === "import-originals")?.byteCount).toBe(5);
+        originals.set(auth.context.accountId, proof.files[0].sha256);
+        copies.push({ accountId: auth.context.accountId, operationId: auth.binding.adoptionId });
+        if (kind === "ready" && copies.length === 1) throw Error("SIMULATED_INTERRUPTED_COPY");
+        await auth.assertSourceAuthorized(proof);
+        return { drafts: [], readback: { canonicalText: "{}", sha256: "b".repeat(64), bytes: 2 } };
+      });
+    const open = createGuestLocalWorkspaceOpener({
+      open: f.open,
+      readPrincipal: async () => ({ kind: "GUEST", localId: f.guestId }),
+      recoveryFiles: () => f.files,
+      async assertNoGuestExternalFiles() {},
+      submissionReader: () => ({ async inventory() { return []; }, async read() { return null; } }),
+      async readCaptureDraftInventory({ accountId, generation, assertCurrent }) {
+        await assertCurrent();
+        return { accountId, generation, uncovered: kind === "uncovered" ? ["unknown"] : [],
+          files: [
+            { store: "import-originals", name: "b".repeat(64), sha256: "b".repeat(64), byteCount: 5 },
+            { store: "import-drafts", name: "unassigned.json", sha256: "c".repeat(64), byteCount: 66, draft },
+          ] };
+      },
+      adoptCaptureDraftInventory: restore,
+    });
+    function createCoordinator() {
+      currentRepo = createAuthRepository(storage, () => f.guestId, {
+        async prepareEmptyGuest(localId, target) {
+          expect(localId).toBe(f.guestId);
+          return (await open()).prepareEmptySessionInstall(target);
+        },
+      });
+      const repo = currentRepo;
+      return createAccountSwitchCoordinator({
+        pauseSync: async () => {}, restartSync: async () => {},
+        readSession: repo.readLocalSession, writeSession: repo.writeLocalSession,
+        prepareSessionInstall: repo.prepareSessionInstall, clearSession: repo.clearLocalSession,
+        selectAccount: repo.selectAccount, adoptLocalState: vi.fn(), clearInMemoryState: vi.fn(),
+        bootstrapAccount: async () => {},
+      });
+    }
+    const coordinator = createCoordinator();
+    expect((await currentRepo!.readLocalAuthSnapshot()).principal).toMatchObject({ kind: "GUEST" });
+    if (kind === "prior-operation") await f.files.create(randomUUID(), "preflight-requested", "{}");
+    const failure = {
+      ready: "SIMULATED_INTERRUPTED_COPY",
+      uncovered: "GUEST_CAPTURE_COMPOSER_SCOPE",
+      "prior-operation": "GUEST_ADOPTION_RECOVERY_ORPHAN",
+      "trip-bound": "GUEST_CAPTURE_COMPOSER_TRIP_SCOPE",
+      "pin-write-before": "PIN_WRITE_BEFORE",
+      "pin-write-lost": "PIN_WRITE_RESPONSE_LOST",
+    }[kind];
+    await expect(coordinator.activateSession(input(firstAccount))).rejects.toThrow(failure);
+    if (kind === "pin-write-lost") expect(hasActiveGuestInventory(f.guestId)).toBe(true);
+    expect((await currentRepo!.readLocalAuthSnapshot()).principal).toMatchObject({ kind: "GUEST" });
+    if (kind !== "ready" && kind !== "pin-write-lost") {
+      if (kind === "pin-write-before") {
+        expect(hasActiveGuestInventory(f.guestId)).toBe(false);
+        const saved = tripInput();
+        await (await open()).trips.createTrip(saved);
+        expect(await (await open()).trips.getTrip(saved.tripId)).toBeTruthy();
+      }
+      expect(restore).not.toHaveBeenCalled();
+      expect([...values.keys()].filter(key => key.includes("guest-composer-target"))).toEqual([]);
+      return;
+    }
+    const durable = [...values.entries()].find(([key]) => key.includes("guest-composer-target"))!;
+    expect(durable[1]).toContain(firstAccount);
+    const initialCopies = kind === "ready" ? 1 : 0;
+    const restarted = createCoordinator();
+    advanceAccountGeneration();
+    expect(hasActiveGuestInventory(f.guestId)).toBe(true);
+    await expect((await open()).trips.listTrips()).resolves.toEqual([]);
+    await expect((await open()).trips.createTrip(tripInput())).rejects.toThrow("GUEST_INVENTORY_FROZEN");
+    await expect((await open()).freezeForInventory()).rejects.toThrow("GUEST_INVENTORY_FREEZE_ACTIVE");
+    await expect(restarted.activateSession(input(secondAccount))).rejects.toThrow("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
+    expect(restore).toHaveBeenCalledTimes(initialCopies);
+    // Model a process exit after writing the same target Session, before the index commit.
+    await storage.setItem(`otr.mobile.session.v2.${firstAccount}`, JSON.stringify(input(firstAccount)));
+    await restarted.activateSession(input(firstAccount));
+    expect(copies).toEqual(Array.from({ length: initialCopies + 1 }, () => ({
+      accountId: firstAccount, operationId: JSON.parse(durable[1]).operationId,
+    })));
+    expect([...originals]).toEqual([[firstAccount, "b".repeat(64)]]);
+    expect(await f.files.listAttempts()).toEqual([]);
+    expect((await createAuthRepository(storage).readLocalAuthSnapshot()).principal)
+      .toEqual({ kind: "ACCOUNT", accountId: firstAccount });
+  },
+);
 
 it.each([
   "wrong migration name",
@@ -3261,7 +3414,7 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
   const bindEditorDrafts = vi.fn(adoptedDrafts.bindDuringInstall);
   const restoreComposer: typeof import("../repositories/captureDraftRepository").adoptCaptureDraftInventory =
     vi.fn(async (proof, auth) => {
-      await auth.assertPublished(proof);
+      await auth.assertSourceAuthorized(proof);
       await auth.assertTripReadable(trip.tripId);
       expect(auth.binding).toEqual(binding);
       expect(await auth.account()).toBe(binding.targetAccountId);

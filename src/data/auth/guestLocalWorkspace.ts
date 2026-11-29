@@ -1,9 +1,9 @@
-import type { CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
+import type { adoptCaptureDraftInventory, CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { isKnownGuestSqliteSchema } from "./guestSqliteSchema";
 import { guestTripDraftInventory } from "./guestTripDraftInventory";
 import { guestP1DraftInventory } from "./guestP1DraftInventory";
-import type { EmptyGuestSessionPreparation } from "./authSessionRepository";
+import type { EmptyGuestSessionPreparation, PrepareLocalGuestTarget } from "./authSessionRepository";
 import { readGuestTripP1Source } from "./guestTripP1Source";
 import { readGuestRegisteredFileQualification } from "./guestRegisteredFileQualification";
 import {
@@ -13,6 +13,7 @@ import {
 import { createGuestRecoveryFiles } from "./guestRecoveryFiles";
 import {
   assertGuestPublicationNotRequested,
+  hasGuestComposerTarget,
   hasGuestPublicationHold,
 } from "./guestPublicationHold";
 import {
@@ -22,7 +23,7 @@ import {
 import { createGuestCaptureInventory } from "./guestCaptureInventory";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { guestCaptureBindingSchema, readGuestCapturePreparation } from "./guestCapturePartition";
-import { prepareGuestInertCapture, readGuestCaptureRegistry } from "./guestInertCapturePreparation";
+import { assertGuestCaptureComposerTrips, guestCaptureComposerSha256, prepareGuestInertCapture, readGuestCaptureRegistry } from "./guestInertCapturePreparation";
 import { guestTripP1ProjectionV2Schema } from "./guestTripP1ProjectionV2";
 import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
 import { copyFrozenGuestSqlite } from "./guestCaptureRecoverySqlite";
@@ -193,7 +194,7 @@ export async function preparePublishedGuestSession(
 // One process-local fence across openers; publication recovery is a separate durable contract.
 const inventoryFreezes = new Map<string, { token: symbol; generation: number }>();
 export function hasActiveGuestInventory(localId: string) {
-  return inventoryFreezes.has(localId);
+  return inventoryFreezes.has(localId) || hasGuestComposerTarget(localId);
 }
 
 export function createGuestLocalWorkspaceOpener(deps: {
@@ -205,6 +206,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
   submissionReader?: ImportReaderFactory;
   assertNoGuestExternalFiles?(localId: string): Promise<void>;
   readCaptureDraftInventory?: typeof readCaptureDraftInventory;
+  adoptCaptureDraftInventory?: typeof adoptCaptureDraftInventory;
   verifyCaptureRecoveryTarget?(scope: { kind: "GUEST"; localId: string; generation: number }, binding: ReturnType<typeof guestCaptureBindingSchema.parse>): Promise<string>;
 }) {
   async function submissionReader() {
@@ -371,6 +373,13 @@ export function createGuestLocalWorkspaceOpener(deps: {
         async (database) => {
           await runMigrations(database);
           serializeDatabaseTransactions(database);
+          // A retained composer binding blocks writes while Guest reads remain available.
+          const run = database.runAsync.bind(database);
+          const guardedRun = (...args: Parameters<GuestDatabase["runAsync"]>) => {
+            if (hasGuestComposerTarget(localId)) return Promise.reject(Error("GUEST_INVENTORY_FROZEN"));
+            return run(...args);
+          };
+          database.runAsync = guardedRun as GuestDatabase["runAsync"];
         },
       );
       databases.set(localId, open);
@@ -436,9 +445,9 @@ export function createGuestLocalWorkspaceOpener(deps: {
       readCensus,
       readCaptureInventory,
       inspectPublicationRequests: recovery.inspectPublicationRequests,
-      // Empty is a strict current-schema qualification, never a data cleanup/adoption.
-      async prepareEmptySessionInstall(): Promise<EmptyGuestSessionPreparation> {
-        return withAccountApplyGate(async () => {
+      // The local install boundary requires an empty current-schema database.
+      async prepareEmptySessionInstall(target?: PrepareLocalGuestTarget): Promise<EmptyGuestSessionPreparation> {
+        const frozen = await withAccountApplyGate(async () => {
           await localOwner();
           assertGuestPublicationNotRequested(localId);
           if (inventoryFreezes.has(localId)) throw Error("GUEST_INVENTORY_FREEZE_ACTIVE");
@@ -503,8 +512,8 @@ export function createGuestLocalWorkspaceOpener(deps: {
             await assertEmpty();
             await localOwner();
             return {
-              release,
-              async qualify(lease) {
+              release, assertFrozen,
+              async qualify(lease: AccountTransitionLease) {
                 async function assertCurrent() {
                   await assertEmpty(lease);
                   assertGuestPublicationNotRequested(localId);
@@ -519,11 +528,50 @@ export function createGuestLocalWorkspaceOpener(deps: {
             throw error;
           }
         });
+        try {
+          await deps.assertNoGuestExternalFiles?.(localId);
+          const inventory = await deps.readCaptureDraftInventory?.({
+            accountId: localId, generation, assertCurrent: frozen.assertFrozen,
+          });
+          // A zero-Trip workspace can only retain unassigned composer material.
+          assertGuestCaptureComposerTrips(inventory, []);
+          const inventorySha256 = await guestCaptureComposerSha256(inventory, scope, 0);
+          if (inventory && inventorySha256) {
+            if (!target || !deps.adoptCaptureDraftInventory)
+              throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+            const reservation = await target.reserveComposer(inventorySha256);
+            const current = async () => {
+              await frozen.assertFrozen();
+              await reservation.assertCurrent();
+              await frozen.assertFrozen();
+            };
+            await deps.adoptCaptureDraftInventory(inventory, {
+              binding: { sourceGuestLocalId: localId, targetAccountId: target.accountId, adoptionId: reservation.operationId },
+              context: { accountId: target.accountId, generation },
+              async account() {
+                await current();
+                return target.accountId;
+              },
+              assertSourceGuest: current,
+              async assertSourceAuthorized(proof) {
+                await current();
+                if (await guestCaptureComposerSha256(proof, scope, 0) !== inventorySha256)
+                  throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+              },
+              async assertTripReadable() { throw Error("GUEST_CAPTURE_COMPOSER_TRIP_SCOPE"); },
+            });
+            await current();
+          }
+          return { release: frozen.release, qualify: frozen.qualify };
+        } catch (error) {
+          frozen.release();
+          throw error;
+        }
       },
       async freezeForInventory() {
         return withAccountApplyGate(async () => {
           await localOwner();
-          if (inventoryFreezes.has(localId)) throw Error("GUEST_INVENTORY_FREEZE_ACTIVE");
+          if (hasActiveGuestInventory(localId)) throw Error("GUEST_INVENTORY_FREEZE_ACTIVE");
           const token = Symbol("Guest inventory freeze");
           inventoryFreezes.set(localId, { token, generation });
           let released = false;
@@ -767,6 +815,9 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async adoptCaptureDraftInventory(...args) {
+    return (await import("../repositories/captureDraftRepository")).adoptCaptureDraftInventory(...args);
+  },
   async readCaptureDraftInventory(scope) {
     return (await import("../repositories/captureDraftRepository")).readCaptureDraftInventory(scope);
   },

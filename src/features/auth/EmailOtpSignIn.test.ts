@@ -206,3 +206,13 @@ it("waits for the native OTP modal to dismiss before cancelling the hosted Sheet
   expect(props.onCancel).toHaveBeenCalledOnce();
   expect(otp()).toBeUndefined();
 });
+
+it("tells a user with an interrupted local move how to finish from normal sign-in", async () => {
+  state.verify.mockResolvedValue({ status: "VERIFIED", session: { accessToken: "fixture" } });
+  props.onAuthenticated.mockRejectedValueOnce(Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED"));
+  render().find(node => node.type === "AppleButton")!.props.onPress();
+  await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
+  expect(render().find(node => node.props.accessibilityRole === "alert")?.props.children)
+    .toBe("auth.adoptionResume");
+  expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
+});

@@ -1,5 +1,10 @@
+import { z } from "zod";
+import { getAccountGeneration } from "./accountGeneration";
+import { noteGuestComposerTarget } from "./guestPublicationHold";
 import {
+  assertAccountRequestGeneration,
   assertAccountTransitionLease,
+  withAccountApplyGate,
   type AccountTransitionLease,
 } from "./accountRequestContext";
 import {
@@ -20,6 +25,13 @@ const legacySessionStorageKey = "otr.mobile.session.v1";
 const accountIndexStorageKey = "otr.mobile.accounts.v2";
 const accountSessionStorageKey = (userId: string) => `otr.mobile.session.v2.${userId}`;
 
+const guestComposerTargetKey = (localId: string) => `otr.mobile.guest-composer-target.v1.${localId}`;
+const guestComposerTargetSchema = z.strictObject({
+  targetAccountId: z.uuid(),
+  operationId: z.uuid(),
+  inventorySha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
 type AccountIndex = {
   activeUserId: string | null;
   accounts: AccountIdentity[];
@@ -38,6 +50,13 @@ export type EmptyGuestSessionPreparation = {
   qualify(lease: AccountTransitionLease): Promise<EmptyGuestSessionQualification>;
   release(): void;
 };
+export type PrepareLocalGuestTarget = Readonly<{
+  accountId: string;
+  reserveComposer(inventorySha256: string): Promise<{
+    operationId: string;
+    assertCurrent(): Promise<void>;
+  }>;
+}>;
 export type PreparedSessionInstall = {
   install(lease: AccountTransitionLease, signal?: AbortSignal): Promise<void>;
   release(): void;
@@ -45,6 +64,7 @@ export type PreparedSessionInstall = {
 };
 export type PrepareEmptyGuestSession = (
   localId: string,
+  target: PrepareLocalGuestTarget,
 ) => Promise<EmptyGuestSessionPreparation>;
 export type PublishedGuestSessionPreparation = {
   binding: GuestVerificationBinding;
@@ -262,6 +282,11 @@ export function createAuthRepository(
         throw Error("GUEST_LOCAL_SCOPE_REQUIRED");
     },
   });
+  async function readComposerTarget(localId: string) {
+    const target = await storage.getItem(guestComposerTargetKey(localId));
+    if (target !== null) noteGuestComposerTarget(localId);
+    return target;
+  }
   return {
     ...repository,
     async readCommittedLocalPrincipal(): Promise<LaunchIdentity | null> {
@@ -276,8 +301,10 @@ export function createAuthRepository(
       if ((await storage.getItem(legacySessionStorageKey)) !== null)
         throw new Error("SESSION_NOT_ADOPTED");
       const stored = await launch.readStoredIdentity();
-      if (stored?.kind === "GUEST" && index)
-        throw new Error("LOCAL_PRINCIPAL_RECOVERY_REQUIRED");
+      if (stored?.kind === "GUEST") {
+        if (index) throw new Error("LOCAL_PRINCIPAL_RECOVERY_REQUIRED");
+        await readComposerTarget(stored.localId);
+      }
       return stored ?? (index ? { kind: "SIGNED_OUT" } : null);
     },
     guestVerification,
@@ -285,6 +312,7 @@ export function createAuthRepository(
     // Only the owning zero-data reader may qualify installation under that gate.
     async prepareSessionInstall(session: LocalSession, signal?: AbortSignal) {
       if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+      const generation = getAccountGeneration();
       const candidate = JSON.parse(JSON.stringify(session)) as LocalSession;
       const principal = await launch.readStoredIdentity();
       if (
@@ -301,9 +329,16 @@ export function createAuthRepository(
         };
       if (!candidate.identity) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
       const localId = principal.localId;
+      const composerKey = guestComposerTargetKey(localId);
+      const originalComposerTarget = await readComposerTarget(localId);
+      if (originalComposerTarget !== null &&
+          guestComposerTargetSchema.parse(JSON.parse(originalComposerTarget)).targetAccountId !== candidate.identity.userId)
+        throw Error("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
       if (
         (await storage.getItem(`otr.mobile.guest-verification.v1.${localId}`)) !== null
       ) {
+        if (originalComposerTarget !== null)
+          throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
         if (!options.preparePublishedGuest)
           throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
         const prepared = await options.preparePublishedGuest(
@@ -343,7 +378,81 @@ export function createAuthRepository(
         };
       }
       if (!options.prepareEmptyGuest) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
-      const prepared = await options.prepareEmptyGuest(localId);
+      const identity = candidate.identity;
+      const claims = identityFromAccessToken(candidate.accessToken);
+      if (!identity.userId || (claims && claims.userId !== identity.userId))
+        throw Error("SESSION_IDENTITY_MISMATCH");
+      const sessionKey = accountSessionStorageKey(identity.userId);
+      const assertUncommittedGuest = async () => {
+        const current = await launch.readStoredIdentity();
+        if (current?.kind !== "GUEST" || current.localId !== localId ||
+            (await storage.getItem(accountIndexStorageKey)) !== null ||
+            (await storage.getItem(legacySessionStorageKey)) !== null ||
+            (await storage.getItem(`otr.mobile.guest-verification.v1.${localId}`)) !== null)
+          throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+      };
+      let composerReservation: string | null = null;
+      const prepared = await options.prepareEmptyGuest(localId, {
+        accountId: identity.userId,
+        reserveComposer(inventorySha256) {
+          return withAccountApplyGate(async () => {
+            if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+            assertAccountRequestGeneration({ accountId: localId, generation });
+            await assertUncommittedGuest();
+            assertAccountRequestGeneration({ accountId: localId, generation });
+            const raw = await readComposerTarget(localId);
+            const pin = raw === null ? guestComposerTargetSchema.parse({
+              targetAccountId: identity.userId, operationId: createGuestId(), inventorySha256,
+            }) : guestComposerTargetSchema.parse(JSON.parse(raw));
+            if (pin.targetAccountId !== identity.userId)
+              throw Error("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
+            if (pin.inventorySha256 !== inventorySha256)
+              throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+            const expected = raw ?? JSON.stringify(pin);
+            if (raw === null) {
+              if ((await storage.getItem(sessionKey)) !== null)
+                throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+              assertAccountRequestGeneration({ accountId: localId, generation });
+              async function readWrittenTarget() {
+                try {
+                  return await readComposerTarget(localId);
+                } catch (error) {
+                  // An unreadable outcome may have committed the target.
+                  noteGuestComposerTarget(localId);
+                  throw error;
+                }
+              }
+              try {
+                await storage.setItem(composerKey, expected);
+              } catch (error) {
+                try { await readWrittenTarget(); }
+                catch { /* The readback already kept the uncertain source frozen. */ }
+                throw error;
+              }
+              if (await readWrittenTarget() !== expected)
+                throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+            }
+            async function assertCurrent() {
+              if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+              await assertUncommittedGuest();
+              if ((await storage.getItem(composerKey)) !== expected)
+                throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+            }
+            await assertCurrent();
+            composerReservation = expected;
+            return { operationId: pin.operationId, assertCurrent };
+          });
+        },
+      }).catch((error: unknown) => {
+        if (originalComposerTarget !== null && error instanceof Error &&
+            error.message === "GUEST_ADOPTION_PREFLIGHT_REQUIRED")
+          throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+        throw error;
+      });
+      if (originalComposerTarget !== null && composerReservation === null) {
+        prepared.release();
+        throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+      }
       return {
         // A committed Guest-origin index cannot be rolled back by deleting its credential.
         retainSessionOnFailure: true as const,
@@ -355,29 +464,19 @@ export function createAuthRepository(
           assertNotCanceled();
           const assertGuest = async () => {
             assertAccountTransitionLease(lease);
-            const current = await launch.readStoredIdentity();
-            if (
-              current?.kind !== "GUEST" ||
-              current.localId !== localId ||
-              (await storage.getItem(accountIndexStorageKey)) !== null ||
-              (await storage.getItem(legacySessionStorageKey)) !== null ||
-              (await storage.getItem(`otr.mobile.guest-verification.v1.${localId}`)) !==
-                null
-            )
-              throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+            await assertUncommittedGuest();
+            if ((await storage.getItem(composerKey)) !== composerReservation)
+              throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
             assertAccountTransitionLease(lease);
           };
           await assertGuest();
-          const identity = candidate.identity!;
-          const claims = identityFromAccessToken(candidate.accessToken);
-          if (!identity.userId || (claims && claims.userId !== identity.userId))
-            throw Error("SESSION_IDENTITY_MISMATCH");
-          if ((await storage.getItem(accountSessionStorageKey(identity.userId))) !== null)
+          const existing = await storage.getItem(sessionKey);
+          if (existing !== null && (composerReservation === null ||
+              (JSON.parse(existing) as LocalSession).identity?.userId !== identity.userId))
             throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
           assertNotCanceled();
           const qualified = await prepared.qualify(lease);
           assertNotCanceled();
-          const sessionKey = accountSessionStorageKey(identity.userId);
           const sessionText = JSON.stringify(candidate);
           try {
             await assertGuest();
@@ -409,7 +508,9 @@ export function createAuthRepository(
     },
     async readLocalAuthSnapshot() {
       const session = await repository.readLocalSession();
-      return { session, principal: await launch.readLaunchIdentity(session) };
+      const principal = await launch.readLaunchIdentity(session);
+      if (principal.kind === "GUEST") await readComposerTarget(principal.localId);
+      return { session, principal };
     },
   };
 }

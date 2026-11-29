@@ -214,8 +214,8 @@ export async function readCaptureDraftInventory(scope: {
   return result;
 }
 
-// Called outside the Session lease. Auth qualifies this exact frozen proof against
-// the original PUBLISHED partition; this port creates no publication authority.
+// The owning Auth caller qualifies this frozen source before and after copying.
+// File restoration runs before the Session lease.
 export async function adoptCaptureDraftInventory(
   input: CaptureDraftInventory,
   auth: {
@@ -223,7 +223,7 @@ export async function adoptCaptureDraftInventory(
     context: AccountScope;
     account(): Promise<string>;
     assertSourceGuest(): Promise<void>;
-    assertPublished(proof: CaptureDraftInventory): Promise<void>;
+    assertSourceAuthorized(proof: CaptureDraftInventory): Promise<void>;
     assertTripReadable(tripId: string): Promise<void>;
   },
 ) {
@@ -259,7 +259,7 @@ export async function adoptCaptureDraftInventory(
       throw Error("CAPTURE_DRAFT_SOURCE_CHANGED");
   }
   await current();
-  await auth.assertPublished(inventorySchema.parse(JSON.parse(pinned)));
+  await auth.assertSourceAuthorized(inventorySchema.parse(JSON.parse(pinned)));
   await sourceCurrent();
   const tripIds = new Set(
     proof.files.flatMap((file) =>
@@ -316,7 +316,7 @@ export async function adoptCaptureDraftInventory(
     await auth.assertTripReadable(trip);
     await current();
   }
-  await auth.assertPublished(inventorySchema.parse(JSON.parse(pinned)));
+  await auth.assertSourceAuthorized(inventorySchema.parse(JSON.parse(pinned)));
   await sourceCurrent();
   // All external awaits are complete. Do not let a target edit become a restored marker.
   const destinationDrafts = [];

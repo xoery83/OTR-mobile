@@ -172,7 +172,7 @@ async function inventoryAdoption() {
       targetAccountId: a.target.accountId,
       adoptionId: randomUUID(),
     },
-    assertPublished: vi.fn(async (value: typeof proof) => {
+    assertSourceAuthorized: vi.fn(async (value: typeof proof) => {
       if (captureDraftInventoryCheckpoint(value).canonicalText !== pinned)
         throw Error("PARTITION_CHANGED");
     }),
@@ -202,7 +202,7 @@ it("restores all frozen composer slots into the normal target editor after cold 
   expect(result.drafts).toHaveLength(2);
   expect(JSON.parse(result.readback.canonicalText)).toMatchObject({ accountId: a.target.accountId });
   expect(result.readback.sha256).toMatch(/^[a-f0-9]{64}$/);
-  expect(a.auth.assertPublished).toHaveBeenCalledTimes(2);
+  expect(a.auth.assertSourceAuthorized).toHaveBeenCalledTimes(2);
   for (const [path, bytes] of [...storage.files]) {
     storage.files.delete(path);
     storage.files.set(path.replace(storage.root, "file:///cold/Documents"), bytes);
@@ -259,7 +259,7 @@ it("inventories valid orphan originals and copies them without treating pending 
 it("requires original publication and frozen source pins before target restore", async () => {
   await draft();
   const a = await inventoryAdoption();
-  a.auth.assertPublished.mockRejectedValueOnce(Error("PUBLICATION_UNVERIFIED"));
+  a.auth.assertSourceAuthorized.mockRejectedValueOnce(Error("PUBLICATION_UNVERIFIED"));
   await expect(a.restore()).rejects.toThrow("PUBLICATION_UNVERIFIED");
   expect(
     [...storage.files.keys()].some((path) =>
@@ -289,8 +289,8 @@ it("retains unrecognized draft metadata as uncovered instead of silently adoptin
 
 it("refuses a late target edit during final publication readback without overwriting it", async () => {
   await draft(); const a = await inventoryAdoption();
-  a.auth.assertPublished.mockImplementationOnce(async () => {});
-  a.auth.assertPublished.mockImplementationOnce(async () => {
+  a.auth.assertSourceAuthorized.mockImplementationOnce(async () => {});
+  a.auth.assertSourceAuthorized.mockImplementationOnce(async () => {
     saveCaptureDraft(a.target, { editorText: "Keep target edit", items: [], selecting: false, error: null });
   });
   await expect(a.restore()).rejects.toThrow("RESTORE_UNCONFIRMED");
@@ -302,8 +302,8 @@ it("pins actual destination bytes and rejects invalid UTF-8 instead of hashing r
   await draft();
   saveCaptureDraft(owner, { editorText: "Original \ufffd", items: [], selecting: false, error: null });
   const a = await inventoryAdoption();
-  a.auth.assertPublished.mockImplementationOnce(async () => {});
-  a.auth.assertPublished.mockImplementationOnce(async () => {
+  a.auth.assertSourceAuthorized.mockImplementationOnce(async () => {});
+  a.auth.assertSourceAuthorized.mockImplementationOnce(async () => {
     const path = [...storage.files.keys()].find(path => path.includes(`/import-drafts/${a.target.accountId}/`) && path.endsWith(".json"))!;
     const bytes = storage.files.get(path)!;
     const offset = bytes.findIndex((byte, i) => byte === 0xef && bytes[i + 1] === 0xbf && bytes[i + 2] === 0xbd);

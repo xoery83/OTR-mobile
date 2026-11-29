@@ -24,14 +24,14 @@ const authRepository = createAuthRepository(secureStoreAdapter, createUuid, {
       require("./guestLocalWorkspace") as typeof import("./guestLocalWorkspace");
     return preparePublishedGuestSession(localId, targetAccountId, signal);
   },
-  async prepareEmptyGuest(localId) {
+  async prepareEmptyGuest(localId, target) {
     // Lazy evaluation preserves the existing Auth/workspace dependency boundary.
     const { openGuestLocalWorkspace } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       require("./guestLocalWorkspace") as typeof import("./guestLocalWorkspace");
     const workspace = await openGuestLocalWorkspace();
     if (workspace.scope.localId !== localId) throw Error("GUEST_LOCAL_SCOPE_CHANGED");
-    return workspace.prepareEmptySessionInstall();
+    return workspace.prepareEmptySessionInstall(target);
   },
 });
 
