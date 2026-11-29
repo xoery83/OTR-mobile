@@ -144,9 +144,10 @@ target revision for ordinary Save CAS. No additional runtime condition.
 
 An explicitly selected release mounts ordinary v2 and read-only v1 status and
 receipt over the same immutable PostgreSQL journal. The finite QA runtime is
-selected only when the ordinary release is unselected. Before switching a host
-to the ordinary release, the Hosted writer checks the effective legacy window
-and reconciles any unfinished v1 attempt through its existing finite route.
-Keep that deployment on the existing route until each in-flight v1 attempt is
-terminal. The release runtime has no v1 mutation port. The database policy,
-normal Account checks, exact grant binding and transaction fences still apply.
+selected only when the ordinary release is unselected. Keep the existing route
+until the Hosted writer verifies that the finite window is closed, its legacy
+flags and scope are retired, and every unfinished v1 attempt has reached a
+terminal state through its existing route. Select the ordinary release only
+after those checks pass. The release runtime has no v1 mutation port. The
+database policy, normal Account checks, exact grant binding and transaction
+fences still apply.
