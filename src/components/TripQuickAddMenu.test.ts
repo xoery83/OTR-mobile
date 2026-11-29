@@ -54,7 +54,7 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
-  useWindowDimensions: () => ({ width: 402, fontScale: 1 }),
+  useWindowDimensions: () => ({ fontScale: 1 }),
   Modal: (p: any) => {
     state.modalProps = p;
     return p.visible ? createElement("div", null, p.children) : null;
