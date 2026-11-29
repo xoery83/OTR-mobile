@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { guestAdoptionStatusV2RequestSchema, validateGuestAdoptionReceiptV2 } from "@/domain/auth/guestAdoptionReceiptV2";
+import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
 import { noteGuestPublicationRequested } from "./guestPublicationHold";
 import { guestAdoptionPublicationV2RequestSchema } from "../api/guestAdoptionContracts";
@@ -39,6 +41,14 @@ export const guestCaptureRestoredSchema = guestCaptureMappedSchema.extend({
 const requestedSchema = guestAdoptionPublicationV2RequestSchema.extend({
   checkpoint: z.literal("PUBLISH_REQUESTED"),
   preparationSha256: coreHash,
+});
+const cancellationRequestedSchema = guestAdoptionStatusV2RequestSchema.extend({
+  checkpoint: z.literal("CANCEL_REQUESTED"),
+  preparationSha256: coreHash,
+});
+const cancelledSchema = cancellationRequestedSchema.extend({
+  checkpoint: z.literal("CANCELLED"),
+  receiptSha256: coreHash,
 });
 type Mapped = z.infer<typeof guestCaptureMappedSchema>;
 type Prepared = Awaited<ReturnType<typeof readGuestCapturePreparation>>;
@@ -88,14 +98,14 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
     await deps.assertCurrent();
     if (await deps.files.read(id, name) !== text) throw Error("GUEST_CAPTURE_WRITE_UNCONFIRMED");
   }
-  async function load() {
+  async function load(allowCancellation = false) {
     const raw = await deps.files.read(id, "prepared");
     if (raw === null) throw Error("GUEST_CAPTURE_PREPARATION_REQUIRED");
     const prepared = await readGuestCapturePreparation(JSON.parse(raw));
     assertBinding(prepared.preparation);
     if (canonical(prepared.preparation) !== raw) throw Error("GUEST_CAPTURE_NONCANONICAL");
-    if (await deps.files.read(id, "cancelled") !== null ||
-        await deps.files.read(id, "cancellation-receipt") !== null)
+    if (!allowCancellation && (await deps.files.read(id, "cancelled") !== null ||
+        await deps.files.read(id, "cancellation-receipt") !== null))
       throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
     return { ...prepared, preparationSha256: await guestCaptureDigest(raw), raw };
   }
@@ -116,10 +126,10 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       return { prepared, mapped: await readMapped(prepared) };
     });
   }
-  async function readPublicationRequest(prepared: Awaited<ReturnType<typeof load>>) {
+  async function readPublicationRequest(prepared: Awaited<ReturnType<typeof load>>, trackHold = true) {
     const raw = await deps.files.read(id, "publish-requested");
     if (raw === null) return null;
-    noteGuestPublicationRequested(binding.sourceGuestLocalId);
+    if (trackHold) noteGuestPublicationRequested(binding.sourceGuestLocalId);
     const value = requestedSchema.parse(JSON.parse(raw));
     assertBinding(value);
     if (canonical(value) !== raw || value.preparationSha256 !== prepared.preparationSha256 ||
@@ -139,23 +149,108 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
     }
     return { preparation: prepared.preparation, mapped, restored };
   }
+  function expectedCancellation(prepared: Pick<Prepared, "preparation">) {
+    return guestAdoptionStatusV2RequestSchema.parse({
+      ...binding, contractVersion: 2, inventorySha256: prepared.preparation.inventorySha256,
+    });
+  }
+  async function validateCancellation(
+    raw: unknown, prepared: Pick<Prepared, "preparation"> & { preparationSha256: string },
+    requested: Awaited<ReturnType<typeof readPublicationRequest>>,
+  ) {
+    const receipt = await validateGuestAdoptionReceiptV2(raw, expectedCancellation(prepared), tripCoreSha256Hex);
+    if (receipt.outcome !== "CANCELLED") throw Error("GUEST_ADOPTION_CANCELLATION_OUTCOME_INVALID");
+    const mustMatchPreparation = requested !== null || receipt.preparationSha256 !== null;
+    if ((mustMatchPreparation && receipt.preparationSha256 !== prepared.preparationSha256) ||
+        (requested && receipt.planSha256 !== requested.planSha256))
+      throw Error("GUEST_ADOPTION_CANCELLATION_CHECKPOINT_MISMATCH");
+    return receipt;
+  }
+  // Owning startup scans already hold the Account gate. Never acquire it here.
+  async function readLocalStatusWithinGate() {
+    await deps.assertCurrent();
+    const prepared = await load(true);
+    const requested = await readPublicationRequest(prepared, false);
+    const snapshot = await readLocalSnapshot(prepared);
+    const [rawCancelRequest, rawReceipt, rawCancelled] = await Promise.all([
+      deps.files.read(id, "cancel-requested"),
+      deps.files.read(id, "cancellation-receipt"),
+      deps.files.read(id, "cancelled"),
+    ]);
+    if (rawCancelled === null && (requested || rawCancelRequest !== null || rawReceipt !== null))
+      noteGuestPublicationRequested(binding.sourceGuestLocalId);
+    if (!requested && snapshot.mapped)
+      throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
+    if (requested && snapshot.mapped && requested.planSha256 !== snapshot.mapped.planSha256)
+      throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
+    const cancellation = cancellationRequestedSchema.parse({
+      ...expectedCancellation(prepared), checkpoint: "CANCEL_REQUESTED",
+      preparationSha256: prepared.preparationSha256,
+    });
+    if (rawCancelRequest !== null && rawCancelRequest !== canonical(cancellation))
+      throw Error("GUEST_ADOPTION_CANCELLATION_CHECKPOINT_MISMATCH");
+    let cancellationReceipt = null;
+    if (rawReceipt !== null) {
+      if (rawCancelRequest === null || snapshot.mapped)
+        throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+      cancellationReceipt = await validateCancellation(JSON.parse(rawReceipt), prepared, requested);
+      if (canonical(cancellationReceipt) !== rawReceipt)
+        throw Error("GUEST_CAPTURE_NONCANONICAL");
+    }
+    if (rawCancelled !== null && (!cancellationReceipt ||
+        rawCancelled !== canonical(cancelledSchema.parse({
+          ...cancellation, checkpoint: "CANCELLED", receiptSha256: cancellationReceipt.receiptSha256,
+        }))))
+      throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+    await deps.assertCurrent();
+    return { ...snapshot, requested, cancelRequested: rawCancelRequest !== null,
+      cancellationReceipt, cancelled: rawCancelled !== null, preparationSha256: prepared.preparationSha256 };
+  }
   const api = {
     // Readback is recovery material only; it does not issue a fresh authority proof.
     read: () => pinned(async () => readLocalSnapshot(await load())),
-    // Owning startup scans already hold the Account gate. Never acquire it here.
-    async readLocalStatusWithinGate() {
-      await deps.assertCurrent();
-      const prepared = await load();
-      const requested = await readPublicationRequest(prepared);
-      const snapshot = await readLocalSnapshot(prepared);
-      if (!requested && snapshot.mapped) {
+    readLocalStatus: () => pinned(readLocalStatusWithinGate),
+    readLocalStatusWithinGate,
+    async beginCancellation(assertAuthorizedWithinGate: () => Promise<void>) {
+      return pinned(async () => {
+        const local = await readLocalStatusWithinGate();
+        if (local.cancelRequested || local.mapped) return false;
+        const marker = cancellationRequestedSchema.parse({
+          ...expectedCancellation(local),
+          checkpoint: "CANCEL_REQUESTED",
+          preparationSha256: local.preparationSha256,
+        });
+        await assertAuthorizedWithinGate();
+        // Only a successful creator may dispatch; an uncertain local write is read-only recovery.
         noteGuestPublicationRequested(binding.sourceGuestLocalId);
-        throw Error("GUEST_CAPTURE_PUBLICATION_REQUIRED");
-      }
-      if (requested && snapshot.mapped && requested.planSha256 !== snapshot.mapped.planSha256)
-        throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
-      await deps.assertCurrent();
-      return { ...snapshot, requested };
+        await deps.files.create(id, "cancel-requested", canonical(marker));
+        if (await deps.files.read(id, "cancel-requested") !== canonical(marker))
+          throw Error("GUEST_CAPTURE_WRITE_UNCONFIRMED");
+        return true;
+      });
+    },
+    recordServerCancellation(raw: unknown) {
+      return pinned(async () => {
+        const local = await readLocalStatusWithinGate();
+        if (!local.cancelRequested || local.mapped)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+        const receipt = await validateCancellation(raw, local, local.requested);
+        await immutable("cancellation-receipt", receipt);
+        return receipt;
+      });
+    },
+    finishServerCancellation(assertRevokedWithinGate: () => Promise<void>) {
+      return pinned(async () => {
+        const local = await readLocalStatusWithinGate();
+        if (!local.cancellationReceipt)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+        await assertRevokedWithinGate();
+        await immutable("cancelled", cancelledSchema.parse({
+          ...expectedCancellation(local), checkpoint: "CANCELLED",
+          preparationSha256: local.preparationSha256,
+          receiptSha256: local.cancellationReceipt.receiptSha256,
+        }));
+      });
     },
     async prepare(input: unknown) {
       await deps.assertCurrent();
@@ -163,14 +258,33 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
       assertBinding(result.preparation);
       await deps.assertCurrent();
       return pinned(async () => {
-        for (const other of await deps.files.listAttempts())
-          if (other !== id && await deps.files.read(other, "prepared") !== null)
-            throw Error("GUEST_CAPTURE_OTHER_ATTEMPT_REQUIRES_RECONCILIATION");
+        for (const other of await deps.files.listAttempts()) {
+          if (other === id) continue;
+          const previous = await deps.files.read(other, "prepared");
+          if (previous === null) continue;
+          if (await deps.files.read(other, "cancel-requested") !== null &&
+              await deps.files.read(other, "cancelled") !== null) {
+            const previousBinding = guestCaptureBindingSchema.strip().parse(JSON.parse(previous));
+            if (previousBinding.sourceGuestLocalId !== binding.sourceGuestLocalId ||
+                previousBinding.adoptionId !== other)
+              throw Error("GUEST_CAPTURE_RECOVERY_SCOPE");
+            const previousStatus = await createGuestCaptureAdoptionCheckpoint({
+              ...deps, binding: previousBinding,
+            }).readLocalStatusWithinGate();
+            if (previousStatus.cancelled) continue;
+          }
+          throw Error("GUEST_CAPTURE_OTHER_ATTEMPT_REQUIRES_RECONCILIATION");
+        }
         await immutable("prepared", result.preparation);
         return { preparation: result.preparation, preparationSha256: await guestCaptureDigest(canonical(result.preparation)) };
       });
     },
-    publicationRequest: () => pinned(async () => readPublicationRequest(await load())),
+    publicationRequest: () => pinned(async () => {
+      const requested = await readPublicationRequest(await load());
+      if (!requested && await deps.files.read(id, "cancel-requested") !== null)
+        throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
+      return requested;
+    }),
     beginPublication(input: unknown, preparationSha256: string, assertFrozenBeforePublication?: () => Promise<void>) {
       const request = guestAdoptionPublicationV2RequestSchema.parse(input);
       assertBinding(request);
@@ -180,6 +294,8 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
             prepared.preparation.inventorySha256 !== request.inventorySha256)
           throw Error("GUEST_CAPTURE_PUBLICATION_MISMATCH");
         const prior = await readPublicationRequest(prepared);
+        if (await deps.files.read(id, "cancel-requested") !== null)
+          throw Error("GUEST_CAPTURE_CANCELLATION_RECONCILIATION_REQUIRED");
         if (prior) {
           if (canonical(prior) !== canonical(request)) throw Error("GUEST_CAPTURE_IMMUTABLE_CONFLICT");
           return false;

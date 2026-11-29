@@ -215,7 +215,7 @@ it("allows an inert Capture checkpoint to reopen, then holds Guest after the dur
   }));
   expect(await f.open().inspectPublicationRequests()).toEqual([]);
   expect(await f.open().inspectPendingAttempts()).toEqual({
-    legacy: [], capture: { binding: { adoptionId, sourceGuestLocalId, targetAccountId }, publicationRequested: true },
+    legacy: [], capture: { binding: { adoptionId, sourceGuestLocalId, targetAccountId }, publicationRequested: true, cancelRequested: false },
   });
   expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
   expect(await f.open().inspectPreparedAttempts()).toEqual([]);
@@ -223,6 +223,25 @@ it("allows an inert Capture checkpoint to reopen, then holds Guest after the dur
   await expect(f.open().read(capture.adoptionId)).rejects.toThrow("CAPTURE_VERSION_REQUIRED");
 });
 
+it("holds an original v2 cancellation without a publication marker", async () => {
+  const f = fixture();
+  const capture = capturePreparation(f.scope.localId);
+  const { adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256 } = capture;
+  await f.files.create(adoptionId, "prepared", canonical(capture));
+  await f.files.create(adoptionId, "cancel-requested", canonical({
+    adoptionId, sourceGuestLocalId, targetAccountId, inventorySha256,
+    contractVersion: 2, checkpoint: "CANCEL_REQUESTED",
+    preparationSha256: hash(canonical(capture)),
+  }));
+  expect(await f.open().inspectPendingAttempts()).toEqual({
+    legacy: [], capture: {
+      binding: { adoptionId, sourceGuestLocalId, targetAccountId },
+      publicationRequested: false,
+      cancelRequested: true,
+    },
+  });
+  expect(hasGuestPublicationHold(f.scope.localId)).toBe(true);
+});
 it("does not fall back to an active legacy attempt when Capture recovery exists", async () => {
   const f = fixture();
   await f.open().prepare(preparation(f.scope.localId));

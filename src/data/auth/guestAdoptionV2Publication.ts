@@ -4,7 +4,8 @@ import type { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { canonicalGuestCapture, guestCaptureDigest } from "./guestCapturePartition";
 
 type Checkpoint = ReturnType<typeof createGuestCaptureAdoptionCheckpoint>;
-type Transport = ReturnType<typeof createGuestAdoptionTransport>["v2"];
+type Transport = Pick<ReturnType<typeof createGuestAdoptionTransport>["v2"],
+  "preflight" | "stage" | "publish" | "status" | "receipt">;
 
 // Reuse the owning immutable checkpoint and the original finite in-app transport.
 // The caller freezes the Guest source and owns current Session verification.

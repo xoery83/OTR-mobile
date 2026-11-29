@@ -24,6 +24,20 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
   const recovery = await openGuestAdoptionRecovery(scope);
   const { legacy: attempts, capture } = await recovery.inspectPendingAttempts();
   current();
+  if (capture?.cancelRequested) {
+    const { openGuestCaptureCancellation } = await import("./guestCaptureCancellation");
+    const cancellation = await openGuestCaptureCancellation(capture.binding, signal);
+    current();
+    const outcome = await cancellation.reconcile();
+    current();
+    if (outcome === "CANCELLED") {
+      await recovery.inspectPublicationRequests();
+      current();
+      return null;
+    }
+    if (!capture.publicationRequested)
+      throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");
+  }
   if (capture?.publicationRequested) {
     if (hasActiveGuestInventory(scope.localId))
       throw Error("GUEST_ADOPTION_RECOVERY_REQUIRED");

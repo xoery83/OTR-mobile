@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { getAccountGeneration } from "./accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 import { readPendingGuestAdoption } from "./pendingGuestAdoption";
 import { createAuthRepository } from "./authSessionRepository";
-const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn() }));
+const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn(), reconcile: vi.fn(), openingCancellation: vi.fn() }));
 vi.mock("./guestTripP1Adoption", () => ({ prepareGuestTripP1Adoption: prepared.resume }));
 const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), read: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
 vi.mock("./authRepository", () => ({ clearLocalSession: vi.fn(), readCommittedLocalPrincipal: m.principal, guestVerificationSession: { read: m.read, revoke: m.revoke } }));
@@ -13,6 +13,12 @@ vi.mock("./guestAdoptionRecovery", () => ({ openGuestAdoptionRecovery: async () 
 }), inspectPublicationRequests: m.inspect, recordServerCancellation: m.record, finishServerCancellation: m.finish }) }));
 vi.mock("./guestLocalWorkspace", () => ({ hasActiveGuestInventory: m.frozen }));
 vi.mock("./guestAdoptionTransport", () => ({ createGuestAdoptionTransport: () => ({ status: m.status, receipt: m.receipt, cancel: m.cancel }) }));
+vi.mock("./guestCaptureCancellation", () => ({
+  async openGuestCaptureCancellation() {
+    await prepared.openingCancellation();
+    return { reconcile: prepared.reconcile };
+  },
+}));
 beforeEach(() => { vi.resetAllMocks(); prepared.inspect.mockResolvedValue([]); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 function fixture() {
@@ -40,6 +46,31 @@ it("routes an original Capture request to Session recovery without starting lega
   expect(prepared.resume).not.toHaveBeenCalled();
   expect(m.status).not.toHaveBeenCalled();
   expect(m.cancel).not.toHaveBeenCalled();
+});
+it("reconciles the saved v2 cancellation on restart without any new legacy send", async () => {
+  const f = fixture();
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
+  const binding = { sourceGuestLocalId, targetAccountId, adoptionId };
+  m.inspect.mockResolvedValue([]);
+  prepared.capture.mockReturnValue({ binding, cancelRequested: true, publicationRequested: false });
+  prepared.reconcile.mockRejectedValueOnce(Error("V2_UNKNOWN")).mockResolvedValueOnce("CANCELLED");
+  await expect(readPendingGuestAdoption(f.signal)).rejects.toThrow("V2_UNKNOWN");
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
+  expect(prepared.reconcile).toHaveBeenCalledTimes(2);
+  expect(m.cancel).not.toHaveBeenCalled();
+  expect(m.revoke).not.toHaveBeenCalled();
+});
+it("does not reconcile a cancellation after the reader's generation changes", async () => {
+  const f = fixture();
+  const { sourceGuestLocalId, targetAccountId, adoptionId } = f.preparation;
+  m.inspect.mockResolvedValue([]);
+  prepared.capture.mockReturnValue({
+    binding: { sourceGuestLocalId, targetAccountId, adoptionId },
+    cancelRequested: true, publicationRequested: false,
+  });
+  prepared.openingCancellation.mockImplementationOnce(async () => advanceAccountGeneration());
+  await expect(readPendingGuestAdoption(f.signal)).rejects.toThrow("Account changed");
+  expect(prepared.reconcile).not.toHaveBeenCalled();
 });
 it("reads the original target/attempt after restart without preflight or publication", async () => {
   const f = fixture();

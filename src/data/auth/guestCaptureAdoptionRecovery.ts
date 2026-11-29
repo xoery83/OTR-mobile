@@ -26,7 +26,7 @@ export function createGuestCaptureAdoptionRecovery(deps: {
   assertFrozenBeforePublication?(): Promise<void>;
   files: GuestRecoveryFiles;
   qualification: Omit<GuestAdoptionV2RecoveryPorts, "assertCurrent">;
-  transport?: ReturnType<typeof createGuestAdoptionTransport>["v2"];
+  transport?: Omit<ReturnType<typeof createGuestAdoptionTransport>["v2"], "cancel">;
   readOriginalPublication?(preparation: GuestCapturePreparation): Promise<{
     receipt: unknown; planSha256: string;
   }>;

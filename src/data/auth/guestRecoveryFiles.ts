@@ -9,6 +9,7 @@ const checkpoints = new Set<GuestRecoveryCheckpoint>([
   "prepared",
   "publish-requested",
   "cancelled",
+  "cancel-requested",
   "cancellation-receipt",
   "capture-mapped",
   "capture-restored",

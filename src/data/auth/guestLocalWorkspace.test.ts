@@ -3138,7 +3138,7 @@ it("runs the v2 login factory against the original Guest and target SQLite with 
     async openTarget() { return target; },
     targetFiles: submissionReader,
     transport: () => ({
-      v2: { preflight: forbidden, stage: forbidden, publish: forbidden, status, receipt: recoverReceipt },
+      v2: { preflight: forbidden, stage: forbidden, publish: forbidden, cancel: forbidden, status, receipt: recoverReceipt },
       targetReads: {
         scope, async account() { return scope.accountId; },
         async ensureProfile() { return null as never; },

@@ -151,13 +151,13 @@ export function createGuestAdoptionTransport(
     }
   }
   const wire = options.fetchImplementation ?? fetch;
-  const clientFor = (maxResponseBytes: number, timeoutMs = options.timeoutMs) =>
+  const clientFor = (maxResponseBytes: number, timeoutMs = options.timeoutMs, accessTokenProvider = token) =>
     createApiClient({
       ...options,
       timeoutMs,
       maxResponseBytes,
       assertRequestCurrent: assertGeneration,
-      accessTokenProvider: token,
+      accessTokenProvider,
       fetchImplementation: async (input, init) => {
         await assertGuest();
         assertGeneration();
@@ -166,6 +166,11 @@ export function createGuestAdoptionTransport(
     });
   const client = clientFor(8192);
   const receiptClient = clientFor(1048576);
+  const v2CancellationClient = clientFor(1048576, options.timeoutMs, async forceRefresh => {
+    // Only the subsequent status read may refresh a rejected credential.
+    if (forceRefresh) throw Error("GUEST_CAPTURE_CANCELLATION_OUTCOME_UNKNOWN");
+    return token(false);
+  });
   // Wait for the Backend's bounded 60s publication before treating the result as UNKNOWN.
   const publicationClient = clientFor(1048576, options.timeoutMs ?? 65000);
   function assertBinding(input: z.infer<typeof bindingSchema>) {
@@ -326,6 +331,21 @@ export function createGuestAdoptionTransport(
         if (canonical(guestAdoptionStatusV2RequestSchema.strip().parse(result)) !== canonical(request))
           throw Error("GUEST_ADOPTION_RESPONSE_MISMATCH");
         return result;
+      },
+      async cancel(raw: unknown) {
+        const request = guestAdoptionStatusV2RequestSchema.parse(raw);
+        assertBinding(request);
+        await assertGuest();
+        const result = await v2CancellationClient.post("/v1/auth/guest-adoptions/cancel", request,
+          guestAdoptionReceiptV2Schema, {
+            [guestAdoptionContractVersionHeader]: "2",
+            "Idempotency-Key": binding.adoptionId,
+          });
+        const receipt = await validateGuestAdoptionReceiptV2(result, request, tripCoreSha256Hex);
+        await assertGuest();
+        if (receipt.outcome !== "CANCELLED")
+          throw Error("GUEST_ADOPTION_CANCELLATION_OUTCOME_INVALID");
+        return receipt;
       },
       async receipt(raw: unknown) {
         const request = guestAdoptionReceiptV2RequestSchema.parse(raw);

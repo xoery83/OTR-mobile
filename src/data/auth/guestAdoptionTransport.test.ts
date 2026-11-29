@@ -544,3 +544,38 @@ it("queries the retained Core Operation with the provisional target and keeps Gu
   expect(f.wire).toHaveBeenCalledOnce();
   await f.assertGuest();
 });
+
+it("uses the original v2 binding and idempotency key for server cancellation", async () => {
+  const f = await fixture();
+  const expected = { ...f.statusRequest, contractVersion: 2 as const };
+  const { coreHashValue } = await import("@/domain/trip/tripCoreV2Read");
+  const { tripCoreSha256Hex } = await import("../repositories/tripCoreSha256");
+  const body = {
+    ...expected, schemaId: "otr.auth.guest-adoption-receipt/2" as const,
+    outcome: "CANCELLED" as const, receiptId: randomUUID(), grantId: randomUUID(),
+    policyVersion: "ISOLATED", recordedAt: "2026-11-29T00:00:00Z",
+    preparationSha256: null, planSha256: null,
+  };
+  const receipt = { ...body, receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v2", body, tripCoreSha256Hex) };
+  f.wire.mockImplementationOnce(async (url, init) => {
+    expect(String(url)).toBe("https://api.example.test/v1/auth/guest-adoptions/cancel");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-OTR-Guest-Adoption-Version")).toBe("2");
+    expect(headers.get("Idempotency-Key")).toBe(expected.adoptionId);
+    expect(JSON.parse(init?.body as string)).toEqual(expected);
+    return Response.json(receipt);
+  });
+  await expect(f.transport.v2.cancel(expected)).resolves.toEqual(receipt);
+  f.wire.mockResolvedValueOnce(Response.json({ ...receipt, receiptSha256: "0".repeat(64) }));
+  await expect(f.transport.v2.cancel(expected)).rejects.toThrow("V2_RECEIPT_HASH_MISMATCH");
+  await f.assertGuest();
+});
+
+it("does not re-dispatch a v2 cancel POST after a rejected credential", async () => {
+  const f = await fixture();
+  f.wire.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await expect(f.transport.v2.cancel({ ...f.statusRequest, contractVersion: 2 })).rejects.toThrow();
+  expect(f.wire).toHaveBeenCalledOnce();
+  expect(f.refresh).not.toHaveBeenCalled();
+  await f.assertGuest();
+});
