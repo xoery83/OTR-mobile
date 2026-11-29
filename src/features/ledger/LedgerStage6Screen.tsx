@@ -50,6 +50,7 @@ import PagerView from "react-native-pager-view";
 
 import { useTripView } from "@/features/day-feed/TripViewContext";
 import { AppIcon } from "@/components/AppIcon";
+import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { visual as cv } from "@/ui/visual";
 import { GlobalMenu } from "@/components/GlobalMenu";
 import {
@@ -1492,7 +1493,6 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                             <JourneyRow
                               item={item}
                               key={item.journeyId}
-                              largeText={largeText}
                               onPress={() => openJourneyLedger(item.journeyId)}
                             />
                           ))}
@@ -1755,7 +1755,6 @@ export function LedgerJourneyPickerFields({
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const largeText = useWindowDimensions().fontScale > 1.5;
   const dismissal = useSheetScrollDismissal(hosted);
   return (
     <View style={styles.picker}>
@@ -1798,7 +1797,6 @@ export function LedgerJourneyPickerFields({
               busy={selecting}
               disabled={disabled || selectingJourneyId !== null}
               item={item}
-              largeText={largeText}
               onPress={() => onChoose(item)}
               selected={selected}
             />
@@ -1814,14 +1812,12 @@ function JourneyRow({
   busy = false,
   disabled = false,
   item,
-  largeText,
   onPress,
   selected = false,
 }: {
   busy?: boolean;
   disabled?: boolean;
   item: ReturnType<typeof journeyPickerSections>[number]["data"][number];
-  largeText: boolean;
   onPress: () => void;
   selected?: boolean;
 }) {
@@ -1829,7 +1825,8 @@ function JourneyRow({
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   return (
-    <Pressable
+    <TripChoiceRow
+      title={item.title}
       accessibilityLabel={t("ledger.journeyDescription", {
         title: item.title,
         dates: formatLedgerDateRange(item.startDate, item.endDate),
@@ -1843,39 +1840,22 @@ function JourneyRow({
         ),
         selected: selected ? t("ledger.selectedDescription") : "",
       })}
-      accessibilityRole="button"
-      accessibilityState={{ selected, busy }}
+      selected={selected}
+      busy={busy}
       disabled={disabled}
       onPress={onPress}
-      style={[
-        styles.journeyRow,
-        selected && styles.selectedJourneyRow,
-        largeText && styles.stack,
-      ]}
+      status={<JourneyStatusTag status={item.status} />}
     >
-      <View style={styles.grow}>
-        <Text maxFontSizeMultiplier={2} numberOfLines={2} style={styles.rowTitle}>
-          {item.title}
+      <View style={styles.journeyMetaLine}>
+        <Text maxFontSizeMultiplier={2} style={styles.meta}>
+          {formatLedgerDateRange(item.startDate, item.endDate)}
         </Text>
-        <View style={styles.journeyMetaLine}>
-          <Text maxFontSizeMultiplier={2} style={styles.meta}>
-            {formatLedgerDateRange(item.startDate, item.endDate)}
-          </Text>
-          <AppIcon color={colors.textSecondary} name="person.2.fill" size={12} />
-          <Text maxFontSizeMultiplier={2} style={styles.meta}>
-            {item.memberCount}
-          </Text>
-        </View>
+        <AppIcon color={colors.textSecondary} name="person.2.fill" size={12} />
+        <Text maxFontSizeMultiplier={2} style={styles.meta}>
+          {item.memberCount}
+        </Text>
       </View>
-      <View style={styles.journeyStatusColumn}>
-        <JourneyStatusTag status={item.status} />
-        {busy ? (
-          <ActivityIndicator />
-        ) : selected ? (
-          <AppIcon color={colors.accent} name="checkmark" />
-        ) : null}
-      </View>
-    </Pressable>
+    </TripChoiceRow>
   );
 }
 
@@ -2399,24 +2379,12 @@ const createStyles = (colors: UiColors) => {
       paddingTop: 12,
       textTransform: "uppercase",
     },
-    journeyRow: {
-      alignItems: "center",
-      backgroundColor: colors.surface,
-      borderBottomColor: colors.separator,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      flexDirection: "row",
-      gap: 12,
-      minHeight: 68,
-      padding: 14,
-    },
-    selectedJourneyRow: { backgroundColor: colors.selected },
     journeyMetaLine: {
       alignItems: "center",
       flexDirection: "row",
       gap: 5,
       marginTop: 4,
     },
-    journeyStatusColumn: { alignItems: "flex-end", gap: 8 },
     journeyStatusTag: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3 },
     journeyStatusText: { fontSize: 10, fontWeight: "800" },
     activeStatus: { backgroundColor: colors.successSurface },

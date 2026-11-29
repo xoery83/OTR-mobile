@@ -453,6 +453,8 @@ export const en = {
   "documents.dateUnknown": "Date unknown",
   "documents.signIn": "Sign in to view your private documents.",
   "documents.chooseTrip": "Choose Trip",
+  "documents.searchTrips": "Search Trips",
+  "documents.noMatchingTrips": "No matching Trips.",
   "documents.localOnly":
     "Originals stay on the device where they were imported. A cloud file copy is not provided.",
   "documents.rowMetadata": "{format} · {size} · {date}",
@@ -4218,6 +4220,8 @@ export const zhHans: Record<MessageKey, string> = {
   "documents.dateUnknown": "日期未知",
   "documents.signIn": "登录后查看你的私密文档。",
   "documents.chooseTrip": "选择旅行",
+  "documents.searchTrips": "搜索旅行",
+  "documents.noMatchingTrips": "没有匹配的旅行。",
   "documents.localOnly": "原件保留在导入时的设备上，不提供云端文件副本。",
   "documents.rowMetadata": "{format} · {size} · {date}",
   "documents.byteSize": "{count} 字节",

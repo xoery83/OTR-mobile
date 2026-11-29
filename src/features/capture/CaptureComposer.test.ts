@@ -578,7 +578,7 @@ it("Trip context lists only Trips while preserving the normal target action and 
   expect(view.html).toContain("QA Trip");
   expect(button("capture.composer.unassigned")).toBeUndefined();
   expect(button("common.back")).toBeUndefined();
-  const trip = state.buttons.find((b) => b.children?.props?.children === "QA Trip");
+  const trip = state.buttons.find((entry) => entry.label === "QA Trip");
   expect(trip).toBeDefined();
   trip.onPress();
   for (let i = 0; i < 12; i++) await Promise.resolve();

@@ -8,7 +8,8 @@ import {
 import { useImportManualTripChoices } from "@/features/capture/useImportManualTripChoices";
 import { ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
 import { SheetHeader } from "@/components/SheetHeader";
-import { UiButton, UiText } from "@/ui/controls";
+import { TripChoiceRow } from "@/components/TripChoiceRow";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -80,10 +81,9 @@ function ImportManualContent({
             </UiText>
             {current && !failed
               ? choices?.map((trip) => (
-                  <UiButton
+                  <TripChoiceRow
                     key={trip.id}
-                    label={trip.name}
-                    variant="text"
+                    title={trip.name}
                     onPress={() => {
                       if (generation === getAccountGeneration()) setTarget(trip.id);
                     }}

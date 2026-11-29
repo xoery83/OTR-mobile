@@ -74,6 +74,10 @@ Personal Inbox and Import Activity. The row scrolls horizontally and, when neste
 in a pager, owns the gesture that starts on the row.
 Use `UiEmptyMessage` in the remaining list area for confirmed empty results.
 
+Trip choice sheets use `TripChoiceRow`, based on the Ledger picker row. Reuse
+its selected surface and checkmark when the entry has a current Trip. Keep
+section labels, metadata, selection and dismissal with the originating feature.
+
 ## Localization and formatting
 
 `src/ui/catalogs.ts` contains populated `en` and `zh-Hans` dictionaries with

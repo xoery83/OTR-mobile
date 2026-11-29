@@ -6,6 +6,7 @@ type TripChoice = { id: string; name: string };
 type Picker = {
   accountId: string;
   generation: number;
+  currentTripId?: string | null;
   isCurrent(): boolean;
   select(trip: TripChoice): void;
 };

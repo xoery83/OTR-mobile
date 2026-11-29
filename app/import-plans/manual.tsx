@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
+import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
@@ -14,7 +15,7 @@ import {
 } from "@/features/day-feed/hostedManualItinerary";
 import { isManualItineraryFamily, ManualItineraryChoices } from "@/features/day-feed/ManualItineraryContent";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
-import { UiButton, UiText } from "@/ui/controls";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
@@ -97,7 +98,7 @@ function HostedImportManual({ fallback, generation }: { fallback?: string; gener
             {t(!usable ? "capture.results.manualUnavailable" : choices ? "documents.chooseTrip" : "common.loading")}
           </UiText>
           {usable ? choices?.map(trip => (
-            <UiButton key={trip.id} label={trip.name} variant="text" onPress={() => {
+            <TripChoiceRow key={trip.id} title={trip.name} onPress={() => {
               if (canAct()) setTarget(trip.id);
             }} />
           )) : null}

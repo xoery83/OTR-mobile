@@ -33,6 +33,7 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "manual" }) }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => false }) }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
+vi.mock("@/components/TripChoiceRow", () => ({ TripChoiceRow: "trip-choice" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", async original => ({
   ...(await original<typeof import("@/features/day-feed/hostedManualItinerary")>()),

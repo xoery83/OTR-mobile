@@ -2,6 +2,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetHeader } from "@/components/SheetHeader";
 import { AppIcon } from "@/components/AppIcon";
 import { OverlayDismissAction } from "@/components/OverlayDismissAction";
+import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
@@ -448,15 +449,13 @@ export function CaptureComposer({
           </UiText>
         ) : null}
         {trips.map((trip) => (
-          <Pressable
+          <TripChoiceRow
             key={trip.id}
-            accessibilityRole="button"
+            title={trip.name}
+            selected={snapshot.tripTarget?.id === trip.id}
             disabled={targetBusy}
             onPress={() => void chooseTrip(trip)}
-            style={styles.tripRow}
-          >
-            <UiText style={styles.bodyText}>{trip.name}</UiText>
-          </Pressable>
+          />
         ))}
       </BodyScroll>
     ) : (
@@ -987,13 +986,6 @@ const createStyles = (c: UiColors) =>
       backgroundColor: c.controlTrack,
       alignItems: "center",
       justifyContent: "center",
-    },
-    tripRow: {
-      minHeight: 44,
-      justifyContent: "center",
-      paddingVertical: 8,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: c.separator,
     },
     submitHelp: {
       ...visual.type.meta,

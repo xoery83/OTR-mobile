@@ -50,6 +50,7 @@ import { NavigationContextTitle } from "@/components/navigationChrome";
 import { AppIcon } from "@/components/AppIcon";
 import { GlobalMenu } from "@/components/GlobalMenu";
 import { SheetHeader } from "@/components/SheetHeader";
+import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
 import { UiGlassSurface } from "@/ui/UiGlassSurface";
 import { UiChoiceChip, UiFilterChipRow, UiTextInput } from "@/ui/forms";
@@ -321,6 +322,7 @@ function DocumentsWorkspace({
       const invocation = openDocumentsTripPicker({
         accountId,
         generation,
+        currentTripId: tripId,
         isCurrent: () => pickerOwner.current === owner,
         select: selectTrip,
       });
@@ -597,10 +599,10 @@ function DocumentsWorkspace({
               </UiText>
             ) : (
               choices.map((trip) => (
-                <UiButton
+                <TripChoiceRow
                   key={trip.id}
-                  variant="text"
-                  label={trip.name}
+                  title={trip.name}
+                  selected={trip.id === tripId}
                   onPress={() => {
                     if (!active()) return;
                     selectTrip(trip);

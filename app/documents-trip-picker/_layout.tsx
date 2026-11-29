@@ -1,1 +1,5 @@
-export { SheetRouteLayout as default } from "@/components/SheetRouteLayout";
+import { SheetRouteLayout } from "@/components/SheetRouteLayout";
+
+export default function DocumentsTripPickerLayout() {
+  return <SheetRouteLayout immersive />;
+}
