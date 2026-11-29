@@ -22,6 +22,7 @@ export type HostedManualItinerary = ManualItineraryProps & {
     itemId: string;
     family: ManualItineraryFamily;
     originKey: string;
+    allowJourneyRetarget?: boolean;
     originFocused(): boolean;
     render(presentation: DetailEditorPresentation): ReactNode;
   };

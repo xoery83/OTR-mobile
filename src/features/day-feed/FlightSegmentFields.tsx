@@ -222,6 +222,13 @@ export function FlightSegmentFields({
         disabled={disabled}
         onChange={(departureDate) => changeDeparture(departureDate)}
       />
+      <PlanParticipantsField
+        compact
+        value={value.participation}
+        options={participantOptions}
+        disabled={disabled}
+        onChange={(participation) => onChange({ participation })}
+      />
       {lookupAction}
       {full ? (
         <>
@@ -317,13 +324,6 @@ export function FlightSegmentFields({
           </View>
         </>
       ) : null}
-      <PlanParticipantsField
-        compact
-        value={value.participation}
-        options={participantOptions}
-        disabled={disabled}
-        onChange={(participation) => onChange({ participation })}
-      />
     </View>
   );
 }

@@ -191,6 +191,31 @@ it("opens a standalone exact-item root and publishes Save only after its detail 
   expect(readManualItinerary(qa.id)).toBeUndefined();
 });
 
+it.each([true, false])("forwards a surviving segment only for a Journey editor (%s)", (allowJourneyRetarget) => {
+  qa.detail = "1";
+  const onSaved = vi.fn();
+  const entry = {
+    tripId: "trip", generation: getAccountGeneration(), initialDate: null, onClose: vi.fn(), onSaved,
+    detailEdit: {
+      family: "P2" as const, itemId: "removed-leg", originKey: "detail-route",
+      originFocused: () => qa.originFocused,
+      allowJourneyRetarget,
+      render: vi.fn(_presentation => null),
+    },
+  };
+  qa.id = stageManualItinerary(() => entry);
+  const editor = QuickAddItineraryEditorRoute().type;
+  const render = () => { qa.ref = 0; return editor(); };
+  let content = render().props.children.props.children;
+  while (content.type !== entry.detailEdit.render) content = content.props.children;
+  content.props.onSaved("remaining-leg");
+  render();
+  qa.originFocused = true;
+  qa.actions[0]();
+  if (allowJourneyRetarget) expect(onSaved).toHaveBeenCalledExactlyOnceWith("remaining-leg");
+  else expect(onSaved).not.toHaveBeenCalled();
+});
+
 it("does not mount on a wrong predecessor or report to a different active detail", () => {
   qa.detail = "1";
   const onSaved = vi.fn();

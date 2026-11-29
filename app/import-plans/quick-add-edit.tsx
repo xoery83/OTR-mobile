@@ -230,8 +230,11 @@ function HostedQuickAddEditor() {
         releaseManualItinerary(invocation);
         if (approved.kind === "saved") {
           savedId.current = null;
-          if (approved.id === detailOwner.detailEdit.itemId && detailOwner.detailEdit.originFocused())
-            detailOwner.onSaved(approved.id);
+          const detail = detailOwner.detailEdit;
+          if (
+            detail.originFocused() &&
+            (approved.id === detail.itemId || (detail.family === "P2" && detail.allowJourneyRetarget))
+          ) detailOwner.onSaved(approved.id);
         } else if (approved.kind === "close") {
           approved.afterClose?.();
         }

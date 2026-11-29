@@ -26,6 +26,7 @@ export function useHostedDetailItineraryEdit(
   return (
     render: NonNullable<HostedManualItinerary["detailEdit"]>["render"],
     onSaved: DetailEditorPresentation["onSaved"],
+    allowJourneyRetarget = false,
   ) => {
     if (!hostedImportEnabled || !hostedManualItineraryEnabled) return false;
     const originCurrent = () => {
@@ -39,7 +40,7 @@ export function useHostedDetailItineraryEdit(
       const entry: HostedManualItinerary = {
         generation, tripId, initialDate: null, onClose: () => {},
         onSaved,
-        detailEdit: { family, itemId, originKey: route.key, originFocused, render },
+        detailEdit: { family, itemId, originKey: route.key, originFocused, render, ...(family === "P2" && allowJourneyRetarget ? { allowJourneyRetarget } : {}) },
       };
       invocation.current = stageManualItinerary(() => originCurrent() ? entry : undefined);
     }

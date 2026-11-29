@@ -30,7 +30,8 @@ vi.mock("./ManualEditorPresentation", () => ({
     return createElement("div", null, p.children);
   },
 }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: (make: any) => make({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: (make: any) => make({}), useUiTheme: () => ({}) }));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 const state = vi.hoisted(() => ({
   values: [] as any[],
   refs: [] as any[],
@@ -76,9 +77,13 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
-  View: (p: any) => createElement("div", null, p.children),
+  View: (p: any) => p.style?.[1]?.display === "none" ? null : createElement("div", null, p.children),
   ScrollView: (p: any) => createElement("div", null, p.children),
   StyleSheet: { create: (value: unknown) => value },
+  Pressable: (p: any) => {
+    state.nodes.push(p);
+    return p.children;
+  },
   Alert: { alert: (...args: any[]) => state.alert(...args) },
 }));
 vi.mock("@/ui/controls", () => ({
@@ -89,6 +94,10 @@ vi.mock("@/ui/controls", () => ({
   UiText: (p: any) => createElement("span", null, p.children),
 }));
 vi.mock("@/ui/forms", () => ({
+  UiFormRow: (p: any) => {
+    state.nodes.push(p);
+    return createElement("span", null, p.label, p.value);
+  },
   UiTextInput: (p: any) => {
     state.nodes.push(p);
     return createElement("input", { value: p.value, readOnly: true });
@@ -132,14 +141,21 @@ vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
     }),
   }),
 }));
-vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/locale", () => ({
+  t: (key: string, args?: { flight?: string; number?: string }) =>
+    key === "manualFlight.segmentNumber" ? args?.number :
+    args?.flight ? `${key}:${args.flight}` : key,
+  formatUiDate: (value: Date) => value.toISOString().slice(0, 10),
+}));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: () => state.factory(),
 }));
 const props = {
   tripId: "trip-a",
-  journeyMode: undefined as "CREATE" | undefined,
+  journeyMode: undefined as "CREATE" | "EDIT" | undefined,
+  itemId: undefined as string | undefined,
+  expectedJourney: undefined as { id: string; revision: number } | undefined,
   initialDate: null as string | null,
   tripStartDate: null as string | null,
   onDirtyChange: vi.fn(),
@@ -193,6 +209,8 @@ beforeEach(() => {
   props.initialDate = null;
   props.tripStartDate = null;
   props.journeyMode = undefined;
+  props.itemId = undefined;
+  props.expectedJourney = undefined;
 });
 async function ready(
   save: (...args: any[]) => Promise<any> = vi.fn(async () => ({
@@ -365,10 +383,13 @@ it("adds independent expanded draft segments without persisting an inferred Jour
   const { repo } = await ready();
   node("manualFlight.addFlight").onPress();
   render();
-  const sections = state.nodes.filter((entry) => entry.label === "SEGMENT_FIELDS");
-  expect(sections).toHaveLength(2);
-  expect(sections[0].value.key).not.toBe(sections[1].value.key);
-  sections[1].onChange({ flightNumberLiteral: "NZ5070", departureDate: "2027-02-07" });
+  const second = node("SEGMENT_FIELDS");
+  expect(second.value.key).not.toBe("flight-1");
+  second.onChange({ flightNumberLiteral: "NZ5070", departureDate: "2027-02-07" });
+  render();
+  node("NZ5069").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS").value.key).toBe("flight-1");
   expect(render()).toContain("manualFlight.journeyPending");
   expect(node("tripCreate.saveItem").disabled).toBe(true);
   expect(repo.save).not.toHaveBeenCalled();
@@ -435,9 +456,7 @@ it("saves an explicit journey only after both original segments commit and retri
   render();
   node("manualFlight.addToJourney").onPress();
   render();
-  state.nodes
-    .filter((entry) => entry.label === "SEGMENT_FIELDS")[1]
-    .onChange({
+  node("SEGMENT_FIELDS").onChange({
       flightNumberLiteral: "NZ101",
       departureDate: "2027-03-02",
     });
@@ -456,4 +475,58 @@ it("saves an explicit journey only after both original segments commit and retri
     expect.any(Function),
   );
   expect(props.onSaved).toHaveBeenCalledExactlyOnceWith("one");
+});
+
+it("opens just one segment editor, preserves the draft on collapse, and saves order and detach using existing member identities", async () => {
+  props.journeyMode = "EDIT";
+  props.itemId = "one";
+  props.expectedJourney = { id: "journey", revision: 2 };
+  const group = { ...props.expectedJourney, memberIds: ["one", "two", "three"] };
+  const numbers = { one: "QA9622", two: "QA9623", three: "QA9624" };
+  const repo = {
+    journeyDraft: vi.fn(async () => group),
+    readForForm: vi.fn(async (_trip: string, id: keyof typeof numbers) => ({
+      itemId: id,
+      itemRevision: 1,
+      details: { flightNumberLiteral: numbers[id] },
+      schedule: { start: { localDate: "2026-11-23" } },
+      participation: { mode: "WHOLE_GROUP", personIds: [] },
+    })),
+    createDraft: vi.fn(async () => ({ persistence: "FORMAL_MANUAL" })),
+    save: vi.fn(),
+    saveJourney: vi.fn(async () => group.id),
+  };
+  state.factory.mockResolvedValue(repo);
+  render();
+  await flush();
+  render();
+  expect(node("SEGMENT_FIELDS")).toBeUndefined();
+  node("QA9623").onPress();
+  render();
+  node("SEGMENT_FIELDS").onChange({ flightNumberLiteral: "CHANGED" });
+  render();
+  node("QA9622").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS").value.flightNumberLiteral).toBe("QA9622");
+  node("CHANGED").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS").value.flightNumberLiteral).toBe("CHANGED");
+  node("SEGMENT_FIELDS").onChange({ flightNumberLiteral: "QA9623" });
+  node("SEGMENT_FIELDS").onPickerChange("departureDate", true);
+  render();
+  expect(node("manualFlight.moveSegment:QA9623").disabled).toBe(true);
+  node("SEGMENT_FIELDS").onPickerChange("departureDate", false);
+  render();
+  node("manualFlight.moveSegment:QA9623").onPress();
+  const moved = render();
+  expect(moved.indexOf("QA9623")).toBeLessThan(moved.indexOf("QA9622"));
+  node("manualFlight.removeSegment:QA9622").onPress();
+  expect(state.alert).toHaveBeenLastCalledWith("manualFlight.detachTitle", "manualFlight.detachHint", expect.any(Array));
+  state.alert.mock.lastCall![2][1].onPress();
+  expect(render()).not.toContain("QA9622");
+  node("tripCreate.saveItem").onPress();
+  await flush();
+  expect(repo.save).not.toHaveBeenCalled();
+  expect(repo.saveJourney).toHaveBeenCalledExactlyOnceWith(group, ["two", "three"], expect.any(Function));
+  expect(props.onSaved).toHaveBeenCalledExactlyOnceWith("two");
 });

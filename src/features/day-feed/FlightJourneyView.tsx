@@ -129,7 +129,6 @@ export function FlightJourneyView(
   props: (
     | { journey: FlightJourneyRead }
     | { single: SingleFlightLeg; facts: BookingAssociations }
-    | { manualJourney: { legs: readonly SingleFlightLeg[] }; facts: BookingAssociations }
   ) & { instant?: string },
 ) {
   const clock = useMinuteClock(null);
@@ -138,12 +137,8 @@ export function FlightJourneyView(
   useUiLocale();
   const s = useThemedStyles(styles),
     legs =
-      "single" in props
-        ? [props.single]
-        : "manualJourney" in props
-          ? props.manualJourney.legs
-          : props.journey.legs;
-  const route = !("manualJourney" in props) && legs.length
+      "single" in props ? [props.single] : props.journey.legs;
+  const route = legs.length
     ? [
         "authored" in legs[0].flight
           ? legs[0].flight.authored.originCode
@@ -162,16 +157,16 @@ export function FlightJourneyView(
       <View style={s.heading}>
         {route ? <UiText style={s.route}>{route}</UiText> : null}
         <UiText accessibilityRole="header" style={s.title}>
-          {t("bookingRead.flightJourney")}
+          {t("single" in props ? "manualFlight.flightTitle" : "bookingRead.flightJourney")}
         </UiText>
-        <UiText style={s.meta}>
-          {"manualJourney" in props
-            ? t("manualFlight.journeyLegCount", { count: legs.length })
-            : t(legs.length === 1 ? "bookingRead.legCountOne" : "bookingRead.legCount", {
-                count: legs.length,
-                connections: Math.max(0, legs.length - 1),
-              })}
-        </UiText>
+        {journey ? (
+          <UiText style={s.meta}>
+            {t(legs.length === 1 ? "bookingRead.legCountOne" : "bookingRead.legCount", {
+              count: legs.length,
+              connections: Math.max(0, legs.length - 1),
+            })}
+          </UiText>
+        ) : null}
       </View>
       <View style={s.legs}>
         {legs.map((leg, index) => {

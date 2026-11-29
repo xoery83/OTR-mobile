@@ -3,9 +3,10 @@ import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
 import { flightAirportTargets, openFlightAirport } from "./flightAirportActions";
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { ScrollView, StyleSheet } from "react-native";
-import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import type { NavigationProp } from "expo-router/react-navigation";
 import { NavigationContentFrame } from "@/components/navigationChrome";
 import {
   getAccountGeneration,
@@ -23,6 +24,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { FlightJourneyView } from "./FlightJourneyView";
+import { FlightSegmentSummary } from "./FlightSegmentSummary";
 import type { ReadParticipation } from "./bookingReadPresentation";
 
 import { flightSegmentFromRead } from "./manualFlightFormFields";
@@ -37,7 +39,9 @@ export function P2Detail() {
     tripId?: string;
     itemId?: string;
     importJobId?: string;
+    flightOnly?: string;
   }>();
+  const navigation = useNavigation<NavigationProp<Record<string, { itemId?: string } | undefined>>>();
   const tripId = typeof params.tripId === "string" ? params.tripId : "";
   const itemId = typeof params.itemId === "string" ? params.itemId : "";
   const generation = useSyncExternalStore(
@@ -53,6 +57,7 @@ export function P2Detail() {
   const [editing, setEditing] = useState<"SINGLE" | "JOURNEY" | null>(null),
     [revision, setRevision] = useState(0),
     [failed, setFailed] = useState(false);
+  const openingSegment = useRef(true);
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const { reportManualOutcome } = useTripView();
@@ -61,7 +66,12 @@ export function P2Detail() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      setState((previous) => (previous ? { ...previous, editable: false } : null));
+      openingSegment.current = false;
+      setState((previous) => previous ? {
+        ...previous,
+        editable: false,
+        journey: previous.journey ? { ...previous.journey, editable: false } : previous.journey,
+      } : null);
       setFailed(false);
       setEditing(null);
       void (async () => {
@@ -69,17 +79,18 @@ export function P2Detail() {
           const repository = await readLocalManualFlightRepository();
           const item = await repository.readForForm(tripId, itemId);
           if (!active || generation !== getAccountGeneration()) return;
-          setState({ item, editable: false, generation });
+          const journey = params.importJobId || params.flightOnly === "1"
+            ? null
+            : await repository.readJourney(tripId, itemId).catch(() => null);
+          if (!active || generation !== getAccountGeneration()) return;
+          setState({ item, editable: false, generation, journey: journey ? { ...journey, editable: false } : journey });
           let editable = false;
           try {
             await repository.createDraft(tripId, itemId, Number(item.itemRevision));
             editable = true;
           } catch {
-            /* Owning repository denies accepted/Source edits; readonly details remain. */
+            /* The owning repository can withhold edit access while the item remains readable. */
           }
-          const journey = params.importJobId
-            ? null
-            : await repository.readJourney(tripId, itemId).catch(() => null);
           if (active && generation === getAccountGeneration())
             setState({ item, editable, generation, journey });
         } catch {
@@ -91,10 +102,11 @@ export function P2Detail() {
       })();
       return () => {
         active = false;
+        openingSegment.current = true;
       };
       // Save invalidates the read even while the same native screen remains focused.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tripId, itemId, generation, revision]),
+    }, [tripId, itemId, generation, revision, params.importJobId, params.flightOnly]),
   );
   const visible =
     state?.generation === generation &&
@@ -117,7 +129,8 @@ export function P2Detail() {
     if (generation !== getAccountGeneration()) return;
     setEditing(null);
     reportManualOutcome(tripId, generation, id);
-    setRevision((value) => value + 1);
+    if (id === itemId) setRevision((value) => value + 1);
+    else navigation.setParams({ itemId: id });
   };
   const renderEditor = (presentation: DetailEditorPresentation, journey = false) => (journey ? visible?.journey?.editable : visible?.editable) && visible ? (
     <ManualFlightEditor
@@ -154,62 +167,66 @@ export function P2Detail() {
           />
         </Stack.Toolbar>
       ) : null}
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="square.and.pencil"
-          accessibilityLabel={t("manualFlight.editFlight")}
-          disabled={!visible?.editable}
-          onPress={() => {
-            if (visible?.editable && !openHostedEdit(renderEditor, refreshSavedItem)) setEditing("SINGLE");
-          }}
-        />
-      </Stack.Toolbar>
+      {visible && (visible.journey ? visible.journey.editable : visible.editable) ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon="square.and.pencil"
+            accessibilityLabel={t(visible.journey ? "manualFlight.editJourney" : "manualFlight.editFlight")}
+            onPress={() => {
+              if (generation !== getAccountGeneration()) return;
+              const journey = Boolean(visible.journey);
+              if (!openHostedEdit((presentation) => renderEditor(presentation, journey), refreshSavedItem, journey))
+                setEditing(journey ? "JOURNEY" : "SINGLE");
+            }}
+          />
+        </Stack.Toolbar>
+      ) : null}
       <NavigationContentFrame>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           style={styles.root}
           contentContainerStyle={styles.content}
         >
-          {visible && segment ? (
+          {visible?.journey ? (
+            <>
+              <View style={styles.heading}>
+                <UiText accessibilityRole="header" style={styles.title}>{t("bookingRead.flightJourney")}</UiText>
+                <UiText style={styles.meta}>
+                  {t("manualFlight.journeyLegCount", { count: visible.journey.items.length })}
+                </UiText>
+              </View>
+              <View style={styles.segments}>
+                {visible.journey.items.map((flight, index) => (
+                  <FlightSegmentSummary
+                    key={flight.itemId}
+                    segment={flightSegmentFromRead(flight)}
+                    index={index}
+                    status={flight.localState === "PENDING" ? "PENDING" : undefined}
+                    onPress={() => {
+                      if (openingSegment.current || !navigation.isFocused() || generation !== getAccountGeneration()) return;
+                      openingSegment.current = true;
+                      router.push({
+                        pathname: "/p2-detail",
+                        params: { tripId, itemId: flight.itemId, flightOnly: "1" },
+                      });
+                    }}
+                  />
+                ))}
+              </View>
+            </>
+          ) : visible && segment ? (
             <FlightJourneyView
-              {...(visible.journey
-                ? {
-                    manualJourney: {
-                      legs: visible.journey.items.map((flight) => ({
-                        id: flight.itemId,
-                        flight: { authored: flightSegmentFromRead(flight) },
-                        pending: flight.localState === "PENDING",
-                        ...(flight.itemId === itemId
-                          ? {}
-                          : {
-                              onOpen: () =>
-                                router.push({
-                                  pathname: "/p2-detail",
-                                  params: { tripId, itemId: flight.itemId },
-                                }),
-                            }),
-                      })),
-                    },
-                  }
-                : {
-                    single: {
-                      id: visible.item.itemId,
-                      flight: { authored: segment },
-                      ...(flightAirportTargets({ authored: segment })
-                        ? {
-                            map: () =>
-                              openFlightAirport(
-                                flightAirportTargets({ authored: segment })!.map,
-                              ),
-                            navigate: () =>
-                              openFlightAirport(
-                                flightAirportTargets({ authored: segment })!.navigate,
-                              ),
-                          }
-                        : {}),
-                      pending: visible.item.localState === "PENDING",
-                    },
-                  })}
+              single={{
+                id: visible.item.itemId,
+                flight: { authored: segment },
+                ...(flightAirportTargets({ authored: segment })
+                  ? {
+                      map: () => openFlightAirport(flightAirportTargets({ authored: segment })!.map),
+                      navigate: () => openFlightAirport(flightAirportTargets({ authored: segment })!.navigate),
+                    }
+                  : {}),
+                pending: visible.item.localState === "PENDING",
+              }}
               facts={{
                 participation,
                 ...(typeof visible.item.description === "string"
@@ -232,31 +249,26 @@ export function P2Detail() {
               }}
             />
           ) : failed ? (
-            <UiText accessibilityRole="alert" style={styles.meta}>
-              {t("dayFeed.unavailable")}
-            </UiText>
+            <View style={styles.heading}>
+              <UiText accessibilityRole="alert" style={styles.meta}>
+                {t("dayFeed.unavailable")}
+              </UiText>
+              <UiButton variant="secondary" label={t("common.tryAgain")} onPress={() => setRevision((value) => value + 1)} />
+            </View>
           ) : (
             <DayReadSkeleton />
           )}
-          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
-          {visible?.journey?.editable ? (
-            <UiButton
-              label={t("manualFlight.editJourney")}
-              variant="text"
-              onPress={() => {
-                if (!openHostedEdit((presentation) => renderEditor(presentation, true), refreshSavedItem))
-                  setEditing("JOURNEY");
-              }}
-            />
-          ) : null}
-          {visible ? (
-            <LocalItemImportOriginals
-              includeManual
-              tripId={tripId}
-              itemId={itemId}
-              generation={generation}
-              revision={revision}
-            />
+          {visible && !visible.journey ? (
+            <>
+              <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} />
+              <LocalItemImportOriginals
+                includeManual
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                revision={revision}
+              />
+            </>
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
@@ -268,8 +280,14 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     content: {
+      alignSelf: "center",
+      width: "100%",
+      maxWidth: 680,
       paddingHorizontal: visual.space.feedGutter,
       paddingBottom: visual.space.section,
     },
+    heading: { paddingVertical: visual.space.section, gap: visual.space.heading },
+    title: { ...visual.type.immersiveTitle, color: colors.textPrimary },
+    segments: { gap: visual.space.heading },
     meta: { ...visual.type.meta, color: colors.textSecondary },
   });

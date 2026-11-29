@@ -10,13 +10,17 @@ vi.mock("./useDetailCloudRefresh", () => ({ useDetailCloudRefresh: vi.fn() }));
 const state = vi.hoisted(() => ({
   hooks: [] as any[],
   cursor: 0,
+  segmentOpening: { current: true },
   effects: [] as any[],
   nodes: [] as any[],
   generation: 1,
   read: vi.fn(),
   draft: vi.fn(),
+  journey: vi.fn(),
+  flightOnly: undefined as string | undefined,
   outcome: vi.fn(),
   push: vi.fn(),
+  setParams: vi.fn(),
 }));
 vi.mock("./useMinuteClock", () => ({
   useMinuteClock: () => ({
@@ -27,6 +31,7 @@ vi.mock("./useMinuteClock", () => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: (fn: any) => fn,
+  useRef: () => state.segmentOpening,
   useSyncExternalStore: (_: any, read: any) => read(),
   useState: (initial: any) => {
     const i = state.cursor++;
@@ -52,8 +57,9 @@ vi.mock("expo-router", () => {
   };
   return {
     router: { push: state.push },
+    useNavigation: () => ({ setParams: state.setParams, isFocused: () => true }),
     Stack: { Screen, Toolbar },
-    useLocalSearchParams: () => ({ tripId: "trip", itemId: "flight" }),
+    useLocalSearchParams: () => ({ tripId: "trip", itemId: "flight", flightOnly: state.flightOnly }),
     useFocusEffect: (fn: any) => state.effects.push(fn),
   };
 });
@@ -66,6 +72,12 @@ vi.mock("@/ui/controls", () => ({
   UiButton: (p: any) => {
     state.nodes.push({ ...p, action: true });
     return null;
+  },
+}));
+vi.mock("@/ui/forms", () => ({
+  UiFormRow: (p: any) => {
+    state.nodes.push(p);
+    return createElement("span", null, p.label, p.value);
   },
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
@@ -81,7 +93,7 @@ vi.mock("@/data/repositories/localManualFlightRepository", () => ({
   readLocalManualFlightRepository: async () => ({
     readForForm: state.read,
     createDraft: state.draft,
-    readJourney: async () => null,
+    readJourney: state.journey,
   }),
 }));
 vi.mock("./P1Row", () => ({
@@ -126,9 +138,12 @@ beforeEach(() => {
   state.hooks = [];
   state.effects = [];
   state.generation = 1;
+  state.flightOnly = undefined;
+  state.segmentOpening.current = true;
   vi.clearAllMocks();
   state.read.mockResolvedValue(item());
   state.draft.mockResolvedValue({});
+  state.journey.mockResolvedValue(null);
 });
 it("loads the same Item, gates native Edit through the Repository, then rereads after Save", async () => {
   render();
@@ -155,7 +170,7 @@ it("readable flight stays readonly when its owning edit capability is denied", a
   state.effects.shift()();
   await settle();
   expect(render()).toContain("NZ99");
-  expect(state.nodes[0].disabled).toBe(true);
+  expect(state.nodes.find((node) => node.icon === "square.and.pencil")).toBeUndefined();
 });
 it("does not publish a late read from a previous account or cancelled screen", async () => {
   let resolve: any;
@@ -168,7 +183,7 @@ it("does not publish a late read from a previous account or cancelled screen", a
   resolve(item());
   await settle();
   expect(render()).not.toContain("NZ99");
-  expect(state.nodes[0].disabled).toBe(true);
+  expect(state.nodes.find((node) => node.icon === "square.and.pencil")).toBeUndefined();
 });
 
 it("Add expense carries the real Trip and departure date while unsupported actions stay disabled", async () => {
@@ -205,17 +220,17 @@ it("renders the approved flight container and common footer before a slow edit q
   state.effects.shift()();
   await settle();
   const html = render();
-  expect(html).toContain("Flight journey");
+  expect(html).toContain(">Flight<");
   expect(html).toContain("NZ99");
   expect(html).toContain("Participants");
   expect(html).toContain("Everyone");
   expect(html).toContain("Known note");
   expect(html).not.toContain("Reading local data");
-  expect(state.nodes[0].disabled).toBe(true);
+  expect(state.nodes.find((node) => node.icon === "square.and.pencil")).toBeUndefined();
   qualify({});
   await settle();
   render();
-  expect(state.nodes[0].disabled).toBe(false);
+  expect(state.nodes.find((node) => node.icon === "square.and.pencil")).toBeDefined();
 });
 it("keeps the validated detail visible during a focus refresh and clears it on denial", async () => {
   render();
@@ -235,4 +250,48 @@ it("keeps the validated detail visible during a focus refresh and clears it on d
   reject(Error("READ_DENIED"));
   await settle();
   expect(render()).not.toContain("NZ99");
+});
+
+it("uses one group edit entry and opens every member in its own existing flight route", async () => {
+  const group = { id: "journey", revision: 3, editable: true, items: [
+    item(),
+    { ...item(), itemId: "flight-2", details: { flightNumberLiteral: "NZ101" } },
+    { ...item(), itemId: "flight-3", details: { flightNumberLiteral: "NZ102" } },
+  ] };
+  state.journey.mockResolvedValue(group);
+  render();
+  let blur = state.effects.shift()();
+  await settle();
+  expect(render()).toContain("Flight journey");
+  const [edit] = state.nodes.filter((node) => node.icon === "square.and.pencil");
+  expect(edit.accessibilityLabel).toBe("Edit flight journey");
+  const rows = state.nodes.filter((node) => node.label?.includes("NZ"));
+  for (const node of rows) {
+    node.onPress();
+    node.onPress();
+    blur();
+    node.onPress();
+    render();
+    blur = state.effects.at(-1)();
+    await settle();
+  }
+  expect(state.push.mock.calls.map(([entry]) => entry.params)).toEqual([
+    { tripId: "trip", itemId: "flight", flightOnly: "1" },
+    { tripId: "trip", itemId: "flight-2", flightOnly: "1" },
+    { tripId: "trip", itemId: "flight-3", flightOnly: "1" },
+  ]);
+  edit.onPress();
+  render();
+  const editor = state.nodes.find((node) => node.editor);
+  expect(editor).toMatchObject({ journeyMode: "EDIT", expectedJourney: group });
+  editor.onSaved("flight-2");
+  expect(state.setParams).toHaveBeenCalledWith({ itemId: "flight-2" });
+  const groupReads = state.journey.mock.calls.length;
+  state.flightOnly = "1";
+  render();
+  state.effects.at(-1)();
+  await settle();
+  expect(render()).not.toContain("NZ102");
+  expect(state.nodes.find((node) => node.icon === "square.and.pencil").accessibilityLabel).toBe("Edit flight");
+  expect(state.journey).toHaveBeenCalledTimes(groupReads);
 });
