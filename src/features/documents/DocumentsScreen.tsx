@@ -172,6 +172,9 @@ function DocumentsWorkspace({
   const [activityStatus, setActivityStatus] = useState<ActivityView["status"]>("ALL");
   const [activitySource, setActivitySource] = useState<ActivityView["source"]>("ALL");
   const pager = useRef<PagerView>(null);
+  const onFilterTouch = useCallback((touching: boolean) => {
+    pager.current?.setScrollEnabled(!touching);
+  }, []);
   const [collapsed, setCollapsed] = useState(false);
   const [tripName, setTripName] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false),
@@ -530,6 +533,7 @@ function DocumentsWorkspace({
                       }
                       visible={focused && tab === name}
                       isCurrent={() => active() && tab === name}
+                      onFilterTouch={onFilterTouch}
                       onScrollOffset={(offset, distance, dragging) => {
                         if (tab === name)
                           setCollapsed((value) =>
@@ -616,6 +620,7 @@ function DocumentDirectory({
   scope,
   isCurrent,
   visible,
+  onFilterTouch,
   onScrollOffset,
   searchOnly = false,
   addedFileVersion = 0,
@@ -627,6 +632,7 @@ function DocumentDirectory({
   scope: "TRIP" | "PERSONAL_INBOX";
   isCurrent(): boolean;
   visible: boolean;
+  onFilterTouch?(touching: boolean): void;
   onScrollOffset(offset: number, distance: number, dragging: boolean): void;
   searchOnly?: boolean;
   addedFileVersion?: number;
@@ -634,6 +640,9 @@ function DocumentDirectory({
 }) {
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
+  useEffect(() => {
+    if (visible) return () => onFilterTouch?.(false);
+  }, [visible, onFilterTouch]);
   const [rows, setRows] = useState<DocumentListEntry[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState<"DENIED" | "OFFLINE_UNKNOWN" | "FAILED" | null>(null);
@@ -970,7 +979,16 @@ function DocumentDirectory({
           </ScrollView>
         </SafeAreaView>
       </Modal>
-      <View style={[styles.filterContent, styles.filters]}>
+      <ScrollView
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
+        style={styles.filters}
+        contentContainerStyle={styles.filterContent}
+        onTouchStart={() => onFilterTouch?.(true)}
+        onTouchEnd={() => onFilterTouch?.(false)}
+        onTouchCancel={() => onFilterTouch?.(false)}
+      >
         {filters
           .filter((filter) => scope === "TRIP" || filter !== "PRIVATE")
           .map((filter) => (
@@ -984,7 +1002,7 @@ function DocumentDirectory({
               }}
             />
           ))}
-      </View>
+      </ScrollView>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -1201,8 +1219,7 @@ const createStyles = (colors: UiColors) =>
     title: { ...visual.type.row, color: colors.textPrimary, flexShrink: 1 },
     meta: { ...visual.type.meta, color: colors.textSecondary },
     filters: {
-      flexDirection: "row",
-      flexWrap: "wrap",
+      flexGrow: 0,
       backgroundColor: colors.surface,
     },
     filterContent: { gap: 8, paddingHorizontal: visual.space.page, paddingVertical: 8 },
