@@ -103,8 +103,16 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
     throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
   async function cancelOriginal() {
     current();
-    const receipt = await transport.cancel(expected);
+    const status = await transport.status(expected);
     current();
+    if (status.status === "PUBLISHED")
+      throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
+    const receipt = status.status === "CANCELLED"
+      ? await transport.receipt({ ...expected, ...status.receipt })
+      : await transport.cancel(expected);
+    current();
+    if (receipt.outcome !== "CANCELLED")
+      throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
     await recovery.recordServerCancellation(binding.adoptionId, binding.targetAccountId, receipt);
     await finishCancellation();
   }

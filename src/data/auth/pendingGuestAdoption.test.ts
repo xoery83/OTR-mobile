@@ -33,6 +33,7 @@ function fixture() {
   m.frozen.mockReturnValue(false);
   m.read.mockResolvedValue({ status: "SESSION", session });
   m.revoke.mockResolvedValue(undefined);
+  m.status.mockResolvedValue({ status: "IN_PROGRESS" });
   return { preparation, prior, session, signal: new AbortController().signal };
 }
 it("routes an original Capture request with a still-frozen source to Session recovery", async () => {
@@ -148,6 +149,43 @@ it("does not release or revoke on unresolved cancellation; records server proof 
   expect(m.record).toHaveBeenCalledWith(f.preparation.adoptionId, f.preparation.targetAccountId, receipt);
   expect(m.record.mock.invocationCallOrder[0]).toBeLessThan(m.revoke.mock.invocationCallOrder[0]);
   expect(m.revoke.mock.invocationCallOrder[0]).toBeLessThan(m.finish.mock.invocationCallOrder[0]);
+});
+it.each(["QUERY_SERVER_STATUS", "RESUME_PREFLIGHT"])(
+  "recovers a lost v1 cancellation receipt through the original attempt: %s",
+  async (nextAction) => {
+    const f = fixture();
+    m.inspect.mockResolvedValue([{ ...f.prior, nextAction }]);
+    prepared.resume.mockImplementation(async (_session, _target, _generation, _signal, recovery) => ({
+      cancel: recovery.cancel,
+    }));
+    const pointer = { receiptId: randomUUID(), receiptSha256: "c".repeat(64) };
+    const expected = { contractVersion: 1, ...f.preparation };
+    const receipt = { ...expected, ...pointer, outcome: "CANCELLED" };
+    m.status.mockResolvedValue({ status: "CANCELLED", receipt: pointer });
+    m.receipt.mockResolvedValue(receipt);
+    m.cancel.mockRejectedValue(Error("GUEST_ADOPTION_CLOSED"));
+
+    const pending = (await readPendingGuestAdoption(f.signal))!;
+    await pending.attempt!.cancel();
+
+    expect(m.status).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(m.receipt).toHaveBeenCalledExactlyOnceWith({ ...expected, ...pointer });
+    expect(m.cancel).not.toHaveBeenCalled();
+    expect(m.record).toHaveBeenCalledExactlyOnceWith(
+      f.preparation.adoptionId, f.preparation.targetAccountId, receipt,
+    );
+    expect(m.record.mock.invocationCallOrder[0]).toBeLessThan(m.revoke.mock.invocationCallOrder[0]);
+    expect(m.finish).toHaveBeenCalledOnce();
+  },
+);
+it("does not cancel or release a legacy attempt whose original status is published", async () => {
+  const f = fixture();
+  m.status.mockResolvedValue({ status: "PUBLISHED" });
+  const pending = (await readPendingGuestAdoption(f.signal))!;
+  await expect(pending.attempt!.cancel()).rejects.toThrow("AUTHORITATIVE_STATUS_REQUIRED");
+  expect(m.cancel).not.toHaveBeenCalled();
+  expect(m.record).not.toHaveBeenCalled();
+  expect(m.revoke).not.toHaveBeenCalled();
 });
 it("resumes recorded cancellation after revocation UNKNOWN without another server mutation", async () => {
   const f = fixture();
