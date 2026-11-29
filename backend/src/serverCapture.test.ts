@@ -109,7 +109,7 @@ it("mounts the explicit normal Trip ports without loading a second Metadata runt
     tripCreatePort: {},
     tripMetadataV2Port: {},
     coreConnection: {},
-    guestAdoptionRuntime: { ports: { v2: vi.fn() } },
+    guestAdoptionRuntime: { ports: { v2: vi.fn(), readStatus: vi.fn(), readReceipt: vi.fn() } },
     close: vi.fn(),
   };
   mocks.trip.mockResolvedValue(trip);

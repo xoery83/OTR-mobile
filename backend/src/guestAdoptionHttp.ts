@@ -62,6 +62,9 @@ export type GuestAdoptionHttpPorts = Omit<ReturnType<typeof createGuestAdoptionT
       signal: AbortSignal,
     ): Promise<unknown>;
   };
+export type GuestAdoptionReleasePorts = Required<
+  Pick<GuestAdoptionHttpPorts, "v2" | "readStatus" | "readReceipt">
+>;
 const paths = new Set(["preflight", "stage", "publish", "status", "receipt", "cancel"]);
 export function guestAdoptionBodyLimit(pathname: string) {
   const match = /^\/v1\/auth\/guest-adoptions\/([^/]+)$/.exec(pathname);
@@ -83,7 +86,7 @@ const failure = (status: number, code: string) =>
 export async function guestAdoptionHttpBoundary(
   request: Request,
   user: AuthenticatedAccount,
-  mounted?: GuestAdoptionHttpPorts | Pick<GuestAdoptionHttpPorts, "v2">,
+  mounted?: GuestAdoptionHttpPorts | GuestAdoptionReleasePorts,
 ): Promise<Response | null> {
   const url = new URL(request.url),
     maximum = guestAdoptionBodyLimit(url.pathname);
@@ -102,8 +105,8 @@ export async function guestAdoptionHttpBoundary(
       return failure(403, "GUEST_ADOPTION_TARGET_CONFIRMATION_REQUIRED");
     return guestAdoptionPreflightBoundary(request, trusted, ports);
   }
-  if (route === "status") return guestAdoptionStatusBoundary(request, trusted, ports);
-  if (route === "receipt") return guestAdoptionReceiptBoundary(request, trusted, ports);
+  if (route === "status") return guestAdoptionStatusBoundary(request, trusted, mounted);
+  if (route === "receipt") return guestAdoptionReceiptBoundary(request, trusted, mounted);
   if (route === "cancel") return guestAdoptionCancelBoundary(request, trusted, ports);
   if (url.search) return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
   if (request.method !== "POST") return failure(405, "GUEST_ADOPTION_METHOD_NOT_ALLOWED");

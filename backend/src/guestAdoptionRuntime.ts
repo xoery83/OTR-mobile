@@ -3,6 +3,7 @@ import { coreHash, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   createGuestAdoptionHttpPorts,
   type GuestAdoptionHttpPorts,
+  type GuestAdoptionReleasePorts,
 } from "./guestAdoptionHttp";
 import { canonicalGuestCapture, guestCaptureDigest } from "../../src/data/auth/guestCapturePartition";
 import type { GuestAdoptionPrepublishPorts } from "./guestAdoptionCompositePlan";
@@ -29,14 +30,14 @@ export type GuestAdoptionDevRuntime = {
 
 export type GuestAdoptionRuntime = GuestAdoptionDevRuntime | Readonly<{
   scope?: never;
-  ports: Required<Pick<GuestAdoptionHttpPorts, "v2">>;
+  ports: GuestAdoptionReleasePorts;
 }>;
 
 // Normal local imports use the existing v2 owner and server-side plan validation.
 export function createGuestAdoptionRuntime(connection: CorePgConnection): GuestAdoptionRuntime {
-  const { v2 } = createGuestAdoptionHttpPorts(connection, { mode: "SUBMITTED_LOCAL" });
+  const { v2, readStatus, readReceipt } = createGuestAdoptionHttpPorts(connection, { mode: "SUBMITTED_LOCAL" });
   if (!v2) throw Error("GUEST_ADOPTION_RUNTIME_UNAVAILABLE");
-  return Object.freeze({ ports: Object.freeze({ v2 }) });
+  return Object.freeze({ ports: Object.freeze({ v2, readStatus, readReceipt }) });
 }
 
 // One explicit QA principal and Guest, existing primary connection, no SQL policy changes.

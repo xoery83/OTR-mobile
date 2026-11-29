@@ -188,8 +188,9 @@ export async function loadDevTripCreateRuntime(
     }
 
     // A finite QA window stays scoped even when the release also selects normal adoption.
-    const guestAdoptionRuntime = loadDevGuestAdoptionRuntime(environment, rawCoreConnection) ??
-      (config.guestAdoption === true ? createGuestAdoptionRuntime(rawCoreConnection) : undefined);
+    const guestAdoptionRuntime = config.guestAdoption === true
+      ? createGuestAdoptionRuntime(rawCoreConnection)
+      : loadDevGuestAdoptionRuntime(environment, rawCoreConnection);
     const tripConnection = createTripPgConnection(config.tripPg);
     const createPort = createTripPgStorage(tripConnection);
     if (environment.OTR_DEV_TRIP_PARENT_RECEIPT_READ_ENABLED === "1")

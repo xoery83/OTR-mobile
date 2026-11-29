@@ -7,6 +7,8 @@ import {
   guestAdoptionTargetConfirmationHeader,
 } from "../../src/data/api/guestAdoptionContracts";
 import { fixture as adoptionFixture, seal } from "./guestAdoptionCompositePlan.fixture";
+import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
+import { tripCoreSha256Hex } from "../../src/data/repositories/tripCoreSha256";
 import { migrations } from "../../src/data/db/migrations";
 import { loadDevTripCreateRuntime, tripCreateRuntimePath } from "./tripCreateRuntime";
 
@@ -566,7 +568,15 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
     },
   };
   v.connection.withLease.mockImplementation((work) => work(lease));
-  const runtime = await loadDevTripCreateRuntime(environment);
+  const runtime = await loadDevTripCreateRuntime({
+    ...environment,
+    OTR_DEV_AUTH_GUEST_ADOPTION: "1",
+    OTR_DEV_AUTH_GUEST_ADOPTION_SCOPE: JSON.stringify({
+      accountId: accounts.get("alice"),
+      sourceGuestLocalId: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  });
   if (!runtime || !("guestAdoptionRuntime" in runtime)) throw Error("MISSING_ADOPTION_RUNTIME");
   const handle = createDevBackendHandler({ gateway, guestAdoptionRuntime: runtime.guestAdoptionRuntime });
   expect(v.connection.withLease).not.toHaveBeenCalled();
@@ -651,12 +661,11 @@ it("loads the selected normal Guest v2 release and routes two Accounts to the or
   await runtime.close();
 });
 
-it("the release mount defaults Guest adoption closed and never broadens an active DEV window", async () => {
+it("defaults closed and preserves an explicitly selected finite DEV runtime when release is off", async () => {
   const v = claimFixture();
   expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
   claimFixture(false);
   expect(await loadDevTripCreateRuntime(environment)).toHaveProperty("guestAdoptionRuntime", undefined);
-  claimFixture(true);
   const scope = {
     accountId: v.config.actorAccountId, sourceGuestLocalId: randomUUID(),
     expiresAt: new Date(Date.now() + 60000).toISOString(),
@@ -671,4 +680,78 @@ it("the release mount defaults Guest adoption closed and never broadens an activ
   await expect(loadDevTripCreateRuntime({
     ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1",
   })).rejects.toThrow("GUEST_ADOPTION_RUNTIME_UNAVAILABLE");
+});
+
+
+it.each([1, 2] as const)("recovers the original normal-account Journal in v%i while legacy writes stay closed", async version => {
+  const fxt = claimFixture(true);
+  const targetAccountId = randomUUID();
+  const otherAccountId = randomUUID();
+  const input = {
+    targetAccountId, sourceGuestLocalId: randomUUID(), adoptionId: randomUUID(),
+    inventorySha256: "a".repeat(64), contractVersion: version,
+  };
+  const unsigned = {
+    ...input, schemaId: `otr.auth.guest-adoption-receipt/${version}`,
+    receiptId: randomUUID(), grantId: randomUUID(), policyVersion: "isolated",
+    recordedAt: "2026-11-29T00:00:00Z", outcome: "CANCELLED",
+    preparationSha256: null, planSha256: null,
+  } as const;
+  const receiptSha256 = await coreHashValue(`otr-auth-guest-adoption-receipt-v${version}`, unsigned, tripCoreSha256Hex);
+  const receiptRef = { receiptId: unsigned.receiptId, receiptSha256 };
+  const where = vi.fn();
+  const lease: CorePgLease = {
+    retire() {},
+    async query(sql, parameters) {
+      if (!sql.includes("otr_auth_guest_composite.")) return { rows: [] };
+      const [actor, raw, id, digest] = parameters!;
+      const binding = JSON.parse(String(raw));
+      const isReceipt = sql.includes(".receipt(");
+      where(sql, actor, binding);
+      if (actor !== targetAccountId || binding.contractVersion !== version ||
+          binding.adoptionId !== input.adoptionId || binding.sourceGuestLocalId !== input.sourceGuestLocalId ||
+          binding.inventorySha256 !== input.inventorySha256 ||
+          (isReceipt && (id !== receiptRef.receiptId || digest !== receiptSha256)))
+        throw Error("AUTH_ADOPTION_RECOVERY_FORBIDDEN");
+      return { rows: [{ result: isReceipt ? { ...unsigned, receiptSha256 } : {
+        ...binding, status: "CANCELLED", nextAction: "READ_CANCELLATION_RECEIPT", receipt: receiptRef,
+      } }] };
+    },
+  };
+  fxt.connection.withLease.mockImplementation(work => work(lease));
+  const runtime = await loadDevTripCreateRuntime({ ...environment, OTR_DEV_AUTH_GUEST_ADOPTION: "1" });
+  if (!runtime || !("guestAdoptionRuntime" in runtime)) throw Error("MISSING_ADOPTION_RUNTIME");
+  const gateway = {
+    async validateAccessToken(token: string) {
+      return token === "owner" || token === "other"
+        ? { id: token === "owner" ? targetAccountId : otherAccountId, accountClass: "NORMAL_ACCOUNT" as const }
+        : null;
+    },
+  } as unknown as DevBackendGateway;
+  const handle = createDevBackendHandler({ gateway, guestAdoptionRuntime: runtime.guestAdoptionRuntime });
+  const request = (route: string, token: string, body: unknown, wireVersion: number = version) =>
+    handle(new Request(`https://backend.test/v1/auth/guest-adoptions/${route}`, {
+      method: "POST", headers: {
+        Authorization: `Bearer ${token}`, "Content-Type": "application/json",
+        [guestAdoptionContractVersionHeader]: String(wireVersion), "Idempotency-Key": input.adoptionId,
+      }, body: JSON.stringify(body),
+    }));
+  expect((await request("status", "other", input)).status).toBe(403);
+  expect((await request("receipt", "other", { ...input, ...receiptRef })).status).toBe(403);
+  expect(where).not.toHaveBeenCalled();
+  expect((await request("status", "other", { ...input, targetAccountId: otherAccountId })).status).toBe(503);
+  expect((await request("status", "owner", { ...input, contractVersion: version === 1 ? 2 : 1 },
+    version === 1 ? 2 : 1)).status).toBe(503);
+  expect(await (await request("status", "owner", input)).json()).toEqual({
+    ...input, status: "CANCELLED", nextAction: "READ_CANCELLATION_RECEIPT", receipt: receiptRef,
+  });
+  expect((await request("receipt", "owner", { ...input, ...receiptRef, receiptSha256: "b".repeat(64) })).status).toBe(503);
+  expect(await (await request("receipt", "owner", { ...input, ...receiptRef })).json()).toEqual({
+    ...unsigned, receiptSha256,
+  });
+  const calls = where.mock.calls.length;
+  expect((await request("cancel", "owner", { ...input, contractVersion: 1 }, 1)).status).toBe(503);
+  expect(where).toHaveBeenCalledTimes(calls);
+  expect(where.mock.calls.every(([sql]) => /\.(status|receipt)\(/.test(sql))).toBe(true);
+  await runtime.close();
 });
