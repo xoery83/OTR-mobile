@@ -324,6 +324,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
       sustainedDev: true,
     },
     undefined,
+    { memberAccess: true },
   );
   expect(runtime && "tripPersonCloudCreatePort" in runtime).toBe(true);
   expect(runtime && "tripPersonCloudCreatePort" in runtime ? runtime.tripPersonCloudCreatePort : undefined).toHaveProperty("existingOwnerV2", true);
@@ -509,16 +510,19 @@ it("finite runtime does not acquire or export nickname even with explicit select
   expect(f.pg).toHaveBeenCalledOnce();
 });
 
-it("keeps optional Auth ports absent without explicit composition", async () => {
-  claimFixture();
+it("mounts standing directed Invite and Claim ports without enabling General or provisional reads", async () => {
+  const fixture = claimFixture();
   const runtime = await loadDevTripCreateRuntime(environment);
-  for (const port of ["directedInviteReadPort", "claimResolutionPort", "claimOriginPort", "generalInvitePort"])
+  expect(runtime).toHaveProperty("directedInviteReadPort");
+  expect(runtime).toHaveProperty("claimResolutionPort");
+  for (const port of ["claimOriginPort", "generalInvitePort", "claimResolutionPort.readProvisionalView"])
     expect(runtime).not.toHaveProperty(port);
+  expect(fixture.connection.withLease).not.toHaveBeenCalled();
 });
 it("composes existing Auth authorities without exposing provisional reads or querying PG", async () => {
   const fixture = claimFixture();
   const runtime = await loadDevTripCreateRuntime(environment, undefined, {
-    directedInviteRead: true, claimResolution: true, claimGeneralOrigin: true,
+    claimGeneralOrigin: true,
   });
   expect(runtime).toHaveProperty("directedInviteReadPort");
   expect(runtime).toHaveProperty("claimOriginPort");
@@ -528,11 +532,9 @@ it("composes existing Auth authorities without exposing provisional reads or que
   expect(fixture.connection.withLease).not.toHaveBeenCalled();
 });
 
-it("Member Access is explicit sustained composition only; no SQL runs at construction", async () => {
+it("Member Access mounts on sustained v3 without running SQL at construction", async () => {
   const fxt = claimFixture();
   await loadDevTripCreateRuntime(environment);
-  expect(f.core.mock.calls.at(-1)?.[5]).toBeUndefined();
-  await loadDevTripCreateRuntime(environment, undefined, { memberAccess: true });
   expect(f.core.mock.calls.at(-1)?.[5]).toEqual({ memberAccess: true });
   expect(fxt.connection.withLease).not.toHaveBeenCalled();
 });

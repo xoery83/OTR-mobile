@@ -243,6 +243,7 @@ it.skipIf(!modulePath || !parentPath)(
       expect(await raw(traveler, "ACCESS_LOSS", {})).toMatchObject({
         tripId: trip, accountId: traveler, state: "ACCESS_REVOKED",
       });
+      expect(await raw(traveler, "RECEIPT", { operationId: revoke.operationId })).toBeNull();
       await admin();
       await db.exec("UPDATE public.trip_core_activation_gate SET organizer_enabled=false, member_revoke_enabled=false");
       await gateway();

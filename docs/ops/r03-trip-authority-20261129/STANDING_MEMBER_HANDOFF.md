@@ -22,6 +22,12 @@ Owner/Organizer path and check that the matching Person routines are installed
 before the service can advertise v2. Preserve older v1 receipts on cutover and
 restore the prior compatible Capture artifact before any authorized SQL inverse.
 
+The same runtime mounts Member Access, the Directed Invite Reader, and
+directed Claim Resolution through the existing Core Gateway. Include their
+owning SQL routines and Gateway ACLs in the release compatibility check.
+Normal Core receipt lookup also uses Member Access when mounted, so qualify
+the Member receipt route before sending normal traffic to this artifact.
+
 Latest available Root2 evidence for this lane is
 `R03_R08_CURRENT_DEV_READBACK_20261129.json` and the fresh routine comparisons in
 `R08_DIRECTED_JOIN_SQL_DELTA_20261129/DEV_CATALOG.json` in the Native Phase 1 receipts

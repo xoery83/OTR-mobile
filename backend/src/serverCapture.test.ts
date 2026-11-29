@@ -328,37 +328,22 @@ it("binds owning published P1 reads only with the explicit Source Review activat
   expect(readPublished).not.toHaveBeenCalled();
 });
 
-it.each([undefined, "0", "false"])("keeps Auth composition selectors closed by default (%s)", async (value) => {
-  for (const flag of ["OTR_DEV_AUTH_DIRECTED_INVITE_READ_ENABLED", "OTR_DEV_AUTH_CLAIM_RESOLUTION_ENABLED", "OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED"])
+it.each([undefined, "0", "1"])("does not require the retired standing membership selectors (%s)", async (value) => {
+  for (const flag of ["OTR_DEV_AUTH_DIRECTED_INVITE_READ_ENABLED", "OTR_DEV_AUTH_CLAIM_RESOLUTION_ENABLED", "OTR_DEV_CORE_MEMBER_ACCESS_ENABLED"])
     vi.stubEnv(flag, value);
+  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "0");
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, undefined);
-  for (const port of ["directedInviteReadPort", "claimResolutionPort", "claimOriginPort", "generalInvitePort"])
-    expect(mocks.start.mock.calls[0][0]).not.toHaveProperty(port);
 });
-it("passes exact explicit selectors and existing ports without executing them", async () => {
-  for (const flag of ["OTR_DEV_AUTH_DIRECTED_INVITE_READ_ENABLED", "OTR_DEV_AUTH_CLAIM_RESOLUTION_ENABLED", "OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED"])
-    vi.stubEnv(flag, "1");
+it("passes the separate General selector and existing ports without executing them", async () => {
+  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "1");
   const ports = { directedInviteReadPort: {}, claimResolutionPort: {}, claimOriginPort: {}, generalInvitePort: {} };
   mocks.trip.mockResolvedValue({ ...ports, close: vi.fn() });
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
-    directedInviteRead: true, claimResolution: true, claimGeneralOrigin: true,
+    claimGeneralOrigin: true,
   });
   expect(mocks.start.mock.calls[0][0]).toMatchObject(ports);
-});
-
-it.each([undefined, "0", "false", "enabled"])("keeps Member Access selector closed unless exact1 (%s)", async (value) => {
-  vi.stubEnv("OTR_DEV_CORE_MEMBER_ACCESS_ENABLED", value);
-  await import("./serverCapture");
-  await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
-  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, undefined);
-});
-it("composes Member Access only on explicit selection without opening SQL gates", async () => {
-  vi.stubEnv("OTR_DEV_CORE_MEMBER_ACCESS_ENABLED", "1");
-  await import("./serverCapture");
-  await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
-  expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, { memberAccess: true });
 });

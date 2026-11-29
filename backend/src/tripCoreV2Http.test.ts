@@ -106,9 +106,13 @@ describe("Core2 authenticated HTTP boundary, default CLOSED", () => {
       (await h(request("commands", JSON.stringify({ ...q, contractVersion: 1 })))).status,
     ).toBe(426);
   });
-  it("allows exact redacted operation recovery after current Trip revocation", async () => {
+  it.each([false, true])("allows exact redacted operation recovery after Trip revocation with Member Access mounted=%s", async (memberMounted) => {
+    const memberReceipt = vi.fn(async () => null);
     const connection = {
       hash,
+      ...(memberMounted ? {
+        memberAccess: { readOperation: memberReceipt },
+      } : {}),
       readOperation: async (a: string, t: string, o: string) => {
         expect([a, t, o]).toEqual([actor, trip, operation]);
         return {
@@ -128,6 +132,7 @@ describe("Core2 authenticated HTTP boundary, default CLOSED", () => {
       connection,
     );
     expect(result.status).toBe(200);
+    if (memberMounted) expect(memberReceipt).toHaveBeenCalledExactlyOnceWith(actor, trip, operation);
     expect(Object.keys(await result.json()).sort()).toEqual([
       "domainReceiptId",
       "operationId",

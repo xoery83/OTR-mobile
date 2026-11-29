@@ -147,13 +147,13 @@ it("unknown QA mode never exposes the underlying Claim port", async () => {
   expect(v.atomic).not.toHaveBeenCalled();
 });
 
-it("forwards explicit normal Reader selection without selecting a QA Claim authority", async () => {
+it("returns the normal Reader without selecting a QA Claim authority", async () => {
   const v = fixture();
   const reader = { incoming: vi.fn(), recipients: vi.fn(), invitation: vi.fn() };
   f.load.mockResolvedValue({ tripCreatePort: v.ordinary, directedInviteReadPort: reader,
     memberClaimPort: { atomic: v.atomic }, close: v.close });
-  const runtime = await load(env, undefined, { directedInviteRead: true });
-  expect(f.load).toHaveBeenCalledWith(env, undefined, { directedInviteRead: true });
+  const runtime = await load(env);
+  expect(f.load).toHaveBeenCalledWith(env, undefined, undefined);
   if (!runtime || !("directedInviteReadPort" in runtime))
     throw Error("DIRECTED_READER_EXPECTED");
   expect(runtime.directedInviteReadPort).toBe(reader);

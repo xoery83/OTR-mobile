@@ -109,9 +109,6 @@ export async function loadDevTripCreateRuntime(
   readUniversalP1?: PublishedUniversalP1Reader,
   options?: Readonly<{
     memberClaim?: Readonly<{ inviteExpiresAt: string }>;
-    directedInviteRead?: true;
-    memberAccess?: true;
-    claimResolution?: true;
     claimGeneralOrigin?: true;
     selfTripNickname?: true;
     retainedPng?: import("./tripCoreV2RetainedPngRead").RetainedPngReader;
@@ -226,10 +223,10 @@ export async function loadDevTripCreateRuntime(
             ...(readUniversalP1 ? { reviewedP1: true as const } : {}),
           },
           readUniversalP1,
-          ...(options?.retainedPng || options?.memberAccess === true ? [{
+          {
+            memberAccess: true,
             ...(options?.retainedPng ? { retainedPng: options.retainedPng } : {}),
-            ...(options?.memberAccess === true ? { memberAccess: true as const } : {}),
-          }] as const : []),
+          },
         ),
       },
       true,
@@ -262,10 +259,12 @@ export async function loadDevTripCreateRuntime(
     const claimGuard = () => {
       if (closed) throw Error("MEMBER_CLAIM_RUNTIME_CLOSED");
     };
-    const resolution = options?.claimResolution === true
-      ? composeClaimResolutionPg(rawCoreConnection, options?.claimGeneralOrigin === true
-        ? createClaimResolutionSqlEffects(true) : createDirectedClaimResolutionSqlEffects(true), true, claimGuard)
-      : undefined;
+    const resolution = composeClaimResolutionPg(
+      rawCoreConnection,
+      options?.claimGeneralOrigin === true ? createClaimResolutionSqlEffects(true) : createDirectedClaimResolutionSqlEffects(true),
+      true,
+      claimGuard,
+    );
     // Provisional reads remain unavailable in this composition; owning SQL effects are unchanged.
     const claimResolutionPort = resolution && (() => {
       const { readProvisionalView: _readProvisionalView, ...port } = resolution;
@@ -275,9 +274,7 @@ export async function loadDevTripCreateRuntime(
       ? composeClaimOriginPg(rawCoreConnection, true, claimGuard) : undefined;
     const generalInvitePort = options?.claimGeneralOrigin === true
       ? composeGeneralInvitePg(rawCoreConnection, true, claimGuard) : undefined;
-    const reader = options?.directedInviteRead === true
-      ? composeDirectedInviteReader(rawCoreConnection, { enabled: true })
-      : undefined;
+    const reader = composeDirectedInviteReader(rawCoreConnection, { enabled: true });
     const readGuard = () => {
       if (closed) throw Error("DIRECTED_INVITE_READ_CLOSED");
     };

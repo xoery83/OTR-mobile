@@ -99,10 +99,9 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_VISIBLE' USING ERRCODE='42501';END IF;
  PERFORM 1 FROM auth.users WHERE id=actor AND is_anonymous IS FALSE AND deleted_at IS NULL AND (banned_until IS NULL OR banned_until<=clock_timestamp()) FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_VISIBLE' USING ERRCODE='42501';END IF;
- -- A non-member receipt delegates to the existing graph-only reader, not a new membership prerequisite.
+ -- A receipt outside this port uses the existing Core reader and its redaction policy.
  IF method='RECEIPT' THEN
   IF public.trip_event_keys(payload,ARRAY['operationId']) IS NOT TRUE THEN RAISE EXCEPTION 'INVALID_PAYLOAD';END IF;
-  IF EXISTS(SELECT 1 FROM public.journey_removed_users WHERE trip_id=trip AND user_id=actor) THEN RAISE EXCEPTION 'NOT_VISIBLE' USING ERRCODE='42501';END IF;
   operation:=(payload->>'operationId')::uuid;
   SELECT * INTO prior FROM public.trip_core_command_receipts WHERE actor_account_id=actor AND operation_id=operation AND trip_id=trip AND body->>'command'='REVOKE_LINKED_MEMBER_ACCESS';
   IF NOT FOUND THEN RETURN NULL;END IF;

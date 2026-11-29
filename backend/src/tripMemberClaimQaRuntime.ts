@@ -14,7 +14,7 @@ import type { PublishedUniversalP1Reader } from "./universalP1SourcePg";
 export async function loadDevTripCreateWithMemberClaimQaRuntime(
   environment: Record<string, string | undefined>,
   readUniversalP1?: PublishedUniversalP1Reader,
-  options?: Pick<NonNullable<Parameters<typeof loadDevTripCreateRuntime>[2]>, "selfTripNickname" | "retainedPng" | "memberAccess" | "directedInviteRead" | "claimResolution" | "claimGeneralOrigin">,
+  options?: Pick<NonNullable<Parameters<typeof loadDevTripCreateRuntime>[2]>, "selfTripNickname" | "retainedPng" | "claimGeneralOrigin">,
 ) {
   let selected: MemberClaimQaCase | undefined;
   let nativeSelected: NativeMemberClaimQaCase | undefined;
