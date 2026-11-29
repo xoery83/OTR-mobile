@@ -52,6 +52,7 @@ export function useHostedDayInsertion({
     const entry = {
       entryPoint: "day-insertion" as const,
       dayInsertionOriginKey: rootOriginKey,
+      multiple: true,
       localOnly,
       tripId,
       generation,

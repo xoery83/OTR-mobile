@@ -366,6 +366,7 @@ export function TripQuickAddPanel({
                 tripId,
                 generation,
                 initialDate: showDate ? knownDate : null,
+                multiple: true,
                 localOnly,
                 onClose: () => {},
                 onSaved: onManualSaved,
@@ -438,6 +439,7 @@ export function TripQuickAddPanel({
           <Modal visible transparent presentationStyle="overFullScreen" animationType="slide" onRequestClose={() => manualDismiss.current?.()}>
             <SafeAreaProvider style={styles.modalHost}>
               <ManualItineraryContent
+                multiple
                 localOnly={localOnly}
                 tripId={tripId}
                 generation={generation}
