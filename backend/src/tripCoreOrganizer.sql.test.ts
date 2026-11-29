@@ -161,3 +161,44 @@ it.skipIf(!modulePath || !parentPath)(
   },
   30000,
 );
+
+it.skipIf(!modulePath || !parentPath)("resolves a removable Person only for the current Owner at the locked access revision", async () => {
+  const { db, owner, traveler, founder, trip, travelerPerson, otherPerson, admin, gateway,
+    makeCommand, execute, raw } = await createOrganizerPgFixture(modulePath!, parentPath!);
+  try {
+    await admin();
+    const { readFile } = await import("node:fs/promises");
+    await db.exec("SET otr.core.member_command_input_fixture='DISPOSABLE'");
+    await db.exec(await readFile(new URL("../../docs/ops/r08-member-management-command-input/member-command-input.local.sql", import.meta.url), "utf8"));
+    await gateway();
+    const lookup = (actor: string, personId = travelerPerson) => raw(actor, "COMMAND_INPUT", { personId });
+    expect(await lookup(owner)).toBeNull();
+    await admin();
+    await db.exec("UPDATE public.trip_core_activation_gate SET organizer_enabled=true, member_revoke_enabled=true");
+    await gateway();
+    const grant = makeCommand(true, 4);
+    const input = { actorAccountId: owner, tripId: trip, personId: travelerPerson,
+      targetAccountId: traveler, canRemove: true, canSetOrganizer: true,
+      coreReference: { epoch: grant.payload.coreEpoch, revision: 10, accessRevision: 4 } };
+    expect(await lookup(owner)).toEqual(input);
+    expect(await lookup(traveler)).toBeNull();
+    expect(await lookup(owner, otherPerson)).toBeNull();
+    await expect(lookup(founder)).rejects.toThrow("NOT_VISIBLE");
+    expect((await execute(owner, grant)).outcome).toBe("APPLIED");
+    expect(await lookup(owner)).toMatchObject({ coreReference: { accessRevision: 5 } });
+    expect(await lookup(traveler)).toBeNull();
+    const demotion = makeCommand(false, 5);
+    expect((await execute(owner, demotion)).outcome).toBe("APPLIED");
+    expect(await lookup(owner)).toMatchObject({ coreReference: { accessRevision: 6 } });
+    const { enabled: _, ...payload } = grant.payload;
+    const removal = coreMemberRevokeCommandSchema.parse({
+      ...makeCommand(false, 6), command: "REVOKE_LINKED_MEMBER_ACCESS", payload,
+    });
+    const receipt = await execute(owner, removal);
+    expect(receipt.outcome).toBe("APPLIED");
+    expect(await lookup(owner)).toBeNull();
+    expect((await raw(owner, "RECEIPT", { operationId: removal.operationId }))?.receipt).toEqual(receipt);
+  } finally {
+    await db.close();
+  }
+});

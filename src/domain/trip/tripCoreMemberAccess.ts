@@ -10,6 +10,18 @@ export const coreAccessReferenceSchema = z.strictObject({
   revision: coreRevision,
   accessRevision: coreRevision,
 });
+export const memberAccessCommandPersonHeader = "OTR-Member-Access-Person";
+export const coreMemberAccessInputSchema = z.strictObject({
+  actorAccountId: coreUuid,
+  tripId: coreUuid,
+  personId: coreUuid,
+  targetAccountId: coreUuid,
+  coreReference: coreAccessReferenceSchema,
+  canRemove: z.boolean(),
+  canSetOrganizer: z.boolean(),
+});
+export type CoreMemberAccessInput = z.infer<typeof coreMemberAccessInputSchema>;
+
 const target = z.strictObject({ kind: z.literal("TRIP_ACCESS"), id: coreUuid });
 // Access generations are not Item, Person or participation revisions.
 const memberAccessCommandSchema = coreCommandSchema

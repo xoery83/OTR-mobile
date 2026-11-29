@@ -103,3 +103,24 @@ it("announces Person v2 only to opted-in readers with the write port installed",
   expect(await (await get(true)).json()).toEqual(snapshot);
   expect(await (await get(true, true)).json()).toEqual({ ...snapshot, existingPersonV2: true });
 });
+
+it("negotiates one member command input only on the existing scoped People route", async () => {
+  const roster = await projectTripRoster([row], actor, trip, hash);
+  const targetPersonId = randomUUID();
+  const input = { actorAccountId: actor, tripId: trip, personId: targetPersonId,
+    targetAccountId: randomUUID(), canRemove: true, canSetOrganizer: false,
+    coreReference: { epoch: randomUUID(), revision: 10, accessRevision: 4 } };
+  const people = vi.fn(async (_actor: string, _trip: string, requested?: string) =>
+    requested ? { ...roster, memberAccess: input } : roster);
+  const path = `https://local.test/v2/trips/${trip}/people`;
+  const get = (personId?: string, enabled?: true, allowed = true) => tripPeopleBoundary(
+    new Request(path, personId ? { headers: { "OTR-Member-Access-Person": personId } } : {}),
+    actor, async () => allowed, { people }, undefined, enabled,
+  );
+  expect((await get(targetPersonId)).status).toBe(503);
+  expect((await get(targetPersonId, true, false)).status).toBe(403);
+  expect(people).not.toHaveBeenCalled();
+  expect(await (await get()).json()).toEqual(roster);
+  expect(await (await get(targetPersonId, true)).json()).toEqual({ ...roster, memberAccess: input });
+  expect((await get(randomUUID(), true)).status).toBe(503);
+});

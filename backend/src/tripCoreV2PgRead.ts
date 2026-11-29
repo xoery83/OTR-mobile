@@ -14,6 +14,7 @@ import {
   validateCoreCommand,
 } from "../../src/domain/trip/tripCoreV2Commands";
 import { corePersonBindingSchema } from "../../src/domain/trip/tripCoreV2Read";
+import { coreMemberAccessInputSchema } from "../../src/domain/trip/tripCoreMemberAccess";
 import { projectCoreItem } from "../../src/domain/trip/tripCoreV2Views";
 import {
   coreCanManage,
@@ -115,6 +116,7 @@ export function createCorePgReader(
     includeRoster = false,
     includeCapabilities = false,
     flightJourneyVersion?: 1,
+    memberAccessPersonId?: string,
   ) {
     coreUuid.parse(actorAccountId);
     coreUuid.parse(tripId);
@@ -218,6 +220,22 @@ export function createCorePgReader(
         const roster = includeRoster
           ? await readRosterRows(lease, actorAccountId, tripId)
           : undefined;
+        const memberAccessRaw = memberAccessPersonId
+          ? (await lease.query(
+              "SELECT public.trip_core_member_access($1::uuid,$2::uuid,'COMMAND_INPUT',$3::jsonb) AS result",
+              [actorAccountId, tripId, JSON.stringify({ personId: memberAccessPersonId })],
+            )).rows[0]?.result
+          : undefined;
+        const memberAccess = memberAccessPersonId
+          ? coreMemberAccessInputSchema.nullable().parse(memberAccessRaw)
+          : undefined;
+        if (memberAccess &&
+          (memberAccess.actorAccountId !== actorAccountId || memberAccess.tripId !== tripId ||
+            memberAccess.personId !== memberAccessPersonId || memberAccess.targetAccountId === actorAccountId ||
+            memberAccess.coreReference.epoch !== state.epoch ||
+            memberAccess.coreReference.revision !== state.revision ||
+            memberAccess.coreReference.accessRevision !== state.access_revision))
+          throw new Error("MEMBER_ACCESS_RESULT_BINDING");
         const gate = includeCapabilities
           ? await readCoreGate(
               lease,
@@ -230,7 +248,7 @@ export function createCorePgReader(
         await assertCoreReadScope(lease, actorAccountId, tripId, gateMode);
         await lease.query("COMMIT");
         began = false;
-        return { actor, graph, collection, rights, bindings, lifecycle, roster, gate };
+        return { actor, graph, collection, rights, bindings, lifecycle, roster, gate, memberAccess };
       } catch (error) {
         if (began) {
           try {
@@ -323,10 +341,13 @@ export function createCorePgReader(
         families: manual?.families ?? [],
       };
     },
-    async people(actorAccountId: string, tripId: string) {
-      if (!gateMode?.betaLifecycle) throw new Error("CORE_CAPABILITY_CLOSED");
-      const s = await snapshot(actorAccountId, tripId, undefined, false, false, true);
-      return projectTripRoster(s.roster, actorAccountId, tripId, hash);
+    async people(actorAccountId: string, tripId: string, memberAccessPersonId?: string) {
+      if (!gateMode?.betaLifecycle && memberAccessPersonId === undefined) throw new Error("CORE_CAPABILITY_CLOSED");
+      if (memberAccessPersonId !== undefined) coreUuid.parse(memberAccessPersonId);
+      const s = await snapshot(actorAccountId, tripId, undefined, false, false, true,
+        false, undefined, memberAccessPersonId);
+      const roster = await projectTripRoster(s.roster, actorAccountId, tripId, hash);
+      return s.memberAccess === undefined ? roster : { ...roster, memberAccess: s.memberAccess };
     },
     async itemLifecycle(
       actorAccountId: string,

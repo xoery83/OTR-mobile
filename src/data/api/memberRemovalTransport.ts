@@ -5,9 +5,12 @@ import {
   assertAccountRequestContext,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
+import { rosterSnapshotSchema } from "@/domain/trip/tripPersonCloudCreate";
+import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   coreMemberRevokeCommandSchema, coreOrganizerCommandSchema,
+  coreMemberAccessInputSchema, memberAccessCommandPersonHeader,
   validateCoreMemberAccessReceipt,
   type CoreMemberAccessCommand,
 } from "@/domain/trip/tripCoreMemberAccess";
@@ -26,6 +29,34 @@ export function createMemberRemovalTransport(
   options: Omit<ApiClientOptions, "accessToken" | "accessTokenProvider"> = {},
   tokenProvider?: Parameters<typeof createAuthenticatedApiClient>[1],
 ) {
+  async function resolveMemberRemovalInput(context: AccountRequestContext, personId: string) {
+    context = Object.freeze({ ...context });
+    coreUuid.parse(personId);
+    await assertAccountRequestContext(context, account);
+    const client = createAuthenticatedApiClient(options, tokenProvider, context);
+    const roster = await client.get(
+      `/v2/trips/${context.tripId}/people`,
+      rosterSnapshotSchema.safeExtend({ memberAccess: coreMemberAccessInputSchema.nullable() }),
+      { [memberAccessCommandPersonHeader]: personId },
+    );
+    const input = roster.memberAccess;
+    if (roster.actorAccountId !== context.accountId || roster.tripId !== context.tripId ||
+      !roster.complete ||
+      roster.rosterHash !== await coreHashValue("otr-trip-roster-v1", {
+        actorAccountId: context.accountId, tripId: context.tripId, people: roster.people,
+      }, hash) ||
+      (input && (input.actorAccountId !== context.accountId || input.tripId !== context.tripId ||
+        input.personId !== personId || input.targetAccountId === context.accountId ||
+        roster.people.filter(person => person.role === "OWNER").length !== 1 ||
+        roster.people.filter(person => person.personId === personId && person.role !== "OWNER").length !== 1)))
+      throw Error("MEMBER_ACCESS_RESULT_BINDING");
+    await assertAccountRequestContext(context, account);
+    return input && {
+      ...input,
+      targetIsOrganizer: roster.people.some(person => person.personId === personId && person.role === "ORGANIZER"),
+    };
+  }
+
   async function request(
     context: AccountRequestContext,
     input: CoreMemberAccessCommand,
@@ -80,6 +111,7 @@ export function createMemberRemovalTransport(
     }
   }
   return {
+    resolveMemberRemovalInput,
     execute: (context: AccountRequestContext, command: CoreMemberAccessCommand) =>
       request(context, command, false),
     recover: (context: AccountRequestContext, command: CoreMemberAccessCommand) =>

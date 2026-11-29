@@ -227,6 +227,38 @@ export function createMemberClaimAttemptRepository(
       if (!result) throw Error("MEMBER_REMOVAL_RECEIPT_REQUIRED");
       return retainRemoval(context, original, result.receipt);
   }
+  async function executeMemberAccessForPersonOnce(
+    context: AccountRequestContext,
+    operationId: string,
+    personId: string,
+    action: "REMOVE" | "APPOINT_ORGANIZER" | "DEMOTE_ORGANIZER",
+  ) {
+    if (!removal) throw Error("MEMBER_REMOVAL_CAPABILITY_CLOSED");
+    context = Object.freeze({ ...context });
+    coreUuid.parse(operationId);
+    await scoped(context, async scope => {
+      if (await readAny(scope, operationId)) throw Error("MEMBER_CLAIM_OPERATION_ALREADY_RESOLVED");
+      if (await readAny(scope)) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+    });
+    const input = await removal.resolveMemberRemovalInput(context, personId);
+    if (!input || !(action === "REMOVE" ? input.canRemove : input.canSetOrganizer))
+      throw Error("MEMBER_ACCESS_TARGET_UNAVAILABLE");
+    const target = { kind: "TRIP_ACCESS" as const, id: context.tripId };
+    const base: Omit<CoreMemberAccessCommand, "command" | "payload"> = {
+      contractVersion: 2 as const,
+      intentVersion: 2 as const,
+      operationId,
+      tripId: context.tripId,
+      target,
+      baseVector: [{ ...target, revision: input.coreReference.accessRevision }],
+      admission: { mode: "MANUAL" as const, sourceIntentId: null, policyVersion: null },
+    };
+    const payload = { personId, targetAccountId: input.targetAccountId, coreEpoch: input.coreReference.epoch };
+    return executeMemberAccessOnce(context, action === "REMOVE"
+      ? { ...base, command: "REVOKE_LINKED_MEMBER_ACCESS", payload }
+      : { ...base, command: "SET_TRIP_ORGANIZER", payload: { ...payload, enabled: action === "APPOINT_ORGANIZER" } });
+  }
+
   async function recoverMemberAccess(context: AccountRequestContext, removalOnly = false) {
       context = Object.freeze({ ...context });
       const saved = await scoped(context, scope => readMemberAccess(scope, undefined, removalOnly));
@@ -250,6 +282,16 @@ export function createMemberClaimAttemptRepository(
       });
   }
   return {
+    executeMemberAccessForPersonOnce,
+    async readMemberAccessActions(context: AccountRequestContext, personId: string) {
+      const input = await removal?.resolveMemberRemovalInput(context, personId);
+      if (!input) return null;
+      return {
+        canRemove: input.canRemove,
+        canAppointOrganizer: input.canSetOrganizer && !input.targetIsOrganizer,
+        canDemoteOrganizer: input.canSetOrganizer && input.targetIsOrganizer,
+      };
+    },
     readMemberAccess: (context: AccountRequestContext) => scoped(context, readMemberAccess),
     executeMemberAccessOnce, recoverMemberAccess: (context: AccountRequestContext) => recoverMemberAccess(context),
     clearResolvedMemberAccess: (context: AccountRequestContext, operationId: string) => clearResolvedMemberAccess(context, operationId),

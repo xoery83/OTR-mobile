@@ -33,6 +33,7 @@ async function fixture() {
     receipt: coreMemberRevokeReceiptSchema.parse(receipt),
   };
   const removal = {
+    resolveMemberRemovalInput: vi.fn<ReturnType<typeof import("../api/memberRemovalTransport").createMemberRemovalTransport>["resolveMemberRemovalInput"]>(async () => null),
     execute: vi.fn(async () => result),
     recover: vi.fn(async () => result as typeof result | null),
   };
@@ -193,7 +194,8 @@ it.each([true, false])("recovers Organizer enabled=%s through the same original 
     payload: { ...f.command.payload, enabled } });
   const receipt = coreOrganizerReceiptSchema.parse(await memberReceipt(command));
   const result = { projection: "FULL" as const, domainReceiptId: command.operationId, receipt };
-  const transport = { execute: vi.fn(async () => { throw Error("lost role response"); }),
+  const transport = { resolveMemberRemovalInput: vi.fn(async () => null),
+    execute: vi.fn(async () => { throw Error("lost role response"); }),
     recover: vi.fn(async () => result as typeof result | null) };
   const open = () => createMemberClaimAttemptRepository(f.storage, async () => actor,
     undefined, undefined, undefined, transport);
@@ -213,4 +215,22 @@ it.each([true, false])("recovers Organizer enabled=%s through the same original 
   await open().clearResolvedMemberAccess(f.context, command.operationId);
   expect(await open().readMemberAccess(f.context)).toBeNull();
   await expect(open().executeMemberAccessOnce(f.context, command)).rejects.toThrow("ALREADY_RESOLVED");
+});
+
+it("consumes Person-only input once and recovers a lost response without resolving the Person again", async () => {
+  const f = await fixture();
+  const { payload, operationId, baseVector } = f.command;
+  f.removal.resolveMemberRemovalInput.mockResolvedValueOnce({
+    actorAccountId: actor, tripId: trip, personId: payload.personId,
+    targetAccountId: payload.targetAccountId, canRemove: true, canSetOrganizer: false, targetIsOrganizer: false,
+    coreReference: { epoch: payload.coreEpoch, revision: 17, accessRevision: baseVector[0].revision },
+  });
+  f.removal.execute.mockRejectedValueOnce(Error("lost response"));
+  const attempt = () => f.repository().executeMemberAccessForPersonOnce(f.context, operationId, payload.personId, "REMOVE");
+  await expect(attempt()).rejects.toThrow("lost response");
+  await expect(attempt()).rejects.toThrow("RECOVER_ORIGINAL_REQUIRED");
+  expect(f.removal.resolveMemberRemovalInput).toHaveBeenCalledExactlyOnceWith(f.context, payload.personId);
+  expect(f.removal.execute).toHaveBeenCalledExactlyOnceWith(f.context, f.command);
+  expect(await f.repository().recoverMemberAccess(f.context)).toEqual(f.receipt);
+  expect(f.removal.recover).toHaveBeenCalledExactlyOnceWith(f.context, f.command);
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coreMemberAccessInputSchema, memberAccessCommandPersonHeader } from "../../src/domain/trip/tripCoreMemberAccess";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
@@ -123,8 +124,9 @@ export async function tripPeopleBoundary(
   request: Request,
   actor: string,
   canRead: (actor: string, trip: string) => Promise<boolean>,
-  read?: { people?(actor: string, trip: string): Promise<unknown> },
+  read?: { people?(actor: string, trip: string, memberAccessPersonId?: string): Promise<unknown> },
   existingPersonV2?: true,
+  memberAccessEnabled?: true,
 ) {
   const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
@@ -139,10 +141,12 @@ export async function tripPeopleBoundary(
     reply(status, { error: { code, message: code } });
   const url = new URL(request.url),
     match = /^\/v2\/trips\/([^/]+)\/people$/.exec(url.pathname);
+  const personInput = request.headers.get(memberAccessCommandPersonHeader);
   if (request.method !== "GET") return fail(405, "METHOD_NOT_ALLOWED");
   if (
     !match ||
     !coreUuid.safeParse(match[1]).success ||
+    (personInput !== null && !coreUuid.safeParse(personInput).success) ||
     url.search ||
     request.body !== null
   )
@@ -150,7 +154,19 @@ export async function tripPeopleBoundary(
   try {
     if (!(await canRead(actor, match[1]))) return fail(403, "FORBIDDEN");
     if (!read?.people) return fail(503, "CAPABILITY_UNAVAILABLE");
-    const result = rosterSnapshotSchema.parse(await read.people(actor, match[1]));
+    if (personInput && !memberAccessEnabled) return fail(503, "CAPABILITY_UNAVAILABLE");
+    const raw = await (personInput ? read.people(actor, match[1], personInput) : read.people(actor, match[1]));
+    const result = personInput
+      ? rosterSnapshotSchema.safeExtend({ memberAccess: coreMemberAccessInputSchema.nullable() }).parse(raw)
+      : rosterSnapshotSchema.parse(raw);
+    if (personInput) {
+      const input = coreMemberAccessInputSchema.nullable().parse(
+        (result as { memberAccess?: unknown }).memberAccess,
+      );
+      if (input && (input.actorAccountId !== actor || input.tripId !== match[1] ||
+        input.personId !== personInput || input.targetAccountId === actor))
+        return fail(503, "RESULT_MISMATCH");
+    }
     if (result.actorAccountId !== actor || result.tripId !== match[1])
       return fail(503, "RESULT_MISMATCH");
     return reply(200, {
