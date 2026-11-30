@@ -97,11 +97,20 @@ node_modules/.bin/vitest run --config mcp/vitest.config.mts --configLoader runne
 node_modules/.bin/tsc --noEmit -p mcp/tsconfig.json
 ```
 
-Result: 31 tests PASS (six added boundary cases); typing result recorded with the
-fixed candidate. These tests prove resource-server behavior; they do not execute
+Result: 31 tests PASS (six added boundary cases); MCP TypeScript PASS.
+These tests prove resource-server behavior; they do not execute
 GoTrue, the SQL Hook, refresh issuance or an actual ChatGPT/Claude client.
 
 ## One precise owning handoff
+
+Independent Auth review: **NO_BLOCKER** for test/evidence candidate
+`666a19793c5ce7ad70c73e528a0c9337624ccc6c`, chat
+`01a1803b-c5a7-7ab0-a90f-fb4f87609201`, completed 30 November 2026.
+The reviewer read the fixed diff and adjacent owning chain, confirmed the issuer
+binding gap and exact multi-audience rejection, and found no existing safe Hook
+input, grant-list projection or OTR Consent record that restores the missing
+issuer binding. The review did not rerun tests or validate Hosted issuance.
+The later test-comment clarification changes no behavior.
 
 Request `MCP-RESOURCE-AUDIENCE-20261130`, same work item; no second auth system:
 
