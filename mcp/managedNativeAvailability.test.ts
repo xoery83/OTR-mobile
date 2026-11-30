@@ -19,6 +19,8 @@ async function fixture(
     denial?: number;
     badSignature?: boolean;
     anonymousProfile?: boolean;
+    challengeUsesAnotherClient?: boolean;
+    standardRegistration?: boolean;
   } = {},
 ) {
   const accountId = randomUUID(),
@@ -76,6 +78,7 @@ async function fixture(
     inspectById: vi.fn(async () => ({
       id: challengeId,
       accountId,
+      clientId: overrides.challengeUsesAnotherClient ? randomUUID() : clientId,
       state: "PENDING",
       expiresAt: Date.now() + 60000,
       policy: {
@@ -104,7 +107,7 @@ async function fixture(
     if (String(url) === issuer + "/user/oauth/grants")
       return Response.json([
         {
-          client: { id: clientId },
+          client: { id: clientId, name: "Registered test client" },
           scopes: ["openid"],
           granted_at: new Date().toISOString(),
         },
@@ -128,8 +131,9 @@ async function fixture(
       expiresAt: null,
       managedDev: {
         accountId,
-        clientId,
-        redirectUri: "https://chatgpt.com/connector/oauth/unit",
+        ...(!overrides.standardRegistration ? {
+          clientId, redirectUri: "https://chatgpt.com/connector/oauth/unit",
+        } : {}),
       },
       consentPolicy: policy,
     }),
@@ -268,10 +272,22 @@ it.each([401, 403])(
     expect(f.build).not.toHaveBeenCalled();
   },
 );
-it("configured Host Consent POST valid inspect uses the existing read path without deciding", async () => {
-  const f = await fixture();
-  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(200);
+it("configured Host uses the issuer client name on the standard registration consent path", async () => {
+  const f = await fixture({ standardRegistration: true });
+  const config = await f.host(new Request(new URL("/oauth/consent/config", resource)));
+  expect(await config?.json()).toMatchObject({ managedDev: { accountId: expect.any(String) } });
+  const inspect = await f.host(f.consentRequest("inspect"));
+  expect(inspect?.status).toBe(200);
+  const disclosure = await inspect?.json();
+  expect(disclosure).toMatchObject({ clientName: "Registered test client" });
+  expect(disclosure).not.toHaveProperty("clientId");
   expect(f.consent.inspectById).toHaveBeenCalledTimes(1);
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+});
+it("rejects a consent challenge when the active issuer grant belongs to a different client", async () => {
+  const f = await fixture({ challengeUsesAnotherClient: true });
+  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(403);
+  expect((await f.host(f.consentRequest("decide")))?.status).toBe(403);
   expect(f.consent.decideById).not.toHaveBeenCalled();
 });
 it("configured Host rejects an explicitly anonymous well-formed issuer profile as 401", async () => {

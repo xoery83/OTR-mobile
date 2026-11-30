@@ -78,6 +78,7 @@ export function createManagedDevConfiguredHost(
     expiresAt: persistent ? Number.MAX_SAFE_INTEGER : browserConfig.expiresAt,
     authOrigin: new URL(managedDevBetaIssuer).origin + "/",
     businessAccess: "BETA_READ_WRITE",
+    managedNativeOAuth: true,
     publishableKey,
   });
   if (
@@ -93,6 +94,7 @@ export function createManagedDevConfiguredHost(
     throw Error("MANAGED_NATIVE_CONSENT_ADAPTER_INVALID");
   if (
     !config.managedDev ||
+    (!persistent && !config.managedDev.clientId) ||
     !config.consentPolicy ||
     !isSupabaseDevPublicKey(publishableKey) ||
     config.consentPolicy.policy.permissions.length !== betaCapabilities.length ||
@@ -109,9 +111,10 @@ export function createManagedDevConfiguredHost(
       !dependencies.managedTripLifecycleForGrant))
   )
     throw Error("MANAGED_DEV_BETA_CONFIG_NOT_APPROVED");
+  const principal = config.managedDev;
   const rename = createManagedRenameGate(
     oneRename,
-    config.managedDev,
+    principal,
     config.expiresAt,
     config.consentPolicy,
   );
@@ -122,7 +125,7 @@ export function createManagedDevConfiguredHost(
       publishableKey,
       dependencies,
       buildBackend,
-      principal: config.managedDev,
+      principal,
       consent: nativeConsent,
       pin: config.consentPolicy,
       closesAt: config.expiresAt,
@@ -166,10 +169,7 @@ export function createManagedDevConfiguredHost(
         write: ["openid"],
       }),
     });
-  const consent = createMcpConsentPage(
-    { ...config, managedNativeOAuth: true },
-    consentJavascript,
-  );
+  const consent = createMcpConsentPage(config, consentJavascript);
   const origin = new URL(managedDevBetaResource);
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);

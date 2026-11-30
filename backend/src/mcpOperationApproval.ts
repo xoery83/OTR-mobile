@@ -35,7 +35,7 @@ const scopedApprovalSchema = z.discriminatedUnion("kind", [
     kind: z.literal("TRIP_DELETE_STANDING"),
     policyHash: z.string().regex(/^[a-f0-9]{64}$/),
     accountId: z.uuid().nullable(),
-    clientId: z.uuid(),
+    clientId: z.uuid().optional(),
     resource: z.url(),
   }),
 ]);
@@ -62,6 +62,11 @@ const recordSchema = z.object({
   normalSessionId: z.uuid().nullable(),
 });
 export type OperationApprovalRecord = z.infer<typeof recordSchema>;
+type OperationApprover = {
+  accountId: string;
+  sessionId: string;
+  clientIds?: readonly string[];
+};
 export class OperationApprovalError extends Error {
   constructor(
     public readonly status: number,
@@ -176,7 +181,7 @@ export function createMcpOperationApprovalService(
         (deleteScope ? "otr.trip.delete" : "otr.trip.update") ||
       (scope.kind === "TRIP_DELETE_STANDING" && approval.managedConsent?.policyHash !== scope.policyHash) ||
       !allowsAccount(approval.accountId) ||
-      approval.clientId !== scope.clientId ||
+      (scope.clientId !== undefined && approval.clientId !== scope.clientId) ||
       approval.resource !== scope.resource ||
       ("tripId" in scope && call.pathParams.tripId !== scope.tripId) ||
       (operations && !operations.has(operationId)) ||
@@ -199,7 +204,7 @@ export function createMcpOperationApprovalService(
       throw new OperationApprovalError(403, "OPERATION_APPROVAL_BINDING_MISMATCH");
     return {
       accountId: approval.accountId,
-      clientId: scope.clientId,
+      clientId: approval.clientId,
       resource: scope.resource,
       operationIds: [operationId],
       digest: approval.digest,
@@ -207,12 +212,12 @@ export function createMcpOperationApprovalService(
       call,
     };
   }
-  function checkRecord(raw: unknown, accountId: string) {
+  function checkRecord(raw: unknown, accountId: string, clientId = scope.clientId) {
     const row = recordSchema.parse(raw);
     if (
       (deleteScope && (row.kind !== "TRIP_DELETE" || !row.targetName)) ||
       row.accountId !== accountId ||
-      row.clientId !== scope.clientId ||
+      (clientId !== undefined && row.clientId !== clientId) ||
       row.resource !== scope.resource ||
       ("tripId" in scope && row.tripId !== scope.tripId) ||
       (operations && !operations.has(row.operationId))
@@ -244,6 +249,7 @@ export function createMcpOperationApprovalService(
           null,
         ),
         approval.accountId,
+        approval.clientId,
       );
       current(signal);
       return link(row);
@@ -260,6 +266,7 @@ export function createMcpOperationApprovalService(
           null,
         ),
         approval.accountId,
+        approval.clientId,
       );
       current(signal);
       return {
@@ -291,7 +298,7 @@ export function createMcpOperationApprovalService(
   }
   async function read(
     id: string,
-    principal: { accountId: string; sessionId: string },
+    principal: OperationApprover,
     signal: AbortSignal,
   ) {
     z.uuid().parse(id);
@@ -304,13 +311,16 @@ export function createMcpOperationApprovalService(
       principal.accountId,
     );
     current(signal);
+    if ((principal.clientIds && !principal.clientIds.includes(row.clientId)) ||
+        (scope.clientId === undefined && !principal.clientIds))
+      throw new OperationApprovalError(404, "OPERATION_APPROVAL_NOT_FOUND");
     return row;
   }
   return {
     port,
     async view(
       id: string,
-      principal: { accountId: string; sessionId: string },
+      principal: OperationApprover,
       signal: AbortSignal,
     ) {
       const row = await read(id, principal, signal);
@@ -331,7 +341,7 @@ export function createMcpOperationApprovalService(
     },
     async decide(
       id: string,
-      principal: { accountId: string; sessionId: string },
+      principal: OperationApprover,
       context: string,
       decision: boolean,
       signal: AbortSignal,
@@ -362,6 +372,7 @@ export function createMcpOperationApprovalService(
           principal.sessionId,
         ),
         principal.accountId,
+        row.clientId,
       );
       current(signal);
       return decided;
@@ -374,7 +385,7 @@ export function createMcpOperationApprovalHandler(options: {
   authenticate(
     token: string,
     signal: AbortSignal,
-  ): Promise<{ accountId: string; sessionId: string } | null>;
+  ): Promise<OperationApprover | null>;
 }) {
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url),

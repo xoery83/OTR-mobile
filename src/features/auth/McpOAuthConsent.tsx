@@ -204,7 +204,7 @@ export function McpOAuthConsent({
                     view.businessAccess === "MANAGED_READ"
                     ? "oauthConsent.betaRequest"
                     : "oauthConsent.request",
-                  { client: view.clientName },
+                  { client: view.clientName ?? t("oauthConsent.requestingApp") },
                 )}
               </Text>
               <Text style={styles.body}>

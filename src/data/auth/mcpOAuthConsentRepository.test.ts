@@ -585,6 +585,84 @@ it.each([true, false])("validates the pinned callback for a reused Managed OAuth
   await repo.close();
 });
 
+function standardManagedFixture() {
+  const q = fixture();
+  const callback = "https://client.example.invalid/oauth/callback?context=trip";
+  const repo = createMcpOAuthConsentRepository({
+    authOrigin: "https://tuqigdxrvrerfewsxqgm.supabase.co/",
+    publishableKey: "sb_publishable_unit_fixture_no_live_credentials",
+    expiresAt: Date.now() + 60_000,
+    businessAccess: "BETA_READ_WRITE",
+    managedNativeOAuth: true,
+    managedDev: { accountId: null },
+    consentPolicy: {
+      contractVersion: 1, identityScopes: ["openid"], policyHash: "a".repeat(64),
+      policy: { id: "unit", version: "1", resource: "https://api-dev.xoery.art/mcp",
+        permissions: ["otr.trip.get"], business_scopes: ["otr.trips.read", "otr.trips.write"],
+        allow_reuse: false, grant_ttl_seconds: 600 },
+    },
+  }, "unit-authorization", { auth: q.auth } as unknown as SupabaseClient);
+  q.oauth.getAuthorizationDetails.mockResolvedValue({
+    data: { authorization_id: "unit-authorization", client: { id: other, name: "Registered Client" },
+      user: { id }, scope: "openid", redirect_uri: callback },
+    error: null,
+  });
+  return { ...q, repo, callback };
+}
+
+it.each(["exact", "other-host", "other-query"])(
+  "redirects a registered client only to its authorized callback after approval (%s)",
+  async (target) => {
+    const { repo, oauth, callback } = standardManagedFixture();
+    const url = new URL(callback);
+    if (target === "other-host") url.hostname = "another.example.invalid";
+    if (target === "other-query") url.searchParams.set("context", "other");
+    url.searchParams.append("code", "test");
+    url.searchParams.append("state", "test");
+    url.searchParams.append("iss", "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1");
+    oauth.approveAuthorization.mockResolvedValueOnce({ data: { redirect_url: url.href }, error: null });
+    await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT", clientName: "Registered Client" });
+    if (target === "exact") await expect(repo.decide(true)).resolves.toEqual({ kind: "REDIRECT", url: url.href });
+    else await expect(repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
+    await repo.close();
+  },
+);
+
+it.each(["denied", "code", "changed-account"])(
+  "denies the original request without re-reading authorization details (%s)",
+  async (result) => {
+    const { repo, oauth, auth, callback } = standardManagedFixture();
+    await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT" });
+    const url = callback + (result === "code" ? "&code=unit" : "&error=access_denied") + "&state=unit";
+    oauth.denyAuthorization.mockResolvedValueOnce({ data: { redirect_url: url }, error: null });
+    if (result === "changed-account") {
+      auth.getUser.mockResolvedValueOnce({ data: { user: { id: other, is_anonymous: false } }, error: null });
+    }
+    if (result === "denied") await expect(repo.decide(false)).resolves.toEqual({ kind: "REDIRECT", url });
+    else await expect(repo.decide(false)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled();
+    expect(oauth.denyAuthorization).toHaveBeenCalledTimes(result === "changed-account" ? 0 : 1);
+    await repo.close();
+  },
+);
+
+it.each([
+  ["https://client.example.invalid/oauth/callback?code=unit&state=test", true],
+  ["http://[::1]:5678/oauth/callback?code=unit&state=test", true],
+  ["http://client.example.invalid/oauth/callback?code=unit", false],
+  ["https://client.example.invalid/oauth/callback?code=first&code=second", false],
+  ["https://client.example.invalid/oauth/callback?code=unit&iss=https://another.example.invalid", false],
+])("validates an already-approved callback returned by the issuer (%s)", async (url, valid) => {
+  const { repo, oauth } = standardManagedFixture();
+  oauth.getAuthorizationDetails.mockResolvedValue({ data: { redirect_url: url }, error: null });
+  if (valid) await expect(repo.load()).resolves.toEqual({ kind: "REDIRECT", url });
+  else await expect(repo.load()).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  expect(oauth.approveAuthorization).not.toHaveBeenCalled();
+  await repo.close();
+});
+
 it.each([
   { state: "APPROVED", allow: true, lost: false },
   { state: "APPROVED", allow: true, lost: true },

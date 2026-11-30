@@ -62,7 +62,7 @@ const approval = {
     request: betaRequest(call, intent.operationId),
   }),
 };
-it("binds a standing approval response to the current account", async () => {
+it.each([true, false])("binds a standing approval to the current account and its exact grant (pinned %s)", async (pinned) => {
   const accountId = randomUUID();
   const policyHash = "a".repeat(64);
   const deleteCall = parseBetaCall({
@@ -83,12 +83,15 @@ it("binds a standing approval response to the current account", async () => {
     managedConsent: { policyHash, evidenceId: randomUUID(), sessionId: randomUUID() },
   }));
   const service = createMcpOperationApprovalService({
-    kind: "TRIP_DELETE_STANDING", accountId: null, clientId: intent.clientId,
+    kind: "TRIP_DELETE_STANDING", accountId: null,
+    ...(pinned ? { clientId: intent.clientId } : {}),
     resource: intent.resource, policyHash,
   }, store, "s".repeat(48));
   const signal = new AbortController().signal;
-  const principal = { accountId, sessionId: randomUUID() };
+  const principal = { accountId, sessionId: randomUUID(), clientIds: [intent.clientId] };
   await expect(service.view(row().id, principal, signal)).resolves.toMatchObject({ accountId });
+  await expect(service.view(row().id, { ...principal, clientIds: [randomUUID()] }, signal))
+    .rejects.toThrow("OPERATION_APPROVAL_NOT_FOUND");
   await expect(service.view(row().id, { ...principal, accountId: randomUUID() }, signal))
     .rejects.toThrow("OPERATION_APPROVAL_NOT_FOUND");
 });

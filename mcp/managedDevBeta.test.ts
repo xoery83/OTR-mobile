@@ -236,9 +236,9 @@ it("uses the same signed native session for live user and private Consent and st
   const sessionId = "33333333-3333-4333-8333-333333333333";
   const attemptId = "44444444-4444-4444-8444-444444444444";
   const closesAt = Date.now() + 60000;
-  const sign = async (audience: string, firstParty = false, subject = accountId, scope = "openid email offline_access") =>
+  const sign = async (audience: string, firstParty = false, subject = accountId, scope = "openid email offline_access", oauthClient = clientId) =>
     new SignJWT({
-      ...(firstParty ? {} : { client_id: clientId, scope }),
+      ...(firstParty ? {} : { client_id: oauthClient, scope }),
       session_id: sessionId,
       role: "authenticated",
       is_anonymous: false,
@@ -290,6 +290,7 @@ it("uses the same signed native session for live user and private Consent and st
     inspectById: vi.fn(async () => ({
       id: attemptId,
       accountId,
+      clientId,
       state: "PENDING",
       expiresAt: closesAt,
       policy: {
@@ -519,6 +520,20 @@ it("uses the same signed native session for live user and private Consent and st
   vi.mocked(adapter.readBinding).mockResolvedValueOnce({ ...verifiedBinding, accountId: otherSubject });
   expect(await general.authorize(call(otherToken))).toMatchObject({
     accountId: otherSubject, clientId, scopes: ["otr.trips.read"],
+  });
+  const secondClient = "66666666-6666-4666-8666-666666666666";
+  const secondToken = await sign(managedDevBetaResource, false, accountId, "openid", secondClient);
+  const standard = managedNativeAuthorization({ ...nativeOptions, principal: { accountId: null } });
+  const verifySecondClient = () => getUser
+    .mockResolvedValueOnce(Response.json({ sub: accountId }))
+    .mockResolvedValueOnce(Response.json({ id: accountId, is_anonymous: false }));
+  expect(await native.authorize(call(secondToken))).toBeNull();
+  verifySecondClient();
+  expect(await standard.authorize(call(secondToken))).toBeNull();
+  verifySecondClient();
+  vi.mocked(adapter.readBinding).mockResolvedValueOnce({ ...verifiedBinding, clientId: secondClient });
+  expect(await standard.authorize(call(secondToken))).toMatchObject({
+    accountId, clientId: secondClient, scopes: ["otr.trips.read"],
   });
   const otherFirstParty = await sign("authenticated", true, otherSubject);
   validateAccessToken.mockResolvedValueOnce({ id: otherSubject, accountClass: "NORMAL_ACCOUNT" });

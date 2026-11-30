@@ -72,6 +72,7 @@ const action = z.discriminatedUnion("action", [
 const inspection = z.object({
   id: z.uuid(),
   accountId: z.uuid(),
+  clientId: z.uuid(),
   policy: z.object({
     policyId: z.string(),
     policyVersion: z.string(),
@@ -112,7 +113,7 @@ const binding = z.object({
 export function managedNativeAuthorization(options: {
   key: OAuthOptions["key"];
   publishableKey: string;
-  principal: { accountId: string | null; clientId: string };
+  principal: { accountId: string | null; clientId?: string };
   consent: ManagedNativeConsent;
   pin: McpConsentPolicyPin;
   closesAt: number;
@@ -208,9 +209,13 @@ export function managedNativeAuthorization(options: {
           scopes: z.array(z.string()),
         })).parse(await readAuth(token, "/user/oauth/grants", boundary));
         boundary.signal.throwIfAborted();
-        return grants.filter((entry) =>
-          entry.client.id === options.principal.clientId && isMcpOidcScopeSet(entry.scopes.join(" ")),
-        ).length === 1 ? { accountId: claims.sub, sessionId: claims.session_id } : null;
+        const clientIds = grants
+          .filter((entry) => isMcpOidcScopeSet(entry.scopes.join(" ")))
+          .map((entry) => entry.client.id)
+          .filter((id, _, all) => all.indexOf(id) === all.lastIndexOf(id));
+        const pinned = options.principal.clientId;
+        if (pinned ? !clientIds.includes(pinned) : clientIds.length === 0) return null;
+        return { accountId: claims.sub, sessionId: claims.session_id, clientIds };
       } catch {
         return null;
       } finally {
@@ -273,18 +278,13 @@ export function managedNativeAuthorization(options: {
         const grants = z
           .array(
             z.object({
-              client: z.object({ id: z.uuid() }),
+              client: z.object({ id: z.uuid(), name: z.unknown().optional() }),
               scopes: z.array(z.string()).max(32),
               granted_at: z.iso.datetime({ offset: true }),
             }),
           )
           .safeParse(await readAuth(token, "/user/oauth/grants", boundary));
         if (!grants.success) throw Error("MCP_ISSUER_GRANT_RESPONSE_INVALID");
-        const matchingGrants = grants.data.filter(
-          (grant) => grant.client.id === options.principal.clientId &&
-            isMcpOidcScopeSet(grant.scopes.join(" ")),
-        );
-        if (matchingGrants.length !== 1) throw Error("MCP_ISSUER_ACTIVE_GRANT_MISSING");
         stage = "consent_read";
         const shown = inspection.parse(
           await boundary.run(() =>
@@ -301,12 +301,23 @@ export function managedNativeAuthorization(options: {
           (shown.state === "PENDING" && shown.expiresAt <= Date.now())
         )
           return reply(404, { error: "OTR_CONSENT_UNAVAILABLE" });
-        if (input.action === "inspect")
+        stage = "issuer_grant";
+        const { clientId, ...disclosure } = shown;
+        const matchingGrants = grants.data.filter(
+          (grant) => grant.client.id === clientId && isMcpOidcScopeSet(grant.scopes.join(" ")),
+        );
+        if (matchingGrants.length !== 1 ||
+            (options.principal.clientId !== undefined && clientId !== options.principal.clientId))
+          throw Error("MCP_ISSUER_ACTIVE_GRANT_MISSING");
+        if (input.action === "inspect") {
+          const name = z.string().trim().min(1).max(200).safeParse(matchingGrants[0].client.name);
           return reply(200, {
-            ...shown,
+            ...disclosure,
+            ...(name.success ? { clientName: name.data } : {}),
             ...(options.standingWrites ? { managedWrite: true } : {}),
             ...(options.rename?.live() ? { rename: options.rename.disclosure } : {}),
           });
+        }
         if (shown.state !== "PENDING")
           return reply(409, { error: "OTR_CONSENT_UNAVAILABLE" });
         stage = "consent_decision";
@@ -367,7 +378,7 @@ export function managedNativeAuthorization(options: {
         const c = claims.parse(payload);
         if (
           !allowedAccount(c.sub) ||
-          c.client_id !== options.principal.clientId ||
+          (options.principal.clientId !== undefined && c.client_id !== options.principal.clientId) ||
           c.iat > Math.floor(Date.now() / 1000) ||
           (c.scope !== undefined && !isMcpOidcScopeSet(c.scope))
         )

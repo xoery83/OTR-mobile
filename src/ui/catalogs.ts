@@ -286,6 +286,7 @@ export const en = {
     "The request or result could not be checked. Do not submit again; use Check original request status if available.",
   "operationApproval.cleanup":
     "The decision was recorded, but sign-out could not be confirmed. Close this page.",
+  "oauthConsent.requestingApp": "The requesting app",
   "oauthConsent.betaRequest":
     "{client} requests access to your authorized Trips, itinerary items and Ledger records.",
   "oauthConsent.betaScope":
@@ -4073,6 +4074,7 @@ export const zhHans: Record<MessageKey, string> = {
   "operationApproval.unavailable":
     "暂时无法核实请求或提交结果。请勿重复提交；若可用，请选择“检查原请求状态”。",
   "operationApproval.cleanup": "决定已记录，但暂时无法确认退出登录，请关闭此页面。",
+  "oauthConsent.requestingApp": "此应用",
   "oauthConsent.betaRequest": "{client} 请求访问你有权查看的旅行、行程事项和账本记录。",
   "oauthConsent.betaScope":
     "读取获授权的旅行和账本资料。在已有授权和权限范围内，普通创建、修改及可恢复操作可直接执行，无需逐次确认；高风险修改需要单独确认。结算、个人付款和个人审核保持只读，不提供原始文件访问。",
