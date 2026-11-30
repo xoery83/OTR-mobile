@@ -320,6 +320,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           runtime = await loadUniversalV3Runtime({ OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3" });
           expect(runtime).toBeDefined();
           expect(sqliteExec).not.toHaveBeenCalled();
+          expect(privateStore).toHaveBeenCalledWith(root, expect.any(Object), undefined, { readOnly: true });
           handle = createDevBackendHandler({
             gateway, universalV3Intake: runtime?.intake, universalV3Execution: runtime?.execution,
           });
