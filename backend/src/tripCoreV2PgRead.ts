@@ -56,19 +56,26 @@ export type CorePgReadAuthority = {
     sourceEvidenceRefs?: readonly string[];
   }>;
 };
-export async function setCoreReadIdentity(lease: CorePgLease, actorAccountId: string, tripId: string) {
+export async function setCoreReadIdentity(
+  lease: CorePgLease,
+  actorAccountId: string,
+  tripId: string,
+  sustainedRead = false,
+) {
   const identity = (
-    await lease.query("SELECT session_user AS principal,current_user AS role")
+    await lease.query(
+      `SELECT session_user AS principal,current_user AS role,
+        set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),
+        CASE WHEN $3::boolean THEN set_config('otr.core.manual_compat','READ',true) END
+        WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
+      [actorAccountId, tripId, sustainedRead],
+    )
   ).rows[0];
   if (
     identity?.principal !== "otr_trip_core_v2_gateway" ||
     identity.role !== "otr_trip_core_v2_gateway"
   )
     throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
-  await lease.query(
-    "SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)",
-    [actorAccountId, tripId],
-  );
 }
 
 export async function assertCoreReadScope(lease: CorePgLease, actorAccountId: string, tripId: string, gateMode?: CoreGateMode) {
@@ -122,16 +129,11 @@ export function createCorePgReader(
     coreUuid.parse(actorAccountId);
     coreUuid.parse(tripId);
     return connection.withLease(async (lease) => {
-      let began = false;
       try {
-        await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
-        began = true;
         await lease.query(
-          "SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
+          "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
         );
-        await setCoreReadIdentity(lease, actorAccountId, tripId);
-        if (gateMode?.sustainedDev)
-          await lease.query("SELECT set_config('otr.core.manual_compat','READ',true)");
+        await setCoreReadIdentity(lease, actorAccountId, tripId, gateMode?.sustainedDev);
         const actor = await requireCoreReadActor(lease, actorAccountId, tripId, gateMode);
         const row = (
           await lease.query(
@@ -144,15 +146,13 @@ export function createCorePgReader(
         const result = await read(lease, actor, state);
         await assertCoreReadScope(lease, actorAccountId, tripId, gateMode);
         await lease.query("COMMIT");
-        began = false;
         return result;
       } catch (error) {
-        if (began) {
-          try {
-            await lease.query("ROLLBACK");
-          } catch {
-            lease.retire();
-          }
+        // Setup may fail after BEGIN succeeded.
+        try {
+          await lease.query("ROLLBACK");
+        } catch {
+          lease.retire();
         }
         throw error;
       }

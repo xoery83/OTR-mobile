@@ -60,8 +60,8 @@ function fixture() {
   const gate = { runtime_enabled: true };
   const lease = {
     retire: vi.fn(),
-    query: vi.fn(async (sql: string) => {
-      if (sql === "SELECT session_user AS principal,current_user AS role")
+    query: vi.fn(async (sql: string, _parameters?: readonly unknown[]) => {
+      if (sql.startsWith("SELECT session_user AS principal,current_user AS role"))
         return { rows: [identity] };
       if (sql.includes("trip_core_finite_scope_allowed"))
         return { rows: [{ allowed: gate.runtime_enabled }] };
@@ -271,7 +271,7 @@ it("returns current internal ACL state only after the existing snapshot commits;
   expect(access).toMatchObject({ actor: f.actor, accessRevision: 4 });
   expect(access.graph.trip_operational_documents).toEqual([f.document]);
   const queries = f.lease.query.mock.calls.map(([sql]) => sql);
-  expect(queries[0]).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ");
+  expect(queries[0]).toMatch(/^BEGIN ISOLATION LEVEL REPEATABLE READ;/);
   expect(queries.at(-1)).toBe("COMMIT");
   expect(queries).toContain("SET LOCAL ROLE otr_trip_core_v2_writer");
   const collection = await f.reader.collection(f.actor.accountId, f.actor.tripId);
@@ -600,9 +600,9 @@ it("sets identical read transaction budgets in one round trip before Actor or gr
   const f = fixture();
   await f.reader.collection(f.actor.accountId, f.actor.tripId);
   const sql = f.lease.query.mock.calls.map(([text]) => text);
-  expect(sql[0]).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ");
-  expect(sql[1]).toBe("SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'");
-  expect(sql.filter(q => q.startsWith("SET LOCAL statement_timeout") || q.startsWith("SET LOCAL lock_timeout") || q.startsWith("SET LOCAL TIME ZONE"))).toHaveLength(1);
+  expect(sql[0]).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'");
+  expect(sql[1]).toContain("WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'");
+  expect(f.lease.query.mock.calls[1]?.[1]).toEqual([f.actor.accountId, f.actor.tripId, false]);
   expect(sql.at(-1)).toBe("COMMIT");
 });
 
@@ -610,13 +610,12 @@ it("rolls back failed combined setup before exposing any Actor or graph", async 
   const f = fixture();
   const query = f.lease.query;
   f.lease.query.mockImplementation(async (sql) => {
-    if (sql.startsWith("SET LOCAL statement_timeout")) throw Error("SETUP_FAILED");
+    if (sql.includes("SET LOCAL statement_timeout")) throw Error("SETUP_FAILED");
     return { rows: [] };
   });
   await expect(f.reader.collection(f.actor.accountId, f.actor.tripId)).rejects.toThrow("SETUP_FAILED");
   expect(query.mock.calls.map(([sql]) => sql)).toEqual([
-    "BEGIN ISOLATION LEVEL REPEATABLE READ",
-    "SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
+    "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
     "ROLLBACK",
   ]);
 });
@@ -662,10 +661,10 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   const check = (id?: string) =>
     reader.advisoryAccess(f.actor.accountId, f.actor.tripId, id);
   await expect(check()).resolves.toEqual({ item: null });
-  expect(query).toHaveBeenCalledTimes(6);
+  expect(query).toHaveBeenCalledTimes(5);
   query.mockClear();
   await expect(check(itemId)).resolves.toEqual({ item: { family: "P2", revision: 3 } });
-  expect(query).toHaveBeenCalledTimes(8);
+  expect(query).toHaveBeenCalledTimes(7);
   expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(
     /activation_gate|capabilities|SET LOCAL ROLE|UNION ALL/,
   );
