@@ -9,13 +9,11 @@ const sqlFile =
   "../../supabase/dev-forward/core-v2/20261130000100_legacy_trip_initial_read_state.sql";
 
 it.skipIf(!modulePath || !parentPath)(
-  "initializes exact legacy Trips without changing existing Core history or access",
+  "initializes all eligible legacy Trips without changing existing Core history or access",
   async () => {
     const f = await createOrganizerPgFixture(modulePath!, parentPath!);
-    const { db, trip, elsewhere, owner, other, founder, traveler, admin, gateway } = f;
+    const { db, trip, elsewhere, other, founder, traveler, admin, gateway } = f;
     const sql = await readFile(new URL(sqlFile, import.meta.url), "utf8");
-    const qualified = { tripId: elsewhere, ownerAccountId: other };
-    const existing = { tripId: trip, ownerAccountId: owner };
     const state = async () => {
       await admin();
       return (
@@ -27,33 +25,49 @@ it.skipIf(!modulePath || !parentPath)(
         }>("SELECT * FROM public.trip_core_read_state ORDER BY trip_id")
       ).rows;
     };
-    const setTargets = async (...targets: (typeof qualified)[]) => {
-      await db.query("SELECT set_config('otr.core.legacy_read_state_targets',$1,true)", [
-        JSON.stringify(targets),
-      ]);
-    };
-    const run = async (
-      mode: "READ ONLY" | "READ WRITE",
-      ...targets: (typeof qualified)[]
-    ) => {
+    const run = async (mode: "READ ONLY" | "READ WRITE", hash?: string) => {
       await db.exec(`BEGIN ${mode}`);
       try {
-        await setTargets(...targets);
-        await db.exec(sql);
+        if (hash)
+          await db.query(
+            "SELECT set_config('otr.core.legacy_read_state_plan_sha256',$1,true)",
+            [hash],
+          );
+        let plan = "";
+        const pg = db as typeof db & {
+          exec(
+            text: string,
+            options: { onNotice(notice: { message: string }): void },
+          ): Promise<unknown>;
+        };
+        await pg.exec(sql, {
+          onNotice: ({ message }) => {
+            plan = message;
+          },
+        });
         await db.exec("COMMIT");
+        return plan;
       } catch (error) {
         await db.exec("ROLLBACK");
         throw error;
       }
+    };
+    const preview = async (counts: string) => {
+      const notice = await run("READ ONLY");
+      expect(notice).toMatch(
+        new RegExp(`^LEGACY_TRIP_STATE_PLAN [0-9a-f]{64} ${counts}$`),
+      );
+      return notice.split(" ")[1];
     };
     try {
       await admin();
       await db.exec(`
       ALTER TABLE public.trip_core_read_state ALTER COLUMN epoch SET DEFAULT gen_random_uuid(),
        ALTER COLUMN revision SET DEFAULT 1, ALTER COLUMN access_revision SET DEFAULT 1;
+      ALTER TABLE public.trips ADD COLUMN lifecycle_state text NOT NULL DEFAULT 'ACTIVE';
       CREATE TABLE public.trip_create_receipts(trip_id uuid);
       CREATE TABLE public.trip_person_create_receipts(trip_id uuid);
-      CREATE TABLE public.trip_member_claim_receipts(trip_id uuid);
+      CREATE TABLE public.trip_member_claim_receipts(trip_id uuid,outcome text);
       CREATE TABLE public.trip_metadata_update_receipts(trip_id uuid);
     `);
       const finite = await readFile(
@@ -71,49 +85,71 @@ it.skipIf(!modulePath || !parentPath)(
       await gateway();
       const beforeRoster = await f.roles();
       await admin();
-      await run("READ ONLY", qualified, existing);
-      expect(await state()).toEqual(before);
-      await expect(run("READ WRITE", qualified, qualified)).rejects.toThrow(
-        "TARGETS_INVALID",
+      const anotherLegacy = randomUUID(),
+        historical = randomUUID(),
+        noOwner = randomUUID(),
+        deleted = randomUUID();
+      for (const legacy of [anotherLegacy, historical, noOwner, deleted]) {
+        await db.query("INSERT INTO public.trips(id,created_by) VALUES($1,$2)", [
+          legacy,
+          founder,
+        ]);
+        await db.query(
+          "INSERT INTO public.journey_members(id,trip_id,user_id,role,status) VALUES($1,$2,$3,$4,'linked')",
+          [randomUUID(), legacy, other, legacy === noOwner ? "group_member" : "owner"],
+        );
+      }
+      await db.query("UPDATE public.trips SET lifecycle_state='DELETED' WHERE id=$1", [
+        deleted,
+      ]);
+      await db.query("UPDATE public.trips SET lifecycle_state='ARCHIVED' WHERE id=$1", [
+        anotherLegacy,
+      ]);
+      await db.query("INSERT INTO public.trip_create_receipts VALUES($1)", [historical]);
+      // A legacy directed ISSUE and metadata update do not establish an earlier Core epoch.
+      await db.query(
+        "INSERT INTO public.trip_member_claim_receipts VALUES($1,'ISSUED')",
+        [anotherLegacy],
       );
-      await expect(
-        run("READ WRITE", { tripId: randomUUID(), ownerAccountId: other }),
-      ).rejects.toThrow("TRIP_MISSING");
-      await expect(
-        run("READ WRITE", qualified, {
-          tripId: "ffffffff-ffff-ffff-ffff-ffffffffffff",
-          ownerAccountId: other,
-        }),
-      ).rejects.toThrow("TRIP_MISSING");
+      await db.query("INSERT INTO public.trip_metadata_update_receipts VALUES($1)", [
+        anotherLegacy,
+      ]);
+      const counts = "eligible=2 owner_unqualified=1 formal_history=1 deleted=1";
+      const hash = await preview(counts);
       expect(await state()).toEqual(before);
-      await expect(
-        run("READ WRITE", { tripId: trip, ownerAccountId: founder }),
-      ).rejects.toThrow("OWNER_NOT_QUALIFIED");
-      await expect(
-        run("READ WRITE", { tripId: elsewhere, ownerAccountId: traveler }),
-      ).rejects.toThrow("OWNER_NOT_QUALIFIED");
+      await expect(run("READ WRITE")).rejects.toThrow("PREFLIGHT_REQUIRED");
+      await expect(run("READ WRITE", "0".repeat(64))).rejects.toThrow("PLAN_CHANGED");
+
       await db.query(
         "INSERT INTO public.journey_removed_users(trip_id,user_id) VALUES ($1,$2)",
         [elsewhere, other],
       );
-      await expect(run("READ WRITE", qualified)).rejects.toThrow("OWNER_NOT_QUALIFIED");
+      await preview("eligible=1 owner_unqualified=2 formal_history=1 deleted=1");
+      await expect(run("READ WRITE", hash)).rejects.toThrow("PLAN_CHANGED");
       await db.query(
         "DELETE FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2",
         [elsewhere, other],
       );
-      for (const table of [
-        "trip_create_receipts",
-        "trip_person_create_receipts",
-        "trip_member_claim_receipts",
-        "trip_metadata_update_receipts",
-      ]) {
-        await db.query(`INSERT INTO public.${table} VALUES($1)`, [elsewhere]);
-        await expect(run("READ WRITE", qualified)).rejects.toThrow(
-          "FORMAL_HISTORY_PRESENT",
-        );
-        await db.query(`DELETE FROM public.${table} WHERE trip_id=$1`, [elsewhere]);
-      }
-      // Fixture-only contradictory history: retained receipt without its state row.
+      expect(await preview(counts)).toBe(hash);
+
+      await db.query("INSERT INTO public.trip_person_create_receipts VALUES($1)", [
+        elsewhere,
+      ]);
+      await preview("eligible=1 owner_unqualified=1 formal_history=2 deleted=1");
+      await expect(run("READ WRITE", hash)).rejects.toThrow("PLAN_CHANGED");
+      await db.query("DELETE FROM public.trip_person_create_receipts WHERE trip_id=$1", [
+        elsewhere,
+      ]);
+      await db.query(
+        "INSERT INTO public.trip_member_claim_receipts VALUES($1,'LINKED')",
+        [elsewhere],
+      );
+      await preview("eligible=1 owner_unqualified=1 formal_history=2 deleted=1");
+      await db.query("DELETE FROM public.trip_member_claim_receipts WHERE trip_id=$1", [
+        elsewhere,
+      ]);
+
+      // Fixture-only contradictory history: an immutable receipt whose state row is missing.
       await db.exec(
         "ALTER TABLE public.trip_core_command_receipts DISABLE TRIGGER receipt_guard",
       );
@@ -124,9 +160,7 @@ it.skipIf(!modulePath || !parentPath)(
       await db.exec(
         "ALTER TABLE public.trip_core_command_receipts ENABLE TRIGGER receipt_guard",
       );
-      await expect(run("READ WRITE", qualified, existing)).rejects.toThrow(
-        "FORMAL_HISTORY_PRESENT",
-      );
+      await expect(run("READ WRITE", hash)).rejects.toThrow("PLAN_CHANGED");
       await db.exec(
         "ALTER TABLE public.trip_core_command_receipts DISABLE TRIGGER receipt_guard",
       );
@@ -139,28 +173,37 @@ it.skipIf(!modulePath || !parentPath)(
       expect(await state()).toEqual(before);
 
       await gateway();
-      await expect(run("READ WRITE", qualified)).rejects.toThrow("MAINTENANCE_REQUIRED");
+      await expect(run("READ WRITE", hash)).rejects.toThrow("MAINTENANCE_REQUIRED");
       await admin();
-      // An unrelated revoked member stays denied even after the Trip gets a read state.
       await db.query(
         "INSERT INTO public.journey_removed_users(trip_id,user_id) VALUES ($1,$2)",
         [elsewhere, traveler],
       );
-      await run("READ WRITE", qualified, existing);
+      await run("READ WRITE", hash);
       const after = await state();
+      expect(after).toHaveLength(3);
       expect(after.find((row) => row.trip_id === trip)).toEqual(before[0]);
-      expect(after.find((row) => row.trip_id === elsewhere)).toMatchObject({
-        epoch: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        revision: 1,
-        access_revision: 1,
-      });
-      expect((await db.query("SELECT * FROM public.trip_create_receipts")).rows).toEqual(
-        [],
-      );
+      for (const id of [elsewhere, anotherLegacy]) {
+        expect(after.find((row) => row.trip_id === id)).toMatchObject({
+          epoch: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          revision: 1,
+          access_revision: 1,
+        });
+      }
+      expect((await db.query("SELECT * FROM public.trip_create_receipts")).rows).toEqual([
+        { trip_id: historical },
+      ]);
+      expect(
+        (await db.query("SELECT * FROM public.trip_member_claim_receipts")).rows,
+      ).toEqual([{ trip_id: anotherLegacy, outcome: "ISSUED" }]);
       expect(
         (await db.query("SELECT * FROM public.trip_core_command_receipts")).rows,
       ).toEqual([]);
-      await run("READ WRITE", qualified, existing);
+      await expect(run("READ WRITE", hash)).rejects.toThrow("PLAN_CHANGED");
+      await run(
+        "READ WRITE",
+        await preview("eligible=0 owner_unqualified=1 formal_history=1 deleted=1"),
+      );
       expect(await state()).toEqual(after);
       await gateway();
       expect(await f.roles()).toEqual(beforeRoster);
