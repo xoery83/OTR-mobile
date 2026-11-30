@@ -40,10 +40,15 @@ For a software-only change:
    evidence and durable data.
 
 Software-only releases require no database backup, restore exercise or SQL
-qualification. Physical-device business acceptance runs separately on its
-own schedule. PR #11 is the first incremental release under this workflow.
-It changes only the Capture artifact and verifies the ordinary People and
-Capabilities responses and latency against the existing Forms QA baseline.
+qualification. Schema changes, data migrations, grants and database policies
+follow the database section, including migrations that run at service startup.
+Physical-device business acceptance runs on its own schedule.
+
+PR #11 was the first incremental release under this workflow. It deployed
+only the Capture artifact. Health and both ordinary Forms QA reads passed,
+and the previous stable container and artifact remained available. The single
+matched Capabilities sample decreased from 26.351 s to 22.807 s. People
+increased from 9.940 s to 10.985 s.
 
 Database changes follow the risk-based migration section below. Production,
 expanded authority and new Provider spend retain their existing approval
