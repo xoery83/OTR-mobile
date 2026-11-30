@@ -98,6 +98,7 @@ export default function IncomingInvitationsRoute() {
           {previous ? (
             <UiFormRow
               label={t("people.pendingClaim.continuePrevious")}
+              value=""
               onPress={() => {
                 if (navigation.isFocused() && previous.generation === getAccountGeneration())
                   router.push({ pathname: "/trip-invitations/request", params: previous.reference });
@@ -122,7 +123,7 @@ export default function IncomingInvitationsRoute() {
             </UiText>
           ) : null}
           {unavailable ? (
-            <UiFormRow label={t("people.directedInvite.reload")} onPress={() => { void refreshTripInvitations(); }} />
+            <UiFormRow label={t("people.directedInvite.reload")} value="" onPress={() => { void refreshTripInvitations(); }} />
           ) : null}
         </View>
       </SheetRoutePanel>
