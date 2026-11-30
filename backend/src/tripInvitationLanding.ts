@@ -1,3 +1,4 @@
+import devTripInvitation from "../../src/domain/trip/devTripInvitation.json";
 import { createHash } from "node:crypto";
 import {
   devTripInvitationHost,
@@ -33,7 +34,7 @@ export function tripInvitationLanding(request: Request, url: URL): Response | nu
 
   if (pathname === tripInvitationAssociationPath) {
     const association = { applinks: { details: [{
-      appIDs: ["3K49Z2Q5X7.art.xoery.otr"],
+      appIDs: [`${devTripInvitation.teamId}.${devTripInvitation.bundleId}`],
       components: [{ "/": tripInvitationPath }],
     }] } };
     return new Response(request.method === "HEAD" ? null : JSON.stringify(association), {

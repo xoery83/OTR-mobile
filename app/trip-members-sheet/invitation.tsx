@@ -1,13 +1,16 @@
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Share } from "react-native";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AppState, Share } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
+import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { createGeneralTripInvitationController } from "@/features/people/generalTripInvitationController";
+import { encodeTripInvitationQr } from "@/features/people/encodeTripInvitationQr";
+import { TripInvitationQr } from "@/features/people/TripInvitationQr";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -65,7 +68,51 @@ export default function TripInvitationLinkRoute() {
 
 function InvitationLinkContent({ controller, isCurrent }: { controller: Controller; isCurrent(): boolean }) {
   const { phase, expiresAt } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const [qr, setQr] = useState<{
+    code: ReturnType<typeof encodeTripInvitationQr>; expiresAt: number;
+  } | null>(null);
+  const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
+  const presentation = useRef(0);
+  const retireQr = useCallback(() => {
+    presentation.current++;
+    setQr(null);
+  }, []);
+  useFocusEffect(useCallback(() => {
+    const listener = AppState.addEventListener("change", state => {
+      if (state !== "active") retireQr();
+    });
+    return () => { listener.remove(); retireQr(); };
+  }, [retireQr]));
+  useEffect(retireQr, [generation, retireQr]);
+  useEffect(() => {
+    if (!qr) return;
+    const timer = setTimeout(retireQr,
+      Math.max(0, Math.min(qr.expiresAt - Date.now(), 2_147_483_647)));
+    return () => clearTimeout(timer);
+  }, [qr, retireQr]);
   const openShareSheet = (url: string) => Share.share({ message: url });
+  function requestQr(create: boolean) {
+    if (!isCurrent() || AppState.currentState !== "active" ||
+        getAccountGeneration() !== controller.context.generation) return;
+    const ticket = presentation.current;
+    const show = async (url: string, deadline: string) => {
+      const expiry = Date.parse(deadline);
+      if (ticket === presentation.current && isCurrent() && AppState.currentState === "active" &&
+          getAccountGeneration() === controller.context.generation && expiry > Date.now())
+        setQr({ code: encodeTripInvitationQr(url), expiresAt: expiry });
+    };
+    if (create) void controller.issueAndShare(isCurrent, show);
+    else void controller.share(isCurrent, show);
+  }
+  if (phase === "READY" && generation === controller.context.generation && expiresAt &&
+      qr && qr.expiresAt === Date.parse(expiresAt) && qr.expiresAt > Date.now()) {
+    return (
+      <UiSection>
+        <TripInvitationQr code={qr.code} />
+        <UiButton label={t("common.close")} variant="secondary" onPress={retireQr} />
+      </UiSection>
+    );
+  }
   return (
     <UiSection>
       <UiText>{t(phase === "LOADING" || phase === "BUSY" ? "people.directedInvite.loading" :
@@ -75,12 +122,20 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
       {phase === "READY" && expiresAt ? (
         <UiText>{t("people.tripLink.expiry", { date: formatUiDate(new Date(expiresAt), { dateStyle: "medium", timeStyle: "short" }) })}</UiText>
       ) : null}
-      {phase === "EMPTY" ? <UiButton label={t("people.tripLink.create")}
-        onPress={() => { void controller.issueAndShare(isCurrent, openShareSheet); }} /> : null}
+      {phase === "EMPTY" ? (
+        <>
+          <UiButton label={t("people.tripLink.create")}
+            onPress={() => { void controller.issueAndShare(isCurrent, openShareSheet); }} />
+          <UiButton label={t("people.tripLink.createQr")} variant="secondary"
+            onPress={() => requestQr(true)} />
+        </>
+      ) : null}
       {phase === "READY" ? (
         <>
           <UiButton label={t("people.tripLink.share")}
             onPress={() => { void controller.share(isCurrent, openShareSheet); }} />
+          <UiButton label={t("people.tripLink.showQr")} variant="secondary"
+            onPress={() => requestQr(false)} />
           <UiText>{t("people.tripLink.replaceHint")}</UiText>
           <UiButton label={t("people.tripLink.replace")} variant="secondary"
             onPress={() => { void controller.rotate(isCurrent, openShareSheet); }} />

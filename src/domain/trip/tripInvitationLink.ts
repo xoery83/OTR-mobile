@@ -1,5 +1,7 @@
+import devTripInvitation from "./devTripInvitation.json";
+
 export const tripInvitationPath = "/trip-invitations/link";
-export const devTripInvitationHost = "api-dev.xoery.art";
+export const devTripInvitationHost = devTripInvitation.host;
 export const devTripInvitationOrigin = `https://${devTripInvitationHost}`;
 export const tripInvitationAssociationPath = "/.well-known/apple-app-site-association";
 

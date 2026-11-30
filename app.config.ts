@@ -1,5 +1,5 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
-import { devTripInvitationHost, isDevTripInvitationEnvironment } from "./src/domain/trip/tripInvitationLink";
+import devTripInvitation from "./src/domain/trip/devTripInvitation.json";
 
 export default function appConfig({ config }: ConfigContext): ExpoConfig {
   const ios = {
@@ -8,10 +8,13 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
       ? { bundleIdentifier: "art.xoery.otr", appleTeamId: "3K49Z2Q5X7" }
       : {}),
   };
-  if (ios.bundleIdentifier === "art.xoery.otr" && ios.appleTeamId === "3K49Z2Q5X7" &&
-      isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT)) {
+  const inviteOrigin = `https://${devTripInvitation.host}`;
+  const apiBase = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
+  if (ios.bundleIdentifier === devTripInvitation.bundleId && ios.appleTeamId === devTripInvitation.teamId &&
+      process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
+      (apiBase === inviteOrigin || apiBase === `${inviteOrigin}/`)) {
     ios.associatedDomains = [
-      ...new Set([...(ios.associatedDomains ?? []), `applinks:${devTripInvitationHost}`]),
+      ...new Set([...(ios.associatedDomains ?? []), `applinks:${devTripInvitation.host}`]),
     ];
   }
   return {

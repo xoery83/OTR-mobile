@@ -8,6 +8,7 @@ import { createPeopleFlowView } from "./directedInviteControllers";
 
 type Attempts = Pick<ReturnType<typeof createMemberClaimAttemptRepository>,
   "readGeneralInvite" | "executeGeneralInviteOnce" | "recoverGeneralInvite" | "clearResolvedGeneralInvite">;
+type PresentLink = (url: string, expiresAt: string) => Promise<unknown>;
 type Shareable = NonNullable<ReturnType<typeof shareableGeneralInviteReceipt>>;
 type Phase = "LOADING" | "EMPTY" | "BUSY" | "READY" | "UNKNOWN" | "OTHER_ORIGINAL" | "UNAVAILABLE";
 type Ports = Readonly<{
@@ -65,7 +66,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     }
   }
 
-  async function openShare(receipt: Shareable, isCurrent: () => boolean, openShareSheet: (url: string) => Promise<unknown>) {
+  async function openShare(receipt: Shareable, isCurrent: () => boolean, openShareSheet: PresentLink) {
     if (!isCurrent()) return;
     const delivery = await ports.delivery(context, {
       operationId: receipt.operationId, expiresAt: receipt.expiresAt, maxUses: receipt.maxUses,
@@ -74,11 +75,11 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     if (!isCurrent() || Date.parse(delivery.expiresAt) <= Date.now()) return;
     await openShareSheet(shareTripInvitationUrl({
       tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
-    }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT));
+    }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT), delivery.expiresAt);
   }
 
   async function dispatch(original: GeneralInviteCommand, isCurrent: () => boolean,
-    openShareSheet?: (url: string) => Promise<unknown>) {
+    openShareSheet?: PresentLink) {
     if (!isCurrent()) { await restore(); return; }
     try {
       await ports.attempts.executeGeneralInviteOnce(context, original);
@@ -99,9 +100,9 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
   }
 
   return {
-    getSnapshot: model.getSnapshot, subscribe: model.subscribe, dispose: model.dispose,
+    context, getSnapshot: model.getSnapshot, subscribe: model.subscribe, dispose: model.dispose,
     load: () => run(restore),
-    issueAndShare(isCurrent: () => boolean, openShareSheet: (url: string) => Promise<unknown>) {
+    issueAndShare(isCurrent: () => boolean, openShareSheet: PresentLink) {
       if (model.getSnapshot().phase !== "EMPTY") return;
       return run(() => dispatch({ operationId: createUuid(), expiresAt: null, maxUses: null }, isCurrent, openShareSheet));
     },
@@ -110,7 +111,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
       if (model.getSnapshot().phase !== "READY" || !saved) return;
       return run(() => dispatch({ operationId: createUuid(), kind: "CLOSE", inviteId: saved.receipt.inviteId }, isCurrent));
     },
-    rotate(isCurrent: () => boolean, openShareSheet: (url: string) => Promise<unknown>) {
+    rotate(isCurrent: () => boolean, openShareSheet: PresentLink) {
       const saved = ready;
       if (model.getSnapshot().phase !== "READY" || !saved) return;
       return run(() => dispatch({ operationId: createUuid(), kind: "ROTATE", inviteId: saved.receipt.inviteId,
@@ -126,7 +127,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
         await restore();
       });
     },
-    share(isCurrent: () => boolean, openShareSheet: (url: string) => Promise<unknown>) {
+    share(isCurrent: () => boolean, openShareSheet: PresentLink) {
       const saved = ready;
       if (model.getSnapshot().phase !== "READY" || !saved?.receipt) return;
       return run(async () => {
