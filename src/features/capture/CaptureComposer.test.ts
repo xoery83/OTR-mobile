@@ -33,12 +33,15 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
   openDraft: vi.fn(),
+  openClaudeDraft: vi.fn(),
   copyPrompt: vi.fn(),
   scheme: "light" as "light" | "dark",
   keyboardListeners: {} as Record<string, () => void>,
   runEffects: false,
 }));
-vi.mock("expo", () => ({ requireOptionalNativeModule: () => ({ openDraft: state.openDraft }) }));
+vi.mock("expo", () => ({
+  requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
+}));
 vi.mock("./useImportDictation", () => ({
   useImportDictation: () => ({
     state: state.voice,
@@ -213,6 +216,7 @@ beforeEach(() => {
   state.confirm.mockReset();
   state.openURL.mockReset().mockResolvedValue(undefined);
   state.openDraft.mockReset().mockResolvedValue(false);
+  state.openClaudeDraft.mockReset().mockResolvedValue(false);
   state.copyPrompt.mockReset();
   setUiLocale("en");
   state.scheme = "light";
@@ -353,6 +357,7 @@ it("opens either AI app from the same modal and preserves the draft when returni
       const buttons = state.buttons.filter((b) => b.label !== t("common.close"));
       expect(buttons.map((b) => b.label)).toEqual(labels);
       const prompt = t("capture.connections.chatGptReadPrompt");
+      expect(prompt).toContain("OTR DEV QA");
       expect(child.html).not.toContain(prompt);
       state.openDraft.mockResolvedValueOnce(true);
       buttons[0].onPress();
@@ -364,10 +369,22 @@ it("opens either AI app from the same modal and preserves the draft when returni
       await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith("https://chatgpt.com/"));
       expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
 
+      const claudeDraft = `claude://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+      buttons[1].onPress();
+      await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith(claudeDraft));
+      expect(state.openClaudeDraft).not.toHaveBeenCalled();
+      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
+
+      state.openURL.mockRejectedValueOnce(new Error("Claude scheme is unavailable"));
+      state.openClaudeDraft.mockResolvedValueOnce(true);
+      buttons[1].onPress();
+      await vi.waitFor(() => expect(state.openClaudeDraft).toHaveBeenCalledExactlyOnceWith(prompt));
+      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
+
       state.openURL.mockRejectedValueOnce(new Error("Claude app is missing"));
       buttons[1].onPress();
       await vi.waitFor(() => expect(state.openURL.mock.calls).toEqual([
-        ["https://chatgpt.com/"], ["claude://"], ["https://claude.ai/new"],
+        ["https://chatgpt.com/"], [claudeDraft], [claudeDraft], [claudeDraft], ["https://claude.ai/new"],
       ]));
       expect(state.copyPrompt.mock.calls).toEqual([[prompt], [prompt]]);
     }

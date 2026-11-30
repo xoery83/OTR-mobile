@@ -17,12 +17,23 @@ function AiConnectionOptions() {
   async function openPlatform(platform: "chatgpt" | "claude") {
     setFeedback(null);
     const prompt = t("capture.connections.chatGptReadPrompt");
-    if (platform === "chatgpt" && Platform.OS === "ios") {
+    if (platform === "claude" && Platform.OS !== "web") {
       try {
-        const app = requireOptionalNativeModule<{ openDraft(prompt: string): Promise<boolean> }>("OtrChatGptDraft");
-        if (await app?.openDraft(prompt)) return;
+        await Linking.openURL(`claude://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+        return;
       } catch {
-        // The web fallback must never receive a prompt in its URL.
+        // Use the app-only HTTPS handoff if the explicit app scheme is unavailable.
+      }
+    }
+    if (Platform.OS === "ios") {
+      try {
+        const app = requireOptionalNativeModule<{
+          openDraft(prompt: string): Promise<boolean>;
+          openClaudeDraft(prompt: string): Promise<boolean>;
+        }>("OtrChatGptDraft");
+        if (platform === "chatgpt" ? await app?.openDraft(prompt) : await app?.openClaudeDraft?.(prompt)) return;
+      } catch {
+        // The browser fallback must never receive a prompt in its URL.
       }
     }
     try {
@@ -32,14 +43,6 @@ function AiConnectionOptions() {
       setFeedback("promptAvailable");
     }
     try {
-      if (platform === "claude" && Platform.OS !== "web") {
-        try {
-          await Linking.openURL("claude://");
-          return;
-        } catch {
-          // Continue to the regular Claude chat in the browser.
-        }
-      }
       await Linking.openURL(platform === "chatgpt" ? "https://chatgpt.com/" : "https://claude.ai/new");
     } catch {
       setFeedback("openFailed");
