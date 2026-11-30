@@ -158,3 +158,38 @@ it("builds all capabilities from bounded Ledger facts and rejects changed Core a
   gateway.readLedgerCapabilityFacts.mockResolvedValueOnce({ ...facts, hasFinalizedSettlement: undefined });
   expect((await get()).status).toBe(503);
 });
+
+it("overlaps independent Ledger and permission reads within the two Core reads", async () => {
+  const first = Promise.withResolvers<typeof context>();
+  const pending = Promise.withResolvers<void>();
+  const read = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(context);
+  const facts = { actorAccountId: actor, tripId: trip, capabilities: ledger, hasFinalizedSettlement: false };
+  const gateway = {
+    canReadTrip: vi.fn().mockResolvedValue(true),
+    canWriteTrip: vi.fn(async () => { await pending.promise; return true; }),
+    canFinalizeSettlement: vi.fn(async () => { await pending.promise; return false; }),
+    readLedgerCapabilityFacts: vi.fn(async () => { await pending.promise; return facts; }),
+  };
+  const result = tripBetaCapabilitiesBoundary(
+    new Request(`https://local.test/v2/trips/${trip}/capabilities`),
+    actor, gateway, { betaCapabilityContext: read } as never,
+  );
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  expect(gateway.readLedgerCapabilityFacts).not.toHaveBeenCalled();
+  expect(gateway.canWriteTrip).not.toHaveBeenCalled();
+  expect(gateway.canFinalizeSettlement).not.toHaveBeenCalled();
+
+  first.resolve(context);
+  try {
+    await vi.waitFor(() => {
+      expect(gateway.readLedgerCapabilityFacts).toHaveBeenCalledExactlyOnceWith(actor, trip);
+      expect(gateway.canWriteTrip).toHaveBeenCalledExactlyOnceWith(actor, trip);
+      expect(gateway.canFinalizeSettlement).toHaveBeenCalledExactlyOnceWith(actor, trip);
+    });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    pending.resolve();
+  }
+  expect((await result).status).toBe(200);
+  expect(read).toHaveBeenCalledTimes(2);
+});
