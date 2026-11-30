@@ -1,10 +1,9 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { activeImportSheetPage, ownsImportSheetOrigin, popImportSheetPage } from "@/features/capture/importSheetNavigation";
 import { UpdatesInboxScreen } from "@/features/updates/UpdatesInboxScreen";
 import { UiText } from "@/ui/controls";
@@ -21,7 +20,6 @@ type ActivityParams = {
 
 export default function ImportStatusRoute() {
   const params = useLocalSearchParams<ActivityParams>();
-  if (!hostedImportEnabled) return <Redirect href={{ pathname: "/import-updates", params }} />;
   return <HostedImportStatus params={params} />;
 }
 

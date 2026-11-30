@@ -1,4 +1,4 @@
-import { Redirect, router, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useContext, useEffect, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
@@ -7,7 +7,6 @@ import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import {
   ManualItineraryExitContext,
   readManualItinerary,
@@ -22,8 +21,6 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddItineraryRoute() {
-  if (!hostedImportEnabled)
-    return <Redirect href="/import-plans" />;
   return <HostedQuickAddItinerary />;
 }
 

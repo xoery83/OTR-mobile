@@ -1,10 +1,8 @@
-import { Redirect } from "expo-router";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { HostedPlaceSearchHandoffContext } from "@/features/place-search/hostedPlaceSearch";
@@ -13,7 +11,6 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddPlaceRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedPlace />;
 }
 

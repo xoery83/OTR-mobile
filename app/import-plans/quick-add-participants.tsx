@@ -1,18 +1,16 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { PlanParticipantsPicker } from "@/features/day-feed/PlanParticipantsField";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { canApplyParticipation, ParticipantPickerHandoffContext } from "@/features/day-feed/participantPickerHandoff";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddParticipantsRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedParticipants />;
 }
 

@@ -19,7 +19,6 @@ vi.mock("react", async original => ({
 vi.mock("react-native", () => ({ StyleSheet: { create: (styles: object) => styles }, View: "view" }));
 vi.mock("expo-router", () => ({ Redirect: "redirect" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", () => ({
   readManualItinerary: () => state.owner,
   subscribeManualItinerary: () => () => {},

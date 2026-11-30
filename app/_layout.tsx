@@ -5,7 +5,6 @@ import { hostedLedgerReceiptReviewEnabled } from "@/features/ledger/ledgerReceip
 import { finishLedgerReceiptNativeTransition } from "@/features/ledger/ledgerReceiptSourceSheet";
 import { hostedExpenseFieldsEnabled, hostedLedgerCurrencySheetEnabled } from "@/features/ledger/ledgerCurrencySheet";
 import { hostedSignInEnabled } from "@/features/auth/hostedSignIn";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { hostedTripCreateEnabled } from "@/features/day-feed/hostedTripCreate";
 import { hostedTripMembersEnabled } from "@/features/day-feed/hostedTripMembers";
 import { hostedLedgerAnalysisPickerEnabled } from "@/features/ledger/analysisPickerInvocation";
@@ -351,10 +350,10 @@ export default function RootLayout() {
               name="import-plans"
               options={{
                 presentation: "transparentModal",
-                animation: hostedImportEnabled ? "none" : "fade",
+                animation: "none",
                 contentStyle: { backgroundColor: colors.transparent },
                 gestureEnabled: false,
-                ...(hostedImportEnabled ? { orientation: "all" as const } : {}),
+                orientation: "all",
               }}
             />
             <Stack.Screen

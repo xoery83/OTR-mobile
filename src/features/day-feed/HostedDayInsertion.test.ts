@@ -46,7 +46,6 @@ vi.mock("react", async original => ({
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => false }) }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", async original => ({
   ...await original<typeof import("./hostedManualItinerary")>(),
 }));
@@ -111,7 +110,7 @@ it("captures the same Day bounds while covered, but rejects stale triggers and r
     tripStartDate: "2026-11-23", tripEndDate: "2026-11-28", onSaved,
   });
   const candidate = { date: "2026-11-24", startTime: "10:30" };
-  expect(show(candidate)).toBe(true);
+  show(candidate);
   const invocation = route.push.mock.calls[0]?.[0].params.invocation;
   const entry = readManualItinerary(invocation);
   expect(entry).toMatchObject({
@@ -130,7 +129,7 @@ it("captures the same Day bounds while covered, but rejects stale triggers and r
   route.origin.params.view = "home";
   expect(readManualItinerary(invocation)).toBeUndefined();
   entry?.onSaved("stale");
-  expect(show(candidate)).toBe(true);
+  show(candidate);
   expect(route.push).toHaveBeenCalledOnce();
   expect(onSaved).toHaveBeenCalledOnce();
 

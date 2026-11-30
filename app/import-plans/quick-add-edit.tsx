@@ -1,4 +1,4 @@
-import { Redirect, router, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { StackActions, usePreventRemove, useRoute } from "expo-router/react-navigation";
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useWindowDimensions } from "react-native";
@@ -8,7 +8,6 @@ import { SheetBackSwipeEdge } from "@/components/SheetScrollView";
 import { useSheetMotion } from "@/components/SheetHost";
 import { useSheetRouteLayout } from "@/components/sheetRouteContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { HostedManualEditorContext, HostedManualEditorIntent, type ManualEditorHeaderProps } from "@/features/day-feed/ManualEditorHeader";
 import { isManualItineraryFamily, ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
 import { FlightAirportHandoffContext, OpenFlightAirportContext } from "@/features/day-feed/hostedFlightAirport";
@@ -22,7 +21,6 @@ import { OpenTransportTypeContext, TransportTypeHandoffContext, type TransportTy
 import { t } from "@/ui/locale";
 
 export default function QuickAddItineraryEditorRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedQuickAddEditor />;
 }
 

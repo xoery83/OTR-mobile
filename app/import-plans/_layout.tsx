@@ -1,11 +1,9 @@
-import { Stack, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
+import { useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useUiTheme } from "@/ui/theme";
 import { SheetRouteLayout } from "@/components/SheetRouteLayout";
 import { ImportReviewDraftContext, type ImportReviewDraft } from "@/features/capture/importReviewDraft";
 import { subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { createFlightAirportHandoff, FlightAirportHandoffContext } from "@/features/day-feed/hostedFlightAirport";
 import { createParticipantPickerHandoff, ParticipantPickerHandoffContext } from "@/features/day-feed/participantPickerHandoff";
 import { CalendarRangePickerHandoffContext, createCalendarRangePickerHandoff } from "@/features/day-feed/calendarRangePickerHandoff";
@@ -18,12 +16,8 @@ import { ManualItineraryExitContext } from "@/features/day-feed/hostedManualItin
 export const unstable_settings = { initialRouteName: "index" };
 
 export default function ImportSheetLayout() {
-  const colors = useUiTheme();
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();
   const pathname = usePathname();
-  if (!hostedImportEnabled) {
-    return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.transparent } }} />;
-  }
   const batchPage = pathname === "/import-plans/review" || pathname === "/import-plans/updates";
   const immersive = Boolean(jobId) || batchPage || pathname === "/import-plans/quick-add-edit"
     || pathname === "/import-plans/quick-add-airport" || pathname === "/import-plans/quick-add-calendar-range"

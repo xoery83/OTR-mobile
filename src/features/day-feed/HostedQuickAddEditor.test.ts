@@ -23,7 +23,6 @@ const qa = vi.hoisted(() => ({
   dispatch: vi.fn(),
 }));
 
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", async (original) => ({
   ...await original<typeof import("./hostedManualItinerary")>(),
 }));

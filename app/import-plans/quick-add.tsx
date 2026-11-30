@@ -1,16 +1,15 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useSyncExternalStore } from "react";
 import { useSheetMotion } from "@/components/SheetHost";
 import { TripQuickAddPanel } from "@/components/TripQuickAddMenu";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readHostedQuickAdd, releaseHostedQuickAdd, subscribeHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddSheetRoute() {
-  return hostedImportEnabled ? <HostedQuickAddRoute /> : <Redirect href="/import-plans" />;
+  return <HostedQuickAddRoute />;
 }
 
 function HostedQuickAddRoute() {
