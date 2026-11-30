@@ -59,6 +59,52 @@ approved transaction once and compare independent postimages. Reconcile
 uncertain commit outcomes read-only before any inverse. The closed software
 entry above has zero SQL execution capability.
 
+For a compatible SQL release, retain the exact routine definitions, constraints,
+grants, and affected configuration rows with the release. Drain the affected
+writers before applying the reviewed transaction. After commit, use the
+reviewed inverse only while the write barrier remains intact and a fresh
+readback confirms zero new durable history. Restore configuration rows before
+restoring constraints that depend on their original values. Once writers may
+have run, preserve new data and original receipts. Use an independently verified
+same-SQL software fallback for a fault it covers, or repair forward from the
+preserved state.
+
+Keep the encrypted database backup and isolated restore evidence for disaster
+recovery, with the decryption reference stored separately. Routine compatible
+releases can reuse validated backup evidence whose scope remains applicable.
+Refresh and exercise the backup when that evidence no longer covers the
+recovery needs, and follow the recovery conditions in the approved release.
+
+#### Standard Shared DEV PostgreSQL backup
+
+Use the existing database login for **OTR Development**. Get its connection
+parameters from **Connect → Session pooler** on an IPv4-only Mac or
+**Connect → Direct connection** on a host with IPv6. Use `sslmode=verify-full`
+and the CA from **Database → Settings → SSL configuration**. Bind the password
+to the client process from the approved Keychain or team vault. Keep it out of
+command arguments, logs, source control, and plaintext files.
+
+1. Run `pg_dump -Fc --no-password` for the explicit database and reviewed
+   application schemas and their dependencies. Write the archive directly
+   into a private encrypted image on the external SSD. Keep the default
+   `row_security=off` so inadequate read privileges fail the export. Record the
+   source version, scope, snapshot time, and archive SHA-256. Keep the image's
+   decryption reference separately. Hold a read-only repeatable-read
+   transaction, export its snapshot with `pg_export_snapshot()`, and use
+   `pg_dump --snapshot` for the archive and that open transaction for the source
+   verification reads. A verified continuous write barrier across both reads
+   and export can serve the same purpose.
+2. Inspect the archive with `pg_restore --list`. Restore with
+   `pg_restore --exit-on-error --single-transaction` into an isolated non-source
+   database with the required roles and extensions. Keep the restore database,
+   temporary files, and any raw output on approved private encrypted storage.
+   Compare table counts, key relationships, and original receipt digests against
+   the recorded source results. Shut down and remove the temporary restore
+   cluster. Retain the encrypted image and restore record.
+
+This backup covers the selected PostgreSQL contents. Supabase Storage object
+bytes require separate custody from PostgreSQL storage metadata.
+
 For an authorized CP14 admin operation, run the existing Host custody preflight
 from the operator worktree. It automatically renews the same DEV Actor when
 needed. A current session does not make an Auth request.
