@@ -22,11 +22,13 @@ export function createTripPersonRepository(
         participationActive: number | null;
         participationRevision: number | null;
         localPending: number;
+        connection: string | null;
       }>(
         `SELECT m.journey_id AS tripId, m.id AS personId,
            m.display_name AS displayName,
            m.participation_active AS participationActive,
            m.participation_revision AS participationRevision,
+           m.status AS connection,
            EXISTS (SELECT 1 FROM sync_operations op WHERE op.owner_user_id=?
              AND op.trip_id=m.journey_id AND op.entity_id=m.id
              AND op.entity_type='TRIP_PERSON' AND op.operation_type IN (?,?)
@@ -52,10 +54,13 @@ export function createTripPersonRepository(
           participationActive,
           participationRevision,
           localPending,
+          connection,
           ...person
         }): TripPerson => ({
           ...person,
           ...(localPending ? { localState: "LOCAL_PENDING" as const } : {}),
+          ...(connection === "linked" ? { connection: "CONNECTED" as const } : {}),
+          ...(connection === "unlinked" ? { connection: "NOT_CONNECTED" as const } : {}),
           participation:
             participationRevision === null
               ? null

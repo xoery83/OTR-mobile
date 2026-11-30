@@ -17,6 +17,8 @@ export type TripPerson = {
   displayName: string;
   /** Explicit local Person intent observation, never Account linkage or access. */
   localState?: "LOCAL_PENDING";
+  /** Last observed roster state, without exposing the linked Account. */
+  connection?: "CONNECTED" | "NOT_CONNECTED";
   /** null describes unavailable lifecycle observation, not a business state. */
   participation: { isParticipating: boolean; revision: number } | null;
 };

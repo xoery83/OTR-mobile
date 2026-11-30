@@ -129,7 +129,7 @@ export async function saveAuthoredTripTraveler(
   origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
 ) {
-  return saveTripTraveler(origin, input, false);
+  return saveTripTraveler(origin, input);
 }
 
 export async function readServerParentPeopleContext(origin: AccountRequestContext) {
@@ -143,7 +143,9 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
   const { readInitializedDatabase } = await import("../db/database");
   const database = await readInitializedDatabase();
   const existing = await readExistingTravelerAuthority(database, scope, account);
-  if (existing) return { context: scope, ownerPersonId: existing.personId };
+  if (existing) return {
+    context: scope, ownerPersonId: existing.personId, authority: existing,
+  } as const;
   const { ensureJourneyLedgerActor } = await import("../sync/ledgerReportingCoordinator");
   await ensureJourneyLedgerActor(scope.tripId, scope);
   await account();
@@ -158,20 +160,22 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
     account,
   ).readServerParentCreator(scope.tripId, parent);
   await account();
-  return { context: scope, ownerPersonId: creator.personId };
+  return { context: scope, ownerPersonId: creator.personId, parent } as const;
 }
 
+type ServerParentPeopleProof = Awaited<ReturnType<typeof readServerParentPeopleContext>>;
+
 export async function saveServerParentTripTraveler(
-  origin: AccountRequestContext,
+  proof: ServerParentPeopleProof,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
 ) {
-  return saveTripTraveler(origin, input, true);
+  return saveTripTraveler(proof.context, input, proof);
 }
 
 async function saveTripTraveler(
   origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
-  serverParent: boolean,
+  serverProof?: ServerParentPeopleProof,
 ) {
   const scope = Object.freeze({ ...origin });
   const draft = Object.freeze({ ...input });
@@ -192,19 +196,24 @@ async function saveTripTraveler(
   // If Save already queued this action, keep its original wire version and CAS.
   let result = await readRetainedTraveler(database, scope, account, request);
   if (!result) {
-    const existing = await readExistingTravelerAuthority(database, scope, account, !serverParent);
-    if (existing) {
-      result = await repository.createForExistingTrip(scope, request, existing);
-    } else if (serverParent) {
-      const { createTripCreateTransport } = await import("../sync/tripCreateTransport");
-      const transport = createTripCreateTransport(account);
-      if (!transport.parentReceipt) throw Error("PERSON_PARENT_READER_CLOSED");
-      const parent = await transport.parentReceipt(scope);
-      await account();
-      if (!parent) throw Error("PERSON_PARENT_RECEIPT_REQUIRED");
-      result = await repository.createAuthoredFromParentReceipt(request, parent);
+    if (serverProof?.authority) {
+      const { personId, certificate } = serverProof.authority;
+      const current = await createTripCoreV2Repository(database, account, tripCoreSha256Hex)
+        .readAcceptedPeopleConnections(scope);
+      if (current?.certificate.epoch !== certificate.epoch ||
+          current.certificate.access_revision !== certificate.access_revision ||
+          !current.people.some(person => person.personId === personId && person.isCurrentActor && person.connected))
+        throw Error("PERSON_CREATE_CONTEXT_CHANGED");
+      result = await repository.createForExistingTrip(scope, request, {
+        personId, certificate: current.certificate,
+      });
+    } else if (serverProof?.parent) {
+      result = await repository.createAuthoredFromParentReceipt(request, serverProof.parent);
     } else {
-      result = await repository.createAuthored(request);
+      const existing = await readExistingTravelerAuthority(database, scope, account, true);
+      result = existing
+        ? await repository.createForExistingTrip(scope, request, existing)
+        : await repository.createAuthored(request);
     }
   }
   const people = await createTripPersonRepository(database, account).listTripPersons(

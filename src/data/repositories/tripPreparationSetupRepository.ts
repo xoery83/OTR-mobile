@@ -6,6 +6,7 @@ import {
 } from "@/data/auth/accountRequestContext";
 import { readCommittedLocalPrincipal, requireActiveUserId } from "@/data/auth/authRepository";
 import { readInitializedDatabase } from "@/data/db/database";
+import type { TripPerson } from "@/domain/trip/person";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   createLedgerReportingRepository,
@@ -34,9 +35,10 @@ export type TripPreparationSetup = {
           displayName: string;
           localState?: "LOCAL_PENDING";
           isCurrentActor: boolean;
+          connection?: TripPerson["connection"];
         }[];
       };
-  // The existing Person projection does not expose Account links or invitations.
+  // Person rows expose observed connection state only. Invitation status comes from its own reader.
   invitations: "UNKNOWN";
   connections: "UNKNOWN";
 };
@@ -97,10 +99,11 @@ export function createTripPreparationSetupRepository(
                 );
                 result.members = {
                   state: "AVAILABLE",
-                  people: visible.map(({ personId, displayName, localState }) => ({
+                  people: visible.map(({ personId, displayName, localState, connection }) => ({
                     personId,
                     displayName,
                     ...(localState ? { localState } : {}),
+                    ...(connection ? { connection } : {}),
                     isCurrentActor: personId === actor.memberId,
                   })),
                 };

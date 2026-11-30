@@ -121,8 +121,8 @@ export function ServerParentTripPeople({
         const owner = qualified.ownerPersonId;
         if (!isCurrent(origin, owner, qualified.key))
           throw Error("PEOPLE_CONTEXT_CHANGED");
-        // The repository re-reads the owning parent and validates again before queueing.
-        const result = await saveServerParentTripTraveler(origin, input);
+        // Revalidate the opening proof against the current local snapshot before queueing.
+        const result = await saveServerParentTripTraveler(qualified, input);
         if (!isCurrent(origin, owner, qualified.key))
           throw Error("PEOPLE_CONTEXT_CHANGED");
         const currentSetup = latest.current.current!;
@@ -132,10 +132,11 @@ export function ServerParentTripPeople({
             state: "AVAILABLE",
             people: result.people
               .filter((person) => person.displayName.trim() || person.personId === owner)
-              .map(({ personId, displayName, localState }) => ({
+              .map(({ personId, displayName, localState, connection }) => ({
                 personId,
                 displayName,
                 ...(localState ? { localState } : {}),
+                ...(connection ? { connection } : {}),
                 isCurrentActor: personId === owner,
               })),
           },
