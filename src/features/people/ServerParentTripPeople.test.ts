@@ -146,7 +146,7 @@ it("keeps Add closed until formal OriginalOwner qualification, then saves throug
   });
   await ui.onAddTraveler!(request);
   expect(state.read).toHaveBeenCalledWith(props.setup!.context);
-  expect(state.save).toHaveBeenCalledWith(props.setup!.context, request);
+  expect(state.save).toHaveBeenCalledWith(expect.objectContaining(proof()), request);
   expect(props.onSetup).toHaveBeenCalledWith(
     expect.objectContaining({
       members: {

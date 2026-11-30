@@ -293,14 +293,16 @@ it("queues an explicit Person against a real parent read without inventing local
   ).toBe("local");
 });
 
-it("uses the existing parent transport inside the scoped save facade and returns the real local roster", async () => {
+it("queues from the verified legacy parent even when the network is unavailable at Save", async () => {
   const f = await serverParentFixture(),
     input = f.authored("正式同行人");
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
   parentRead.mockResolvedValue(f.parent);
-  const result = await saveServerParentTripTraveler(f.scope, input);
-  expect(parentRead).toHaveBeenCalledWith(f.scope);
+  const proof = await readServerParentPeopleContext(f.scope);
+  parentRead.mockRejectedValue(new Error("offline at Save"));
+  const result = await saveServerParentTripTraveler(proof, input);
+  expect(parentRead).toHaveBeenCalledExactlyOnceWith(f.scope);
   expect(result.request).toMatchObject({ version: 1, tripCreateOperationId: f.parent.operationId });
   expect(result.people.find((p) => p.personId === input.personId)).toMatchObject({
     displayName: input.displayName,
@@ -308,10 +310,7 @@ it("uses the existing parent transport inside the scoped save facade and returns
   });
 });
 
-it.each([
-  ["OWNER", saveAuthoredTripTraveler],
-  ["ORGANIZER", saveServerParentTripTraveler],
-] as const)("uses the existing Trip and retains the v2 Person command for %s", async (role, save) => {
+it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the v2 Person command for %s", async (role) => {
   const f = await serverParentFixture();
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
@@ -323,7 +322,12 @@ it.each([
     people: [{ personId: f.parent.ownerPersonId, role, participationActive: true }],
   });
   const input = f.authored("New traveler");
-  const saved = await save(f.scope, input);
+  const proof = role === "ORGANIZER" ? await readServerParentPeopleContext(f.scope) : null;
+  if (proof) rosterRead.mockRejectedValue(new Error("offline at Save"));
+  const save = () => proof
+    ? saveServerParentTripTraveler(proof, input)
+    : saveAuthoredTripTraveler(f.scope, input);
+  const saved = await save();
   expect(saved.request).toMatchObject({
     version: 2, expectedEpoch: f.parent.coreEpoch, expectedAccessRevision: 1,
     personId: input.personId, operationId: input.operationId,
@@ -333,7 +337,7 @@ it.each([
     .get(input.operationId)).toEqual({ status: "PENDING", dependency_operation_id: null });
   f.reopen();
   rosterRead.mockRejectedValue(new Error("The original Save must not request new qualification"));
-  expect((await save(f.scope, input)).request).toEqual(saved.request);
+  expect((await save()).request).toEqual(saved.request);
   expect(rosterRead).toHaveBeenCalledTimes(1);
   await f.repo.resume(f.scope, input.operationId);
   const receipt = {
@@ -364,6 +368,23 @@ it.each([
     .get(input.operationId)).toEqual({ status: "COMPLETED" });
 });
 
+it("rejects a locally observed access loss after the editor opened without trying the network", async () => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  rosterRead.mockResolvedValue({
+    actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "OWNER", participationActive: true }],
+  });
+  const proof = await readServerParentPeopleContext(f.scope);
+  f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?")
+    .run(f.account, f.trip);
+  await expect(saveServerParentTripTraveler(proof, f.authored("Denied")))
+    .rejects.toThrow("CORE_ACCESS_REVOKED");
+  expect(rosterRead).toHaveBeenCalledOnce();
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
+});
 it("does not use the legacy parent when an enabled v2 roster denies the caller", async () => {
   const f = await serverParentFixture();
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
@@ -372,7 +393,7 @@ it("does not use the legacy parent when an enabled v2 roster denies the caller",
     actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
     people: [{ personId: f.parent.ownerPersonId, role: "MEMBER", participationActive: true }],
   });
-  await expect(saveServerParentTripTraveler(f.scope, f.authored("Denied")))
+  await expect(readServerParentPeopleContext(f.scope))
     .rejects.toThrow("PERSON_CREATE_FORBIDDEN");
   expect(parentRead).not.toHaveBeenCalled();
   expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
@@ -386,6 +407,7 @@ it("qualifies only the original Owner through an owning parent read without crea
   expect(await readServerParentPeopleContext(f.scope)).toEqual({
     context: f.scope,
     ownerPersonId: f.parent.ownerPersonId,
+    parent: f.parent,
   });
   expect(ensureActor).toHaveBeenCalledWith(f.scope.tripId, f.scope);
   expect(ensureActor.mock.invocationCallOrder[0]).toBeLessThan(
@@ -458,7 +480,7 @@ it.each(["missing", "closed", "generation"] as const)(
       if (kind === "generation") advanceAccountGeneration();
       return kind === "missing" ? null : f.parent;
     });
-    await expect(saveServerParentTripTraveler(f.scope, f.authored())).rejects.toThrow();
+    await expect(readServerParentPeopleContext(f.scope)).rejects.toThrow();
     expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
     expect(f.sql.prepare("SELECT count(*) n FROM ledger_members").get()?.n).toBe(1);
   },

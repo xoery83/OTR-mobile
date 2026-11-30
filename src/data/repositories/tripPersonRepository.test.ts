@@ -129,7 +129,7 @@ describe("canonical Trip Person read boundary", () => {
   it("A: reads an unlinked name-only Person without inventing an Account ID", async () => {
     await hydrate(bootstrap(tripA, [{ id: memberA, displayName: "Tina" }]));
     expect(await read(tripA)).toEqual([
-      { tripId: tripA, personId: memberA, displayName: "Tina", participation: null },
+      { tripId: tripA, personId: memberA, displayName: "Tina", participation: null, connection: "NOT_CONNECTED" },
     ]);
     expect(sqlite.prepare("SELECT status FROM ledger_members").get()).toMatchObject({
       status: "unlinked",
@@ -144,8 +144,8 @@ describe("canonical Trip Person read boundary", () => {
       ]),
     );
     expect(await read(tripA)).toEqual([
-      { tripId: tripA, personId: memberA, displayName: "David", participation: null },
-      { tripId: tripA, personId: memberB, displayName: "David", participation: null },
+      { tripId: tripA, personId: memberA, displayName: "David", participation: null, connection: "NOT_CONNECTED" },
+      { tripId: tripA, personId: memberB, displayName: "David", participation: null, connection: "NOT_CONNECTED" },
     ]);
   });
 
@@ -262,7 +262,7 @@ describe("canonical Trip Person read boundary", () => {
     await coordinator.switchAccount(userB);
     expect(await repository.listTripPersons(tripA)).toEqual([]);
     expect(await repository.listTripPersons(tripB)).toEqual([
-      { tripId: tripB, personId: memberB, displayName: "David", participation: null },
+      { tripId: tripB, personId: memberB, displayName: "David", participation: null, connection: "NOT_CONNECTED" },
     ]);
     await hydrate(bootstrap(tripA, [{ id: memberA, displayName: "Tina" }]));
     expect(await repository.listTripPersons(tripA)).toHaveLength(1);
@@ -320,6 +320,7 @@ describe("canonical Trip Person read boundary", () => {
         tripId: tripA,
         personId: memberA,
         displayName: "Tina",
+        connection: "NOT_CONNECTED",
         participation: { isParticipating: false, revision: 7 },
       },
     ]);
@@ -331,7 +332,7 @@ describe("canonical Trip Person read boundary", () => {
     const before = sqlite.prepare("SELECT * FROM ledger_actor_context").all();
     const changes = sqlite.prepare("SELECT total_changes() AS count").get();
     expect(await read(tripA)).toEqual([
-      { tripId: tripA, personId: memberA, displayName: "Tina", participation: null },
+      { tripId: tripA, personId: memberA, displayName: "Tina", participation: null, connection: "NOT_CONNECTED" },
     ]);
     expect(sqlite.prepare("SELECT * FROM ledger_actor_context").all()).toEqual(before);
     expect(sqlite.prepare("SELECT total_changes() AS count").get()).toEqual(changes);

@@ -1253,10 +1253,11 @@ function LocalTripContent({
                 ...current,
                 members: {
                   state: "AVAILABLE",
-                  people: visible.map(({ personId, displayName, localState }) => ({
+                  people: visible.map(({ personId, displayName, localState, connection }) => ({
                     personId,
                     displayName,
                     ...(localState ? { localState } : {}),
+                  ...(connection ? { connection } : {}),
                     isCurrentActor: personId === selected!.ownerPersonId,
                   })),
                 },

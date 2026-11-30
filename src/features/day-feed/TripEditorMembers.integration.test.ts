@@ -358,8 +358,8 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   const labels = body.filter((n) => n.type === UiText).map((n) => n.props.children);
   expect(labels).toContain("Creator");
   expect(labels).toEqual(expect.arrayContaining(["One", "Two", "Three"]));
-  expect(labels.filter((s) => s === "tripMembers.localPending")).toHaveLength(3);
-  expect(labels).toContain("tripMembers.currentActor");
+  expect(labels.filter((s) => s === "tripMembers.waitingToSync")).toHaveLength(3);
+  expect(labels).toContain("ui.you");
   expect(body.find((n) => n.type === Modal)!.props.presentationStyle).toBe("pageSheet");
   body.find((n) => n.type === SheetHeader)!.props.onLeft();
   expect(close).toHaveBeenCalledOnce();
@@ -385,4 +385,24 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   expect(unknownLabels).toContain("tripForm.membersUnknown");
   expect(unknownLabels).not.toContain("tripForm.peopleCount.many:0");
   expect(unknownLabels).not.toContain("Creator");
+});
+
+it("offers the organizer a direct invite only for a confirmed unconnected traveler", () => {
+  const invite = vi.fn();
+  const connected = randomUUID(), unconnected = randomUUID(), pending = randomUUID();
+  const roster = nodes(TripMembersRoster({
+    members: { state: "AVAILABLE", people: [
+      { personId: connected, displayName: "A", isCurrentActor: false, connection: "CONNECTED" },
+      { personId: unconnected, displayName: "B", isCurrentActor: false, connection: "NOT_CONNECTED" },
+      { personId: pending, displayName: "C", isCurrentActor: false, localState: "LOCAL_PENDING" },
+    ] },
+    onInvitePerson: invite,
+  }));
+  const buttons = roster.filter(node => node.props.label === "tripMembers.invite");
+  expect(buttons.map(button => button.props.disabled)).toEqual([false, true]);
+  buttons[0].props.onPress();
+  buttons[1].props.onPress();
+  expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
+  expect(roster.filter(node => node.type === UiText).map(node => node.props.children))
+    .toEqual(expect.arrayContaining(["tripMembers.connected", "tripMembers.notConnected", "tripMembers.waitingToSync"]));
 });

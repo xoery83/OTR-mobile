@@ -19,7 +19,7 @@ export default function TripMembersSheetIndex() {
   const { requestCloseWithAction, isExitPending } = useSheetMotion();
   const [managed, setManaged] = useState<{ invocation?: string; personId: string; displayName: string } | null>(null);
   const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
-  const managementEnabled = Boolean(entry?.tripId && entry.onInvitePerson);
+  const managementEnabled = Boolean(entry?.tripId && entry.memberManagement);
   const managedPerson = managed?.invocation === invocation ? managed : null;
   useEffect(() => () => {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
@@ -49,12 +49,12 @@ export default function TripMembersSheetIndex() {
         const latest = read();
         const person = latest?.members?.state === "AVAILABLE"
           ? latest.members.people.find(member => member.personId === personId) : undefined;
-        if (!latest?.onInvitePerson || !person || person.isCurrentActor || person.localState === "LOCAL_PENDING") return;
+        if (!latest?.onInvitePerson || !person || person.isCurrentActor || person.localState === "LOCAL_PENDING" || person.connection !== "NOT_CONNECTED") return;
         requestCloseWithAction(() => {
           const active = read();
           const activeMember = active?.members?.state === "AVAILABLE"
             ? active.members.people.find(member => member.personId === personId) : undefined;
-          if (!active?.onInvitePerson || !activeMember || activeMember.isCurrentActor || activeMember.localState === "LOCAL_PENDING") return;
+          if (!active?.onInvitePerson || !activeMember || activeMember.isCurrentActor || activeMember.localState === "LOCAL_PENDING" || activeMember.connection !== "NOT_CONNECTED") return;
           tripMembersInvocations.release(invocation);
           active.onClose();
           active.onInvitePerson?.(personId);
