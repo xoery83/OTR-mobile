@@ -1,14 +1,12 @@
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
-import { readTripPreparationSetupRepository, type TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
+import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import {
   readServerParentPeopleContext,
   saveServerParentTripTraveler,
@@ -18,17 +16,15 @@ import type { AddTravelerInput } from "./AddTravelerSheet";
 const sameContext = (a: AccountRequestContext, b: AccountRequestContext) =>
   a.accountId === b.accountId && a.tripId === b.tripId && a.generation === b.generation;
 
-// Mounting permits a read-only qualification attempt. Only a verified proof enables Add.
+// Button availability uses the account-scoped roster already read from SQLite.
 export function useServerParentTripPeople({
   tripId,
   generation,
-  refreshKey = 0,
   setup,
   onSetup,
 }: {
   tripId: string;
   generation: number;
-  refreshKey?: number;
   setup: TripPreparationSetup | null;
   onSetup(setup: TripPreparationSetup): void;
 }) {
@@ -37,7 +33,7 @@ export function useServerParentTripPeople({
       ? setup
       : null;
   const actors =
-    current?.members.state === "AVAILABLE"
+    current?.members.state === "AVAILABLE" && current.members.canManageTravelers
       ? current.members.people.filter((person) => person.isCurrentActor)
       : [];
   const actorId = actors.length === 1 ? actors[0].personId : null;
@@ -46,15 +42,9 @@ export function useServerParentTripPeople({
     scopeTripId = scope?.tripId,
     scopeGeneration = scope?.generation;
   const qualificationKey = useMemo(
-    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId, refreshKey }),
-    [accountId, scopeTripId, scopeGeneration, actorId, refreshKey],
+    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId }),
+    [accountId, scopeTripId, scopeGeneration, actorId],
   );
-  const [qualified, setQualified] = useState<
-    | (Awaited<ReturnType<typeof readServerParentPeopleContext>> & {
-        key: typeof qualificationKey;
-      })
-    | undefined
-  >();
   const alive = useRef(false);
   const latest = useRef({ current, actorId, onSetup, qualificationKey });
   useLayoutEffect(() => {
@@ -72,53 +62,24 @@ export function useServerParentTripPeople({
       origin.generation === getAccountGeneration() &&
       !!latest.current.current &&
       sameContext(origin, latest.current.current.context) &&
-      (latest.current.actorId === null || latest.current.actorId === owner) &&
-      (!key || latest.current.qualificationKey === key),
+      (!key || (latest.current.actorId === owner && latest.current.qualificationKey === key)),
     [],
   );
-  useEffect(() => {
-    let cancelled = false;
-    const { accountId, tripId, generation } = qualificationKey;
-    if (accountId && tripId && generation !== undefined) {
-      const origin = Object.freeze({ accountId, tripId, generation });
-      void readServerParentPeopleContext(origin)
-        .then(async (proof) => {
-          if (cancelled || !isCurrent(origin, proof.ownerPersonId, qualificationKey) ||
-              !sameContext(proof.context, origin)) return;
-          if (latest.current.actorId === null) {
-            const restored = await (await readTripPreparationSetupRepository()).read(tripId);
-            const actors = restored.members.state === "AVAILABLE"
-              ? restored.members.people.filter((person) => person.isCurrentActor) : [];
-            if (cancelled || !isCurrent(origin, proof.ownerPersonId, qualificationKey) ||
-                !sameContext(restored.context, origin) || actors.length !== 1 ||
-                actors[0].personId !== proof.ownerPersonId) return;
-            if (restored !== latest.current.current) latest.current.onSetup(restored);
-          }
-          setQualified({ ...proof, key: qualificationKey });
-        })
-        .catch(() => {
-          // A missing/closed parent never enables authoring or removes the readable roster.
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [isCurrent, qualificationKey]);
-  const available =
-    qualified &&
-    qualified.key === qualificationKey &&
-    scope &&
-    actorId === qualified.ownerPersonId &&
-    sameContext(qualified.context, scope) &&
-    generation === getAccountGeneration();
-  const add = available
+  const add = scope && actorId && generation === getAccountGeneration()
     ? async (input: AddTravelerInput) => {
-        const origin = qualified.context;
-        const owner = qualified.ownerPersonId;
-        if (!isCurrent(origin, owner, qualified.key))
+        if (!isCurrent(scope, actorId, qualificationKey))
           throw Error("PEOPLE_CONTEXT_CHANGED");
-        // Revalidate the opening proof against the current local snapshot before queueing.
-        const result = await saveServerParentTripTraveler(qualified, input);
+        const origin = scope;
+        const owner = actorId;
+        const result = await saveServerParentTripTraveler(origin, input, async () => {
+          if (!isCurrent(origin, owner, qualificationKey))
+            throw Error("PEOPLE_CONTEXT_CHANGED");
+          const proof = await readServerParentPeopleContext(origin);
+          if (!isCurrent(origin, owner, qualificationKey) ||
+              !sameContext(proof.context, origin) || proof.ownerPersonId !== owner)
+            throw Error("PEOPLE_CONTEXT_CHANGED");
+          return proof;
+        });
         if (!isCurrent(origin, owner))
           throw Error("PEOPLE_CONTEXT_CHANGED");
         if (latest.current.actorId !== owner) return;
@@ -126,6 +87,7 @@ export function useServerParentTripPeople({
         latest.current.onSetup({
           ...currentSetup,
           members: {
+            ...currentSetup.members,
             state: "AVAILABLE",
             people: result.people
               .filter((person) => person.displayName.trim() || person.personId === owner)

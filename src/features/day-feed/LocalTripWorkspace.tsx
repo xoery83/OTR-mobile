@@ -1219,6 +1219,7 @@ function LocalTripContent({
     setup?.context.tripId === selected.id &&
     setup.context.generation === generation &&
     setup.members.state === "AVAILABLE" &&
+    setup.members.canManageTravelers &&
     setup.members.people.some(
       (person) => person.isCurrentActor && person.personId === selected.ownerPersonId,
     )
@@ -1252,6 +1253,7 @@ function LocalTripContent({
             ? {
                 ...current,
                 members: {
+                  ...current.members,
                   state: "AVAILABLE",
                   people: visible.map(({ personId, displayName, localState, connection }) => ({
                     personId,
@@ -1291,7 +1293,6 @@ function LocalTripContent({
   const { onAddTraveler: addServerTraveler } = useServerParentTripPeople({
     tripId: tripId ?? "",
     generation,
-    refreshKey,
     setup: needsServerPeople ? setup : null,
     onSetup: receiveSetup,
   });
@@ -1572,6 +1573,7 @@ function LocalTripContent({
         generation={generation}
         showInvitation={guest === false}
         setup={homeSetup}
+        onSetup={receiveSetup}
         onAddTraveler={addTraveler}
       />
       {guest === false && (selected || personalCover.selection) ? (
@@ -1884,6 +1886,8 @@ function LocalTripContent({
           ) : null}
           <TripMembersSheet
             tripId={selected.id}
+            accountId={guest === false ? setup?.context.accountId : undefined}
+            onSetup={receiveSetup}
             visible={
               menuMembersTrip === selected.id &&
               setup?.context.tripId === selected.id &&

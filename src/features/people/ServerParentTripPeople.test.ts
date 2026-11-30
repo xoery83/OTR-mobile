@@ -5,20 +5,14 @@ import { useServerParentTripPeople } from "./ServerParentTripPeople";
 
 const state = vi.hoisted(() => ({
   generation: 5,
-  values: [] as unknown[],
   refs: [] as any[],
-  cursor: 0,
   refCursor: 0,
   mounted: false,
   callback: undefined as any,
   memo: undefined as undefined | { deps: unknown[]; value: unknown },
-  effectDeps: undefined as readonly unknown[] | undefined,
-  effectCleanup: undefined as (() => void) | undefined,
   cleanups: [] as (() => void)[],
-  effects: [] as (() => void)[],
   read: vi.fn(),
   save: vi.fn(),
-  roster: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -29,29 +23,10 @@ vi.mock("react", async (original) => ({
       state.memo = { deps, value: fn() };
     return state.memo.value;
   },
-  useState: (value: unknown) => {
-    const index = state.cursor++;
-    if (!(index in state.values)) state.values[index] = value;
-    return [
-      state.values[index],
-      (next: unknown) => {
-        state.values[index] = next;
-      },
-    ];
-  },
   useLayoutEffect: (effect: () => void | (() => void), deps: unknown[]) => {
     if (deps.length || !state.mounted) {
       const cleanup = effect();
       if (cleanup) state.cleanups.push(cleanup);
-    }
-  },
-  useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
-    if (!state.effectDeps || deps.some((dep, i) => dep !== state.effectDeps![i])) {
-      state.effectDeps = deps;
-      state.effects.push(() => {
-        state.effectCleanup?.();
-        state.effectCleanup = effect() || undefined;
-      });
     }
   },
 }));
@@ -61,9 +36,6 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
   readServerParentPeopleContext: state.read,
   saveServerParentTripTraveler: state.save,
-}));
-vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
-  readTripPreparationSetupRepository: async () => ({ read: state.roster }),
 }));
 let props: Parameters<typeof useServerParentTripPeople>[0];
 const setup = (): TripPreparationSetup => ({
@@ -77,19 +49,15 @@ const setup = (): TripPreparationSetup => ({
   connections: "UNKNOWN",
   members: {
     state: "AVAILABLE",
+    canManageTravelers: true,
     people: [{ personId: randomUUID(), displayName: "", isCurrentActor: true }],
   },
 });
 function render() {
-  state.cursor = state.refCursor = 0;
+  state.refCursor = 0;
   const result = useServerParentTripPeople(props);
-  state.effects.splice(0).forEach((effect) => effect());
   state.mounted = true;
   return result;
-}
-async function settled() {
-  for (let i = 0; i < 12; i++) await Promise.resolve();
-  return render();
 }
 const owner = () =>
   props.setup!.members.state === "AVAILABLE"
@@ -102,21 +70,17 @@ const input = () => ({
   displayName: "同行人 林",
 });
 beforeEach(() => {
-  state.effectCleanup?.();
   state.cleanups.splice(0).forEach((cleanup) => cleanup());
   state.generation = 5;
-  state.values = [];
   state.refs = [];
   state.callback = undefined;
   state.memo = undefined;
   state.mounted = false;
-  state.effectDeps = undefined;
-  state.effectCleanup = undefined;
-  state.effects = [];
   state.read.mockReset();
-  state.save.mockReset();
-  state.roster.mockReset();
-  state.roster.mockImplementation(async () => props.setup);
+  state.save.mockReset().mockImplementation(async (_scope, _input, qualify) => {
+    await qualify();
+    return { people: [] };
+  });
   const current = setup();
   props = {
     tripId: current.context.tripId,
@@ -127,43 +91,29 @@ beforeEach(() => {
   state.read.mockImplementation(async () => proof());
 });
 
-it("keeps Add closed until formal OriginalOwner qualification, then saves through the existing scoped facade", async () => {
-  expect(render().onAddTraveler).toBeUndefined();
-  const ui = await settled(),
-    request = input();
-  state.save.mockResolvedValue({
-    people: [
-      { personId: owner(), displayName: "" },
-      {
-        personId: request.personId,
-        displayName: request.displayName,
-        localState: "LOCAL_PENDING",
-      },
-    ],
+it("offers Add immediately from the scoped cache and reads the owning contract only on Save", async () => {
+  const save = render().onAddTraveler;
+  expect(save).toBeTypeOf("function");
+  expect(state.read).not.toHaveBeenCalled();
+  const request = input();
+  state.save.mockImplementationOnce(async (_scope, _input, qualify) => {
+    await qualify();
+    return { people: [{ personId: owner(), displayName: "" },
+      { personId: request.personId, displayName: request.displayName, localState: "LOCAL_PENDING" }] };
   });
-  await ui.onAddTraveler!(request);
-  expect(state.read).toHaveBeenCalledWith(props.setup!.context);
-  expect(state.save).toHaveBeenCalledWith(expect.objectContaining(proof()), request);
-  expect(props.onSetup).toHaveBeenCalledWith(
-    expect.objectContaining({
-      members: {
-        state: "AVAILABLE",
-        people: [
-          { personId: owner(), displayName: "", isCurrentActor: true },
-          {
-            personId: request.personId,
-            displayName: request.displayName,
-            localState: "LOCAL_PENDING",
-            isCurrentActor: false,
-          },
-        ],
-      },
-    }),
-  );
+  await save!(request);
+  expect(state.read).toHaveBeenCalledExactlyOnceWith(props.setup!.context);
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(props.setup!.context, request, expect.any(Function));
+  expect(props.onSetup).toHaveBeenCalledWith(expect.objectContaining({
+    members: { state: "AVAILABLE", canManageTravelers: true, people: [
+      { personId: owner(), displayName: "", isCurrentActor: true },
+      { personId: request.personId, displayName: request.displayName, localState: "LOCAL_PENDING", isCurrentActor: false },
+    ] },
+  }));
 });
 
 it.each(["closed", "owner", "account", "trip", "generation"])(
-  "preserves the readable roster and closed Add for an unqualified parent: %s",
+  "rejects an invalid save proof without queueing: %s",
   async (kind) => {
     const p = proof();
     if (kind === "owner") p.ownerPersonId = randomUUID();
@@ -174,19 +124,18 @@ it.each(["closed", "owner", "account", "trip", "generation"])(
       if (kind === "closed") throw Error("CLOSED");
       return p;
     });
-    render();
-    const ui = await settled();
-    expect(ui.onAddTraveler).toBeUndefined();
-    expect(ui.setup).toEqual(props.setup);
-    render();
-    expect(state.read).toHaveBeenCalledOnce();
-    expect(state.save).not.toHaveBeenCalled();
+    const { onAddTraveler } = render();
+    expect(state.read).not.toHaveBeenCalled();
+    await expect(onAddTraveler!(input())).rejects.toThrow(
+      kind === "closed" ? "CLOSED" : "PEOPLE_CONTEXT_CHANGED",
+    );
+    expect(props.onSetup).not.toHaveBeenCalled();
   },
 );
 
 it("rejects an old Add callback after an Account change", async () => {
   render();
-  const old = (await settled()).onAddTraveler!;
+  const old = render().onAddTraveler!;
   state.generation += 1;
   const next = setup();
   props = {
@@ -200,76 +149,40 @@ it("rejects an old Add callback after an Account change", async () => {
   expect(state.save).not.toHaveBeenCalled();
 });
 
-it("enables Add from the matching owner proof without reloading an available roster", async () => {
-  state.roster.mockRejectedValue(Error("local roster reload unavailable"));
+it("updates Add when normal synchronization supplies or clears the cached role", async () => {
+  const authorized = props.setup!;
+  props = { ...props, setup: { ...authorized, members: { state: "UNKNOWN" } } };
   expect(render().onAddTraveler).toBeUndefined();
-  expect((await settled()).onAddTraveler).toBeTypeOf("function");
-  expect(state.roster).not.toHaveBeenCalled();
-});
-
-it("recovers Add on a normal Trip refresh after an unavailable proof", async () => {
-  state.read.mockRejectedValueOnce(Error("Core snapshot unavailable"));
-  render();
-  expect((await settled()).onAddTraveler).toBeUndefined();
-
-  props = { ...props, refreshKey: 1 };
-  render();
-  expect((await settled()).onAddTraveler).toBeTypeOf("function");
-  expect(state.read).toHaveBeenCalledTimes(2);
-});
-
-it("drops the old Add proof after the Trip refresh observes a permission failure", async () => {
-  render();
-  const add = (await settled()).onAddTraveler!;
-  state.read.mockRejectedValue(Error("PERSON_CREATE_FORBIDDEN"));
-  props = { ...props, refreshKey: 1 };
+  props = { ...props, setup: authorized };
+  const add = render().onAddTraveler!;
+  expect(add).toBeTypeOf("function");
+  if (authorized.members.state !== "AVAILABLE") throw Error("Expected a roster");
+  props = { ...props, setup: { ...authorized, members: { ...authorized.members, canManageTravelers: undefined } } };
   expect(render().onAddTraveler).toBeUndefined();
-  expect((await settled()).onAddTraveler).toBeUndefined();
   await expect(add(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
-  expect(state.save).not.toHaveBeenCalled();
-});
-
-it("discards a late qualification from another Trip instead of enabling its Add callback", async () => {
-  const oldProof = proof();
-  let done!: (value: typeof oldProof) => void;
-  state.read.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        done = resolve;
-      }),
-  );
-  render();
-  const next = setup();
-  props = { ...props, tripId: next.context.tripId, setup: next };
-  state.read.mockRejectedValue(Error("CLOSED"));
-  render();
-  await settled();
-  done(oldProof);
-  expect((await settled()).onAddTraveler).toBeUndefined();
-  expect(state.save).not.toHaveBeenCalled();
+  expect(state.read).not.toHaveBeenCalled();
 });
 
 it("rejects a retained callback after unmount", async () => {
   render();
-  const old = (await settled()).onAddTraveler!;
+  const old = render().onAddTraveler!;
   state.cleanups.splice(0).forEach((cleanup) => cleanup());
-  state.effectCleanup?.();
   await expect(old(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.save).not.toHaveBeenCalled();
 });
 
 it("keeps Add mounted across a fresh setup/context object for the same identity", async () => {
   render();
-  expect((await settled()).onAddTraveler).toBeTypeOf("function");
+  expect(render().onAddTraveler).toBeTypeOf("function");
   props = { ...props, setup: { ...props.setup!, context: { ...props.setup!.context } } };
   expect(render().onAddTraveler).toBeTypeOf("function");
-  expect((await settled()).onAddTraveler).toBeTypeOf("function");
-  expect(state.read).toHaveBeenCalledOnce();
+  expect(render().onAddTraveler).toBeTypeOf("function");
+  expect(state.read).not.toHaveBeenCalled();
 });
 
 it("finishes the same save across an ordinary setup refresh and preserves its latest currency context", async () => {
   render();
-  const save = (await settled()).onAddTraveler!;
+  const save = render().onAddTraveler!;
   let done!: (value: unknown) => void;
   state.save.mockImplementation(
     () =>
@@ -278,6 +191,7 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
       }),
   );
   const saving = save(input());
+  await Promise.resolve();
   const currency = {
     state: "AVAILABLE" as const,
     code: "NZD",
@@ -295,12 +209,12 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
   expect(props.onSetup).toHaveBeenCalledWith(
     expect.objectContaining({ currency, context: props.setup!.context }),
   );
-  expect(state.read).toHaveBeenCalledOnce();
+  expect(state.read).not.toHaveBeenCalled();
 });
 
 it("does not reactivate old qualification after Actor changes away and back while the reader is closed", async () => {
   render();
-  const old = (await settled()).onAddTraveler!;
+  const old = render().onAddTraveler!;
   const original = props.setup!;
   state.read.mockRejectedValue(Error("CLOSED"));
   props = {
@@ -314,17 +228,17 @@ it("does not reactivate old qualification after Actor changes away and back whil
     },
   };
   render();
-  await settled();
+  render();
   props = { ...props, setup: original };
   render();
-  expect((await settled()).onAddTraveler).toBeUndefined();
+  expect(render().onAddTraveler).toBeTypeOf("function");
   await expect(old(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.save).not.toHaveBeenCalled();
 });
 
 it("withholds a late saved roster after Trip change and never reports it into the new Trip", async () => {
   render();
-  const old = (await settled()).onAddTraveler!;
+  const old = render().onAddTraveler!;
   let done!: (value: unknown) => void;
   state.save.mockImplementation(
     () =>
@@ -333,6 +247,7 @@ it("withholds a late saved roster after Trip change and never reports it into th
       }),
   );
   const saving = old(input());
+  await Promise.resolve();
   const next = setup();
   next.context = { ...next.context, accountId: props.setup!.context.accountId };
   props = { ...props, tripId: next.context.tripId, setup: next };
@@ -344,14 +259,14 @@ it("withholds a late saved roster after Trip change and never reports it into th
 
 it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a same-Trip %s refresh", async (stateAfterRefresh) => {
   render();
-  const add = (await settled()).onAddTraveler!;
+  const add = render().onAddTraveler!;
   let complete!: (value: unknown) => void;
   state.save.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
   const request = input();
   const saving = add(request);
+  await Promise.resolve();
   props = {
     ...props,
-    refreshKey: 1,
     setup: stateAfterRefresh === "AVAILABLE" ? props.setup : {
       ...props.setup!, members: { state: "UNKNOWN" },
     },
@@ -366,35 +281,10 @@ it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a sa
 
 it("propagates save failure and keeps the current roster without confirmed local success", async () => {
   render();
-  const ui = await settled();
+  const ui = render();
   state.save.mockRejectedValue(Error("PERSON_PARENT_CONTEXT_CHANGED"));
   await expect(ui.onAddTraveler!(input())).rejects.toThrow(
     "PERSON_PARENT_CONTEXT_CHANGED",
   );
   expect(props.onSetup).not.toHaveBeenCalled();
-});
-
-it("hydrates an unknown roster from the scoped parent before enabling Add", async () => {
-  const restored = props.setup!;
-  const p = proof();
-  props = { ...props, setup: { ...restored, members: { state: "UNKNOWN" } } };
-  state.read.mockResolvedValue(p);
-  state.roster.mockResolvedValue(restored);
-  props.onSetup = vi.fn((value) => { props = { ...props, setup: value }; });
-  render();
-  await settled();
-  const ui = await settled();
-  expect(state.read).toHaveBeenCalledWith(restored.context);
-  expect(state.roster).toHaveBeenCalledWith(restored.context.tripId);
-  expect(ui.onAddTraveler).toBeTypeOf("function");
-  expect(state.save).not.toHaveBeenCalled();
-});
-
-it("keeps unknown roster read-only when the parent reader is closed", async () => {
-  props = { ...props, setup: { ...props.setup!, members: { state: "UNKNOWN" } } };
-  state.read.mockRejectedValue(Error("PERSON_PARENT_READER_CLOSED"));
-  render();
-  expect((await settled()).onAddTraveler).toBeUndefined();
-  expect(state.roster).not.toHaveBeenCalled();
-  expect(state.save).not.toHaveBeenCalled();
 });

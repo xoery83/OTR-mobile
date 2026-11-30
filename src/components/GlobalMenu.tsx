@@ -406,6 +406,8 @@ export function GlobalMenu({
         tripId={ownerTripId ?? undefined}
         visible={rosterVisible}
         members={membersCurrent ? membersRead.members : null}
+        accountId={membersCurrent && !guestLedger ? membersRead.context.accountId : undefined}
+        onSetup={setMembersRead}
         onAddTraveler={onAddTraveler}
         onInvitePerson={
           membersCurrent

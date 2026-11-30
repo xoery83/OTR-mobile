@@ -29,6 +29,16 @@ import { TripMembersRoster, TripMembersSheet } from "./TripMembersSheet";
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 
+const sync = vi.hoisted(() => ({
+  callback: undefined as undefined | ((event: {accountId: string; generation: number; journeyIds: string[]}) => void),
+  read: vi.fn(),
+}));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: (callback: typeof sync.callback) => {
+    sync.callback = callback;
+    return () => { sync.callback = undefined; };
+  },
+}));
 const hooks = vi.hoisted(() => ({
   values: [] as any[],
   refs: [] as any[],
@@ -37,8 +47,8 @@ const hooks = vi.hoisted(() => ({
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useEffect: () => {},
-  useLayoutEffect: () => {},
+  useEffect: (effect: () => void) => { effect(); },
+  useLayoutEffect: (effect: () => void) => { effect(); },
   useCallback: (callback: unknown) => callback,
   useState: (initial: any) => {
     const i = hooks.cursor++;
@@ -98,6 +108,7 @@ vi.mock("./TripCalendarRangeField", () => ({ tripRangeLabel: () => "range" }));
 vi.mock("@/data/db/database", () => ({ readInitializedDatabase: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireActiveUserId: vi.fn(),
+  readCommittedLocalPrincipal: vi.fn(),
   readLocalSession: vi.fn(),
 }));
 
@@ -173,6 +184,7 @@ function fixture(path = ":memory:", originalAccount = randomUUID(), initialize =
   );
   return {
     sql,
+    database,
     repo,
     originalAccount,
     setup: createTripPreparationSetupRepository(database, identity),
@@ -405,4 +417,51 @@ it("offers the organizer a direct invite only for a confirmed unconnected travel
   expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
   expect(roster.filter(node => node.type === UiText).map(node => node.props.children))
     .toEqual(expect.arrayContaining(["tripMembers.connected", "tripMembers.notConnected", "tripMembers.waitingToSync"]));
+});
+
+it.each([true, undefined] as const)("uses the cached management permission for the Invite affordance: %s", (canManageTravelers) => {
+  const invite = vi.fn();
+  const unconnected = randomUUID();
+  const props = {
+    visible: true,
+    tripId: randomUUID(),
+    members: {
+      state: "AVAILABLE" as const,
+      canManageTravelers,
+      people: [{ personId: unconnected, displayName: "B", isCurrentActor: false, connection: "NOT_CONNECTED" as const }],
+    },
+    onInvitePerson: invite,
+    onClose: vi.fn(),
+  };
+  const buttons = membersBody(props).filter(node => node.props.label === "tripMembers.invite");
+  expect(buttons).toHaveLength(canManageTravelers ? 1 : 0);
+  buttons[0]?.props.onPress();
+  if (canManageTravelers) expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
+  else expect(invite).not.toHaveBeenCalled();
+});
+
+it("refreshes open People actions from SQLite only for synchronization of this account and Trip", async () => {
+  const f = fixture();
+  const trip = await f.repo.createTrip(create());
+  const tripId = trip.id, accountId = f.originalAccount, generation = getAccountGeneration();
+  const onSetup = vi.fn();
+  const { readInitializedDatabase } = await import("@/data/db/database");
+  const { requireActiveUserId } = await import("@/data/auth/authRepository");
+  vi.mocked(requireActiveUserId).mockResolvedValue(accountId);
+  vi.mocked(readInitializedDatabase).mockImplementation(sync.read);
+  sync.read.mockResolvedValue(f.database);
+  f.sql.prepare("UPDATE ledger_members SET status='linked' WHERE journey_id=?").run(tripId);
+  const before = await f.setup.read(tripId);
+  expect(before.members).toMatchObject({ canManageTravelers: true });
+  TripMembersSheet({ visible: true, tripId, accountId, members: before.members, onSetup, onClose: vi.fn() });
+  f.sql.prepare("INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)")
+    .run(accountId, tripId);
+  expect(sync.callback).toBeTypeOf("function");
+  sync.callback?.({ accountId: "other", journeyIds: [tripId], generation });
+  sync.callback?.({ accountId, journeyIds: [randomUUID()], generation });
+  expect(sync.read).not.toHaveBeenCalled();
+  sync.callback?.({ accountId, journeyIds: [tripId], generation });
+  await vi.waitFor(() => expect(onSetup).toHaveBeenCalledOnce());
+  expect(onSetup.mock.calls[0][0].members).not.toHaveProperty("canManageTravelers");
+  sync.read.mockReset();
 });
