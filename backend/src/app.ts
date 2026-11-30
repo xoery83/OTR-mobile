@@ -3029,16 +3029,22 @@ export function createDevBackendHandler({
         );
       } else if (/^\/v2\/trips\/[^/]+\/capabilities$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/capabilities";
-        const actor = await authenticateNormalAccount(request, gateway);
-        response = await tripBetaCapabilitiesBoundary(request, actor.id, gateway, coreConnection?.read);
+        response = await runSourcePdfTimings(requestId, "trip-beta-capabilities", async () => {
+          const actor = await measureSourcePdfPhase("auth", () => authenticateNormalAccount(request, gateway));
+          return tripBetaCapabilitiesBoundary(request, actor.id, gateway, coreConnection?.read);
+        });
       } else if (/^\/v2\/trips\/[^/]+\/people$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/people";
-        const actor = await authenticateNormalAccount(request, gateway);
-        response = await tripPeopleBoundary(
-          request, actor.id, (a, t) => gateway.canReadTrip(a, t), coreConnection?.read,
-          tripPersonCloudCreatePort?.existingOwnerV2,
-          coreConnection?.memberAccess ? true : undefined,
-        );
+        response = await runSourcePdfTimings(requestId, "trip-people", async () => {
+          const actor = await measureSourcePdfPhase("auth", () => authenticateNormalAccount(request, gateway));
+          return tripPeopleBoundary(
+            request, actor.id,
+            (a, t) => measureSourcePdfPhase("trip_access", () => gateway.canReadTrip(a, t)),
+            coreConnection?.read,
+            tripPersonCloudCreatePort?.existingOwnerV2,
+            coreConnection?.memberAccess ? true : undefined,
+          );
+        });
       } else if (/^\/v2\/trips\/[^/]+\/items(?:\/[^/]+(?:\/lifecycle)?)?$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/items/:itemId";
         const actor = await authenticateNormalAccount(request, gateway);

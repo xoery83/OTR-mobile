@@ -192,6 +192,8 @@ export async function runSourcePdfTimings<T>(
     | "core-capabilities"
     | "core-command"
     | "core-receipt"
+    | "trip-beta-capabilities"
+    | "trip-people"
     | "metadata-read"
     | "metadata-write"
     | "parent-receipt-read",
@@ -206,6 +208,8 @@ export async function runSourcePdfTimings<T>(
       slowestRemote: [],
       readDiagnostic:
         action.startsWith("core-") ||
+        action === "trip-beta-capabilities" ||
+        action === "trip-people" ||
         action === "metadata-read" ||
         action === "metadata-write" ||
         action === "parent-receipt-read",

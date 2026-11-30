@@ -32,6 +32,7 @@ import { readCoreExpenseRelations } from "./tripCoreExpenseRelations";
 import { coreLifecycleGraphHash } from "../../src/domain/trip/tripCoreV2Lifecycle";
 import { itemLifecycleBaseSchema } from "../../src/domain/trip/tripLifecycleContract";
 import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
+import { measureSourcePdfPhase } from "./sourcePdfTiming";
 import { buildCoreActorCollection } from "./tripCoreV2Collection";
 import {
   lockCorePgActor,
@@ -185,7 +186,9 @@ export function createCorePgReader(
           gateMode?.betaLifecycle,
         )?.families.includes("P2");
       await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
-      const graph = await readCorePgGraph(lease, tripId, readFlightJourney === true);
+      const graph = await measureSourcePdfPhase("core_graph", () =>
+        readCorePgGraph(lease, tripId, readFlightJourney === true),
+      );
       await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
       const expenseRelations = gateMode?.betaLifecycle
         ? await readCoreExpenseRelations(lease, actorAccountId, tripId)
@@ -224,24 +227,26 @@ export function createCorePgReader(
           };
       if (expenseRelations)
         rights.ledgerExpenseIds = expenseRelations.authorizedExpenseIds;
-      const collection = await buildCoreActorCollection(
-        graph,
-        actor,
-        {
-          epoch: state.epoch,
-          revision: state.revision,
-          accessRevision: state.access_revision,
-          generatedAt: new Date().toISOString(),
-        },
-        bindings,
-        hash,
-        rights.originalDocumentIds,
-        rights.ledgerExpenseIds,
-        rights.sourceEvidenceRefs,
-        ordinaryOrderVersion,
-        localDocumentMetadata,
-        excluded,
-        readFlightJourney ? 1 : undefined,
+      const collection = await measureSourcePdfPhase("core_collection_projection", () =>
+        buildCoreActorCollection(
+          graph,
+          actor,
+          {
+            epoch: state.epoch,
+            revision: state.revision,
+            accessRevision: state.access_revision,
+            generatedAt: new Date().toISOString(),
+          },
+          bindings,
+          hash,
+          rights.originalDocumentIds,
+          rights.ledgerExpenseIds,
+          rights.sourceEvidenceRefs,
+          ordinaryOrderVersion,
+          localDocumentMetadata,
+          excluded,
+          readFlightJourney ? 1 : undefined,
+        ),
       );
       const roster = includeRoster
         ? await readRosterRows(lease, actorAccountId, tripId)
@@ -360,7 +365,9 @@ export function createCorePgReader(
       if (memberAccessPersonId !== undefined) coreUuid.parse(memberAccessPersonId);
       const s = await snapshot(actorAccountId, tripId, undefined, false, false, true,
         false, undefined, memberAccessPersonId);
-      const roster = await projectTripRoster(s.roster, actorAccountId, tripId, hash);
+      const roster = await measureSourcePdfPhase("roster_projection", () =>
+        projectTripRoster(s.roster, actorAccountId, tripId, hash),
+      );
       return s.memberAccess === undefined ? roster : { ...roster, memberAccess: s.memberAccess };
     },
     async itemLifecycle(
