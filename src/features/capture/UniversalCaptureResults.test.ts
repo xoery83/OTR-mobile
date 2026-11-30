@@ -49,6 +49,7 @@ it("offers only a status read on a historical import with unconfirmed results", 
   const start = vi.fn(async () => {});
   vi.mocked(useUniversalCapture).mockReturnValueOnce({
     localFirstSelected: false,
+    localFirstReadOnly: false,
     localFirst: null,
     busy: false,
     canStart: true,
