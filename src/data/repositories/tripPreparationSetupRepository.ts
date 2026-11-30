@@ -32,6 +32,7 @@ export type TripPreparationSetup = {
     | {
         state: "AVAILABLE";
         canManageTravelers?: true;
+        canManageLinkedMembers?: true;
         selfDisplayName?: string;
         people: {
           personId: string;
@@ -114,6 +115,8 @@ export function createTripPreparationSetupRepository(
                   state: "AVAILABLE",
                   // Cached role controls presentation only. The action still checks current permission.
                   ...(canManageTravelers ? { canManageTravelers: true as const } : {}),
+                  ...(canManageTravelers && actor.role === "owner"
+                    ? { canManageLinkedMembers: true as const } : {}),
                   people: visible.map(({ personId, displayName, localState, connection }) => ({
                     personId,
                     displayName,

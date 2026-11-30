@@ -411,6 +411,22 @@ it("uses the saved Display Name and its initial for the current traveler", () =>
   expect(names).not.toContain("ui.you");
 });
 
+it.each([true, undefined] as const)("offers Manage member only to a cached Owner for a connected traveler (%s)", canManageLinkedMembers => {
+  const connected = randomUUID();
+  const manage = vi.fn();
+  const roster = nodes(TripMembersRoster({
+    members: { state: "AVAILABLE", canManageLinkedMembers, people: [
+      { personId: connected, displayName: "Joined", isCurrentActor: false, connection: "CONNECTED" },
+      { personId: randomUUID(), displayName: "Unlinked", isCurrentActor: false, connection: "NOT_CONNECTED" },
+    ] },
+    onManagePerson: manage,
+  }));
+  const buttons = roster.filter(node => node.props.label === "people.manageMember");
+  expect(buttons).toHaveLength(canManageLinkedMembers ? 1 : 0);
+  buttons[0]?.props.onPress();
+  if (canManageLinkedMembers) expect(manage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ personId: connected }));
+});
+
 it("offers the organizer a direct invite only for a confirmed unconnected traveler", () => {
   const invite = vi.fn();
   const connected = randomUUID(), unconnected = randomUUID(), pending = randomUUID();

@@ -215,7 +215,8 @@ export function TripMembersRoster({
                       if (latest.current === frame && canInvite) onInvitePerson(person.personId);
                     }} />
                 ) : null}
-                {!person.isCurrentActor && !pending && !canInvite && onManagePerson ? (
+                {!person.isCurrentActor && !pending && person.connection === "CONNECTED" &&
+                  roster.canManageLinkedMembers && onManagePerson ? (
                   <UiButton variant="text" label={t("people.manageMember")} onPress={() => {
                     if (latest.current === frame) onManagePerson(person);
                   }} />
