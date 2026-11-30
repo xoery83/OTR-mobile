@@ -424,12 +424,22 @@ export function createMemberClaimAttemptRepository(
       }
       return [...ids];
     }),
-    async executeResolutionOnce(context: AccountRequestContext, input: ClaimResolutionCommand) {
+    // Only for callers already holding the Account apply gate.
+    async assertRequestDiscardableWithinGate(scope: AccountRequestContext, requestId: string) {
+      const saved = await readAny(scope);
+      if (saved?.version === 2 && saved.original.requestId === requestId && !saved.receipt &&
+          !(saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION"))
+        throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+    },
+    async executeResolutionOnce(context: AccountRequestContext, input: ClaimResolutionCommand,
+      checkWithinGate?: (scope: AccountRequestContext) => Promise<void>) {
       context = Object.freeze({ ...context });
       const original = claimResolutionCommandSchema.parse(input);
       await scoped(context, async scope => {
         if (await readAny(scope, original.operationId)) throw Error("MEMBER_CLAIM_OPERATION_ALREADY_RESOLVED");
         if (await readAny(scope)) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+        await checkWithinGate?.(scope);
+        await assertAccountRequestContext(scope, account);
         // Share the existing slot/key with v1: either protocol blocks a second dispatch after process loss.
         await storage.setItem(key(scope), JSON.stringify(resolutionRetainedSchema.parse({
           version: 2, accountId: scope.accountId, tripId: scope.tripId, original,

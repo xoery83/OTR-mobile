@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import { createGeneralClaimIntake } from "@/data/repositories/generalClaimIntake";
 import { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import { resolutionIntentDigest } from "@/data/repositories/claimResolutionRepository";
 import type { ClaimResolutionCommand } from "@/data/api/claimResolutionContracts";
@@ -30,7 +31,7 @@ async function fixture() {
   const recover = vi.fn(async () => ({ status: "ABSENT_UNCONFIRMED" as const }));
   const attempts = createMemberClaimAttemptRepository(storage, account, undefined, { execute, recover });
   const ports = { account, invitations: { invitation }, reader: { preview }, attempts };
-  return { context, inviteId, personId, invitation, preview, execute, recover, rows, attempts, ports,
+  return { context, inviteId, personId, invitation, preview, execute, recover, rows, storage, attempts, ports,
     open: () => createPendingClaimSubmissionController(context, inviteId, ports),
     switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
 }
@@ -139,4 +140,104 @@ it("looks up the exact submitted invitation after its verified receipt is archiv
   f.switch();
   await expect(f.attempts.readRecipientHistoryTrips(f.context)).rejects.toThrow();
   expect(f.execute).toHaveBeenCalledOnce();
+});
+
+it("verifies a shared Trip invitation before showing its roster and submits only the explicitly selected Person", async () => {
+  const f = await fixture();
+  const requestId = randomUUID();
+  const verified = {
+    requestId, inviteId: f.inviteId, tripId: f.context.tripId,
+    accountId: f.context.accountId, expiresAt: "2026-12-10T00:00:00Z",
+  };
+  const verify = vi.fn(async () => verified);
+  const people = vi.fn(async () => ({
+    ...verified, version: 1 as const, tripName: "Trip QA",
+    persons: [{ personId: f.personId, displayName: "Traveler 李" }], nextPersonId: null,
+  }));
+  const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, { requestId, verify, people });
+  await c.load();
+  expect(c.getSnapshot()).toMatchObject({ phase: "CHOOSE_PERSON", requestId });
+  expect(verify).toHaveBeenCalledExactlyOnceWith(f.context);
+  expect(people).toHaveBeenCalledExactlyOnceWith(f.context, { requestId, inviteId: f.inviteId, afterPersonId: null });
+  expect(f.invitation).not.toHaveBeenCalled();
+  await c.choosePerson(randomUUID());
+  await c.submit();
+  expect(f.preview).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  await c.choosePerson(f.personId);
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", invitation: null, preview: { requestId, requestedPersonId: f.personId } });
+  expect(f.execute).not.toHaveBeenCalled();
+  await c.submit();
+  expect(f.execute.mock.calls[0][1]).toMatchObject({ requestId, requestedPersonId: f.personId, explicitConsent: true });
+  expect(c.getSnapshot().phase).toBe("RECORDED");
+  const reopen = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, { requestId, verify, people });
+  await reopen.load();
+  expect(reopen.getSnapshot().phase).toBe("RECORDED");
+  expect(verify).toHaveBeenCalledOnce();
+  expect(f.execute).toHaveBeenCalledOnce();
+});
+
+it("does not expose the shared Trip roster if verification returns a different request", async () => {
+  const f = await fixture(), people = vi.fn();
+  const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+    requestId: randomUUID(), people,
+    verify: async () => ({ ...f.context, inviteId: f.inviteId, expiresAt: "2026-12-10T00:00:00Z", requestId: randomUUID() }),
+  });
+  await c.load();
+  expect(c.getSnapshot().phase).toBe("UNAVAILABLE");
+  expect(people).not.toHaveBeenCalled();
+  expect(f.preview).not.toHaveBeenCalled();
+});
+
+it("releases the shared link after a verified receipt and archives the original", async () => {
+  const f = await fixture(), requestId = randomUUID(), release = vi.fn(async () => {});
+  const binding = { requestId, inviteId: f.inviteId, tripId: f.context.tripId,
+    accountId: f.context.accountId, expiresAt: "2026-12-10T00:00:00Z" };
+  const general = { requestId, verify: async () => binding, release,
+    people: async () => ({ ...binding, version: 1 as const, tripName: "Trip",
+      persons: [{ personId: f.personId, displayName: "Traveler" }], nextPersonId: null }) };
+  const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, general);
+  await c.load();
+  await c.choosePerson(f.personId);
+  await c.submit();
+  expect(c.getSnapshot().phase).toBe("RECORDED");
+  expect(release).toHaveBeenCalledExactlyOnceWith(f.context, requestId);
+  expect(await f.attempts.readResolution(f.context)).toBeNull();
+  expect((await f.attempts.readSubmittedInvitationRequests(f.context)).get(f.inviteId)).toBe(requestId);
+});
+
+it.each(["discard", "reserve"])("serializes the original submit and link discard when %s wins", async first => {
+  const f = await fixture();
+  const verify = vi.fn(async (scope, input) => ({
+    accountId: scope.accountId, tripId: scope.tripId, requestId: input.requestId, inviteId: input.inviteId,
+    expiresAt: "2026-12-10T00:00:00Z", purpose: "PERSON_CLAIM" as const, verified: true as const,
+  }));
+  const intake = createGeneralClaimIntake(f.storage, f.ports.account, verify);
+  const { requestId } = await intake.capture({
+    tripId: f.context.tripId, inviteId: f.inviteId, purpose: "PERSON_CLAIM", token: "opaque",
+  });
+  await intake.confirmAccount(f.context, requestId);
+  const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+    requestId, verify: intake.verify, assertRequestWithinGate: intake.assertRequestWithinGate,
+    people: async () => ({
+      version: 1, accountId: f.context.accountId, tripId: f.context.tripId, requestId, inviteId: f.inviteId,
+      expiresAt: "2026-12-10T00:00:00Z", tripName: "Trip",
+      persons: [{ personId: f.personId, displayName: "Traveler" }], nextPersonId: null,
+    }),
+  });
+  const discard = () => intake.cancel(f.context, requestId,
+    scope => f.attempts.assertRequestDiscardableWithinGate(scope, requestId));
+  await c.load();
+  await c.choosePerson(f.personId);
+  if (first === "discard") {
+    await discard();
+    await c.submit();
+    expect(f.execute).not.toHaveBeenCalled();
+  } else {
+    f.execute.mockRejectedValueOnce(Error("response lost"));
+    await c.submit();
+    expect(c.getSnapshot().phase).toBe("UNKNOWN");
+    await expect(discard()).rejects.toThrow("RECOVER_ORIGINAL_REQUIRED");
+    expect((await intake.reference(f.context)).requestId).toBe(requestId);
+  }
 });

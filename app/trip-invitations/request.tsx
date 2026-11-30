@@ -27,7 +27,7 @@ export default function PendingClaimRoute() {
   useUiLocale();
   const navigation = useNavigation();
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
-  const params = useLocalSearchParams<{ tripId?: string; inviteId?: string }>();
+  const params = useLocalSearchParams<{ tripId?: string; inviteId?: string; generalRequestId?: string }>();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -41,14 +41,18 @@ export default function PendingClaimRoute() {
     typeof params.inviteId === "string" && coreUuid.safeParse(params.inviteId).success
       ? params.inviteId
       : null;
-  const key = JSON.stringify([tripId, inviteId, generation]);
+  const generalRequestId = coreUuid.safeParse(params.generalRequestId);
+  const rawGeneralRequestId = params.generalRequestId;
+  const requestId = generalRequestId.success ? generalRequestId.data : null;
+  const invalidGeneralRequest = rawGeneralRequestId !== undefined && !requestId;
+  const key = JSON.stringify([tripId, inviteId, generation, requestId, invalidGeneralRequest]);
   const [entry, setEntry] = useState<{ key: string; controller: Controller } | null>(
     null,
   );
   const [failure, setFailure] = useState<string | null>(null);
   const styles = useThemedStyles(createStyles);
   useEffect(() => {
-    if (!tripId || !inviteId) return;
+    if (!tripId || !inviteId || invalidGeneralRequest) return;
     let alive = true;
     let controller: Controller | undefined;
     void (async () => {
@@ -64,7 +68,13 @@ export default function PendingClaimRoute() {
         };
         await assertAccountRequestContext(context, requireAdoptedUserId);
         if (!alive || getAccountGeneration() !== generation) return;
-        controller = createPendingClaimSubmissionController(context, inviteId, ports);
+        controller = createPendingClaimSubmissionController(context, inviteId, ports, requestId ? {
+          requestId,
+          verify: p.generalClaimIntake.verify,
+          people: p.resolutionReader.initialPersons,
+          release: p.generalClaimIntake.cancel,
+          assertRequestWithinGate: p.generalClaimIntake.assertRequestWithinGate,
+        } : undefined);
         setEntry({ key, controller });
         void controller.load();
       } catch {
@@ -75,7 +85,7 @@ export default function PendingClaimRoute() {
       alive = false;
       controller?.dispose();
     };
-  }, [tripId, inviteId, generation, key]);
+  }, [tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
@@ -87,7 +97,7 @@ export default function PendingClaimRoute() {
           <View>
             <UiText>
               {t(
-                !tripId || !inviteId || failure === key
+                !tripId || !inviteId || invalidGeneralRequest || failure === key
                   ? "people.claimResolution.unavailable"
                   : "people.claimResolution.loading",
               )}

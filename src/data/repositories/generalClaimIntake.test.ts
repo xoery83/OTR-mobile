@@ -46,7 +46,7 @@ it("does not overwrite a pending source or discard one already bound to an accou
   expect([...f.rows]).toEqual(before);
   await c.confirmAccount(f.context, ref.requestId);
   await expect(c.discardBeforeLogin(ref.requestId)).rejects.toThrow("TARGET_CHANGED");
-  await expect(c.capture(f.input)).rejects.toThrow("PENDING");
+  await expect(c.capture(f.input)).resolves.toEqual(ref);
 });
 it("another normal account cannot read, rebind, verify or cancel retained private intent", async () => {
   const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
@@ -114,4 +114,14 @@ it("resumes prelogin and same-account cold navigation using references only and 
   expect(await f.open().continuationReference()).toEqual({ reference: ref, requiresAccountConfirmation: false });
   expect(JSON.stringify(await c.continuationReference())).not.toContain(f.input.token);
   f.switch(); expect(await c.continuationReference()).toBeNull();
+});
+
+it("accepts a second invitation after safely releasing the original", async () => {
+  const f = await fixture(), intake = f.open();
+  const original = await intake.capture(f.input);
+  await intake.confirmAccount(f.context, original.requestId);
+  const next = { ...f.input, inviteId: randomUUID(), token: "another opaque token" };
+  await expect(intake.capture(next)).rejects.toThrow("PENDING");
+  await intake.cancel(f.context, original.requestId);
+  await expect(intake.capture(next)).resolves.toMatchObject({ inviteId: next.inviteId });
 });

@@ -6,6 +6,7 @@ import { createIncomingInvitationSelection } from "@/data/repositories/incomingI
 import { refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
 import { createMemberRemovalTransport } from "../api/memberRemovalTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
+import { createGeneralClaimIntake } from "../repositories/generalClaimIntake";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
 import { personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { createUuid } from "@/domain/localId";
@@ -34,6 +35,7 @@ export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
       archive: attempts.clearResolvedMemberAccess,
     },
     resolutionReader,
+    generalClaimIntake: createGeneralClaimIntake(storage, requireAdoptedUserId, resolutionReader.verifyOrigin),
     async prepareNewResolutionPerson(
       context: AccountRequestContext,
       displayName: string,
