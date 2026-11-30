@@ -66,6 +66,7 @@ it("recovers an exact original even with no pending invitation and shows verifie
   run.ports.mockResolvedValue({
     selection: { read: async () => ({ tripId, inviteId }) },
     attempts: {
+      readRecipientHistoryTrips: async () => [],
       readResolutionHistory: async () => [history],
       readResolution: async () => ({ original: { kind: "SUBMIT_PENDING_CLAIM", inviteId, requestId } }),
     },
@@ -89,5 +90,36 @@ it("recovers an exact original even with no pending invitation and shows verifie
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/request", params: { tripId, inviteId } });
   list.find((node) => node.props.value === "people.claimResolution.rejected").props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: history } });
+  cleanup?.();
+});
+
+it("opens authorized recipient history for a Trip not in discovery or the current selection", async () => {
+  const oldTrip = randomUUID(), requestId = randomUUID();
+  const newTrip = randomUUID(), newInvite = randomUUID();
+  run.discovery.mockResolvedValue({ readMerged: async () => ({ trips: [] }) });
+  const readView = vi.fn(async () => ({ snapshot: { state: "REJECTED" }, eligibleActions: [] }));
+  run.ports.mockResolvedValue({
+    selection: { read: async () => ({ tripId: newTrip, inviteId: newInvite }) },
+    attempts: {
+      readRecipientHistoryTrips: async () => [oldTrip],
+      readResolutionHistory: async ({ tripId }: { tripId: string }) => tripId === oldTrip ? [requestId] : [],
+      readResolution: async () => null,
+    },
+    resolutionReader: { pending: async () => ({ entries: [], nextRequestId: null }), readView },
+  });
+  run.hooks = [];
+  const render = () => {
+    run.slot = 0;
+    return nodes(TripInvitationUpdates({
+      generation: 3, refreshKey: 0, onVisible: vi.fn(),
+      filter: { category: "ALL", unreadOnly: false, currentTripId: null, query: "" },
+    }));
+  };
+  render();
+  const cleanup = run.focus?.();
+  await vi.waitFor(() => expect(render().filter((node) => node.type === "Row")).toHaveLength(1));
+  expect(readView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tripId: oldTrip }), requestId);
+  render().find((node) => node.type === "Row").props.onPress();
+  expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/resolve", params: { tripId: oldTrip, requestId } });
   cleanup?.();
 });
