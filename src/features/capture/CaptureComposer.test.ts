@@ -32,9 +32,15 @@ const state = vi.hoisted(() => ({
   nodes: [] as any[],
   confirm: vi.fn(),
   openURL: vi.fn().mockResolvedValue(undefined),
+  openDraft: vi.fn(),
+  openClaudeDraft: vi.fn(),
+  copyPrompt: vi.fn(),
   scheme: "light" as "light" | "dark",
   keyboardListeners: {} as Record<string, () => void>,
   runEffects: false,
+}));
+vi.mock("expo", () => ({
+  requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
 }));
 vi.mock("./useImportDictation", () => ({
   useImportDictation: () => ({
@@ -106,6 +112,7 @@ vi.mock("react-native", () => {
     },
     Alert: { alert: state.confirm },
     Linking: { openURL: state.openURL },
+    Clipboard: { setString: state.copyPrompt },
     StyleSheet: {
       create: (v: any) => v,
       hairlineWidth: 1,
@@ -207,6 +214,10 @@ beforeEach(() => {
   state.actionSheet.mockReset();
   state.dismissKeyboard.mockReset();
   state.confirm.mockReset();
+  state.openURL.mockReset().mockResolvedValue(undefined);
+  state.openDraft.mockReset().mockResolvedValue(false);
+  state.openClaudeDraft.mockReset().mockResolvedValue(false);
+  state.copyPrompt.mockReset();
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
@@ -328,7 +339,7 @@ it("all attachments remain in one horizontal tray and removal only targets the s
   expect(props.onClear).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it("opens AI connection settings from the same modal and preserves the draft when returning", () => {
+it("opens either AI app from the same modal and preserves the draft when returning", async () => {
   for (const page of ["email", "ai"] as const) {
     state.hooks = [];
     const snapshot = { ...empty, editorText: "Keep this note" };
@@ -342,18 +353,50 @@ it("opens AI connection settings from the same modal and preserves the draft whe
     if (page === "email") {
       expect(child.html).toContain(t("capture.composer.emailUnavailable"));
     } else {
-      expect(child.html).toContain(t("capture.connections.manageAuthorization"));
-      expect(child.html).toContain(t("capture.connections.chatGptAccountHelp"));
-      expect(state.nodes.find((node) =>
-        node.children === t("capture.connections.chatGptReadPrompt"),
-      )?.selectable).toBe(true);
-      button("capture.connections.startChatGPT").onPress();
-      expect(child.html).not.toContain(t("capture.connections.notConnected"));
-      button("capture.connections.openChatGPT").onPress();
-      button("capture.connections.openClaude").onPress();
-      expect(state.openURL.mock.calls).toEqual([
-        ["https://chatgpt.com/"], ["https://chatgpt.com/plugins"], ["https://claude.ai/customize/connectors"],
-      ]);
+      const labels = ["ChatGPT", "Claude"].map((provider) => t("capture.connections.providerStatusUnknown", { provider }));
+      const buttons = state.buttons.filter((b) => b.label !== t("common.close"));
+      expect(buttons.map((b) => b.label)).toEqual(labels);
+      const prompt = t("capture.connections.chatGptReadPrompt");
+      expect(prompt).toContain("OTR DEV QA");
+      expect(child.html).not.toContain(prompt);
+      state.openDraft.mockResolvedValueOnce(true);
+      buttons[0].onPress();
+      await vi.waitFor(() => expect(state.openDraft).toHaveBeenCalledExactlyOnceWith(prompt));
+      expect(state.openURL).not.toHaveBeenCalled();
+      expect(state.copyPrompt).not.toHaveBeenCalled();
+
+      buttons[0].onPress();
+      await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith("https://chatgpt.com/"));
+      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
+
+      const claudeDraft = `claude://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+      buttons[1].onPress();
+      await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith(claudeDraft));
+      expect(state.openClaudeDraft).not.toHaveBeenCalled();
+      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
+
+      state.openURL.mockRejectedValueOnce(new Error("Claude scheme is unavailable"));
+      state.openClaudeDraft.mockResolvedValueOnce(true);
+      buttons[1].onPress();
+      await vi.waitFor(() => expect(state.openClaudeDraft).toHaveBeenCalledExactlyOnceWith(prompt));
+      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
+
+      state.openURL.mockRejectedValueOnce(new Error("Claude app is missing"));
+      buttons[1].onPress();
+      await vi.waitFor(() => expect(state.openURL.mock.calls).toEqual([
+        ["https://chatgpt.com/"], [claudeDraft], [claudeDraft], [claudeDraft], ["https://claude.ai/new"],
+      ]));
+      expect(state.copyPrompt.mock.calls).toEqual([[prompt], [prompt]]);
+
+      state.copyPrompt.mockImplementationOnce(() => { throw new Error("Clipboard is unavailable"); });
+      state.openURL.mockRejectedValueOnce(new Error("Browser is unavailable"));
+      buttons[0].onPress();
+      await vi.waitFor(() => {
+        const fallback = render(snapshot, 1);
+        expect(fallback.html).toContain(prompt);
+        expect(fallback.html).toContain(t("capture.connections.openFailed"));
+        expect(state.nodes.some((node) => node.selectable)).toBe(true);
+      });
     }
     expect(state.nodes.filter((n) => n.visible === true)).toHaveLength(1);
     expect(button("capture.composer.submit")).toBeUndefined();
