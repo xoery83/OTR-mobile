@@ -46,7 +46,7 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
     latest.current === view &&
     controller.getSnapshot() === state &&
     getAccountGeneration() === controller.context.generation;
-  const selectedPerson = state.generalPersons?.persons.find(person => person.personId === state.preview?.requestedPersonId);
+  const selectedPerson = state.generalPersons?.persons.find(person => person.personId === state.selectedGeneralPersonId);
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
       <UiSection>
@@ -78,7 +78,7 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
             <UiText>{state.generalPersons.tripName}</UiText>
             {state.generalPersons.persons.map(person => (
               <UiButton key={person.personId} label={person.displayName} variant="secondary"
-                onPress={() => { if (current()) void controller.choosePerson(person.personId); }} />
+                onPress={() => { if (current()) controller.choosePerson(person.personId); }} />
             ))}
             {state.generalPersons.nextPersonId ? (
               <UiButton label={t("people.pendingClaim.morePeople")} variant="secondary"
@@ -95,9 +95,9 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
         {state.phase === "READY" ? (
           <UiButton
             label={t("people.pendingClaim.submit")}
-            disabled={!state.preview || (!state.invitation && !selectedPerson)}
+            disabled={!selectedPerson && !(state.preview && state.invitation)}
             onPress={() => {
-              if (current() && state.preview && (state.invitation || selectedPerson))
+              if (current() && (selectedPerson || (state.preview && state.invitation)))
                 void controller.submit();
             }}
           />

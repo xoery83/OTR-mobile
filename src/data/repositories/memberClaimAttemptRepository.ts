@@ -343,7 +343,10 @@ export function createMemberClaimAttemptRepository(
       const active = await readAny(scope);
       if (active?.version === 3) return active;
       const last = await storage.getItem(`${key(scope)}.general-last`);
-      return last === null ? null : readGeneral(scope, coreUuid.parse(last));
+      const saved = last === null ? null : await readGeneral(scope, coreUuid.parse(last));
+      if (active && (!saved?.receipt || Date.parse(saved.receipt.expiresAt) <= Date.now()))
+        throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+      return saved;
     }),
     async issueGeneralInviteOnce(context: AccountRequestContext, input: GeneralInviteIssue) {
       context = Object.freeze({ ...context }); const original = generalInviteIssueSchema.parse(input);

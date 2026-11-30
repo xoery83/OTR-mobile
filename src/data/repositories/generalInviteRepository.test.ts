@@ -137,3 +137,90 @@ it("does not clear a historical rejection whose initial-execution provenance is 
   expect((await f.open().readGeneralInvite(f.context))?.receipt).toEqual(f.receipt);
   await f.open().clearResolvedGeneralInvite(f.context, f.original.operationId);
 });
+
+it("uses zero network calls to open a Trip invitation and shares in one explicit action", async () => {
+  const f = await fixture();
+  const { createGeneralTripInvitationController } = await import("@/features/people/generalTripInvitationController");
+  const attempts = f.open();
+  const controller = createGeneralTripInvitationController(f.context, {
+    account: f.account, attempts, delivery: f.authority.delivery,
+  });
+  let accepted: Extract<Awaited<ReturnType<GeneralInviteAuthority["issue"]>>, { status: "RECORDED" }>["receipt"] = f.receipt;
+  f.port.issue.mockImplementationOnce(async (_scope, input) => {
+    accepted = { ...f.receipt, ...input, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    return { status: "RECORDED", receipt: accepted };
+  });
+  f.port.delivery.mockImplementation(async (_scope, operationId) => ({
+    accountId: f.context.accountId, tripId: f.context.tripId, inviteId: accepted.inviteId,
+    operationId, token: f.token, expiresAt: accepted.expiresAt,
+  }));
+  await controller.load();
+  expect(controller.getSnapshot().phase).toBe("EMPTY");
+  expect(f.wire).not.toHaveBeenCalled();
+  const openShare = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined);
+  await Promise.all([controller.issueAndShare(() => true, openShare), controller.issueAndShare(() => true, openShare)]);
+  expect(controller.getSnapshot().phase).toBe("READY");
+  expect(f.wire).toHaveBeenCalledTimes(2);
+  expect(f.port.issue).toHaveBeenCalledOnce();
+  expect(f.port.delivery).toHaveBeenCalledOnce();
+  const url = new URL(openShare.mock.calls[0][0]);
+  expect(url.searchParams.get("token")).toBe(f.token);
+  expect(JSON.stringify([...f.rows])).not.toContain(f.token);
+
+  const reopened = createGeneralTripInvitationController(f.context, {
+    account: f.account, attempts: f.open(), delivery: f.authority.delivery,
+  });
+  await reopened.load();
+  expect(reopened.getSnapshot().phase).toBe("READY");
+  expect(f.wire).toHaveBeenCalledTimes(2);
+  await reopened.share(() => true, openShare);
+  expect(f.port.delivery).toHaveBeenCalledTimes(2);
+  expect(f.port.issue).toHaveBeenCalledOnce();
+});
+
+it("recovers only the original after a lost issue response and never opens a share sheet", async () => {
+  const f = await fixture();
+  const { createGeneralTripInvitationController } = await import("@/features/people/generalTripInvitationController");
+  const attempts = f.open(), openShare = vi.fn();
+  const c = createGeneralTripInvitationController(f.context, {
+    account: f.account, attempts, delivery: f.authority.delivery,
+  });
+  await c.load();
+  f.wire.mockRejectedValueOnce(Error("lost response"));
+  await c.issueAndShare(() => true, openShare);
+  const saved = await attempts.readGeneralInvite(f.context);
+  expect(c.getSnapshot().phase).toBe("UNKNOWN");
+  await c.issueAndShare(() => true, openShare);
+  await c.checkOriginal(() => true);
+  expect(f.wire).toHaveBeenCalledTimes(2);
+  expect(f.port.recover).toHaveBeenCalledExactlyOnceWith(
+    { actorAccountId: f.context.accountId, tripId: f.context.tripId }, saved!.original.operationId,
+  );
+  expect(f.port.delivery).not.toHaveBeenCalled();
+  expect(openShare).not.toHaveBeenCalled();
+  expect(c.getSnapshot().phase).toBe("UNKNOWN");
+});
+
+it("shows an existing member request immediately and does not dispatch a new invitation", async () => {
+  const f = await fixture();
+  const { createGeneralTripInvitationController } = await import("@/features/people/generalTripInvitationController");
+  const key = `otr.member-claim-attempt.v1.${f.context.accountId}.${f.context.tripId}`;
+  f.rows.set(key, JSON.stringify({
+    version: 1, accountId: f.context.accountId, tripId: f.context.tripId,
+    original: {
+      kind: "CLAIM_PERSON", tripId: f.context.tripId, operationId: randomUUID(),
+      personId: randomUUID(), inviteId: randomUUID(), explicitConsent: true,
+    },
+    outcome: null, rejection: null,
+  }));
+  const before = [...f.rows], share = vi.fn();
+  const controller = createGeneralTripInvitationController(f.context, {
+    account: f.account, attempts: f.open(), delivery: f.authority.delivery,
+  });
+  await controller.load();
+  expect(controller.getSnapshot().phase).toBe("OTHER_ORIGINAL");
+  await controller.issueAndShare(() => true, share);
+  expect(f.wire).not.toHaveBeenCalled();
+  expect(share).not.toHaveBeenCalled();
+  expect([...f.rows]).toEqual(before);
+});

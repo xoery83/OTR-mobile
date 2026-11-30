@@ -6,6 +6,7 @@ import { useSheetMotion } from "@/components/SheetHost";
 import { TripMembersRoster } from "@/features/day-feed/TripMembersSheet";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { TripMemberManagement } from "@/features/people/TripMemberManagement";
+import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
@@ -40,6 +41,12 @@ export default function TripMembersSheetIndex() {
         <TripMemberManagement key={JSON.stringify([invocation, managedPerson?.personId])} tripId={entry.tripId}
           person={managedPerson} isCurrent={current}
           onClose={() => setManaged(null)} />
+      ) : null}
+      {entry?.onInvitePerson ? (
+        <UiFormRow label={t("people.tripLink.title")} value="" onPress={() => {
+          if (current() && read()?.onInvitePerson)
+            router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
+        }} />
       ) : null}
       <TripMembersRoster members={entry?.members ?? null}
         onManagePerson={managementEnabled ? person => {

@@ -165,9 +165,11 @@ it("verifies a shared Trip invitation before showing its roster and submits only
   expect(f.preview).not.toHaveBeenCalled();
   expect(f.execute).not.toHaveBeenCalled();
   await c.choosePerson(f.personId);
-  expect(c.getSnapshot()).toMatchObject({ phase: "READY", invitation: null, preview: { requestId, requestedPersonId: f.personId } });
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", invitation: null, preview: null, selectedGeneralPersonId: f.personId });
+  expect(f.preview).not.toHaveBeenCalled();
   expect(f.execute).not.toHaveBeenCalled();
   await c.submit();
+  expect(f.preview).toHaveBeenCalledExactlyOnceWith(f.context, { requestId, inviteId: f.inviteId, requestedPersonId: f.personId });
   expect(f.execute.mock.calls[0][1]).toMatchObject({ requestId, requestedPersonId: f.personId, explicitConsent: true });
   expect(c.getSnapshot().phase).toBe("RECORDED");
   const reopen = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, { requestId, verify, people });

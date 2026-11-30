@@ -34,6 +34,7 @@ type GeneralClaimSource = Readonly<{
 export type PendingClaimSubmissionState = Readonly<{
   phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
   generalPersons?: GeneralPersons | null;
+  selectedGeneralPersonId?: string;
   invitation: Detail["invitation"] | null;
   preview: Preview | null;
   requestId: string | null;
@@ -84,17 +85,17 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     catch { /* A different or unreadable original must remain untouched. */ }
     await model.fail({ phase: "UNAVAILABLE", invitation: null, preview: null });
   }
-  async function prepare(requestId: string, personId: string, invitation: Detail["invitation"] | null = null) {
+  async function readPreview(requestId: string, personId: string) {
     const preview = pendingClaimPreviewSchema.nullable().parse(await ports.reader.preview(context, {
       requestId, inviteId, requestedPersonId: personId,
     }));
     await model.guard();
-    if (!preview) { model.update({ phase: "NOT_VISIBLE" }); return; }
+    if (!preview) return null;
     if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId ||
         preview.requestId !== requestId || preview.inviteId !== inviteId ||
         preview.requestedPersonId !== personId)
       throw Error("PENDING_CLAIM_PREVIEW_SCOPE_MISMATCH");
-    model.update({ phase: "READY", invitation, preview, requestId, operationId: null });
+    return preview;
   }
 
   async function readGeneralPage(afterPersonId: string | null, previous?: GeneralPersons) {
@@ -137,7 +138,10 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         if (detail.accountId !== context.accountId || invitation.tripId !== context.tripId || invitation.inviteId !== inviteId)
           throw Error("PENDING_CLAIM_INVITATION_SCOPE_MISMATCH");
         if (invitation.status !== "PENDING") { model.update({ phase: invitation.status }); return; }
-        await prepare(createUuid(), invitation.personId, invitation);
+        const requestId = createUuid();
+        const preview = await readPreview(requestId, invitation.personId);
+        model.update(preview ? { phase: "READY", invitation, preview, requestId, operationId: null }
+          : { phase: "NOT_VISIBLE" });
       } catch { await fail(); }
       finally { running = false; }
     },
@@ -151,24 +155,26 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
       } catch { await fail(); }
       finally { running = false; }
     },
-    async choosePerson(personId: string) {
+    choosePerson(personId: string) {
       const { phase, generalPersons } = model.getSnapshot();
       const person = generalPersons?.persons.find(candidate => candidate.personId === personId);
       if (running || phase !== "CHOOSE_PERSON" || !generalPersons || !person) return;
-      running = true;
-      try {
-        await model.guard();
-        await prepare(generalPersons.requestId, personId);
-      } catch { await fail(); }
-      finally { running = false; }
+      model.update({ phase: "READY", selectedGeneralPersonId: personId });
     },
     async submit() {
       if (running || model.getSnapshot().phase !== "READY") return;
       running = true;
       try {
         await model.guard();
-        const preview = model.getSnapshot().preview;
-        if (!preview) throw Error("PENDING_CLAIM_PREVIEW_REQUIRED");
+        const state = model.getSnapshot();
+        model.update({ phase: "BUSY" });
+        const preview = general && state.selectedGeneralPersonId
+          ? await readPreview(general.requestId, state.selectedGeneralPersonId)
+          : state.preview;
+        if (!preview || (general && preview.proposedAccess !== "READ")) {
+          model.update({ phase: "NOT_VISIBLE" });
+          return;
+        }
         const operationId = createUuid();
         model.update({ phase: "BUSY", operationId });
         // Existing repository checkpoints before POST; no automatic retry on response loss.

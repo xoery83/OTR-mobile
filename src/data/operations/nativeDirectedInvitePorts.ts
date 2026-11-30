@@ -6,6 +6,7 @@ import { createIncomingInvitationSelection } from "@/data/repositories/incomingI
 import { refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
 import { createMemberRemovalTransport } from "../api/memberRemovalTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
+import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
 import { createGeneralClaimIntake } from "../repositories/generalClaimIntake";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
 import { personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
@@ -15,14 +16,16 @@ import type { AccountRequestContext } from "../auth/accountRequestContext";
 // Uses the normal Auth token path and Auth's existing durable original-attempt store.
 export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
   const resolutionReader = createClaimResolutionRepository(requireAdoptedUserId);
+  const general = createGeneralInviteRepository(requireAdoptedUserId);
   const attempts = createMemberClaimAttemptRepository(
-    storage, requireAdoptedUserId, undefined, undefined, undefined,
+    storage, requireAdoptedUserId, undefined, resolutionReader, general,
     createMemberRemovalTransport(requireAdoptedUserId, tripCoreSha256Hex),
   );
   return {
     account: requireAdoptedUserId,
     reader: createDirectedInviteReadRepository(requireAdoptedUserId),
     attempts,
+    generalInviteDelivery: general.delivery,
     memberAccess: {
       async hasPending(context: AccountRequestContext) {
         return Boolean(await attempts.readMemberAccess(context));
