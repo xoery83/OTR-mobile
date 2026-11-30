@@ -121,10 +121,10 @@ export function DirectedInviteRecipientsContent({
             {message}
           </UiText>
         ) : null}
-        {recipients.recipients.length > 0 ? (
+        {editable && recipients.recipients.length > 0 ? (
           <UiButton
             label={copy.send}
-            disabled={!editable || !selected}
+            disabled={!selected}
             onPress={() => {
               if (current() && editable && selected) onSend();
             }}
