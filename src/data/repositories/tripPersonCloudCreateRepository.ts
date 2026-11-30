@@ -101,6 +101,25 @@ async function readExistingTravelerAuthority(
     accepted = await repository.readAcceptedPeopleConnections(scope);
   }
   const currentActor = accepted?.people.find((person) => person.isCurrentActor && person.connected);
+  if (accepted && currentActor) {
+    // A verified receipt establishes protocol support. Current permission comes from the scoped roster.
+    const local = await database.getFirstAsync(
+      `SELECT 1 FROM trip_person_cloud_create_receipts r
+       JOIN ledger_actor_context a ON a.user_id=r.account_id AND a.journey_id=r.trip_id
+       JOIN ledger_members m ON m.id=a.member_id AND m.journey_id=a.journey_id
+       JOIN trip_core_person_bindings p ON p.account_id=r.account_id AND p.trip_id=r.trip_id
+         AND p.person_id=a.member_id AND p.linked_account_id=r.account_id AND p.active=1 AND p.participating=1
+       WHERE r.account_id=? AND r.trip_id=?
+         AND json_extract(r.receipt_json,'$.receiptVersion')=2
+         AND json_extract(r.request_json,'$.expectedEpoch')=?
+         AND a.member_id=? AND a.role IN ('owner','organizer')
+         AND m.status='linked' AND COALESCE(m.participation_active,1)=1
+       LIMIT 1`,
+      scope.accountId, scope.tripId, accepted.certificate.epoch, currentActor.personId,
+    );
+    await assertAccountRequestContext(scope, account);
+    if (local) return { personId: currentActor.personId, certificate: accepted.certificate };
+  }
   let roster;
   try {
     const options = allowOfflineLegacy ? {} : { timeoutMs: 30_000 };
@@ -404,7 +423,14 @@ export function createTripPersonCloudCreateRepository(
              WHERE c.account_id=? AND c.trip_id=? AND c.complete=1 AND c.epoch=?
                AND c.access_revision=? AND c.manifest_sha256=?
                AND s.revoked=0 AND s.access_revision=c.access_revision
-               AND p.person_id=? AND p.linked_account_id=c.account_id AND p.active=1`,
+               AND p.person_id=? AND p.linked_account_id=c.account_id AND p.active=1 AND p.participating=1
+               AND EXISTS (
+                 SELECT 1 FROM ledger_actor_context a
+                 JOIN ledger_members m ON m.id=a.member_id AND m.journey_id=a.journey_id
+                 WHERE a.user_id=c.account_id AND a.journey_id=c.trip_id AND a.member_id=p.person_id
+                   AND a.role IN ('owner','organizer') AND m.status='linked'
+                   AND COALESCE(m.participation_active,1)=1
+               )`,
             scope.accountId, scope.tripId, request.expectedEpoch, request.expectedAccessRevision,
             authority.certificate.manifest_sha256, authority.personId,
           );
