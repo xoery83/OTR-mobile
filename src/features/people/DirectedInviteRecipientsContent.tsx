@@ -15,7 +15,6 @@ import { visual } from "@/ui/visual";
 
 export type DirectedInviteCopy = Readonly<
   Record<
-    | "title"
     | "unnamed"
     | "send"
     | "check"
@@ -98,7 +97,7 @@ export function DirectedInviteRecipientsContent({
       style={styles.screen}
       contentContainerStyle={styles.content}
     >
-      <UiSection title={copy.title}>
+      <UiSection>
         {recipients.recipients
           .filter((person) => editable || person.accountId === selectedAccountId)
           .map((person) =>
@@ -122,13 +121,15 @@ export function DirectedInviteRecipientsContent({
             {message}
           </UiText>
         ) : null}
-        <UiButton
-          label={copy.send}
-          disabled={!editable || !selected}
-          onPress={() => {
-            if (current() && editable && selected) onSend();
-          }}
-        />
+        {recipients.recipients.length > 0 ? (
+          <UiButton
+            label={copy.send}
+            disabled={!editable || !selected}
+            onPress={() => {
+              if (current() && editable && selected) onSend();
+            }}
+          />
+        ) : null}
         {state === "UNKNOWN" ? (
           <UiButton
             label={copy.check}
@@ -144,6 +145,6 @@ export function DirectedInviteRecipientsContent({
 const createStyles = (c: UiColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: c.background },
-    content: { padding: visual.space.page, gap: visual.space.section },
+    content: { paddingBottom: visual.space.page },
     text: { ...visual.type.row, color: c.textPrimary },
   });

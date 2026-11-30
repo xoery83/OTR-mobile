@@ -76,7 +76,7 @@ export function DirectedInviteScreen({
           }}
         />
       ) : (
-        <UiSection title={copy.title}>
+        <UiSection>
           <UiText>
             {state.phase === "LOADING"
               ? copy.loading
@@ -98,6 +98,7 @@ export function DirectedInviteScreen({
       )}
       {state.phase === "UNAVAILABLE" ? (
         <UiButton
+          variant="text"
           label={copy.reload}
           onPress={() => {
             void controller.load();

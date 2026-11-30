@@ -57,7 +57,6 @@ function props() {
     state: "READY" as const,
     copy: Object.fromEntries(
       [
-        "title",
         "unnamed",
         "send",
         "check",
@@ -164,7 +163,8 @@ it("shows a real localized empty state without offering global Account search", 
       }),
     );
   expect(tree.some((n) => n.props.children === p.copy.empty)).toBe(true);
-  expect(tree.find((n) => n.props.label === p.copy.send).props.disabled).toBe(true);
+  expect(tree.some((n) => n.props.label === p.copy.send)).toBe(false);
+  expect(tree.find((n) => n.type === "Section").props.title).toBeUndefined();
 });
 
 it("an uncertain original shows only its explicit selected recipient", () => {
