@@ -30,7 +30,7 @@ export function TripMembersSheet({
 }) {
   const { tripId, visible } = props;
   const generation = getAccountGeneration();
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!visible || !accountId || !tripId || !onSetup) return;
     let active = true;
     let request = 0;

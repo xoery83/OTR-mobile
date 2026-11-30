@@ -48,7 +48,7 @@ const hooks = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useEffect: (effect: () => void) => { effect(); },
-  useLayoutEffect: () => {},
+  useLayoutEffect: (effect: () => void) => { effect(); },
   useCallback: (callback: unknown) => callback,
   useState: (initial: any) => {
     const i = hooks.cursor++;
