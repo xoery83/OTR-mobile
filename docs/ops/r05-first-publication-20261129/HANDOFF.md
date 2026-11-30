@@ -129,13 +129,22 @@ Two synthetic normal Accounts use the same route to obtain and seal separately
 bound grants. Wrong target, registry mismatch and unknown registry version do
 not reach seal. The ordinary imported-P1 executor test uses the normal
 submission policy and retains the same target Item, original receipt, lost
-response recovery and cold Capture readback. The SQL source remains a
-disposable candidate. For actual operation, Root2 needs the owning composite
+response recovery and cold Capture readback. Shared DEV installation remains
+pending. For actual operation, Root2 needs the owning composite
 grant, stage, publish, status, receipt and cancel functions, their v2 journal
 constraints, the principal patch including the duplicate Trip CREATE fence,
 and the existing database policy enabled within the authorized scope. Runtime
-startup does not query or enable the policy. Use the existing finite DEV
-selector for a bounded QA trial.
+startup does not query or enable the policy. Verify first publication from the
+ordinary Account route after the paired Capture and SQL deployment. Keep any
+existing finite selector only for recovering its original attempts before
+retiring that deployment.
+
+Use the existing Guest workspace and its normal Account transition for the
+acceptance run. Independently read the original publication receipt and verify
+the recovered Account Session and retained local drafts after a cold restart.
+If the workspace includes Capture attachments, verify their original bytes, IDs
+and relationships after the restart.
+If the original operation remains unresolved, keep its hold and original IDs.
 
 A FULL original P1 Core receipt can give the committed revision of its exact
 Item via `targetVector`. Verify the operation and receipt digest from the
