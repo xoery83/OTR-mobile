@@ -95,7 +95,8 @@ async function readExistingTravelerAuthority(
   if (!before || !currentActor) return null;
   let roster;
   try {
-    roster = await createAuthenticatedApiClient({}, undefined, scope).get(
+    const options = allowOfflineLegacy ? {} : { timeoutMs: 30_000 };
+    roster = await createAuthenticatedApiClient(options, undefined, scope).get(
       `/v2/trips/${scope.tripId}/people`,
       rosterSnapshotSchema,
       { "OTR-Person-Create-Version": "2" },
@@ -142,7 +143,12 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
   await account();
   const { readInitializedDatabase } = await import("../db/database");
   const database = await readInitializedDatabase();
-  const existing = await readExistingTravelerAuthority(database, scope, account);
+  const existing = await readExistingTravelerAuthority(database, scope, account).catch(async (error: unknown) => {
+    if (!(error instanceof Error) || error.message !== "CORE_READ_ACCESS_MISMATCH") throw error;
+    const { refreshTripFromCloud } = await import("../sync/tripDownstreamCoordinator");
+    await refreshTripFromCloud(scope.tripId, scope);
+    return readExistingTravelerAuthority(database, scope, account);
+  });
   if (existing) return {
     context: scope, ownerPersonId: existing.personId, authority: existing,
   } as const;

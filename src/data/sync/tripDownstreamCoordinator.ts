@@ -27,7 +27,11 @@ export async function refreshCoreDownstream(
   transport: CoreReadTransport,
   readAccessLoss?: ReturnType<typeof createMemberAccessLossAdapter>,
 ) {
-  const before = await core.acceptedSnapshot(context);
+  const before = await core.acceptedSnapshot(context).catch((error: unknown) => {
+    // An interrupted install can advance the scope watermark before replacing the certificate.
+    if (error instanceof Error && error.message === "CORE_READ_ACCESS_MISMATCH") return null;
+    throw error;
+  });
   let result;
   try {
     result = await transport.collection(context);
@@ -603,8 +607,8 @@ export async function refreshForegroundTripReads() {
   const target = foregroundTrip;
   await read.discovery(target ?? undefined, () => foregroundTrip === target);
 }
-export async function refreshTripFromCloud(tripId: string) {
-  await (await nativeCoordinator()).trip(tripId);
+export async function refreshTripFromCloud(tripId: string, expected?: AccountScope) {
+  await (await nativeCoordinator()).trip(tripId, expected);
 }
 
 // Unmounted until the owning private-subscription contract is qualified.
