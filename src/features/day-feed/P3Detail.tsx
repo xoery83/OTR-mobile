@@ -50,19 +50,17 @@ export function P3Detail() {
   const { reportManualOutcome } = useTripView();
   const openHostedEdit = useHostedDetailItineraryEdit("P3", tripId, itemId, generation);
   const [state, setState] = useState<P3DetailState | null>(null);
-  const [editing, setEditing] = useState(false);
   const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
   const [failed, setFailed] = useState(false);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
-  useDetailCloudRefresh(tripId, generation, editing, setRevision);
+  useDetailCloudRefresh(tripId, generation, setRevision);
   useFocusEffect(
     useCallback(() => {
       let active = true;
       setState((previous) => (previous ? { ...previous, editor: null } : null));
       setFailed(false);
-      setEditing(false);
       void loadP3Detail(
         {
           tripId,
@@ -167,7 +165,6 @@ export function P3Detail() {
     : null;
   const refreshSavedItem = (id: string) => {
     if (generation !== getAccountGeneration()) return;
-    setEditing(false);
     reportManualOutcome(tripId, generation, id);
     setRevision((value) => value + 1);
   };
@@ -210,7 +207,7 @@ export function P3Detail() {
           accessibilityLabel={t("tripCreate.editStay")}
           disabled={!visible?.editor}
           onPress={() => {
-            if (visible?.editor && !openHostedEdit(renderEditor, refreshSavedItem)) setEditing(true);
+            if (visible?.editor) openHostedEdit(renderEditor, refreshSavedItem);
           }}
         />
       </Stack.Toolbar>
@@ -241,7 +238,6 @@ export function P3Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
-      {editing ? renderEditor({ embedded: false, onClose: () => setEditing(false), onSaved: refreshSavedItem }) : null}
     </>
   );
 }

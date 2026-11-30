@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   repository: vi.fn(),
 }));
-vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => () => false }));
+vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => () => {} }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
@@ -72,6 +72,7 @@ vi.mock("./P1PlanEditor", () => ({ P1PlanEditor: () => null }));
 vi.mock("./P1DocumentLinkPicker", () => ({
   useP1DocumentLinks: () => ({ open: undefined, pending: null, dialog: null }),
 }));
+vi.mock("./LinkedItemExpenses", () => ({ LinkedItemExpenses: () => null }));
 vi.mock("./LocalItemImportOriginals", () => ({ LocalItemImportOriginals: () => null }));
 vi.mock("./useDetailCloudRefresh", () => ({ useDetailCloudRefresh: () => undefined }));
 vi.mock("./TripViewContext", () => ({
