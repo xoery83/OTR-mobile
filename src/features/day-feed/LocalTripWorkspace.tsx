@@ -46,7 +46,7 @@ import { useTripPersonalCover } from "./useTripPersonalCover";
 import { isTripCoverAssetId, tripPhotoCoverRef } from "@/domain/trip/tripCoverAssets";
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
 import { useTripPreparationWidget } from "./useTripPreparationWidget";
-import { ServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
+import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useTripHomeFinanceWidget } from "@/features/ledger/TripHomeFinanceWidget";
 import type { TripHomeWidget } from "@/features/trip/TripHomeWidgetHost";
@@ -1286,7 +1286,16 @@ function LocalTripContent({
           : prior,
       );
   }, [generation, guestPeopleContext]);
-  const addTraveler = guestPeopleContext ? addGuestTraveler : addAccountTraveler;
+  const needsServerPeople = serverParentPeopleEnabled && guest === false &&
+    !peopleAuthoringContext && (!selected || selected.serverId === selected.id);
+  const { onAddTraveler: addServerTraveler } = useServerParentTripPeople({
+    tripId: tripId ?? "",
+    generation,
+    refreshKey,
+    setup: needsServerPeople ? setup : null,
+    onSetup: receiveSetup,
+  });
+  const addTraveler = guestPeopleContext ? addGuestTraveler : (addAccountTraveler ?? addServerTraveler);
   useFocusEffect(
     useCallback(() => {
       if (!selected && remoteSelected && remoteMetadataQualified && status === "READY") {
@@ -1558,25 +1567,13 @@ function LocalTripContent({
           }}
         />
       ) : null}
-      {serverParentPeopleEnabled &&
-        (!selected || (guest === false && selected.serverId === selected.id && !peopleAuthoringContext)) ? (
-        <ServerParentTripPeople
-          showInvitation={guest === false}
-          tripId={metadata.id}
-          generation={generation}
-          refreshKey={refreshKey}
-          setup={homeSetup}
-          onSetup={receiveSetup}
-        />
-      ) : (
-        <TripMembersSummary
-          tripId={metadata.id}
-          generation={generation}
-          showInvitation={guest === false}
-          setup={homeSetup}
-          onAddTraveler={selected ? addTraveler : undefined}
-        />
-      )}
+      <TripMembersSummary
+        tripId={metadata.id}
+        generation={generation}
+        showInvitation={guest === false}
+        setup={homeSetup}
+        onAddTraveler={addTraveler}
+      />
       {guest === false && (selected || personalCover.selection) ? (
         <LocalTripPhotos
           compact

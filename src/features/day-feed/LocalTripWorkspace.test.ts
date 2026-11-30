@@ -132,9 +132,9 @@ vi.mock("./TripMembersSheet", () => ({
   },
 }));
 vi.mock("@/features/people/ServerParentTripPeople", () => ({
-  ServerParentTripPeople: (props: any) => {
+  useServerParentTripPeople: (props: any) => {
     state.nodes.push({ serverParentPeople: props });
-    return null;
+    return { onAddTraveler: props.setup ? state.serverParentAdd : undefined };
   },
 }));
 
@@ -165,6 +165,7 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
 // the old content before mounting fresh hooks; keep the old cleanup/closures live
 // so deferred repository completion exercises the real component save callback.
 const state = vi.hoisted(() => ({
+  serverParentAdd: vi.fn(async () => undefined),
   hooks: [] as unknown[],
   refs: [] as { current: unknown }[],
   cursor: 0,
@@ -686,7 +687,7 @@ it("opens a cached remote-only summary without local write controls and clears i
   expect(render()).not.toContain("Cached shared Trip");
 });
 
-it("mounts the scoped server-parent People adapter only for an explicitly enabled remote Trip", async () => {
+it("scopes the shared People authoring reader to the selected remote Trip", async () => {
   const remote = {
     id: "remote-people",
     name: "Remote People",
@@ -713,7 +714,7 @@ it("mounts the scoped server-parent People adapter only for an explicitly enable
   expect(adapter.setup).toBeNull();
   props.serverParentPeopleEnabled = false;
   render();
-  expect(state.nodes.some((node) => node.serverParentPeople)).toBe(false);
+  expect(state.nodes.find((node) => node.serverParentPeople)?.serverParentPeople.setup).toBeNull();
 });
 
 it("scopes authorized Photos to the currently selected Trip", async () => {
@@ -1426,9 +1427,10 @@ it("keeps an Editor draft after local failure and never closes a different Trip 
 });
 
 it("opens the existing Members sheet from a scoped local menu only when real setup facts are available", async () => {
-  const repo = repository([trip("local-a", "Local A")]);
+  const repo = repository([{ ...trip("local-a", "Local A"), serverId: "local-a" }]);
   state.repo.mockResolvedValue(repo);
   props.tripId = "local-a";
+  props.serverParentPeopleEnabled = true;
   render();
   await flush();
   state.forceEffects = true;
@@ -1466,6 +1468,7 @@ it("opens the existing Members sheet from a scoped local menu only when real set
   const sheet = sheets[0].membersSheet;
   expect(sheet.visible).toBe(true);
   expect(sheet.members.people[0].displayName).toBe("Local Name");
+  expect(sheet.onAddTraveler).toBe(state.serverParentAdd);
   props.tripId = "other";
   render();
   action.members();
