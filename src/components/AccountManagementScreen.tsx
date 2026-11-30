@@ -3,7 +3,7 @@ import type { UiColors } from "@/ui/palette";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { systemMessage } from "@/ui/domainLabels";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -25,7 +25,7 @@ import {
   type AccountIdentity,
 } from "@/data/auth/authRepository";
 import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccountSwitchCoordinator";
-import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { authenticateDevAccount } from "@/data/auth/devAccountAuthentication";
 import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn } from "@/features/auth/hostedSignIn";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
@@ -34,6 +34,7 @@ import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
 import type { LocalSession } from "@/domain/auth/localSession";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 
+import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
@@ -67,6 +68,11 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const [actorDisplayName, setActorDisplayName] = useState<string | null>(null);
   const [role, setRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const nextLoadAttempt = useRef(0);
+  const accountGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
+  const [loadedGeneration, setLoadedGeneration] = useState<number | null>(null);
+  const [adoptionCheckFailed, setAdoptionCheckFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showLogin, setShowLogin] = useState(authBoundary);
   const openedAtBoundary = useRef(false);
@@ -77,6 +83,12 @@ export function AccountManagementScreen({ authBoundary = false }) {
     attempt?: NonNullable<Awaited<ReturnType<typeof readPendingGuestAdoption>>>["attempt"];
     resumePublishedCapture?: boolean;
   } | null>(null);
+  // Keep the exact panel mounted while its own Session transition finishes.
+  const [activatingAdoption, setActivatingAdoption] = useState<typeof adoption>(null);
+  const loadGeneration = adoption && activatingAdoption === adoption
+    ? adoption.generation
+    : accountGeneration;
+  const loadingAccount = loading || loadedGeneration !== loadGeneration;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -100,30 +112,43 @@ export function AccountManagementScreen({ authBoundary = false }) {
   useFocusEffect(useCallback(() => {
     const { signal } = getScreenScope();
     let active = true;
+    const current = () => active && !signal.aborted &&
+      loadAttempt === nextLoadAttempt.current && loadGeneration === getAccountGeneration();
     setLoading(true);
+    setAdoptionCheckFailed(false);
     setBusy(false);
     setError(null);
-    setAdoption((current) => current?.signal.aborted ? null : current);
+    setAdoption((pending) => pending && (pending.signal.aborted || pending.generation !== loadGeneration)
+      ? null
+      : pending);
     void readAccountView()
       .then(async (next) => {
-        if (!active || signal.aborted) return;
+        if (!current()) return;
         setAccounts(next.accounts);
         setActorDisplayName(next.displayName);
         setRole(next.role);
         if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
         if (process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev") {
-          const pending = await readPendingGuestAdoption(signal);
-          if (active && !signal.aborted && pending) setAdoption(pending);
+          try {
+            const pending = await readPendingGuestAdoption(signal);
+            if (current() && pending) setAdoption(pending);
+          } catch {
+            if (current()) setAdoptionCheckFailed(true);
+          }
         }
       })
       .catch(() => {
-        if (active && !signal.aborted) setError(t("account.loadFailed"));
+        if (current()) setError(t("account.loadFailed"));
       })
       .finally(() => {
-        if (active && !signal.aborted) setLoading(false);
+        if (current()) {
+          setLoadedGeneration(loadGeneration);
+          setLoading(false);
+        }
       });
     return () => { active = false; };
-  }, [authBoundary, getScreenScope, setAdoption, setBusy, setError, setLoading, setShowLogin]));
+  }, [authBoundary, getScreenScope, loadGeneration, loadAttempt, setAdoption,
+    setAdoptionCheckFailed, setBusy, setError, setLoadedGeneration, setLoading, setShowLogin]));
 
   useEffect(() => {
     if (!showLogin || (hostedSignInEnabled && !devSelector)) return;
@@ -272,17 +297,18 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const openSignInAtBoundary = useEffectEvent(openHostedSignIn);
 
   useEffect(() => {
-    if (!hostedSignInEnabled || !authBoundary || devSelector || loading || error || adoption || !showLogin || openedAtBoundary.current) return;
+    if (!hostedSignInEnabled || !authBoundary || devSelector || loadingAccount || error ||
+        loadAttempt > 0 || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, devSelector, loading, error, adoption, showLogin]);
+  }, [authBoundary, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
 
   const active = accounts.find((account) => account.active);
   const remembered = accounts.filter(
     (account) => !account.active && (!devSelector || isApprovedDevIdentity(account)),
   );
 
-  if (loading)
+  if (loadingAccount)
     return (
       <View style={styles.center}>
         <ActivityIndicator accessibilityLabel={t("account.loading")} />
@@ -370,37 +396,17 @@ export function AccountManagementScreen({ authBoundary = false }) {
               setShowLogin(false);
             }}
             onComplete={async (session, generation) => {
+              setActivatingAdoption(adoption);
               try {
                 await accountSwitch.activateSession(session, generation, adoption.signal);
               } catch (error) {
-                if (!adoption.signal.aborted && generation !== getAccountGeneration()) {
-                  const { signal } = adoption;
-                  setLoading(true);
-                  try {
-                    const pending = await readPendingGuestAdoption(signal);
-                    if (!pending) {
-                      await load(signal);
-                      if (!signal.aborted)
-                        setAdoption((current) => current === adoption ? null : current);
-                    } else if (pending.session.identity?.userId === session.identity?.userId) {
-                      if (!signal.aborted)
-                        setAdoption((current) => current === adoption ? pending : current);
-                    } else {
-                      throw Error("GUEST_ADOPTION_TARGET_MISMATCH");
-                    }
-                  } catch {
-                    if (!signal.aborted) {
-                      setError(t("account.loadFailed"));
-                      setAdoption((current) => current === adoption ? null : current);
-                    }
-                  } finally {
-                    if (!signal.aborted) setLoading(false);
-                  }
-                }
+                // Releasing this panel lets the focused load recover the current scope once.
+                setActivatingAdoption((active) => active === adoption ? null : active);
                 throw error;
               }
             }}
             onFinished={() => {
+              setActivatingAdoption(null);
               if (router.canGoBack()) router.back();
               else router.replace(returnTo);
             }}
@@ -461,6 +467,24 @@ export function AccountManagementScreen({ authBoundary = false }) {
               </Text>
             </Pressable>
           </View>
+        ) : null}
+
+        {adoptionCheckFailed ? (
+          <UiSection title={t("auth.adoptionTitle")}>
+            <UiText accessibilityRole="alert">{t("auth.adoptionPending")}</UiText>
+            <UiButton
+              label={t("auth.adoptionRetry")}
+              disabled={busy}
+              onPress={() => {
+                if (busy || nextLoadAttempt.current !== loadAttempt ||
+                    accountGeneration !== getAccountGeneration() || !navigation.isFocused() ||
+                    screenScope.current.signal.aborted) return;
+                nextLoadAttempt.current = loadAttempt + 1;
+                setLoading(true);
+                setLoadAttempt(nextLoadAttempt.current);
+              }}
+            />
+          </UiSection>
         ) : null}
 
         {error ? (

@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AccountManagementScreen } from "@/components/AccountManagementScreen";
+
+const state = vi.hoisted(() => ({
+  slots: [] as unknown[], setters: [] as ((next: unknown) => void)[], cursor: 0,
+  focusCursor: 0, effectCursor: 0, callbackCursor: 0,
+  callbacks: [] as (() => unknown)[],
+  effectDeps: [] as unknown[][],
+  callbackDeps: new WeakMap<() => unknown, unknown[]>(),
+  focusDeps: [] as unknown[][],
+  cleanup: [] as (void | (() => void))[],
+  scheduled: [] as (() => void)[],
+  generation: 4,
+  readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
+}));
+vi.mock("react", async (original) => ({
+  ...await original<typeof import("react")>(),
+  useCallback: (callback: () => unknown, deps: unknown[]) => {
+    const i = state.callbackCursor++;
+    const previous = state.callbacks[i];
+    const prior = previous && state.callbackDeps.get(previous);
+    if (prior && deps.every((value, j) => Object.is(value, prior[j]))) return previous;
+    state.callbacks[i] = callback;
+    state.callbackDeps.set(callback, deps);
+    return callback;
+  },
+  useEffect(effect: () => unknown, deps: unknown[]) {
+    const i = state.effectCursor++;
+    const prior = state.effectDeps[i];
+    if (!prior || deps.some((value, j) => !Object.is(value, prior[j]))) {
+      state.effectDeps[i] = deps;
+      state.scheduled.push(() => { effect(); });
+    }
+  },
+  useEffectEvent: (value: unknown) => value,
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+  useMemo: (factory: () => unknown) => factory(),
+  useRef: (current: unknown) => (state.slots[state.cursor++] ??= { current }),
+  useState(initial: unknown) {
+    const i = state.cursor++;
+    if (!(i in state.slots)) state.slots[i] = initial;
+    const set = state.setters[i] ??= (next: unknown) => {
+      state.slots[i] = typeof next === "function" ? next(state.slots[i]) : next;
+    };
+    return [state.slots[i], set];
+  },
+}));
+vi.mock("react-native", () => ({
+  ActivityIndicator: "ActivityIndicator", KeyboardAvoidingView: "KeyboardAvoidingView",
+  ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
+}));
+vi.mock("expo-router", () => ({
+  router: { push: state.push },
+  useLocalSearchParams: () => ({}), useNavigation: () => ({ isFocused: () => true }),
+  useFocusEffect(effect: () => void | (() => void)) {
+    const i = state.focusCursor++;
+    const prior = state.focusDeps[i];
+    const deps = state.callbackDeps.get(effect)!;
+    if (!prior || deps.some((value, j) => !Object.is(value, prior[j]))) {
+      state.focusDeps[i] = deps;
+      state.scheduled.push(() => {
+        state.cleanup[i]?.();
+        state.cleanup[i] = effect();
+      });
+    }
+  },
+}));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
+vi.mock("@/data/auth/accountGeneration", () => ({
+  getAccountGeneration: () => state.generation, subscribeAccountGeneration: () => () => {},
+}));
+vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: async () => [] }));
+vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({ activateSession: state.activateSession }) }));
+vi.mock("@/data/auth/devAccountAuthentication", () => ({ authenticateDevAccount: vi.fn() }));
+vi.mock("@/data/auth/pendingGuestAdoption", () => ({ readPendingGuestAdoption: state.readPending }));
+vi.mock("@/features/auth/hostedSignIn", () => ({ hostedSignInEnabled: true, readSignIn: () => undefined, stageSignIn: state.stageSignIn, releaseSignIn: vi.fn() }));
+vi.mock("@/features/auth/EmailOtpSignIn", () => ({ EmailOtpSignIn: "OtpSignIn" }));
+vi.mock("@/features/auth/GuestAdoptionPanel", () => ({ GuestAdoptionPanel: "GuestAdoptionPanel" }));
+vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({ getDefaultLedgerReportingRepository: vi.fn() }));
+vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({}), useThemedStyles: () => ({}) }));
+vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
+vi.mock("@/ui/domainLabels", () => ({ systemMessage: (value: string) => value }));
+vi.mock("@/ui/forms", () => ({ UiTextInput: "TextInput" }));
+vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section", UiText: "Text" }));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
+
+const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
+const render = () => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary: true })); };
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const loadFocused = async () => {
+  render();
+  state.scheduled.splice(0).forEach((run) => run());
+  await tick();
+};
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.generation = 4;
+  state.callbacks = [];
+  state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  vi.stubGlobal("__DEV__", false);
+});
+
+it.each([true, false])("rechecks original Guest recovery from Account (published=%s)", async (published) => {
+  const pending = { session: { identity: { userId: "original-account" } }, generation: 4, resumePublishedCapture: true };
+  state.readPending.mockRejectedValueOnce(Error("GUEST_CAPTURE_CANCELLATION_OUTCOME_UNKNOWN"))
+    .mockImplementationOnce(async (signal: AbortSignal) => published ? { ...pending, signal } : null);
+  await loadFocused();
+  const tree = render();
+  const retry = tree.find((node) => node.props.label === "auth.adoptionRetry");
+  expect(retry).toBeDefined();
+  expect(tree.some((node) => node.props.label === "account.addLogin")).toBe(true);
+  retry.props.onPress();
+  retry.props.onPress();
+  await loadFocused();
+  expect(state.readPending).toHaveBeenCalledTimes(2);
+  const recovery = render().find((node) => node.type === "GuestAdoptionPanel");
+  if (published) expect(recovery?.props).toMatchObject(pending);
+  else expect(recovery).toBeUndefined();
+  await loadFocused();
+  expect(state.stageSignIn).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+});
+
+
+it("discards a delayed failure after the focused Account generation changes", async () => {
+  let rejectOriginal!: (error: Error) => void;
+  state.readPending
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOriginal = reject; }))
+    .mockResolvedValueOnce(null);
+  await loadFocused();
+  state.generation++;
+  await loadFocused();
+  rejectOriginal(Error("Account changed"));
+  await tick();
+  expect(state.readPending).toHaveBeenCalledTimes(2);
+  expect(render().some((node) => node.props.label === "auth.adoptionRetry")).toBe(false);
+});
+
+
+it("lets the original adoption panel finish a Session transition it started", async () => {
+  const pending = { session: { identity: { userId: "original-account" } }, generation: 4, resumePublishedCapture: true };
+  state.readPending.mockImplementationOnce(async (signal: AbortSignal) => ({ ...pending, signal }));
+  let release!: () => void;
+  state.activateSession.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+  await loadFocused();
+  const panel = render().find((node) => node.type === "GuestAdoptionPanel");
+  const completion = panel.props.onComplete(pending.session, pending.generation);
+  state.generation++;
+  await loadFocused();
+  expect(render().find((node) => node.type === "GuestAdoptionPanel")?.props).toMatchObject(pending);
+  expect(state.readPending).toHaveBeenCalledOnce();
+  release();
+  await completion;
+  expect(state.activateSession).toHaveBeenCalledExactlyOnceWith(pending.session, pending.generation, panel.props.signal);
+});
+
+it("retires an idle Guest panel after an external Account generation change", async () => {
+  const pending = { session: { identity: { userId: "original-account" } }, generation: 4, resumePublishedCapture: true };
+  state.readPending.mockImplementationOnce(async (signal: AbortSignal) => ({ ...pending, signal }))
+    .mockResolvedValueOnce(null);
+  await loadFocused();
+  expect(render().some((node) => node.type === "GuestAdoptionPanel")).toBe(true);
+  state.generation++;
+  await loadFocused();
+  expect(render().some((node) => node.type === "GuestAdoptionPanel")).toBe(false);
+  expect(state.readPending).toHaveBeenCalledTimes(2);
+});
+
+it("runs one current-scope recovery read after Session activation advances generation and fails", async () => {
+  const pending = { session: { identity: { userId: "original-account" } }, generation: 4, resumePublishedCapture: true };
+  state.readPending.mockImplementationOnce(async (signal: AbortSignal) => ({ ...pending, signal }))
+    .mockImplementationOnce(async (signal: AbortSignal) => ({ ...pending, generation: 5, signal }));
+  let rejectActivation!: (error: Error) => void;
+  state.activateSession.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectActivation = reject; }));
+  await loadFocused();
+  const panel = render().find((node) => node.type === "GuestAdoptionPanel");
+  const completion = panel.props.onComplete(pending.session, pending.generation);
+  state.generation++;
+  await loadFocused();
+  expect(state.readPending).toHaveBeenCalledOnce();
+  rejectActivation(Error("activation failed"));
+  await expect(completion).rejects.toThrow("activation failed");
+  await loadFocused();
+  expect(state.readPending).toHaveBeenCalledTimes(2);
+  expect(render().find((node) => node.type === "GuestAdoptionPanel")?.props.generation).toBe(5);
+});
