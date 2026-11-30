@@ -83,6 +83,8 @@ parameters from **Connect → Session pooler** on an IPv4-only Mac or
 and the CA from **Database → Settings → SSL configuration**. Bind the password
 to the client process from the approved Keychain or team vault. Keep it out of
 command arguments, logs, source control, and plaintext files.
+On the Mac, the login Keychain item is `Supabase OTR Development PostgreSQL`
+and its database account is `postgres`.
 
 1. Run `pg_dump -Fc --no-password` for the explicit database and reviewed
    application schemas and their dependencies. Write the archive directly
