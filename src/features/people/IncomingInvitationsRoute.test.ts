@@ -9,8 +9,10 @@ const run = vi.hoisted(() => ({
   deps: undefined as unknown[] | undefined, effect: undefined as (() => void) | undefined,
   cleanup: undefined as (() => void) | undefined,
   ports: vi.fn(), push: vi.fn(),
+  focused: true, onFocus: undefined as (() => void) | undefined,
 }));
 vi.mock("react", () => ({
+  useCallback: (callback: unknown) => callback,
   useState(initial: unknown) {
     const i = run.cursor++;
     if (!(i in run.hooks)) run.hooks[i] = initial;
@@ -29,7 +31,12 @@ vi.mock("react", () => ({
   },
   useSyncExternalStore: (_subscribe: unknown, get: () => unknown) => get(),
 }));
-vi.mock("expo-router", () => ({ Stack: { Screen: "StackScreen" }, router: { push: run.push } }));
+vi.mock("expo-router", () => ({
+  Stack: { Screen: "StackScreen" },
+  router: { push: run.push },
+  useNavigation: () => ({ isFocused: () => run.focused }),
+  useFocusEffect: (onFocus: () => void) => { run.onFocus = onFocus; },
+}));
 vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireAdoptedUserId: async () => run.accountId,
@@ -48,6 +55,7 @@ const effects = async () => { const effect = run.effect; run.effect = undefined;
 beforeEach(() => {
   run.accountId = randomUUID(); run.generation = 3; run.cursor = 0; run.hooks = []; run.deps = undefined;
   run.effect = undefined; run.cleanup = undefined; run.ports.mockReset(); run.push.mockReset();
+  run.focused = true; run.onFocus = undefined;
 });
 it("restores selected navigation after Back and can list new invitations without touching UNKNOWN", async () => {
   const scope = await captureAccountScope(async () => run.accountId);
@@ -129,4 +137,103 @@ it("keeps a delayed old selection from navigating after a retry fails on the sam
   finishSelection();
   await tick();
   expect(run.push).not.toHaveBeenCalled();
+});
+
+it("does not expose or reopen old invitations after a failed refresh", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  const select = vi.fn();
+  const open = vi.fn()
+    .mockResolvedValueOnce({ selected: null, invitations: [reference] })
+    .mockRejectedValueOnce(Error("unavailable"));
+  run.ports.mockResolvedValue({ selection: { open, select } });
+  render(); await effects();
+  const list = render();
+  const staleButton = list.find((node) => node.props.label === "people.directedClaim.title");
+  list.find((node) => node.props.label === "people.directedInvite.reload").props.onPress();
+  render(); await effects();
+  const failed = render();
+  expect(failed.find((node) => node.props.label === "people.directedClaim.title")).toBeUndefined();
+  staleButton.props.onPress();
+  await tick();
+  expect(select).not.toHaveBeenCalled();
+  expect(run.push).not.toHaveBeenCalled();
+});
+
+it("opens one confirmation until the inbox refocuses", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  let finish!: () => void;
+  const select = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  run.ports.mockResolvedValue({ selection: {
+    open: async () => ({ selected: null, invitations: [reference] }), select,
+  } });
+  render(); await effects();
+  const button = render().find((node) => node.props.label === "people.directedClaim.title");
+  button.props.onPress();
+  button.props.onPress();
+  await tick();
+  expect(select).toHaveBeenCalledOnce();
+  finish();
+  await tick();
+  expect(run.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/pending-claim", params: reference });
+  button.props.onPress();
+  await tick();
+  expect(select).toHaveBeenCalledOnce();
+  run.focused = false;
+  button.props.onPress();
+  await tick();
+  expect(select).toHaveBeenCalledOnce();
+  run.focused = true;
+  run.onFocus?.();
+  render(); await effects();
+  render().find((node) => node.props.label === "people.directedClaim.title").props.onPress();
+  await tick();
+  expect(select).toHaveBeenCalledTimes(2);
+  finish();
+  await tick();
+  expect(run.push).toHaveBeenCalledTimes(2);
+});
+
+it("does not publish a selection that finishes after an intervening focus change", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  let finish!: () => void;
+  const select = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  run.ports.mockResolvedValue({ selection: {
+    open: async () => ({ selected: null, invitations: [reference] }), select,
+  } });
+  render(); await effects();
+  render().find((node) => node.props.label === "people.directedClaim.title").props.onPress();
+  await tick();
+  run.focused = false;
+  run.focused = true;
+  run.onFocus?.();
+  finish();
+  await tick();
+  expect(run.push).not.toHaveBeenCalled();
+});
+
+it("restores the selected reference on return and can list the remaining invitations", async () => {
+  const rows = new Map<string, string>();
+  const selection = createIncomingInvitationSelection({
+    getItem: async (key) => rows.get(key) ?? null,
+    setItem: async (key, value) => { rows.set(key, value); },
+    deleteItem: async (key) => { rows.delete(key); },
+  }, async () => run.accountId);
+  const first = { tripId: randomUUID(), inviteId: randomUUID() };
+  const second = { tripId: randomUUID(), inviteId: randomUUID() };
+  const incoming = vi.fn()
+    .mockResolvedValueOnce({ invitations: [first, second] })
+    .mockResolvedValueOnce({ invitations: [second] });
+  run.ports.mockResolvedValue({ selection, reader: { incoming } });
+  render(); await effects();
+  const confirmButtons = () => render().filter((node) => node.props.label === "people.directedClaim.title");
+  expect(confirmButtons()).toHaveLength(2);
+  confirmButtons()[0].props.onPress();
+  await tick();
+  run.onFocus?.();
+  render(); await effects();
+  expect(confirmButtons()).toHaveLength(1);
+  expect(confirmButtons()[0].key).toBe(first.inviteId);
+  render().find((node) => node.props.label === "people.directedInvite.all").props.onPress();
+  await tick(); render(); await effects();
+  expect(confirmButtons()[0].key).toBe(second.inviteId);
 });
