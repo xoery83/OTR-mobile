@@ -19,6 +19,7 @@ async function fixture(
     denial?: number;
     badSignature?: boolean;
     anonymousProfile?: boolean;
+    challengeUsesAnotherClient?: boolean;
   } = {},
 ) {
   const accountId = randomUUID(),
@@ -76,6 +77,7 @@ async function fixture(
     inspectById: vi.fn(async () => ({
       id: challengeId,
       accountId,
+      clientId: overrides.challengeUsesAnotherClient ? randomUUID() : clientId,
       state: "PENDING",
       expiresAt: Date.now() + 60000,
       policy: {
@@ -272,6 +274,12 @@ it("configured Host Consent POST valid inspect uses the existing read path witho
   const f = await fixture();
   expect((await f.host(f.consentRequest("inspect")))?.status).toBe(200);
   expect(f.consent.inspectById).toHaveBeenCalledTimes(1);
+  expect(f.consent.decideById).not.toHaveBeenCalled();
+});
+it("rejects a consent challenge when the active issuer grant belongs to a different client", async () => {
+  const f = await fixture({ challengeUsesAnotherClient: true });
+  expect((await f.host(f.consentRequest("inspect")))?.status).toBe(403);
+  expect((await f.host(f.consentRequest("decide")))?.status).toBe(403);
   expect(f.consent.decideById).not.toHaveBeenCalled();
 });
 it("configured Host rejects an explicitly anonymous well-formed issuer profile as 401", async () => {

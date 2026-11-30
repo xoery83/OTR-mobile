@@ -72,6 +72,7 @@ const action = z.discriminatedUnion("action", [
 const inspection = z.object({
   id: z.uuid(),
   accountId: z.uuid(),
+  clientId: z.uuid(),
   policy: z.object({
     policyId: z.string(),
     policyVersion: z.string(),
@@ -280,11 +281,6 @@ export function managedNativeAuthorization(options: {
           )
           .safeParse(await readAuth(token, "/user/oauth/grants", boundary));
         if (!grants.success) throw Error("MCP_ISSUER_GRANT_RESPONSE_INVALID");
-        const matchingGrants = grants.data.filter(
-          (grant) => grant.client.id === options.principal.clientId &&
-            isMcpOidcScopeSet(grant.scopes.join(" ")),
-        );
-        if (matchingGrants.length !== 1) throw Error("MCP_ISSUER_ACTIVE_GRANT_MISSING");
         stage = "consent_read";
         const shown = inspection.parse(
           await boundary.run(() =>
@@ -301,9 +297,15 @@ export function managedNativeAuthorization(options: {
           (shown.state === "PENDING" && shown.expiresAt <= Date.now())
         )
           return reply(404, { error: "OTR_CONSENT_UNAVAILABLE" });
+        stage = "issuer_grant";
+        const { clientId, ...disclosure } = shown;
+        const matchingGrants = grants.data.filter(
+          (grant) => grant.client.id === clientId && isMcpOidcScopeSet(grant.scopes.join(" ")),
+        );
+        if (matchingGrants.length !== 1) throw Error("MCP_ISSUER_ACTIVE_GRANT_MISSING");
         if (input.action === "inspect")
           return reply(200, {
-            ...shown,
+            ...disclosure,
             ...(options.standingWrites ? { managedWrite: true } : {}),
             ...(options.rename?.live() ? { rename: options.rename.disclosure } : {}),
           });

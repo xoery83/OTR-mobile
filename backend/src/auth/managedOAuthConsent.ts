@@ -262,6 +262,7 @@ export function createManagedOAuthConsent(
       return {
         id: saved.id,
         accountId,
+        clientId: native.clientId,
         policy: saved.policy,
         state: saved.state,
         expiresAt: saved.challenge_expires_ms,

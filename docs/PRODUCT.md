@@ -379,6 +379,15 @@ Public DEV OAuth and physical/client acceptance require their owning contracts
 and exact protected windows; Production and other domain mutations are excluded.
 
 
+## Remote MCP interoperability — Owner authorized 30 November 2026
+
+OTR uses one Remote MCP resource for standards-compatible OAuth clients.
+The existing issuer registers clients and validates exact redirect URIs and PKCE.
+Registration confers no Trip access. Use the authenticated account, the actual
+OAuth client and session, OTR consent, revocation, and normal Account and Trip
+permissions for tool access. Prove the same read-only flows in ChatGPT and Claude
+before accepting Shared DEV interoperability.
+
 ### Guest local Cover — Owner supplement, 3 November 2026
 
 Owner explicitly approved the existing local Cover picker in Guest Trip Home/Edit:

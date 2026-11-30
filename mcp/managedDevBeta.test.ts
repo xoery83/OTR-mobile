@@ -290,6 +290,7 @@ it("uses the same signed native session for live user and private Consent and st
     inspectById: vi.fn(async () => ({
       id: attemptId,
       accountId,
+      clientId,
       state: "PENDING",
       expiresAt: closesAt,
       policy: {
