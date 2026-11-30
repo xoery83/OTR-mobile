@@ -27,6 +27,8 @@ const s = vi.hoisted(() => ({
   bottomShellHeight: 0,
   params: {} as Record<string, string>,
 }));
+vi.mock("@/features/people/TripInvitationUpdates", () => ({ TripInvitationUpdates: "TripInvitationUpdates" }));
+vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitations: async () => undefined }));
 const same = (a: any[], b: any[]) =>
   a?.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 vi.mock("react", async (original) => ({

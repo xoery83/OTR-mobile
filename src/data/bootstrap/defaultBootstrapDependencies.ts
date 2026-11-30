@@ -1,3 +1,4 @@
+import { refreshTripInvitations } from "../operations/tripInvitations";
 import { ApiClientError } from "@/data/api/client";
 import {
   readLocalAuthSnapshot,
@@ -161,6 +162,7 @@ export function resumeOperationalSync() {
   if (syncPaused || !syncOnline || !syncActive) return Promise.resolve();
   // Pull is independent of local mutation work and never blocks cached launch.
   void refreshAccountTripReads().catch(() => undefined);
+  void refreshTripInvitations();
   const generation = getAccountGeneration();
   if (resuming?.generation === generation) return resuming.promise;
   const promise = refreshThenSync().finally(() => {

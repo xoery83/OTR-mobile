@@ -177,6 +177,17 @@ export function createMemberClaimAttemptRepository(
     if (value && value.version !== 2) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
     return value;
   }
+  // Navigation index only. Request status always comes from the existing decision view.
+  const resolutionHistoryKey = (scope: AccountRequestContext) => `${key(scope)}.resolution-history`;
+  async function resolutionHistory(scope: AccountRequestContext) {
+    const raw = await storage.getItem(resolutionHistoryKey(scope));
+    if (raw === null) return [];
+    try {
+      return z.array(coreUuid).max(50).parse(JSON.parse(raw));
+    } catch {
+      return [];
+    }
+  }
   async function retainResolutionReceipt(context: AccountRequestContext, command: ClaimResolutionCommand, input: unknown) {
     const receipt = resolutionReceiptForCommand(context, command, input);
     await scoped(context, async scope => {
@@ -372,6 +383,27 @@ export function createMemberClaimAttemptRepository(
       return saved?.version === 2 ? { requestId: saved.original.requestId, operationId: saved.original.operationId } : null;
     }),
     readResolution: (context: AccountRequestContext) => scoped(context, readResolution),
+    readSubmittedInvitationRequests: (context: AccountRequestContext) => scoped(context, async scope => {
+      const requests = new Map<string, string>();
+      const record = (saved: Awaited<ReturnType<typeof readAny>>) => {
+        if (saved?.version === 2 && saved.original.kind === "SUBMIT_PENDING_CLAIM" &&
+            saved.receipt?.outcome === "PENDING_REVIEW" && !requests.has(saved.original.inviteId)) {
+          requests.set(saved.original.inviteId, saved.original.requestId);
+        }
+      };
+      record(await readAny(scope));
+      for (const operation of await resolutionHistory(scope)) record(await readAny(scope, operation));
+      return requests;
+    }),
+    readResolutionHistory: (context: AccountRequestContext) => scoped(context, async scope => {
+      const original = await readAny(scope);
+      const ids = new Set<string>(original?.version === 2 ? [original.original.requestId] : []);
+      for (const operation of await resolutionHistory(scope)) {
+        const archived = await readAny(scope, operation);
+        if (archived?.version === 2 && archived.receipt) ids.add(archived.original.requestId);
+      }
+      return [...ids];
+    }),
     async executeResolutionOnce(context: AccountRequestContext, input: ClaimResolutionCommand) {
       context = Object.freeze({ ...context });
       const original = claimResolutionCommandSchema.parse(input);
@@ -413,6 +445,14 @@ export function createMemberClaimAttemptRepository(
         if (archived && JSON.stringify(archived) !== JSON.stringify(retained))
           throw Error("MEMBER_CLAIM_RESOLVED_HISTORY_MISMATCH");
         if (!archived) await storage.setItem(key(scope, operationId), JSON.stringify(retained));
+        if (retained.receipt) {
+          // A missing history pointer must not prevent release of a verified attempt.
+          try {
+            const prior = await resolutionHistory(scope);
+            const recent = [operationId, ...prior.filter(id => id !== operationId)].slice(0, 50);
+            await storage.setItem(resolutionHistoryKey(scope), JSON.stringify(recent));
+          } catch { /* The retained archive remains the source of truth. */ }
+        }
         await storage.deleteItem(key(scope));
       });
     },

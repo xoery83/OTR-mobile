@@ -112,7 +112,8 @@ it("archives only a bound formal receipt and never reuses an archived operation"
   await f.reopen().clearResolvedResolution(f.context, f.original.operationId);
   expect(await f.reopen().readResolution(f.context)).toBeNull();
   await expect(f.reopen().executeResolutionOnce(f.context, f.original)).rejects.toThrow("ALREADY_RESOLVED");
-  expect(f.rows.size).toBe(1);
+  expect(await f.reopen().readResolutionHistory(f.context)).toEqual([f.original.requestId]);
+  expect(f.rows.size).toBe(2);
   expect(f.wire).toHaveBeenCalledOnce();
 });
 it("serializes simultaneous clicks across repository instances before network dispatch", async () => {

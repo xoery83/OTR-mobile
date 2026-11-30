@@ -326,21 +326,6 @@ export function GlobalMenu({
             },
           ]
         : []),
-      ...(identity?.userId
-        ? [
-            {
-              icon: "person.2" as const,
-              label: t("people.claimResolution.incomingInvitations"),
-              onPress: () => {
-                if (
-                  currentReturn.current === returnLease &&
-                  generation === getAccountGeneration()
-                )
-                  router.push("/directed-invitations");
-              },
-            },
-          ]
-        : []),
       {
         icon: "gearshape",
         label: t("navigation.settings"),

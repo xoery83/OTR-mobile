@@ -100,6 +100,7 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { boundaryZone } from "./presentation";
 import { groupLocalTrips, possibleTodayTrips } from "./tripListPresentation";
+import { TripInvitationsNotice } from "@/features/people/TripInvitationsNotice";
 import { MyTripsList, type TodayEntry } from "./MyTripsList";
 import { MyTripsListSkeleton } from "./MyTripsListSkeleton";
 import { calendarDate } from "./TripCalendarField";
@@ -2165,6 +2166,7 @@ function LocalTripContent({
         </>
       ) : mode === "LIST" ? (
         <>
+          <TripInvitationsNotice enabled={guest === false} />
           {status === "UNAVAILABLE" || accountListPresentation === "UNAVAILABLE" ? (
             <View>
               <Text accessibilityRole="alert" style={styles.status}>

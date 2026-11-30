@@ -15,7 +15,7 @@ const choices = ["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT"] as const;
 export type OrganizerClaimChoice = (typeof choices)[number];
 type Person = Readonly<{ personId: string; displayName: string }>;
 export type OrganizerClaimResolutionCopy = Readonly<{
-  title: string;
+  title?: string;
   choices: Readonly<Record<OrganizerClaimChoice, string>>;
   newPersonName: string;
   emptyPeople: string;

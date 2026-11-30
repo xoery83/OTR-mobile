@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { View, StyleSheet } from "react-native";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import {
   captureAccountRequestContext,
@@ -13,7 +14,7 @@ import {
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createPendingClaimSubmissionController } from "@/features/people/pendingClaimSubmissionController";
 import { PendingClaimSubmissionScreen } from "@/features/people/PendingClaimSubmissionScreen";
-import { UiSection, UiText } from "@/ui/controls";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -24,6 +25,8 @@ type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 // Only an actual incoming invitation is accepted; the controller re-reads its authorized facts.
 export default function PendingClaimRoute() {
   useUiLocale();
+  const navigation = useNavigation();
+  const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; inviteId?: string }>();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -74,24 +77,26 @@ export default function PendingClaimRoute() {
     };
   }, [tripId, inviteId, generation, key]);
   return (
-    <View style={styles.screen}>
-      <Stack.Screen
-        options={{ headerShown: true, title: t("people.pendingClaim.title") }}
-      />
-      {entry?.key === key ? (
-        <PendingClaimSubmissionScreen controller={entry.controller} />
-      ) : (
-        <UiSection title={t("people.pendingClaim.title")}>
-          <UiText>
-            {t(
-              !tripId || !inviteId || failure === key
-                ? "people.claimResolution.unavailable"
-                : "people.claimResolution.loading",
-            )}
-          </UiText>
-        </UiSection>
-      )}
-    </View>
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <SheetRoutePanel title={t("people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+        <View style={styles.screen}>
+        {entry?.key === key ? (
+          <PendingClaimSubmissionScreen controller={entry.controller} />
+        ) : (
+          <View>
+            <UiText>
+              {t(
+                !tripId || !inviteId || failure === key
+                  ? "people.claimResolution.unavailable"
+                  : "people.claimResolution.loading",
+              )}
+            </UiText>
+          </View>
+        )}
+        </View>
+      </SheetRoutePanel>
+    </>
   );
 }
 const createStyles = (colors: UiColors) =>

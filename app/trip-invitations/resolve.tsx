@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { View, StyleSheet } from "react-native";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { requireAdoptedUserId } from "@/data/auth/authRepository";
 import {
   captureAccountRequestContext,
@@ -14,7 +15,7 @@ import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createClaimResolutionController } from "@/features/people/claimResolutionController";
 import { createClaimResolutionNativePorts } from "@/features/people/claimResolutionNativePorts";
 import { OrganizerClaimResolutionScreen } from "@/features/people/OrganizerClaimResolutionScreen";
-import { UiSection, UiText } from "@/ui/controls";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -25,6 +26,8 @@ type Controller = ReturnType<typeof createClaimResolutionController>;
 // Only a real requestId from an authorized People/Updates entry is meaningful; never synthesize one.
 export default function ClaimResolutionRoute() {
   useUiLocale();
+  const navigation = useNavigation();
+  const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; requestId?: string }>();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -69,24 +72,26 @@ export default function ClaimResolutionRoute() {
     };
   }, [tripId, requestId, generation, key]);
   return (
-    <View style={styles.screen}>
-      <Stack.Screen
-        options={{ headerShown: true, title: t("people.claimResolution.title") }}
-      />
-      {entry?.key === key ? (
-        <OrganizerClaimResolutionScreen controller={entry.controller} />
-      ) : (
-        <UiSection title={t("people.claimResolution.title")}>
-          <UiText>
-            {t(
-              !tripId || !requestId || failure === key
-                ? "people.claimResolution.unavailable"
-                : "people.claimResolution.loading",
-            )}
-          </UiText>
-        </UiSection>
-      )}
-    </View>
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <SheetRoutePanel title={t("people.claimResolution.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+        <View style={styles.screen}>
+        {entry?.key === key ? (
+          <OrganizerClaimResolutionScreen controller={entry.controller} />
+        ) : (
+          <View>
+            <UiText>
+              {t(
+                !tripId || !requestId || failure === key
+                  ? "people.claimResolution.unavailable"
+                  : "people.claimResolution.loading",
+              )}
+            </UiText>
+          </View>
+        )}
+        </View>
+      </SheetRoutePanel>
+    </>
   );
 }
 const createStyles = (colors: UiColors) =>

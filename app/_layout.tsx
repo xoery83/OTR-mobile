@@ -184,6 +184,17 @@ export default function RootLayout() {
                 }}
               />
             </Stack.Protected>
+            <Stack.Screen
+              name="trip-invitations"
+              options={{
+                presentation: "transparentModal",
+                animation: "none",
+                contentStyle: { backgroundColor: colors.transparent },
+                gestureEnabled: false,
+                headerShown: false,
+                orientation: "all",
+              }}
+            />
             <Stack.Protected guard={hostedTripMembersEnabled}>
               <Stack.Screen
                 name="trip-members-sheet"

@@ -1,5 +1,7 @@
 ## Beta Native handoff · 29 November 2026 NZDT
 
+- **Auth C04 invitation entry.** My Trips and Updates share the current account's incoming invitation read. My Trips shows a count only while invitations need handling. Updates opens decisions, consent and original-attempt recovery in the standard sheet stack. Known history uses authorized request views and existing retained receipts. The hamburger shortcut and claimant-to-organizer jump were removed. The existing Claim operations, permissions, and SQL remain in use. Formal two-account installed-client verification is pending.
+
 - **Legacy Trip Core reads.** An authorized Trip can appear in discovery while People and Capabilities both lack Core read state. The one-time candidate scans all eligible legacy Trips and rechecks a read-only plan under Trip locks. It preserves existing epochs, receipts, lifecycle and access. Isolated PostgreSQL and independent review passed. Source review and environment execution are separate. Root2 owns live catalog qualification, exact plan approval and independent endpoint readback. [Maintenance runbook](ops/legacy-trip-core-read-state-20261130/RUNBOOK.md).
 
 - **R08 confirmed access loss.** Normal local and discovery Trip views use the existing account-scoped Core denial. A confirmed loss refreshes My Trips and the affected Trip while keeping raw retained rows. A missing discovery entry alone provides no denial. SQLite reopen, same-Trip other-account coverage and scoped sync notification passed. Formal dual-account revocation remains pending.

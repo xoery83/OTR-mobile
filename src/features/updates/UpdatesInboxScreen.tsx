@@ -1,3 +1,5 @@
+import { TripInvitationUpdates } from "@/features/people/TripInvitationUpdates";
+import { refreshTripInvitations } from "@/data/operations/tripInvitations";
 import { useSheetScrollDismissal } from "@/components/SheetHost";
 import { ImportUpdatesSection } from "./ImportUpdatesSection";
 import {
@@ -89,6 +91,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
   const importMark = useRef<(() => Promise<void>) | null>(null);
   const [importUnread, setImportUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [invitationCount, setInvitationCount] = useState(0);
   const [importCount, setImportCount] = useState<number | null>(null);
   const bindImportRead = useCallback(
     (count: number, mark: () => Promise<void>, total?: number | null) => {
@@ -236,7 +239,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
   const refresh = useCallback(async () => {
     if (!active.current || generation !== getAccountGeneration()) return;
     setRefreshKey((value) => value + 1);
-    await load();
+    await Promise.all([load(), refreshTripInvitations()]);
   }, [generation, load]);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const pullToRefresh = () => {
@@ -361,6 +364,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
           <RefreshControl refreshing={pullRefreshing} onRefresh={pullToRefresh} tintColor={colors.accent} />
         )}
       >
+        {!activityId && !onOpenImport ? <TripInvitationUpdates filter={filter} generation={generation} refreshKey={refreshKey} onVisible={setInvitationCount} /> : null}
         <ImportUpdatesSection
           filter={filter}
           generation={generation}
@@ -430,7 +434,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
             {t("updates.unavailable")}
           </UiText>
         ) : null}
-        {!loading && !failed && !intakeCards.length && importCount === 0 ? (
+        {!loading && !failed && !intakeCards.length && importCount === 0 && invitationCount === 0 ? (
           <UiText style={styles.secondary}>
             {t(
               query

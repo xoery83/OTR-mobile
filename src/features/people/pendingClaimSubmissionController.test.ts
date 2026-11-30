@@ -123,3 +123,17 @@ it("restores a historical unproven rejection through the same original receipt w
   expect(f.execute).toHaveBeenCalledOnce();
   expect(f.recover).toHaveBeenCalledTimes(2);
 });
+
+it("looks up the exact submitted invitation after its verified receipt is archived", async () => {
+  const f = await fixture();
+  const controller = f.open();
+  await controller.load();
+  await controller.submit();
+  const retained = await f.attempts.readResolution(f.context);
+  expect(retained?.receipt?.outcome).toBe("PENDING_REVIEW");
+  await f.attempts.clearResolvedResolution(f.context, retained!.original.operationId);
+  expect(await f.attempts.readResolution(f.context)).toBeNull();
+  expect(await f.attempts.readSubmittedInvitationRequests(f.context))
+    .toEqual(new Map([[f.inviteId, retained!.original.requestId]]));
+  expect(f.execute).toHaveBeenCalledOnce();
+});

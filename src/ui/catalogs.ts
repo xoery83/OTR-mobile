@@ -1,4 +1,6 @@
 export const en = {
+  "people.directedInvite.tripInvitations": "Trip invitations",
+  "people.directedInvite.pendingCount": "Trip invitations · {count} pending",
   "people.directedInvite.incomingEmpty": "No invitations yet.",
   "people.directedInvite.all": "View all invitations",
   "people.pendingClaim.title": "Request to join",
@@ -3819,6 +3821,8 @@ export const en = {
 export type MessageKey = keyof typeof en;
 export type UiLocale = "en" | "zh-Hans";
 export const zhHans: Record<MessageKey, string> = {
+  "people.directedInvite.tripInvitations": "行程邀请",
+  "people.directedInvite.pendingCount": "行程邀请 · {count} 条待处理",
   "people.directedInvite.incomingEmpty": "暂无邀请。",
   "people.directedInvite.all": "查看所有邀请",
   "people.pendingClaim.title": "申请加入",
