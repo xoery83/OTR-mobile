@@ -142,6 +142,8 @@ retiring that deployment.
 Use the existing Guest workspace and its normal Account transition for the
 acceptance run. Independently read the original publication receipt and verify
 the recovered Account Session and retained local drafts after a cold restart.
+If the workspace includes Capture attachments, verify their original bytes, IDs
+and relationships after the restart.
 If the original operation remains unresolved, keep its hold and original IDs.
 
 A FULL original P1 Core receipt can give the committed revision of its exact
