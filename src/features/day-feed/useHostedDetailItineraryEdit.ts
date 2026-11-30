@@ -2,7 +2,6 @@ import { router, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useLayoutEffect, useRef } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import type { ManualItineraryFamily } from "./ManualItineraryContent";
 import {
   readManualItinerary, releaseManualItinerary,
@@ -28,14 +27,13 @@ export function useHostedDetailItineraryEdit(
     onSaved: DetailEditorPresentation["onSaved"],
     allowJourneyRetarget = false,
   ) => {
-    if (!hostedImportEnabled) return false;
     const originCurrent = () => {
       const params = navigation.getState()?.routes.find(candidate => candidate.key === route.key)?.params;
       return !!params && "tripId" in params && params.tripId === tripId &&
         "itemId" in params && params.itemId === itemId && getAccountGeneration() === generation;
     };
     const originFocused = () => originCurrent() && navigation.isFocused();
-    if (!tripId || !itemId || !originFocused()) return true;
+    if (!tripId || !itemId || !originFocused()) return;
     if (!readManualItinerary(invocation.current)) {
       const entry: HostedManualItinerary = {
         generation, tripId, initialDate: null, onClose: () => {},
@@ -48,6 +46,5 @@ export function useHostedDetailItineraryEdit(
       pathname: "/import-plans/quick-add-edit",
       params: { invocation: invocation.current, family, detail: 1 },
     });
-    return true;
   };
 }

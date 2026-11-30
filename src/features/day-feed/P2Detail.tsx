@@ -54,15 +54,14 @@ export function P2Detail() {
     generation: number;
     journey?: Awaited<ReturnType<LocalManualFlightRepository["readJourney"]>>;
   } | null>(null);
-  const [editing, setEditing] = useState<"SINGLE" | "JOURNEY" | null>(null),
-    [revision, setRevision] = useState(0),
-    [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [failed, setFailed] = useState(false);
   const openingSegment = useRef(true);
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
   const { reportManualOutcome } = useTripView();
   const openHostedEdit = useHostedDetailItineraryEdit("P2", tripId, itemId, generation);
-  useDetailCloudRefresh(tripId, generation, editing !== null, setRevision);
+  useDetailCloudRefresh(tripId, generation, setRevision);
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -73,7 +72,6 @@ export function P2Detail() {
         journey: previous.journey ? { ...previous.journey, editable: false } : previous.journey,
       } : null);
       setFailed(false);
-      setEditing(null);
       void (async () => {
         try {
           const repository = await readLocalManualFlightRepository();
@@ -127,7 +125,6 @@ export function P2Detail() {
       : undefined;
   const refreshSavedItem = (id: string) => {
     if (generation !== getAccountGeneration()) return;
-    setEditing(null);
     reportManualOutcome(tripId, generation, id);
     if (id === itemId) setRevision((value) => value + 1);
     else navigation.setParams({ itemId: id });
@@ -175,8 +172,7 @@ export function P2Detail() {
             onPress={() => {
               if (generation !== getAccountGeneration()) return;
               const journey = Boolean(visible.journey);
-              if (!openHostedEdit((presentation) => renderEditor(presentation, journey), refreshSavedItem, journey))
-                setEditing(journey ? "JOURNEY" : "SINGLE");
+              openHostedEdit((presentation) => renderEditor(presentation, journey), refreshSavedItem, journey);
             }}
           />
         </Stack.Toolbar>
@@ -272,7 +268,6 @@ export function P2Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
-      {editing ? renderEditor({ embedded: false, onClose: () => setEditing(null), onSaved: refreshSavedItem }, editing === "JOURNEY") : null}
     </>
   );
 }

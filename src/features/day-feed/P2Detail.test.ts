@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { P2Detail } from "./P2Detail";
 import { lightPalette } from "@/ui/palette";
-vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => () => false }));
+import type { useHostedDetailItineraryEdit } from "./useHostedDetailItineraryEdit";
+vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHostedEdit }));
 vi.mock("./LinkedItemExpenses", () => ({ LinkedItemExpenses: () => null }));
 vi.mock("./LocalItemImportOriginals", () => ({ LocalItemImportOriginals: () => null }));
 vi.mock("./useDetailCloudRefresh", () => ({ useDetailCloudRefresh: vi.fn() }));
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   outcome: vi.fn(),
   push: vi.fn(),
   setParams: vi.fn(),
+  openHostedEdit: vi.fn<ReturnType<typeof useHostedDetailItineraryEdit>>(),
 }));
 vi.mock("./useMinuteClock", () => ({
   useMinuteClock: () => ({
@@ -120,6 +122,12 @@ const render = () => {
   state.nodes = [];
   return renderToStaticMarkup(createElement(P2Detail));
 };
+const renderHostedEditor = (journey: boolean) => {
+  const [renderEditor, onSaved, retarget] = state.openHostedEdit.mock.lastCall!;
+  expect(retarget).toBe(journey);
+  renderToStaticMarkup(renderEditor({ embedded: true, onClose: vi.fn(), onSaved }));
+  return state.nodes.find((node) => node.editor);
+};
 const settle = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
@@ -153,10 +161,9 @@ it("loads the same Item, gates native Edit through the Repository, then rereads 
   expect(state.read).toHaveBeenCalledWith("trip", "flight");
   expect(state.draft).toHaveBeenCalledWith("trip", "flight", 2);
   state.nodes[0].onPress();
-  render();
-  const editor = state.nodes.find((n) => n.editor);
+  const editor = renderHostedEditor(false);
   expect(editor.expectedRevision).toBe(2);
-  expect(editor.embedded).toBe(false);
+  expect(editor.embedded).toBe(true);
   editor.onSaved("flight");
   render();
   state.effects.at(-1)();
@@ -281,8 +288,7 @@ it("uses one group edit entry and opens every member in its own existing flight 
     { tripId: "trip", itemId: "flight-3", flightOnly: "1" },
   ]);
   edit.onPress();
-  render();
-  const editor = state.nodes.find((node) => node.editor);
+  const editor = renderHostedEditor(true);
   expect(editor).toMatchObject({ journeyMode: "EDIT", expectedJourney: group });
   editor.onSaved("flight-2");
   expect(state.setParams).toHaveBeenCalledWith({ itemId: "flight-2" });

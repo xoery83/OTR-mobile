@@ -48,7 +48,6 @@ export function P1Detail() {
   const { reportManualOutcome } = useTripView();
   const openHostedEdit = useHostedDetailItineraryEdit("P1", tripId, itemId, generation);
   const [state, setState] = useState<P1DetailState | null>(null);
-  const [editing, setEditing] = useState(false);
   const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
   const documentLinks = useP1DocumentLinks(tripId, itemId, generation, revision, () =>
@@ -57,13 +56,12 @@ export function P1Detail() {
   const [failed, setFailed] = useState(false);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
-  useDetailCloudRefresh(tripId, generation, editing, setRevision);
+  useDetailCloudRefresh(tripId, generation, setRevision);
   useFocusEffect(
     useCallback(() => {
       let active = true;
       setState((previous) => (previous ? { ...previous, editor: null } : null));
       setFailed(false);
-      setEditing(false);
       void loadP1Detail(
         {
           tripId,
@@ -113,7 +111,6 @@ export function P1Detail() {
       : null;
   const refreshSavedItem = (id: string) => {
     if (generation !== getAccountGeneration()) return;
-    setEditing(false);
     reportManualOutcome(tripId, generation, id);
     setRevision((value) => value + 1);
   };
@@ -155,7 +152,7 @@ export function P1Detail() {
           accessibilityLabel={t("tripCreate.editPlan")}
           disabled={!visible?.editor}
           onPress={() => {
-            if (visible?.editor && !openHostedEdit(renderEditor, refreshSavedItem)) setEditing(true);
+            if (visible?.editor) openHostedEdit(renderEditor, refreshSavedItem);
           }}
         />
       </Stack.Toolbar>
@@ -212,7 +209,6 @@ export function P1Detail() {
         </ScrollView>
       </NavigationContentFrame>
       {visible ? documentLinks.dialog : null}
-      {editing ? renderEditor({ embedded: false, onClose: () => setEditing(false), onSaved: refreshSavedItem }) : null}
     </>
   );
 }
