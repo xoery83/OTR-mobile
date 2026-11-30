@@ -32,14 +32,11 @@ const state = vi.hoisted(() => ({
   setParams: vi.fn(),
   fontScale: 1,
   reduced: false,
-  startTripTarget: null as symbol | null,
   refCalls: 0,
   activePath: "",
   quickAddOwnerRef: { current: null as { key: string; scope: string } | null },
-  startTripRef: { current: null as symbol | null },
   hostedStartTripRef: { current: undefined as string | undefined },
   pendingManualCreateRef: { current: null as { routeKey: string; generation: number } | null },
-  hostedImport: false,
   currentRouteKey: "trips",
   resolveReduced: null as null | ((value: boolean) => void),
   reducedListener: null as null | ((value: boolean) => void),
@@ -68,28 +65,14 @@ vi.mock("@/features/updates/useUpdatesSignal", () => ({
   useUpdatesSignal: () => state.signal,
 }));
 vi.mock("./TripQuickAddMenu", () => ({ TripQuickAddMenu: "TripQuickAddMenu" }));
-vi.mock("./StartTripSheet", () => ({ StartTripSheet: "StartTripSheet" }));
-vi.mock("@/features/capture/hostedImport", () => ({
-  get hostedImportEnabled() { return state.hostedImport; },
-}));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useRef: () => [state.targetRef, state.startTripRef, state.hostedStartTripRef, state.pendingManualCreateRef, state.quickAddOwnerRef][state.refCalls++ % 5],
+  useRef: () => [state.targetRef, state.hostedStartTripRef, state.pendingManualCreateRef, state.quickAddOwnerRef][state.refCalls++ % 4],
   useContext: () => state.reportHeight,
-  useState: (initial: unknown) =>
-    initial === null
-      ? [
-          state.startTripTarget,
-          (value: symbol | null) => {
-            state.startTripTarget = value;
-          },
-        ]
-      : [
-          state.reduced,
-          (value: boolean) => {
-            state.reduced = value;
-          },
-        ],
+  useState: () => [
+    state.reduced,
+    (value: boolean) => { state.reduced = value; },
+  ],
   useEffect: (effect: () => () => void) => {
     state.effectCleanup?.();
     state.effectCleanup = effect();
@@ -187,34 +170,13 @@ function pressables(node: ReactNode): ShellElement[] {
   ];
 }
 
-type StartSheetElement = ReactElement<{
-  visible: boolean;
-  onClose(): void;
-  onImport(): void;
-  onCreate(): void;
-}>;
-function startSheet(node: ReactNode): StartSheetElement {
-  const queue = Children.toArray(node);
-  while (queue.length) {
-    const current = queue.shift();
-    if (!isValidElement(current)) continue;
-    const element = current as ShellElement;
-    if (element.type === "StartTripSheet") return element as unknown as StartSheetElement;
-    queue.push(...Children.toArray(element.props.children));
-  }
-  throw new Error("Start Trip Sheet is absent");
-}
-
 beforeEach(() => {
   state.refCalls = 0;
   state.activePath = "";
   state.quickAddOwnerRef.current = null;
-  state.startTripTarget = null;
-  state.startTripRef.current = null;
   releaseStartTrip(state.hostedStartTripRef.current);
   state.hostedStartTripRef.current = undefined;
   state.pendingManualCreateRef.current = null;
-  state.hostedImport = false;
   state.currentRouteKey = "trips";
   state.glassCapability = null;
   state.dark = false;
@@ -258,23 +220,11 @@ it("My Trips keeps only the real Start Trip action without redundant left naviga
   ]);
   expect(buttons).toHaveLength(1);
   buttons[0].props.onPress?.();
-  let sheet = startSheet(ExperienceBottomShell({ visible: true, pathname: "/trip" }));
-  expect(sheet.props.visible).toBe(true);
-  sheet.props.onImport();
-  expect(state.push).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/import-plans", params: expect.objectContaining({ origin: "TRIPS" }) }));
-  sheet.props.onCreate();
-  expect(state.setParams).not.toHaveBeenCalled();
-  const closed = ExperienceBottomShell({ visible: true, pathname: "/trip" });
-  expect(startSheet(closed).props.visible).toBe(false);
-  pressables(closed)[0].props.onPress?.();
-  sheet = startSheet(ExperienceBottomShell({ visible: true, pathname: "/trip" }));
-  sheet.props.onCreate();
-  expect(state.setParams).toHaveBeenCalledWith({
-    tripId: "",
-    date: "",
-    zone: "",
-    view: "create",
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/import-plans/start-trip",
+    params: { invocation: state.hostedStartTripRef.current },
   });
+  expect(readStartTrip(state.hostedStartTripRef.current)).toBeDefined();
   expect(ExperienceBottomShell({ visible: false, pathname: "/trip" })).toBeNull();
 });
 
@@ -645,45 +595,18 @@ it("hidden and Create routes release the previous overlay height", () => {
   expect(state.reportHeight).toHaveBeenCalledTimes(2);
 });
 
-it("Start Trip cancellation and a stale account cannot execute a sheet action", () => {
-  const open = () => {
-    pressables(
-      ExperienceBottomShell({ visible: true, pathname: "/trip" }),
-    )[0].props.onPress?.();
-    return startSheet(ExperienceBottomShell({ visible: true, pathname: "/trip" }));
-  };
-  const cancelled = open();
-  cancelled.props.onClose();
-  cancelled.props.onImport();
-  expect(state.navigate).not.toHaveBeenCalled();
-  const stale = open();
-  state.generation++;
-  stale.props.onImport();
-  stale.props.onCreate();
-  expect(state.navigate).not.toHaveBeenCalled();
-  expect(state.setParams).not.toHaveBeenCalled();
-  expect(state.alerts).not.toHaveBeenCalled();
-  expect(state.sheet).not.toHaveBeenCalled();
-});
+it("an old Start Trip action cannot open Create after the account changes", () => {
+  pressables(ExperienceBottomShell({ visible: true, pathname: "/trip" }))[0].props.onPress?.();
+  const invocation = state.hostedStartTripRef.current;
+  const entry = readStartTrip(invocation);
+  expect(entry).toBeDefined();
 
-it("a later module target or hidden Shell invalidates the open Start Trip callbacks", () => {
-  const open = () => {
-    pressables(
-      ExperienceBottomShell({ visible: true, pathname: "/trip" }),
-    )[0].props.onPress?.();
-    return startSheet(ExperienceBottomShell({ visible: true, pathname: "/trip" }));
-  };
-  const stale = open();
-  ExperienceBottomShell({ visible: true, pathname: "/search" });
-  stale.props.onImport();
-  expect(state.navigate).not.toHaveBeenCalled();
-  const hidden = open();
-  ExperienceBottomShell({ visible: false, pathname: "/trip" });
-  hidden.props.onCreate();
+  state.generation++;
+  expect(readStartTrip(invocation)).toBeUndefined();
+  entry?.create();
+  expect(state.pendingManualCreateRef.current).toBeNull();
+  expect(state.push).toHaveBeenCalledOnce();
   expect(state.setParams).not.toHaveBeenCalled();
-  expect(
-    startSheet(ExperienceBottomShell({ visible: true, pathname: "/trip" })).props.visible,
-  ).toBe(false);
 });
 
 it("an authorized empty Trip keeps Home Day Ledger without accepted data or a bookmark", () => {
@@ -932,7 +855,6 @@ it("retains the original Quick Add lease through its sheet and rejects a same-ge
 });
 
 it("stages a hosted start chooser and launches Create only from the exact restored Trips route", () => {
-  state.hostedImport = true;
   pressables(ExperienceBottomShell({ visible: true, pathname: "/trip" }))[0].props.onPress?.();
   const invocation = state.hostedStartTripRef.current;
   expect(state.push).toHaveBeenCalledExactlyOnceWith({

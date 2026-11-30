@@ -25,7 +25,6 @@ const s = vi.hoisted(() => ({
   trip: null as any,
   fontScale: 1,
   bottomShellHeight: 0,
-  hostedImport: false,
   params: {} as Record<string, string>,
 }));
 const same = (a: any[], b: any[]) =>
@@ -64,9 +63,6 @@ vi.mock("react", async (original) => ({
       s.slots[i] = { deps, cleanup: callback() };
     }
   },
-}));
-vi.mock("@/features/capture/hostedImport", () => ({
-  get hostedImportEnabled() { return s.hostedImport; },
 }));
 vi.mock("@/components/SheetHost", () => ({ useSheetScrollDismissal: () => ({}) }));
 vi.mock("expo-router", () => ({
@@ -147,7 +143,6 @@ beforeEach(() => {
   s.cursor = 0;
   s.fontScale = 1;
   s.bottomShellHeight = 0;
-  s.hostedImport = false;
   s.params = {};
   s.queued = [];
   key = null;
@@ -424,19 +419,17 @@ it("keeps the Updates search editable as the input grows and returns to its defa
   expect(input().style.minHeight).toBeGreaterThan(52);
   expect(input().value).toBe("QA");
   s.fontScale = 1;
-  s.hostedImport = false;
   s.params = {};
   expect(input().style).toBeUndefined();
   expect(input().value).toBe("QA");
 });
 
-it.each([true, false])("routes an authorized Updates Review to the expected presenter (hosted=%s)", async (hosted) => {
-  s.hostedImport = hosted;
+it("routes an authorized Updates Review to the Import Sheet", async () => {
   const { request, context } = await setup();
   const openReview = nodes(render(), ImportUpdatesSection)[0].onOpen;
   openReview(request.jobId, context.generation, "REVIEW");
   expect(s.push).toHaveBeenCalledExactlyOnceWith({
-    pathname: hosted ? "/import-plans/review" : "/import-review",
+    pathname: "/import-plans/review",
     params: { jobId: request.jobId, origin: "UPDATES", originGeneration: String(context.generation) },
   });
   advanceAccountGeneration();

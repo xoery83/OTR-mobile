@@ -1,7 +1,6 @@
 import { readManualItinerary, releaseManualItinerary, stageManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { router, useFocusEffect } from "expo-router";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { stageHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
 import { readLocalTripPrincipal } from "@/data/auth/localTripAccess";
 import { ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
@@ -68,10 +67,6 @@ export type TripQuickAddProps = {
 };
 
 export function TripQuickAddMenu(props: TripQuickAddProps) {
-  return hostedImportEnabled ? <HostedQuickAddTrigger {...props} /> : <TripQuickAddPanel {...props} />;
-}
-
-function HostedQuickAddTrigger(props: TripQuickAddProps) {
   useUiLocale();
   const colors = useUiTheme();
   return (

@@ -1,4 +1,3 @@
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { openHostedTripCreate } from "@/features/day-feed/hostedTripCreate";
 import { releaseStartTrip, stageStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 import { releaseStaleHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
@@ -14,7 +13,6 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { TripQuickAddMenu } from "./TripQuickAddMenu";
-import { StartTripSheet } from "./StartTripSheet";
 import {
   useContext,
   useEffect,
@@ -86,7 +84,6 @@ export function ExperienceBottomShell({
   const rootNavigation = useNavigationContainerRef() as { getCurrentRoute(): { key: string } | undefined };
   const onHeightChange = useContext(BottomTabBarHeightCallbackContext);
   const [reducedTransparency, setReducedTransparency] = useState(false);
-  const [startTripTarget, setStartTripTarget] = useState<symbol | null>(null);
   useEffect(() => {
     let active = true,
       eventObserved = false;
@@ -170,7 +167,6 @@ export function ExperienceBottomShell({
   ]);
   const renderedTarget = useMemo(() => Symbol(targetKey), [targetKey]);
   const currentTarget = useRef<symbol | null>(null);
-  const startTripLease = useRef<symbol | null>(null);
   const hostedStartTrip = useRef<string | undefined>(undefined);
   const pendingManualCreate = useRef<{ routeKey: string; generation: number } | null>(null);
   useLayoutEffect(() => {
@@ -222,7 +218,6 @@ export function ExperienceBottomShell({
   }, [quickAddScope, renderedTarget, sheetActive]);
   useLayoutEffect(() => {
     if (!visible || params.view === "create") {
-      startTripLease.current = null;
       onHeightChange?.(0);
     }
   }, [visible, params.view, onHeightChange]);
@@ -233,42 +228,17 @@ export function ExperienceBottomShell({
   const startTrip = () => {
     if (generation !== getAccountGeneration() || renderedTarget !== currentTarget.current)
       return;
-    if (hostedImportEnabled) {
-      const originalKey = rootNavigation.getCurrentRoute()?.key;
-      if (!originalKey) return;
-      const invocation = stageStartTrip(() => {
-        if (generation === getAccountGeneration() && rootNavigation.getCurrentRoute()?.key === originalKey) {
-          pendingManualCreate.current = { routeKey: originalKey, generation };
-        }
-      });
-      if (invocation) {
-        hostedStartTrip.current = invocation;
-        router.push({ pathname: "/import-plans/start-trip", params: { invocation } });
+    const originalKey = rootNavigation.getCurrentRoute()?.key;
+    if (!originalKey) return;
+    const invocation = stageStartTrip(() => {
+      if (generation === getAccountGeneration() && rootNavigation.getCurrentRoute()?.key === originalKey) {
+        pendingManualCreate.current = { routeKey: originalKey, generation };
       }
-      return;
+    });
+    if (invocation) {
+      hostedStartTrip.current = invocation;
+      router.push({ pathname: "/import-plans/start-trip", params: { invocation } });
     }
-    startTripLease.current = renderedTarget;
-    setStartTripTarget(renderedTarget);
-  };
-  const closeStartTrip = () => {
-    if (startTripLease.current !== renderedTarget) return;
-    startTripLease.current = null;
-    setStartTripTarget(null);
-  };
-  const invokeStartTrip = (index: 0 | 1) => {
-    if (
-      generation !== getAccountGeneration() ||
-      renderedTarget !== currentTarget.current ||
-      startTripLease.current !== renderedTarget
-    )
-      return;
-    closeStartTrip();
-    if (index === 0)
-      router.push({
-        pathname: "/import-plans",
-        params: { origin: "TRIPS", originGeneration: String(generation) },
-      });
-    else router.setParams({ tripId: "", date: "", zone: "", view: "create" });
   };
 
   const openExpense = async (
@@ -652,12 +622,6 @@ export function ExperienceBottomShell({
           </Material>
         ) : null}
       </View>
-      <StartTripSheet
-        visible={tripList && startTripTarget === renderedTarget}
-        onClose={closeStartTrip}
-        onImport={() => invokeStartTrip(0)}
-        onCreate={() => invokeStartTrip(1)}
-      />
     </SafeAreaView>
   );
 }
