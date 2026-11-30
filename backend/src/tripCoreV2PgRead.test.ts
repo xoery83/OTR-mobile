@@ -1,4 +1,4 @@
-import { normalP2SparseCommands } from "./tripNormalP1Policy";
+import { normalP1Commands, normalP2SparseCommands } from "./tripNormalP1Policy";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { coreDateBoundary } from "../../src/domain/trip/tripCoreV2Temporal";
@@ -124,6 +124,83 @@ function fixture() {
     ports,
   };
 }
+
+it.each([false, true])("reads Beta capabilities without the Trip graph (sustained=%s)", async (sustainedDev) => {
+  const f = fixture();
+  const trip = f.actor.tripId;
+  const account = f.actor.accountId;
+  const actor = { ...f.actor, canManageShared: true };
+  let scopeChecks = 0;
+  let denyFinalCheck = false;
+  let statePresent = true;
+  const gate = {
+    runtime_enabled: true,
+    enabled_commands: [...normalP1Commands],
+    enabled_families: ["P1"],
+    enabled_admission_modes: ["MANUAL"],
+  };
+  const scopeFunction = sustainedDev
+    ? "trip_sustained_core_read_scope_allowed"
+    : "trip_core_finite_scope_allowed";
+  const gateSource = sustainedDev
+    ? "trip_sustained_core_capabilities"
+    : "trip_core_activation_gate";
+  const query = vi.fn<CorePgLease["query"]>(async (sql) => {
+    if (sql.startsWith("SELECT session_user")) return { rows: [f.identity] };
+    if (sql.includes(scopeFunction)) {
+      scopeChecks += 1;
+      return { rows: [{ allowed: scopeChecks !== 2 || !denyFinalCheck }] };
+    }
+    if (sql.includes("trip_core_lock_actor_scope")) return { rows: [{ actor }] };
+    if (sql.includes("FROM public.trip_core_read_state"))
+      return { rows: statePresent ? [f.state] : [] };
+    if (sql.includes("trip_core_item_lifecycle_states"))
+      return { rows: [{ result: { tripState: "ARCHIVED", deletedItemIds: [] } }] };
+    if (sql.includes(gateSource)) return { rows: [gate] };
+    return { rows: [] };
+  });
+  const hash = vi.fn(async () => "unused");
+  const reader = createCorePgReader(
+    {
+      async withLease(work) {
+        return work({ ...f.lease, query });
+      },
+    },
+    hash,
+    undefined,
+    { ...(sustainedDev ? { sustainedDev: true } : {}), betaLifecycle: true },
+  );
+
+  await expect(reader.betaCapabilityContext(account, trip)).resolves.toMatchObject({
+    actorAccountId: account,
+    tripId: trip,
+    epoch: f.state.epoch,
+    accessRevision: f.state.access_revision,
+    state: "ARCHIVED",
+    canManageTrip: true,
+    families: ["P1"],
+    commands: normalP1Commands,
+  });
+  expect(scopeChecks).toBe(2);
+  expect(query.mock.calls.at(-1)?.[0]).toBe("COMMIT");
+  expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(
+    /SET LOCAL ROLE|UNION ALL|trip_core_read_person_bindings|trip_core_expense/,
+  );
+  expect(hash).not.toHaveBeenCalled();
+
+  scopeChecks = 0;
+  denyFinalCheck = true;
+  await expect(reader.betaCapabilityContext(account, trip)).rejects.toThrow(
+    "CORE_CAPABILITY_CLOSED",
+  );
+  expect(query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+
+  statePresent = false;
+  await expect(reader.betaCapabilityContext(account, trip)).rejects.toThrow(
+    "CORE_READ_UNAVAILABLE",
+  );
+  expect(query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+});
 
 it("returns current internal ACL state only after the existing snapshot commits; collection remains original-disabled", async () => {
   const f = fixture();
