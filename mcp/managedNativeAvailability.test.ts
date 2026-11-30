@@ -303,7 +303,7 @@ it("configured Host rejects an explicitly anonymous well-formed issuer profile a
 it.each([false, true])(
   "resource-bound tokens reach normal consent with standard registration=%s",
   async (standardRegistration) => {
-    // Random issuer-registered IDs exercise the same path without a vendor allowlist.
+    // Random client IDs and stubbed issuer grants exercise the path without a vendor allowlist.
     const f = await fixture({ standardRegistration });
     vi.mocked(f.consent.readBinding).mockResolvedValue(null);
     vi.mocked(f.consent.getOrCreateChallenge).mockResolvedValue({
