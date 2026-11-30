@@ -90,9 +90,17 @@ async function readExistingTravelerAuthority(
 ) {
   await assertAccountRequestContext(scope, account);
   const repository = createTripCoreV2Repository(database, account, tripCoreSha256Hex);
-  const before = await repository.readAcceptedPeopleConnections(scope);
-  const currentActor = before?.people.find((person) => person.isCurrentActor && person.connected);
-  if (!before || !currentActor) return null;
+  let accepted = await repository.readAcceptedPeopleConnections(scope).catch((error: unknown) => {
+    if (!allowOfflineLegacy && error instanceof Error && error.message === "CORE_READ_ACCESS_MISMATCH") return null;
+    throw error;
+  });
+  if (!accepted?.people.some((person) => person.isCurrentActor && person.connected)) {
+    if (allowOfflineLegacy) return null;
+    const { refreshTripFromCloud } = await import("../sync/tripDownstreamCoordinator");
+    await refreshTripFromCloud(scope.tripId, scope);
+    accepted = await repository.readAcceptedPeopleConnections(scope);
+  }
+  const currentActor = accepted?.people.find((person) => person.isCurrentActor && person.connected);
   let roster;
   try {
     const options = allowOfflineLegacy ? {} : { timeoutMs: 30_000 };
@@ -113,16 +121,16 @@ async function readExistingTravelerAuthority(
   }
   await assertAccountRequestContext(scope, account);
   if (roster.existingPersonV2 !== true) return null;
+  if (roster.actorAccountId !== scope.accountId || roster.tripId !== scope.tripId || !roster.complete)
+    throw Error("PERSON_CREATE_FORBIDDEN");
+  if (!accepted || !currentActor) throw Error("PERSON_CREATE_CONTEXT_CHANGED");
   const actor = roster.people.find((person) => person.personId === currentActor.personId);
   if (
-    roster.actorAccountId !== scope.accountId ||
-    roster.tripId !== scope.tripId ||
-    !roster.complete ||
     !actor?.participationActive ||
     !["OWNER", "ORGANIZER"].includes(actor.role ?? "")
   )
     throw Error("PERSON_CREATE_FORBIDDEN");
-  return { personId: currentActor.personId, certificate: before.certificate };
+  return { personId: currentActor.personId, certificate: accepted.certificate };
 }
 
 // UI authoring stays bound to the opening Account/Trip across asynchronous DB access.
@@ -143,12 +151,7 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
   await account();
   const { readInitializedDatabase } = await import("../db/database");
   const database = await readInitializedDatabase();
-  const existing = await readExistingTravelerAuthority(database, scope, account).catch(async (error: unknown) => {
-    if (!(error instanceof Error) || error.message !== "CORE_READ_ACCESS_MISMATCH") throw error;
-    const { refreshTripFromCloud } = await import("../sync/tripDownstreamCoordinator");
-    await refreshTripFromCloud(scope.tripId, scope);
-    return readExistingTravelerAuthority(database, scope, account);
-  });
+  const existing = await readExistingTravelerAuthority(database, scope, account);
   if (existing) return {
     context: scope, ownerPersonId: existing.personId, authority: existing,
   } as const;
