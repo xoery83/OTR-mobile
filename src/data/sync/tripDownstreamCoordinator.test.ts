@@ -501,3 +501,96 @@ it("refreshes both the affected Trip and My Trips after a confirmed access loss"
     [scope, [f.second], false],
   ]);
 });
+
+it("rechecks only retained certified Trips missing from successful discovery", async () => {
+  const f = fixture();
+  const scope = await f.deps.scope();
+  const missing = randomUUID();
+  const accessLoss = {
+    retainedTripIds: vi.fn(async () => [f.first, missing]),
+    observe: vi.fn(async () => true),
+  };
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+  await read.account();
+  expect(f.deps.pull.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+    accessLoss.observe.mock.invocationCallOrder[0],
+  );
+  expect(accessLoss.observe).toHaveBeenCalledExactlyOnceWith({ ...scope, tripId: missing });
+  expect(f.deps.pull.mock.calls.map(([, tripId]) => tripId)).toEqual([f.first, f.second]);
+  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true);
+});
+
+it("does not classify a failed discovery or unconfirmed access-loss read as revocation", async () => {
+  const f = fixture();
+  const missing = randomUUID();
+  const accessLoss = {
+    retainedTripIds: vi.fn(async () => [missing]),
+    observe: vi.fn(async () => false),
+  };
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+  f.deps.discover.mockRejectedValueOnce(Error("OFFLINE"));
+  await expect(read.discovery()).rejects.toThrow("OFFLINE");
+  expect(accessLoss.retainedTripIds).not.toHaveBeenCalled();
+  expect(accessLoss.observe).not.toHaveBeenCalled();
+  f.tick(15_001);
+  await read.discovery();
+  expect(accessLoss.observe).toHaveBeenCalledOnce();
+  expect(f.deps.notify.mock.calls.map(([, ids]) => ids)).toEqual([[]]);
+});
+
+it("uses the normal cooldown for a missing Trip observation, then can apply eventual proof", async () => {
+  const f = fixture();
+  const missing = randomUUID(), scope = await f.deps.scope();
+  const accessLoss = {
+    retainedTripIds: vi.fn(async () => [missing]),
+    observe: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+  };
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+  await read.discovery();
+  f.tick(10_000);
+  await read.foregroundDiscovery(scope, () => true);
+  expect(f.deps.discover).toHaveBeenCalledTimes(2);
+  expect(accessLoss.observe).toHaveBeenCalledOnce();
+  f.tick(5_001);
+  await read.foregroundDiscovery(scope, () => true);
+  expect(accessLoss.observe).toHaveBeenCalledTimes(2);
+  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true);
+});
+
+it("never observes a retained Trip after discovery qualification switches Account", async () => {
+  const f = fixture();
+  let resolveRetained!: (tripIds: string[]) => void;
+  const accessLoss = {
+    retainedTripIds: vi.fn(() => new Promise<string[]>((resolve) => { resolveRetained = resolve; })),
+    observe: vi.fn(async () => true),
+  };
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+  const refresh = read.discovery();
+  const rejected = expect(refresh).rejects.toThrow("Account changed");
+  await vi.waitFor(() => expect(accessLoss.retainedTripIds).toHaveBeenCalledOnce());
+  f.switchAccount();
+  resolveRetained([randomUUID()]);
+  await rejected;
+  expect(accessLoss.observe).not.toHaveBeenCalled();
+});
+
+
+it("checks one missing Trip per fresh Discovery without starving the others", async () => {
+  const f = fixture();
+  const earlier = randomUUID(), later = randomUUID();
+  const accessLoss = {
+    retainedTripIds: vi.fn(async () => [earlier, later]),
+    observe: vi.fn(async () => false),
+  };
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+  const scope = await f.deps.scope();
+  await read.discovery({ ...scope, tripId: f.first }, () => true);
+  expect(f.deps.pull).toHaveBeenCalledExactlyOnceWith(scope, f.first);
+  expect(f.deps.pull.mock.invocationCallOrder[0]).toBeLessThan(accessLoss.observe.mock.invocationCallOrder[0]);
+  expect(accessLoss.observe).toHaveBeenCalledExactlyOnceWith({ ...scope, tripId: earlier });
+  await read.discovery();
+  expect(accessLoss.observe).toHaveBeenCalledOnce();
+  f.tick(45_000);
+  await read.discovery();
+  expect(accessLoss.observe.mock.calls).toEqual([[{ ...scope, tripId: earlier }], [{ ...scope, tripId: later }]]);
+});
