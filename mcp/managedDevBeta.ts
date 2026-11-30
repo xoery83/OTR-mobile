@@ -92,7 +92,8 @@ export function createManagedDevConfiguredHost(
   )
     throw Error("MANAGED_NATIVE_CONSENT_ADAPTER_INVALID");
   if (
-    !config.managedDev ||
+    !config.managedDev?.clientId ||
+    !config.managedDev.redirectUri ||
     !config.consentPolicy ||
     !isSupabaseDevPublicKey(publishableKey) ||
     config.consentPolicy.policy.permissions.length !== betaCapabilities.length ||
@@ -109,9 +110,10 @@ export function createManagedDevConfiguredHost(
       !dependencies.managedTripLifecycleForGrant))
   )
     throw Error("MANAGED_DEV_BETA_CONFIG_NOT_APPROVED");
+  const principal = { ...config.managedDev, clientId: config.managedDev.clientId };
   const rename = createManagedRenameGate(
     oneRename,
-    config.managedDev,
+    principal,
     config.expiresAt,
     config.consentPolicy,
   );
@@ -122,7 +124,7 @@ export function createManagedDevConfiguredHost(
       publishableKey,
       dependencies,
       buildBackend,
-      principal: config.managedDev,
+      principal,
       consent: nativeConsent,
       pin: config.consentPolicy,
       closesAt: config.expiresAt,

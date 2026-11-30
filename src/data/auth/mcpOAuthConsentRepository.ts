@@ -84,20 +84,14 @@ export const mcpBetaConsentConfigSchema = z
     managedNativeOAuth: z.literal(true).optional(),
     managedDev: z
       .strictObject({
-        clientId: z.uuid(),
+        clientId: z.uuid().optional(),
         accountId: z.uuid().nullable(),
         redirectUri: z.url().refine((value) => {
           const u = new URL(value);
-          return (
-            u.origin === "https://chatgpt.com" &&
-            /^\/connector\/oauth\/[a-zA-Z0-9_-]+$/.test(u.pathname) &&
-            !u.username &&
-            !u.password &&
-            !u.search &&
-            !u.hash
-          );
-        }),
+          return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash;
+        }).optional(),
       })
+      .refine((v) => (v.clientId === undefined) === (v.redirectUri === undefined))
       .optional(),
     consentPolicy: mcpConsentPolicyPinSchema.optional(),
     identityLinkEnabled: z.literal(true).optional(),
@@ -111,6 +105,7 @@ export const mcpBetaConsentConfigSchema = z
   .refine(
     (v) =>
       (!v.managedNativeOAuth || !!v.managedDev) &&
+      (!v.managedDev || !!v.managedDev.clientId || v.managedNativeOAuth === true) &&
       (!v.browserProviders || !!v.consentPolicy) &&
       (!v.identityLinkEnabled || !!v.browserProviders) &&
       (v.managedDev
@@ -274,9 +269,20 @@ export function createMcpOAuthConsentRepository(
       if (!closed && Date.now() >= config.expiresAt) void close().catch(() => undefined);
     }
   }
+  const responseKeys = new Set(["code", "state", "error", "error_description", "iss"]);
+  const standardManagedClient = beta?.managedNativeOAuth === true && !beta.managedDev?.clientId;
+  function validManagedCallback(url: URL) {
+    return !url.username && !url.password && !url.hash &&
+      (url.protocol === "https:" || (url.protocol === "http:" &&
+        (url.hostname === "localhost" || url.hostname === "[::1]" ||
+          /^127(?:\.\d{1,3}){3}$/.test(url.hostname))));
+  }
   function validBetaRedirect(value: string) {
     try {
       const u = new URL(value);
+      if (standardManagedClient) {
+        return validManagedCallback(u) && [...u.searchParams.keys()].every((name) => !responseKeys.has(name));
+      }
       return (
         !u.username &&
         !u.password &&
@@ -291,33 +297,39 @@ export function createMcpOAuthConsentRepository(
       return false;
     }
   }
-  function redirect(raw: string) {
+  function redirect(raw: string, issuerAlreadyApproved = false) {
     if (raw.length > 8192) throw new McpConsentError("REQUEST_CHANGED");
-    const actual = new URL(raw);
+    let actual: URL;
+    try {
+      actual = new URL(raw);
+    } catch {
+      throw new McpConsentError("REQUEST_CHANGED");
+    }
+    if (actual.username || actual.password || actual.hash)
+      throw new McpConsentError("REQUEST_CHANGED");
+    const fixedQuery = new URLSearchParams();
+    for (const [key, value] of actual.searchParams) {
+      if (!responseKeys.has(key)) fixedQuery.append(key, value);
+      else if (actual.searchParams.getAll(key).length !== 1)
+        throw new McpConsentError("REQUEST_CHANGED");
+    }
+    const trustedIssuerRedirect = standardManagedClient && issuerAlreadyApproved && !expectedRedirect;
     const matching = (
       legacy?.redirectUris ?? (expectedRedirect ? [expectedRedirect] : [])
     ).find((value) => {
       const expected = new URL(value);
-      return expected.origin === actual.origin && expected.pathname === actual.pathname;
+      return expected.origin === actual.origin && expected.pathname === actual.pathname &&
+        expected.searchParams.toString() === fixedQuery.toString();
     });
     if (
-      !matching ||
+      (!matching && !(trustedIssuerRedirect && validManagedCallback(actual))) ||
       (expectedRedirect !== undefined && matching !== expectedRedirect) ||
-      actual.username ||
-      actual.password ||
-      actual.hash
-    )
-      throw new McpConsentError("REQUEST_CHANGED");
-    expectedRedirect = matching;
-    if (
-      [...actual.searchParams.keys()].some(
-        (key) =>
-          !["code", "state", "error", "error_description"].includes(key) ||
-          actual.searchParams.getAll(key).length !== 1,
-      ) ||
+      (actual.searchParams.has("iss") &&
+        (!standardManagedClient || actual.searchParams.get("iss") !== origin + "/auth/v1")) ||
       actual.searchParams.has("code") === actual.searchParams.has("error")
     )
       throw new McpConsentError("REQUEST_CHANGED");
+    if (matching) expectedRedirect = matching;
     return Object.freeze({ kind: "REDIRECT" as const, url: actual.href });
   }
   function otpFailure(status?: number): never {
@@ -392,7 +404,7 @@ export function createMcpOAuthConsentRepository(
     if ("redirect_url" in data) {
       // Managed Supabase may already have a native OAuth grant. OTR Consent is checked after exchange.
       if (write && !beta?.managedNativeOAuth) throw new McpConsentError("REQUEST_CHANGED");
-      return redirect(data.redirect_url);
+      return redirect(data.redirect_url, true);
     }
     if (
       data.authorization_id !== authorizationId ||
@@ -800,7 +812,10 @@ export function createMcpOAuthConsentRepository(
         }
         if (write && allow && !shownAccount) throw new McpConsentError("REQUEST_CHANGED");
         const snapshot = await details();
-        if (snapshot.kind === "REDIRECT") return snapshot;
+        if (snapshot.kind === "REDIRECT") {
+          if (standardManagedClient && !allow) throw new McpConsentError("REQUEST_CHANGED");
+          return snapshot;
+        }
         if (snapshot.kind !== "CONSENT") throw new McpConsentError("REQUEST_CHANGED");
         if (write && allow && snapshot.accountId !== shownAccount) {
           presentedWriteAccount = undefined;
