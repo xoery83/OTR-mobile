@@ -335,21 +335,20 @@ it("binds owning published P1 reads only with the explicit Source Review activat
 it.each([undefined, "0", "1"])("does not require the retired standing membership selectors (%s)", async (value) => {
   for (const flag of ["OTR_DEV_AUTH_DIRECTED_INVITE_READ_ENABLED", "OTR_DEV_AUTH_CLAIM_RESOLUTION_ENABLED", "OTR_DEV_CORE_MEMBER_ACCESS_ENABLED"])
     vi.stubEnv(flag, value);
-  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "0");
+  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", value);
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
     memberClaim: { mode: "DIRECTED_MANAGEMENT" },
   });
 });
-it("passes the separate General selector and existing ports without executing them", async () => {
-  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", "1");
+it("passes the existing general and directed invitation ports without executing them", async () => {
+  vi.stubEnv("OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED", undefined);
   const ports = { directedInviteReadPort: {}, claimResolutionPort: {}, claimOriginPort: {}, generalInvitePort: {} };
   mocks.trip.mockResolvedValue({ ...ports, close: vi.fn() });
   await import("./serverCapture");
   await vi.waitFor(() => expect(mocks.start).toHaveBeenCalled());
   expect(mocks.trip).toHaveBeenCalledWith(process.env, undefined, {
-    claimGeneralOrigin: true,
     memberClaim: { mode: "DIRECTED_MANAGEMENT" },
   });
   expect(mocks.start.mock.calls[0][0]).toMatchObject(ports);

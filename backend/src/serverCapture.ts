@@ -96,15 +96,11 @@ async function main() {
         process.env.OTR_DEV_UNIVERSAL_P1_SOURCE_REVIEW === "enabled"
           ? continuous?.readPublished
           : undefined;
-      const claimGeneralOrigin = process.env.OTR_DEV_AUTH_CLAIM_GENERAL_ORIGIN_ENABLED === "1";
-      if (continuous?.retainedPng || claimGeneralOrigin)
+      if (continuous?.retainedPng)
         trip = await loadDevTripCreateWithMemberClaimQaRuntime(
           process.env,
           readPublished,
-          {
-            ...(continuous?.retainedPng ? { retainedPng: continuous.retainedPng } : {}),
-            ...(claimGeneralOrigin ? { claimGeneralOrigin: true } : {}),
-          },
+          { retainedPng: continuous.retainedPng },
         );
       else if (readPublished)
         trip = await loadDevTripCreateWithMemberClaimQaRuntime(process.env, readPublished);

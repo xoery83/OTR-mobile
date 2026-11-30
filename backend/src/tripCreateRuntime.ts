@@ -1,6 +1,6 @@
 import { readFlightJourneyWriteScope } from "./tripSustainedGate";
 import { composeClaimResolutionPg, composeClaimOriginPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
-import { createDirectedClaimResolutionSqlEffects, createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
+import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { composeDirectedInviteReader } from "./tripDirectedInviteReadPg";
 import type { DirectedInviteReadPort } from "./tripDirectedInviteReadHttp";
 import { createManagedOAuthConsent } from "./auth/managedOAuthConsent";
@@ -109,7 +109,6 @@ export async function loadDevTripCreateRuntime(
   readUniversalP1?: PublishedUniversalP1Reader,
   options?: Readonly<{
     memberClaim?: MemberClaimPgOptions;
-    claimGeneralOrigin?: true;
     selfTripNickname?: true;
     retainedPng?: import("./tripCoreV2RetainedPngRead").RetainedPngReader;
   }>,
@@ -261,7 +260,7 @@ export async function loadDevTripCreateRuntime(
     };
     const resolution = composeClaimResolutionPg(
       rawCoreConnection,
-      options?.claimGeneralOrigin === true ? createClaimResolutionSqlEffects(true) : createDirectedClaimResolutionSqlEffects(true),
+      createClaimResolutionSqlEffects(true),
       true,
       claimGuard,
     );
@@ -270,10 +269,8 @@ export async function loadDevTripCreateRuntime(
       const { readProvisionalView: _readProvisionalView, ...port } = resolution;
       return port;
     })();
-    const claimOriginPort = options?.claimGeneralOrigin === true
-      ? composeClaimOriginPg(rawCoreConnection, true, claimGuard) : undefined;
-    const generalInvitePort = options?.claimGeneralOrigin === true
-      ? composeGeneralInvitePg(rawCoreConnection, true, claimGuard) : undefined;
+    const claimOriginPort = composeClaimOriginPg(rawCoreConnection, true, claimGuard);
+    const generalInvitePort = composeGeneralInvitePg(rawCoreConnection, true, claimGuard);
     const reader = composeDirectedInviteReader(rawCoreConnection, { enabled: true });
     const readGuard = () => {
       if (closed) throw Error("DIRECTED_INVITE_READ_CLOSED");

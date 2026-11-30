@@ -510,20 +510,9 @@ it("finite runtime does not acquire or export nickname even with explicit select
   expect(f.pg).toHaveBeenCalledOnce();
 });
 
-it("mounts standing directed Invite and Claim ports without enabling General or provisional reads", async () => {
+it("mounts standing Trip invitations and Claim without provisional reads or startup PG queries", async () => {
   const fixture = claimFixture();
   const runtime = await loadDevTripCreateRuntime(environment);
-  expect(runtime).toHaveProperty("directedInviteReadPort");
-  expect(runtime).toHaveProperty("claimResolutionPort");
-  for (const port of ["claimOriginPort", "generalInvitePort", "claimResolutionPort.readProvisionalView"])
-    expect(runtime).not.toHaveProperty(port);
-  expect(fixture.connection.withLease).not.toHaveBeenCalled();
-});
-it("composes existing Auth authorities without exposing provisional reads or querying PG", async () => {
-  const fixture = claimFixture();
-  const runtime = await loadDevTripCreateRuntime(environment, undefined, {
-    claimGeneralOrigin: true,
-  });
   expect(runtime).toHaveProperty("directedInviteReadPort");
   expect(runtime).toHaveProperty("claimOriginPort");
   expect(runtime).toHaveProperty("generalInvitePort");

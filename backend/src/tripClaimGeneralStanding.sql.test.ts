@@ -1,0 +1,164 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { definition } from "./__fixtures__/tripOrganizerPg";
+import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
+import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
+import { composeClaimOriginPg, composeClaimResolutionPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
+
+const modulePath = process.env.OTR_R03_PGLITE_MODULE;
+const parentPath = process.env.OTR_R03_MEMBER_SQL;
+const generalPreimage = process.env.OTR_CLAIM_GENERAL_PREIMAGE;
+const sql = (file: string) => readFile(new URL(`../sql/${file}`, import.meta.url), "utf8");
+
+it.skipIf(!modulePath || !parentPath || !generalPreimage)(
+  "uses current organizers and a verified general link through ordinary standing Claim without prior co-travel or a Trip Create receipt",
+  async () => {
+    const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
+    const { db, admin, owner, founder, trip, connection } = f;
+    const [claimant, unrelated, person, requestId] = Array.from({ length: 4 }, randomUUID);
+    const ownerScope = { actorAccountId: owner, tripId: trip };
+    const claimantScope = { actorAccountId: claimant, tripId: trip };
+    const unrelatedScope = { actorAccountId: unrelated, tripId: trip };
+    const input = { operationId: randomUUID(), expiresAt: new Date(Date.now() + 600_000).toISOString(), maxUses: 1 };
+    try {
+      await admin();
+      await db.exec(`
+        CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE ROLE otr_trip_core_v2_writer;
+        ALTER TABLE public.journey_invites ADD COLUMN role text DEFAULT 'member', ADD COLUMN invited_email text;
+        ALTER TABLE public.trip_members ADD COLUMN role text;
+        INSERT INTO public.trip_members(trip_id,user_id,role) VALUES ('${trip}','${owner}','owner');
+        ALTER TABLE public.journey_invites ENABLE ROW LEVEL SECURITY;
+        CREATE TABLE public.trip_create_receipts(trip_id uuid,request_payload jsonb);
+        CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+          SELECT current_setting('fixture.account',true)::uuid $$;
+        CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
+        INSERT INTO auth.users(id) VALUES ('${claimant}'),('${unrelated}');
+        INSERT INTO public.journey_members(id,trip_id,display_name,role,status) VALUES ('${person}','${trip}','First traveler','group_member','unlinked');
+        SET otr.auth.claim_resolution_candidate='SOURCE_ONLY_20261115';`);
+      await db.exec(await sql("tripClaimResolutionState.sql"));
+      await db.exec(await readFile(generalPreimage!, "utf8"));
+      await db.exec(await sql("tripClaimResolutionFinalize.sql"));
+      await f.applyAuthRoles();
+      const legacy = await readFile(new URL("../../supabase/migrations/20260910000100_canonical_production_baseline.sql", import.meta.url), "utf8");
+      await db.exec(definition(legacy, "accept_journey_invite"));
+      await db.exec(definition(legacy, "is_trip_owner_or_admin"));
+      const directed = await readFile(new URL("../../docs/ops/auth-c04-20261103/pg-candidate/MEMBER_CLAIM_CANDIDATE.sql", import.meta.url), "utf8");
+      await db.exec(definition(directed, "trip_directed_invite_legacy_guard"));
+      await db.exec(`
+        CREATE TRIGGER directed_invite_legacy_guard BEFORE UPDATE OR DELETE ON public.journey_invites
+          FOR EACH ROW EXECUTE FUNCTION public.trip_directed_invite_legacy_guard();
+        GRANT SELECT,UPDATE ON public.journey_invites TO authenticated;
+        CREATE POLICY legacy_read ON public.journey_invites FOR SELECT TO authenticated USING (public.is_trip_owner_or_admin(trip_id));
+        CREATE POLICY legacy_update ON public.journey_invites FOR UPDATE TO authenticated
+          USING (public.is_trip_owner_or_admin(trip_id)) WITH CHECK (public.is_trip_owner_or_admin(trip_id));
+        UPDATE public.trip_claim_resolution_policy SET enabled=true;
+        GRANT EXECUTE ON FUNCTION public.trip_claim_resolution_state(text,uuid,uuid,jsonb),
+          public.trip_claim_resolution_finalize(uuid,uuid,text),
+          public.trip_claim_general_invite_issue(uuid,uuid,uuid,timestamptz,integer) TO otr_trip_core_v2_gateway;
+        CREATE OR REPLACE FUNCTION fixture_core_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF TG_TABLE_NAME='trip_core_read_state' AND (session_user='postgres'
+            OR public.trip_claim_resolution_read_state_allowed(NEW.trip_id)) THEN RETURN NEW; END IF;
+          IF public.trip_core_member_write_allowed(TG_TABLE_NAME,TG_OP,to_jsonb(NEW),to_jsonb(OLD)) IS NOT TRUE
+          THEN RAISE EXCEPTION 'FIXTURE_GUARD_REJECTED'; END IF;
+          RETURN NEW;
+        END $$;`);
+      const issuer = composeGeneralInvitePg(connection, true)!;
+      const origin = composeClaimOriginPg(connection, true)!;
+      const claims = composeClaimResolutionPg(connection, createClaimResolutionSqlEffects(true), true)!;
+      await expect(issuer.issue(ownerScope, input)).resolves.toEqual({ status: "DENIED" });
+      await admin();
+      await db.exec(await sql("tripClaimGeneralStanding.sql"));
+      await db.exec(`UPDATE public.trip_claim_resolution_policy SET trip_id='${trip}',actors=ARRAY['${owner}'::uuid],
+        opens_at=clock_timestamp()-interval '1 minute',closes_at=clock_timestamp()+interval '1 minute',
+        general_origin_enabled=true;`);
+      await expect(issuer.issue(ownerScope, input)).resolves.toEqual({ status: "DENIED" });
+      await admin();
+      await db.exec(`UPDATE public.trip_claim_resolution_policy SET trip_id=NULL,actors='{}',opens_at=NULL,
+        closes_at=NULL,general_origin_enabled=false;`);
+      await expect(issuer.issue({ actorAccountId: founder, tripId: trip }, input))
+        .resolves.toEqual({ status: "DENIED" });
+      const issued = await issuer.issue(ownerScope, input);
+      expect(issued.status).toBe("RECORDED");
+      if (issued.status !== "RECORDED") throw Error("INVITE_NOT_ISSUED");
+      const issuedReceipt = issued.receipt;
+      expect(await issuer.issue(ownerScope, input)).toEqual(issued);
+      expect(await issuer.recover(ownerScope, input.operationId)).toEqual({ status: "FOUND", receipt: issuedReceipt });
+      expect(await issuer.recover(unrelatedScope, input.operationId)).toEqual({ status: "CONFLICT" });
+      const delivery = await issuer.delivery(ownerScope, input.operationId);
+      if (!delivery) throw Error("INVITE_NOT_DELIVERABLE");
+      expect(delivery.inviteId).toBe(issuedReceipt.inviteId);
+      await admin();
+      await db.exec(`INSERT INTO public.journey_invites(trip_id,token,created_by,is_active)
+        VALUES ('${trip}','legacy','${founder}',true);
+        SET fixture.account='${founder}'; SET SESSION AUTHORIZATION authenticated;`);
+      // The legacy original creator can still see ordinary invites, but not the purpose-bound token.
+      expect((await db.query("SELECT token FROM public.journey_invites WHERE trip_id=$1", [trip])).rows)
+        .toEqual([{ token: "legacy" }]);
+      expect((await db.query("UPDATE public.journey_invites SET is_active=false WHERE id=$1 RETURNING id", [delivery.inviteId])).rows)
+        .toEqual([]);
+      await admin();
+      await db.exec(`SET fixture.account='${claimant}'; SET SESSION AUTHORIZATION authenticated;`);
+      expect((await db.query("SELECT * FROM public.accept_journey_invite($1)", [delivery.token])).rows)
+        .toEqual([{ accepted_trip_id: null, invite_status: "invalid" }]);
+      await admin();
+      // Defense in depth if an older privileged writer reaches the row independently of RLS.
+      await expect(db.query("UPDATE public.journey_invites SET is_active=false WHERE id=$1", [delivery.inviteId]))
+        .rejects.toThrow("GENERAL_INVITE_LEGACY_MUTATION_DENIED");
+      const selection = { requestId, inviteId: delivery.inviteId, requestedPersonId: person };
+      expect(await issuer.delivery(unrelatedScope, input.operationId)).toBeNull();
+      expect(await claims.previewPendingClaim(claimantScope, selection)).toBeNull();
+      expect(await origin.verify(claimantScope, { requestId, inviteId: delivery.inviteId, purpose: "PERSON_CLAIM", token: "wrong" })).toBeNull();
+      expect(await origin.verify(claimantScope, { requestId, inviteId: delivery.inviteId, purpose: "PERSON_CLAIM", token: delivery.token }))
+        .toMatchObject({ accountId: claimant, requestId, verified: true });
+      expect(await origin.initialPersons!(unrelatedScope, { requestId, inviteId: delivery.inviteId, afterPersonId: null })).toBeNull();
+      expect(await origin.initialPersons!(claimantScope, { requestId, inviteId: delivery.inviteId, afterPersonId: null }))
+        .toMatchObject({ persons: [{ personId: person, displayName: "First traveler" }] });
+      const preview = await claims.previewPendingClaim(claimantScope, selection);
+      expect(preview?.proposedAccess).toBe("READ");
+      if (!preview) throw Error("CLAIM_PREVIEW_REQUIRED");
+      const submit = { ...selection, kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(),
+        expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true as const };
+      const pending = await claims.submitPendingClaim(claimantScope, submit);
+      expect(pending).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
+      await admin();
+      expect((await db.query("SELECT revision FROM public.trip_claim_requests WHERE request_id=$1", [requestId])).rows)
+        .toEqual([{ revision: 1 }]);
+      expect(await f.resolver(owner)).toBe(true);
+      expect((await db.query("SELECT public.trip_claim_resolution_state('request',$1,$2,$3) result",
+        [owner, trip, JSON.stringify({ requestId })])).rows[0]).toMatchObject({
+        result: { snapshot: { requestId } },
+      });
+      expect(await claims.readRequestView(ownerScope, requestId)).toMatchObject({
+        eligibleActions: ["CONFIRM", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT"],
+      });
+      expect(await claims.readRequestView(unrelatedScope, requestId)).toBeNull();
+      const confirm = { kind: "RESOLVE_CLAIM_REQUEST" as const, requestId, expectedRevision: 1,
+        operationId: randomUUID(), decision: { kind: "CONFIRM" as const } };
+      expect(await claims.resolveClaimRequest(unrelatedScope, confirm)).toEqual({ status: "DENIED" });
+      await admin();
+      const statement = "SELECT revision,access_revision FROM public.trip_core_read_state WHERE trip_id=$1";
+      const [beforeLink] = (await db.query<{ revision: number; access_revision: number }>(statement, [trip])).rows;
+      const linked = await claims.resolveClaimRequest(ownerScope, confirm);
+      expect(linked).toMatchObject({ status: "RECORDED", receipt: { outcome: "LINKED", effects: { linkedPersonId: person } } });
+      expect(await claims.resolveClaimRequest(ownerScope, confirm)).toEqual(linked);
+      if (linked.status !== "RECORDED") throw Error("CLAIM_LINK_REQUIRED");
+      expect(await claims.recoverOperation(ownerScope, { requestId, operationId: confirm.operationId, intentDigest: linked.receipt.intentDigest }))
+        .toEqual({ status: "FOUND", receipt: linked.receipt });
+      expect(await issuer.delivery(ownerScope, input.operationId)).toBeNull();
+      expect(await origin.verify(unrelatedScope, { requestId: randomUUID(), inviteId: delivery.inviteId,
+        purpose: "PERSON_CLAIM", token: delivery.token })).toBeNull();
+      await admin();
+      expect((await db.query("SELECT user_id,status FROM public.journey_members WHERE id=$1", [person])).rows)
+        .toEqual([{ user_id: claimant, status: "linked" }]);
+      expect((await db.query("SELECT used_count,is_active FROM public.journey_invites WHERE id=$1", [delivery.inviteId])).rows)
+        .toEqual([{ used_count: 1, is_active: false }]);
+      expect((await db.query("SELECT count(*)::int AS n FROM public.trip_claim_provisional_grants")).rows).toEqual([{ n: 0 }]);
+      expect((await db.query(statement, [trip])).rows)
+        .toEqual([{ revision: beforeLink.revision + 1, access_revision: beforeLink.access_revision + 1 }]);
+    } finally {
+      await f.db.close();
+    }
+  },
+);
