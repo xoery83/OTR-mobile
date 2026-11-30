@@ -8,12 +8,18 @@ import {
 } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
+import { isDevTripInvitationEnvironment, readDevTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
+import { UiTextInput } from "@/ui/forms";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 type Intake = Awaited<ReturnType<typeof readNativeDirectedInvitePorts>>["generalClaimIntake"];
 type Entry = NonNullable<Awaited<ReturnType<Intake["continuationReference"]>>>;
+const pasteErrorLabel = {
+  invalid: "people.pendingClaim.invalidLink",
+  unavailable: "people.claimResolution.unavailable",
+} as const;
 
 export default function OpenTripInvitationRoute() {
   useUiLocale();
@@ -34,6 +40,14 @@ export default function OpenTripInvitationRoute() {
     accountLabel?: string;
   } | null>(null);
   const opening = useRef(false);
+  const focusEpoch = useRef(0);
+  const [link, setLink] = useState("");
+  const [linkError, setLinkError] = useState<
+    (typeof pasteErrorLabel)[keyof typeof pasteErrorLabel] | null
+  >(null);
+  const pasteAvailable = isDevTripInvitationEnvironment(
+    process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT,
+  );
   useFocusEffect(useCallback(() => {
     let active = true;
     setView(null);
@@ -51,11 +65,43 @@ export default function OpenTripInvitationRoute() {
     })().catch(() => {
       if (active && visibleScope.current === scope && scope.generation === getAccountGeneration()) setView({ scope, entry: null });
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      focusEpoch.current++;
+      setLink("");
+      setLinkError(null);
+    };
   }, [scope]));
 
   const current = view?.scope === scope ? view : null;
   const entry = current?.entry;
+  async function pasteLink() {
+    if (!pasteAvailable || opening.current || !isCurrent()) return;
+    setLinkError(null);
+    const source = readDevTripInvitationUrl(link.trim());
+    setLink("");
+    if (!source) { setLinkError(pasteErrorLabel.invalid); return; }
+    opening.current = true;
+    const submission = focusEpoch.current;
+    const current = () => submission === focusEpoch.current && isCurrent();
+    try {
+      const { generalClaimIntake } = await readNativeDirectedInvitePorts();
+      if (!current()) return;
+      const reference = await generalClaimIntake.capture(source, current);
+      if (current())
+        router.replace({ pathname: "/trip-invitations/link", params: { requestId: reference.requestId } });
+    } catch (caught) {
+      if (current()) {
+        const code = caught instanceof Error ? caught.message : null;
+        if (code === "GENERAL_INTAKE_PENDING") {
+          router.replace({ pathname: "/trip-invitations/link", params: { pending: "1" } });
+        } else {
+          setLinkError(code === "GENERAL_INTAKE_INVALID" ? pasteErrorLabel.invalid : pasteErrorLabel.unavailable);
+        }
+      }
+    } finally { opening.current = false; }
+  }
+
   async function open() {
     if (!entry || opening.current || !isCurrent()) return;
     if (!current?.accountLabel) {
@@ -118,7 +164,29 @@ export default function OpenTripInvitationRoute() {
                 onPress={() => { void discard(); }} />
             </>
           ) : (
-            <UiText>{t(current ? "people.claimResolution.unavailable" : "people.claimResolution.loading")}</UiText>
+            current && pasteAvailable ? (
+              <>
+                {scope.invalid || scope.pending || linkError ? (
+                  <UiText accessibilityLiveRegion="polite">
+                    {t(linkError ?? (scope.pending ? "people.pendingClaim.previousLink" : "people.pendingClaim.invalidLink"))}
+                  </UiText>
+                ) : null}
+                <UiTextInput
+                  accessibilityLabel={t("people.pendingClaim.linkInput")}
+                  placeholder={t("people.pendingClaim.linkInput")}
+                  value={link}
+                  onChangeText={setLink}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  secureTextEntry
+                  maxLength={24576}
+                  onSubmitEditing={() => { void pasteLink(); }}
+                />
+                <UiButton label={t("people.pendingClaim.openLink")} disabled={!link.trim()}
+                  onPress={() => { void pasteLink(); }} />
+              </>
+            ) : <UiText>{t(current ? "people.claimResolution.unavailable" : "people.claimResolution.loading")}</UiText>
           )}
         </UiSection>
       </SheetRoutePanel>

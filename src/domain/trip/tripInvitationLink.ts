@@ -20,3 +20,19 @@ export function shareTripInvitationUrl(
     ? `${devTripInvitationOrigin}${tripInvitationPath}#${values}`
     : `otrmobile://${tripInvitationPath}?${values}`;
 }
+
+export function readTripInvitationParameters(value: string) {
+  const params = new URLSearchParams(value);
+  const tripId = params.get("tripId");
+  const inviteId = params.get("inviteId");
+  const token = params.get("token");
+  if (!tripId || !inviteId || !token || [...params.keys()].length !== 3 ||
+      ["tripId", "inviteId", "token"].some(key => params.getAll(key).length !== 1))
+    return null;
+  return { tripId, inviteId, token, purpose: "PERSON_CLAIM" as const };
+}
+
+export function readDevTripInvitationUrl(value: string) {
+  const prefix = `${devTripInvitationOrigin}${tripInvitationPath}#`;
+  return value.startsWith(prefix) ? readTripInvitationParameters(value.slice(prefix.length)) : null;
+}

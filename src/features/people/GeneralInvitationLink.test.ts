@@ -74,3 +74,13 @@ it.each([
   expect(await redirectSystemPath({ path, initial: false })).toBe("/trip-invitations/link?invalid=1");
   expect(capture).not.toHaveBeenCalled();
 });
+
+it("parses the same HTTPS fragment for manual paste without accepting native schemes or extra fields", async () => {
+  const { readDevTripInvitationUrl, shareTripInvitationUrl } = await import("@/domain/trip/tripInvitationLink");
+  const input = { tripId: randomUUID(), inviteId: randomUUID(), token: "test#token&value" };
+  const value = shareTripInvitationUrl(input, "https://api-dev.xoery.art", "dev");
+  expect(readDevTripInvitationUrl(value)).toEqual({ ...input, purpose: "PERSON_CLAIM" });
+  expect(readDevTripInvitationUrl(shareTripInvitationUrl(input, undefined, undefined))).toBeNull();
+  expect(readDevTripInvitationUrl(value + "&next=https%3A%2F%2Fexample.invalid")).toBeNull();
+  expect(readDevTripInvitationUrl(value + "&token=duplicate")).toBeNull();
+});

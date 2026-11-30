@@ -62,11 +62,13 @@ export function createGeneralClaimIntake(
         return { reference: ref(saved), requiresAccountConfirmation: false };
       });
     },
-    capture(input: z.infer<typeof source>) {
+    capture(input: z.infer<typeof source>, admit?: () => boolean) {
       return withAccountApplyGate(async () => {
+        if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         const parsed = source.safeParse(input);
         if (!parsed.success || verificationBytes(parsed.data) > 8192) throw Error("GENERAL_INTAKE_INVALID");
         const saved = await read();
+        if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         if (saved) {
           if (saved.tripId !== parsed.data.tripId || saved.inviteId !== parsed.data.inviteId || saved.token !== parsed.data.token)
             throw Error("GENERAL_INTAKE_PENDING");

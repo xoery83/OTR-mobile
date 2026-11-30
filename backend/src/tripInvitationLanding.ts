@@ -44,11 +44,11 @@ export function tripInvitationLanding(request: Request, url: URL): Response | nu
   const zh = /^zh\b/i.test(request.headers.get("Accept-Language") ?? "");
   const copy = zh ? {
     lang: "zh-Hans", title: "行程邀请", button: "复制邀请链接",
-    hint: "安装 OTR Mobile 后，可在备忘录或聊天中点开邀请链接。",
+    hint: "如果链接未打开 OTR Mobile，请复制链接，然后在应用中打开「设置」→「打开邀请链接」，粘贴后继续。",
     copied: "已复制链接。", fallback: "请通过浏览器的分享菜单复制链接。",
   } : {
     lang: "en", title: "Trip invitation", button: "Copy invitation link",
-    hint: "With OTR Mobile installed, open the invitation from an app such as Notes or Messages.",
+    hint: "If the link does not open OTR Mobile, copy it. In the app, go to Settings → Open invitation link and paste it to continue.",
     copied: "Link copied.", fallback: "Use your browser’s share menu to copy the link.",
   };
   return new Response(request.method === "HEAD" ? null : `<!doctype html>

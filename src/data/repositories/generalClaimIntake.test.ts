@@ -125,3 +125,17 @@ it("accepts a second invitation after safely releasing the original", async () =
   await intake.cancel(f.context, original.requestId);
   await expect(intake.capture(next)).resolves.toMatchObject({ inviteId: next.inviteId });
 });
+
+it("does not reserve a device slot for a manual paste invalidated during the secure read", async () => {
+  const f = await fixture();
+  const intake = f.open();
+  let focused = true;
+  f.storage.getItem.mockImplementationOnce(async () => {
+    focused = false;
+    return null;
+  });
+  await expect(intake.capture(f.input, () => focused)).rejects.toThrow("GENERAL_INTAKE_CANCELLED");
+  expect(f.storage.setItem).not.toHaveBeenCalled();
+  expect(f.verify).not.toHaveBeenCalled();
+  await expect(intake.capture(f.input)).resolves.toMatchObject({ inviteId: f.input.inviteId });
+});

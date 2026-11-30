@@ -1,3 +1,4 @@
+import { isDevTripInvitationEnvironment } from "@/domain/trip/tripInvitationLink";
 import { AppleAccountConnection } from "@/features/auth/AppleAccountConnection";
 import {
   getUiAppearancePreference,
@@ -109,6 +110,13 @@ export default function SettingsRoute() {
           label={t(kind === "GUEST" ? "navigation.signIn" : "settings.manageAccount")}
           onPress={() => router.push(kind === "GUEST" ? "/foundation" : "/account")}
         />
+        {isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT) ? (
+          <SettingRow
+            icon="link"
+            label={t("people.pendingClaim.openLink")}
+            onPress={() => router.push("/trip-invitations/link")}
+          />
+        ) : null}
         <SettingRow
           icon="link"
           label={t("capture.composer.aiTitle")}
