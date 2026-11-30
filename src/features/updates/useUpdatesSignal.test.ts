@@ -201,6 +201,25 @@ it("background invalidates pending refresh and foreground reacquires normal scop
   expect(SignalHarness()).toBe(1);
 });
 
+it("foreground reacquires unread without waiting for polling after an invalidated read", async () => {
+  SignalHarness();
+  await flush();
+  expect(SignalHarness()).toBe(3);
+
+  const pending = deferred();
+  s.signal.mockImplementationOnce(() => pending.promise);
+  await vi.advanceTimersByTimeAsync(2000);
+  s.appChange!("background");
+  s.signal.mockResolvedValue({ coverage: "COMPLETE", unreadActionableCards: 1 });
+  s.appChange!("active");
+  await flush();
+  expect(SignalHarness()).toBeNull();
+
+  pending.resolve({ coverage: "COMPLETE", unreadActionableCards: 99 });
+  await flush();
+  expect(SignalHarness()).toBe(1);
+});
+
 it("background clears old positive signal and foreground stays unknown until a fresh owning result", async () => {
   SignalHarness();
   await flush();

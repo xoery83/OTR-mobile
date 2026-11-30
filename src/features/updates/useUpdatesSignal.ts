@@ -194,6 +194,7 @@ export function useUpdatesSignal(
       ++request;
       if (current()) setObserved({ owner, count: null });
       if (active) {
+        refreshAgain = running;
         void refreshImport();
         void refresh();
       }
