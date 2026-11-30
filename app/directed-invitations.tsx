@@ -1,11 +1,12 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { Stack, router } from "expo-router";
+import { Stack, router, useFocusEffect, useNavigation } from "expo-router";
 import { ScrollView } from "react-native";
 import {
   readNativeDirectedInvitePorts,
@@ -36,6 +37,7 @@ type Entry = {
 // Opening is read-only; each selected invitation is qualified again by the normal request page.
 export default function IncomingInvitationsRoute() {
   useUiLocale();
+  const navigation = useNavigation();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -82,7 +84,13 @@ export default function IncomingInvitationsRoute() {
   }, [generation, reload]);
   const current = failed !== generation && entry?.scope.generation === generation ? entry : null;
   const latest = useRef(settled);
-  const selecting = useRef<typeof settled>(null);
+  const selecting = useRef<{ settled: NonNullable<typeof settled> } | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (!selecting.current) return;
+    selecting.current = null;
+    latest.current = null;
+    setReload((value) => value + 1);
+  }, []));
   useLayoutEffect(() => {
     latest.current = checking || !current ? null : settled;
     return () => {
@@ -94,19 +102,28 @@ export default function IncomingInvitationsRoute() {
     setReload((value) => value + 1);
   }
   async function open(reference: IncomingInvitationReference) {
-    if (!current || !settled || latest.current !== settled || selecting.current === settled) return;
-    selecting.current = settled;
+    if (!current || !settled || latest.current !== settled ||
+        selecting.current?.settled === settled || !navigation.isFocused()) return;
+    const action = { settled };
+    selecting.current = action;
+    const canOpen = () => selecting.current === action &&
+      latest.current === settled && navigation.isFocused();
+    let handedOff = false;
     try {
       await assertAccountRequestContext(current.scope, requireAdoptedUserId);
-      if (latest.current !== settled) return;
+      if (!canOpen()) return;
       await current.ports.selection.select(current.scope, reference);
       await assertAccountRequestContext(current.scope, requireAdoptedUserId);
-      if (latest.current === settled)
-        router.push({ pathname: "/pending-claim", params: reference });
+      if (!canOpen()) return;
+      router.push({ pathname: "/pending-claim", params: reference });
+      handedOff = true;
     } catch {
-      if (latest.current === settled && generation === getAccountGeneration()) setFailed(generation);
+      if (canOpen() && generation === getAccountGeneration()) {
+        latest.current = null;
+        setFailed(generation);
+      }
     } finally {
-      if (selecting.current === settled) selecting.current = null;
+      if (!handedOff && selecting.current === action) selecting.current = null;
     }
   }
   async function showAll() {
