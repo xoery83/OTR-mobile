@@ -78,6 +78,8 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       if (preimage === "prior-origin") {
         for (const drift of [
           { sql: "ALTER TABLE public.trip_claim_origin_bindings DISABLE ROW LEVEL SECURITY", error: "CLAIM_GENERAL_ORIGIN_TABLE_PREIMAGE" },
+          { sql: "ALTER TABLE public.trip_claim_origin_bindings ALTER COLUMN source_fingerprint DROP NOT NULL", error: "CLAIM_GENERAL_ORIGIN_TABLE_PREIMAGE" },
+          { sql: "ALTER TABLE public.trip_claim_origin_bindings ADD CONSTRAINT fixture_drift CHECK (length(source_fingerprint)>0) NOT VALID", error: "CLAIM_GENERAL_ORIGIN_TABLE_PREIMAGE" },
           { sql: "ALTER FUNCTION public.trip_claim_origin_verify(uuid,uuid,uuid,uuid,text) SECURITY INVOKER", error: "CLAIM_GENERAL_ORIGIN_ROUTINE_PREIMAGE" },
           { sql: "GRANT EXECUTE ON FUNCTION public.trip_claim_general_origin_fact(uuid,uuid,uuid) TO otr_trip_core_v2_gateway", error: "CLAIM_GENERAL_ORIGIN_ROUTINE_PREIMAGE" },
         ]) {

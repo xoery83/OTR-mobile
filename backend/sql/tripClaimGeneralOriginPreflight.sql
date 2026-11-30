@@ -4,8 +4,8 @@ DECLARE expected record; actual text; original_path text:=current_setting('searc
 BEGIN
  PERFORM set_config('search_path','pg_catalog',true);
  FOR expected IN SELECT * FROM (VALUES
-   ('public.trip_claim_general_invite_purposes','05a31855ef542c4cd7919ebd964b0b90cf8beb53c9004ce3e6e1d86c4372b886'),
-   ('public.trip_claim_origin_bindings','7931ecb4afeb90cb174441a6c8baba2e2a8cb73872dc758f7ee2b5a21a603c4a')
+   ('public.trip_claim_general_invite_purposes','ed1f7db15a6e5fb5bec6203916f2f6b4f7b2aee0a0be691521b1805978b06e35'),
+   ('public.trip_claim_origin_bindings','73b4d486ace0437777a3e846377c3c5b282ce1fa5074774f2b98265c99d4b11a')
  ) AS tables(name,proof)
  LOOP
   SELECT encode(sha256(convert_to(jsonb_build_object(
@@ -13,12 +13,15 @@ BEGIN
        a.attnotnull,pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum)
      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
      WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),
+   -- PostgreSQL versions differ in whether they also list NOT NULL in pg_constraint.
+   -- The column projection above already checks attnotnull.
    'constraints', (SELECT jsonb_agg(pg_get_constraintdef(k.oid) ORDER BY pg_get_constraintdef(k.oid))
-     FROM pg_constraint k WHERE k.conrelid=c.oid AND k.convalidated)
+     FROM pg_constraint k WHERE k.conrelid=c.oid AND k.contype<>'n')
   )::text,'UTF8')),'hex')
   INTO actual FROM pg_class c WHERE c.oid=to_regclass(expected.name)
     AND c.relkind='r' AND c.relpersistence='p' AND c.relowner='postgres'::regrole
     AND c.relrowsecurity AND NOT c.relforcerowsecurity
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid AND NOT k.convalidated)
     AND NOT EXISTS (SELECT 1 FROM pg_policy q WHERE q.polrelid=c.oid)
     AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal)
     AND NOT EXISTS (
