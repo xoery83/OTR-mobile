@@ -33,3 +33,11 @@ it("sanitizes the two-slash native form and does not pass a relative URL bearer 
     .toBe(`/trip-invitations/link?requestId=${requestId}`);
   expect(capture).toHaveBeenCalledTimes(2);
 });
+
+it.each(["x/..", "x/%2e%2e"])("sanitizes a link Expo resolves through %s", async subtree => {
+  const tripId = randomUUID(), inviteId = randomUUID(), requestId = randomUUID();
+  capture.mockClear().mockResolvedValueOnce({ tripId, inviteId, requestId });
+  const path = `otrmobile:///trip-invitations/${subtree}/link?tripId=${tripId}&inviteId=${inviteId}&token=opaque`;
+  expect(await redirectSystemPath({ path, initial: false })).toBe(`/trip-invitations/link?requestId=${requestId}`);
+  expect(capture).toHaveBeenCalledOnce();
+});

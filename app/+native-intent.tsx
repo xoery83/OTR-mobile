@@ -1,13 +1,16 @@
 export async function redirectSystemPath({ path }: { path: string; initial: boolean }) {
   try {
     const [pathname, query] = path.split(/[?#]/, 2);
-    const route = decodeURIComponent(pathname
+    const segments = decodeURIComponent(pathname
       .replace(/^https?:\/\/[^/]+/i, "")
-      .replace(/^[a-z][a-z0-9+.-]*:\/\//i, ""))
-      .replace(/\/{2,}/g, "/")
-      .replace(/^\/+|\/+$/g, "");
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")).split("/");
+    const route: string[] = [];
+    for (const segment of segments) {
+      if (segment === "..") route.pop();
+      else if (segment && segment !== ".") route.push(segment);
+    }
     // Other launch URLs keep Expo Router's existing handling.
-    if (route !== "trip-invitations/link") return path;
+    if (route.join("/") !== "trip-invitations/link") return path;
     if (!query) return "/trip-invitations/link";
     const params = new URLSearchParams(query);
     const tripId = params.get("tripId");
