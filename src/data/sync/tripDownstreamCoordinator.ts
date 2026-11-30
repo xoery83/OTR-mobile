@@ -96,6 +96,10 @@ type Dependencies = {
   scope(): Promise<AccountScope | null>;
   account(): Promise<string>;
   discover(scope: AccountScope): Promise<string[]>;
+  accessLoss?: {
+    retainedTripIds(scope: AccountScope): Promise<string[]>;
+    observe(context: AccountRequestContext): Promise<boolean>;
+  };
   version?(scope: AccountScope, tripId: string): Promise<string>;
   pullAfterClaim?(context: AccountRequestContext): Promise<number>;
   pull(
@@ -120,6 +124,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
   let versionGeneration = 0;
   const now = deps.now ?? Date.now;
   let tail = Promise.resolve();
+  const readKey = (scope: AccountScope, id: string) => `${scope.generation}:${scope.accountId}:${id}`;
   const serial = (work: () => Promise<void>) => {
     const run = tail.then(work);
     tail = run.catch(() => undefined);
@@ -133,7 +138,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
     isCurrent?: () => boolean,
   ) {
     await assertAccountRequestContext(scope, deps.account);
-    const key = `${scope.generation}:${scope.accountId}:${id}`;
+    const key = readKey(scope, id);
     for (const [prior, state] of reads)
       if (!prior.startsWith(`${scope.generation}:${scope.accountId}:`) && !state.running)
         reads.delete(prior);
@@ -220,7 +225,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
     );
   }
   async function discover(scope: AccountScope, foreground?: () => boolean) {
-    let ids: string[] = [];
+    let ids: string[] | undefined;
     await run(
       scope,
       "discovery",
@@ -233,6 +238,36 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       foreground,
     );
     return ids;
+  }
+  async function reconcileMissing(scope: AccountScope, ids: string[], isCurrent?: () => boolean) {
+    const accessLoss = deps.accessLoss;
+    if (!accessLoss || (isCurrent && !isCurrent())) return;
+    try {
+      const retained = await accessLoss.retainedTripIds(scope);
+      await assertAccountRequestContext(scope, deps.account);
+      const listed = new Set(ids);
+      let next: { tripId: string; due: number } | undefined;
+      // One eligible observation per successful Discovery. Earliest due first so a
+      // Trip that keeps returning no proof cannot starve other retained Trips.
+      const nowAtScan = now();
+      for (const tripId of retained) {
+        if (listed.has(tripId)) continue;
+        const state = reads.get(readKey(scope, `access-loss:${tripId}`));
+        const due = state?.next ?? 0;
+        if (!state?.running && due <= nowAtScan && (!next || due < next.due))
+          next = { tripId, due };
+      }
+      if (!next) return;
+      const { tripId } = next;
+      await run(scope, `access-loss:${tripId}`, async () => {
+        const revoked = await accessLoss.observe({ ...scope, tripId });
+        await assertAccountRequestContext(scope, deps.account);
+        if (revoked) deps.notify(scope, [tripId], true);
+      }, false, isCurrent);
+    } catch {
+      // No proof means the cache survives; ordinary Discovery has already completed.
+      await assertAccountRequestContext(scope, deps.account);
+    }
   }
   async function readAfterClaim(context: AccountRequestContext) {
     let discoveryConfirmed = false;
@@ -294,12 +329,20 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       versionGeneration += 1;
       for (const state of reads.values()) delete state.version;
     },
-    async discovery() {
+    async discovery(focused?: AccountRequestContext, isCurrent?: () => boolean) {
       const scope = await deps.scope();
-      if (scope) await discover(scope);
+      if (!scope) return;
+      const ids = await discover(scope);
+      if (focused?.accountId === scope.accountId && focused.generation === scope.generation &&
+          (!isCurrent || isCurrent())) {
+        await trip(scope, focused.tripId, false, isCurrent);
+      }
+      if (ids) await reconcileMissing(scope, ids);
     },
     async foregroundDiscovery(scope: AccountScope, isCurrent: () => boolean) {
-      if (isCurrent()) await discover(scope, isCurrent);
+      if (!isCurrent()) return;
+      const ids = await discover(scope, isCurrent);
+      if (ids) await reconcileMissing(scope, ids, isCurrent);
     },
     async invalidate(context: AccountRequestContext) {
       await assertAccountRequestContext(context, deps.account);
@@ -330,6 +373,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       if (!scope) return;
       // Do not hold the serial read lane while enqueueing its individual Trip reads.
       const ids = await discover(scope);
+      if (!ids) return;
       for (const id of ids) {
         try {
           await trip(scope, id);
@@ -337,6 +381,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
           await assertAccountRequestContext(scope, deps.account);
         }
       }
+      await reconcileMissing(scope, ids);
     },
   };
 }
@@ -386,6 +431,19 @@ async function nativeCoordinator() {
     import("expo-network"),
     import("./ledgerOperationalSync"),
   ]);
+  async function readCoreCache() {
+    const [
+      { readInitializedDatabase },
+      { createTripCoreV2Repository },
+      { tripCoreSha256Hex },
+    ] = await Promise.all([
+      import("../db/database"),
+      import("../repositories/tripCoreV2Repository"),
+      import("../repositories/tripCoreSha256"),
+    ]);
+    return createTripCoreV2Repository(await readInitializedDatabase(), requireAdoptedUserId, tripCoreSha256Hex);
+  }
+
   coordinator ??= createTripDownstreamCoordinator({
     account: requireAdoptedUserId,
     async scope() {
@@ -438,24 +496,36 @@ async function nativeCoordinator() {
         .filter((row) => row.remoteListed)
         .map((row) => row.id);
     },
+    accessLoss: {
+      async retainedTripIds(scope) {
+        const { scope: retained, tripIds } = await (await readCoreCache()).acceptedTripIds();
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+        if (retained.generation !== scope.generation || retained.accountId !== scope.accountId)
+          throw Error("TRIP_DOWNSTREAM_NOT_CURRENT");
+        return tripIds;
+      },
+      async observe(context) {
+        const [core, { createMemberAccessLossAdapter }] = await Promise.all([
+          readCoreCache(),
+          import("../api/memberAccessLossAdapter"),
+        ]);
+        const result = await createMemberAccessLossAdapter(requireAdoptedUserId, core, {
+          timeoutMs: 20_000,
+        })(context);
+        return result.status === "ACCESS_REVOKED";
+      },
+    },
     async pullAfterClaim(context) {
       const [
-        { readInitializedDatabase },
-        { createTripCoreV2Repository },
+        core,
         { createCoreV2Transport },
         { tripCoreSha256Hex },
       ] = await Promise.all([
-        import("../db/database"),
-        import("../repositories/tripCoreV2Repository"),
+        readCoreCache(),
         import("../api/tripCoreV2Transport"),
         import("../repositories/tripCoreSha256"),
       ]);
       await assertAccountRequestContext(context, requireAdoptedUserId);
-      const core = createTripCoreV2Repository(
-        await readInitializedDatabase(),
-        requireAdoptedUserId,
-        tripCoreSha256Hex,
-      );
       const collection = await createCoreV2Transport(
         requireAdoptedUserId,
         tripCoreSha256Hex,
@@ -474,23 +544,16 @@ async function nativeCoordinator() {
     },
     async pull(scope, tripId) {
       const [
-        { readInitializedDatabase },
-        { createTripCoreV2Repository },
+        core,
         { createCoreV2Transport },
         { tripCoreSha256Hex },
         { createMemberAccessLossAdapter },
       ] = await Promise.all([
-        import("../db/database"),
-        import("../repositories/tripCoreV2Repository"),
+        readCoreCache(),
         import("../api/tripCoreV2Transport"),
         import("../repositories/tripCoreSha256"),
         import("../api/memberAccessLossAdapter"),
       ]);
-      const core = createTripCoreV2Repository(
-        await readInitializedDatabase(),
-        requireAdoptedUserId,
-        tripCoreSha256Hex,
-      );
       const context = { ...scope, tripId };
       const result = await refreshCoreDownstream(
         core,
@@ -533,9 +596,7 @@ export async function refreshFocusedTripDiscovery(isActive: () => boolean) {
 export async function refreshForegroundTripReads() {
   const read = await nativeCoordinator();
   const target = foregroundTrip;
-  await read.discovery();
-  if (target && foregroundTrip === target)
-    await read.trip(target.tripId, target, () => foregroundTrip === target);
+  await read.discovery(target ?? undefined, () => foregroundTrip === target);
 }
 export async function refreshTripFromCloud(tripId: string) {
   await (await nativeCoordinator()).trip(tripId);
