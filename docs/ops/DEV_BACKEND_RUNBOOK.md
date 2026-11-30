@@ -11,14 +11,50 @@ Service/container: `backend` / `otr-dev-backend`
 Always pass `-f deploy/dev-backend/compose.yml`; without it, Compose may discover the
 unrelated `/opt/otr` AI/media project.
 
-## Standard shared Mobile DEV execution
+## Routine incremental Shared DEV releases
 
-An approved routine task can use the existing authorized DEV identities
-throughout release, authorized migration, synthetic QA and rollback. The
-closed software release uses the Host Writer and is independent of CP14.
-Historical finite-window procedures below retain their original scope.
+Shared DEV uses the normal incremental release path. Routine Backend, Gateway
+and MCP fixes and performance changes can ship within existing DEV authority
+without a separate Owner approval for each update. Reuse GitHub, the Hetzner
+Host Writer, Docker, Supabase and the existing deploy and rollback scripts.
+Automate repeatable build, checks and readback in those scripts. The unified
+integration and historical finite-window procedures apply only to their
+recorded releases.
 
-### Closed Backend release
+For a software-only change:
+
+1. Take the reviewed change from Main. Run the affected tests and build only
+   the affected service or packaged runtime artifact.
+2. Record the deployed version and retain the previous stable image and its
+   configuration, or the original container and mounted artifact for a
+   file-only replacement. Under the existing Writer, use the service's current
+   deploy script to replace only the affected image or artifact.
+3. Check the deployed version and health, then verify the affected formal API
+   using its ordinary authorization and an existing appropriate account.
+   For performance changes record equivalent before and after measurements.
+   If the release fails its checks, restore the retained version and verify
+   service recovery. Reconcile an uncertain result before retrying.
+4. Record the deployed version, check results and rollback reference. Remove
+   superseded images, build cache and temporary artifacts only after checking
+   that no active service or retained rollback uses them. Preserve release
+   evidence and durable data.
+
+Software-only releases require no database backup, restore exercise or SQL
+qualification. Schema changes, data migrations, grants and database policies
+follow the database section, including migrations that run at service startup.
+Physical-device business acceptance runs on its own schedule.
+
+PR #11 was the first incremental release under this workflow. It deployed
+only the Capture artifact. Health and both ordinary Forms QA reads passed,
+and the previous stable container and artifact remained available. The single
+matched Capabilities sample decreased from 26.351 s to 22.807 s. People
+increased from 9.940 s to 10.985 s.
+
+Database changes follow the risk-based migration section below. Production,
+expanded authority and new Provider spend retain their existing approval
+boundaries. Beta and TestFlight releases require Owner approval.
+
+### Existing closed Backend image procedure
 
 Prepare an immutable packet in a private directory. Bind the DEV project,
 source commit, unique 32-hex execution ID, Linux amd64 image ID, archive size
@@ -47,7 +83,7 @@ second Agent approval, human clock window or historical QA Attempt prerequisite
 in this entry. Existing technical deadlines, exclusive Writer, hashes,
 preimages, healthy rollback and protected runtime checks remain.
 
-### Database migration and CP14
+### Risk-based database migration and CP14
 
 Root2 uses the existing guarded linked DEV PostgreSQL transport
 ([SqlTransport](../../scripts/import/universal_scope_close.py)) under the same
@@ -69,11 +105,12 @@ have run, preserve new data and original receipts. Use an independently verified
 same-SQL software fallback for a fault it covers, or repair forward from the
 preserved state.
 
-Keep the encrypted database backup and isolated restore evidence for disaster
-recovery, with the decryption reference stored separately. Routine compatible
-releases can reuse validated backup evidence whose scope remains applicable.
-Refresh and exercise the backup when that evidence no longer covers the
-recovery needs, and follow the recovery conditions in the approved release.
+Size the backup and rollback work to the database change. A compatible
+transaction with a verified inverse can reuse the existing encrypted backup
+and restore evidence when its scope and recovery point cover the affected
+data. Take a fresh backup or exercise restoration when the risk or recovery
+needs require it. Reuse the established backup and isolated restore procedure.
+Keep the recovery reference separate and retain original operation receipts.
 
 #### Standard Shared DEV PostgreSQL backup
 
@@ -142,10 +179,9 @@ Hosted historical records remain68. Installed catalog/hash/provenance and bounde
 fixtures are recorded in [forward record](../../supabase/dev-forward/r3-v1/README.md)
 and [execution report](../architecture/OTR_R3_SAME_PROJECT_DEV_REBUILD_REPORT.md).
 
-This closure authorizes documentation only: no restart/build/deploy or Hosted write.
-Operational commands below are existing procedures, requiring their applicable
-Owner authorization. Historical CP15B/Server84 sections are future reference;
-R3 has not activated OPEN/discovery or providers. All relevant gates remain CLOSED.
+The R3 closure only records that checkpoint. Routine Shared DEV updates use
+the incremental workflow above. Historical CP15B/Server84 sections retain
+their original closed scope and activation requirements.
 
 Old device outboxes stay quarantined; do not replay/wipe/reset/logout/rebind or
 re-enable clients under this acceptance. Device first-sync acceptance is a separate
@@ -175,7 +211,11 @@ Expected server env names: `OTR_DEV_SUPABASE_URL`,
 `OTR_DEV_SUPABASE_PUBLISHABLE_KEY`, `OTR_DEV_SUPABASE_SECRET_KEY`, and
 `OTR_DEV_BACKEND_PORT`. Never print or commit their values.
 
-## Update
+## Update a Compose-managed Backend
+
+Use this entry for a Backend already managed by this Compose definition. For
+an active guarded Host deployment, use its existing deploy and rollback
+controller.
 
 Replace `/opt/otr/dev-backend/source` with a clean canonical source snapshot, then:
 
@@ -186,8 +226,10 @@ docker compose -f deploy/dev-backend/compose.yml up -d backend
 curl --fail https://api-dev.xoery.art/health
 ```
 
-Rollback by restoring the previous source snapshot and rebuilding only `backend`.
-Do not reboot the host, run the root `/opt/otr` Compose project, or touch Production.
+Before updating, retain a reference to the previous stable image and the
+configuration needed to run it. Restore that image and configuration on
+rollback and repeat the health check and affected formal API probe. Restrict
+Compose operations to this file and the affected service.
 
 ## CP15B-LIVE-W — CLOSED; future LIVE-1 prerequisites
 
