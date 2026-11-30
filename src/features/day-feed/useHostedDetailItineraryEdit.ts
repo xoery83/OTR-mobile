@@ -5,7 +5,7 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import type { ManualItineraryFamily } from "./ManualItineraryContent";
 import {
-  hostedManualItineraryEnabled, readManualItinerary, releaseManualItinerary,
+  readManualItinerary, releaseManualItinerary,
   stageManualItinerary, type DetailEditorPresentation, type HostedManualItinerary,
 } from "./hostedManualItinerary";
 
@@ -28,7 +28,7 @@ export function useHostedDetailItineraryEdit(
     onSaved: DetailEditorPresentation["onSaved"],
     allowJourneyRetarget = false,
   ) => {
-    if (!hostedImportEnabled || !hostedManualItineraryEnabled) return false;
+    if (!hostedImportEnabled) return false;
     const originCurrent = () => {
       const params = navigation.getState()?.routes.find(candidate => candidate.key === route.key)?.params;
       return !!params && "tripId" in params && params.tripId === tripId &&

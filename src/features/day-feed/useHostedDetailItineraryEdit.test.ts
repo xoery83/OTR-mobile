@@ -26,10 +26,6 @@ vi.mock("react", async original => ({
 vi.mock("@/features/capture/hostedImport", () => ({
   get hostedImportEnabled() { return state.enabled; },
 }));
-vi.mock("./hostedManualItinerary", async original => ({
-  ...await original<typeof import("./hostedManualItinerary")>(),
-  get hostedManualItineraryEnabled() { return state.enabled; },
-}));
 
 beforeEach(() => {
   state.cleanup?.();
@@ -71,7 +67,7 @@ it("opens exactly the already-qualified item and reuses a pending invocation", (
   releaseManualItinerary(invocation);
 });
 
-it("retains the old editor flag-off and suppresses stale entries while flag-on", () => {
+it("retains the old editor when the shared host is disabled and suppresses stale entries", () => {
   const open = useHostedDetailItineraryEdit("P1", "test-trip", "test-item", getAccountGeneration());
   state.enabled = false;
   expect(open(vi.fn(), vi.fn())).toBe(false);

@@ -35,7 +35,6 @@ vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPendin
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", () => ({
-  hostedManualItineraryEnabled: true,
   subscribeManualItinerary: () => () => {},
   readManualItinerary: (id: string) => id === "owner" && state.active ? {} : null,
 }));

@@ -299,6 +299,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
             "BACKEND_UNAVAILABLE",
             "UNIVERSAL_IMPORT_CLOSED",
             "UNIVERSAL_CONTEXT_UNAVAILABLE",
+            "NOT_FOUND",
             "TASK_NOT_FOUND",
             "UNIVERSAL_ORIGINAL_BYTES_REQUIRED",
           ].includes(error.data.error.code)

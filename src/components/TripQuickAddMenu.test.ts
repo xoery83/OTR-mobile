@@ -1,3 +1,4 @@
+import { readManualItinerary, releaseManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { readCaptureTripPrior } from "@/features/capture/captureTripPrior";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import { router } from "expo-router";
@@ -26,6 +27,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
 const state = vi.hoisted(() => ({
   guest: false,
+  runHostedEffect: false,
   hooks: [] as unknown[],
   cursor: 0,
   nodes: [] as any[],
@@ -40,6 +42,8 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useLayoutEffect: () => {},
+  useEffectEvent: (callback: () => void) => callback,
+  useEffect: (setup: () => unknown) => { if (state.runHostedEffect) setup(); },
   useSyncExternalStore: (_: unknown, get: () => unknown) => get(),
   useRef: (initial: unknown) => (state.refs[state.refCursor++] ??= { current: initial }),
   useState: (initial: unknown) => {
@@ -359,6 +363,34 @@ it("opens the shared sheet route from the default Quick Add entry", () => {
     } finally {
       releaseHostedQuickAdd(invocation);
     }
+  }
+});
+
+it("passes the same manual multi-draft option to the hosted itinerary", async () => {
+  useManual = true;
+  state.runHostedEffect = true;
+  try {
+    render("hosted");
+  } finally {
+    state.runHostedEffect = false;
+  }
+  await flush();
+  render("hosted");
+  button("quickAdd.itinerary").onPress();
+  const open = vi.mocked(router.push).mock.lastCall?.[0];
+  expect(open).toMatchObject({
+    pathname: "/import-plans/quick-add-itinerary",
+    params: { invocation: expect.any(String) },
+  });
+  if (typeof open !== "object" || typeof open.params?.invocation !== "string")
+    throw new Error("Missing hosted itinerary invocation");
+  const { invocation } = open.params;
+  try {
+    expect(readManualItinerary(invocation)).toMatchObject({
+      tripId: "a", initialDate, multiple: true, localOnly: false,
+    });
+  } finally {
+    releaseManualItinerary(invocation);
   }
 });
 

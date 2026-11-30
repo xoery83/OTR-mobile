@@ -26,7 +26,6 @@ const qa = vi.hoisted(() => ({
 vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", async (original) => ({
   ...await original<typeof import("./hostedManualItinerary")>(),
-  hostedManualItineraryEnabled: true,
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ invocation: qa.id, family: "P2", chooserKey: qa.detail ? undefined : "chooser", detail: qa.detail, fallback: qa.fallback }),

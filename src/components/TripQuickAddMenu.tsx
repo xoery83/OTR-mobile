@@ -1,4 +1,4 @@
-import { hostedManualItineraryEnabled, readManualItinerary, releaseManualItinerary, stageManualItinerary } from "@/features/day-feed/hostedManualItinerary";
+import { readManualItinerary, releaseManualItinerary, stageManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { router, useFocusEffect } from "expo-router";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { hostedImportEnabled } from "@/features/capture/hostedImport";
@@ -357,7 +357,7 @@ export function TripQuickAddPanel({
                 run(itinerary ? () => itinerary(knownDate) : undefined);
                 return;
               }
-              if (!hosted || !hostedManualItineraryEnabled) {
+              if (!hosted) {
                 setManual(true);
                 return;
               }
@@ -366,6 +366,7 @@ export function TripQuickAddPanel({
                 tripId,
                 generation,
                 initialDate: showDate ? knownDate : null,
+                multiple: true,
                 localOnly,
                 onClose: () => {},
                 onSaved: onManualSaved,
@@ -433,30 +434,13 @@ export function TripQuickAddPanel({
   );
   if (hosted) {
     return (
-      <>
-        {manual && onManualSaved && isCurrentOwner?.() !== false ? (
-          <Modal visible transparent presentationStyle="overFullScreen" animationType="slide" onRequestClose={() => manualDismiss.current?.()}>
-            <SafeAreaProvider style={styles.modalHost}>
-              <ManualItineraryContent
-                localOnly={localOnly}
-                tripId={tripId}
-                generation={generation}
-                initialDate={showDate ? knownDate : null}
-                onClose={() => setManual(false)}
-                registerDismissHandler={registerDismissHandler}
-                onSaved={(id) => run(() => onManualSaved(id))}
-              />
-            </SafeAreaProvider>
-          </Modal>
-        ) : null}
-        <SheetRoutePanel
-          title={pickerOpen ? t("actionIsland.selectDate") : t("actionIsland.addToTrip")}
-          onBack={pickerOpen ? () => setPickerOpen(false) : undefined}
-          action={pickerOpen ? { label: t("common.done"), onPress: commitPicker } : undefined}
-        >
-          {pickerOpen ? datePicker : menuBody}
-        </SheetRoutePanel>
-      </>
+      <SheetRoutePanel
+        title={pickerOpen ? t("actionIsland.selectDate") : t("actionIsland.addToTrip")}
+        onBack={pickerOpen ? () => setPickerOpen(false) : undefined}
+        action={pickerOpen ? { label: t("common.done"), onPress: commitPicker } : undefined}
+      >
+        {pickerOpen ? datePicker : menuBody}
+      </SheetRoutePanel>
     );
   }
   return (

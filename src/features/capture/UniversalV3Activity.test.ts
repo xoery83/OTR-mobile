@@ -135,8 +135,12 @@ beforeEach(() => {
     }),
     check: h.check,
     confirm: h.confirm,
-    batch: (candidates: unknown[]) =>
-      candidates.map((candidate) => ({ candidate, disposition: "NEW" })),
+    batch: (candidates: typeof execution.candidates) =>
+      candidates.map((candidate) => ({
+        candidate,
+        members: [candidate.candidateId],
+        disposition: "NEW",
+      })),
   });
   setUiLocale("en");
 });
