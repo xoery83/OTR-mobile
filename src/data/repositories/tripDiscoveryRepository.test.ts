@@ -159,6 +159,22 @@ it("caches a complete actor snapshot without inventing a local CREATE, and merge
     expect(await repo.readMerged()).toMatchObject({
       trips: [{ id: idA, name: "Local pending", remoteListed: false }],
     });
+    const unaffected = randomUUID();
+    await repo.replaceSnapshot(fresh, [remote(idB, "Revoked shared"), remote(unaffected, "Still shared")]);
+    const recordScope = sql.prepare(
+      "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)",
+    );
+    recordScope.run(accountA, idA);
+    recordScope.run(accountA, idB);
+    expect((await repo.readMerged()).trips.map((item) => item.id)).toEqual([unaffected]);
+    sql.close();
+    sql = new DatabaseSync(path);
+    expect((await repo.readMerged()).trips.map((item) => item.id)).toEqual([unaffected]);
+    expect(sql.prepare("SELECT count(*) AS n FROM local_trip_containers WHERE account_id=? AND id=?").get(accountA, idA)).toEqual({ n: 1 });
+    account = accountB;
+    advanceAccountGeneration();
+    await repo.replaceSnapshot(await captureAccountScope(identity), [remote(idB, "Still authorized for B")]);
+    expect((await repo.readMerged()).trips.map((item) => item.id)).toEqual([idB]);
   } finally {
     sql.close();
     rmSync(folder, { recursive: true, force: true });

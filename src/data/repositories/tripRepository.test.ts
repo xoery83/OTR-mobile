@@ -2377,10 +2377,10 @@ it("rejects missing, foreign, invalid, revoked or stale photo cover saves withou
   await expect(
     f.repo.updateMetadata(request(), { before: "coast", after: ref }),
   ).rejects.toThrow("TRIP_COVER_PHOTO_UNAVAILABLE");
-  expect(await f.repo.getTrip(saved.id)).toMatchObject({
-    ...before,
-    selectedCoverAssetIdRaw: "coast",
-  });
+  expect(await f.repo.getTrip(saved.id)).toBeNull();
+  expect(f.sql.prepare(
+    "SELECT name,destination,start_date AS startDate,end_date AS endDate,selected_cover_asset_id AS cover FROM local_trip_containers WHERE account_id=? AND id=?",
+  ).get(accountA, saved.id)).toEqual({ ...before, cover: "coast" });
   expect(
     f.sql
       .prepare(
@@ -3689,4 +3689,23 @@ it("does not enroll an operation with any previous claim marker", async () => {
     0,
   );
   expect(f.sql.prepare("SELECT * FROM sync_operations").all()).toEqual(before);
+});
+
+
+it("hides a confirmed revoked local Trip while preserving its retained data", async () => {
+  const f = local();
+  const kept = randomUUID(), removed = randomUUID();
+  const insert = f.sql.prepare(
+    "INSERT INTO local_trip_containers(account_id,id,create_operation_id,name,created_at,updated_at,accepted_at) VALUES(?,?,?,?,?,?,?)",
+  );
+  insert.run(accountA, kept, randomUUID(), "Local pending", stamp, stamp, null);
+  insert.run(accountA, removed, randomUUID(), "Previously shared", stamp, stamp, stamp);
+  insert.run(accountB, removed, randomUUID(), "Still visible in B", stamp, stamp, stamp);
+  expect(await f.repo.getTrip(removed)).toMatchObject({ id: removed });
+  await f.core.revoke(await f.core.captureContext(removed), 2);
+  expect(await f.repo.getTrip(removed)).toBeNull();
+  expect((await f.repo.listTrips()).map((item) => item.id)).toEqual([kept]);
+  expect(f.sql.prepare("SELECT accepted_at FROM local_trip_containers WHERE account_id=? AND id=?").get(accountA, removed)).toEqual({ accepted_at: stamp });
+  f.switchTo(accountB);
+  expect(await f.repo.getTrip(removed)).toMatchObject({ name: "Still visible in B" });
 });

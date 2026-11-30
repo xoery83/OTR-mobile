@@ -183,6 +183,14 @@ export function createTripDiscoveryRepository(
           });
         }
       }
+      // Discovery and retained local rows are display projections. The existing
+      // confirmed Core denial still applies if either cached source is older.
+      const revoked = await database.getAllAsync<{ trip_id: string }>(
+        "SELECT trip_id FROM trip_core_scopes WHERE account_id=? AND revoked=1",
+        scope.accountId,
+      );
+      await assertAccountRequestContext(scope, account);
+      for (const { trip_id } of revoked) entries.delete(trip_id);
       return {
         cachedAt: snapshot?.refreshed_at ?? null,
         trips: [...entries.values()].sort(

@@ -523,7 +523,9 @@ it("MyTrips overlays only same-account listed IDs in bounded batches without loa
     expect(
       f.queries.filter((query) => query.includes("account_trip_cover_preferences")),
     ).toHaveLength(1);
-    expect(f.queries.some((query) => query.includes("trip_core_"))).toBe(false);
+    expect(f.queries.filter((query) => query.includes("trip_core_"))).toEqual([
+      "SELECT trip_id FROM trip_core_scopes WHERE account_id=? AND revoked=1",
+    ]);
   } finally {
     f.close();
   }

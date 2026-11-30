@@ -486,3 +486,18 @@ it("Claim readback never confirms a missing or invalid install generation", asyn
   f.deps.pullAfterClaim.mockResolvedValueOnce(0);
   expect((await f.read.readAfterClaim(context)).status).toBe("UNKNOWN");
 });
+
+it("refreshes both the affected Trip and My Trips after a confirmed access loss", async () => {
+  const f = fixture();
+  const scope = await f.deps.scope();
+  const pull = vi.fn()
+    .mockResolvedValueOnce({ changed: true, discoveryChanged: true })
+    .mockResolvedValueOnce({ changed: true, version: "ordinary" });
+  const read = createTripDownstreamCoordinator({ ...f.deps, pull });
+  await read.trip(f.first);
+  await read.trip(f.second);
+  expect(f.deps.notify.mock.calls).toEqual([
+    [scope, [f.first], true],
+    [scope, [f.second], false],
+  ]);
+});

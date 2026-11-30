@@ -44,7 +44,7 @@ it.each([403, 404])(
     }));
     await expect(
       refreshCoreDownstream(f.core, f.context, f.transport, loss),
-    ).resolves.toBe(true);
+    ).resolves.toBe("ACCESS_REVOKED");
     expect(loss).toHaveBeenCalledExactlyOnceWith(f.context);
     expect(f.core.refresh).not.toHaveBeenCalled();
   },

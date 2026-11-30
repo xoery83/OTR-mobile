@@ -39,7 +39,7 @@ export async function refreshCoreDownstream(
       (error.status === 403 || error.status === 404)
     ) {
       const loss = await readAccessLoss(context);
-      if (loss.status === "ACCESS_REVOKED") return true;
+      if (loss.status === "ACCESS_REVOKED") return "ACCESS_REVOKED" as const;
     }
     throw error;
   }
@@ -89,7 +89,7 @@ export async function refreshCoreDownstreamVersioned(
     hash,
   );
   assertAccountRequestGeneration(context);
-  return { changed, version: result.token };
+  return { changed: changed === true, version: result.token };
 }
 
 type Dependencies = {
@@ -101,7 +101,7 @@ type Dependencies = {
   pull(
     scope: AccountScope,
     tripId: string,
-  ): Promise<boolean | { changed: boolean; version: string }>;
+  ): Promise<boolean | { changed: boolean; version?: string; discoveryChanged?: boolean }>;
   notify(scope: AccountScope, tripIds: string[], discoveryChanged: boolean): void;
   observeDiscovery?(observation: TripDiscoveryReadObservation): void;
   now?: () => number;
@@ -213,7 +213,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
             ? undefined
             : result.version;
         const changed = typeof result === "boolean" ? result : result.changed;
-        if (changed) deps.notify(scope, [tripId], false);
+        if (changed) deps.notify(scope, [tripId], typeof result !== "boolean" && result.discoveryChanged === true);
       },
       invalidated,
       isCurrent,
@@ -492,7 +492,7 @@ async function nativeCoordinator() {
         tripCoreSha256Hex,
       );
       const context = { ...scope, tripId };
-      return refreshCoreDownstream(
+      const result = await refreshCoreDownstream(
         core,
         context,
         createCoreV2Transport(requireAdoptedUserId, tripCoreSha256Hex, {
@@ -502,6 +502,7 @@ async function nativeCoordinator() {
           timeoutMs: 20_000,
         }),
       );
+      return result === "ACCESS_REVOKED" ? { changed: true, discoveryChanged: true } : result;
     },
     observeDiscovery(observation) {
       if (observation.scope.generation !== getAccountGeneration()) return;
