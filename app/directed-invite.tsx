@@ -77,7 +77,6 @@ export default function DirectedInviteRoute() {
         <DirectedInviteScreen
           controller={entry.controller}
           copy={{
-            title: t("people.directedInvite.title"),
             unnamed: t("people.directedInvite.unnamed"),
             send: t("people.directedInvite.send"),
             check: t("people.directedInvite.check"),
@@ -91,7 +90,7 @@ export default function DirectedInviteRoute() {
           }}
         />
       ) : (
-        <UiSection title={t("people.directedInvite.title")}>
+        <UiSection>
           <UiText>
             {t(
               !tripId || !personId || failure === key
