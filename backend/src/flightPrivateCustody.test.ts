@@ -94,6 +94,26 @@ describe("unsupported live custody platforms", () => {
   );
 });
 describe.skipIf(process.platform !== "linux")("Linux production anchored custody", () => {
+  it("opens the retained reader without write probes and rejects writes", async () => {
+    const f = await fixture();
+    const retained = input();
+    await f.store.custody.put(retained);
+    const original = await fs.readdir(f.path);
+    const opens = vi.spyOn(fs, "open");
+    syncBuiltinESMExports();
+    const reader = await createFlightPrivateCustody(f.path, f.identity, undefined, { readOnly: true });
+    handles.push(reader.close);
+    assert.deepEqual(await reader.custody.read(readPin(retained)), new Uint8Array(retained.bytes));
+    await assert.rejects(reader.custody.put(input()), /CUSTODY_READ_ONLY/);
+    await assert.rejects(reader.bindAcceptance(retained.accountId, randomUUID(), {}), /CUSTODY_READ_ONLY/);
+    assert.ok(opens.mock.calls.length > 0);
+    for (const [, flags] of opens.mock.calls) {
+      assert.equal(typeof flags, "number");
+      assert.equal(Number(flags) & (constants.O_CREAT | constants.O_WRONLY | constants.O_RDWR), 0);
+    }
+    assert.deepEqual(await fs.readdir(f.path), original);
+  });
+
   it("Capture association withholds raw material; exact concurrent replay, collision, restart and account isolation", async () => {
     let remote: Uint8Array | null = null;
     const f = await fixture({

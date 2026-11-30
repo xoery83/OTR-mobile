@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -303,6 +303,11 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       if (outcome === "closed Provider cold read") {
         const originalStatus = await (await get("", "editor", "&execution=1")).json();
         const originalIntake = await (await get()).json();
+        const spool = join(root, "universal-v3-spool");
+        const expiredBlob = join(spool, "a".repeat(64));
+        await mkdir(spool, { mode: 0o700 });
+        await writeFile(expiredBlob, "retained", { mode: 0o400 });
+        await utimes(expiredBlob, 1, 1);
         await chmod(database, 0o600);
         sql.close();
         sql = new DatabaseSync(database);
@@ -320,6 +325,9 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           runtime = await loadUniversalV3Runtime({ OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3" });
           expect(runtime).toBeDefined();
           expect(sqliteExec).not.toHaveBeenCalled();
+          await runtime?.intake.cleanup();
+          expect(await readFile(expiredBlob, "utf8")).toBe("retained");
+          expect(privateStore).toHaveBeenCalledWith(root, expect.any(Object), undefined, { readOnly: true });
           handle = createDevBackendHandler({
             gateway, universalV3Intake: runtime?.intake, universalV3Execution: runtime?.execution,
           });

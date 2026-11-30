@@ -472,12 +472,13 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   };
   // The retained reader only needs the authenticated, pinned store.
   const decodersReady = Boolean(providerKey()) && await universalV3DecodersPresent();
+  const readOnly = !decodersReady;
   const gateway = createSupabaseDevGateway({
     url: env.OTR_DEV_SUPABASE_URL!,
     publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
     secretKey: env.OTR_DEV_SUPABASE_SECRET_KEY ?? "",
   });
-  const stores = await createFlightPrivateCustody(config.directory, config.identity);
+  const stores = await createFlightPrivateCustody(config.directory, config.identity, undefined, { readOnly });
   let sql: DatabaseSync | undefined;
   let closed = false;
   const check = async () => {
@@ -499,7 +500,6 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   }
   try {
     const before = await check();
-    const readOnly = !decodersReady;
     sql = new DatabaseSync(config.taskDatabase, { readOnly });
     const after = await check();
     if (before.ino !== after.ino || before.dev !== after.dev)
@@ -514,6 +514,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
     const intake = createUniversalV3Intake(
       db,
       join(config.directory, "universal-v3-spool"),
+      { readOnly },
     );
     const execution = createUniversalV3Execution({
       intake,
