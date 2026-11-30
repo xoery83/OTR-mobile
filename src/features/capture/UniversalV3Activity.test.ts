@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   current: true,
   children: [] as any[],
   retained: vi.fn(),
+  submission: vi.fn(),
   buttons: new Map<string, any>(),
 }));
 vi.mock("react", async (original) => ({
@@ -60,7 +61,7 @@ vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({
 vi.mock("./useUniversalCapture", () => ({ useUniversalCapture: vi.fn() }));
 vi.mock("./useUniversalP1Admission", () => ({ useUniversalP1Admission: vi.fn() }));
 vi.mock("@/data/repositories/importSubmissionRepository", () => ({
-  readImportSubmission: async () => null,
+  readImportSubmission: h.submission,
   updateImportSubmission: vi.fn(),
 }));
 vi.mock("@/data/operations/universalV3Review", async (original) => ({
@@ -127,6 +128,7 @@ beforeEach(() => {
   h.slots = [];
   h.current = true;
   h.retained.mockResolvedValue(null);
+  h.submission.mockResolvedValue(null);
   h.check.mockResolvedValue("VERIFIED");
   h.open.mockResolvedValue({
     resultOperations: async () => ({
@@ -140,6 +142,7 @@ beforeEach(() => {
         candidate,
         members: [candidate.candidateId],
         disposition: "NEW",
+        decision: { action: "NEW" },
       })),
   });
   setUiLocale("en");
@@ -148,6 +151,23 @@ afterEach(() => {
   h.slots.forEach((s) => s?.cleanup?.());
   vi.useRealTimers();
 });
+it.each([true, false])("checks a retained confirmed candidate with readOnly=%s", async (readOnly) => {
+  h.submission.mockResolvedValue({
+    version: 1,
+    accountId: model.batch.accountId,
+    batchId: model.batch.batchId,
+    tripId: "original-trip",
+    confirmed: true,
+    resolutions: {},
+  });
+  h.check.mockResolvedValue("UNCONFIRMED");
+  h.confirm.mockResolvedValue("VERIFIED");
+  render({ readOnly });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.check).toHaveBeenCalledWith(execution.candidates[0]);
+  expect(h.confirm).toHaveBeenCalledTimes(readOnly ? 0 : 1);
+});
+
 it("reopen reads original receipts automatically and never invokes Confirm or dispatch", async () => {
   render();
   await vi.advanceTimersByTimeAsync(0);

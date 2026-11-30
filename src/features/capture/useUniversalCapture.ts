@@ -26,10 +26,9 @@ export function useUniversalCapture(
   model: CaptureJobReadModel,
   isCurrent: () => boolean,
 ) {
+  const localFirstEnabled = process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
   const [localFirst, setLocalFirst] = useState<UniversalV3ExecutionStatus | null>(null);
-  const [localFirstSelected, setLocalFirstSelected] = useState<boolean | null>(
-    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true" ? null : false,
-  );
+  const [localFirstSelected, setLocalFirstSelected] = useState<boolean | null>(null);
   const [activity, setActivity] = useState<UniversalTaskActivity | null>(null);
   const [result, setResult] = useState<UniversalImportResult | null>(null);
   const [busy, setBusy] = useState(false),
@@ -102,6 +101,7 @@ export function useUniversalCapture(
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_PNG_ENABLED === "true";
   async function run(execute: boolean) {
     if (!current() || (execute && !model.batch.context?.tripPrior?.id)) return;
+    if (execute && !localFirstEnabled && localFirstTransport.current !== false) return;
     if (running.current) {
       if (execute && !executing.current && !deferredStart.current) {
         deferredStart.current = true;
@@ -127,7 +127,7 @@ export function useUniversalCapture(
       const trip = model.batch.context?.tripPrior?.id ?? model.assignedTripId;
       if (
         trip &&
-        process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true" &&
+        (localFirstEnabled || !execute) &&
         localFirstTransport.current !== false
       ) {
         const analysis = model.batch.batchId;
@@ -151,11 +151,12 @@ export function useUniversalCapture(
           });
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
-          localFirstTransport.current = capability.localFirst
+          const selected = Boolean(capability.existing) || (localFirstEnabled && capability.localFirst);
+          localFirstTransport.current = selected
             ? { context, transport, accountId }
             : false;
-          setLocalFirstSelected(capability.localFirst);
-          if (capability.localFirst) {
+          setLocalFirstSelected(selected);
+          if (selected) {
             localFirstState.current = capability.existing;
             setLocalFirst(capability.existing);
           }
@@ -487,16 +488,23 @@ export function useUniversalCapture(
   return {
     formatUnavailable,
     localFirst,
-    localFirstSelected,
+    localFirstReadOnly: !localFirstEnabled,
+    localFirstSelected: localFirstSelected ??
+      (!localFirstEnabled &&
+      (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId))
+        ? false
+        : null),
     activity,
     result,
     busy,
     unavailable,
     photoReviewRequired,
     attempted,
-    canStart: canStart && !!model.batch.context?.tripPrior?.id,
+    canStart: canStart && !!model.batch.context?.tripPrior?.id &&
+      (localFirstEnabled || localFirstSelected === false),
     canStartDuringRead:
-      !!model.batch.context?.tripPrior?.id && busy && reading && !startPending,
+      !!model.batch.context?.tripPrior?.id && busy && reading && !startPending &&
+      (localFirstEnabled || localFirstSelected === false),
     queued,
     start: () => run(true),
     recover: () => run(false),

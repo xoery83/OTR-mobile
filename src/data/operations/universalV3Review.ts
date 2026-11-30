@@ -751,9 +751,11 @@ export function applyUniversalV3Batch(
   rows: V3AdmissionRow[],
   intent: import("../repositories/importSubmissionRepository").ImportSubmission | null,
   unknown: ReadonlySet<string>,
+  { readOnly = false }: { readOnly?: boolean } = {},
 ) {
+  const confirmed = !readOnly && intent?.confirmed === true;
   const generation = getAccountGeneration();
-  const key = `${generation}:${model.batch.accountId}:${model.batch.batchId}:${intent?.confirmed}:${JSON.stringify(intent?.resolutions ?? {})}`;
+  const key = `${generation}:${model.batch.accountId}:${model.batch.batchId}:${confirmed}:${JSON.stringify(intent?.resolutions ?? {})}`;
   const existing = applyingBatches.get(key);
   if (existing) return existing;
   const work = (async () => {
@@ -787,7 +789,7 @@ export function applyUniversalV3Batch(
       if (generation !== getAccountGeneration())
         throw Error("UNIVERSAL_V3_REVIEW_CONTEXT");
       const decision = resolution?.decision ?? row.decision;
-      if (intent?.confirmed && decision && observed === "UNCONFIRMED" && !hasUnknown) {
+      if (confirmed && decision && observed === "UNCONFIRMED" && !hasUnknown) {
         try {
           observed = resolution?.manual
             ? await owner.confirm(candidate, decision, true)

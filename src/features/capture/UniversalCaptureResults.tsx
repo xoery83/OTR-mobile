@@ -177,6 +177,7 @@ export function UniversalCaptureResults({
           key={model.batch.batchId}
           model={model}
           execution={state.localFirst}
+          readOnly={state.localFirstReadOnly}
           onDone={onDone}
           onHistoryChange={onHistoryChange}
           onOpenReview={onOpenReview}
@@ -219,6 +220,7 @@ export function UniversalV3Activity({
   onOpenManualFallback,
   model,
   execution,
+  readOnly = false,
   unavailable,
   formatUnavailable,
   isCurrent,
@@ -235,6 +237,7 @@ export function UniversalV3Activity({
   onOpenManualFallback?(): void;
   model: CaptureJobReadModel;
   execution: UniversalV3ExecutionStatus | null;
+  readOnly?: boolean;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   unavailable: boolean;
   formatUnavailable: boolean;
@@ -307,7 +310,7 @@ export function UniversalV3Activity({
         const plan = owner.batch(result.candidates, submitted?.version === 2 ? "CANDIDATE" : undefined);
         if (!current()) return;
         setRows(plan);
-        const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown);
+        const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown, { readOnly });
         if (!current()) return;
         setReview(owner);
         const facts = await owner.resultOperations(
@@ -356,7 +359,7 @@ export function UniversalV3Activity({
     };
     // Batch identity is fenced by the owning sheet key. Reopening reads original IDs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result?.taskId, revision]);
+  }, [result?.taskId, revision, readOnly]);
   const displayRows = rows.filter((row) => row.disposition !== "ABSTAIN");
   const progress = projectUniversalV3Activity(
     result && rows.length
@@ -495,7 +498,8 @@ export function UniversalV3Activity({
           {t("capture.ux.reviewReadUnavailable")}
         </UiText>
       ) : null}
-      {intent &&
+      {!readOnly &&
+      intent &&
       !intent.confirmed &&
       rows.some(
         (row) => row.decision || intent.resolutions[row.candidate.candidateId],
