@@ -47,13 +47,16 @@ remote before pushing.
 ```sh
 git remote get-url --push origin
 git remote set-url origin git@github.com:xoery83/OTR-mobile.git
+git remote get-url --push origin
 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes git@github.com
 git push --set-upstream origin HEAD
 ```
 
 Set the URL only when the checkout's `origin` is meant to track OTR on GitHub.
-Keep an intentional local mirror remote until its purpose is complete. Reuse the
-existing Mac SSH identity under the authorized account. GitHub's authenticated
+Keep an intentional local mirror remote until its purpose is complete. An
+explicit push URL overrides the ordinary remote URL. Confirm that the final
+push URL names the intended OTR repository before pushing. Reuse the existing
+Mac SSH identity under the authorized account. GitHub's authenticated
 greeting confirms identity even though the shell test exits with status 1.
 Use a named development branch for push and the normal GitHub pull request flow
 for integration with `main`.
