@@ -1,5 +1,5 @@
 -- Close or replace an existing purpose-bound link through the standing Claim gateway.
-BEGIN;
+-- Included by tripClaimGeneralInstall.psql in one transaction.
 DO $constraint$
 DECLARE definition text;
  old text:=$expr$(outcome = 'GENERAL_INVITE_ISSUED'::text)$expr$;
@@ -109,4 +109,3 @@ BEGIN
  THEN RAISE EXCEPTION 'GENERAL_INVITE_LIFECYCLE_PREIMAGE'; END IF;
  EXECUTE replace(definition,previous,next);
 END $patch$;
-COMMIT;

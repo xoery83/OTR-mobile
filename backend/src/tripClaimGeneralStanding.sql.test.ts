@@ -9,12 +9,11 @@ import { composeClaimOriginPg, composeClaimResolutionPg, composeGeneralInvitePg 
 
 const modulePath = process.env.OTR_R03_PGLITE_MODULE;
 const parentPath = process.env.OTR_R03_MEMBER_SQL;
-const generalPreimage = process.env.OTR_CLAIM_GENERAL_PREIMAGE;
 const sql = (file: string) => readFile(new URL(`../sql/${file}`, import.meta.url), "utf8");
 
-it.skipIf(!modulePath || !parentPath || !generalPreimage)(
-  "uses current organizers and a verified general link through ordinary standing Claim without prior co-travel or a Trip Create receipt",
-  async () => {
+it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
+  "uses current organizers and a verified General link from the %s schema without prior co-travel or a Trip Create receipt",
+  async (preimage) => {
     const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
     const { db, admin, owner, founder, trip, connection } = f;
     const [claimant, unrelated, person, requestId] = Array.from({ length: 4 }, randomUUID);
@@ -38,7 +37,7 @@ it.skipIf(!modulePath || !parentPath || !generalPreimage)(
         INSERT INTO public.journey_members(id,trip_id,display_name,role,status) VALUES ('${person}','${trip}','First traveler','group_member','unlinked');
         SET otr.auth.claim_resolution_candidate='SOURCE_ONLY_20261115';`);
       await db.exec(await sql("tripClaimResolutionState.sql"));
-      await db.exec(await readFile(generalPreimage!, "utf8"));
+      if (preimage === "prior-origin") await db.exec(await sql("tripClaimGeneralOrigin.sql"));
       await db.exec(await sql("tripClaimResolutionFinalize.sql"));
       await f.applyAuthRoles();
       const legacy = await readFile(new URL("../../supabase/migrations/20260910000100_canonical_production_baseline.sql", import.meta.url), "utf8");
@@ -55,8 +54,7 @@ it.skipIf(!modulePath || !parentPath || !generalPreimage)(
           USING (public.is_trip_owner_or_admin(trip_id)) WITH CHECK (public.is_trip_owner_or_admin(trip_id));
         UPDATE public.trip_claim_resolution_policy SET enabled=true;
         GRANT EXECUTE ON FUNCTION public.trip_claim_resolution_state(text,uuid,uuid,jsonb),
-          public.trip_claim_resolution_finalize(uuid,uuid,text),
-          public.trip_claim_general_invite_issue(uuid,uuid,uuid,timestamptz,integer) TO otr_trip_core_v2_gateway;
+          public.trip_claim_resolution_finalize(uuid,uuid,text) TO otr_trip_core_v2_gateway;
         CREATE OR REPLACE FUNCTION fixture_core_guard() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           IF TG_TABLE_NAME='trip_core_read_state' AND (session_user='postgres'
@@ -68,10 +66,38 @@ it.skipIf(!modulePath || !parentPath || !generalPreimage)(
       const issuer = composeGeneralInvitePg(connection, true)!;
       const origin = composeClaimOriginPg(connection, true)!;
       const claims = composeClaimResolutionPg(connection, createClaimResolutionSqlEffects(true), true)!;
-      await expect(issuer.issue(ownerScope, input)).resolves.toEqual({ status: "DENIED" });
-      await admin();
-      await db.exec(await sql("tripClaimGeneralStanding.sql"));
-      await db.exec(await sql("tripClaimGeneralLifecycle.sql"));
+      const install = await sql("tripClaimGeneralInstall.psql");
+      const parts = [...install.matchAll(/^\\ir (.+)$/gm)].map((match) => match[1]);
+      expect(parts).toEqual(["tripClaimGeneralOrigin.sql", "tripClaimGeneralOriginPreflight.sql",
+        "tripClaimGeneralStanding.sql", "tripClaimGeneralLifecycle.sql"]);
+      const sources = await Promise.all(parts.slice(preimage === "fresh" ? 0 : 1).map(sql));
+      const proof = await db.query<{ origin: string | null }>(
+        "SELECT to_regclass('public.trip_claim_origin_bindings')::text AS origin",
+      );
+
+      if (preimage === "prior-origin") {
+        for (const drift of [
+          { sql: "ALTER TABLE public.trip_claim_origin_bindings DISABLE ROW LEVEL SECURITY", error: "CLAIM_GENERAL_ORIGIN_TABLE_PREIMAGE" },
+          { sql: "ALTER FUNCTION public.trip_claim_origin_verify(uuid,uuid,uuid,uuid,text) SECURITY INVOKER", error: "CLAIM_GENERAL_ORIGIN_ROUTINE_PREIMAGE" },
+          { sql: "GRANT EXECUTE ON FUNCTION public.trip_claim_general_origin_fact(uuid,uuid,uuid) TO otr_trip_core_v2_gateway", error: "CLAIM_GENERAL_ORIGIN_ROUTINE_PREIMAGE" },
+        ]) {
+          await db.exec("BEGIN");
+          await db.exec(drift.sql);
+          await expect(db.exec(sources.join("\n"))).rejects.toThrow(drift.error);
+          await db.exec("ROLLBACK");
+        }
+      }
+
+      // A drift at the final lifecycle check must roll back the entire batch and leave existing Claim intact.
+      await db.exec("BEGIN");
+      await db.exec(sources.slice(0, -1).join("\n"));
+      await db.exec("ALTER TABLE public.trip_member_claim_receipts RENAME CONSTRAINT trip_member_claim_receipts_outcome_check TO fixture_drift");
+      await expect(db.exec(sources.at(-1)!)).rejects.toThrow("GENERAL_INVITE_LIFECYCLE_RECEIPT_PREIMAGE");
+      await db.exec("ROLLBACK");
+      expect(await db.query("SELECT to_regclass('public.trip_claim_origin_bindings')::text AS origin")).toMatchObject(proof);
+      expect((await db.query("SELECT to_regprocedure('public.trip_legacy_invite_visible(uuid)') AS guard")).rows).toEqual([{ guard: null }]);
+
+      await db.exec(`BEGIN;\n${sources.join("\n")}\nCOMMIT;`);
       await db.exec(`UPDATE public.trip_claim_resolution_policy SET trip_id='${trip}',actors=ARRAY['${owner}'::uuid],
         opens_at=clock_timestamp()-interval '1 minute',closes_at=clock_timestamp()+interval '1 minute',
         general_origin_enabled=true;`);

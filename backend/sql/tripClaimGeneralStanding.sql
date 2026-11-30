@@ -1,6 +1,6 @@
 -- Forward source candidate for the installed Claim and general-origin schema.
 -- Transactional, exact-anchor changes to existing SECURITY DEFINER functions. No policy row changes.
-BEGIN;
+-- Included by tripClaimGeneralInstall.psql in one transaction.
 DO $patch$
 DECLARE delta record; routine_id regprocedure; definition text;
 BEGIN
@@ -143,4 +143,3 @@ GRANT EXECUTE ON FUNCTION
   public.trip_claim_general_invite_delivery(uuid,uuid,uuid),
   public.trip_claim_origin_verify(uuid,uuid,uuid,uuid,text)
 TO otr_trip_core_v2_gateway;
-COMMIT;
