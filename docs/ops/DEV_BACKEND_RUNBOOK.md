@@ -75,6 +75,31 @@ releases can reuse validated backup evidence whose scope remains applicable.
 Refresh and exercise the backup when that evidence no longer covers the
 recovery needs, and follow the recovery conditions in the approved release.
 
+#### Standard Shared DEV PostgreSQL backup
+
+Use the existing database login for **OTR Development**. Get its connection
+parameters from **Connect → Session pooler** on an IPv4-only Mac or
+**Connect → Direct connection** on a host with IPv6. Use `sslmode=verify-full`
+and the CA from **Database → Settings → SSL configuration**. Bind the password
+to the client process from the approved Keychain or team vault. Keep it out of
+command arguments, logs, source control, and plaintext files.
+
+1. Run `pg_dump -Fc --no-password` for the explicit database and reviewed
+   application schemas and their dependencies. Write the archive directly
+   into a private encrypted image on the external SSD. Keep the default
+   `row_security=off` so inadequate read privileges fail the export. Record the
+   source version, scope, snapshot time, and archive SHA-256. Keep the image's
+   decryption reference separately.
+2. Inspect the archive with `pg_restore --list`. Restore with
+   `pg_restore --exit-on-error --single-transaction` into an isolated non-source
+   database with the required roles and extensions. Compare table counts, key
+   relationships, and original receipt digests against the same source snapshot
+   or a verified unchanged baseline. Shut down and remove the temporary restore
+   cluster. Retain the encrypted image and restore record.
+
+This backup covers the selected PostgreSQL contents. Supabase Storage object
+bytes require separate custody from PostgreSQL storage metadata.
+
 For an authorized CP14 admin operation, run the existing Host custody preflight
 from the operator worktree. It automatically renews the same DEV Actor when
 needed. A current session does not make an Auth request.
