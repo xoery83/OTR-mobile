@@ -4,6 +4,7 @@ import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { ledgerBootstrapResponseSchema } from "../../src/data/api/ledgerReadContracts";
 import type { DevBackendGateway } from "./app";
 import type { CoreHttpConnection } from "./tripCoreV2Http";
+import { measureSourcePdfPhase } from "./sourcePdfTiming";
 
 type Context = Awaited<
   ReturnType<
@@ -230,14 +231,15 @@ export async function tripBetaCapabilitiesBoundary(
     return fail(400, "INVALID_PAYLOAD");
   const trip = match[1];
   try {
-    if (!(await gateway.canReadTrip(actor, trip))) return fail(403, "FORBIDDEN");
+    if (!(await measureSourcePdfPhase("trip_access", () => gateway.canReadTrip(actor, trip))))
+      return fail(403, "FORBIDDEN");
     if (!read?.betaCapabilityContext) return fail(503, "CAPABILITY_UNAVAILABLE");
     const before = await read.betaCapabilityContext(actor, trip);
     const ledger = ledgerBootstrapResponseSchema.parse(
-      await gateway.bootstrapLedger(actor, trip),
+      await measureSourcePdfPhase("ledger_bootstrap", () => gateway.bootstrapLedger(actor, trip)),
     );
-    const canWrite = await gateway.canWriteTrip(actor, trip),
-      canManageCurrency = await gateway.canFinalizeSettlement(actor, trip);
+    const canWrite = await measureSourcePdfPhase("trip_write_access", () => gateway.canWriteTrip(actor, trip));
+    const canManageCurrency = await measureSourcePdfPhase("ledger_finalize_access", () => gateway.canFinalizeSettlement(actor, trip));
     const after = await read.betaCapabilityContext(actor, trip);
     if (
       before.actorAccountId !== actor ||
