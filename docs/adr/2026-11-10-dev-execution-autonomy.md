@@ -4,6 +4,16 @@ Accepted for routine shared Mobile DEV work on 10 November 2026. The scoped
 database contract below is proposed for Owner review. Production is outside
 this decision.
 
+## Incremental Shared DEV delivery · 30 November 2026
+
+After unified DEV integration, ordinary software releases use the standing
+DEV authority and the existing Host Writer. Agents ship only the affected
+service or artifact, verify health and its formal API, and retain the previous
+stable version. Scoped database migration and recovery checks apply to database
+changes according to risk. Physical-device business acceptance is separate.
+The [DEV Runbook](../ops/DEV_BACKEND_RUNBOOK.md#routine-incremental-shared-dev-releases)
+owns the workflow. Beta and TestFlight releases require Owner approval.
+
 ## Standard execution identities
 
 - Root2 uses the existing DEV Host identity and single Writer for Backend

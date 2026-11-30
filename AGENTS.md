@@ -69,6 +69,18 @@ Mission Control agents and worktrees use the
 [Git SSH workflow for GitHub](docs/ENVIRONMENT_AUDIT.md#mission-control-github-authentication)
 for branch delivery and normal pull request integration.
 
+## Mission Control Shared DEV delivery
+
+Use the [incremental DEV Runbook](docs/ops/DEV_BACKEND_RUNBOOK.md#routine-incremental-shared-dev-releases).
+Agents continue ordinary development, targeted tests, independent review,
+Main integration and routine Shared DEV deployments within existing authority.
+Use the existing Host Writer and deployment scripts. Update only the affected
+service, verify its health and formal API, and retain the previous stable
+version for rollback. Run database checks only for relevant database changes
+and schedule physical-device business acceptance separately. Clean obsolete
+artifacts after checking service and rollback references. Beta and TestFlight
+release still require Owner approval.
+
 At initialization time this local checkout is intentionally documentation-first. Do not start building core Today, Expenses, Tickets, or Capture screens until the architecture decisions listed in the first delivery are confirmed.
 
 # Codex Context & Token Efficiency Rules
