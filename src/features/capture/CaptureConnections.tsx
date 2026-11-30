@@ -11,7 +11,7 @@ import { visual } from "@/ui/visual";
 
 function AiConnectionOptions() {
   useUiLocale();
-  const [feedback, setFeedback] = useState<"promptCopied" | "promptAvailable" | "openFailed" | null>(null);
+  const [feedback, setFeedback] = useState<"promptCopied" | "promptAvailable" | "openFailed" | "openFailedWithPrompt" | null>(null);
   const styles = useThemedStyles(createStyles);
 
   async function openPlatform(platform: "chatgpt" | "claude") {
@@ -45,7 +45,7 @@ function AiConnectionOptions() {
     try {
       await Linking.openURL(platform === "chatgpt" ? "https://chatgpt.com/" : "https://claude.ai/new");
     } catch {
-      setFeedback("openFailed");
+      setFeedback((current) => current === "promptAvailable" ? "openFailedWithPrompt" : "openFailed");
     }
   }
 
@@ -59,13 +59,14 @@ function AiConnectionOptions() {
         label={t("capture.connections.providerStatusUnknown", { provider: "Claude" })}
         onPress={() => void openPlatform("claude")}
       />
-      {feedback === "promptAvailable" ? (
+      {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
         <UiText selectable style={styles.detail}>{t("capture.connections.chatGptReadPrompt")}</UiText>
-      ) : feedback ? (
+      )}
+      {feedback && feedback !== "promptAvailable" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
           {t(feedback === "promptCopied" ? "capture.connections.promptCopied" : "capture.connections.openFailed")}
         </UiText>
-      ) : null}
+      )}
     </>
   );
 }

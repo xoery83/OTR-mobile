@@ -387,6 +387,16 @@ it("opens either AI app from the same modal and preserves the draft when returni
         ["https://chatgpt.com/"], [claudeDraft], [claudeDraft], [claudeDraft], ["https://claude.ai/new"],
       ]));
       expect(state.copyPrompt.mock.calls).toEqual([[prompt], [prompt]]);
+
+      state.copyPrompt.mockImplementationOnce(() => { throw new Error("Clipboard is unavailable"); });
+      state.openURL.mockRejectedValueOnce(new Error("Browser is unavailable"));
+      buttons[0].onPress();
+      await vi.waitFor(() => {
+        const fallback = render(snapshot, 1);
+        expect(fallback.html).toContain(prompt);
+        expect(fallback.html).toContain(t("capture.connections.openFailed"));
+        expect(state.nodes.some((node) => node.selectable)).toBe(true);
+      });
     }
     expect(state.nodes.filter((n) => n.visible === true)).toHaveLength(1);
     expect(button("capture.composer.submit")).toBeUndefined();
