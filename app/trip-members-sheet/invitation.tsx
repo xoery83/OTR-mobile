@@ -77,8 +77,17 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
       ) : null}
       {phase === "EMPTY" ? <UiButton label={t("people.tripLink.create")}
         onPress={() => { void controller.issueAndShare(isCurrent, openShareSheet); }} /> : null}
-      {phase === "READY" ? <UiButton label={t("people.tripLink.share")}
-        onPress={() => { void controller.share(isCurrent, openShareSheet); }} /> : null}
+      {phase === "READY" ? (
+        <>
+          <UiButton label={t("people.tripLink.share")}
+            onPress={() => { void controller.share(isCurrent, openShareSheet); }} />
+          <UiText>{t("people.tripLink.replaceHint")}</UiText>
+          <UiButton label={t("people.tripLink.replace")} variant="secondary"
+            onPress={() => { void controller.rotate(isCurrent, openShareSheet); }} />
+          <UiButton label={t("people.tripLink.close")} variant="secondary"
+            onPress={() => { void controller.close(isCurrent); }} />
+        </>
+      ) : null}
       {phase === "UNAVAILABLE" ? <UiButton label={t("people.directedInvite.reload")} variant="secondary" onPress={() => { if (isCurrent()) void controller.load(); }} /> : null}
       {phase === "UNKNOWN" ? <UiButton label={t("people.directedInvite.check")}
         onPress={() => { void controller.checkOriginal(isCurrent); }} /> : null}

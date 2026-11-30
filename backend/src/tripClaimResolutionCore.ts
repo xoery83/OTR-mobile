@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import {
+  generalInviteLifecycleSchema, generalInviteLifecycleReceiptForOriginal, generalInviteRecoverySchema,
+} from "../../src/data/api/generalInviteContracts";
 import { z } from "zod";
 import { coreText, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
@@ -369,6 +372,18 @@ export async function issueClaimGeneralInviteOnTransaction(tx: ClaimResolutionTr
   return receipt;
 }
 
+export async function manageClaimGeneralInviteOnTransaction(tx: ClaimResolutionTransaction, scopeInput: unknown, input: unknown) {
+  const scope = claimResolutionScopeSchema.parse(scopeInput);
+  const command = generalInviteLifecycleSchema.parse(input);
+  const rows = (await tx.lease.query(
+    "SELECT public.trip_claim_general_invite_lifecycle($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::timestamptz,$7::integer) AS result",
+    [scope.actorAccountId, scope.tripId, command.operationId, command.inviteId, command.kind,
+      command.kind === "ROTATE" ? command.expiresAt : null, command.kind === "ROTATE" ? command.maxUses : null],
+  )).rows;
+  if (rows.length !== 1 || !("result" in rows[0])) throw Error("GENERAL_INVITE_LIFECYCLE_UNAVAILABLE");
+  return generalInviteLifecycleReceiptForOriginal(scope, command, rows[0].result);
+}
+
 // Sensitive delivery only for normal authorized issuer/share consumption; never copy this into a receipt/checkpoint/log.
 export async function readClaimGeneralInviteDeliveryOnTransaction(tx: ClaimResolutionTransaction, scopeInput: unknown, operationInput: unknown) {
   const scope = claimResolutionScopeSchema.parse(scopeInput), uuid = claimResolutionScopeSchema.shape.tripId, operationId = uuid.parse(operationInput);
@@ -384,8 +399,7 @@ export async function recoverClaimGeneralInviteOnTransaction(tx: ClaimResolution
   const scope = claimResolutionScopeSchema.parse(scopeInput), uuid = claimResolutionScopeSchema.shape.tripId, operationId = uuid.parse(operationInput);
   const rows = (await tx.lease.query("SELECT public.trip_claim_general_invite_recover($1::uuid,$2::uuid,$3::uuid) AS result", [scope.actorAccountId, scope.tripId, operationId])).rows;
   if (rows.length !== 1 || !("result" in rows[0])) throw Error("GENERAL_INVITE_RECOVERY_UNAVAILABLE");
-  const value = z.discriminatedUnion("status", [z.strictObject({ status: z.literal("ABSENT_UNCONFIRMED") }),
-    z.strictObject({ status: z.literal("CONFLICT") }), z.strictObject({ status: z.literal("FOUND"), receipt: generalInviteReceiptSchema })]).parse(rows[0].result);
+  const value = generalInviteRecoverySchema.parse(rows[0].result);
   if (value.status === "FOUND" && (value.receipt.actorAccountId !== scope.actorAccountId || value.receipt.tripId !== scope.tripId || value.receipt.operationId !== operationId))
     throw Error("GENERAL_INVITE_RECOVERY_BINDING");
   return value;

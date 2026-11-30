@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { definition } from "./__fixtures__/tripOrganizerPg";
 import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
 import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
+import { tripGeneralInviteBoundary } from "./tripGeneralInviteHttp";
 import { composeClaimOriginPg, composeClaimResolutionPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
 
 const modulePath = process.env.OTR_R03_PGLITE_MODULE;
@@ -70,6 +71,7 @@ it.skipIf(!modulePath || !parentPath || !generalPreimage)(
       await expect(issuer.issue(ownerScope, input)).resolves.toEqual({ status: "DENIED" });
       await admin();
       await db.exec(await sql("tripClaimGeneralStanding.sql"));
+      await db.exec(await sql("tripClaimGeneralLifecycle.sql"));
       await db.exec(`UPDATE public.trip_claim_resolution_policy SET trip_id='${trip}',actors=ARRAY['${owner}'::uuid],
         opens_at=clock_timestamp()-interval '1 minute',closes_at=clock_timestamp()+interval '1 minute',
         general_origin_enabled=true;`);
@@ -157,6 +159,84 @@ it.skipIf(!modulePath || !parentPath || !generalPreimage)(
       expect((await db.query("SELECT count(*)::int AS n FROM public.trip_claim_provisional_grants")).rows).toEqual([{ n: 0 }]);
       expect((await db.query(statement, [trip])).rows)
         .toEqual([{ revision: beforeLink.revision + 1, access_revision: beforeLink.access_revision + 1 }]);
+
+      const otherPerson = randomUUID();
+      await db.query("INSERT INTO public.journey_members(id,trip_id,display_name,role,status) VALUES ($1,$2,'Other traveler','group_member','unlinked')",
+        [otherPerson, trip]);
+      const [beforeLifecycle] = (await db.query(statement, [trip])).rows;
+      const activeOperationId = randomUUID();
+      const active = await issuer.issue(ownerScope, { ...input, operationId: activeOperationId });
+      if (active.status !== "RECORDED") throw Error("INVITE_NOT_ISSUED");
+      const oldLink = await issuer.delivery(ownerScope, activeOperationId);
+      if (!oldLink) throw Error("INVITE_NOT_DELIVERABLE");
+      const linkRequest = { requestId: randomUUID(), inviteId: oldLink.inviteId, purpose: "PERSON_CLAIM" as const, token: oldLink.token };
+      expect(await origin.verify(unrelatedScope, linkRequest)).not.toBeNull();
+      const nextSelection = { requestId: linkRequest.requestId, inviteId: oldLink.inviteId, requestedPersonId: otherPerson };
+      const nextPreview = await claims.previewPendingClaim(unrelatedScope, nextSelection);
+      if (!nextPreview) throw Error("CLAIM_PREVIEW_REQUIRED");
+      expect(await claims.submitPendingClaim(unrelatedScope, { ...submit, ...nextSelection, operationId: randomUUID(),
+        expectedPreviewDigest: nextPreview.previewDigest })).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
+      const rotate = { kind: "ROTATE" as const, operationId: randomUUID(), inviteId: oldLink.inviteId,
+        expiresAt: input.expiresAt, maxUses: 2 };
+      await expect(issuer.lifecycle!(unrelatedScope, rotate)).resolves.toEqual({ status: "DENIED" });
+
+      // An issuance failure cannot close the old link or consume the rotation operation.
+      await admin();
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=false");
+      expect(await issuer.lifecycle!(ownerScope, rotate)).toEqual({ status: "DENIED" });
+      expect(await issuer.recover(ownerScope, rotate.operationId)).toEqual({ status: "ABSENT_UNCONFIRMED" });
+      await admin();
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=true");
+      expect(await issuer.delivery(ownerScope, activeOperationId)).toEqual(oldLink);
+      await admin();
+      const inviteCountSql = "SELECT count(*)::int AS n FROM public.trip_claim_general_invite_purposes";
+      const { rows: inviteCount } = await db.query(inviteCountSql);
+      // Fail at the old-link write after inserting the replacement and both receipts.
+      await db.exec(`CREATE FUNCTION fixture_deny_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'FIXTURE_OLD_LINK_UPDATE_DENIED' USING ERRCODE='42501'; END $$;
+        CREATE TRIGGER fixture_deny_rotation BEFORE UPDATE ON public.journey_invites
+        FOR EACH ROW WHEN (OLD.id='${oldLink.inviteId}'::uuid) EXECUTE FUNCTION fixture_deny_rotation();`);
+      expect(await issuer.lifecycle!(ownerScope, rotate)).toEqual({ status: "DENIED" });
+      expect(await issuer.recover(ownerScope, rotate.operationId)).toEqual({ status: "ABSENT_UNCONFIRMED" });
+      expect(await issuer.delivery(ownerScope, activeOperationId)).toEqual(oldLink);
+      await admin();
+      expect((await db.query(inviteCountSql)).rows).toEqual(inviteCount);
+      await db.exec("DROP TRIGGER fixture_deny_rotation ON public.journey_invites; DROP FUNCTION fixture_deny_rotation()");
+
+      const wire = await tripGeneralInviteBoundary(new Request(`https://api.example.test/v2/trips/${trip}/general-invite-operations`, {
+        method: "POST", headers: { "Idempotency-Key": rotate.operationId }, body: JSON.stringify(rotate),
+      }), { id: owner, accountClass: "NORMAL_ACCOUNT" }, issuer);
+      expect(wire.status).toBe(200);
+      const rotated = await issuer.lifecycle!(ownerScope, rotate);
+      expect(await wire.json()).toEqual(rotated);
+      if (rotated.status !== "RECORDED" || rotated.receipt.outcome !== "GENERAL_INVITE_ROTATED") throw Error("INVITE_NOT_ROTATED");
+      expect(await issuer.recover(ownerScope, rotate.operationId)).toEqual({ status: "FOUND", receipt: rotated.receipt });
+      expect(await issuer.delivery(ownerScope, activeOperationId)).toBeNull();
+      expect(await origin.verify(unrelatedScope, linkRequest)).toBeNull();
+      expect(await origin.initialPersons!(unrelatedScope, { requestId: linkRequest.requestId, inviteId: oldLink.inviteId, afterPersonId: null })).toBeNull();
+      expect(await claims.readRequestView(ownerScope, linkRequest.requestId)).toMatchObject({ eligibleActions: ["REJECT"] });
+      expect(await claims.resolveClaimRequest(ownerScope, { ...confirm, requestId: linkRequest.requestId, operationId: randomUUID() }))
+        .toEqual({ status: "DENIED" });
+
+      const replacement = await issuer.delivery(ownerScope, rotated.receipt.replacement.operationId);
+      if (!replacement) throw Error("REPLACEMENT_NOT_DELIVERABLE");
+      expect(replacement.inviteId).not.toBe(oldLink.inviteId);
+      expect(replacement.token).not.toBe(oldLink.token);
+      const close = { kind: "CLOSE" as const, operationId: randomUUID(), inviteId: replacement.inviteId };
+      // Current managers can still revoke while issuing is suspended.
+      await admin();
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=false");
+      const closed = await issuer.lifecycle!(ownerScope, close);
+      expect(closed).toMatchObject({ status: "RECORDED", receipt: { outcome: "GENERAL_INVITE_CLOSED", inviteId: replacement.inviteId } });
+      expect(await issuer.lifecycle!(ownerScope, close)).toEqual(closed);
+      expect(await issuer.lifecycle!(ownerScope, { ...close, inviteId: oldLink.inviteId })).toEqual({ status: "CONFLICT" });
+      await admin();
+      await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=true");
+      expect(await issuer.delivery(ownerScope, replacement.operationId)).toBeNull();
+      expect(await origin.verify(unrelatedScope, { ...linkRequest, requestId: randomUUID(), inviteId: replacement.inviteId, token: replacement.token })).toBeNull();
+      await admin();
+      expect((await db.query("SELECT revision,access_revision FROM public.trip_core_read_state WHERE trip_id=$1", [trip])).rows)
+        .toEqual([beforeLifecycle]);
     } finally {
       await f.db.close();
     }
