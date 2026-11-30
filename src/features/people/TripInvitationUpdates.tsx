@@ -71,7 +71,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         let after: string | null = null;
         do {
           if (!current()) return [];
-          const page = await ports.resolutionReader.pending(context, after).catch(() => null);
+          const page: Awaited<ReturnType<typeof ports.resolutionReader.pending>> | null =
+            await ports.resolutionReader.pending(context, after).catch(() => null);
           for (const row of page?.entries ?? []) ids.add(row.requestId);
           const next: string | null = page?.nextRequestId ?? null;
           if (next && after && next <= after) break;
