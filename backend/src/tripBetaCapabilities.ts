@@ -1,7 +1,7 @@
 import { z } from "zod";
 import registry from "../../docs/mcp/beta-contract-v1/CAPABILITY_REGISTRY_V1.json";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
-import { ledgerBootstrapResponseSchema } from "../../src/data/api/ledgerReadContracts";
+import { ledgerCapabilitySchema } from "../../src/data/api/ledgerReadContracts";
 import type { DevBackendGateway } from "./app";
 import type { CoreHttpConnection } from "./tripCoreV2Http";
 import { measureSourcePdfPhase } from "./sourcePdfTiming";
@@ -11,9 +11,13 @@ type Context = Awaited<
     NonNullable<NonNullable<CoreHttpConnection["read"]>["betaCapabilityContext"]>
   >
 >;
-type LedgerCapabilities = z.infer<
-  typeof ledgerBootstrapResponseSchema
->["actor"]["capabilities"];
+type LedgerCapabilities = z.infer<typeof ledgerCapabilitySchema>;
+const ledgerCapabilityFactsSchema = z.object({
+  actorAccountId: coreUuid,
+  tripId: coreUuid,
+  capabilities: ledgerCapabilitySchema,
+  hasFinalizedSettlement: z.boolean(),
+});
 const ids = registry.capabilities.map((c) => c.capabilityId);
 export const tripBetaCapabilitySnapshotSchema = z
   .strictObject({
@@ -204,7 +208,7 @@ export async function tripBetaCapabilitiesBoundary(
   actor: string,
   gateway: Pick<
     DevBackendGateway,
-    "canReadTrip" | "bootstrapLedger" | "canWriteTrip" | "canFinalizeSettlement"
+    "canReadTrip" | "readLedgerCapabilityFacts" | "canWriteTrip" | "canFinalizeSettlement"
   >,
   read?: CoreHttpConnection["read"],
 ) {
@@ -233,10 +237,12 @@ export async function tripBetaCapabilitiesBoundary(
   try {
     if (!(await measureSourcePdfPhase("trip_access", () => gateway.canReadTrip(actor, trip))))
       return fail(403, "FORBIDDEN");
-    if (!read?.betaCapabilityContext) return fail(503, "CAPABILITY_UNAVAILABLE");
+    if (!read?.betaCapabilityContext || !gateway.readLedgerCapabilityFacts)
+      return fail(503, "CAPABILITY_UNAVAILABLE");
+    const readLedger = gateway.readLedgerCapabilityFacts.bind(gateway);
     const before = await read.betaCapabilityContext(actor, trip);
-    const ledger = ledgerBootstrapResponseSchema.parse(
-      await measureSourcePdfPhase("ledger_bootstrap", () => gateway.bootstrapLedger(actor, trip)),
+    const ledger = ledgerCapabilityFactsSchema.parse(
+      await measureSourcePdfPhase("ledger_capability_facts", () => readLedger(actor, trip)),
     );
     const canWrite = await measureSourcePdfPhase("trip_write_access", () => gateway.canWriteTrip(actor, trip));
     const canManageCurrency = await measureSourcePdfPhase("ledger_finalize_access", () => gateway.canFinalizeSettlement(actor, trip));
@@ -246,8 +252,8 @@ export async function tripBetaCapabilitiesBoundary(
       after.actorAccountId !== actor ||
       before.tripId !== trip ||
       after.tripId !== trip ||
-      ledger.actor.userId !== actor ||
-      ledger.journey.id !== trip
+      ledger.actorAccountId !== actor ||
+      ledger.tripId !== trip
     )
       throw new Error("RESULT_MISMATCH");
     if (
@@ -262,10 +268,10 @@ export async function tripBetaCapabilitiesBoundary(
       200,
       buildTripBetaCapabilities(
         after,
-        ledger.actor.capabilities,
+        ledger.capabilities,
         canWrite,
         canManageCurrency,
-        (ledger.settlements?.length ?? 0) > 0,
+        ledger.hasFinalizedSettlement,
       ),
     );
   } catch {
