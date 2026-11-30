@@ -241,11 +241,12 @@ export async function tripBetaCapabilitiesBoundary(
       return fail(503, "CAPABILITY_UNAVAILABLE");
     const readLedger = gateway.readLedgerCapabilityFacts.bind(gateway);
     const before = await read.betaCapabilityContext(actor, trip);
-    const ledger = ledgerCapabilityFactsSchema.parse(
-      await measureSourcePdfPhase("ledger_capability_facts", () => readLedger(actor, trip)),
-    );
-    const canWrite = await measureSourcePdfPhase("trip_write_access", () => gateway.canWriteTrip(actor, trip));
-    const canManageCurrency = await measureSourcePdfPhase("ledger_finalize_access", () => gateway.canFinalizeSettlement(actor, trip));
+    const [ledgerFacts, canWrite, canManageCurrency] = await Promise.all([
+      measureSourcePdfPhase("ledger_capability_facts", () => readLedger(actor, trip)),
+      measureSourcePdfPhase("trip_write_access", () => gateway.canWriteTrip(actor, trip)),
+      measureSourcePdfPhase("ledger_finalize_access", () => gateway.canFinalizeSettlement(actor, trip)),
+    ]);
+    const ledger = ledgerCapabilityFactsSchema.parse(ledgerFacts);
     const after = await read.betaCapabilityContext(actor, trip);
     if (
       before.actorAccountId !== actor ||
