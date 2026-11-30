@@ -134,7 +134,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
     scope: AccountScope,
     id: string,
     work: (state: ReadState) => Promise<void>,
-    invalidated = false,
+    invalidated: boolean | "after-in-flight" = false,
     isCurrent?: () => boolean,
   ) {
     await assertAccountRequestContext(scope, deps.account);
@@ -143,6 +143,11 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       if (!prior.startsWith(`${scope.generation}:${scope.accountId}:`) && !state.running)
         reads.delete(prior);
     let state = reads.get(key);
+    while (state?.running && invalidated === "after-in-flight") {
+      await state.running;
+      await assertAccountRequestContext(scope, deps.account);
+      state = reads.get(key);
+    }
     if (state?.running) return state.running;
     if (state && now() < state.next && (!invalidated || state.failures > 0)) return;
     state ??= { next: 0, failures: 0 };
@@ -275,7 +280,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
     try {
       await assertAccountRequestContext(context, deps.account);
       if (!deps.pullAfterClaim) return { status: "UNKNOWN" as const, context };
-      // A successful cooldown may be bypassed; failure backoff and coalescing remain owned by run.
+      // In-flight ordinary discovery may have started before the Claim committed.
       await run(
         context,
         "discovery",
@@ -285,7 +290,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
           deps.notify(context, [], true);
           discoveryConfirmed = true;
         },
-        true,
+        "after-in-flight",
       );
       if (!discoveryConfirmed) return { status: "SKIPPED" as const, context };
       await run(
@@ -301,7 +306,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
           deps.notify(context, [context.tripId], false);
           refreshGeneration = applied;
         },
-        true,
+        "after-in-flight",
       );
       await assertAccountRequestContext(context, deps.account);
       return refreshGeneration === undefined

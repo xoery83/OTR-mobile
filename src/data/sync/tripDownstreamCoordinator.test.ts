@@ -458,6 +458,46 @@ it("Claim readback performs discovery and an actual collection despite successfu
   expect(f.deps.discover).toHaveBeenCalledOnce();
   expect(f.deps.pull).toHaveBeenCalledTimes(2);
 });
+it("Claim readback trails in-flight Discovery that started before Claim", async () => {
+  const f = fixture();
+  const context = { ...(await f.deps.scope()), tripId: f.first };
+  let finish!: () => void;
+  f.deps.discover.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve([]); }));
+  const ordinary = f.read.discovery();
+  await vi.waitFor(() => expect(f.deps.discover).toHaveBeenCalledOnce());
+
+  const claim = f.read.readAfterClaim(context);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(f.deps.pullAfterClaim).not.toHaveBeenCalled();
+  finish();
+  await ordinary;
+  expect(await claim).toEqual({ status: "EXECUTED", context, refreshGeneration: 17 });
+  expect(f.deps.discover).toHaveBeenCalledTimes(2);
+  expect(f.deps.pullAfterClaim).toHaveBeenCalledExactlyOnceWith(context);
+});
+
+it("concurrent Claim readbacks each receive a confirmed collection", async () => {
+  const f = fixture();
+  const scope = await f.deps.scope();
+  const first = { ...scope, tripId: f.first };
+  const second = { ...scope, tripId: f.second };
+
+  let finish!: () => void;
+  f.deps.discover.mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve([]); }));
+  const ordinary = f.read.discovery();
+  await vi.waitFor(() => expect(f.deps.discover).toHaveBeenCalledOnce());
+  const results = Promise.all([f.read.readAfterClaim(first), f.read.readAfterClaim(second)]);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  finish();
+  await ordinary;
+
+  expect(await results).toEqual([
+    { status: "EXECUTED", context: first, refreshGeneration: 17 },
+    { status: "EXECUTED", context: second, refreshGeneration: 17 },
+  ]);
+  expect(f.deps.pullAfterClaim.mock.calls).toEqual([[first], [second]]);
+});
+
 it("Claim readback reports failure backoff as skipped without another collection", async () => {
   const f = fixture();
   const context = { ...(await f.deps.scope()), tripId: f.first };
