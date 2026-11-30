@@ -499,7 +499,8 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   }
   try {
     const before = await check();
-    sql = new DatabaseSync(config.taskDatabase);
+    const readOnly = !decodersReady;
+    sql = new DatabaseSync(config.taskDatabase, { readOnly });
     const after = await check();
     if (before.ino !== after.ino || before.dev !== after.dev)
       throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
@@ -509,7 +510,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       )
       .get();
     if (requiredTables?.count !== 3) throw Error("UNIVERSAL_TASK_DATABASE_CLOSED");
-    const db = initializeUniversalTaskDatabase(sql);
+    const db = initializeUniversalTaskDatabase(sql, { readOnly });
     const intake = createUniversalV3Intake(
       db,
       join(config.directory, "universal-v3-spool"),

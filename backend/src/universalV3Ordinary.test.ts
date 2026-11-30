@@ -314,10 +314,12 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         const privateStore = vi.spyOn(custodyRuntime, "createFlightPrivateCustody")
           .mockResolvedValue({ ...stores, close: async () => {} });
         const auth = vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue(gateway);
+        const sqliteExec = vi.spyOn(DatabaseSync.prototype, "exec");
         let runtime: Awaited<ReturnType<typeof loadUniversalV3Runtime>>;
         try {
           runtime = await loadUniversalV3Runtime({ OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3" });
           expect(runtime).toBeDefined();
+          expect(sqliteExec).not.toHaveBeenCalled();
           handle = createDevBackendHandler({
             gateway, universalV3Intake: runtime?.intake, universalV3Execution: runtime?.execution,
           });
@@ -336,6 +338,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           expect(send).toHaveBeenCalledOnce();
         } finally {
           await runtime?.close();
+          sqliteExec.mockRestore();
           auth.mockRestore();
           privateStore.mockRestore();
           config.mockRestore();
