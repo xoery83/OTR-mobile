@@ -624,22 +624,29 @@ it.each(["exact", "other-host", "other-query"])(
     await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT", clientName: "Registered Client" });
     if (target === "exact") await expect(repo.decide(true)).resolves.toEqual({ kind: "REDIRECT", url: url.href });
     else await expect(repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
     await repo.close();
   },
 );
 
-it("does not follow an authorization code in response to Deny", async () => {
-  const { repo, oauth, callback } = standardManagedFixture();
-  await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT" });
-  oauth.getAuthorizationDetails.mockResolvedValue({
-    data: { redirect_url: callback + "&code=unit&state=unit" },
-    error: null,
-  });
-  await expect(repo.decide(false)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
-  expect(oauth.approveAuthorization).not.toHaveBeenCalled();
-  expect(oauth.denyAuthorization).not.toHaveBeenCalled();
-  await repo.close();
-});
+it.each(["denied", "code", "changed-account"])(
+  "denies the original request without re-reading authorization details (%s)",
+  async (result) => {
+    const { repo, oauth, auth, callback } = standardManagedFixture();
+    await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT" });
+    const url = callback + (result === "code" ? "&code=unit" : "&error=access_denied") + "&state=unit";
+    oauth.denyAuthorization.mockResolvedValueOnce({ data: { redirect_url: url }, error: null });
+    if (result === "changed-account") {
+      auth.getUser.mockResolvedValueOnce({ data: { user: { id: other, is_anonymous: false } }, error: null });
+    }
+    if (result === "denied") await expect(repo.decide(false)).resolves.toEqual({ kind: "REDIRECT", url });
+    else await expect(repo.decide(false)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled();
+    expect(oauth.denyAuthorization).toHaveBeenCalledTimes(result === "changed-account" ? 0 : 1);
+    await repo.close();
+  },
+);
 
 it.each([
   ["https://client.example.invalid/oauth/callback?code=unit&state=test", true],

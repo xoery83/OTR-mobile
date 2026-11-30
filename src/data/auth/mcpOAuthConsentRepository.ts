@@ -297,7 +297,7 @@ export function createMcpOAuthConsentRepository(
       return false;
     }
   }
-  function redirect(raw: string, issuerAlreadyApproved = false) {
+  function redirect(raw: string, issuerAlreadyApproved = false, allow?: boolean) {
     if (raw.length > 8192) throw new McpConsentError("REQUEST_CHANGED");
     let actual: URL;
     try {
@@ -326,7 +326,9 @@ export function createMcpOAuthConsentRepository(
       (expectedRedirect !== undefined && matching !== expectedRedirect) ||
       (actual.searchParams.has("iss") &&
         (!standardManagedClient || actual.searchParams.get("iss") !== origin + "/auth/v1")) ||
-      actual.searchParams.has("code") === actual.searchParams.has("error")
+      actual.searchParams.has("code") === actual.searchParams.has("error") ||
+      (allow === true && !actual.searchParams.get("code")) ||
+      (allow === false && actual.searchParams.get("error") !== "access_denied")
     )
       throw new McpConsentError("REQUEST_CHANGED");
     if (matching) expectedRedirect = matching;
@@ -811,16 +813,23 @@ export function createMcpOAuthConsentRepository(
             throw new McpConsentError("REQUEST_CHANGED");
           return redirect(result.redirect_url);
         }
-        if (write && allow && !shownAccount) throw new McpConsentError("REQUEST_CHANGED");
-        const snapshot = await details();
-        if (snapshot.kind === "REDIRECT") {
-          if (standardManagedClient && !allow) throw new McpConsentError("REQUEST_CHANGED");
-          return snapshot;
-        }
-        if (snapshot.kind !== "CONSENT") throw new McpConsentError("REQUEST_CHANGED");
-        if (write && allow && snapshot.accountId !== shownAccount) {
-          presentedWriteAccount = undefined;
-          throw new McpConsentError("REQUEST_CHANGED");
+        if (standardManagedClient) {
+          if (!shownAccount || !expectedClient || !expectedRedirect)
+            throw new McpConsentError("REQUEST_CHANGED");
+          // Reading authorization details again can issue a code for an existing grant.
+          const { data: identity, error } = await client.auth.getUser();
+          current();
+          if (error || identity.user?.id !== shownAccount || identity.user.is_anonymous !== false)
+            throw new McpConsentError("REQUEST_CHANGED");
+        } else {
+          if (write && allow && !shownAccount) throw new McpConsentError("REQUEST_CHANGED");
+          const snapshot = await details();
+          if (snapshot.kind === "REDIRECT") return snapshot;
+          if (snapshot.kind !== "CONSENT") throw new McpConsentError("REQUEST_CHANGED");
+          if (write && allow && snapshot.accountId !== shownAccount) {
+            presentedWriteAccount = undefined;
+            throw new McpConsentError("REQUEST_CHANGED");
+          }
         }
         const options = { skipBrowserRedirect: true };
         const { data, error } = allow
@@ -829,7 +838,7 @@ export function createMcpOAuthConsentRepository(
         current();
         if (error || !data) throw new McpConsentError("UNAVAILABLE");
         presentedWriteAccount = undefined;
-        return redirect(data.redirect_url);
+        return redirect(data.redirect_url, false, standardManagedClient ? allow : undefined);
       });
     },
     close,
