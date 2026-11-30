@@ -488,6 +488,29 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
     expect(tokens[0]).toBe(tokens[2]);
   });
 
+  it("recovers a normal downstream refresh interrupted after the access revision advanced", async () => {
+    const f = fixture();
+    const context = await f.repo.captureContext(trip);
+    const first = await collection();
+    await f.repo.install(await f.repo.beginRefresh(context, 1), first.manifest, first.pages);
+    const next = await collection(true, undefined, false, {
+      epoch: first.manifest.epoch, revision: 2, accessRevision: 2, generatedAt: stamp,
+    });
+    // An interrupted install leaves the old collection stored but ineligible for reads.
+    await f.repo.beginRefresh(context, 2);
+    await expect(f.repo.readAcceptedPeopleConnections(context)).rejects.toThrow("CORE_READ_ACCESS_MISMATCH");
+    const { refreshCoreDownstream } = await import("../sync/tripDownstreamCoordinator");
+    await expect(refreshCoreDownstream(f.repo, context, { collection: async () => first }))
+      .rejects.toThrow("STALE_ACCESS_REVISION");
+    const transport = { collection: vi.fn(async () => next) };
+    await expect(refreshCoreDownstream(f.repo, context, transport)).resolves.toBe(true);
+    expect(transport.collection).toHaveBeenCalledExactlyOnceWith(context);
+    expect((await f.repo.readAcceptedPeopleConnections(context))?.certificate.access_revision).toBe(2);
+    f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?")
+      .run(account, trip);
+    await expect(refreshCoreDownstream(f.repo, context, transport)).rejects.toThrow("CORE_ACCESS_REVOKED");
+    expect(transport.collection).toHaveBeenCalledTimes(1);
+  });
   it("versioned downstream derives its token from the exact applied collection", async () => {
     const f = fixture();
     const context = await f.repo.captureContext(trip);

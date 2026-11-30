@@ -43,14 +43,17 @@ import {
   type PersonCloudCreateReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
 const rosterRead = vi.hoisted(() => vi.fn());
+const createClient = vi.hoisted(() => vi.fn());
+const refreshTrip = vi.hoisted(() => vi.fn());
 const parentRead = vi.hoisted(() => vi.fn());
 const ensureActor = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../sync/ledgerReportingCoordinator", () => ({
   ensureJourneyLedgerActor: ensureActor,
 }));
 vi.mock("../api/authenticatedClient", () => ({
-  createAuthenticatedApiClient: () => ({ get: rosterRead }),
+  createAuthenticatedApiClient: createClient,
 }));
+vi.mock("../sync/tripDownstreamCoordinator", () => ({ refreshTripFromCloud: refreshTrip }));
 vi.mock("../sync/tripCreateTransport", () => ({
   createTripCreateTransport: () => ({ parentReceipt: parentRead }),
 }));
@@ -68,6 +71,8 @@ afterEach(() => {
   vi.mocked(readInitializedDatabase).mockReset();
   parentRead.mockReset();
   rosterRead.mockReset().mockResolvedValue({});
+  createClient.mockReset().mockReturnValue({ get: rosterRead });
+  refreshTrip.mockReset();
   ensureActor.mockReset().mockResolvedValue(undefined);
   handles.splice(0).forEach((db) => db.close());
   folders.splice(0).forEach((p) => rmSync(p, { recursive: true }));
@@ -384,6 +389,25 @@ it("rejects a locally observed access loss after the editor opened without tryin
   expect(rosterRead).toHaveBeenCalledOnce();
   expect(parentRead).not.toHaveBeenCalled();
   expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
+});
+it("qualifies the owner after a normal scoped Core refresh restores the current People certificate", async () => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  f.sql.prepare("UPDATE trip_core_scopes SET access_revision=2").run();
+  refreshTrip.mockImplementationOnce(async () => {
+    // The downstream SQLite tests cover validation and installation of the replacement collection.
+    f.sql.prepare("UPDATE trip_core_read_certificates SET access_revision=2").run();
+  });
+  rosterRead.mockResolvedValue({
+    actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "OWNER", participationActive: true }],
+  });
+  const proof = await readServerParentPeopleContext(f.scope);
+  expect(proof).toMatchObject({ ownerPersonId: f.parent.ownerPersonId, authority: { certificate: { access_revision: 2 } } });
+  expect(refreshTrip).toHaveBeenCalledExactlyOnceWith(f.trip, f.scope);
+  expect(createClient).toHaveBeenCalledExactlyOnceWith({ timeoutMs: 30_000 }, undefined, f.scope);
+  expect(parentRead).not.toHaveBeenCalled();
 });
 it("does not use the legacy parent when an enabled v2 roster denies the caller", async () => {
   const f = await serverParentFixture();
