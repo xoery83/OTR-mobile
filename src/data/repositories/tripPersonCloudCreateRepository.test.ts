@@ -270,7 +270,7 @@ async function serverParentFixture() {
     .run(f.account, f.trip);
   f.sql.prepare("DELETE FROM sync_operations WHERE id=?").run(f.create);
   f.sql.prepare("UPDATE ledger_members SET status='linked' WHERE id=?").run(owner);
-  return Object.assign(f, { parent, scope });
+  return Object.assign(f, { parent, scope, core, bundle });
 }
 
 it("queues an explicit Person against a real parent read without inventing local Trip lineage", async () => {
@@ -421,6 +421,30 @@ it("does not use the legacy parent when an enabled v2 roster denies the caller",
     .rejects.toThrow("PERSON_CREATE_FORBIDDEN");
   expect(parentRead).not.toHaveBeenCalled();
   expect(f.sql.prepare("SELECT count(*) n FROM sync_operations").get()?.n).toBe(0);
+});
+
+it.each([true, false])("uses the normal Core read for a v2 Trip with no accepted certificate (restored: %s)", async (restored) => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  f.sql.prepare("DELETE FROM trip_core_read_certificates WHERE account_id=? AND trip_id=?").run(f.account, f.trip);
+  if (restored) refreshTrip.mockImplementationOnce(async () => {
+    await f.core.install(await f.core.beginRefresh(f.scope, 1), f.bundle.manifest, f.bundle.pages);
+  });
+  rosterRead.mockResolvedValue({
+    actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "OWNER", participationActive: true }],
+  });
+  if (restored) {
+    await expect(readServerParentPeopleContext(f.scope)).resolves.toMatchObject({
+      ownerPersonId: f.parent.ownerPersonId, authority: { certificate: { access_revision: 1 } },
+    });
+  } else {
+    await expect(readServerParentPeopleContext(f.scope)).rejects.toThrow("PERSON_CREATE_CONTEXT_CHANGED");
+  }
+  expect(refreshTrip).toHaveBeenCalledExactlyOnceWith(f.trip, f.scope);
+  expect(refreshTrip.mock.invocationCallOrder[0]).toBeLessThan(rosterRead.mock.invocationCallOrder[0]);
+  expect(parentRead).not.toHaveBeenCalled();
 });
 
 it("qualifies only the original Owner through an owning parent read without creating a Person or queue", async () => {
