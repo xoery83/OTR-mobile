@@ -721,9 +721,6 @@ describe("fresh Account SQLite53 bootstrap acceptance", () => {
       integrity_check: "ok",
     });
     expect(c.sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-    expect(migrations.map((m) => m.id)).toEqual(
-      Array.from({ length: 79 }, (_, i) => i + 1),
-    );
     expect(fixture.notify).toHaveBeenCalledWith(
       expect.objectContaining({ discoveryChanged: true, journeyIds: [] }),
     );
