@@ -134,8 +134,19 @@ disposable candidate. For actual operation, Root2 needs the owning composite
 grant, stage, publish, status, receipt and cancel functions, their v2 journal
 constraints, the principal patch including the duplicate Trip CREATE fence,
 and the existing database policy enabled within the authorized scope. Runtime
-startup does not query or enable the policy. Use the existing finite DEV
-selector for a bounded QA trial.
+startup does not query or enable the policy. Use the ordinary Account route
+for Unified DEV acceptance after the paired Capture and SQL deployment. The
+finite selector is needed only to finish an existing finite operation before
+retiring that deployment. Do not create a new finite scope for first adoption.
+
+Main 6894154a already includes the frozen Capture source, normal v2 preparation,
+publication recovery and private Draft restoration. The old cold-source branch
+ad7841d9 uses earlier versions of the same workspace and tests and should stay
+out of the release. Five focused tests on the current code passed, including
+normal login with and without a Capture composer draft against separate Guest
+and target SQLite databases, frozen file inventory, and missing-marker recovery.
+The tests use synthetic server ports. Hosted first publication, its independent
+original receipt, and a real Account Session after recovery remain open.
 
 A FULL original P1 Core receipt can give the committed revision of its exact
 Item via `targetVector`. Verify the operation and receipt digest from the
