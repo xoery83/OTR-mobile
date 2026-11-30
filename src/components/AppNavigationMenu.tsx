@@ -31,6 +31,7 @@ export type AppNavigationMenuItem = {
 export type AppNavigationMenuIdentity = {
   primary: string;
   secondary?: string | null;
+  initial?: string;
 };
 
 export function AppNavigationMenu({
@@ -137,7 +138,9 @@ export function AppNavigationMenu({
                 }}
                 style={styles.identity}
               >
-                <AppIcon color={colors.accent} name="person.crop.circle" size={24} />
+                {identity.initial ? (
+                  <Text style={styles.identityInitial} accessible={false}>{identity.initial}</Text>
+                ) : <AppIcon color={colors.accent} name="person.crop.circle" size={24} />}
                 <View style={styles.identityCopy}>
                   <Text
                     accessibilityRole="header"
@@ -240,6 +243,12 @@ const createStyles = (colors: UiColors) =>
       zIndex: 1,
     },
     menuContent: { padding: 6 },
+    identityInitial: {
+      ...visual.type.row,
+      color: colors.accent,
+      width: 24,
+      textAlign: "center",
+    },
     identity: {
       alignItems: "center",
       flexDirection: "row",

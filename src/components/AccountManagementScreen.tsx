@@ -32,6 +32,7 @@ import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
 import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
 import type { LocalSession } from "@/domain/auth/localSession";
+import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 
 import { UiButton, UiSection, UiText } from "@/ui/controls";
@@ -64,9 +65,9 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const params = useLocalSearchParams<{ mode?: string; returnTo?: string }>();
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
-  const [accounts, setAccounts] = useState<LocalAccount[]>([]);
-  const [actorDisplayName, setActorDisplayName] = useState<string | null>(null);
-  const [role, setRole] = useState<string | null>(null);
+  const [accountView, setAccountView] = useState<
+    Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const nextLoadAttempt = useRef(0);
@@ -101,11 +102,10 @@ export function AccountManagementScreen({ authBoundary = false }) {
   );
 
   const load = async (signal?: AbortSignal) => {
+    const generation = getAccountGeneration();
     const next = await readAccountView();
-    if (signal?.aborted) return;
-    setAccounts(next.accounts);
-    setActorDisplayName(next.displayName);
-    setRole(next.role);
+    if (signal?.aborted || generation !== getAccountGeneration()) return;
+    setAccountView({ ...next, generation });
     if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
   };
 
@@ -124,9 +124,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
     void readAccountView()
       .then(async (next) => {
         if (!current()) return;
-        setAccounts(next.accounts);
-        setActorDisplayName(next.displayName);
-        setRole(next.role);
+        setAccountView({ ...next, generation: loadGeneration });
         if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
         if (process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev") {
           try {
@@ -303,6 +301,8 @@ export function AccountManagementScreen({ authBoundary = false }) {
     openSignInAtBoundary();
   }, [authBoundary, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
 
+  const current = accountView?.generation === accountGeneration ? accountView : null;
+  const accounts = current?.accounts ?? [];
   const active = accounts.find((account) => account.active);
   const remembered = accounts.filter(
     (account) => !account.active && (!devSelector || isApprovedDevIdentity(account)),
@@ -334,8 +334,16 @@ export function AccountManagementScreen({ authBoundary = false }) {
             <AccountRow
               account={active}
               active
-              displayName={actorDisplayName}
-              role={role}
+              displayName={current?.displayName}
+              role={current?.role}
+            />
+            <ActionRow
+              icon="person.crop.circle"
+              label={t("privateProfile.title")}
+              onPress={() => {
+                if (!busy && navigation.isFocused() && current?.generation === getAccountGeneration())
+                  router.push("/profile");
+              }}
             />
           </AccountSection>
         ) : null}
@@ -557,11 +565,11 @@ function AccountRow({
         onPress={onPress}
         style={styles.accountMain}
       >
-        <AppIcon
-          color={active ? colors.accent : colors.textSecondary}
-          name="person.crop.circle"
-          size={24}
-        />
+        {active && name.trim() ? (
+          <Text style={styles.accountInitial} accessible={false}>
+            {Array.from(name.trim())[0]?.toLocaleUpperCase()}
+          </Text>
+        ) : <AppIcon color={colors.textSecondary} name="person.crop.circle" size={24} />}
         <View style={styles.accountCopy}>
           <Text style={styles.accountName}>{name}</Text>
           {detail ? <Text style={styles.accountDetail}>{detail}</Text> : null}
@@ -622,19 +630,20 @@ function safeReturnPath(value?: string) {
 
 async function readAccountView() {
   const accounts = await listLocalAccounts();
-  if (!accounts.some((account) => account.active))
-    return { accounts, displayName: null, role: null };
+  const active = accounts.find((account) => account.active);
+  if (!active) return { accounts, displayName: null, role: null };
+  const displayName = await readLocalAccountDisplayName(active.userId);
   try {
     const repository = await getDefaultLedgerReportingRepository();
     const journeyId = await repository.getSelectedJourneyId();
     const actor = journeyId ? await repository.getActorContext(journeyId) : null;
     return {
       accounts,
-      displayName: actor?.displayName ?? null,
+      displayName,
       role: actor?.role ?? null,
     };
   } catch {
-    return { accounts, displayName: null, role: null };
+    return { accounts, displayName, role: null };
   }
 }
 
@@ -669,6 +678,12 @@ const createStyles = (colors: UiColors) =>
       minHeight: 64,
       paddingHorizontal: 14,
       paddingVertical: 9,
+    },
+    accountInitial: {
+      width: 24,
+      textAlign: "center",
+      color: colors.accent,
+      fontWeight: "600",
     },
     accountCopy: { flex: 1 },
     accountName: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },

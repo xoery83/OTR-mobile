@@ -30,6 +30,7 @@ import {
 } from "@/data/auth/accountGeneration";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccountSwitchCoordinator";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
@@ -111,14 +112,14 @@ export function GlobalMenu({
   const [identityRead, setIdentityRead] = useState<{
     generation: number;
     identity: AccountIdentity | null;
+    profileName?: string | null;
   } | null>(null);
   const identity = identityRead?.generation === generation ? identityRead.identity : null;
   const [actor, setActor] = useState<{
     generation: number;
-    displayName: string | null;
     journeyId: string | null;
     role: string | null;
-  }>({ generation: -1, displayName: null, journeyId: null, role: null });
+  }>({ generation: -1, journeyId: null, role: null });
   const accountSwitch = useMemo(
     () =>
       createDefaultAccountSwitchCoordinator({
@@ -135,6 +136,10 @@ export function GlobalMenu({
         if (!current()) return;
         setIdentityRead({ generation, identity: session?.identity ?? null });
         if (!session?.identity) return;
+        const identity = session.identity;
+        void readLocalAccountDisplayName(identity.userId).then(profileName => {
+          if (current()) setIdentityRead({ generation, identity, profileName });
+        });
         try {
           const actorContext = journeyId
             ? await (
@@ -144,7 +149,6 @@ export function GlobalMenu({
           if (!current()) return;
           setActor({
             generation,
-            displayName: actorContext?.displayName ?? null,
             journeyId: journeyId ?? null,
             role: actorContext?.role ?? null,
           });
@@ -152,7 +156,6 @@ export function GlobalMenu({
           if (current())
             setActor({
               generation,
-              displayName: null,
               journeyId: journeyId ?? null,
               role: null,
             });
@@ -164,7 +167,7 @@ export function GlobalMenu({
     return () => {
       active = false;
     };
-  }, [journeyId, generation]);
+  }, [journeyId, generation, pathname]);
 
   const contextItems = contextualMenuDestinations(module)
     .filter((destination) => !guestLedger || destination.label !== "My Ledger")
@@ -377,10 +380,9 @@ export function GlobalMenu({
     actor.generation === generation && actor.journeyId === (journeyId ?? null)
       ? actor.role
       : null;
-  const displayName =
-    actor.generation === generation && actor.journeyId === (journeyId ?? null)
-      ? actor.displayName
-      : null;
+  const displayName = identityRead?.generation === generation
+    ? identityRead.profileName ?? identity?.displayName
+    : null;
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
     maskEmail(identity?.email ?? null),
@@ -394,7 +396,8 @@ export function GlobalMenu({
         nativeToolbar={nativeToolbar}
         onVisibilityChange={setMenuVisible}
         identity={{
-          primary: displayName ?? identity?.displayName ?? t("common.currentAccount"),
+          primary: displayName || t("common.currentAccount"),
+          initial: Array.from(displayName?.trim() ?? "")[0]?.toLocaleUpperCase(),
           secondary: detail || null,
         }}
         onIdentityPress={() =>

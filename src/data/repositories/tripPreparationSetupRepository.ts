@@ -13,6 +13,7 @@ import {
   type LedgerReportingDatabase,
 } from "./ledgerReportingRepository";
 import { createLedgerSettlementRepository } from "./ledgerSettlementRepository";
+import { readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { createTripPersonRepository } from "./tripPersonRepository";
 
 export type TripPreparationSetup = {
@@ -31,6 +32,7 @@ export type TripPreparationSetup = {
     | {
         state: "AVAILABLE";
         canManageTravelers?: true;
+        selfDisplayName?: string;
         people: {
           personId: string;
           displayName: string;
@@ -138,8 +140,19 @@ export async function readTripPreparationSetupRepository() {
     const { openGuestLocalWorkspace } = await import("../auth/guestLocalWorkspace");
     return { read: (await openGuestLocalWorkspace()).currency.readSetup };
   }
-  return createTripPreparationSetupRepository(
+  const repository = createTripPreparationSetupRepository(
     await readInitializedDatabase(),
     requireActiveUserId,
   );
+  return {
+    async read(tripId: string): Promise<TripPreparationSetup> {
+      const setup = await repository.read(tripId);
+      if (setup.members.state !== "AVAILABLE") return setup;
+      const selfDisplayName = await readLocalAccountDisplayName(setup.context.accountId);
+      await assertAccountRequestContext(setup.context, requireActiveUserId);
+      return selfDisplayName
+        ? { ...setup, members: { ...setup.members, selfDisplayName } }
+        : setup;
+    },
+  };
 }

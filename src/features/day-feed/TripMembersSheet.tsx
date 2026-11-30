@@ -186,20 +186,22 @@ export function TripMembersRoster({
           {[...roster.people].sort((left, right) =>
             Number(right.isCurrentActor) - Number(left.isCurrentActor)
           ).map(person => {
-            const name = person.displayName.trim() || t("ui.you");
+            const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) ||
+              person.displayName.trim();
+            const name = displayName || t("ui.you");
             const pending = person.localState === "LOCAL_PENDING";
             const canInvite = !person.isCurrentActor && !pending &&
               person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson);
             return (
               <View key={person.personId} style={styles.person}>
                 <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  {person.displayName.trim() ? (
+                  {displayName ? (
                     <UiText style={styles.initial}>{Array.from(name)[0]?.toLocaleUpperCase()}</UiText>
                   ) : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
                 </View>
                 <View style={styles.identity}>
                   <UiText style={styles.name}>{name}</UiText>
-                  {person.isCurrentActor && person.displayName.trim() ? (
+                  {person.isCurrentActor && displayName && !roster.selfDisplayName ? (
                     <UiText style={styles.meta}>{t("ui.you")}</UiText>
                   ) : null}
                   {!person.isCurrentActor && (pending || person.connection) ? (
