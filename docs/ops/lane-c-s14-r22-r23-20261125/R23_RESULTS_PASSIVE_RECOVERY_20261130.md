@@ -14,7 +14,9 @@ start, stage/upload or queue a deferred start, even through a direct start()
 call. canStart/canStartDuringRead use the resolved selection state, keeping the
 existing Results auto-start effect inert for disabled historical recovery.
 Unassigned and incomplete drafts retain their legacy display while the flag
-is disabled. Verified legacy selection preserves its original behavior. Enabled Analyze
+is disabled. Verified legacy selection preserves its original behavior. The Results view still checks original candidate receipts in read-only mode.
+It cannot confirm a new Core operation from retained submission intent. The existing
+explicit Review entry retains its original behavior. Enabled Analyze
 coalescing and original stage-error readback remain covered. No new authority,
 Provider call or schema was added.
 
@@ -23,8 +25,10 @@ before the fix. All three states pass with false and absent flags. PROCESSING
 only polls the original GET; manual/automatic start gates stay closed. No-existing
 legacy behavior, unresolved identity, private401/403/404 and503 no-fallback are
 covered, together with existing Account/generation and hidden-view cases.
-Integration reran 93 Hook, Activity Reader and transport tests. Full TypeScript,
-scoped ESLint and UI Guard passed.
+Integration passed 227 focused Hook, Results, Activity, Review and transport
+tests. The nonempty Results regression verifies original readback with zero new
+confirmations while disabled and preserves confirmation in the enabled path.
+Full TypeScript, scoped ESLint and UI Guard passed.
 
 No closed sample was opened, no account logged in, no Hosted configuration or
 Provider was touched. Actor A Session and BETA09 original live Task/custody

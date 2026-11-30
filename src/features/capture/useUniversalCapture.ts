@@ -488,6 +488,7 @@ export function useUniversalCapture(
   return {
     formatUnavailable,
     localFirst,
+    localFirstReadOnly: !localFirstEnabled,
     localFirstSelected: localFirstSelected ??
       (!localFirstEnabled &&
       (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId))
