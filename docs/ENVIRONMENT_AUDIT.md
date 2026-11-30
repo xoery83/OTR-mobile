@@ -35,8 +35,37 @@ provider activation remain outside this acceptance. See
 ## Project Root
 
 - Canonical root: `/Users/xoery/Project/otr-mobile`
-- Remote: `https://github.com/xoery83/OTR-mobile.git`
+- Git remote: `git@github.com:xoery83/OTR-mobile.git`
 - The legacy OTR Web repository at `/Users/xoery/Project/otr` remains unchanged.
+
+## Mission Control GitHub authentication
+
+Use the OTR SSH remote for delivery from fresh clones and worktrees. Worktrees
+of the canonical clone share its remote. A temporary clone must set its own
+remote before pushing.
+
+```sh
+git remote get-url --push origin
+git remote set-url origin git@github.com:xoery83/OTR-mobile.git
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes git@github.com
+git push --set-upstream origin HEAD
+```
+
+Set the URL only when the checkout's `origin` is meant to track OTR on GitHub.
+Keep an intentional local mirror remote until its purpose is complete. Reuse the
+existing Mac SSH identity under the authorized account. GitHub's authenticated
+greeting confirms identity even though the shell test exits with status 1.
+Use a named development branch for push and the normal GitHub pull request flow
+for integration with `main`.
+
+If a push fails, check the actual transport and error. An HTTPS username error
+on a public clone can coexist with successful fetch and means the terminal
+could not supply HTTPS credentials. An SSH agent or network error inside a
+restricted runtime can require its normal approval path. GitHub authentication
+confirms identity only. Verify repository write access with a development
+branch push and check branch rules on GitHub. On a machine with GitHub CLI
+installed, `gh auth status` can check API access for PR operations. GitHub
+browser file uploads are outside the routine code delivery workflow.
 
 ## Installed And Verified
 
