@@ -1,16 +1,15 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useSyncExternalStore } from "react";
 import { useSheetMotion } from "@/components/SheetHost";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readStartTrip, subscribeStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import CaptureRoute from "../(tabs)/capture";
 
 export default function StartTripComposerRoute() {
-  return hostedImportEnabled ? <HostedStartTripComposer /> : <Redirect href="/trip" />;
+  return <HostedStartTripComposer />;
 }
 
 function HostedStartTripComposer() {

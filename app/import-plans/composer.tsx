@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useSyncExternalStore } from "react";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -9,11 +9,9 @@ import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import CaptureRoute from "../(tabs)/capture";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 
 export default function NestedImportComposer() {
   const params = useLocalSearchParams<{ jobId?: string; originGeneration?: string; originKey?: string }>();
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   if (params.jobId) return <RelatedImportComposer {...params} />;
   return <CaptureRoute overlay hosted hostedChild />;
 }

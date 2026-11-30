@@ -2,7 +2,6 @@ import { router, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useLayoutEffect, useRef } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { captureActiveChildRoutes } from "@/features/sheet-navigation/captureActiveChildRoutes";
 import { readManualItinerary, releaseManualItinerary, stageManualItinerary } from "./hostedManualItinerary";
 
@@ -39,14 +38,13 @@ export function useHostedDayInsertion({
   };
 
   return ({ date, startTime }: { date: string; startTime: string | null }) => {
-    if (!hostedImportEnabled) return false;
     const root = rootNavigation.getState();
     const rootOriginKey = root?.routes[root.index]?.key;
     const originRemainsSelected = root && captureActiveChildRoutes(navigation, root.key);
     const scope = current.current;
     if (!rootOriginKey || !originRemainsSelected || scope?.tripId !== tripId ||
         scope.generation !== generation || !navigation.isFocused() || !hasOrigin() ||
-        readManualItinerary(scope.invocation)) return true;
+        readManualItinerary(scope.invocation)) return;
     const isCurrent = () => current.current === scope && originRemainsSelected() && hasOrigin();
 
     const entry = {
@@ -70,6 +68,5 @@ export function useHostedDayInsertion({
       isCurrent() ? entry : undefined);
     scope.invocation = invocation;
     router.push({ pathname: "/import-plans/quick-add-itinerary", params: { invocation, entryPoint: entry.entryPoint } });
-    return true;
   };
 }

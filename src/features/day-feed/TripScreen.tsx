@@ -12,7 +12,6 @@ import {
   readLocalTripPrincipal,
 } from "@/data/auth/localTripAccess";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
-import { ManualItineraryContent } from "./ManualItineraryContent";
 import { useHostedDayInsertion } from "./useHostedDayInsertion";
 import { TripDayHeading } from "./TripDayHeading";
 import { dayHeaderDestinationRead } from "./dayHeaderDestinationRead";
@@ -68,7 +67,7 @@ import { localCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadMo
 import { referenceTripHomePerspective } from "./referenceTripHomePerspective";
 import { TodaysJourneyWidget } from "./TodaysJourneyWidget";
 import { useBottomShellHeight } from "@/ui/useBottomShellHeight";
-import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   useCallback,
   useEffect,
@@ -80,7 +79,6 @@ import {
 } from "react";
 import {
   AppState,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -252,11 +250,6 @@ function TripContent({
     trip: TripListSummary;
   } | null>(null);
   const [calendarVisible, setCalendarVisible] = useState(false);
-  const [insertion, setInsertion] = useState<{
-    date: string;
-    startTime: string | null;
-  } | null>(null);
-  const insertionDismiss = useRef<(() => void) | null>(null);
   const [daySummaries, setDaySummaries] = useState<DaySummary[]>([]);
   const dayList = useRef<DayListHandle>(null);
   const calendarAnchor = useRef<{
@@ -854,7 +847,7 @@ function TripContent({
     },
     [requested, generation, load],
   );
-  const showHostedInsertion = useHostedDayInsertion({
+  const openInsertion = useHostedDayInsertion({
     active: dayActive,
     today,
     tripId: requested,
@@ -864,9 +857,6 @@ function TripContent({
     tripEndDate: dayFacts?.endDate,
     onSaved: manualItemSaved,
   });
-  const openInsertion = (candidate: NonNullable<typeof insertion>) => {
-    if (!showHostedInsertion(candidate)) setInsertion(candidate);
-  };
   const tripMetadataSaved = useCallback(
     (tripId: string, captured: number) => {
       if (
@@ -2219,42 +2209,6 @@ function TripContent({
             dayList.current?.jumpToDayHeader(target, target === dayFacts?.startDate);
           }}
         />
-        <Modal
-          visible={!!insertion}
-          animationType="slide"
-          transparent
-          presentationStyle="overFullScreen"
-          onRequestClose={() =>
-            insertionDismiss.current ? insertionDismiss.current() : setInsertion(null)
-          }
-        >
-          <SafeAreaProvider style={{ flex: 1 }}>
-            {insertion ? (
-              <ManualItineraryContent
-                multiple
-                localOnly={guest}
-                tripId={requested}
-                generation={generation}
-                initialDate={insertion.date}
-                initialStartTime={insertion.startTime}
-                tripStartDate={dayFacts?.startDate}
-                tripEndDate={dayFacts?.endDate}
-                registerDismissHandler={(handler) => {
-                  insertionDismiss.current = handler;
-                  return () => {
-                    if (insertionDismiss.current === handler)
-                      insertionDismiss.current = null;
-                  };
-                }}
-                onClose={() => setInsertion(null)}
-                onSaved={() => {
-                  setInsertion(null);
-                  manualItemSaved(requested, generation);
-                }}
-              />
-            ) : null}
-          </SafeAreaProvider>
-        </Modal>
       </>
     ) : null;
   // Keep the requested Day shell while its local reader resolves; never paint the old Today root.

@@ -33,7 +33,6 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "participants" }) }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => false }) }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./hostedManualItinerary", () => ({
   subscribeManualItinerary: () => () => {},
   readManualItinerary: (id: string) => id === "owner" && state.active ? {} : null,

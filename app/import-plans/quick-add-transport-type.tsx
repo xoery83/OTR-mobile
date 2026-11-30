@@ -1,9 +1,7 @@
-import { Redirect } from "expo-router";
 import { useContext, useEffect, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import {
   TransportTypeHandoffContext,
@@ -17,7 +15,6 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
 export default function QuickAddTransportTypeRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedTransportType />;
 }
 

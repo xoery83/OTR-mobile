@@ -27,7 +27,6 @@ vi.mock("@/components/SheetHost", () => ({
   useSheetMotion: () => ({ isExitPending: () => state.pending, requestClose: state.close }),
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("../../../app/(tabs)/capture", () => ({ default: "capture" }));

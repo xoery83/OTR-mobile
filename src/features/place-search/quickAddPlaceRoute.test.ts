@@ -23,7 +23,6 @@ vi.mock("expo-router", () => ({}));
 vi.mock("react-native", () => ({ Keyboard: { dismiss: vi.fn() }, StyleSheet: { create: (styles: unknown) => styles } }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "scroll" }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("@/features/day-feed/hostedManualItinerary", () => ({
   subscribeManualItinerary: () => () => {},
   readManualItinerary: () => state.owner,

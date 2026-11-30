@@ -1,17 +1,14 @@
-import { Redirect } from "expo-router";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { TripCalendarRangePicker } from "@/features/day-feed/TripCalendarRangeField";
 import { CalendarRangePickerHandoffContext } from "@/features/day-feed/calendarRangePickerHandoff";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { readManualItinerary, subscribeManualItinerary } from "@/features/day-feed/hostedManualItinerary";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddCalendarRangeRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedCalendarRange />;
 }
 

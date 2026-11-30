@@ -1,5 +1,3 @@
-import { Redirect } from "expo-router";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
@@ -13,7 +11,6 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function QuickAddAirportRoute() {
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedQuickAddAirport />;
 }
 

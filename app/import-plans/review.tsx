@@ -1,10 +1,9 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useSyncExternalStore } from "react";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { useSheetMotion } from "@/components/SheetHost";
 import { ImportExceptionReviewScreen } from "@/features/capture/ImportExceptionReviewScreen";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { ownsImportSheetOrigin, popImportSheetPage } from "@/features/capture/importSheetNavigation";
 
 export default function HostedImportReviewRoute() {
@@ -14,7 +13,6 @@ export default function HostedImportReviewRoute() {
     originGeneration?: string;
     originKey?: string;
   }>();
-  if (!hostedImportEnabled) return <Redirect href={{ pathname: "/import-review", params: { jobId: params.jobId } }} />;
   return <HostedReview {...params} />;
 }
 

@@ -22,7 +22,6 @@ vi.mock("react-native", () => ({
 vi.mock("expo-router", () => ({ Redirect: "redirect" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "scroll" }));
-vi.mock("@/features/capture/hostedImport", () => ({ hostedImportEnabled: true }));
 vi.mock("./FlightAirportField", () => ({ FlightAirportPicker: "airport-picker" }));
 vi.mock("./hostedManualItinerary", () => ({
   readManualItinerary: () => state.owner,

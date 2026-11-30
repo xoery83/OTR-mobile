@@ -1,11 +1,10 @@
-import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { activeImportSheetPage, ownsImportSheetOrigin } from "@/features/capture/importSheetNavigation";
 import { readImportManualFallback, releaseImportManualFallback } from "@/features/capture/hostedImportManual";
 import { useImportManualTripChoices } from "@/features/capture/useImportManualTripChoices";
@@ -22,7 +21,6 @@ import { useUiLocale } from "@/ui/useUiLocale";
 export default function ImportManualSheetRoute() {
   const { fallback } = useLocalSearchParams<{ fallback?: string }>();
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
-  if (!hostedImportEnabled) return <Redirect href="/import-plans" />;
   return <HostedImportManual key={`${generation}:${fallback ?? ""}`} fallback={fallback} generation={generation} />;
 }
 
