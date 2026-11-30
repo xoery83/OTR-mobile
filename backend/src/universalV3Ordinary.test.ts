@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
-import { createUniversalV3Execution } from "./universalV3Execution";
+import { createUniversalV3Execution, loadUniversalV3Runtime } from "./universalV3Execution";
+import * as custodyRuntime from "./flightPrivateCustody";
+import * as storeConfig from "./universalContinuousConfig";
+import * as gatewayRuntime from "./supabaseGateway";
 import { createUniversalV3Intake } from "./universalV3Intake";
 import { assertCustodyPayload } from "./externalIntegrationPersistence";
 import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
@@ -18,7 +21,7 @@ type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task"] as const)(
+it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -190,11 +193,11 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             headers: { Authorization: `Bearer ${token}` },
           }),
         );
-      const start = (token = "editor") =>
+      const start = (token = "editor", batch = analysis) =>
         handle(
-          new Request(`${base}?tripId=${trip}`, {
+          new Request(`${base.replace(analysis, batch)}?tripId=${trip}`, {
             method: "POST",
-            headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": analysis },
+            headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": batch },
             body: JSON.stringify(manifest),
           }),
         );
@@ -297,6 +300,51 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         const wake = sql.prepare("SELECT status FROM sync_operations").get();
         expect(wake?.status).toBe("COMPLETED");
       });
+      if (outcome === "closed Provider cold read") {
+        const originalStatus = await (await get("", "editor", "&execution=1")).json();
+        const originalIntake = await (await get()).json();
+        await chmod(database, 0o600);
+        sql.close();
+        sql = new DatabaseSync(database);
+        const config = vi.spyOn(storeConfig, "readUniversalV3StoreConfig").mockResolvedValue({
+          directory: root,
+          identity: { store_id: randomUUID(), device: "0", inode: "0" },
+          taskDatabase: database,
+        } as unknown as Awaited<ReturnType<typeof storeConfig.readUniversalV3StoreConfig>>);
+        const privateStore = vi.spyOn(custodyRuntime, "createFlightPrivateCustody")
+          .mockResolvedValue({ ...stores, close: async () => {} });
+        const auth = vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue(gateway);
+        const sqliteExec = vi.spyOn(DatabaseSync.prototype, "exec");
+        let runtime: Awaited<ReturnType<typeof loadUniversalV3Runtime>>;
+        try {
+          runtime = await loadUniversalV3Runtime({ OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3" });
+          expect(runtime).toBeDefined();
+          expect(sqliteExec).not.toHaveBeenCalled();
+          handle = createDevBackendHandler({
+            gateway, universalV3Intake: runtime?.intake, universalV3Execution: runtime?.execution,
+          });
+          expect(await (await get("/capability")).json()).toEqual({
+            localFirst: true, existing: originalStatus,
+          });
+          expect(await (await get("", "editor", "&execution=1")).json()).toEqual(originalStatus);
+          expect(await (await get()).json()).toEqual(originalIntake);
+          expect((await get("", "reader", "&execution=1")).status).toBe(404);
+          expect((await start()).status).toBe(503);
+          expect((await start("editor", randomUUID())).status).toBe(503);
+          expect((await upload()).status).toBe(503);
+          expect(await (await get("", "editor", "&execution=1")).json()).toEqual(originalStatus);
+          expect(sql.prepare("SELECT count(*) AS count FROM universal_material_intake").get()?.count).toBe(1);
+          expect(sql.prepare("SELECT * FROM intelligence_continuation_attempts").all()).toHaveLength(1);
+          expect(send).toHaveBeenCalledOnce();
+        } finally {
+          await runtime?.close();
+          sqliteExec.mockRestore();
+          auth.mockRestore();
+          privateStore.mockRestore();
+          config.mockRestore();
+        }
+        return;
+      }
       sql.close();
       sql = new DatabaseSync(database);
       handle = make();

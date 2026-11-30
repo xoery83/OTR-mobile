@@ -86,13 +86,19 @@ function makeDatabase(sql: DatabaseSync) {
   });
 }
 // Dedicated Backend SQLite only. Never opens, copies or migrates an App database.
-export function initializeUniversalTaskDatabase(sql: DatabaseSync) {
+export function initializeUniversalTaskDatabase(sql: DatabaseSync, { readOnly = false } = {}) {
   const current = Number(
     (sql.prepare("PRAGMA user_version").get() as { user_version: number }).user_version,
   );
   // Native Photo state must not migrate Backend Task storage or break retained-image rollback.
   const taskMigrations = migrations.filter((m) => m.id <= 74);
   if (current > taskMigrations.at(-1)!.id) throw Error("UNIVERSAL_TASK_DATABASE_VERSION");
+  if (readOnly) {
+    const columns = sql.prepare("PRAGMA table_info(universal_material_intake)").all();
+    if (!columns.some((c) => c.name === "v3_manifest_json") || !columns.some((c) => c.name === "v3_accepted_at"))
+      throw Error("UNIVERSAL_TASK_DATABASE_CLOSED");
+    return universalTaskDatabase(sql);
+  }
   for (const m of taskMigrations.filter((m) => m.id > current)) {
     sql.exec("BEGIN");
     try {
