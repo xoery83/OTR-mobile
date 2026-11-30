@@ -98,9 +98,8 @@ it.each(["UNKNOWN", "BUSY", "ISSUED", "UNAVAILABLE"] as const)(
           selectedAccountId: p.recipients.recipients[0].accountId,
         }),
       );
-    const button = tree.find((n) => n.props.label === p.copy.send);
-    expect(button.props.disabled).toBe(true);
-    button.props.onPress();
+    expect(tree.some((n) => n.props.label === p.copy.send)).toBe(false);
+    expect(tree.some((n) => n.props.label === p.copy.check)).toBe(state === "UNKNOWN");
     expect(p.onSend).not.toHaveBeenCalled();
     expect(tree.filter((n) => n.type === "Chip")).toHaveLength(0);
   },

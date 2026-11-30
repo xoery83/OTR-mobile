@@ -169,6 +169,11 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     const issue = { kind: "ISSUE_TARGETED_INVITE" as const, operationId: randomUUID(), tripId: trip,
       personId: initialPerson, target: { kind: "REGISTERED_ACCOUNT" as const, accountId: recipient.accountId } };
     if (scenario === "STANDING_DIRECTED") {
+      expect(recipients?.recipients).toHaveLength(2);
+      expect(recipients?.recipients).toEqual(expect.arrayContaining([
+        { accountId: b, displayName: "Prior co-traveler B" },
+        { accountId: f.other, displayName: "QA" },
+      ]));
       const foreign = { ...issue, operationId: randomUUID(), target: { ...issue.target, accountId: outsider } };
       expect(await executeMemberClaim(foreign, issuer, issuingPort)).toEqual({ status: "UNAVAILABLE" });
       expect(f.sqlError()).toMatchObject({ message: "MEMBER_INVITE_TARGET_DENIED" });
@@ -180,10 +185,14 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       await admin();
       await db.query("INSERT INTO public.journey_removed_users(trip_id,user_id,removed_by_user_id,reason) VALUES ($1,$2,$3,'MEMBER_REVOKED')",
         [elsewhere, b, owner]);
+      expect(await incoming.recipients({ accountId: issuer, tripId: trip })).toEqual({
+        version: 1, accountId: issuer, tripId: trip, recipients: [{ accountId: f.other, displayName: "QA" }],
+      });
       expect(await executeMemberClaim({ ...issue, operationId: randomUUID() }, issuer, issuingPort)).toEqual({ status: "UNAVAILABLE" });
       expect(f.sqlError()).toMatchObject({ message: "MEMBER_INVITE_TARGET_DENIED" });
       await admin();
       await db.query("DELETE FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2", [elsewhere, b]);
+      expect(await incoming.recipients({ accountId: issuer, tripId: trip })).toEqual(recipients);
       await admin();
       expect((await db.query("SELECT id FROM public.journey_invites")).rows).toEqual([]);
     }

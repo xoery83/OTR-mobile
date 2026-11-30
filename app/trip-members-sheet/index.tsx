@@ -43,7 +43,11 @@ export default function TripMembersSheetIndex() {
       ) : null}
       <TripMembersRoster members={entry?.members ?? null}
         onManagePerson={managementEnabled ? person => {
-          if (current()) setManaged({ ...person, invocation });
+          const members = read()?.members;
+          if (current() && members?.state === "AVAILABLE" && members.canManageLinkedMembers &&
+              members.people.some(row => row.personId === person.personId && !row.isCurrentActor &&
+                !row.localState && row.connection === "CONNECTED"))
+            setManaged({ ...person, invocation });
         } : undefined} onInvitePerson={entry?.onInvitePerson ? personId => {
         if (!navigation.isFocused() || isExitPending()) return;
         const latest = read();

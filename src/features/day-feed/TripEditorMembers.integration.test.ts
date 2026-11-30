@@ -399,6 +399,34 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   expect(unknownLabels).not.toContain("Creator");
 });
 
+it("uses the saved Display Name and its initial for the current traveler", () => {
+  const roster = nodes(TripMembersRoster({
+    members: { state: "AVAILABLE", selfDisplayName: "Zoë", people: [
+      { personId: randomUUID(), displayName: "", isCurrentActor: true },
+      { personId: randomUUID(), displayName: "Rina", isCurrentActor: false },
+    ] },
+  }));
+  const names = roster.filter(node => node.type === UiText).map(node => node.props.children);
+  expect(names).toEqual(expect.arrayContaining(["Zoë", "Z", "Rina", "R"]));
+  expect(names).not.toContain("ui.you");
+});
+
+it.each([true, undefined] as const)("offers Manage member only to a cached Owner for a connected traveler (%s)", canManageLinkedMembers => {
+  const connected = randomUUID();
+  const manage = vi.fn();
+  const roster = nodes(TripMembersRoster({
+    members: { state: "AVAILABLE", canManageLinkedMembers, people: [
+      { personId: connected, displayName: "Joined", isCurrentActor: false, connection: "CONNECTED" },
+      { personId: randomUUID(), displayName: "Unlinked", isCurrentActor: false, connection: "NOT_CONNECTED" },
+    ] },
+    onManagePerson: manage,
+  }));
+  const buttons = roster.filter(node => node.props.label === "people.manageMember");
+  expect(buttons).toHaveLength(canManageLinkedMembers ? 1 : 0);
+  buttons[0]?.props.onPress();
+  if (canManageLinkedMembers) expect(manage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ personId: connected }));
+});
+
 it("offers the organizer a direct invite only for a confirmed unconnected traveler", () => {
   const invite = vi.fn();
   const connected = randomUUID(), unconnected = randomUUID(), pending = randomUUID();

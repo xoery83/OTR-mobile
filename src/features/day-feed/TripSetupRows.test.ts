@@ -219,3 +219,13 @@ it("does not show missing destination setup when the ordered destination list is
   expect(rows).not.toContain("tripForm.setup");
   expect(JSON.stringify(metadata)).toBe(before);
 });
+
+it("uses the Account Display Name initial for the current traveler only", () => {
+  if (setup.members.state !== "AVAILABLE") throw Error("Missing fixture");
+  const [row] = Children.toArray(summary({
+    ...setup, members: { ...setup.members, selfDisplayName: "Zoë" },
+  }).props.children) as any[];
+  const avatars = Children.toArray(row.props.trailing.props.children) as any[];
+  expect(avatars[0].props.children.props.children).toBe("Z");
+  expect(avatars[1].props.children.props.children).toBe("A");
+});

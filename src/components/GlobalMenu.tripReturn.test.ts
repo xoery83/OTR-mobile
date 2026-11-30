@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
+import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
 import { GlobalMenu } from "./GlobalMenu";
 import type { GlobalMenuModule } from "./globalMenuModel";
 const state = vi.hoisted(() => ({
@@ -74,6 +75,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/auth/authRepository", () => ({ readCommittedLocalSession: vi.fn() }));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({
   createDefaultAccountSwitchCoordinator: () => ({ logout: vi.fn() }),
+}));
+vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({
+  readLocalAccountDisplayName: vi.fn(async () => null),
 }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
   getDefaultLedgerReportingRepository: vi.fn(),
@@ -318,11 +322,12 @@ it("reloads gated menu identity by generation without opening Ledger on My Trips
   vi.mocked(readCommittedLocalSession).mockResolvedValue({ identity } as never);
   render();
   const effect = state.effects.at(-1)!;
-  expect(effect.deps).toEqual([undefined, 1]);
+  expect(effect.deps).toEqual([undefined, 1, state.path]);
   effect.run();
   await Promise.resolve();
   await Promise.resolve();
   expect(state.setters[2]).toHaveBeenCalledWith({ generation: 1, identity });
+  expect(readLocalAccountDisplayName).toHaveBeenCalledWith("b");
   expect(getDefaultLedgerReportingRepository).not.toHaveBeenCalled();
 });
 it("ignores a late identity snapshot from a superseded account generation", async () => {
