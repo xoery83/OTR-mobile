@@ -203,6 +203,35 @@ it("rejects an old Add callback after an Account change", async () => {
   expect(state.save).not.toHaveBeenCalled();
 });
 
+it("enables Add from the matching owner proof without reloading an available roster", async () => {
+  state.roster.mockRejectedValue(Error("local roster reload unavailable"));
+  expect(render().onAddTraveler).toBeUndefined();
+  expect((await settled()).onAddTraveler).toBeTypeOf("function");
+  expect(state.roster).not.toHaveBeenCalled();
+});
+
+it("recovers Add on a normal Trip refresh after an unavailable proof", async () => {
+  state.read.mockRejectedValueOnce(Error("Core snapshot unavailable"));
+  render();
+  expect((await settled()).onAddTraveler).toBeUndefined();
+
+  props = { ...props, refreshKey: 1 };
+  render();
+  expect((await settled()).onAddTraveler).toBeTypeOf("function");
+  expect(state.read).toHaveBeenCalledTimes(2);
+});
+
+it("drops the old Add proof after the Trip refresh observes a permission failure", async () => {
+  render();
+  const add = (await settled()).onAddTraveler!;
+  state.read.mockRejectedValue(Error("PERSON_CREATE_FORBIDDEN"));
+  props = { ...props, refreshKey: 1 };
+  expect(render().onAddTraveler).toBeUndefined();
+  expect((await settled()).onAddTraveler).toBeUndefined();
+  await expect(add(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
+  expect(state.save).not.toHaveBeenCalled();
+});
+
 it("discards a late qualification from another Trip instead of enabling its Add callback", async () => {
   const oldProof = proof();
   let done!: (value: typeof oldProof) => void;
@@ -314,6 +343,28 @@ it("withholds a late saved roster after Trip change and never reports it into th
   done({ people: [] });
   await expect(saving).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(props.onSetup).not.toHaveBeenCalled();
+});
+
+it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a same-Trip %s refresh", async (stateAfterRefresh) => {
+  render();
+  const add = (await settled()).onAddTraveler!;
+  let complete!: (value: unknown) => void;
+  state.save.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  const request = input();
+  const saving = add(request);
+  props = {
+    ...props,
+    refreshKey: 1,
+    setup: stateAfterRefresh === "AVAILABLE" ? props.setup : {
+      ...props.setup!, members: { state: "UNKNOWN" },
+    },
+  };
+  render();
+  complete({ people: [{ personId: request.personId, displayName: request.displayName }] });
+  await expect(saving).resolves.toBeUndefined();
+  if (stateAfterRefresh === "AVAILABLE")
+    expect(props.onSetup).toHaveBeenCalledWith(expect.objectContaining({ context: props.setup!.context }));
+  else expect(props.onSetup).not.toHaveBeenCalled();
 });
 
 it("propagates save failure and keeps the current roster without confirmed local success", async () => {

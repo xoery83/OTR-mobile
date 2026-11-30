@@ -23,12 +23,14 @@ const sameContext = (a: AccountRequestContext, b: AccountRequestContext) =>
 export function ServerParentTripPeople({
   tripId,
   generation,
+  refreshKey = 0,
   setup,
   showInvitation,
   onSetup,
 }: {
   tripId: string;
   generation: number;
+  refreshKey?: number;
   setup: TripPreparationSetup | null;
   showInvitation: boolean;
   onSetup(setup: TripPreparationSetup): void;
@@ -47,8 +49,8 @@ export function ServerParentTripPeople({
     scopeTripId = scope?.tripId,
     scopeGeneration = scope?.generation;
   const qualificationKey = useMemo(
-    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId }),
-    [accountId, scopeTripId, scopeGeneration, actorId],
+    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId, refreshKey }),
+    [accountId, scopeTripId, scopeGeneration, actorId, refreshKey],
   );
   const [qualified, setQualified] = useState<
     | (Awaited<ReturnType<typeof readServerParentPeopleContext>> & {
@@ -68,13 +70,13 @@ export function ServerParentTripPeople({
     };
   }, []);
   const isCurrent = useCallback(
-    (origin: AccountRequestContext, owner: string, key: typeof qualificationKey) =>
+    (origin: AccountRequestContext, owner: string, key?: typeof qualificationKey) =>
       alive.current &&
       origin.generation === getAccountGeneration() &&
       !!latest.current.current &&
       sameContext(origin, latest.current.current.context) &&
       (latest.current.actorId === null || latest.current.actorId === owner) &&
-      latest.current.qualificationKey === key,
+      (!key || latest.current.qualificationKey === key),
     [],
   );
   useEffect(() => {
@@ -84,12 +86,9 @@ export function ServerParentTripPeople({
       const origin = Object.freeze({ accountId, tripId, generation });
       void readServerParentPeopleContext(origin)
         .then(async (proof) => {
-          if (
-            !cancelled &&
-            isCurrent(origin, proof.ownerPersonId, qualificationKey) &&
-            sameContext(proof.context, origin)
-          )
-          {
+          if (cancelled || !isCurrent(origin, proof.ownerPersonId, qualificationKey) ||
+              !sameContext(proof.context, origin)) return;
+          if (latest.current.actorId === null) {
             const restored = await (await readTripPreparationSetupRepository()).read(tripId);
             const actors = restored.members.state === "AVAILABLE"
               ? restored.members.people.filter((person) => person.isCurrentActor) : [];
@@ -97,8 +96,8 @@ export function ServerParentTripPeople({
                 !sameContext(restored.context, origin) || actors.length !== 1 ||
                 actors[0].personId !== proof.ownerPersonId) return;
             if (restored !== latest.current.current) latest.current.onSetup(restored);
-            setQualified({ ...proof, key: qualificationKey });
           }
+          setQualified({ ...proof, key: qualificationKey });
         })
         .catch(() => {
           // A missing/closed parent never enables authoring or removes the readable roster.
@@ -123,8 +122,9 @@ export function ServerParentTripPeople({
           throw Error("PEOPLE_CONTEXT_CHANGED");
         // Revalidate the opening proof against the current local snapshot before queueing.
         const result = await saveServerParentTripTraveler(qualified, input);
-        if (!isCurrent(origin, owner, qualified.key))
+        if (!isCurrent(origin, owner))
           throw Error("PEOPLE_CONTEXT_CHANGED");
+        if (latest.current.actorId !== owner) return;
         const currentSetup = latest.current.current!;
         latest.current.onSetup({
           ...currentSetup,

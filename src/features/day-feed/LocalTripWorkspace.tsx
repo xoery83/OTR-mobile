@@ -1564,6 +1564,7 @@ function LocalTripContent({
           showInvitation={guest === false}
           tripId={metadata.id}
           generation={generation}
+          refreshKey={refreshKey}
           setup={homeSetup}
           onSetup={receiveSetup}
         />
