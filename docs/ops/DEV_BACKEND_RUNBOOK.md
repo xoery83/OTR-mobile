@@ -59,6 +59,22 @@ approved transaction once and compare independent postimages. Reconcile
 uncertain commit outcomes read-only before any inverse. The closed software
 entry above has zero SQL execution capability.
 
+For a compatible SQL release, retain the exact routine definitions, constraints,
+grants, and affected configuration rows with the release. Drain the affected
+writers before applying the reviewed transaction. After commit, use the
+reviewed inverse only while the write barrier remains intact and a fresh
+readback confirms zero new durable history. Restore configuration rows before
+restoring constraints that depend on their original values. Once writers may
+have run, preserve new data and original receipts. Use an independently verified
+same-SQL software fallback for a fault it covers, or repair forward from the
+preserved state.
+
+Keep the encrypted database backup and isolated restore evidence for disaster
+recovery, with the decryption reference stored separately. Routine compatible
+releases can reuse validated backup evidence whose scope remains applicable.
+Refresh and exercise the backup when that evidence no longer covers the
+recovery needs, and follow the recovery conditions in the approved release.
+
 For an authorized CP14 admin operation, run the existing Host custody preflight
 from the operator worktree. It automatically renews the same DEV Actor when
 needed. A current session does not make an Auth request.
