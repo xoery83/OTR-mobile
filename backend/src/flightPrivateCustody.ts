@@ -51,6 +51,7 @@ export async function createFlightPrivateCustody(
   directory: string,
   expected: FlightStoreIdentity,
   captureStorage?: CaptureMaterialCustody,
+  { readOnly = false } = {},
 ) {
   if (process.platform !== "linux") throw new Error("CUSTODY_PLATFORM_CLOSED");
   if (
@@ -114,6 +115,9 @@ export async function createFlightPrivateCustody(
         throw new Error("CUSTODY_INTEGRITY");
       return `/proc/self/fd/${root.fd}/${value}`;
     };
+    const assertWritable = () => {
+      if (readOnly) throw new Error("CUSTODY_READ_ONLY");
+    };
     const name = (kind: string, account: string, reference: string) =>
       leaf(`${kind}-${uuid.parse(account)}-${uuid.parse(reference)}.json`);
     async function readBytes(path: string, bound = 6000000) {
@@ -141,6 +145,7 @@ export async function createFlightPrivateCustody(
     const read = async (path: string): Promise<unknown> =>
       JSON.parse((await readBytes(path)).toString("utf8"));
     async function write(path: string, value: unknown) {
+      assertWritable();
       await checkRoot();
       const bytes = JSON.stringify(value);
       if (Buffer.byteLength(bytes) > 6000000) throw new Error("CUSTODY_INTEGRITY");
@@ -180,33 +185,35 @@ export async function createFlightPrivateCustody(
       persistenceDigest({ version: 1, store_id: identity.store_id })
     )
       throw new Error("CUSTODY_CONTINUITY_CLOSED");
-    // Capability leaves are disposable; test the exact anchored production primitives.
-    const probe = leaf(`probe-${randomUUID()}`),
-      published = leaf(`probe-${randomUUID()}`);
-    let created = false,
-      linked = false;
-    try {
-      const f = await open(
-        probe,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-        0o600,
-      );
-      created = true;
+    if (!readOnly) {
+      // Capability leaves are disposable; test the exact anchored production primitives.
+      const probe = leaf(`probe-${randomUUID()}`),
+        published = leaf(`probe-${randomUUID()}`);
+      let created = false,
+        linked = false;
       try {
-        await f.writeFile("procfs-capability");
-        await f.sync();
+        const f = await open(
+          probe,
+          constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+          0o600,
+        );
+        created = true;
+        try {
+          await f.writeFile("procfs-capability");
+          await f.sync();
+        } finally {
+          await f.close();
+        }
+        await link(probe, published);
+        linked = true;
+        await root.sync();
+        if ((await readBytes(published, 64)).toString() !== "procfs-capability")
+          throw new Error("CUSTODY_PROCFS_CLOSED");
       } finally {
-        await f.close();
+        if (linked) await unlink(published);
+        if (created) await unlink(probe);
+        await root.sync();
       }
-      await link(probe, published);
-      linked = true;
-      await root.sync();
-      if ((await readBytes(published, 64)).toString() !== "procfs-capability")
-        throw new Error("CUSTODY_PROCFS_CLOSED");
-    } finally {
-      if (linked) await unlink(published);
-      if (created) await unlink(probe);
-      await root.sync();
     }
     const custody: PrivateMaterialCustody = {
       async put(input) {
@@ -276,6 +283,7 @@ export async function createFlightPrivateCustody(
     }
     const captureMaterial: CaptureMaterialCustody = {
       async put(raw, bytes) {
+        assertWritable();
         const binding = captureMaterialBindingSchema.parse(raw);
         assertCaptureCustodyBytes(binding, bytes);
         await captureAssociation(binding);
@@ -342,6 +350,7 @@ export async function createFlightPrivateCustody(
         startsAt: string;
         expiresAt: string;
       }) {
+        assertWritable();
         const claim = z
           .strictObject({
             kind: z.enum(["HOST", "OPERATOR"]),
