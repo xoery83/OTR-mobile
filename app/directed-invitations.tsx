@@ -71,6 +71,7 @@ export default function IncomingInvitationsRoute() {
       }
     })().catch(() => {
       if (alive && generation === getAccountGeneration()) {
+        setEntry(null);
         setFailed(generation);
         setSettled({ generation, reload });
       }
@@ -79,20 +80,22 @@ export default function IncomingInvitationsRoute() {
       alive = false;
     };
   }, [generation, reload]);
-  const current = entry?.scope.generation === generation ? entry : null;
+  const current = failed !== generation && entry?.scope.generation === generation ? entry : null;
   const latest = useRef(settled);
+  const selecting = useRef<typeof settled>(null);
   useLayoutEffect(() => {
-    latest.current = checking ? null : settled;
+    latest.current = checking || !current ? null : settled;
     return () => {
       latest.current = null;
     };
-  }, [checking, settled]);
+  }, [checking, current, settled]);
   function reloadInbox() {
     latest.current = null;
     setReload((value) => value + 1);
   }
   async function open(reference: IncomingInvitationReference) {
-    if (!current || !settled || latest.current !== settled) return;
+    if (!current || !settled || latest.current !== settled || selecting.current === settled) return;
+    selecting.current = settled;
     try {
       await assertAccountRequestContext(current.scope, requireAdoptedUserId);
       if (latest.current !== settled) return;
@@ -102,6 +105,8 @@ export default function IncomingInvitationsRoute() {
         router.push({ pathname: "/pending-claim", params: reference });
     } catch {
       if (latest.current === settled && generation === getAccountGeneration()) setFailed(generation);
+    } finally {
+      if (selecting.current === settled) selecting.current = null;
     }
   }
   async function showAll() {

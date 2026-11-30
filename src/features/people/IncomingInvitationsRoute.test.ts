@@ -130,3 +130,41 @@ it("keeps a delayed old selection from navigating after a retry fails on the sam
   await tick();
   expect(run.push).not.toHaveBeenCalled();
 });
+
+it("does not expose or reopen old invitations after a failed refresh", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  const select = vi.fn();
+  const open = vi.fn()
+    .mockResolvedValueOnce({ selected: null, invitations: [reference] })
+    .mockRejectedValueOnce(Error("unavailable"));
+  run.ports.mockResolvedValue({ selection: { open, select } });
+  render(); await effects();
+  const list = render();
+  const staleButton = list.find((node) => node.props.label === "people.directedClaim.title");
+  list.find((node) => node.props.label === "people.directedInvite.reload").props.onPress();
+  render(); await effects();
+  const failed = render();
+  expect(failed.find((node) => node.props.label === "people.directedClaim.title")).toBeUndefined();
+  staleButton.props.onPress();
+  await tick();
+  expect(select).not.toHaveBeenCalled();
+  expect(run.push).not.toHaveBeenCalled();
+});
+
+it("opens the chosen invitation only once while selection is pending", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  let finish!: () => void;
+  const select = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  run.ports.mockResolvedValue({ selection: {
+    open: async () => ({ selected: null, invitations: [reference] }), select,
+  } });
+  render(); await effects();
+  const button = render().find((node) => node.props.label === "people.directedClaim.title");
+  button.props.onPress();
+  button.props.onPress();
+  await tick();
+  expect(select).toHaveBeenCalledOnce();
+  finish();
+  await tick();
+  expect(run.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/pending-claim", params: reference });
+});
