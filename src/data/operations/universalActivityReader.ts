@@ -175,10 +175,7 @@ export async function readDefaultUniversalActivities(
     },
   });
   let legacyJobs = jobs;
-  if (
-    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true" &&
-    onV3Observation
-  ) {
+  if (onV3Observation) {
     const legacyIds = new Set<string>();
     const resultFacts = new Map<string, V3ActivityProgress>();
     await readV3Activities(jobs, {
@@ -186,11 +183,10 @@ export async function readDefaultUniversalActivities(
       isCurrent,
       execution: async (context, batchId) => {
         const capability = await transport.localFirstCapability(context, batchId);
-        if (!capability.localFirst) {
-          legacyIds.add(batchId);
-          return undefined;
-        }
-        return capability.existing;
+        if (capability.existing) return capability.existing;
+        // Both old routes and authorized no-V3 responses may belong to V2 history.
+        legacyIds.add(batchId);
+        return undefined;
       },
       saves: async (job, result) => {
         const retainedLocal = await readRetainedUniversalV3Results(

@@ -372,3 +372,17 @@ it("bounded diagnostic identifies safe error stage/name without exception messag
     expect(JSON.stringify(readLastApiFailure())).not.toContain("PRIVATE_EXCEPTION");
   }
 });
+
+
+it.each([
+  ["GET", "/v2/import-batches/10000000-0000-4000-8000-000000000001/interpretations/intake/capability?tripId=synthetic", true],
+  ["POST", "/v2/import-batches/10000000-0000-4000-8000-000000000001/interpretations/intake/capability", false],
+  ["GET", "/v2/import-batches/10000000-0000-4000-8000-000000000001/interpretations/intake/capability/other", false],
+  ["GET", "/v2/trips/10000000-0000-4000-8000-000000000001/core", false],
+])("exposes missing-endpoint provenance only for capability GET (%s %s)", async (method, path, visible) => {
+  const client = createApiClient({baseUrl: "https://api.example.com", maxResponseBytes: 4096,
+    fetchImplementation: async () => Response.json({error: {code: "NOT_FOUND"}}, {status: 404}),
+  });
+  const request = method === "GET" ? client.get(path, responseSchema) : client.post(path, {}, responseSchema);
+  await expect(request).rejects.toMatchObject({status: 404, code: visible ? "NOT_FOUND" : undefined});
+});

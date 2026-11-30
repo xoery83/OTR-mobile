@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ApiClientError } from "../api/client";
 import { expect, it, vi } from "vitest";
 import { readUniversalActivities } from "./universalActivityReader";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
@@ -11,13 +12,17 @@ const adapter = vi.hoisted(() => ({
   account: vi.fn(),
   context: vi.fn(),
   capability: vi.fn(),
+  create: vi.fn(),
 }));
+vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: adapter.account }));
 vi.mock("../api/universalImportTransport", () => ({
-  createUniversalImportTransport: () => ({
-    context: adapter.context,
-    localFirstCapability: adapter.capability,
-  }),
+  createUniversalImportTransport: () =>
+    adapter.create() ?? {
+      context: adapter.context,
+      localFirstCapability: adapter.capability,
+    },
 }));
 function fixture() {
   const accountId = randomUUID(),
@@ -378,3 +383,167 @@ it("failed Core observation is unavailable coverage rather than a known Task UNK
     unavailable: true,
   });
 });
+
+it.each([undefined, "false", "true"])(
+  "reads an existing V3 Task with local-first flag %s",
+  async (flag) => {
+    const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+    const f = fixture(),
+      observe = vi.fn();
+    adapter.account.mockResolvedValue(f.jobs[0].batch.accountId);
+    adapter.context.mockReset();
+    adapter.capability.mockReset().mockResolvedValue({
+      localFirst: true,
+      existing: { state: "REVIEW_READY", taskId: "original-task", candidates: [] },
+    });
+    vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", flag);
+    try {
+      await readDefaultUniversalActivities(
+        [f.jobs[0]],
+        () => true,
+        undefined,
+        undefined,
+        observe,
+      );
+      expect(adapter.capability).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ accountId: f.jobs[0].batch.accountId }),
+        f.jobs[0].batch.batchId,
+      );
+      expect(observe).toHaveBeenCalledExactlyOnceWith(
+        f.jobs[0].batch.batchId,
+        expect.objectContaining({ state: "empty" }),
+      );
+      expect(adapter.context).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each([404, 401, 403, 503])(
+  "only falls back to the old reader for an explicit unavailable 404, not %s denial/failure",
+  async (status) => {
+    const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+    const f = fixture(),
+      observe = vi.fn();
+    adapter.account.mockResolvedValue(f.jobs[0].batch.accountId);
+    adapter.context.mockReset().mockImplementation(f.context);
+    adapter.capability.mockReset();
+    if (status === 404) adapter.capability.mockResolvedValue({localFirst: false, existing: null});
+    else adapter.capability.mockRejectedValue(new ApiClientError("unavailable", "http", status, "NOT_FOUND"));
+    vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+    try {
+      await readDefaultUniversalActivities(
+        [f.jobs[0]],
+        () => true,
+        undefined,
+        undefined,
+        observe,
+      );
+      expect(adapter.context).toHaveBeenCalledTimes(status === 404 ? 1 : 0);
+      expect(observe).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each([false, true])(
+  "reads authorized legacy history but never retries private 404 (private=%s)",
+  async (privateDeny) => {
+    const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+    const f = fixture(),
+      observe = vi.fn();
+    adapter.account.mockResolvedValue(f.jobs[0].batch.accountId);
+    adapter.context.mockReset();
+    adapter.capability.mockReset();
+    if (privateDeny)
+      adapter.capability.mockRejectedValue(
+        new ApiClientError("not found", "http", 404, "UNIVERSAL_V3_INTAKE_UNAVAILABLE"),
+      );
+    else adapter.capability.mockResolvedValue({ localFirst: false, existing: null });
+    vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    try {
+      await readDefaultUniversalActivities(
+        [f.jobs[0]],
+        () => true,
+        undefined,
+        undefined,
+        observe,
+      );
+      expect(adapter.capability).toHaveBeenCalledOnce();
+      expect(adapter.context).toHaveBeenCalledTimes(privateDeny ? 0 : 1);
+      expect(observe).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AUTHORIZED_NO_V3_DISABLED"])(
+  "uses real transport provenance for %s",
+  async (code) => {
+    const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+    const { createUniversalImportTransport } = await vi.importActual<
+      typeof import("../api/universalImportTransport")
+    >("../api/universalImportTransport");
+    const f = fixture(),
+      observe = vi.fn();
+    const account = f.jobs[0].batch.accountId;
+    adapter.account.mockResolvedValue(account);
+    const binding = await f.context({}, f.jobs[0].batch.batchId);
+    const fetcher = vi.fn(async (url: string | URL | Request, _init?: RequestInit) =>
+      String(url).includes("/intake/capability")
+        ? code.startsWith("AUTHORIZED_NO_V3")
+          ? Response.json({ localFirst: code !== "AUTHORIZED_NO_V3_DISABLED", existing: null })
+          : Response.json({ error: { code, message: "unavailable" } }, { status: 404 })
+        : Response.json(binding),
+    );
+    const real = createUniversalImportTransport(async () => account, {
+      baseUrl: "https://dev.example",
+      fetchImplementation: fetcher as typeof fetch,
+      tokenProvider: async () => ({ userId: account, token: "synthetic-test-only" }),
+    });
+    const context = await import("../auth/accountRequestContext").then((m) =>
+      m.captureAccountRequestContext(
+        f.jobs[0].batch.context.tripPrior!.id,
+        async () => account,
+      ),
+    );
+    if (code === "NOT_FOUND") {
+      await expect(
+        real.localFirstCapability(context, f.jobs[0].batch.batchId),
+      ).resolves.toEqual({ localFirst: false, existing: null });
+      fetcher.mockClear();
+    }
+    adapter.create.mockReturnValueOnce(real);
+    vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    try {
+      const observed = await readDefaultUniversalActivities(
+        [f.jobs[0]],
+        () => true,
+        undefined,
+        undefined,
+        observe,
+      );
+      expect(fetcher).toHaveBeenCalledTimes(
+        code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" ? 1 : 2,
+      );
+      expect(Object.keys(observed)).toHaveLength(
+        code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" ? 0 : 1,
+      );
+      expect(observe).not.toHaveBeenCalled();
+      expect(
+        fetcher.mock.calls.every(
+          ([, init]) => !init || (init as RequestInit).method === "GET",
+        ),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
