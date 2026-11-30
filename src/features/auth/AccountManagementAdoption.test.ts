@@ -77,6 +77,7 @@ vi.mock("@/features/auth/hostedSignIn", () => ({ hostedSignInEnabled: true, read
 vi.mock("@/features/auth/EmailOtpSignIn", () => ({ EmailOtpSignIn: "OtpSignIn" }));
 vi.mock("@/features/auth/GuestAdoptionPanel", () => ({ GuestAdoptionPanel: "GuestAdoptionPanel" }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({ getDefaultLedgerReportingRepository: vi.fn() }));
+vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({ readLocalAccountDisplayName: async () => null }));
 vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({}), useThemedStyles: () => ({}) }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
