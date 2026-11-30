@@ -57,7 +57,10 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 }));
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: vi.fn() }));
 vi.mock("@/data/api/universalImportTransport", () => ({
-  createUniversalImportTransport: h.transport,
+  createUniversalImportTransport: (...args: unknown[]) => ({
+    localFirstCapability: async () => ({ localFirst: false, existing: null }),
+    ...h.transport(...args),
+  }),
 }));
 vi.mock("@/data/operations/universalV3Capture", () => ({
   stageLocalFirstCapture: h.stageV3,
@@ -94,7 +97,7 @@ vi.mock("@/data/api/sourcePngPreparationTransport", () => ({
 vi.mock("@/data/repositories/defaultLocalCaptureInboxRepository", () => ({
   captureStorageDependencies: { sha256: h.hash },
 }));
-function Harness(batchId = "batch-a", current = () => true, assignedTripId?: string) {
+function Harness(batchId = "batch-a", current = () => true, assignedTripId?: string, hasTripPrior = !assignedTripId) {
   h.cursor = 0;
   h.layout = [];
   h.effects = [];
@@ -106,7 +109,7 @@ function Harness(batchId = "batch-a", current = () => true, assignedTripId?: str
       batch: {
         accountId: "qa",
         batchId,
-        context: { tripPrior: assignedTripId ? null : { id: "trip" } },
+        context: { tripPrior: hasTripPrior ? { id: "trip" } : null },
       },
     } as unknown as CaptureJobReadModel,
     current,
@@ -119,6 +122,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   h.slots = [];
+  h.transport.mockReset();
+  vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   h.generation = 1;
   h.consent.mockReset();
   h.consumer.activity = { state: "PROCESSING" };
@@ -171,7 +176,7 @@ it("passes back the owning Task prepare receipt, including unconfirmed transport
     .fn()
     .mockResolvedValueOnce(receipt)
     .mockRejectedValueOnce(Error("lost response"));
-  h.transport.mockReturnValueOnce({ prepare });
+  h.transport.mockReturnValue({ prepare });
   h.sourcePrepare
     .mockImplementationOnce((_context, _model, options) => options.prepareTask({}))
     .mockImplementationOnce((_context, _model, options) => options.prepareTask({}));
@@ -574,4 +579,111 @@ it.each([
   expect(result.unavailable).toBe(unavailable);
   expect(h.stageV3).toHaveBeenCalledOnce();
   expect(h.start).not.toHaveBeenCalled();
+});
+
+it.each(
+  ["PROCESSING", "REVIEW_READY", "NEEDS_ACTION"].flatMap((state) =>
+    ["false", undefined].map((flag) => ({ state, flag })),
+  ),
+)(
+  "opens existing $state history with bundle flag $flag and cannot Start",
+  async ({ state, flag }) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", flag);
+    const existing = {
+      state,
+      taskId: "original-task",
+      ...(state === "REVIEW_READY" ? { candidates: [] } : {}),
+    };
+    const capability = vi.fn(async () => ({ localFirst: false, existing }));
+    const read = vi.fn(async () => existing);
+    h.transport.mockReturnValue({
+      localFirstCapability: capability,
+      readLocalFirstExecution: read,
+    });
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    const reopened = Harness();
+    expect(reopened.localFirstSelected).toBe(true);
+    expect(reopened.localFirst).toEqual(existing);
+    expect(reopened.canStart).toBe(false);
+    expect(reopened.canStartDuringRead).toBe(false);
+    await reopened.start();
+    expect(h.stageV3).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.recover).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledOnce();
+    if (state === "PROCESSING") {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(h.stageV3).not.toHaveBeenCalled();
+      expect(h.start).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it("keeps an unassigned Batch on the ordinary legacy screen when disabled", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  const draft = Harness("unassigned", () => true, undefined, false);
+  expect(draft.localFirstSelected).toBe(false);
+  expect(draft.canStart).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.transport).not.toHaveBeenCalled();
+  expect(h.recover).not.toHaveBeenCalled();
+});
+
+it("keeps a disabled flag's no-existing Batch on its original read path", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().localFirstSelected).toBe(false);
+  expect(h.recover).toHaveBeenCalledOnce();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
+it.each([401, 403, 404, 503])(
+  "never falls back or dispatches after a passive history capability failure %s",
+  async (status) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    h.transport.mockReturnValue({
+      localFirstCapability: async () => {
+        throw new ApiClientError(
+          "unavailable",
+          "http",
+          status,
+          "UNIVERSAL_V3_INTAKE_UNAVAILABLE",
+        );
+      },
+    });
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(Harness().unavailable).toBe(true);
+    await Harness().start();
+    expect(h.recover).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.stageV3).not.toHaveBeenCalled();
+  },
+);
+
+it("does not allow a disabled Start while passive Task identity is still unresolved", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  let resolve!: (v: unknown) => void;
+  h.transport.mockReturnValue({
+    localFirstCapability: () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().canStart).toBe(false);
+  await Harness().start();
+  resolve({ localFirst: false, existing: { state: "NEEDS_ACTION", taskId: "original" } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().localFirstSelected).toBe(true);
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
 });
