@@ -1,0 +1,113 @@
+import { readTripInvitations } from "@/data/operations/tripInvitations";
+import { useEffect, useRef, useState } from "react";
+import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
+import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/accountRequestContext";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
+import type { IncomingInvitationReference } from "@/data/repositories/incomingInvitationSelection";
+import { useTripInvitations } from "@/features/people/useTripInvitations";
+import { UiText } from "@/ui/controls";
+import { UiFormRow } from "@/ui/forms";
+import { t } from "@/ui/locale";
+import { useUiLocale } from "@/ui/useUiLocale";
+import { visual } from "@/ui/visual";
+
+export default function IncomingInvitationsRoute() {
+  useUiLocale();
+  const navigation = useNavigation();
+  const { tripId } = useLocalSearchParams<{ tripId?: string }>();
+  const view = useTripInvitations();
+  const selecting = useRef(false);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [details, setDetails] = useState<{
+    source: typeof view;
+    items: readonly { reference: IncomingInvitationReference; tripName: string; personName: string }[];
+  } | null>(null);
+  useEffect(() => {
+    if (view?.phase !== "ready" || !view.pending.length) return;
+    let live = true;
+    void (async () => {
+      const scope = await captureAccountScope(requireAdoptedUserId);
+      if (scope.generation !== view.generation) return;
+      const { reader } = await readNativeDirectedInvitePorts();
+      const items: { reference: IncomingInvitationReference; tripName: string; personName: string }[] = [];
+      for (const reference of view.pending) {
+        if (tripId && reference.tripId !== tripId) continue;
+        if (!live || getAccountGeneration() !== scope.generation) return;
+        const result = await reader.invitation(scope, reference.inviteId).catch(() => null);
+        if (result?.invitation.status === "PENDING" && result.invitation.tripId === reference.tripId) {
+          const { tripName, personName } = result.invitation;
+          items.push({ reference, tripName, personName });
+          if (live) setDetails({ source: view, items: [...items] });
+        }
+      }
+      if (live) setDetails({ source: view, items });
+    })().catch(() => { if (live) setDetails({ source: view, items: [] }); });
+    return () => { live = false; };
+  }, [view, tripId]);
+
+  async function open(reference: IncomingInvitationReference) {
+    if (!view || selecting.current || !navigation.isFocused() || view.generation !== getAccountGeneration()) return;
+    selecting.current = true;
+    setSelection(reference.inviteId);
+    try {
+      const scope = await captureAccountScope(requireAdoptedUserId);
+      if (scope.generation !== view.generation) return;
+      const { attempts, selection: retained } = await readNativeDirectedInvitePorts();
+      const current = () => navigation.isFocused() && scope.generation === getAccountGeneration() &&
+        readTripInvitations()?.pending.some((row) => row.inviteId === reference.inviteId && row.tripId === reference.tripId);
+      const previous = await retained.read(scope);
+      if (previous && previous.inviteId !== reference.inviteId) {
+        const original = await attempts.readResolution({ ...scope, tripId: previous.tripId });
+        if (original && !original.receipt &&
+            !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION")) {
+          if (current())
+            router.push({ pathname: "/trip-invitations/request", params: previous });
+          return;
+        }
+        if (!current()) return;
+        await retained.clear(scope, previous);
+      }
+      if (!current()) return;
+      await retained.select(scope, reference);
+      await assertAccountRequestContext(scope, requireAdoptedUserId);
+      if (!current()) return;
+      router.push({ pathname: "/trip-invitations/request", params: reference });
+    } finally {
+      selecting.current = false;
+      setSelection(null);
+    }
+  }
+  const current = details?.source === view ? details : null;
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <SheetRoutePanel title={t("people.directedInvite.tripInvitations")}>
+        <View style={styles.body}>
+          {current?.items.map(({ reference, tripName, personName }) => (
+            <UiFormRow
+              key={reference.inviteId}
+              label={tripName}
+              value={personName}
+              disabled={selection !== null}
+              onPress={() => { void open(reference).catch(() => undefined); }}
+            />
+          ))}
+          {!current?.items.length ? (
+            <UiText accessibilityLiveRegion="polite">
+              {t(view?.phase === "unavailable" || (view?.pending.length && current)
+                ? "people.directedInvite.unavailable"
+                : view?.phase === "ready" && !view.pending.length
+                  ? "people.directedInvite.incomingEmpty" : "common.loading")}
+            </UiText>
+          ) : null}
+        </View>
+      </SheetRoutePanel>
+    </>
+  );
+}
+const styles = StyleSheet.create({
+  body: { paddingHorizontal: visual.space.page, paddingBottom: visual.space.page, gap: visual.space.card },
+});

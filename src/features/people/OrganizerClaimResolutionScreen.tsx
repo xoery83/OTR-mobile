@@ -38,7 +38,7 @@ export function OrganizerClaimResolutionScreen({
     getAccountGeneration() === controller.context.generation;
   if (state.needsMemberReadback)
     return (
-      <UiSection title={t("people.claimResolution.title")}>
+      <UiSection>
         <UiText accessibilityLiveRegion="polite">
           {t("people.claimResolution.memberReadbackPending")}
         </UiText>
@@ -55,7 +55,7 @@ export function OrganizerClaimResolutionScreen({
     );
   if (!state.view)
     return (
-      <UiSection title={t("people.claimResolution.title")}>
+      <UiSection>
         <UiText>
           {t(
             state.phase === "LOADING"
@@ -92,7 +92,6 @@ export function OrganizerClaimResolutionScreen({
         ? "UNAVAILABLE"
         : state.phase;
   const copy: OrganizerClaimResolutionCopy = {
-    title: t("people.claimResolution.title"),
     choices: {
       CONFIRM: t("people.claimResolution.confirm"),
       CHOOSE_ANOTHER: t("people.claimResolution.chooseAnother"),

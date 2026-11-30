@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
-import PendingClaimRoute from "../../../app/pending-claim";
+import PendingClaimRoute from "../../../app/trip-invitations/request";
 const run = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   generation: 3,
@@ -39,8 +39,11 @@ vi.mock("react", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: "StackScreen" },
+  router: { back: vi.fn() },
+  useNavigation: () => ({ getState: () => ({ index: 0 }) }),
   useLocalSearchParams: () => run.params,
 }));
+vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("react-native", () => ({
   View: "View",
   StyleSheet: { create: (s: unknown) => s },

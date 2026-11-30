@@ -5,13 +5,16 @@ const run = vi.hoisted(() => ({
   state: null as any,
   cleanup: [] as (() => void)[],
   push: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock("react", () => ({
+  useEffect: (f: () => void) => f(),
   useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
   useRef: (value: unknown) => ({ current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
 vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
+vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitationsAfterClaim: run.refresh }));
 vi.mock("expo-router", () => ({ router: { push: run.push } }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => run.generation,
@@ -50,6 +53,7 @@ beforeEach(() => {
   run.generation = 3;
   run.cleanup = [];
   run.push.mockReset();
+  run.refresh.mockReset();
 });
 it("shows only authorized detail labels and requires explicit submission", () => {
   const s = setup();
@@ -79,17 +83,15 @@ it("UNKNOWN only checks the original, never resubmits or navigates", () => {
   expect(run.push).not.toHaveBeenCalled();
   expect(tree.filter((n) => n.type === "Button")).toHaveLength(1);
 });
-it("RECORDED remains awaiting review and navigates the real request ID", () => {
+it("RECORDED stays awaiting review and refreshes the shared inbox", () => {
   const s = setup("RECORDED");
   const tree = s.render();
   expect(tree.some((n) => n.props.children === "people.pendingClaim.recorded")).toBe(
     true,
   );
-  tree.find((n) => n.props.label === "people.pendingClaim.review").props.onPress();
-  expect(run.push).toHaveBeenCalledWith({
-    pathname: "/claim-resolution",
-    params: { tripId: "trip", requestId: "real-request" },
-  });
+  expect(tree.some((n) => n.props.label === "people.pendingClaim.review")).toBe(false);
+  expect(run.refresh).toHaveBeenCalledWith(3);
+  expect(run.push).not.toHaveBeenCalled();
   expect(s.c.submit).not.toHaveBeenCalled();
 });
 it.each(["generation", "snapshot", "unmount"])(

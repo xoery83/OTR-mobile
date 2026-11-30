@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
-import { router } from "expo-router";
+import { refreshTripInvitationsAfterClaim } from "@/data/operations/tripInvitations";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -37,6 +37,10 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
       latest.current = null;
     };
   });
+  useEffect(() => {
+    if (state.phase === "RECORDED")
+      refreshTripInvitationsAfterClaim(controller.context.generation);
+  }, [state.phase, controller.context.generation]);
   if (generation !== controller.context.generation) return null;
   const current = () =>
     latest.current === view &&
@@ -44,7 +48,7 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
     getAccountGeneration() === controller.context.generation;
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
-      <UiSection title={t("people.pendingClaim.title")}>
+      <UiSection>
         <UiText accessibilityLiveRegion="polite">
           {t(
             state.phase === "READY"
@@ -82,22 +86,6 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
             variant="secondary"
             onPress={() => {
               if (current()) void controller.checkOriginal();
-            }}
-          />
-        ) : null}
-        {state.phase === "RECORDED" && state.requestId ? (
-          <UiButton
-            label={t("people.pendingClaim.review")}
-            variant="secondary"
-            onPress={() => {
-              if (current())
-                router.push({
-                  pathname: "/claim-resolution",
-                  params: {
-                    tripId: controller.context.tripId,
-                    requestId: state.requestId!,
-                  },
-                });
             }}
           />
         ) : null}
