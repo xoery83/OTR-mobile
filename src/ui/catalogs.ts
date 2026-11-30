@@ -1137,6 +1137,8 @@ export const en = {
   "capture.connections.openChatGPT": "ChatGPT Plugins (Web)",
   "capture.connections.openClaude": "Claude Connectors",
   "capture.connections.openFailed": "Could not open connection settings. Try again.",
+  "capture.connections.providerStatusUnknown": "{provider} · Connection status unavailable",
+  "capture.connections.promptCopied": "Prompt copied. Paste it in the chat.",
   "capture.composer.contextTitle": "Import target",
   "capture.composer.emailUnavailable":
     "Email forwarding and mailbox connections are not available in this build. No forwarding address is configured by this screen.",
@@ -4832,6 +4834,8 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.connections.openChatGPT": "ChatGPT 插件（网页版）",
   "capture.connections.openClaude": "Claude 连接器",
   "capture.connections.openFailed": "暂时无法打开连接设置，请重试。",
+  "capture.connections.providerStatusUnknown": "{provider} · 连接状态未知",
+  "capture.connections.promptCopied": "已复制提示词，可在对话中粘贴。",
   "capture.composer.contextTitle": "导入目标",
   "capture.composer.emailUnavailable":
     "此版本尚不支持邮件转发和邮箱连接。本页面未配置转发地址。",
