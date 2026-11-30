@@ -1,4 +1,4 @@
-import { readTripInvitations } from "@/data/operations/tripInvitations";
+import { readTripInvitations, refreshTripInvitations } from "@/data/operations/tripInvitations";
 import { useEffect, useRef, useState } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -21,8 +21,10 @@ export default function IncomingInvitationsRoute() {
   const view = useTripInvitations();
   const selecting = useRef(false);
   const [selection, setSelection] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<{ generation: number; reference: IncomingInvitationReference } | null>(null);
   const [details, setDetails] = useState<{
     source: typeof view;
+    failed: boolean;
     items: readonly { reference: IncomingInvitationReference; tripName: string; personName: string }[];
   } | null>(null);
   useEffect(() => {
@@ -33,18 +35,21 @@ export default function IncomingInvitationsRoute() {
       if (scope.generation !== view.generation) return;
       const { reader } = await readNativeDirectedInvitePorts();
       const items: { reference: IncomingInvitationReference; tripName: string; personName: string }[] = [];
+      let failed = false;
       for (const reference of view.pending) {
         if (tripId && reference.tripId !== tripId) continue;
         if (!live || getAccountGeneration() !== scope.generation) return;
-        const result = await reader.invitation(scope, reference.inviteId).catch(() => null);
+        const result = await reader.invitation(scope, reference.inviteId).catch(() => {
+          failed = true;
+          return null;
+        });
         if (result?.invitation.status === "PENDING" && result.invitation.tripId === reference.tripId) {
           const { tripName, personName } = result.invitation;
           items.push({ reference, tripName, personName });
-          if (live) setDetails({ source: view, items: [...items] });
         }
       }
-      if (live) setDetails({ source: view, items });
-    })().catch(() => { if (live) setDetails({ source: view, items: [] }); });
+      if (live) setDetails({ source: view, items, failed });
+    })().catch(() => { if (live) setDetails({ source: view, items: [], failed: true }); });
     return () => { live = false; };
   }, [view, tripId]);
 
@@ -64,13 +69,14 @@ export default function IncomingInvitationsRoute() {
         if (original && !original.receipt &&
             !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION")) {
           if (current())
-            router.push({ pathname: "/trip-invitations/request", params: previous });
+            setRecovery({ generation: view.generation, reference: previous });
           return;
         }
         if (!current()) return;
         await retained.clear(scope, previous);
       }
       if (!current()) return;
+      setRecovery(null);
       await retained.select(scope, reference);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       if (!current()) return;
@@ -81,11 +87,23 @@ export default function IncomingInvitationsRoute() {
     }
   }
   const current = details?.source === view ? details : null;
+  const hasPending = view?.pending.some((row) => !tripId || row.tripId === tripId);
+  const unavailable = view?.phase === "unavailable" || current?.failed;
+  const previous = recovery?.generation === view?.generation ? recovery : null;
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <SheetRoutePanel title={t("people.directedInvite.tripInvitations")}>
         <View style={styles.body}>
+          {previous ? (
+            <UiFormRow
+              label={t("people.pendingClaim.continuePrevious")}
+              onPress={() => {
+                if (navigation.isFocused() && previous.generation === getAccountGeneration())
+                  router.push({ pathname: "/trip-invitations/request", params: previous.reference });
+              }}
+            />
+          ) : null}
           {current?.items.map(({ reference, tripName, personName }) => (
             <UiFormRow
               key={reference.inviteId}
@@ -97,11 +115,14 @@ export default function IncomingInvitationsRoute() {
           ))}
           {!current?.items.length ? (
             <UiText accessibilityLiveRegion="polite">
-              {t(view?.phase === "unavailable" || (view?.pending.length && current)
+              {t(unavailable
                 ? "people.directedInvite.unavailable"
-                : view?.phase === "ready" && !view.pending.length
+                : view?.phase === "ready" && (!hasPending || current)
                   ? "people.directedInvite.incomingEmpty" : "common.loading")}
             </UiText>
+          ) : null}
+          {unavailable ? (
+            <UiFormRow label={t("people.directedInvite.reload")} onPress={() => { void refreshTripInvitations(); }} />
           ) : null}
         </View>
       </SheetRoutePanel>
