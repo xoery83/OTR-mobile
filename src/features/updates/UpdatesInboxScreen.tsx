@@ -1,5 +1,4 @@
 import { useSheetScrollDismissal } from "@/components/SheetHost";
-import { hostedImportEnabled } from "@/features/capture/hostedImport";
 import { ImportUpdatesSection } from "./ImportUpdatesSection";
 import {
   useCallback,
@@ -271,9 +270,8 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
       onOpenImport(jobId, originGeneration, destination);
       return;
     }
-    const review = hostedImportEnabled ? "/import-plans/review" : "/import-review";
     router.push({
-      pathname: destination === "REVIEW" ? review : "/import-plans",
+      pathname: destination === "REVIEW" ? "/import-plans/review" : "/import-plans",
       params: { jobId, origin: "UPDATES", originGeneration: String(originGeneration) },
     });
   };
