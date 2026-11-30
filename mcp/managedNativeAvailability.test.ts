@@ -21,6 +21,7 @@ async function fixture(
     anonymousProfile?: boolean;
     challengeUsesAnotherClient?: boolean;
     standardRegistration?: boolean;
+    audience?: string | string[];
   } = {},
 ) {
   const accountId = randomUUID(),
@@ -39,7 +40,7 @@ async function fixture(
     scope: "openid",
   })
     .setIssuer(issuer)
-    .setAudience(resource)
+    .setAudience(overrides.audience ?? resource)
     .setSubject(accountId)
     .setIssuedAt()
     .setExpirationTime("1m")
@@ -150,7 +151,7 @@ async function fixture(
     new Uint8Array([4]),
     consent,
   );
-  const request = () =>
+  const request = (method = "tools/list") =>
     new Request(resource, {
       method: "POST",
       headers: {
@@ -158,7 +159,9 @@ async function fixture(
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method,
+        ...(method === "tools/call" ? { params: { name: "get_otr_operating_guide", arguments: {} } } : {}),
+      }),
     });
   const consentRequest = (action = "decide") =>
     new Request(new URL("/oauth/consent", resource), {
@@ -292,6 +295,49 @@ it("rejects a consent challenge when the active issuer grant belongs to a differ
 });
 it("configured Host rejects an explicitly anonymous well-formed issuer profile as 401", async () => {
   const f = await fixture({ anonymousProfile: true });
+  expect((await f.host(f.request()))?.status).toBe(401);
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "resource-bound tokens reach normal consent with standard registration=%s",
+  async (standardRegistration) => {
+    // Random issuer-registered IDs exercise the same path without a vendor allowlist.
+    const f = await fixture({ standardRegistration });
+    vi.mocked(f.consent.readBinding).mockResolvedValue(null);
+    vi.mocked(f.consent.getOrCreateChallenge).mockResolvedValue({
+      id: randomUUID(), expiresAt: Date.now() + 30000,
+    });
+    const response = await f.host(f.request("tools/call"));
+    expect(response?.status).toBe(200);
+    const reply = await response!.json();
+    expect(reply.result?.isError).toBe(true);
+    expect(reply.result?.content?.[0]?.text).toContain("OTR_CONSENT_REQUIRED");
+    expect(f.consent.readBinding).toHaveBeenCalledOnce();
+    expect(f.consent.getOrCreateChallenge).toHaveBeenCalledOnce();
+    expect(f.consent.decideById).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+
+it.each([false, true])(
+  "ordinary issuer audience remains rejected with standard registration=%s",
+  async (standardRegistration) => {
+    const f = await fixture({ standardRegistration, audience: "authenticated" });
+    expect((await f.host(f.request()))?.status).toBe(401);
+    expect(f.consent.readBinding).not.toHaveBeenCalled();
+    expect(f.consent.getOrCreateChallenge).not.toHaveBeenCalled();
+    expect(f.build).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  "https://another-resource.invalid/mcp",
+  ["authenticated", resource],
+])("records the current exact managed audience boundary: %j", async (audience) => {
+  // The upstream multi-audience proposal needs an explicit issuer/reader contract decision.
+  const f = await fixture({ standardRegistration: true, audience });
   expect((await f.host(f.request()))?.status).toBe(401);
   expect(f.consent.readBinding).not.toHaveBeenCalled();
   expect(f.build).not.toHaveBeenCalled();
