@@ -135,5 +135,8 @@ it("looks up the exact submitted invitation after its verified receipt is archiv
   expect(await f.attempts.readResolution(f.context)).toBeNull();
   expect(await f.attempts.readSubmittedInvitationRequests(f.context))
     .toEqual(new Map([[f.inviteId, retained!.original.requestId]]));
+  expect(await f.attempts.readRecipientHistoryTrips(f.context)).toEqual([f.context.tripId]);
+  f.switch();
+  await expect(f.attempts.readRecipientHistoryTrips(f.context)).rejects.toThrow();
   expect(f.execute).toHaveBeenCalledOnce();
 });

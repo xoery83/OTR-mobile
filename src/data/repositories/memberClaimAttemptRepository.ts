@@ -4,6 +4,7 @@ import {
   assertAccountRequestContext,
   withAccountApplyGate,
   type AccountRequestContext,
+  type AccountScope,
 } from "@/data/auth/accountRequestContext";
 import {
   memberClaimCommandSchema,
@@ -179,14 +180,22 @@ export function createMemberClaimAttemptRepository(
   }
   // Navigation index only. Request status always comes from the existing decision view.
   const resolutionHistoryKey = (scope: AccountRequestContext) => `${key(scope)}.resolution-history`;
-  async function resolutionHistory(scope: AccountRequestContext) {
-    const raw = await storage.getItem(resolutionHistoryKey(scope));
+  const recipientHistoryKey = (scope: AccountScope) => `otr.member-claim-attempt.v1.${coreUuid.parse(scope.accountId)}.recipient-history`;
+  async function readHistoryIds(historyKey: string) {
+    const raw = await storage.getItem(historyKey);
     if (raw === null) return [];
     try {
       return z.array(coreUuid).max(50).parse(JSON.parse(raw));
     } catch {
       return [];
     }
+  }
+  async function rememberRecipientTrip(scope: AccountRequestContext) {
+    const historyKey = recipientHistoryKey(scope);
+    const previous = await readHistoryIds(historyKey);
+    if (previous[0] === scope.tripId) return;
+    const recent = [scope.tripId, ...previous.filter(tripId => tripId !== scope.tripId)].slice(0, 50);
+    await storage.setItem(historyKey, JSON.stringify(recent));
   }
   async function retainResolutionReceipt(context: AccountRequestContext, command: ClaimResolutionCommand, input: unknown) {
     const receipt = resolutionReceiptForCommand(context, command, input);
@@ -195,6 +204,8 @@ export function createMemberClaimAttemptRepository(
       if (!prior || (prior.rejection && prior.rejectionSource === "INITIAL_EXECUTION") || JSON.stringify(prior.original) !== JSON.stringify(command))
         throw Error("MEMBER_CLAIM_ORIGINAL_CHANGED");
       await storage.setItem(key(scope), JSON.stringify({ ...prior, receipt, rejection: null, rejectionSource: undefined }));
+      if (command.kind === "SUBMIT_PENDING_CLAIM")
+        await rememberRecipientTrip(scope).catch(() => undefined);
     });
     return receipt;
   }
@@ -392,13 +403,22 @@ export function createMemberClaimAttemptRepository(
         }
       };
       record(await readAny(scope));
-      for (const operation of await resolutionHistory(scope)) record(await readAny(scope, operation));
+      for (const operation of await readHistoryIds(resolutionHistoryKey(scope))) record(await readAny(scope, operation));
       return requests;
     }),
+    readRecipientHistoryTrips: (input: AccountScope) => {
+      const scope = Object.freeze({ ...input });
+      return withAccountApplyGate(async () => {
+        await assertAccountRequestContext(scope, account);
+        const trips = await readHistoryIds(recipientHistoryKey(scope));
+        await assertAccountRequestContext(scope, account);
+        return trips;
+      });
+    },
     readResolutionHistory: (context: AccountRequestContext) => scoped(context, async scope => {
       const original = await readAny(scope);
       const ids = new Set<string>(original?.version === 2 ? [original.original.requestId] : []);
-      for (const operation of await resolutionHistory(scope)) {
+      for (const operation of await readHistoryIds(resolutionHistoryKey(scope))) {
         const archived = await readAny(scope, operation);
         if (archived?.version === 2 && archived.receipt) ids.add(archived.original.requestId);
       }
@@ -448,9 +468,10 @@ export function createMemberClaimAttemptRepository(
         if (retained.receipt) {
           // A missing history pointer must not prevent release of a verified attempt.
           try {
-            const prior = await resolutionHistory(scope);
+            const prior = await readHistoryIds(resolutionHistoryKey(scope));
             const recent = [operationId, ...prior.filter(id => id !== operationId)].slice(0, 50);
             await storage.setItem(resolutionHistoryKey(scope), JSON.stringify(recent));
+            if (retained.original.kind === "SUBMIT_PENDING_CLAIM") await rememberRecipientTrip(scope);
           } catch { /* The retained archive remains the source of truth. */ }
         }
         await storage.deleteItem(key(scope));

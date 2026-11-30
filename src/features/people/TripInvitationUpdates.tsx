@@ -48,7 +48,10 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
       const scope = await captureAccountScope(requireAdoptedUserId);
       if (scope.generation !== generation || !current()) return;
       const ports = await readNativeDirectedInvitePorts();
-      const selected = await ports.selection.read(scope);
+      const [selected, recipientHistory] = await Promise.all([
+        ports.selection.read(scope).catch(() => null),
+        tripId ? [] : ports.attempts.readRecipientHistoryTrips(scope).catch(() => []),
+      ]);
       const known = await readLocalTripDiscoveryRepository()
         .then((local) => local.readMerged())
         .then((result) => result.trips)
@@ -57,6 +60,7 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
       const trips = tripId ? [tripId] : [...new Set([
         ...known.filter((row) => row.remoteListed).map((row) => row.id),
         ...(selected ? [selected.tripId] : []),
+        ...recipientHistory,
       ])];
       const result: RequestRow[] = [];
       async function readTrip(id: string) {
