@@ -330,6 +330,10 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
     existingPersonV2: true,
     people: [{ personId: f.parent.ownerPersonId, role, participationActive: true }],
   });
+  if (role === "ORGANIZER") {
+    f.sql.prepare("UPDATE ledger_actor_context SET role='organizer' WHERE user_id=? AND journey_id=?")
+      .run(f.account, f.trip);
+  }
   const input = f.authored("New traveler");
   const proof = role === "ORGANIZER" ? await readServerParentPeopleContext(f.scope) : null;
   if (proof) rosterRead.mockRejectedValue(new Error("offline at Save"));
@@ -375,6 +379,37 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   expect(readOriginal).toHaveBeenCalledWith(f.scope, input.operationId);
   expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
     .get(input.operationId)).toEqual({ status: "COMPLETED" });
+
+  f.reopen();
+  const reads = rosterRead.mock.calls.length;
+  const second = f.authored("Another traveler");
+  // The next Save works on a cold SQLite reopen with the network unavailable.
+  const next = await saveAuthoredTripTraveler(f.scope, second);
+  expect(next.request).toMatchObject({
+    operationId: second.operationId,
+    version: 2,
+    expectedEpoch: f.parent.coreEpoch,
+    expectedAccessRevision: 1,
+  });
+  expect(next.people.find((person) => person.personId === second.personId)?.localState).toBe("LOCAL_PENDING");
+  expect(rosterRead).toHaveBeenCalledTimes(reads);
+
+  const cached = await readServerParentPeopleContext(f.scope);
+  f.sql.prepare("UPDATE trip_core_person_bindings SET participating=0 WHERE account_id=? AND trip_id=?")
+    .run(f.account, f.trip);
+  const inactive = f.authored("Inactive actor");
+  await expect(saveServerParentTripTraveler(f.scope, inactive, async () => cached))
+    .rejects.toThrow("PERSON_CREATE_CONTEXT_CHANGED");
+  expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(inactive.operationId)).toBeUndefined();
+  f.sql.prepare("UPDATE trip_core_person_bindings SET participating=1 WHERE account_id=? AND trip_id=?")
+    .run(f.account, f.trip);
+  f.sql.prepare("UPDATE ledger_actor_context SET role='group_member' WHERE user_id=? AND journey_id=?")
+    .run(f.account, f.trip);
+  const denied = f.authored("No longer a manager");
+  await expect(saveServerParentTripTraveler(f.scope, denied, async () => cached))
+    .rejects.toThrow("PERSON_CREATE_CONTEXT_CHANGED");
+  expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(denied.operationId)).toBeUndefined();
+  expect(rosterRead).toHaveBeenCalledTimes(reads);
 });
 
 it("rejects a locally observed access loss after the editor opened without trying the network", async () => {

@@ -26,3 +26,17 @@ export async function getDefaultAccountPrivateProfileEditor() {
   if (!local) throw Error("PRIVATE_PROFILE_LOCAL_UNAVAILABLE");
   return { scope, local };
 }
+
+// Only the saved name of the active Account is projected outside the Profile editor.
+export async function readLocalAccountDisplayName(accountId: string) {
+  try {
+    const editor = await getDefaultAccountPrivateProfileEditor();
+    if (!editor || editor.scope.accountId !== accountId) return null;
+    const profile = await editor.local.read(editor.scope);
+    if (editor.scope.generation !== getAccountGeneration() || profile?.accountId !== accountId)
+      return null;
+    return profile.draft.displayName.trim() || null;
+  } catch {
+    return null;
+  }
+}

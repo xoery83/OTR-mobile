@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getDefaultAccountPrivateProfileEditor } from "./defaultAccountProfileRepository";
+import { getDefaultAccountPrivateProfileEditor, readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { readCommittedLocalPrincipal, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { readInitializedDatabase } from "@/data/db/database";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
@@ -11,7 +11,7 @@ vi.mock("@/data/auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }
 const a = "11111111-1111-4111-8111-111111111111";
 const b = "22222222-2222-4222-8222-222222222222";
 const database = {
-  getFirstAsync: vi.fn(async () => null),
+  getFirstAsync: vi.fn<() => Promise<{ accepted_snapshot_json: string | null; draft_json: string } | null>>(async () => null),
   runAsync: vi.fn(async () => ({})),
   withTransactionAsync: vi.fn(async (work: () => Promise<void>) => work()),
 };
@@ -76,4 +76,24 @@ it("creates a fresh B editor and fences retained A callbacks", async () => {
   await current.local.read(current.scope);
   expect(database.runAsync).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("projects only the active Account's saved Display Name offline", async () => {
+  const draft = { ...privateProfileDraft(), displayName: "  旅行者 Zoë  " };
+  database.getFirstAsync.mockResolvedValueOnce({
+    accepted_snapshot_json: null, draft_json: JSON.stringify(draft),
+  });
+  await expect(readLocalAccountDisplayName(a)).resolves.toBe("旅行者 Zoë");
+  await expect(readLocalAccountDisplayName(b)).resolves.toBeNull();
+  expect(database.getFirstAsync).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("drops a saved name read crossing an Account switch", async () => {
+  database.getFirstAsync.mockImplementationOnce(async () => {
+    advanceAccountGeneration();
+    return { accepted_snapshot_json: null,
+      draft_json: JSON.stringify({ ...privateProfileDraft(), displayName: "Former account" }) };
+  });
+  await expect(readLocalAccountDisplayName(a)).resolves.toBeNull();
 });

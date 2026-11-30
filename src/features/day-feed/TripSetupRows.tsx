@@ -165,7 +165,8 @@ function ScopedMembersSummary({
 }) {
   useUiLocale();
   const [open, setOpen] = useState(false);
-  const people = setup?.members.state === "AVAILABLE" ? setup.members.people : null;
+  const members = setup?.members.state === "AVAILABLE" ? setup.members : null;
+  const people = members?.people ?? null;
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const ordered = [...(people ?? [])].sort((left, right) =>
@@ -188,7 +189,9 @@ function ScopedMembersSummary({
         trailing={preview.length ? (
           <View style={styles.avatars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {preview.map((person, index) => {
-              const initial = Array.from(person.displayName.trim())[0]?.toLocaleUpperCase();
+              const name = (person.isCurrentActor ? members?.selfDisplayName : undefined) ||
+                person.displayName.trim();
+              const initial = Array.from(name ?? "")[0]?.toLocaleUpperCase();
               return (
                 <View key={person.personId} style={[styles.avatar, index > 0 && styles.overlap, person.isCurrentActor && styles.ownAvatar]}>
                   {initial
