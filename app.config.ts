@@ -1,10 +1,23 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { devTripInvitationHost, isDevTripInvitationEnvironment } from "./src/domain/trip/tripInvitationLink";
 
 export default function appConfig({ config }: ConfigContext): ExpoConfig {
-  const appleConfig = {
+  const ios = {
+    ...config.ios,
+    ...(process.env.OTR_IOS_VARIANT === "production"
+      ? { bundleIdentifier: "art.xoery.otr", appleTeamId: "3K49Z2Q5X7" }
+      : {}),
+  };
+  if (ios.bundleIdentifier === "art.xoery.otr" && ios.appleTeamId === "3K49Z2Q5X7" &&
+      isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT)) {
+    ios.associatedDomains = [
+      ...new Set([...(ios.associatedDomains ?? []), `applinks:${devTripInvitationHost}`]),
+    ];
+  }
+  return {
     ...config,
     ios: {
-      ...config.ios,
+      ...ios,
       usesAppleSignIn: true,
       infoPlist: {
         ...config.ios?.infoPlist,
@@ -20,17 +33,5 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
       ),
       "expo-apple-authentication",
     ],
-  };
-  if (process.env.OTR_IOS_VARIANT !== "production") return appleConfig as ExpoConfig;
-
-  return {
-    ...appleConfig,
-    ios: {
-      ...appleConfig.ios,
-      bundleIdentifier: "art.xoery.otr",
-      appleTeamId: "3K49Z2Q5X7",
-      usesAppleSignIn: true,
-    },
-    plugins: appleConfig.plugins,
   } as ExpoConfig;
 }

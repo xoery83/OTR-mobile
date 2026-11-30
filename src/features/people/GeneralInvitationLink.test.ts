@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { redirectSystemPath } from "../../../app/+native-intent";
+afterEach(() => vi.unstubAllEnvs());
 const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({
   readNativeDirectedInvitePorts: async () => ({ generalClaimIntake: { capture } }),
@@ -40,4 +41,36 @@ it.each(["x/..", "x/%2e%2e"])("sanitizes a link Expo resolves through %s", async
   const path = `otrmobile:///trip-invitations/${subtree}/link?tripId=${tripId}&inviteId=${inviteId}&token=opaque`;
   expect(await redirectSystemPath({ path, initial: false })).toBe(`/trip-invitations/link?requestId=${requestId}`);
   expect(capture).toHaveBeenCalledOnce();
+});
+
+it("shares the DEV invitation in the fragment and retains it before routing", async () => {
+  const { shareTripInvitationUrl } = await import("@/domain/trip/tripInvitationLink");
+  const input = { tripId: randomUUID(), inviteId: randomUUID(), token: "opaque+#&" };
+  const requestId = randomUUID();
+  capture.mockClear().mockResolvedValueOnce({ requestId });
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const path = shareTripInvitationUrl(input, "https://api-dev.xoery.art", "dev");
+  const url = new URL(path);
+  expect(url.origin + url.pathname + url.search).toBe("https://api-dev.xoery.art/trip-invitations/link");
+  expect(await redirectSystemPath({ path, initial: true })).toBe(`/trip-invitations/link?requestId=${requestId}`);
+  expect(capture).toHaveBeenCalledExactlyOnceWith({ ...input, purpose: "PERSON_CLAIM" });
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "");
+  expect(await redirectSystemPath({ path, initial: true })).toBe("/trip-invitations/link?invalid=1");
+  expect(capture).toHaveBeenCalledOnce();
+});
+
+it.each([
+  "https://unknown.example/trip-invitations/link#",
+  "https://api-dev.xoery.art/trip-invitations/link?",
+  "http://api-dev.xoery.art/trip-invitations/link#",
+  "https://api-dev.xoery.art/trip-invitations/link?next=other#",
+  "https://api-dev.xoery.art/trip-invitations/x/../link#",
+])("does not retain a bearer from %s", async (prefix) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  capture.mockClear();
+  const path = `${prefix}tripId=${randomUUID()}&inviteId=${randomUUID()}&token=opaque`;
+  expect(await redirectSystemPath({ path, initial: false })).toBe("/trip-invitations/link?invalid=1");
+  expect(capture).not.toHaveBeenCalled();
 });

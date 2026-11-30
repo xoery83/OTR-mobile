@@ -2,6 +2,7 @@ import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import { shareableGeneralInviteReceipt, type GeneralInviteCommand } from "@/data/api/generalInviteContracts";
+import { shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { createUuid } from "@/domain/localId";
 import { createPeopleFlowView } from "./directedInviteControllers";
 
@@ -71,10 +72,9 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     }, receipt);
     await model.guard();
     if (!isCurrent() || Date.parse(delivery.expiresAt) <= Date.now()) return;
-    const query = new URLSearchParams({
+    await openShareSheet(shareTripInvitationUrl({
       tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
-    });
-    await openShareSheet(`otrmobile:///trip-invitations/link?${query.toString()}`);
+    }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT));
   }
 
   async function dispatch(original: GeneralInviteCommand, isCurrent: () => boolean,
