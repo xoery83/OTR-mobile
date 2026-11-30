@@ -51,7 +51,7 @@ export function universalV3IntakePins(input: UniversalV3Manifest) {
   }));
 }
 
-export function createUniversalV3Intake(db: Db, root: string) {
+export function createUniversalV3Intake(db: Db, root: string, { readOnly = false } = {}) {
   if (!isAbsolute(root)) throw Error("UNIVERSAL_V3_PRIVATE_DIRECTORY");
   async function directory() {
     await mkdir(root, { mode: 0o700, recursive: true });
@@ -69,6 +69,7 @@ export function createUniversalV3Intake(db: Db, root: string) {
   >();
   let scanning: Promise<number> | undefined;
   async function sweep() {
+    if (readOnly) return 0;
     await directory();
     const now = Date.now();
     let bytes = 0;

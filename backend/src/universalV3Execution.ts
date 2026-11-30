@@ -514,6 +514,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
     const intake = createUniversalV3Intake(
       db,
       join(config.directory, "universal-v3-spool"),
+      { readOnly },
     );
     const execution = createUniversalV3Execution({
       intake,
