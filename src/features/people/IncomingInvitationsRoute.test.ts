@@ -8,7 +8,7 @@ const run = vi.hoisted(() => ({
   accountId: "", generation: 3, cursor: 0, hooks: [] as any[],
   deps: undefined as unknown[] | undefined, effect: undefined as (() => void) | undefined,
   cleanup: undefined as (() => void) | undefined,
-  ports: vi.fn(), push: vi.fn(),
+  ports: vi.fn(), push: vi.fn(), refresh: vi.fn(),
   focused: true,
   view: null as null | { generation: number; phase: string; pending: ({ tripId: string; inviteId: string })[] },
 }));
@@ -41,7 +41,7 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (value: unknown) => value } }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "Row" }));
-vi.mock("@/data/operations/tripInvitations", () => ({ readTripInvitations: () => run.view }));
+vi.mock("@/data/operations/tripInvitations", () => ({ readTripInvitations: () => run.view, refreshTripInvitations: run.refresh }));
 vi.mock("./useTripInvitations", () => ({ useTripInvitations: () => run.view }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireAdoptedUserId: async () => run.accountId,
@@ -60,7 +60,7 @@ const effects = async () => { const effect = run.effect; run.effect = undefined;
 beforeEach(() => {
   run.accountId = randomUUID(); run.generation = 3; run.cursor = 0; run.hooks = []; run.deps = undefined;
   run.effect = undefined; run.cleanup = undefined; run.ports.mockReset(); run.push.mockReset();
-  run.focused = true; run.view = null;
+  run.focused = true; run.view = null; run.refresh.mockReset();
 });
 
 it("shows one canonical title, no manual recheck and no actionable rows when empty", () => {
@@ -112,4 +112,35 @@ it("does not navigate or resurrect a row if refresh invalidates selection", asyn
   expect(render().some((node) => node.type === "Row")).toBe(false);
   expect(select).not.toHaveBeenCalled();
   expect(run.push).not.toHaveBeenCalled();
+});
+
+it("offers a clearly labeled continuation instead of silently opening another invitation", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  const previous = { tripId: randomUUID(), inviteId: randomUUID() };
+  run.view = { generation: 3, phase: "ready", pending: [reference] };
+  const select = vi.fn();
+  run.ports.mockResolvedValue({
+    selection: { read: async () => previous, select },
+    attempts: { readResolution: async () => ({ receipt: null, rejection: null }) },
+    reader: { invitation: async () => ({ invitation: { ...reference, status: "PENDING", tripName: "New trip", personName: "Traveler" } }) },
+  });
+  render(); await effects();
+  render().find((node) => node.props.label === "New trip").props.onPress();
+  await tick();
+  expect(run.push).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+  render().find((node) => node.props.label === "people.pendingClaim.continuePrevious").props.onPress();
+  expect(run.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/trip-invitations/request", params: previous });
+});
+
+it("offers an inline retry only after an invitation detail read fails", async () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  run.view = { generation: 3, phase: "ready", pending: [reference] };
+  run.ports.mockResolvedValue({
+    reader: { invitation: async () => { throw new Error("temporarily unavailable"); } },
+  });
+  expect(render().some((node) => node.props.label === "people.directedInvite.reload")).toBe(false);
+  await effects();
+  render().find((node) => node.props.label === "people.directedInvite.reload").props.onPress();
+  expect(run.refresh).toHaveBeenCalledOnce();
 });

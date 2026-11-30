@@ -96,7 +96,7 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
           if (!view) continue;
           found.push({
             tripId: id, requestId,
-            label: view.proposalPreview?.displayName || names.get(id) || "",
+            label: [names.get(id), view.proposalPreview?.displayName].filter(Boolean).join(" · "),
             status: view.snapshot.state,
             actionable: view.canConsent || view.eligibleActions.length > 0,
           });
