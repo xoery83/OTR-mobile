@@ -139,7 +139,7 @@ export type McpConsentView =
   | Readonly<{
       kind: "CONSENT";
       accountId: string;
-      clientName: string;
+      clientName?: string;
       businessAccess?: "READ_WRITE" | "BETA_READ_WRITE" | "MANAGED_READ";
       managedPolicy?: { policyId: string; policyVersion: string; policyHash: string };
       managedRename?: { beforeName: string; afterName: string };
@@ -494,6 +494,7 @@ export function createMcpOAuthConsentRepository(
           .object({ beforeName: z.string().max(256), afterName: z.string().max(256) })
           .optional(),
         managedWrite: z.literal(true).optional(),
+        clientName: z.string().trim().min(1).max(200).optional(),
       })
       .safeParse(body);
     if (!parsed.success)
@@ -520,7 +521,7 @@ export function createMcpOAuthConsentRepository(
     return {
       kind: "CONSENT",
       accountId: view.accountId,
-      clientName: "ChatGPT",
+      ...(view.clientName ? { clientName: view.clientName } : {}),
       businessAccess: view.managedWrite ? "BETA_READ_WRITE" : "MANAGED_READ",
       managedPolicy: view.policy,
       ...(view.rename ? { managedRename: view.rename } : {}),
