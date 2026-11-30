@@ -284,7 +284,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           diagnosticHttpCode = error.data.error.code;
         const code =
           error.success &&
-          [
+          ([
             "AUTH_REQUIRED",
             "INVALID_SESSION",
             "TRIP_READ_FORBIDDEN",
@@ -299,10 +299,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
             "BACKEND_UNAVAILABLE",
             "UNIVERSAL_IMPORT_CLOSED",
             "UNIVERSAL_CONTEXT_UNAVAILABLE",
-            "NOT_FOUND",
             "TASK_NOT_FOUND",
             "UNIVERSAL_ORIGINAL_BYTES_REQUIRED",
-          ].includes(error.data.error.code)
+          ].includes(error.data.error.code) ||
+            (error.data.error.code === "NOT_FOUND" && method === "GET" &&
+              /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\/capability(?:\?|$)/.test(path)))
             ? error.data.error.code
             : undefined;
         throw new ApiClientError(
