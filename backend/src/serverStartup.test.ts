@@ -98,11 +98,11 @@ async function address(server: Server) {
   if (!bound || typeof bound === "string") throw new Error("TEST_LOOPBACK_UNAVAILABLE");
   return `http://127.0.0.1:${bound.port}`;
 }
-async function chunked(url: string, method: string, parts: string[], rawPath?: string) {
+async function chunked(url: string, method: string, parts: string[], rawPath?: string, headers?: Record<string, string>) {
   return new Promise<number>((resolve, reject) => {
     const request = httpRequest(
       url,
-      { method, ...(rawPath ? { path: rawPath } : {}), headers: { "Transfer-Encoding": "chunked" } },
+      { method, ...(rawPath ? { path: rawPath } : {}), headers: { ...headers, "Transfer-Encoding": "chunked" } },
       (response) => {
         response.resume();
         response.once("end", () => resolve(response.statusCode!));
@@ -119,6 +119,40 @@ it("rejects a retained PNG GET carrying a body before Auth or Core", async () =>
   const base = await address(startDevBackend());
   const path = `/v2/import-batches/${randomUUID()}/interpretations/${randomUUID()}?tripId=${input.tripId}&retainedOriginal=1`;
   expect(await chunked(base + path, "GET", ["unexpected"])).toBe(400);
+  expect(fixtures.validateAccessToken).not.toHaveBeenCalled();
+});
+
+it("serves public invitation links through the DEV host without buffering request bodies", async () => {
+  const { startDevBackend } = await import("./serverStartup");
+  const base = await address(startDevBackend());
+  const paths = ["/trip-invitations/link", "/.well-known/apple-app-site-association"];
+  const headers = { Host: "api-dev.xoery.art" };
+  const requestLanding = (url: string, method: string) => new Promise<{
+    status: number | undefined; cacheControl: string | undefined; text: string;
+  }>((resolve, reject) => {
+    const request = httpRequest(url, { headers, method }, async response => {
+      try {
+        response.setEncoding("utf8");
+        let text = "";
+        for await (const chunk of response) text += chunk;
+        resolve({ status: response.statusCode, cacheControl: response.headers["cache-control"], text });
+      } catch (error) { reject(error); }
+    });
+    request.on("error", reject);
+    request.end();
+  });
+  for (const path of paths) {
+    const url = base + path;
+    const response = await requestLanding(url, "GET");
+    expect(response.status).toBe(200);
+    expect(response.cacheControl).toContain("no-store");
+    expect(response.text).toContain(path === paths[0] ? "Copy invitation link" : "art.xoery.otr");
+    expect(await requestLanding(url, "HEAD")).toMatchObject({ status: 200, text: "" });
+    expect((await requestLanding(url, "POST")).status).toBe(405);
+    expect(await chunked(url, "GET", ["unexpected"], undefined, headers)).toBe(400);
+    expect(await chunked(url, "POST", ["unexpected"], undefined, headers)).toBe(400);
+    expect((await fetch(url)).status).toBe(404);
+  }
   expect(fixtures.validateAccessToken).not.toHaveBeenCalled();
 });
 

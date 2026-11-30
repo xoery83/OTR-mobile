@@ -1,0 +1,15 @@
+\set ON_ERROR_STOP on
+BEGIN;
+SELECT (
+  to_regclass('public.trip_claim_general_invite_purposes') IS NULL
+  AND to_regclass('public.trip_claim_origin_bindings') IS NULL
+  AND to_regprocedure('public.trip_claim_general_invite_issue(uuid,uuid,uuid,timestamptz,integer)') IS NULL
+) AS install_general_origin
+\gset
+\if :install_general_origin
+\ir tripClaimGeneralOrigin.sql
+\endif
+\ir tripClaimGeneralOriginPreflight.sql
+\ir tripClaimGeneralStanding.sql
+\ir tripClaimGeneralLifecycle.sql
+COMMIT;

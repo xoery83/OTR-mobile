@@ -17,8 +17,27 @@ export const generalInviteResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("CONFLICT") }), z.strictObject({ status: z.literal("DENIED") }),
   z.strictObject({ status: z.literal("CLOSED") }), z.strictObject({ status: z.literal("UNAVAILABLE") }),
 ]);
+export const generalInviteLifecycleSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("CLOSE"), operationId: coreUuid, inviteId: coreUuid }),
+  generalInviteIssueSchema.extend({ kind: z.literal("ROTATE"), inviteId: coreUuid }),
+]);
+const lifecycleBase = generalInviteReceiptSchema.omit({ outcome: true, expiresAt: true, maxUses: true });
+const closedReceipt = lifecycleBase.extend({ outcome: z.literal("GENERAL_INVITE_CLOSED") });
+const rotatedReceipt = lifecycleBase.extend({
+  outcome: z.literal("GENERAL_INVITE_ROTATED"),
+  replacement: generalInviteReceiptSchema,
+});
+export const generalInviteLifecycleReceiptSchema = z.discriminatedUnion("outcome", [closedReceipt, rotatedReceipt]);
+export const generalInviteLifecycleResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("RECORDED"), receipt: generalInviteLifecycleReceiptSchema }),
+  generalInviteResultSchema.options[1], generalInviteResultSchema.options[2],
+  generalInviteResultSchema.options[3], generalInviteResultSchema.options[4],
+]);
+export const generalInviteOperationReceiptSchema = z.discriminatedUnion("outcome", [
+  generalInviteReceiptSchema, closedReceipt, rotatedReceipt,
+]);
 export const generalInviteRecoverySchema = z.discriminatedUnion("status", [
-  z.strictObject({ status: z.literal("FOUND"), receipt: generalInviteReceiptSchema }),
+  z.strictObject({ status: z.literal("FOUND"), receipt: generalInviteOperationReceiptSchema }),
   z.strictObject({ status: z.literal("ABSENT_UNCONFIRMED") }), z.strictObject({ status: z.literal("CONFLICT") }),
   z.strictObject({ status: z.literal("CLOSED") }), z.strictObject({ status: z.literal("UNAVAILABLE") }),
 ]);
@@ -33,8 +52,37 @@ export function generalInviteReceiptForOriginal(scope: ClaimResolutionScope, ori
     throw Error("GENERAL_INVITE_RECEIPT_BINDING");
   return receipt;
 }
+export type GeneralInviteLifecycle = z.infer<typeof generalInviteLifecycleSchema>;
+export function generalInviteLifecycleReceiptForOriginal(scope: ClaimResolutionScope, original: GeneralInviteLifecycle, raw: unknown) {
+  const receipt = generalInviteLifecycleReceiptSchema.parse(raw);
+  if (receipt.actorAccountId !== scope.actorAccountId || receipt.tripId !== scope.tripId ||
+      receipt.operationId !== original.operationId || receipt.inviteId !== original.inviteId ||
+      (original.kind === "CLOSE") !== (receipt.outcome === "GENERAL_INVITE_CLOSED"))
+    throw Error("GENERAL_INVITE_LIFECYCLE_BINDING");
+  if (original.kind === "ROTATE" && receipt.outcome === "GENERAL_INVITE_ROTATED") {
+    const { replacement } = receipt;
+    if (replacement.inviteId === receipt.inviteId || replacement.operationId === receipt.operationId)
+      throw Error("GENERAL_INVITE_LIFECYCLE_BINDING");
+    generalInviteReceiptForOriginal(scope, {
+      operationId: replacement.operationId, expiresAt: original.expiresAt, maxUses: original.maxUses,
+    }, replacement);
+  }
+  return receipt;
+}
+export const generalInviteCommandSchema = z.union([generalInviteIssueSchema, generalInviteLifecycleSchema]);
+export type GeneralInviteCommand = z.infer<typeof generalInviteCommandSchema>;
+export function generalInviteOperationReceiptForOriginal(scope: ClaimResolutionScope, original: GeneralInviteCommand, raw: unknown) {
+  return "kind" in original ? generalInviteLifecycleReceiptForOriginal(scope, original, raw)
+    : generalInviteReceiptForOriginal(scope, original, raw);
+}
+
+export function shareableGeneralInviteReceipt(receipt: z.infer<typeof generalInviteOperationReceiptSchema> | null) {
+  if (!receipt || receipt.outcome === "GENERAL_INVITE_CLOSED") return null;
+  return receipt.outcome === "GENERAL_INVITE_ROTATED" ? receipt.replacement : receipt;
+}
 export interface GeneralInviteAuthority {
   issue(scope: ClaimResolutionScope, input: GeneralInviteIssue): Promise<z.infer<typeof generalInviteResultSchema>>;
+  lifecycle?(scope: ClaimResolutionScope, input: GeneralInviteLifecycle): Promise<z.infer<typeof generalInviteLifecycleResultSchema>>;
   recover(scope: ClaimResolutionScope, operationId: string): Promise<z.infer<typeof generalInviteRecoverySchema>>;
   delivery(scope: ClaimResolutionScope, operationId: string): Promise<z.infer<typeof generalInviteDeliverySchema> | null>;
 }

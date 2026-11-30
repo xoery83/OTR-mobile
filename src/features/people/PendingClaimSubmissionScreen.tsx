@@ -46,12 +46,15 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
     latest.current === view &&
     controller.getSnapshot() === state &&
     getAccountGeneration() === controller.context.generation;
+  const selectedPerson = state.generalPersons?.persons.find(person => person.personId === state.selectedGeneralPersonId);
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
       <UiSection>
         <UiText accessibilityLiveRegion="polite">
           {t(
-            state.phase === "READY"
+            state.phase === "CHOOSE_PERSON"
+              ? (state.generalPersons?.persons.length ? "people.pendingClaim.choosePerson" : "people.pendingClaim.noPeople")
+              : state.phase === "READY"
               ? "people.pendingClaim.ready"
               : state.phase === "RECORDED"
                 ? "people.pendingClaim.recorded"
@@ -70,12 +73,31 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
             <UiText>{state.invitation.personName}</UiText>
           </>
         ) : null}
+        {state.phase === "CHOOSE_PERSON" && state.generalPersons ? (
+          <>
+            <UiText>{state.generalPersons.tripName}</UiText>
+            {state.generalPersons.persons.map(person => (
+              <UiButton key={person.personId} label={person.displayName} variant="secondary"
+                onPress={() => { if (current()) controller.choosePerson(person.personId); }} />
+            ))}
+            {state.generalPersons.nextPersonId ? (
+              <UiButton label={t("people.pendingClaim.morePeople")} variant="secondary"
+                onPress={() => { if (current()) void controller.loadMorePeople(); }} />
+            ) : null}
+          </>
+        ) : null}
+        {state.phase === "READY" && selectedPerson ? (
+          <>
+            <UiText>{state.generalPersons?.tripName}</UiText>
+            <UiText>{selectedPerson.displayName}</UiText>
+          </>
+        ) : null}
         {state.phase === "READY" ? (
           <UiButton
             label={t("people.pendingClaim.submit")}
-            disabled={!state.preview || !state.invitation}
+            disabled={!selectedPerson && !(state.preview && state.invitation)}
             onPress={() => {
-              if (current() && state.preview && state.invitation)
+              if (current() && (selectedPerson || (state.preview && state.invitation)))
                 void controller.submit();
             }}
           />

@@ -15,6 +15,7 @@ import {
   verifyClaimGeneralOriginOnTransaction,
   readClaimGeneralInitialPersonsOnTransaction,
   issueClaimGeneralInviteOnTransaction,
+  manageClaimGeneralInviteOnTransaction,
   recoverClaimGeneralInviteOnTransaction,
   readClaimGeneralInviteDeliveryOnTransaction,
   readClaimCreatePersonContextOnTransaction,
@@ -40,15 +41,17 @@ class ResolutionDenied extends Error {}
 export function composeGeneralInvitePg(connection: CorePgConnection, enabled = false, assertOpen = () => {}): GeneralInviteAuthority | undefined {
   if (!enabled) return undefined;
   const storage = createClaimResolutionPgStorage(connection, assertOpen);
+  async function mutate<T>(work: () => Promise<T>) {
+    try { return { status: "RECORDED" as const, receipt: await work() }; }
+    catch (error) {
+      if (error instanceof ResolutionConflict) return { status: "CONFLICT" as const };
+      if (error instanceof ResolutionDenied) return { status: "DENIED" as const };
+      throw error;
+    }
+  }
   return {
-    async issue(scope, input) {
-      try { return { status: "RECORDED", receipt: await storage.atomic(scope, tx => issueClaimGeneralInviteOnTransaction(tx, scope, input)) }; }
-      catch (error) {
-        if (error instanceof ResolutionConflict) return { status: "CONFLICT" };
-        if (error instanceof ResolutionDenied) return { status: "DENIED" };
-        throw error;
-      }
-    },
+    issue: (scope, input) => mutate(() => storage.atomic(scope, tx => issueClaimGeneralInviteOnTransaction(tx, scope, input))),
+    lifecycle: (scope, input) => mutate(() => storage.atomic(scope, tx => manageClaimGeneralInviteOnTransaction(tx, scope, input))),
     recover: (scope, operationId) => storage.atomic(scope, tx => recoverClaimGeneralInviteOnTransaction(tx, scope, operationId)),
     delivery: (scope, operationId) => storage.atomic(scope, tx => readClaimGeneralInviteDeliveryOnTransaction(tx, scope, operationId)),
   };
@@ -226,11 +229,12 @@ export function composeClaimResolutionPg(
   const storage = createClaimResolutionPgStorage(connection, assertOpen);
   const authority = createClaimResolutionCore(storage, effects, enabled);
   if (!authority) return undefined;
-  async function conflict<T>(work: () => Promise<T>) {
+  async function mutationResult<T>(work: () => Promise<T>) {
     try { return await work(); }
     catch (error) {
       if (error instanceof ResolutionConflict)
         return { status: "CONFLICT" as const, currentRevision: null };
+      if (error instanceof ResolutionDenied) return { status: "DENIED" as const };
       throw error;
     }
   }
@@ -267,10 +271,10 @@ export function composeClaimResolutionPg(
       });
     },
     submitPendingClaim: (...args: Parameters<typeof authority.submitPendingClaim>) =>
-      conflict(() => authority.submitPendingClaim(...args)),
+      mutationResult(() => authority.submitPendingClaim(...args)),
     resolveClaimRequest: (...args: Parameters<typeof authority.resolveClaimRequest>) =>
-      conflict(() => authority.resolveClaimRequest(...args)),
+      mutationResult(() => authority.resolveClaimRequest(...args)),
     consentToResolution: (...args: Parameters<typeof authority.consentToResolution>) =>
-      conflict(() => authority.consentToResolution(...args)),
+      mutationResult(() => authority.consentToResolution(...args)),
   };
 }

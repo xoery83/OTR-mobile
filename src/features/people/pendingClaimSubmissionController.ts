@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { directedInvitationDetailSchema } from "@/data/api/directedInviteReadContracts";
+import { claimGeneralInitialPersonsSchema } from "@/data/api/claimOriginContracts";
 import { pendingClaimPreviewSchema } from "@/data/api/claimResolutionContracts";
 import type { createDirectedInviteReadRepository } from "@/data/repositories/directedInviteReadRepository";
 import type { createClaimResolutionRepository } from "@/data/repositories/claimResolutionRepository";
@@ -19,8 +20,21 @@ export type PendingClaimSubmissionPorts = Readonly<{
   reader: Pick<ReturnType<typeof createClaimResolutionRepository>, "preview">;
   attempts: Pick<Attempts, "readResolution" | "executeResolutionOnce" | "recoverResolution" | "clearResolvedResolution">;
 }>;
+type GeneralPersons = z.infer<typeof claimGeneralInitialPersonsSchema>;
+type GeneralClaimSource = Readonly<{
+  requestId: string;
+  verify(context: AccountRequestContext): Promise<{
+    accountId: string; tripId: string; requestId: string; inviteId: string; expiresAt: string;
+  }>;
+  assertRequestWithinGate?(scope: AccountRequestContext, requestId: string): Promise<void>;
+  release?(context: AccountRequestContext, requestId: string): Promise<void>;
+  people: ReturnType<typeof createClaimResolutionRepository>["initialPersons"];
+}>;
+
 export type PendingClaimSubmissionState = Readonly<{
-  phase: "LOADING" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
+  phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
+  generalPersons?: GeneralPersons | null;
+  selectedGeneralPersonId?: string;
   invitation: Detail["invitation"] | null;
   preview: Preview | null;
   requestId: string | null;
@@ -28,8 +42,9 @@ export type PendingClaimSubmissionState = Readonly<{
 }>;
 
 // Explicit pending-review path; the previously accepted trusted v1 Claim flow is unchanged.
-export function createPendingClaimSubmissionController(context: AccountRequestContext, inviteId: string, ports: PendingClaimSubmissionPorts) {
+export function createPendingClaimSubmissionController(context: AccountRequestContext, inviteId: string, ports: PendingClaimSubmissionPorts, general?: GeneralClaimSource) {
   coreUuid.parse(inviteId);
+  if (general) coreUuid.parse(general.requestId);
   const model = createPeopleFlowView<PendingClaimSubmissionState>(context, ports.account, {
     phase: "LOADING", invitation: null, preview: null, requestId: null, operationId: null,
   });
@@ -38,7 +53,8 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
   async function retained() {
     const saved = await ports.attempts.readResolution(context);
     await model.guard();
-    if (saved && (saved.original.kind !== "SUBMIT_PENDING_CLAIM" || saved.original.inviteId !== inviteId))
+    if (saved && (saved.original.kind !== "SUBMIT_PENDING_CLAIM" || saved.original.inviteId !== inviteId ||
+        (general && saved.original.requestId !== general.requestId)))
       throw Error("PENDING_CLAIM_OTHER_ORIGINAL_REQUIRED");
     return saved;
   }
@@ -48,6 +64,14 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     model.update({ requestId: saved.original.requestId, operationId: saved.original.operationId, invitation: null, preview: null });
     if (saved.receipt) {
       const receipt = resolutionReceiptForCommand(context, saved.original, saved.receipt);
+      if (general?.release && receipt.outcome === "PENDING_REVIEW") {
+        // Release the link only after a verified receipt. Keep the original until the link is released.
+        try {
+          await general.release(context, receipt.requestId);
+          await ports.attempts.clearResolvedResolution(context, saved.original.operationId);
+        } catch { /* The original receipt remains recoverable if cleanup fails. */ }
+        await model.guard();
+      }
       model.update({ phase: receipt.outcome === "PENDING_REVIEW" ? "RECORDED" : "NOT_VISIBLE" });
     } else if (saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION") {
       await ports.attempts.clearResolvedResolution(context, saved.original.operationId);
@@ -61,6 +85,35 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     catch { /* A different or unreadable original must remain untouched. */ }
     await model.fail({ phase: "UNAVAILABLE", invitation: null, preview: null });
   }
+  async function readPreview(requestId: string, personId: string) {
+    const preview = pendingClaimPreviewSchema.nullable().parse(await ports.reader.preview(context, {
+      requestId, inviteId, requestedPersonId: personId,
+    }));
+    await model.guard();
+    if (!preview) return null;
+    if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId ||
+        preview.requestId !== requestId || preview.inviteId !== inviteId ||
+        preview.requestedPersonId !== personId)
+      throw Error("PENDING_CLAIM_PREVIEW_SCOPE_MISMATCH");
+    return preview;
+  }
+
+  async function readGeneralPage(afterPersonId: string | null, previous?: GeneralPersons) {
+    if (!general) return;
+    const page = claimGeneralInitialPersonsSchema.nullable().parse(await general.people(context, {
+      requestId: general.requestId, inviteId, afterPersonId,
+    }));
+    await model.guard();
+    if (!page) { model.update({ phase: "NOT_VISIBLE" }); return; }
+    if (page.accountId !== context.accountId || page.tripId !== context.tripId ||
+        page.inviteId !== inviteId || page.requestId !== general.requestId ||
+        (previous && (page.expiresAt !== previous.expiresAt ||
+          page.persons.some(person => person.personId <= afterPersonId!))))
+      throw Error("PENDING_CLAIM_GENERAL_SCOPE_MISMATCH");
+    model.update({ phase: "CHOOSE_PERSON", requestId: general.requestId, generalPersons: {
+      ...page, persons: [...(previous?.persons ?? []), ...page.persons],
+    } });
+  }
   return {
     context, getSnapshot: model.getSnapshot, subscribe: model.subscribe, dispose: model.dispose,
     async load() {
@@ -70,6 +123,15 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         await model.guard();
         model.update({ phase: "LOADING", invitation: null, preview: null });
         if (await restore()) return;
+        if (general) {
+          const verified = await general.verify(context);
+          await model.guard();
+          if (verified.accountId !== context.accountId || verified.tripId !== context.tripId ||
+              verified.inviteId !== inviteId || verified.requestId !== general.requestId)
+            throw Error("PENDING_CLAIM_GENERAL_SCOPE_MISMATCH");
+          await readGeneralPage(null);
+          return;
+        }
         const detail = directedInvitationDetailSchema.parse(await ports.invitations.invitation(context, inviteId));
         await model.guard();
         const invitation = detail.invitation;
@@ -77,31 +139,51 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
           throw Error("PENDING_CLAIM_INVITATION_SCOPE_MISMATCH");
         if (invitation.status !== "PENDING") { model.update({ phase: invitation.status }); return; }
         const requestId = createUuid();
-        const preview = pendingClaimPreviewSchema.nullable().parse(await ports.reader.preview(context, {
-          requestId, inviteId, requestedPersonId: invitation.personId,
-        }));
-        await model.guard();
-        if (!preview) { model.update({ phase: "NOT_VISIBLE" }); return; }
-        if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId || preview.requestId !== requestId ||
-            preview.inviteId !== inviteId || preview.requestedPersonId !== invitation.personId)
-          throw Error("PENDING_CLAIM_PREVIEW_SCOPE_MISMATCH");
-        model.update({ phase: "READY", invitation, preview, requestId, operationId: null });
+        const preview = await readPreview(requestId, invitation.personId);
+        model.update(preview ? { phase: "READY", invitation, preview, requestId, operationId: null }
+          : { phase: "NOT_VISIBLE" });
       } catch { await fail(); }
       finally { running = false; }
+    },
+    async loadMorePeople() {
+      const { phase, generalPersons } = model.getSnapshot();
+      if (running || phase !== "CHOOSE_PERSON" || !generalPersons?.nextPersonId) return;
+      running = true;
+      try {
+        await model.guard();
+        await readGeneralPage(generalPersons.nextPersonId, generalPersons);
+      } catch { await fail(); }
+      finally { running = false; }
+    },
+    choosePerson(personId: string) {
+      const { phase, generalPersons } = model.getSnapshot();
+      const person = generalPersons?.persons.find(candidate => candidate.personId === personId);
+      if (running || phase !== "CHOOSE_PERSON" || !generalPersons || !person) return;
+      model.update({ phase: "READY", selectedGeneralPersonId: personId });
     },
     async submit() {
       if (running || model.getSnapshot().phase !== "READY") return;
       running = true;
       try {
         await model.guard();
-        const preview = model.getSnapshot().preview;
-        if (!preview) throw Error("PENDING_CLAIM_PREVIEW_REQUIRED");
+        const state = model.getSnapshot();
+        model.update({ phase: "BUSY" });
+        const preview = general && state.selectedGeneralPersonId
+          ? await readPreview(general.requestId, state.selectedGeneralPersonId)
+          : state.preview;
+        if (!preview || (general && preview.proposedAccess !== "READ")) {
+          model.update({ phase: "NOT_VISIBLE" });
+          return;
+        }
         const operationId = createUuid();
         model.update({ phase: "BUSY", operationId });
         // Existing repository checkpoints before POST; no automatic retry on response loss.
         await ports.attempts.executeResolutionOnce(context, { kind: "SUBMIT_PENDING_CLAIM", operationId,
           requestId: preview.requestId, inviteId, requestedPersonId: preview.requestedPersonId,
-          expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true });
+          expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true },
+          general?.assertRequestWithinGate
+            ? scope => general.assertRequestWithinGate!(scope, preview.requestId)
+            : undefined);
         await model.guard();
         if (!await restore()) throw Error("PENDING_CLAIM_ORIGINAL_REQUIRED");
       } catch { await fail(); }

@@ -15,7 +15,7 @@ import type { MemberClaimPgOptions } from "./tripMemberClaimPg";
 export async function loadDevTripCreateWithMemberClaimQaRuntime(
   environment: Record<string, string | undefined>,
   readUniversalP1?: PublishedUniversalP1Reader,
-  options?: Pick<NonNullable<Parameters<typeof loadDevTripCreateRuntime>[2]>, "selfTripNickname" | "retainedPng" | "claimGeneralOrigin">,
+  options?: Pick<NonNullable<Parameters<typeof loadDevTripCreateRuntime>[2]>, "selfTripNickname" | "retainedPng">,
 ) {
   let selected: MemberClaimQaCase | undefined;
   let nativeSelected: NativeMemberClaimQaCase | undefined;

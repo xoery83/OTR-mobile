@@ -1,3 +1,4 @@
+import { tripInvitationLanding } from "./tripInvitationLanding";
 import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
 import { tripClaimOriginBoundary } from "./tripClaimOriginHttp";
 import { tripGeneralInviteBoundary } from "./tripGeneralInviteHttp";
@@ -2753,7 +2754,11 @@ export function createDevBackendHandler({
 
     try {
       const url = new URL(request.url);
-      if (mcpHttp && mcpIngressBodyLimit(url.pathname, request.method, !!managedNativeConsent) !== null) {
+      const invitationLanding = tripInvitationLanding(request, url);
+      if (invitationLanding) {
+        route = url.pathname;
+        response = invitationLanding;
+      } else if (mcpHttp && mcpIngressBodyLimit(url.pathname, request.method, !!managedNativeConsent) !== null) {
         // Admission above bounds paths; approval identity never enters the log.
         route = url.pathname.startsWith("/mcp/operation-approvals/")
           ? "/mcp/operation-approvals/:operation" : url.pathname;

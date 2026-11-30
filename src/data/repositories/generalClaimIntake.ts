@@ -62,13 +62,15 @@ export function createGeneralClaimIntake(
         return { reference: ref(saved), requiresAccountConfirmation: false };
       });
     },
-    capture(input: z.infer<typeof source>) {
+    capture(input: z.infer<typeof source>, admit?: () => boolean) {
       return withAccountApplyGate(async () => {
+        if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         const parsed = source.safeParse(input);
         if (!parsed.success || verificationBytes(parsed.data) > 8192) throw Error("GENERAL_INTAKE_INVALID");
         const saved = await read();
+        if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         if (saved) {
-          if (saved.accountId !== null || saved.tripId !== parsed.data.tripId || saved.inviteId !== parsed.data.inviteId || saved.token !== parsed.data.token)
+          if (saved.tripId !== parsed.data.tripId || saved.inviteId !== parsed.data.inviteId || saved.token !== parsed.data.token)
             throw Error("GENERAL_INTAKE_PENDING");
           return ref(saved);
         }
@@ -88,6 +90,10 @@ export function createGeneralClaimIntake(
         return ref(saved);
       });
     },
+    // Only for callers already holding the Account apply gate.
+    async assertRequestWithinGate(scope: AccountRequestContext, requestId: string) {
+      if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+    },
     reference: (context: AccountRequestContext) => scoped(context, async scope => ref(await bound(scope))),
     async verify(context: AccountRequestContext) {
       const scope = Object.freeze({ ...context });
@@ -105,10 +111,12 @@ export function createGeneralClaimIntake(
         return result;
       });
     },
-    cancel(context: AccountRequestContext, requestId: string) {
+    cancel(context: AccountRequestContext, requestId: string,
+      checkWithinGate?: (scope: AccountRequestContext) => Promise<void>) {
       coreUuid.parse(requestId);
       return scoped(context, async scope => {
         if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        await checkWithinGate?.(scope);
         await assertAccountRequestContext(scope, account);
         await remove();
       });

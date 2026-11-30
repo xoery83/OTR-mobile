@@ -1,0 +1,139 @@
+import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
+import type { createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
+import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
+import { shareableGeneralInviteReceipt, type GeneralInviteCommand } from "@/data/api/generalInviteContracts";
+import { shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
+import { createUuid } from "@/domain/localId";
+import { createPeopleFlowView } from "./directedInviteControllers";
+
+type Attempts = Pick<ReturnType<typeof createMemberClaimAttemptRepository>,
+  "readGeneralInvite" | "executeGeneralInviteOnce" | "recoverGeneralInvite" | "clearResolvedGeneralInvite">;
+type PresentLink = (url: string, expiresAt: string) => Promise<unknown>;
+type Shareable = NonNullable<ReturnType<typeof shareableGeneralInviteReceipt>>;
+type Phase = "LOADING" | "EMPTY" | "BUSY" | "READY" | "UNKNOWN" | "OTHER_ORIGINAL" | "UNAVAILABLE";
+type Ports = Readonly<{
+  account(): Promise<string>;
+  attempts: Attempts;
+  delivery: ReturnType<typeof createGeneralInviteRepository>["delivery"];
+}>;
+
+export function createGeneralTripInvitationController(context: AccountRequestContext, ports: Ports) {
+  const model = createPeopleFlowView<{ phase: Phase; expiresAt: string | null }>(
+    context, ports.account, { phase: "LOADING", expiresAt: null },
+  );
+  context = model.context;
+  let running = false;
+  let ready: { receipt: Shareable; operationId: string } | null = null;
+
+  async function restore() {
+    const saved = await ports.attempts.readGeneralInvite(context);
+    await model.guard();
+    ready = null;
+    if (!saved) {
+      model.update({ phase: "EMPTY", expiresAt: null });
+    } else if (saved.receipt) {
+      await ports.attempts.clearResolvedGeneralInvite(context, saved.original.operationId);
+      await model.guard();
+      const receipt = shareableGeneralInviteReceipt(saved.receipt);
+      if (!receipt || Date.parse(receipt.expiresAt) <= Date.now()) {
+        model.update({ phase: "EMPTY", expiresAt: null });
+      } else {
+        ready = { receipt, operationId: saved.original.operationId };
+        model.update({ phase: "READY", expiresAt: receipt.expiresAt });
+      }
+    } else if (saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION") {
+      await ports.attempts.clearResolvedGeneralInvite(context, saved.original.operationId);
+      await model.guard();
+      model.update({ phase: "UNAVAILABLE", expiresAt: null });
+    } else {
+      model.update({ phase: "UNKNOWN", expiresAt: null });
+    }
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (running) return;
+    running = true;
+    try {
+      await model.guard();
+      model.update({ phase: "BUSY" });
+      await action();
+    } catch (error) {
+      const phase = error instanceof Error && error.message === "MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED"
+        ? "OTHER_ORIGINAL" : "UNAVAILABLE";
+      await model.fail({ phase, expiresAt: null });
+    } finally {
+      running = false;
+    }
+  }
+
+  async function openShare(receipt: Shareable, isCurrent: () => boolean, openShareSheet: PresentLink) {
+    if (!isCurrent()) return;
+    const delivery = await ports.delivery(context, {
+      operationId: receipt.operationId, expiresAt: receipt.expiresAt, maxUses: receipt.maxUses,
+    }, receipt);
+    await model.guard();
+    if (!isCurrent() || Date.parse(delivery.expiresAt) <= Date.now()) return;
+    await openShareSheet(shareTripInvitationUrl({
+      tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
+    }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT), delivery.expiresAt);
+  }
+
+  async function dispatch(original: GeneralInviteCommand, isCurrent: () => boolean,
+    openShareSheet?: PresentLink) {
+    if (!isCurrent()) { await restore(); return; }
+    try {
+      await ports.attempts.executeGeneralInviteOnce(context, original);
+    } catch (error) {
+      if (error instanceof Error && error.message === "MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED") throw error;
+      // A lost response can still leave the exact operation retained.
+      await restore();
+      if (model.getSnapshot().phase === "EMPTY" || model.getSnapshot().phase === "READY") throw error;
+      return;
+    }
+    await model.guard();
+    await restore();
+    const issued = ready;
+    if (openShareSheet && issued?.operationId === original.operationId) {
+      await openShare(issued.receipt, isCurrent, openShareSheet);
+      await restore();
+    }
+  }
+
+  return {
+    context, getSnapshot: model.getSnapshot, subscribe: model.subscribe, dispose: model.dispose,
+    load: () => run(restore),
+    issueAndShare(isCurrent: () => boolean, openShareSheet: PresentLink) {
+      if (model.getSnapshot().phase !== "EMPTY") return;
+      return run(() => dispatch({ operationId: createUuid(), expiresAt: null, maxUses: null }, isCurrent, openShareSheet));
+    },
+    close(isCurrent: () => boolean) {
+      const saved = ready;
+      if (model.getSnapshot().phase !== "READY" || !saved) return;
+      return run(() => dispatch({ operationId: createUuid(), kind: "CLOSE", inviteId: saved.receipt.inviteId }, isCurrent));
+    },
+    rotate(isCurrent: () => boolean, openShareSheet: PresentLink) {
+      const saved = ready;
+      if (model.getSnapshot().phase !== "READY" || !saved) return;
+      return run(() => dispatch({ operationId: createUuid(), kind: "ROTATE", inviteId: saved.receipt.inviteId,
+        expiresAt: null, maxUses: saved.receipt.maxUses }, isCurrent, openShareSheet));
+    },
+    checkOriginal(isCurrent: () => boolean) {
+      if (model.getSnapshot().phase !== "UNKNOWN") return;
+      return run(async () => {
+        if (!isCurrent()) { await restore(); return; }
+        try { await ports.attempts.recoverGeneralInvite(context); }
+        catch { /* Preserve the original after an indeterminate read. */ }
+        await model.guard();
+        await restore();
+      });
+    },
+    share(isCurrent: () => boolean, openShareSheet: PresentLink) {
+      const saved = ready;
+      if (model.getSnapshot().phase !== "READY" || !saved?.receipt) return;
+      return run(async () => {
+        await openShare(saved.receipt, isCurrent, openShareSheet);
+        await restore();
+      });
+    },
+  };
+}

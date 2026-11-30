@@ -21,7 +21,10 @@ import {
   type ClaimResolutionCommand,
 } from "@/data/api/claimResolutionContracts";
 import { createClaimResolutionRepository, resolutionIntentDigest, resolutionReceiptForCommand } from "./claimResolutionRepository";
-import { generalInviteIssueSchema, generalInviteReceiptSchema, generalInviteReceiptForOriginal, type GeneralInviteIssue } from "@/data/api/generalInviteContracts";
+import {
+  generalInviteCommandSchema, generalInviteOperationReceiptSchema, generalInviteOperationReceiptForOriginal,
+  shareableGeneralInviteReceipt, type GeneralInviteCommand,
+} from "@/data/api/generalInviteContracts";
 import { createGeneralInviteRepository } from "./generalInviteRepository";
 
 import { sha256 } from "@noble/hashes/sha256";
@@ -58,8 +61,8 @@ const resolutionRetainedSchema = z.strictObject({
   }).nullable().default(null),
 });
 const generalRetainedSchema = z.strictObject({
-  version: z.literal(3), accountId: coreUuid, tripId: coreUuid, original: generalInviteIssueSchema,
-  receipt: generalInviteReceiptSchema.nullable(),
+  version: z.literal(3), accountId: coreUuid, tripId: coreUuid, original: generalInviteCommandSchema,
+  receipt: generalInviteOperationReceiptSchema.nullable(),
   rejection: z.enum(["CONFLICT_WITHOUT_MUTATION", "DENIED_WITHOUT_MUTATION", "CLOSED_BEFORE_AUTHORITY"]).nullable(),
   rejectionSource: z.literal("INITIAL_EXECUTION").optional(),
 });
@@ -80,7 +83,7 @@ export function createMemberClaimAttemptRepository(
     "execute" | "recover"
   > = createMemberClaimRepository(account),
   resolution: Pick<ReturnType<typeof createClaimResolutionRepository>, "execute" | "recover"> = createClaimResolutionRepository(account),
-  general: Pick<ReturnType<typeof createGeneralInviteRepository>, "issue" | "recover"> = createGeneralInviteRepository(account),
+  general: Pick<ReturnType<typeof createGeneralInviteRepository>, "issue" | "recover"> & Partial<Pick<ReturnType<typeof createGeneralInviteRepository>, "lifecycle">> = createGeneralInviteRepository(account),
   removal?: ReturnType<typeof createMemberRemovalTransport>,
 ) {
   const key = (scope: AccountRequestContext, resolvedOperation?: string) =>
@@ -124,7 +127,7 @@ export function createMemberClaimAttemptRepository(
     }
     if (value.version === 3) {
       if (value.receipt && value.rejection) throw Error("GENERAL_INVITE_CHECKPOINT_DISPOSITION_MISMATCH");
-      if (value.receipt) generalInviteReceiptForOriginal({ actorAccountId: scope.accountId, tripId: scope.tripId }, value.original, value.receipt);
+      if (value.receipt) generalInviteOperationReceiptForOriginal({ actorAccountId: scope.accountId, tripId: scope.tripId }, value.original, value.receipt);
     }
     if (value.version === 4) {
       if (value.original.tripId !== scope.tripId || value.original.payload.targetAccountId === scope.accountId)
@@ -155,8 +158,8 @@ export function createMemberClaimAttemptRepository(
     if (value && value.version !== 3) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
     return value;
   }
-  async function retainGeneral(context: AccountRequestContext, original: GeneralInviteIssue, disposition: {
-    receipt: z.infer<typeof generalInviteReceiptSchema> | null;
+  async function retainGeneral(context: AccountRequestContext, original: GeneralInviteCommand, disposition: {
+    receipt: z.infer<typeof generalInviteOperationReceiptSchema> | null;
     rejection: z.infer<typeof generalRetainedSchema>["rejection"];
   }) {
     return scoped(context, async scope => {
@@ -164,7 +167,7 @@ export function createMemberClaimAttemptRepository(
       if (!prior || JSON.stringify(prior.original) !== JSON.stringify(original)) throw Error("MEMBER_CLAIM_ORIGINAL_CHANGED");
       const value = generalRetainedSchema.parse({ ...prior, ...disposition,
         rejectionSource: disposition.rejection ? "INITIAL_EXECUTION" : undefined });
-      if (value.receipt) generalInviteReceiptForOriginal({ actorAccountId: scope.accountId, tripId: scope.tripId }, original, value.receipt);
+      if (value.receipt) generalInviteOperationReceiptForOriginal({ actorAccountId: scope.accountId, tripId: scope.tripId }, original, value.receipt);
       await storage.setItem(key(scope), JSON.stringify(value));
     });
   }
@@ -343,17 +346,22 @@ export function createMemberClaimAttemptRepository(
       const active = await readAny(scope);
       if (active?.version === 3) return active;
       const last = await storage.getItem(`${key(scope)}.general-last`);
-      return last === null ? null : readGeneral(scope, coreUuid.parse(last));
+      const saved = last === null ? null : await readGeneral(scope, coreUuid.parse(last));
+      const shareable = shareableGeneralInviteReceipt(saved?.receipt ?? null);
+      if (active && (!shareable || Date.parse(shareable.expiresAt) <= Date.now()))
+        throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+      return saved;
     }),
-    async issueGeneralInviteOnce(context: AccountRequestContext, input: GeneralInviteIssue) {
-      context = Object.freeze({ ...context }); const original = generalInviteIssueSchema.parse(input);
+    async executeGeneralInviteOnce(context: AccountRequestContext, input: GeneralInviteCommand) {
+      context = Object.freeze({ ...context }); const original = generalInviteCommandSchema.parse(input);
+      if ("kind" in original && !general.lifecycle) throw Error("GENERAL_INVITE_LIFECYCLE_CLOSED");
       await scoped(context, async scope => {
         if (await readAny(scope, original.operationId)) throw Error("MEMBER_CLAIM_OPERATION_ALREADY_RESOLVED");
         if (await readAny(scope)) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
         await storage.setItem(key(scope), JSON.stringify(generalRetainedSchema.parse({ version: 3, accountId: scope.accountId,
           tripId: scope.tripId, original, receipt: null, rejection: null })));
       });
-      const value = await general.issue(context, original);
+      const value = await ("kind" in original ? general.lifecycle!(context, original) : general.issue(context, original));
       await assertAccountRequestContext(context, account);
       if (value.status === "RECORDED") await retainGeneral(context, original, { receipt: value.receipt, rejection: null });
       if (["CONFLICT", "DENIED", "CLOSED"].includes(value.status)) await retainGeneral(context, original, { receipt: null,
@@ -424,12 +432,22 @@ export function createMemberClaimAttemptRepository(
       }
       return [...ids];
     }),
-    async executeResolutionOnce(context: AccountRequestContext, input: ClaimResolutionCommand) {
+    // Only for callers already holding the Account apply gate.
+    async assertRequestDiscardableWithinGate(scope: AccountRequestContext, requestId: string) {
+      const saved = await readAny(scope);
+      if (saved?.version === 2 && saved.original.requestId === requestId && !saved.receipt &&
+          !(saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION"))
+        throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+    },
+    async executeResolutionOnce(context: AccountRequestContext, input: ClaimResolutionCommand,
+      checkWithinGate?: (scope: AccountRequestContext) => Promise<void>) {
       context = Object.freeze({ ...context });
       const original = claimResolutionCommandSchema.parse(input);
       await scoped(context, async scope => {
         if (await readAny(scope, original.operationId)) throw Error("MEMBER_CLAIM_OPERATION_ALREADY_RESOLVED");
         if (await readAny(scope)) throw Error("MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED");
+        await checkWithinGate?.(scope);
+        await assertAccountRequestContext(scope, account);
         // Share the existing slot/key with v1: either protocol blocks a second dispatch after process loss.
         await storage.setItem(key(scope), JSON.stringify(resolutionRetainedSchema.parse({
           version: 2, accountId: scope.accountId, tripId: scope.tripId, original,

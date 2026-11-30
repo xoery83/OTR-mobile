@@ -8,6 +8,7 @@ import { loadMcpQaRuntime } from "./mcpQaRuntime";
 import { guestAdoptionBodyLimit } from "./guestAdoptionHttp";
 import { createAccountProfileBootstrapPort } from "./accountProfileBootstrap";
 import { createServer } from "node:http";
+import { tripInvitationAssociationPath, tripInvitationPath } from "../../src/domain/trip/tripInvitationLink";
 
 import { z } from "zod";
 
@@ -192,6 +193,8 @@ export function startDevBackend(
     outgoing.on("close", onClose);
     try {
       const incomingUrl = new URL(incoming.url ?? "/", "http://127.0.0.1");
+      const invitationLanding = incomingUrl.pathname === tripInvitationPath ||
+        incomingUrl.pathname === tripInvitationAssociationPath;
       const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
@@ -238,6 +241,12 @@ export function startDevBackend(
       let byteCount = 0;
       for await (const chunk of streamBody ? [] : incoming) {
         byteCount += chunk.length;
+        if (invitationLanding && byteCount > 0) {
+          outgoing.statusCode = 400;
+          outgoing.setHeader("Cache-Control", "private, no-store");
+          outgoing.end();
+          return;
+        }
         if (claimResolutionRoute && (byteCount > 8192 || (incoming.method === "GET" && byteCount > 0))) {
           outgoing.statusCode = incoming.method === "GET" ? 400 : 413;
           outgoing.setHeader("Cache-Control", "private, no-store");

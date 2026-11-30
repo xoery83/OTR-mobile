@@ -3,7 +3,8 @@ import type { ApiClientOptions } from "@/data/api/client";
 import { createRequestBoundary, readBoundedJson, boundedJsonResponse } from "@/data/api/requestBoundary";
 import { assertAccountRequestContext, type AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
-  generalInviteReceiptForOriginal, type GeneralInviteIssue } from "@/data/api/generalInviteContracts";
+  generalInviteReceiptForOriginal, generalInviteLifecycleSchema, generalInviteLifecycleResultSchema,
+  generalInviteCommandSchema, generalInviteOperationReceiptForOriginal, type GeneralInviteCommand, type GeneralInviteIssue, type GeneralInviteLifecycle } from "@/data/api/generalInviteContracts";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 
 export function createGeneralInviteRepository(account: () => Promise<string>,
@@ -22,7 +23,8 @@ export function createGeneralInviteRepository(account: () => Promise<string>,
         try {
           const raw = await readBoundedJson(response, 8192, boundary);
           await assertAccountRequestContext(context, account);
-          const value = (String(url).endsWith("/recovery") ? generalInviteRecoverySchema : generalInviteResultSchema).safeParse(raw);
+          const schema = String(url).endsWith("/recovery") ? generalInviteRecoverySchema : generalInviteResultSchema;
+          const value = schema.safeParse(raw);
           if (value.success && ((response.status === 403 && value.data.status === "DENIED") ||
               (response.status === 409 && value.data.status === "CONFLICT") || (response.status === 503 && ["CLOSED", "UNAVAILABLE"].includes(value.data.status)))) return boundedJsonResponse(value.data);
           return boundedJsonResponse(raw, { status: response.status });
@@ -39,12 +41,23 @@ export function createGeneralInviteRepository(account: () => Promise<string>,
       if (value.status === "RECORDED") generalInviteReceiptForOriginal({ actorAccountId: context.accountId, tripId: context.tripId }, original, value.receipt);
       return value;
     },
-    async recover(contextInput: AccountRequestContext, input: GeneralInviteIssue) {
-      const original = generalInviteIssueSchema.parse(input), { context, client, path } = await scoped(contextInput);
+    async lifecycle(contextInput: AccountRequestContext, input: GeneralInviteLifecycle) {
+      const original = generalInviteLifecycleSchema.parse(input), { context, client, path } = await scoped(contextInput);
+      const value = await client.post(path, original, generalInviteLifecycleResultSchema, { "Idempotency-Key": original.operationId });
+      await assertAccountRequestContext(context, account);
+      if (value.status === "RECORDED")
+        generalInviteOperationReceiptForOriginal({ actorAccountId: context.accountId, tripId: context.tripId }, original, value.receipt);
+      return value;
+    },
+    async recover(contextInput: AccountRequestContext, input: GeneralInviteCommand) {
+      const original = generalInviteCommandSchema.parse(input);
+      const { context, client, path } = await scoped(contextInput);
       const value = await client.post(`${path}/recovery`, { operationId: original.operationId }, generalInviteRecoverySchema, { "Idempotency-Key": original.operationId });
       await assertAccountRequestContext(context, account);
-      if (value.status === "FOUND") generalInviteReceiptForOriginal({ actorAccountId: context.accountId, tripId: context.tripId }, original, value.receipt);
-      return value;
+      if (value.status !== "FOUND") return value;
+      return { ...value, receipt: generalInviteOperationReceiptForOriginal(
+        { actorAccountId: context.accountId, tripId: context.tripId }, original, value.receipt,
+      ) };
     },
     // Sensitive token is transient for explicit Native Share only; no receipt/checkpoint caching.
     async delivery(contextInput: AccountRequestContext, input: GeneralInviteIssue, receipt: unknown) {

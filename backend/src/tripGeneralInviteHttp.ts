@@ -2,7 +2,8 @@ import { z } from "zod";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { createRequestBoundary, readBoundedJson } from "../../src/data/api/requestBoundary";
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
-  generalInviteReceiptForOriginal, type GeneralInviteAuthority } from "../../src/data/api/generalInviteContracts";
+  generalInviteReceiptForOriginal, generalInviteCommandSchema, generalInviteLifecycleSchema, generalInviteLifecycleResultSchema,
+  generalInviteLifecycleReceiptForOriginal, type GeneralInviteAuthority } from "../../src/data/api/generalInviteContracts";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 const response = (status: number, body: unknown) => Response.json(body, { status,
   headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
@@ -22,7 +23,8 @@ export async function tripGeneralInviteBoundary(request: Request, user: Authenti
   try { raw = await readBoundedJson(new Response(request.body), 8192, boundary); }
   catch { return failure(400, "GENERAL_INVITE_INVALID"); }
   finally { boundary.close(); }
-  const parsed = (path[2] ? z.strictObject({ operationId: coreUuid }) : generalInviteIssueSchema).safeParse(raw);
+  const parsed = (path[2] ? z.strictObject({ operationId: coreUuid }) :
+    generalInviteCommandSchema).safeParse(raw);
   if (!parsed.success || request.headers.get("Idempotency-Key") !== parsed.data.operationId) return failure(400, "GENERAL_INVITE_INVALID");
   try {
     if (request.signal.aborted) return failure(503, "GENERAL_INVITE_UNAVAILABLE");
@@ -40,6 +42,14 @@ export async function tripGeneralInviteBoundary(request: Request, user: Authenti
       if (value.status === "FOUND" && (value.receipt.actorAccountId !== user.id || value.receipt.tripId !== trip.data || value.receipt.operationId !== parsed.data.operationId))
         return response(503, { status: "UNAVAILABLE" });
       return response(value.status === "FOUND" ? 200 : value.status === "CONFLICT" ? 409 : value.status === "ABSENT_UNCONFIRMED" ? 202 : 503, value);
+    }
+    if ("kind" in parsed.data) {
+      if (!authority.lifecycle) return response(503, { status: "CLOSED" });
+      const input = generalInviteLifecycleSchema.parse(parsed.data);
+      const value = generalInviteLifecycleResultSchema.parse(await authority.lifecycle(scope, input));
+      if (request.signal.aborted) return response(503, { status: "UNAVAILABLE" });
+      if (value.status === "RECORDED") generalInviteLifecycleReceiptForOriginal(scope, input, value.receipt);
+      return response(value.status === "RECORDED" ? 200 : value.status === "DENIED" ? 403 : value.status === "CONFLICT" ? 409 : 503, value);
     }
     const input = generalInviteIssueSchema.parse(parsed.data), value = generalInviteResultSchema.parse(await authority.issue(scope, input));
     if (request.signal.aborted) return response(503, { status: "UNAVAILABLE" });
