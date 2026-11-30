@@ -282,7 +282,7 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
         expectedRevision: 1, decision: { kind: "CONFIRM" as const } };
       await admin();
       await db.exec("UPDATE public.trip_claim_resolution_policy SET enabled=false");
-      await expect(authority.resolveClaimRequest(os, closedResolution)).rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(await authority.resolveClaimRequest(os, closedResolution)).toEqual({ status: "DENIED" });
       expect(f.sqlError()).toMatchObject({ message: "CLAIM_RESOLUTION_WRITE_CLOSED" });
       expect((await authority.readRequest(bs, requestId))?.state).toBe("PENDING_REVIEW");
       const recovery = { operationId: submit.operationId, requestId, intentDigest: claimResolutionIntentDigest(bs, submit) };
@@ -315,15 +315,15 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
         .toEqual({ status: "CONFLICT", currentRevision: state.revision });
       await admin();
       await db.query("UPDATE public.journey_invites SET expires_at=now()-interval '1 minute' WHERE id=$1", [issued.inviteId]);
-      await expect(authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
-        .rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(await authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
+        .toEqual({ status: "DENIED" });
       expect(f.sqlError()).toMatchObject({ message: "CLAIM_FINALIZE_ORIGIN_CHANGED" });
       await admin();
       await db.query("UPDATE public.journey_invites SET expires_at=$1 WHERE id=$2", [state.expiresAt, issued.inviteId]);
       await db.query("INSERT INTO public.journey_removed_users(trip_id,user_id,removed_by_user_id,reason) VALUES ($1,$2,$3,'MEMBER_REVOKED')",
         [trip, b, owner]);
-      await expect(authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
-        .rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(await authority.resolveClaimRequest(os, { ...resolve, operationId: randomUUID() }))
+        .toEqual({ status: "DENIED" });
       expect(f.sqlError()).toMatchObject({ message: "CLAIM_FINALIZE_ORIGIN_CHANGED" });
       await admin();
       await db.query("DELETE FROM public.journey_removed_users WHERE trip_id=$1 AND user_id=$2", [trip, b]);
@@ -332,7 +332,7 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     if (scenario === "STANDING_ALTERNATE") {
       const invalidDecision = { ...resolve, operationId: randomUUID(),
         decision: { kind: "CHOOSE_ANOTHER" as const, personId: randomUUID() } };
-      await expect(authority.resolveClaimRequest(os, invalidDecision)).rejects.toThrow("CLAIM_RESOLUTION_DENIED_WITHOUT_MUTATION");
+      expect(await authority.resolveClaimRequest(os, invalidDecision)).toEqual({ status: "DENIED" });
       expect(f.sqlError()).toMatchObject({ message: "CLAIM_REQUEST_PROPOSAL_BINDING" });
       expect((await authority.readRequest(bs, requestId))?.revision).toBe(state.revision);
     }
@@ -357,7 +357,7 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     stage = "consent";
       if (scenario === "CREATE_NEW_LOST_ROLE") {
         await member.execute(owner, trip, f.makeCommand(false, await currentAccess()));
-        await expect(authority.consentToResolution(bs, finalCommand)).rejects.toThrow();
+        expect(await authority.consentToResolution(bs, finalCommand)).toEqual({ status: "DENIED" });
         await admin();
         expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(0);
         expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.journey_members WHERE user_id=$1 AND trip_id=$2", [b,trip])).rows[0].n).toBe(0);
