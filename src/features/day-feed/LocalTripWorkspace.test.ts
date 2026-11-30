@@ -1512,6 +1512,7 @@ it.each([
       currency: { state: "UNKNOWN" },
       members: {
         state: "AVAILABLE",
+        ...(kind === "guest" ? {} : { canManageTravelers: true }),
         people: [
           {
             personId: kind === "different-person" ? "another-person" : "owner-person",

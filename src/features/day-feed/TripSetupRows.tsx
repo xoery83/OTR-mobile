@@ -129,12 +129,14 @@ export function TripMembersSummary({
   generation,
   showInvitation,
   onAddTraveler,
+  onSetup,
 }: {
   setup: TripPreparationSetup | null;
   tripId: string;
   generation: number;
   showInvitation: boolean;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
+  onSetup?(setup: TripPreparationSetup): void;
 }) {
   const current =
     setup?.context.tripId === tripId && setup.context.generation === generation
@@ -145,6 +147,7 @@ export function TripMembersSummary({
       key={JSON.stringify([tripId, generation, current?.context.accountId ?? null])}
       setup={current}
       showInvitation={showInvitation}
+      onSetup={onSetup}
       onAddTraveler={current ? onAddTraveler : undefined}
     />
   );
@@ -153,10 +156,12 @@ function ScopedMembersSummary({
   setup,
   showInvitation,
   onAddTraveler,
+  onSetup,
 }: {
   setup: TripPreparationSetup | null;
   showInvitation: boolean;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
+  onSetup?(setup: TripPreparationSetup): void;
 }) {
   useUiLocale();
   const [open, setOpen] = useState(false);
@@ -207,6 +212,8 @@ function ScopedMembersSummary({
         members={open ? (setup?.members ?? null) : null}
         onClose={() => setOpen(false)}
         onAddTraveler={onAddTraveler}
+        accountId={showInvitation ? setup?.context.accountId : undefined}
+        onSetup={onSetup}
         onInvitePerson={
           showInvitation && setup
             ? (personId) => {

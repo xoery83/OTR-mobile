@@ -10,9 +10,9 @@ import type { UiColors } from "@/ui/palette";
 import { AppIcon } from "@/components/AppIcon";
 import { visual } from "@/ui/visual";
 import { router, useNavigation } from "expo-router";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import { readTripPreparationSetupRepository, type TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { assertAccountRequestContext, captureAccountRequestContext } from "@/data/auth/accountRequestContext";
-import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import {
   hostedTripMembersEnabled,
   tripMembersInvocations,
@@ -20,33 +20,42 @@ import {
 } from "./hostedTripMembers";
 import { AddTravelerSheet } from "@/features/people/AddTravelerSheet";
 
-export function TripMembersSheet(props: TripMembersProps) {
+export function TripMembersSheet({
+  accountId,
+  onSetup,
+  ...props
+}: TripMembersProps & {
+  accountId?: string;
+  onSetup?(setup: TripPreparationSetup): void;
+}) {
+  const { tripId, visible } = props;
   const generation = getAccountGeneration();
-  const tripId = props.tripId;
-  const [inviteScope, setInviteScope] = useState<{ tripId: string; generation: number } | null>(null);
-  const checkInvites = props.visible && !!props.onInvitePerson &&
-    props.members?.state === "AVAILABLE" && props.members.people.some(person => !person.isCurrentActor);
   useEffect(() => {
-    setInviteScope(null);
-    if (!checkInvites || !tripId) return;
-    let current = true;
-    void (async () => {
-      const scope = await captureAccountRequestContext(tripId, requireAdoptedUserId);
-      if (!current || scope.generation !== generation) return;
-      const { reader } = await readNativeDirectedInvitePorts();
-      const response = await reader.recipients(scope);
-      await assertAccountRequestContext(scope, requireAdoptedUserId);
-      if (current && response.tripId === tripId && response.accountId === scope.accountId)
-        setInviteScope({ tripId, generation });
-    })().catch(() => undefined);
-    return () => { current = false; };
-  }, [checkInvites, generation, tripId]);
+    if (!visible || !accountId || !tripId || !onSetup) return;
+    let active = true;
+    let request = 0;
+    const stop = subscribeLedgerOperationalSyncCompletion(event => {
+      if (event.accountId !== accountId || event.generation !== generation ||
+          generation !== getAccountGeneration() || !event.journeyIds.includes(tripId)) return;
+      const ticket = ++request;
+      void readTripPreparationSetupRepository().then(repository => repository.read(tripId)).then(setup => {
+        if (active && ticket === request && generation === getAccountGeneration() &&
+            setup.context.tripId === tripId && setup.context.accountId === accountId &&
+            setup.context.generation === generation) onSetup(setup);
+      }).catch(() => undefined);
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [accountId, generation, onSetup, tripId, visible]);
   if (!props.visible) return null;
-  const qualified = checkInvites && inviteScope?.tripId === tripId && inviteScope?.generation === generation;
   const entry = {
     ...props,
     memberManagement: Boolean(props.onInvitePerson),
-    onInvitePerson: qualified ? props.onInvitePerson : undefined,
+    onInvitePerson: props.members?.state === "AVAILABLE" && props.members.canManageTravelers
+      ? props.onInvitePerson
+      : undefined,
   };
   return hostedTripMembersEnabled && props.tripId ? (
     <HostedPeopleLauncher {...entry} />

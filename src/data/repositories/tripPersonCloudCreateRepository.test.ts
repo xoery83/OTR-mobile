@@ -306,7 +306,11 @@ it("queues from the verified legacy parent even when the network is unavailable 
   parentRead.mockResolvedValue(f.parent);
   const proof = await readServerParentPeopleContext(f.scope);
   parentRead.mockRejectedValue(new Error("offline at Save"));
-  const result = await saveServerParentTripTraveler(proof, input);
+  const result = await saveServerParentTripTraveler(proof.context, input, async () => proof);
+  const qualifyAgain = vi.fn().mockRejectedValue(Error("offline at retry"));
+  const retried = await saveServerParentTripTraveler(f.scope, input, qualifyAgain);
+  expect(retried.request).toEqual(result.request);
+  expect(qualifyAgain).not.toHaveBeenCalled();
   expect(parentRead).toHaveBeenCalledExactlyOnceWith(f.scope);
   expect(result.request).toMatchObject({ version: 1, tripCreateOperationId: f.parent.operationId });
   expect(result.people.find((p) => p.personId === input.personId)).toMatchObject({
@@ -330,7 +334,7 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   const proof = role === "ORGANIZER" ? await readServerParentPeopleContext(f.scope) : null;
   if (proof) rosterRead.mockRejectedValue(new Error("offline at Save"));
   const save = () => proof
-    ? saveServerParentTripTraveler(proof, input)
+    ? saveServerParentTripTraveler(proof.context, input, async () => proof)
     : saveAuthoredTripTraveler(f.scope, input);
   const saved = await save();
   expect(saved.request).toMatchObject({
@@ -384,7 +388,7 @@ it("rejects a locally observed access loss after the editor opened without tryin
   const proof = await readServerParentPeopleContext(f.scope);
   f.sql.prepare("UPDATE trip_core_scopes SET revoked=1 WHERE account_id=? AND trip_id=?")
     .run(f.account, f.trip);
-  await expect(saveServerParentTripTraveler(proof, f.authored("Denied")))
+  await expect(saveServerParentTripTraveler(proof.context, f.authored("Denied"), async () => proof))
     .rejects.toThrow("CORE_ACCESS_REVOKED");
   expect(rosterRead).toHaveBeenCalledOnce();
   expect(parentRead).not.toHaveBeenCalled();

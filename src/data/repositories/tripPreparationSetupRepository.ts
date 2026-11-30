@@ -30,6 +30,7 @@ export type TripPreparationSetup = {
     | { state: "UNKNOWN" }
     | {
         state: "AVAILABLE";
+        canManageTravelers?: true;
         people: {
           personId: string;
           displayName: string;
@@ -92,13 +93,25 @@ export function createTripPreparationSetupRepository(
             }
             try {
               const people = await persons.listTripPersons(tripId);
-              if (people.some((person) => person.personId === actor.memberId)) {
+              const currentPerson = people.find((person) => person.personId === actor.memberId);
+              if (currentPerson) {
                 const visible = people.filter(
                   (person) =>
                     person.displayName.trim() || person.personId === actor.memberId,
                 );
+                const managerRole = actor.role === "owner" || actor.role === "organizer";
+                const canManageTravelers = managerRole &&
+                  currentPerson.connection === "CONNECTED" &&
+                  currentPerson.participation?.isParticipating !== false &&
+                  !(await database.getFirstAsync(
+                    "SELECT 1 FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
+                    context.accountId,
+                    context.tripId,
+                  ));
                 result.members = {
                   state: "AVAILABLE",
+                  // Cached role controls presentation only. The action still checks current permission.
+                  ...(canManageTravelers ? { canManageTravelers: true as const } : {}),
                   people: visible.map(({ personId, displayName, localState, connection }) => ({
                     personId,
                     displayName,

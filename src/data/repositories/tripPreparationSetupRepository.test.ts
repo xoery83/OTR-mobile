@@ -144,12 +144,12 @@ it("preserves three local-pending identities separately from the exact current A
   expect(setup.connections).toBe("UNKNOWN");
 });
 
-it("does not label unmarked existing people as synced, canonical or connected", async () => {
+it("distinguishes an unmarked local owner from an explicitly unlinked traveler", async () => {
   const setup = await fixture().read();
   if (setup.members.state !== "AVAILABLE") throw new Error("Expected real roster");
   expect(setup.members.people).toEqual([
     { personId: "owner", displayName: "Local owner", isCurrentActor: true },
-    { personId: "named", displayName: "Tina", isCurrentActor: false },
+    { personId: "named", displayName: "Tina", isCurrentActor: false, connection: "NOT_CONNECTED" },
   ]);
   expect(setup.members.people.every((p) => !Object.hasOwn(p, "localState"))).toBe(true);
   expect(setup.connections).toBe("UNKNOWN");
@@ -163,7 +163,7 @@ it("matches the Actor by Member ID, never a matching name or Person role", async
   const setup = await f.read();
   if (setup.members.state !== "AVAILABLE") throw new Error("Expected real roster");
   expect(setup.members.people.filter((p) => p.isCurrentActor)).toEqual([
-    { personId: "named", displayName: "Same name", isCurrentActor: true },
+    { personId: "named", displayName: "Same name", isCurrentActor: true, connection: "NOT_CONNECTED" },
   ]);
 });
 
@@ -277,9 +277,34 @@ it("retains the exact unnamed current Actor without counting unnamed placeholder
     state: "AVAILABLE",
     people: [
       { personId: "owner", displayName: "", isCurrentActor: true },
-      { personId: "named", displayName: "Tina", isCurrentActor: false },
+      { personId: "named", displayName: "Tina", isCurrentActor: false, connection: "NOT_CONNECTED" },
     ],
   });
   if (setup.members.state !== "AVAILABLE") throw Error("EXPECTED_ROSTER");
   expect(setup.members.people).toHaveLength(2);
+});
+
+it.each([
+  ["owner", "linked", 1, true],
+  ["organizer", "linked", 1, true],
+  ["group_member", "linked", 1, undefined],
+  ["owner", "unlinked", 1, undefined],
+  ["owner", "linked", 0, undefined],
+])("projects the cached People action eligibility for %s / %s / %s", async (role, status, active, eligible) => {
+  const f = fixture();
+  f.sql.prepare("UPDATE ledger_actor_context SET role=?").run(role);
+  f.sql.prepare("UPDATE ledger_members SET status=?, participation_active=?, participation_revision=1 WHERE id='owner'")
+    .run(status, active);
+  const { members } = await f.read();
+  expect(members.state).toBe("AVAILABLE");
+  expect(members.state === "AVAILABLE" && members.canManageTravelers).toBe(eligible);
+});
+
+it("hides People actions after a cached access denial even if the retained roster still has the owner", async () => {
+  const f = fixture();
+  f.sql.exec("UPDATE ledger_members SET status='linked' WHERE id='owner'");
+  f.sql.prepare("INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES('actor',?,1,2,1)")
+    .run(tripId);
+  expect((await f.read()).members).toMatchObject({ state: "AVAILABLE" });
+  expect((await f.read()).members).not.toHaveProperty("canManageTravelers");
 });

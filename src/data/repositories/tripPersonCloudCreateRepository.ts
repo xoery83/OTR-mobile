@@ -175,16 +175,17 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
 type ServerParentPeopleProof = Awaited<ReturnType<typeof readServerParentPeopleContext>>;
 
 export async function saveServerParentTripTraveler(
-  proof: ServerParentPeopleProof,
+  origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
+  qualify: () => Promise<ServerParentPeopleProof>,
 ) {
-  return saveTripTraveler(proof.context, input, proof);
+  return saveTripTraveler(origin, input, qualify);
 }
 
 async function saveTripTraveler(
   origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
-  serverProof?: ServerParentPeopleProof,
+  qualify?: () => Promise<ServerParentPeopleProof>,
 ) {
   const scope = Object.freeze({ ...origin });
   const draft = Object.freeze({ ...input });
@@ -205,6 +206,12 @@ async function saveTripTraveler(
   // If Save already queued this action, keep its original wire version and CAS.
   let result = await readRetainedTraveler(database, scope, account, request);
   if (!result) {
+    const serverProof = await qualify?.();
+    await account();
+    if (serverProof &&
+        (serverProof.context.accountId !== scope.accountId || serverProof.context.tripId !== scope.tripId ||
+          serverProof.context.generation !== scope.generation))
+      throw Error("PERSON_CREATE_CONTEXT_CHANGED");
     if (serverProof?.authority) {
       const { personId, certificate } = serverProof.authority;
       const current = await createTripCoreV2Repository(database, account, tripCoreSha256Hex)
