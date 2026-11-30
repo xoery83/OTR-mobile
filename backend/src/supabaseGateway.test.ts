@@ -67,6 +67,80 @@ it("does not use a Stage 4B guard fixture as the canonical Settlement head", asy
   }
 });
 
+it("reads bounded Ledger capability facts and retries if a settlement finalizes in flight", async () => {
+  const actor = "10000000-0000-4000-8000-000000000001";
+  const trip = "10000000-0000-4000-8000-000000000002";
+  const at = "2026-11-30T00:00:00.000000Z";
+  const requests: URL[] = [];
+  let status = "linked";
+  let settlementExists = true;
+  let finalizeOnRead = false;
+  let sequence = 1;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    requests.push(url);
+    if (url.pathname.endsWith("/rpc/read_trip_person_snapshot_v1")) {
+      expect(init?.body).toBe(JSON.stringify({ target_trip: trip }));
+      return Response.json({
+        observedAt: at, personCount: 1, members: [{
+          id: actor, user_id: actor, role: "owner", status, display_name: "Owner",
+          updated_at: at, participation_active: true, participation_revision: 1,
+        }],
+      });
+    }
+    if (url.pathname.endsWith("/ledger_settings")) {
+      expect(url.searchParams.get("journey_id")).toBe(`eq.${trip}`);
+      return Response.json({ revision: 1 });
+    }
+    if (url.pathname.endsWith("/ledger_changes")) {
+      expect(url.searchParams.get("journey_id")).toBe(`eq.${trip}`);
+      return Response.json([{ sequence }]);
+    }
+    if (url.pathname.endsWith("/settlements")) {
+      expect(url.searchParams.get("journey_id")).toBe(`eq.${trip}`);
+      expect(url.searchParams.get("algorithm_version")).toBe("eq.ledger-settlement-greedy-v1");
+      expect(url.searchParams.get("limit")).toBe("1");
+      const found = settlementExists;
+      if (finalizeOnRead) {
+        finalizeOnRead = false;
+        settlementExists = true;
+        sequence += 1;
+      }
+      return Response.json(found ? [{ id: actor }] : []);
+    }
+    throw new Error("Unexpected Ledger aggregate read.");
+  });
+  try {
+    const gateway = createSupabaseDevGateway({
+      url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      secretKey: "dev-test-secret",
+      publishableKey: "dev-test-public",
+    });
+    await expect(gateway.readLedgerCapabilityFacts!(actor, trip)).resolves.toMatchObject({
+      actorAccountId: actor, tripId: trip, hasFinalizedSettlement: true,
+      capabilities: { canRead: true, canCreateExpense: true, canFinalizeSettlement: true },
+    });
+    expect(requests).toHaveLength(7);
+
+    status = "unlinked";
+    settlementExists = false;
+    await expect(gateway.readLedgerCapabilityFacts!(actor, trip)).resolves.toMatchObject({
+      actorAccountId: actor, tripId: trip, hasFinalizedSettlement: false,
+      capabilities: { canRead: false, canCreateExpense: false, canFinalizeSettlement: false },
+    });
+    expect(requests).toHaveLength(14);
+
+    status = "linked";
+    finalizeOnRead = true;
+    await expect(gateway.readLedgerCapabilityFacts!(actor, trip)).resolves.toMatchObject({
+      hasFinalizedSettlement: true,
+    });
+    expect(requests).toHaveLength(28);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("Expense attachment read permission", () => {
   function service(member: boolean, deleted = false) {
     return {

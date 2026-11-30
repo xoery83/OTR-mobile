@@ -269,6 +269,12 @@ export type DevBackendGateway = {
   canWriteTrip(userId: string, tripId: string): Promise<boolean>;
   canFinalizeSettlement(userId: string, tripId: string): Promise<boolean>;
   bootstrapLedger(userId: string, tripId: string): Promise<LedgerBootstrapResponse>;
+  readLedgerCapabilityFacts?(userId: string, tripId: string): Promise<{
+    actorAccountId: string;
+    tripId: string;
+    capabilities: LedgerBootstrapResponse["actor"]["capabilities"];
+    hasFinalizedSettlement: boolean;
+  }>;
   readPersonalPaymentAudit?(userId: string, tripId: string, recordId: string): Promise<unknown>;
   readLedgerOperation?(
     userId: string, tripId: string, operationId: string, query: LedgerOperationQuery,

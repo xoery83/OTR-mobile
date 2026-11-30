@@ -1252,6 +1252,51 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       };
     },
 
+    async readLedgerCapabilityFacts(userId, tripId) {
+      const readVersion = async () => {
+        const [members, settings, sequence] = await Promise.all([
+          readTripPersonSnapshot(service, tripId),
+          service.from("ledger_settings").select("revision").eq("journey_id", tripId).single(),
+          latestLedgerSequence(service, tripId),
+        ]);
+        if (settings.error) throw new Error("Supabase Dev settings read failed.");
+        return {
+          participation: members.fingerprint,
+          settingsRevision: settings.data.revision,
+          sequence,
+          actor: ledgerActor(userId, members.data),
+        };
+      };
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const before = await readVersion();
+        const settlement = await service
+          .from("settlements")
+          .select("id")
+          .eq("journey_id", tripId)
+          .eq("algorithm_version", SETTLEMENT_ALGORITHM_VERSION)
+          .limit(1);
+        if (settlement.error) throw new Error("Supabase Dev Settlement read failed.");
+        const after = await readVersion();
+        // Settlements advance Ledger's sequence independently of Core access revisions.
+        if (
+          before.sequence === after.sequence &&
+          before.settingsRevision === after.settingsRevision &&
+          before.participation === after.participation &&
+          before.actor.memberId === after.actor.memberId &&
+          before.actor.role === after.actor.role &&
+          before.actor.capabilities.canRead === after.actor.capabilities.canRead
+        ) {
+          return {
+            actorAccountId: userId,
+            tripId,
+            capabilities: after.actor.capabilities,
+            hasFinalizedSettlement: settlement.data.length > 0,
+          };
+        }
+      }
+      throw new Error("Supabase Dev Ledger capability snapshot changed.");
+    },
+
     async bootstrapLedger(userId, tripId) {
       return readLedgerBootstrap(service, tripId, userId);
     },
@@ -6544,6 +6589,18 @@ export async function readTripPersonSnapshot(service: SupabaseClient, tripId: st
   }
 }
 
+function ledgerActor(userId: string, members: Record<string, unknown>[]) {
+  const row = members.find((member) => String(member.user_id ?? "") === userId);
+  const role = row?.role === null || !row ? null : String(row.role);
+  const status = row?.status === null || !row ? null : String(row.status);
+  return {
+    userId,
+    memberId: row ? String(row.id) : null,
+    role,
+    capabilities: capabilities(role, status),
+  };
+}
+
 async function readLedgerBootstrap(
   service: SupabaseClient,
   tripId: string,
@@ -6671,13 +6728,6 @@ async function readLedgerBootstrap(
   const setting = settings.data as Record<string, unknown> | null;
   const tripRow = trip.data as Record<string, unknown> | null;
 
-  const actorRow = (members.data ?? []).find(
-    (member) => String(member.user_id ?? "") === userId,
-  ) as Record<string, unknown> | undefined;
-  const actorRole = actorRow?.role === null || !actorRow ? null : String(actorRow.role);
-  const actorStatus =
-    actorRow?.status === null || !actorRow ? null : String(actorRow.status);
-
   return {
     expenseConflictChains,
     journey: {
@@ -6733,12 +6783,7 @@ async function readLedgerBootstrap(
     ).map(personalPaymentFxProjectionRowToDto),
     reviewFindings: review.findings,
     reviewActions: review.actions,
-    actor: {
-      userId,
-      memberId: actorRow ? String(actorRow.id) : null,
-      role: actorRole,
-      capabilities: capabilities(actorRole, actorStatus),
-    },
+    actor: ledgerActor(userId, members.data),
     participationSnapshot: {
       contractVersion: 1,
       complete: true,

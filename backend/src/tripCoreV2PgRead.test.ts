@@ -202,6 +202,68 @@ it.each([false, true])("reads Beta capabilities without the Trip graph (sustaine
   expect(query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
 });
 
+it("reads the complete roster and bound member command input without projecting the Trip graph", async () => {
+  const f = fixture();
+  const { accountId, tripId } = f.actor;
+  const personId = randomUUID();
+  const memberAccess = {
+    actorAccountId: accountId,
+    tripId,
+    personId,
+    targetAccountId: randomUUID(),
+    canRemove: true,
+    canSetOrganizer: false,
+    coreReference: {
+      epoch: f.state.epoch,
+      revision: f.state.revision,
+      accessRevision: f.state.access_revision,
+    },
+  };
+  let scopeChecks = 0;
+  let denyFinalScope = false;
+  const query = vi.fn<CorePgLease["query"]>(async (sql) => {
+    if (sql.includes("trip_sustained_core_read_scope_allowed")) {
+      scopeChecks += 1;
+      return { rows: [{ allowed: !denyFinalScope || scopeChecks !== 2 }] };
+    }
+    if (sql.includes("trip_core_read_roster"))
+      return { rows: [{ result: [{
+        personId, tripId, ledgerMemberId: personId, ledgerTripId: tripId,
+        authority: "JOURNEY_MEMBERS_A1", displayName: "Traveler",
+        role: "organizer", participationActive: true, participationRevision: 2,
+      }] }] };
+    if (sql.includes("trip_core_member_access")) return { rows: [{ result: memberAccess }] };
+    return f.lease.query(sql);
+  });
+  const authorize = vi.fn<NonNullable<Parameters<typeof createCorePgReader>[2]>["authorize"]>();
+  const reader = createCorePgReader(
+    { async withLease(work) { return work({ ...f.lease, query }); } },
+    async (value) => createHash("sha256").update(value).digest("hex"),
+    { authorize },
+    { sustainedDev: true, betaLifecycle: true },
+  );
+  const normal = await reader.people(accountId, tripId);
+  expect(normal).toMatchObject({
+    actorAccountId: accountId, tripId, complete: true, memberMappingsComplete: true,
+    people: [{ personId, ledgerMemberId: personId, role: "ORGANIZER" }],
+  });
+  expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toContain("trip_core_member_access");
+  expect(await reader.people(accountId, tripId, personId)).toEqual({ ...normal, memberAccess });
+  expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(
+    /SET LOCAL ROLE|core_graph|trip_core_read_person_bindings|trip_core_expense/,
+  );
+  expect(authorize).not.toHaveBeenCalled();
+
+  memberAccess.coreReference.accessRevision += 1;
+  await expect(reader.people(accountId, tripId, personId)).rejects.toThrow("MEMBER_ACCESS_RESULT_BINDING");
+  expect(query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+
+  scopeChecks = 0;
+  denyFinalScope = true;
+  await expect(reader.people(accountId, tripId)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+  expect(query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+});
+
 it("returns current internal ACL state only after the existing snapshot commits; collection remains original-disabled", async () => {
   const f = fixture();
   expect(f.acquire).not.toHaveBeenCalled();

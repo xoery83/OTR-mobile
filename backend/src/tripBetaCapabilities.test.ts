@@ -127,3 +127,34 @@ it("reports the existing finalized currency lock without blocking readonly previ
     result.capabilities.find((c) => c.id === "otr.trip.currency.preview")?.allowed,
   ).toBe(true);
 });
+
+it("builds all capabilities from bounded Ledger facts and rejects changed Core access", async () => {
+  const ownedContext = { ...context, canManageTrip: true };
+  const read = vi.fn().mockResolvedValue(ownedContext);
+  const facts = { actorAccountId: actor, tripId: trip, capabilities: ledger, hasFinalizedSettlement: true };
+  const gateway = {
+    canReadTrip: vi.fn().mockResolvedValue(true),
+    canWriteTrip: vi.fn().mockResolvedValue(true),
+    canFinalizeSettlement: vi.fn().mockResolvedValue(true),
+    readLedgerCapabilityFacts: vi.fn().mockResolvedValue(facts),
+  };
+  const get = () => tripBetaCapabilitiesBoundary(
+    new Request(`https://local.test/v2/trips/${trip}/capabilities`),
+    actor, gateway, { betaCapabilityContext: read } as never,
+  );
+  const response = await get();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(buildTripBetaCapabilities(ownedContext, ledger, true, true, true));
+  expect(gateway.readLedgerCapabilityFacts).toHaveBeenCalledWith(actor, trip);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  read.mockResolvedValueOnce(ownedContext).mockResolvedValueOnce({
+    ...ownedContext, accessRevision: ownedContext.accessRevision + 1,
+  });
+  expect((await get()).status).toBe(409);
+
+  gateway.readLedgerCapabilityFacts.mockResolvedValueOnce({ ...facts, tripId: randomUUID() });
+  expect((await get()).status).toBe(503);
+  gateway.readLedgerCapabilityFacts.mockResolvedValueOnce({ ...facts, hasFinalizedSettlement: undefined });
+  expect((await get()).status).toBe(503);
+});
