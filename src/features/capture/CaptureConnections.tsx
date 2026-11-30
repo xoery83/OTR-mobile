@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Linking, View, StyleSheet } from "react-native";
+import { Clipboard, Linking, Platform, View, StyleSheet } from "react-native";
+import { requireOptionalNativeModule } from "expo";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -10,37 +11,62 @@ import { visual } from "@/ui/visual";
 
 function AiConnectionOptions() {
   useUiLocale();
-  const [error, setError] = useState(false);
+  const [feedback, setFeedback] = useState<"promptCopied" | "promptAvailable" | "openFailed" | "openFailedWithPrompt" | null>(null);
   const styles = useThemedStyles(createStyles);
 
-  async function openPlatform(url: "https://chatgpt.com/" | "https://chatgpt.com/plugins" | "https://claude.ai/customize/connectors") {
-    setError(false);
+  async function openPlatform(platform: "chatgpt" | "claude") {
+    setFeedback(null);
+    const prompt = t("capture.connections.chatGptReadPrompt");
+    if (platform === "claude" && Platform.OS !== "web") {
+      try {
+        await Linking.openURL(`claude://claude.ai/new?q=${encodeURIComponent(prompt)}`);
+        return;
+      } catch {
+        // Use the app-only HTTPS handoff if the explicit app scheme is unavailable.
+      }
+    }
+    if (Platform.OS === "ios") {
+      try {
+        const app = requireOptionalNativeModule<{
+          openDraft(prompt: string): Promise<boolean>;
+          openClaudeDraft(prompt: string): Promise<boolean>;
+        }>("OtrChatGptDraft");
+        if (platform === "chatgpt" ? await app?.openDraft(prompt) : await app?.openClaudeDraft?.(prompt)) return;
+      } catch {
+        // The browser fallback must never receive a prompt in its URL.
+      }
+    }
     try {
-      await Linking.openURL(url);
+      Clipboard.setString(prompt);
+      setFeedback("promptCopied");
     } catch {
-      setError(true);
+      setFeedback("promptAvailable");
+    }
+    try {
+      await Linking.openURL(platform === "chatgpt" ? "https://chatgpt.com/" : "https://claude.ai/new");
+    } catch {
+      setFeedback((current) => current === "promptAvailable" ? "openFailedWithPrompt" : "openFailed");
     }
   }
 
   return (
     <>
-      <UiText style={styles.detail}>{t("capture.connections.chatGptStartHelp")}</UiText>
-      <UiText selectable style={styles.prompt}>{t("capture.connections.chatGptReadPrompt")}</UiText>
       <UiButton
-        label={t("capture.connections.startChatGPT")}
-        onPress={() => void openPlatform("https://chatgpt.com/")}
+        label={t("capture.connections.providerStatusUnknown", { provider: "ChatGPT" })}
+        onPress={() => void openPlatform("chatgpt")}
       />
-      <UiText style={styles.detail}>{t("capture.connections.chatGptAccountHelp")}</UiText>
       <UiButton
-        variant="secondary"
-        label={t("capture.connections.openChatGPT")}
-        onPress={() => void openPlatform("https://chatgpt.com/plugins")}
+        label={t("capture.connections.providerStatusUnknown", { provider: "Claude" })}
+        onPress={() => void openPlatform("claude")}
       />
-      <UiButton variant="secondary" label={t("capture.connections.openClaude")} onPress={() => void openPlatform("https://claude.ai/customize/connectors")} />
-      <UiText style={styles.detail}>{t("capture.connections.manageAuthorization")}</UiText>
-      {error ? (
-        <UiText accessibilityRole="alert" style={styles.detail}>{t("capture.connections.openFailed")}</UiText>
-      ) : null}
+      {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
+        <UiText selectable style={styles.detail}>{t("capture.connections.chatGptReadPrompt")}</UiText>
+      )}
+      {feedback && feedback !== "promptAvailable" && (
+        <UiText accessibilityRole="alert" style={styles.detail}>
+          {t(feedback === "promptCopied" ? "capture.connections.promptCopied" : "capture.connections.openFailed")}
+        </UiText>
+      )}
     </>
   );
 }
@@ -91,7 +117,7 @@ export function CaptureConnections({
       {page === "email" ? (
         <UiText style={styles.detail}>{t("capture.composer.emailUnavailable")}</UiText>
       ) : null}
-      {onBack ? <UiButton variant="text" label={t("common.back")} onPress={onBack} /> : null}
+      {page === "email" && onBack ? <UiButton variant="text" label={t("common.back")} onPress={onBack} /> : null}
     </View>
   );
 }
@@ -102,11 +128,4 @@ const createStyles = (c: UiColors) =>
     copy: { flex: 1 },
     title: { ...visual.type.row, color: c.textPrimary },
     detail: { ...visual.type.meta, color: c.textSecondary },
-    prompt: {
-      ...visual.type.row,
-      color: c.textPrimary,
-      backgroundColor: c.controlTrack,
-      borderRadius: visual.radius.card,
-      padding: visual.space.card,
-    },
   });
