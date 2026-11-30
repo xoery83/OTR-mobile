@@ -13,26 +13,23 @@ import {
   readServerParentPeopleContext,
   saveServerParentTripTraveler,
 } from "@/data/repositories/tripPersonCloudCreateRepository";
-import { TripMembersSummary } from "@/features/day-feed/TripSetupRows";
 import type { AddTravelerInput } from "./AddTravelerSheet";
 
 const sameContext = (a: AccountRequestContext, b: AccountRequestContext) =>
   a.accountId === b.accountId && a.tripId === b.tripId && a.generation === b.generation;
 
 // Mounting permits a read-only qualification attempt. Only a verified proof enables Add.
-export function ServerParentTripPeople({
+export function useServerParentTripPeople({
   tripId,
   generation,
   refreshKey = 0,
   setup,
-  showInvitation,
   onSetup,
 }: {
   tripId: string;
   generation: number;
   refreshKey?: number;
   setup: TripPreparationSetup | null;
-  showInvitation: boolean;
   onSetup(setup: TripPreparationSetup): void;
 }) {
   const current =
@@ -143,13 +140,5 @@ export function ServerParentTripPeople({
         });
       }
     : undefined;
-  return (
-    <TripMembersSummary
-      tripId={tripId}
-      generation={generation}
-      setup={current}
-      showInvitation={showInvitation}
-      onAddTraveler={add}
-    />
-  );
+  return { setup: current, onAddTraveler: add };
 }

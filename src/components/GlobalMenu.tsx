@@ -1,4 +1,5 @@
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
+import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
 import {
   readTripPreparationSetupRepository,
   type TripPreparationSetup,
@@ -184,6 +185,14 @@ export function GlobalMenu({
   const membersCurrent =
     membersRead?.context.tripId === ownerTripId &&
     membersRead.context.generation === generation;
+  const rosterVisible = !!ownerTripId && membersVisible?.tripId === ownerTripId &&
+    membersVisible?.generation === generation && (membersRead === null || membersCurrent);
+  const { onAddTraveler } = useServerParentTripPeople({
+    tripId: ownerTripId ?? "",
+    generation,
+    setup: rosterVisible && membersCurrent && !guestLedger ? membersRead : null,
+    onSetup: setMembersRead,
+  });
   const isMembersOwner = () =>
     currentMembersOwner.current === membersOwner &&
     generation === getAccountGeneration();
@@ -395,13 +404,9 @@ export function GlobalMenu({
       />
       <TripMembersSheet
         tripId={ownerTripId ?? undefined}
-        visible={
-          !!ownerTripId &&
-          membersVisible?.tripId === ownerTripId &&
-          membersVisible?.generation === generation &&
-          (membersRead === null || !!membersCurrent)
-        }
+        visible={rosterVisible}
         members={membersCurrent ? membersRead.members : null}
+        onAddTraveler={onAddTraveler}
         onInvitePerson={
           membersCurrent
             ? (personId) => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
-import { ServerParentTripPeople } from "./ServerParentTripPeople";
+import { useServerParentTripPeople } from "./ServerParentTripPeople";
 
 const state = vi.hoisted(() => ({
   generation: 5,
@@ -65,9 +65,7 @@ vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
 vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
   readTripPreparationSetupRepository: async () => ({ read: state.roster }),
 }));
-vi.mock("@/features/day-feed/TripSetupRows", () => ({ TripMembersSummary: "Summary" }));
-
-let props: Parameters<typeof ServerParentTripPeople>[0];
+let props: Parameters<typeof useServerParentTripPeople>[0];
 const setup = (): TripPreparationSetup => ({
   context: {
     accountId: randomUUID(),
@@ -84,10 +82,10 @@ const setup = (): TripPreparationSetup => ({
 });
 function render() {
   state.cursor = state.refCursor = 0;
-  const node = ServerParentTripPeople(props);
+  const result = useServerParentTripPeople(props);
   state.effects.splice(0).forEach((effect) => effect());
   state.mounted = true;
-  return node.props;
+  return result;
 }
 async function settled() {
   for (let i = 0; i < 12; i++) await Promise.resolve();
@@ -124,7 +122,6 @@ beforeEach(() => {
     tripId: current.context.tripId,
     generation: 5,
     setup: current,
-    showInvitation: true,
     onSetup: vi.fn(),
   };
   state.read.mockImplementation(async () => proof());
@@ -400,11 +397,4 @@ it("keeps unknown roster read-only when the parent reader is closed", async () =
   expect((await settled()).onAddTraveler).toBeUndefined();
   expect(state.roster).not.toHaveBeenCalled();
   expect(state.save).not.toHaveBeenCalled();
-});
-
-
-it("forwards the Account invitation entry independently of Person create proof", () => {
-  expect(render().showInvitation).toBe(true);
-  props.showInvitation = false;
-  expect(render().showInvitation).toBe(false);
 });

@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   alerts: vi.fn(),
   readMembers: vi.fn(),
+  peopleAuthoring: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -83,6 +84,9 @@ vi.mock("@/features/day-feed/TripViewContext", () => ({
 vi.mock("@/features/day-feed/TripMembersSheet", () => ({
   TripMembersSheet: "MembersSheet",
 }));
+vi.mock("@/features/people/ServerParentTripPeople", () => ({
+  useServerParentTripPeople: state.peopleAuthoring,
+}));
 vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
   readTripPreparationSetupRepository: async () => ({ read: state.readMembers }),
 }));
@@ -117,6 +121,7 @@ beforeEach(() => {
   state.navigate.mockReset();
   state.alerts.mockReset();
   state.readMembers.mockReset();
+  state.peopleAuthoring.mockReset().mockReturnValue({});
   state.readMembers.mockResolvedValue({
     context: { tripId: "a", generation: 1 },
     members: { state: "AVAILABLE", people: [] },
@@ -372,8 +377,14 @@ it("keeps the already-read roster mounted when its hosted route takes focus", as
   state.setters[0].mockClear();
   state.setters[1].mockClear();
 
+  const addTraveler = vi.fn(async () => undefined);
+  state.peopleAuthoring.mockReturnValue({ onAddTraveler: addTraveler });
   const opened = renderTree()[1].props;
   expect(opened).toMatchObject({ tripId: "a", visible: true, members: { state: "AVAILABLE" } });
+  expect(state.peopleAuthoring).toHaveBeenLastCalledWith(expect.objectContaining({
+    tripId: "a", generation: 1, setup: state.mountedRoster[0],
+  }));
+  expect(opened.onAddTraveler).toBe(addTraveler);
   expect(state.setters[0]).not.toHaveBeenCalled();
   expect(state.setters[1]).not.toHaveBeenCalled();
   expect(state.readMembers).toHaveBeenCalledOnce();
