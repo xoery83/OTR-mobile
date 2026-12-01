@@ -1,3 +1,16 @@
+## AI Owner decision · 2 December 2026 NZDT
+
+Normal registered Shared DEV accounts use the existing approved AI features by
+default. Necessary bounded real Provider validation is authorized as routine
+DEV work. The historical CP15 individual grant, Trip funding and test window
+are superseded. Platform cost protection and actual usage/settlement remain
+required, as do current Account/Trip authorization and original Task/Operation
+recovery. Future commercial terms remain open. Native V3 coordinates Root1
+backend, Root2 deployment, Import device validation and Auth review. Latest
+direction and historical override are in the [Owner Decision Register](beta/BETA_DECISIONS.md).
+Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
+Beta/TestFlight remains NO GO.
+
 ## Beta Native V3 handoff · 1 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
@@ -22,6 +35,12 @@ Beta and TestFlight remain **NO GO**.
   restored the unsent draft after cold launch. Build702 corrected the QA client
   configuration, but the device could not connect to the DEV Auth endpoint.
   Real sign-in and readback of this combined workspace remain open.
+- **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
+  and writes SQLite migration 80 in the current Guest workspace. Normal login
+  accounts for that draft in the existing local target binding or published v2
+  inventory before seeding the target's local Profile. Target drafts take
+  precedence, the original Guest row remains private, and no Profile fields
+  are sent to the server. Native integration and device acceptance are pending.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent

@@ -4,7 +4,6 @@ import { AccountPrivateProfilePage } from "@/features/auth/AccountPrivateProfile
 export default function ProfileRoute() {
   return (
     <AccountPrivateProfilePage
-      onSignIn={() => router.push("/foundation")}
       onSaved={() => {
         if (router.canGoBack()) router.back();
         else router.replace("/settings");

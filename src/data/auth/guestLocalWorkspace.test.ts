@@ -1,3 +1,4 @@
+import { privateProfileDraft } from "@/domain/auth/privateAccountProfile";
 import { readGuestCapturePreparation } from "./guestCapturePartition";
 import * as authRepository from "./authRepository";
 import { createCaptureSubmissionRepository } from "../repositories/captureSubmissionRepository";
@@ -3388,6 +3389,8 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     async verifyCaptureRecoveryTarget() { return scope.accountId; },
   });
   const guest = await workspace();
+  const profile = { ...privateProfileDraft(), displayName: "旅行者 Zoë" };
+  await guest.profile.saveDraft({ accountId: f.guestId, generation: guest.scope.generation }, profile);
   const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
   await guest.trips.createTrip(trip);
   const original = await captureFixture(f);
@@ -3409,6 +3412,8 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     p1Drafts: live,
   }).prepareInertCapture({ adoptionId: binding.adoptionId, targetAccountId: scope.accountId });
   expect(handoff.preflight.resources.liveDrafts).toBe(1);
+  expect(JSON.stringify(handoff.preflight)).not.toContain(profile.displayName);
+  expect(JSON.stringify(handoff.preparation)).not.toContain(profile.displayName);
   expect(handoff.preparation.drafts[0].id).toBe(p1.itemId);
   const checkpoint = createGuestCaptureAdoptionCheckpoint({
     binding, files: f.files, assertCurrent: async () => {}, ...handoff.prepublishQualification,
@@ -3500,10 +3505,13 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     expect(recoverReceipt).not.toHaveBeenCalled();
     expect(restoreComposer).not.toHaveBeenCalled();
     expect(targetSql.prepare("SELECT count(*) n FROM local_capture_payloads").get()).toEqual({ n: 0 });
+    expect(targetSql.prepare("SELECT count(*) n FROM account_private_profile_local").get()).toEqual({ n: 0 });
     const first = await prepareLogin(binding);
     const retry = await prepareLogin(binding);
     expect(first.binding).toEqual(binding);
     expect(retry.binding).toEqual(binding);
+    expect(targetSql.prepare("SELECT account_id,accepted_snapshot_json,draft_json FROM account_private_profile_local").all())
+      .toEqual([{ account_id: binding.targetAccountId, accepted_snapshot_json: null, draft_json: JSON.stringify(profile) }]);
     expect(restoreComposer).toHaveBeenCalledTimes(withComposer ? 2 : 0);
     expect(targetSql.prepare("SELECT id,sha256,bytes FROM local_capture_payloads WHERE account_id=?").all(scope.accountId))
       .toEqual([{ id: original.payloadId, sha256: original.sha256, bytes: original.bytes }]);
@@ -3632,4 +3640,81 @@ it.each(["cold-retry", "attempted", "foreign-prior"] as const)("uses normal logi
   expect(targets.prepare("SELECT count(*) AS n FROM sync_operations").get()?.n).toBe(0);
   expect(await f.files.listAttempts()).toEqual([]);
   expect(network).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("retains a local-only Guest Profile through ordinary login, existing target draft: %s", async (hasExisting) => {
+  await useRegisteredGuestSchema(83);
+  const { createAuthRepository } = await import("./authSessionRepository");
+  const { beginAccountTransition, endAccountTransition } = await import("./accountRequestContext");
+  const f = fixture();
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: async (key: string) => values.get(key) ?? null,
+    setItem: async (key: string, value: string) => { values.set(key, value); },
+    deleteItem: async (key: string) => { values.delete(key); },
+  };
+  const target = randomUUID();
+  const draft = { ...privateProfileDraft(), mode: "UNSPLIT" as const, fullName: "林 e\u0301" };
+  const existing = { ...privateProfileDraft(), displayName: "Existing private draft" };
+  const openTarget = async () => {
+    const db = await f.connect("account.db");
+    await runMigrations(db);
+    return db;
+  };
+  const createRuntime = () => {
+    const repo = createAuthRepository(storage, () => f.guestId, {
+      async prepareEmptyGuest(_localId, candidate) {
+        return (await workspace()).prepareEmptySessionInstall(candidate);
+      },
+    });
+    const workspace = createGuestLocalWorkspaceOpener({
+      readPrincipal: () => repo.readCommittedLocalPrincipal(),
+      open: f.open, recoveryFiles: () => f.files, openCaptureTarget: openTarget,
+      submissionReader: () => ({ read: async () => null, inventory: async () => [] }),
+      async readCaptureDraftInventory(scope) {
+        await scope.assertCurrent();
+        return { accountId: scope.accountId, generation: scope.generation, uncovered: [], files: [] };
+      },
+    });
+    return { repo, workspace };
+  };
+  const active = createRuntime();
+  await active.repo.readLocalAuthSnapshot();
+  const first = await active.workspace();
+  await first.profile.saveDraft({ accountId: f.guestId, generation: first.scope.generation }, draft);
+  f.close();
+  advanceAccountGeneration();
+  const cold = createRuntime();
+  const restored = await cold.workspace();
+  const guestScope = { accountId: f.guestId, generation: restored.scope.generation };
+  await expect(restored.profile.read(guestScope)).resolves.toEqual({ accountId: f.guestId, accepted: null, draft });
+  if (hasExisting) {
+    await (await openTarget()).runAsync("INSERT INTO account_private_profile_local VALUES(?,NULL,?,?)",
+      target, JSON.stringify(existing), "2026-12-01T00:00:00Z");
+  }
+  const login = (repo: ReturnType<typeof createAuthRepository>, userId: string) => repo.prepareSessionInstall({
+    accessToken: "isolated", refreshToken: "isolated", expiresAt: "2026-12-02T00:00:00Z",
+    identity: { userId, email: "qa@example.test", displayName: "" },
+  });
+  const interrupted = await login(cold.repo, target);
+  interrupted.release();
+  await expect(restored.profile.read(guestScope)).resolves.toMatchObject({ draft });
+  await expect(restored.profile.saveDraft(guestScope, existing)).rejects.toThrow("GUEST_INVENTORY_FROZEN");
+  f.close();
+  advanceAccountGeneration();
+  const resumed = createRuntime();
+  await expect(login(resumed.repo, randomUUID())).rejects.toThrow("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
+  const prepared = await login(resumed.repo, target);
+  const lease = await beginAccountTransition();
+  try { await prepared.install(lease); }
+  finally { endAccountTransition(lease); prepared.release(); }
+  expect(await resumed.repo.readCommittedLocalPrincipal()).toEqual({ kind: "ACCOUNT", accountId: target });
+  const targetDb = await openTarget();
+  expect(await targetDb.getAllAsync("SELECT account_id,accepted_snapshot_json,draft_json FROM account_private_profile_local"))
+    .toEqual([{ account_id: target, accepted_snapshot_json: null, draft_json: JSON.stringify(hasExisting ? existing : draft) }]);
+  const sourceDb = await f.connect(`otr-guest-${f.guestId}.db`);
+  expect(await sourceDb.getAllAsync("SELECT account_id,draft_json FROM account_private_profile_local"))
+    .toEqual([{ account_id: f.guestId, draft_json: JSON.stringify(draft) }]);
+  await expect(restored.profile.read(guestScope)).rejects.toThrow();
+  expect(await f.files.listAttempts()).toEqual([]);
 });

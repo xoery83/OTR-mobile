@@ -375,6 +375,8 @@ export function useUniversalCapture(
         setUnavailable(next === null && !consumer.current.queued);
       }
     } catch (error) {
+      // A failed status read cannot authorize its queued Analyze; keep intentional legacy read cancellation.
+      if (!execute && !controller.current?.signal.aborted) deferredStart.current = false;
       if (current())
         setFormatUnavailable(
           error instanceof Error && error.message === "UNIVERSAL_V3_FILE_FORMAT",

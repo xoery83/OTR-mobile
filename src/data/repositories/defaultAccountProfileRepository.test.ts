@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDefaultAccountPrivateProfileEditor, readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { readCommittedLocalPrincipal, requireAdoptedUserId } from "@/data/auth/authRepository";
+import { openGuestLocalWorkspace } from "@/data/auth/guestLocalWorkspace";
 import { readInitializedDatabase } from "@/data/db/database";
-import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import { privateProfileDraft } from "@/domain/auth/privateAccountProfile";
 
 vi.mock("@/data/auth/authRepository", () => ({ readCommittedLocalPrincipal: vi.fn(), requireAdoptedUserId: vi.fn() }));
+vi.mock("@/data/auth/guestLocalWorkspace", () => ({ openGuestLocalWorkspace: vi.fn() }));
 vi.mock("@/data/db/database", () => ({ readInitializedDatabase: vi.fn() }));
 vi.mock("@/data/auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 const a = "11111111-1111-4111-8111-111111111111";
@@ -39,9 +41,15 @@ it("opens the existing Account-scoped local editor without network or migration"
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("reports a committed Guest without opening the Account database", async () => {
-  vi.mocked(readCommittedLocalPrincipal).mockResolvedValueOnce({ kind: "GUEST", localId: a });
-  await expect(getDefaultAccountPrivateProfileEditor()).resolves.toBeNull();
+it("opens the committed Guest profile from its own workspace and keeps it out of Account name projection", async () => {
+  const scope = { kind: "GUEST" as const, localId: a, generation: getAccountGeneration() };
+  const local = { read: vi.fn(), saveDraft: vi.fn() };
+  vi.mocked(readCommittedLocalPrincipal).mockResolvedValue({ kind: "GUEST", localId: a });
+  vi.mocked(openGuestLocalWorkspace).mockResolvedValueOnce({ scope, profile: local } as never);
+  await expect(getDefaultAccountPrivateProfileEditor()).resolves.toEqual({
+    scope: { accountId: a, generation: scope.generation }, local,
+  });
+  await expect(readLocalAccountDisplayName(a)).resolves.toBeNull();
   expect(requireAdoptedUserId).not.toHaveBeenCalled();
   expect(readInitializedDatabase).not.toHaveBeenCalled();
 });

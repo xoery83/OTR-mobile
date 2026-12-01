@@ -43,6 +43,22 @@ all existing Source/Core guards still run. Manual requests omit operationId and 
 
 # OTR Mobile 2.0 API Contract Draft
 
+## Standard AI admission and metering — Owner decision 2 December 2026
+
+Normal Shared DEV accounts use the existing authenticated AI endpoints with the
+feature's existing Account, Trip and object access. The canonical Account owns
+metered usage across Trips. Trip remains available as the request's business
+authorization and provenance context. No individual QA allowlist, pre-issued
+account budget, Trip budget, test window, historical CREATE receipt or per-call
+admin grant is required. Existing platform policies govern cost and rate limits.
+Reserve before sending; preserve actual usage, immutable identity, settlement,
+and original authorized Task/Operation reads when admission closes. An UNKNOWN
+retains its original identity without a second paid dispatch.
+
+The 1 December R22 binding and recovery contract remains applicable. Its exact
+Account/Trip billing mount and CP15 per-actor grant are historical rollout
+constraints superseded by this decision.
+
 ## DEV V3 default Account AI budget candidate — 2 December 2026
 
 An authenticated normal Account can use ordinary V3 Form and Universal Import
