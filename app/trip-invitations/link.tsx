@@ -8,6 +8,7 @@ import {
 } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
+import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
 import { isDevTripInvitationEnvironment, readDevTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { UiTextInput } from "@/ui/forms";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
@@ -56,10 +57,11 @@ export default function OpenTripInvitationRoute() {
       const pending = scope.invalid ? null : await generalClaimIntake.continuationReference();
       const entry = !scope.requestId || pending?.reference.requestId === scope.requestId ? pending : null;
       const identity = (await readAdoptedLocalSession())?.identity;
+      const profileName = entry && identity ? await readLocalAccountDisplayName(identity.userId) : null;
       if (active && visibleScope.current === scope && scope.generation === getAccountGeneration()) {
         setView({
           scope, entry,
-          ...(identity ? { accountLabel: identity.displayName?.trim() || identity.email || t("common.currentAccount") } : {}),
+          ...(identity ? { accountLabel: profileName || identity.displayName?.trim() || identity.email || t("common.currentAccount") } : {}),
         });
       }
     })().catch(() => {
