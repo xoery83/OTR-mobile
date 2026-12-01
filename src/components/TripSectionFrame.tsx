@@ -6,6 +6,7 @@ import {
   BottomTabBarHeightCallbackContext,
 } from "expo-router/js-tabs";
 import { ExperienceBottomShell } from "./ExperienceBottomShell";
+import { subscribeTripHomeExpansion } from "./tripHomeExpansion";
 import { bottomBarVisible } from "./bottomBarVisibility";
 import type { UpdatesAction } from "@/features/updates/UpdatesActionContext";
 
@@ -30,25 +31,34 @@ export function TripSectionFrame({
   const [scale] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
-    if (!expand) return;
     let mounted = true;
     let animation: Animated.CompositeAnimation | undefined;
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
-      if (!mounted || reduceMotion) return;
-      scale.setValue(0.975);
-      animation = Animated.timing(scale, {
-        toValue: 1,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      });
-      animation.start();
-    }).catch(() => {});
+    const animate = () => {
+      void AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
+        if (!mounted || reduceMotion) return;
+        animation?.stop();
+        scale.setValue(0.975);
+        animation = Animated.timing(scale, {
+          toValue: 1,
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        });
+        animation.start();
+      }).catch(() => {});
+    };
+    if (expand) animate();
+    const unsubscribe = ownPath === "/trip-home"
+      ? subscribeTripHomeExpansion((tripId) => {
+          if (tripId === localParams.tripId) animate();
+        })
+      : undefined;
     return () => {
       mounted = false;
+      unsubscribe?.();
       animation?.stop();
     };
-  }, [expand, scale]);
+  }, [expand, localParams.tripId, ownPath, scale]);
 
   return (
     <BottomTabBarHeightContext.Provider value={height}>

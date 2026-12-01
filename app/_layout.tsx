@@ -47,7 +47,7 @@ const tripSectionOptions = {
   animationTypeForReplace: "push" as const,
   gestureEnabled: true,
   fullScreenGestureEnabled: false,
-  animationMatchesGesture: false,
+  animationMatchesGesture: true,
 };
 
 function TripShellBackStack() {
