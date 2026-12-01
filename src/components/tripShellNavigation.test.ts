@@ -68,6 +68,13 @@ it("keeps unrelated global, detail, and sheet navigation in its owning history",
   }
 });
 
+it.each([
+    { name: "expenses", params: { screen: "new", params: { journeyId: "a" } } },
+    { name: "expenses", params: { screen: "expense/[id]", params: { id: "receipt", journeyId: "a" } } },
+])("leaves a direct Ledger detail or editor on its own stack before the child mounts", (ledger) => {
+  expect(tripShellBackStack({ routes: [trips, ledger] })).toBeUndefined();
+});
+
 it("finds the primary stack inside Expo Router's outer slot", () => {
   const inner = { routes: [trips, home, sections[0]] };
   expect(findTripShellNavigator({ routes: [{ name: "__root", state: inner }] })).toBe(inner);
@@ -120,4 +127,17 @@ it("an older link to the Trip tab still opens a real Home above the existing My 
   });
   expect(routes[1]).toEqual({ name: "trip-home", params: { tripId: "a", view: "home" } });
   expect(tripShellBackStack({ routes })).toBeUndefined();
+});
+
+it("keeps the most recently visited same-Trip Home when recovering a duplicated stack", () => {
+  const latest = { ...home, key: "latest-home-a" };
+  const routes = tripShellBackStack({ routes: [trips, home, latest, sections[0]] })!;
+  expect(routes[1]).toBe(latest);
+});
+
+it("anchors an explicitly requested Ledger journey before the child navigator mounts", () => {
+  const ledger = { name: "expenses", params: { screen: "journey/[journeyId]", params: { journeyId: "a" } } };
+  expect(tripShellBackStack({ routes: [trips, ledger] })).toEqual([trips, {
+    name: "trip-home", params: { tripId: "a", view: "home" },
+  }, ledger]);
 });

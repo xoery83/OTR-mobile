@@ -66,9 +66,10 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
   const legacyDay = (top.name === "trip-home" || legacyTrip) && params?.view === "day";
   const homeEntry = (top.name === "trip-home" || legacyTrip) && !legacyDay;
   const nestedParams = routeParams((params?.params ?? child?.params) as object | undefined);
+  const ledgerPage = child?.name ?? params?.screen ?? "index";
   const ledgerEntry =
     top.name === "expenses" &&
-    (!child || child.name === "index" || child.name === "journey/[journeyId]");
+    (ledgerPage === "index" || ledgerPage === "journey/[journeyId]");
   const tripId =
     (top.name === "trip-home" || top.name === "trip-day" || top.name === "updates" ||
       top.name === "trip-photos" || legacyTrip ||
@@ -124,7 +125,7 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
       };
   const home = homeEntry
     ? legacyTrip ? { name: "trip-home", params } : top
-    : state.routes.find((route) =>
+    : state.routes.slice(0, state.index ?? state.routes.length - 1).reverse().find((route) =>
         route.name === "trip-home" &&
         routeParams(route.params)?.view !== "day" &&
         routeParams(route.params)?.tripId === tripId,
