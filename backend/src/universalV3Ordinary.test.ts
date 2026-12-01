@@ -498,6 +498,7 @@ it("ordinary v3 loader selects existing pricing only for form and forces transac
   sql.close();
   await chmod(database, 0o600);
   const scope = { accountId: randomUUID(), tripId: randomUUID(), analysisId: randomUUID() };
+  const otherAccount = randomUUID(), otherTrip = randomUUID();
   const form = {
     family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
     binding: { mode: "CREATE" },
@@ -535,8 +536,11 @@ it("ordinary v3 loader selects existing pricing only for form and forces transac
   vi.spyOn(decoders, "universalV3DecodersPresent").mockResolvedValue(true);
   vi.spyOn(custodyRuntime, "createFlightPrivateCustody").mockResolvedValue({ close: async () => {} } as Stores);
   vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue({
-    validateAccessToken: async () => ({ id: scope.accountId, accountClass: "NORMAL_ACCOUNT" }),
-    canWriteTrip: async (actor: string, trip: string) => actor === scope.accountId && trip === scope.tripId,
+    validateAccessToken: async (token: string) => ({
+      id: token === "other" ? otherAccount : scope.accountId,
+      accountClass: "NORMAL_ACCOUNT",
+    }),
+    canWriteTrip: async () => true,
     canReadTrip: async () => true,
   } as unknown as DevBackendGateway);
   const request = new Request("https://fixture.invalid", { headers: { Authorization: "Bearer fixture" } });
@@ -550,10 +554,22 @@ it("ordinary v3 loader selects existing pricing only for form and forces transac
     await runtime!.close();
 
     readConfig.mockResolvedValue({
-      ...config, formBilling: { taskPg, integrationId: "configured", assertCurrent: assertPinned },
+      ...config, formBilling: {
+        accountId: scope.accountId, tripId: scope.tripId,
+        taskPg, integrationId: "configured", assertCurrent: assertPinned,
+      },
     });
     runtime = await loadUniversalV3Runtime(env);
     expect(await runtime!.execution.available(scope, request)).toBe(true);
+    expect(query).not.toHaveBeenCalled();
+    expect(await runtime!.execution.formAvailable(
+      { ...scope, tripId: otherTrip }, request, form, authorize,
+    )).toBe(false);
+    const otherRequest = new Request(request.url, { headers: { Authorization: "Bearer other" } });
+    expect(await runtime!.execution.formAvailable(
+      { ...scope, accountId: otherAccount }, otherRequest, form, authorize,
+    )).toBe(false);
+    expect(authorize).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(true);
     expect(query.mock.calls).toEqual([

@@ -69,8 +69,10 @@ and Flight lookup remain compatible with existing clients.
 editor or repick its local materials. Recovery after close uses the original
 sources and unchanged draft under an explicit Analyze.
 The ordinary V3 loader uses optional `formBilling` in its existing pinned
-runtime mount. It contains the existing Model Task database connection and
-Universal integration ID. The mount must identify the original hosted DEV
+runtime mount. It contains the existing Model Task database connection,
+Universal integration ID and the exact Account and Trip covered by this
+configuration. CP15 grants are account-wide, so the mount restricts Form
+funding to the approved Trip. The mount must identify the original hosted DEV
 project. The Form path always meters, even when generic V3 has its diagnostic
 cost bypass, and uses the original priced selection, account grant, holds,
 settlement and independent receipts. Generic Import and Flight lookup keep
@@ -80,8 +82,8 @@ is independent.
 
 The narrow SQL candidate adds an exact, transaction-local form Actor/Trip
 branch to the existing Meter policy. It checks current linked Owner and
-removal denial, keeps the existing standing policy and priced grant, and
-allows a Trip with no historical v2 CREATE receipt. It grants no privileges
+removal denial. Form uses the existing CP15 priced grant without an
+actor-wide standing row or historical v2 CREATE receipt. It grants no privileges
 and does not change the unmarked Source or Meter path. Before first DEV
 use, qualify the current catalog preimage and rollback, the active cost
 schedule and available budget. A compatible reader must survive rollback

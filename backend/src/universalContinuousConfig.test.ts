@@ -193,9 +193,13 @@ it.each([
 it("uses only the deliberate, hash-bound form billing config in ordinary v3", async () => {
   const { readUniversalV3StoreConfig } = await import("./universalContinuousConfig");
   const config = configFixture();
-  const formBilling = { integrationId: config.integrationId, taskPg: config.taskPg };
+  const formBilling = {
+    accountId: randomUUID(), tripId: randomUUID(),
+    integrationId: config.integrationId, taskPg: config.taskPg,
+  };
   for (const [extra, mode, expected] of [
     [{}, "host", false],
+    [{ formBilling: { integrationId: config.integrationId, taskPg: config.taskPg } }, "host", false],
     [{ formBilling: { ...formBilling, integrationId: "invalid label" } }, "host", false],
     [{ formBilling }, "bridge", false],
     [{ formBilling }, "host", true],

@@ -1,5 +1,7 @@
 -- Owning source candidate. Supply the fresh, independently verified
 -- OID, pg_get_functiondef SHA-256, ACL SHA-256 and direction in the maintenance transaction.
+-- Supersedes the uninstalled PR #64 candidate. Keep the existing Source/Meter
+-- branches byte-for-byte, including their actor-wide policy check.
 -- No standing grants, policy rows, or budget objects are changed.
 DO $r22$
 DECLARE
@@ -13,7 +15,7 @@ DECLARE
   changed text;
   original_acl aclitem[];
   anchor constant text :=
-    ' RETURN EXISTS(SELECT 1 FROM public.trip_create_receipts r JOIN public.trips t ON t.id=r.trip_id AND t.created_by=r.actor_account_id';
+    ' SELECT * INTO p FROM public.trip_sustained_dev_policy WHERE actor_account_id=actor FOR SHARE;';
   branch constant text := $branch$
  -- R22_FORM_ACTOR_TRIP
  IF session_user='otr_external_integration_call_gateway'

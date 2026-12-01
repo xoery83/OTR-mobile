@@ -219,6 +219,8 @@ export async function readUniversalV3StoreConfig(
     environment: z.literal("DEV"),
     project: z.literal("tuqigdxrvrerfewsxqgm"),
     formBilling: z.strictObject({
+      accountId: z.uuid(),
+      tripId: z.uuid(),
       integrationId: universalContinuousConfigSchema.shape.integrationId,
       taskPg: universalFiniteConfigSchema.shape.taskPg,
     }),

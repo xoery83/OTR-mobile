@@ -51,8 +51,9 @@ Beta and TestFlight remain **NO GO**.
   checks the current Core Item revision, and retries read the original Task.
   Ordinary V3 now composes the existing priced Task gateway from its optional
   pinned Form config. A scoped SQL candidate removes the historical CREATE
-  dependency for Form only. First DEV use still needs catalog, active budget
-  and compatible release/rollback qualification. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+  and actor-wide standing policy dependencies for Form only. The pinned
+  billing mount restricts CP15 funding to its exact Account/Trip. First DEV
+  use still needs active CP15 issuance and compatible release/rollback. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
 
 ## Beta Native handoff · 29 November 2026 NZDT
 
