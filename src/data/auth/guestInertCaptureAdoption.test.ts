@@ -78,6 +78,7 @@ async function setup(existing: boolean) {
     throw Error("OUTCOME_UNKNOWN");
   });
   const status = vi.fn(async () => ({ ...expected, status: "PUBLISHED", receipt }));
+  const ensureProfile = vi.fn(async () => { expect(verified).toBe(true); });
   const pre = vi.fn(async () => {
     expect(verified).toBe(true);
     return {};
@@ -86,7 +87,7 @@ async function setup(existing: boolean) {
   const cancel = vi.fn(async () => "CANCELLED");
   deps.cancellation.mockResolvedValue({ cancel });
   deps.transport.mockReturnValue({
-    targetReads: { account: async () => verified ? targetAccountId : "" },
+    targetReads: { account: async () => verified ? targetAccountId : "", ensureProfile },
     v2: { preflight: pre, stage, publish, status, receipt: async () => receipt },
   });
   const refreshGuestHold = vi.fn(async () => {});
@@ -96,7 +97,7 @@ async function setup(existing: boolean) {
       refreshGuestHold,
     });
   return { attempt, session, binding, receipt, raw, publish, status, pre, stage, freezeGuard, release, cancel,
-    refreshGuestHold, create, preparation: source.preparation };
+    ensureProfile, refreshGuestHold, create, preparation: source.preparation };
 }
 
 it("returns from a never-durable first panel attempt using only its existing provisional credential", async () => {
@@ -122,6 +123,27 @@ it("retries the same credential write before any preflight can be dispatched", a
   expect(f.pre).toHaveBeenCalledOnce();
   expect(f.raw.has("publish-requested")).toBe(true);
 });
+it("ensures the verified target profile before dispatching a fresh adoption", async () => {
+  const f = await setup(false);
+  f.ensureProfile.mockRejectedValueOnce(Error("ACCOUNT_PROFILE_UNAVAILABLE"));
+  await expect(f.attempt.publish()).rejects.toThrow("ACCOUNT_PROFILE_UNAVAILABLE");
+  expect(f.raw.has("prepared")).toBe(true);
+  expect(f.raw.has("preflight-requested")).toBe(false);
+  expect(f.raw.has("publish-requested")).toBe(false);
+  expect(f.pre).not.toHaveBeenCalled();
+  expect(f.stage).not.toHaveBeenCalled();
+  expect(f.publish).not.toHaveBeenCalled();
+
+  f.publish.mockResolvedValueOnce(f.receipt);
+  await expect(f.attempt.publish()).resolves.toEqual(f.receipt);
+  expect(f.ensureProfile).toHaveBeenCalledTimes(2);
+  expect(f.ensureProfile.mock.invocationCallOrder[1]).toBeLessThan(f.pre.mock.invocationCallOrder[0]);
+  await expect(f.attempt.publish()).resolves.toEqual(f.receipt);
+  expect(f.ensureProfile).toHaveBeenCalledTimes(2);
+  expect(f.status).toHaveBeenCalledOnce();
+  expect(f.publish).toHaveBeenCalledOnce();
+});
+
 it("reads back the same publication on a Session retry after the first receipt", async () => {
   const f = await setup(false);
   f.publish.mockResolvedValueOnce(f.receipt);
