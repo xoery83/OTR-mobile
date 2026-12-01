@@ -8,6 +8,20 @@ const state = vi.hoisted(() => ({
   itemId: "test-item",
   navigate: vi.fn(),
   cleanup: undefined as (() => void) | undefined,
+  completion: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
+  readRevoked: vi.fn(),
+}));
+vi.mock("@/data/auth/authRepository", () => ({
+  readCommittedLocalSession: async () => ({ identity: { userId: "test-account" } }),
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: async () => ({ readRevokedTripIds: state.readRevoked }),
+}));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: (listener: typeof state.completion) => {
+    state.completion = listener;
+    return () => { state.completion = undefined; };
+  },
 }));
 vi.mock("expo-router", () => ({
   useNavigation: () => ({
@@ -28,6 +42,7 @@ beforeEach(() => {
   state.focused = true;
   state.itemId = "test-item";
   state.navigate.mockClear();
+  state.readRevoked.mockReset().mockResolvedValue(new Set());
 });
 
 it("opens exactly the already-qualified item and reuses a pending invocation", () => {
@@ -67,4 +82,24 @@ it("suppresses an editor request after the detail loses focus", () => {
   state.focused = false;
   open(vi.fn(), vi.fn());
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+
+it("retires only the current confirmed-revoked editor while its detail is blurred", async () => {
+  const generation = getAccountGeneration();
+  const open = useHostedDetailItineraryEdit("P2", "test-trip", "test-item", generation);
+  open(vi.fn(), vi.fn());
+  const { invocation } = state.navigate.mock.calls[0][0].params;
+  state.focused = false;
+  const event = { accountId: "test-account", generation, journeyIds: ["test-trip"] };
+  state.completion?.({ ...event, accountId: "other-account" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(state.readRevoked).not.toHaveBeenCalled();
+
+  state.completion?.(event);
+  await vi.waitFor(() => expect(state.readRevoked).toHaveBeenCalledWith({ accountId: "test-account", generation }));
+  expect(readManualItinerary(invocation)).toBeDefined();
+  state.readRevoked.mockResolvedValue(new Set(["test-trip"]));
+  state.completion?.(event);
+  await vi.waitFor(() => expect(readManualItinerary(invocation)).toBeUndefined());
 });

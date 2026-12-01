@@ -2,6 +2,9 @@ import { router, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useLayoutEffect, useRef } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { readCommittedLocalSession } from "@/data/auth/authRepository";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import type { ManualItineraryFamily } from "./ManualItineraryContent";
 import {
   readManualItinerary, releaseManualItinerary,
@@ -17,9 +20,31 @@ export function useHostedDetailItineraryEdit(
   const navigation = useNavigation();
   const route = useRoute();
   const invocation = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => () => {
-    releaseManualItinerary(invocation.current);
-    invocation.current = undefined;
+  useLayoutEffect(() => {
+    let active = true;
+    // The owning detail stays mounted while the separate editor or one of its pickers is open.
+    const stop = subscribeLedgerOperationalSyncCompletion(({ accountId, generation: observed, journeyIds }) => {
+      const id = invocation.current;
+      const current = () => active && getAccountGeneration() === generation &&
+        invocation.current === id && !!readManualItinerary(id);
+      if (!id || observed !== generation || !journeyIds.includes(tripId) || !current()) return;
+      void (async () => {
+        const session = await readCommittedLocalSession();
+        if (!current() || session?.identity?.userId !== accountId) return;
+        const reader = await readLocalTripDiscoveryRepository();
+        const revoked = await reader.readRevokedTripIds({ accountId, generation });
+        if (current() && revoked.has(tripId)) {
+          invocation.current = undefined;
+          releaseManualItinerary(id);
+        }
+      })().catch(() => undefined);
+    });
+    return () => {
+      active = false;
+      stop();
+      releaseManualItinerary(invocation.current);
+      invocation.current = undefined;
+    };
   }, [generation, itemId, route.key, tripId]);
 
   return (
