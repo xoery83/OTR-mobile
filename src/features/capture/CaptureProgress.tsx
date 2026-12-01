@@ -33,6 +33,7 @@ const UniversalResults = lazy(() =>
 
 export function CaptureProgress({
   model,
+  localOnly = false,
   historical = false,
   hosted = false,
   historicalTripName,
@@ -61,6 +62,7 @@ export function CaptureProgress({
   photoRelevanceCopy,
 }: {
   model: CaptureJobReadModel | null;
+  localOnly?: boolean;
   historical?: boolean;
   hosted?: boolean;
   historicalTripName?: string;
@@ -128,7 +130,7 @@ export function CaptureProgress({
   } catch {
     error = true;
   }
-  const hasUniversalReader = Boolean(isCurrent && model?.allInputsAccepted);
+  const hasUniversalReader = !localOnly && Boolean(isCurrent && model?.allInputsAccepted);
   const canSelectV3 =
     hasUniversalReader &&
     !!trip &&
@@ -234,7 +236,9 @@ export function CaptureProgress({
             </>
           ) : null}
           {!canSelectV3 && !historical ? (
-            <UiText style={styles.secondary}>{t("capture.progress.noCloud")}</UiText>
+            <UiText style={styles.secondary}>
+              {t(localOnly ? "capture.guest.localHint" : "capture.progress.noCloud")}
+            </UiText>
           ) : null}
           {!hasUniversalReader || (detailsOpen && model?.processingEvents?.length) ? (
             <UiText style={styles.secondary}>
@@ -271,7 +275,7 @@ export function CaptureProgress({
               {t("capture.progress.outcomesUnavailable")}
             </UiText>
           ) : null}
-          {isCurrent && model?.allInputsAccepted ? (
+          {hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
             <Suspense
               fallback={
                 <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
@@ -309,7 +313,7 @@ export function CaptureProgress({
               variant="text"
               onPress={() => {
                 setDetailsOpen((open) => !open);
-                if (!detailsOpen && model && isCurrent?.()) {
+                if (!localOnly && !detailsOpen && model && isCurrent?.()) {
                   void import("@/data/operations/captureMixedQaManifest")
                     .then((api) => api.exportMixedQaManifest(model, isCurrent))
                     .catch(() => {});
@@ -317,7 +321,7 @@ export function CaptureProgress({
               }}
             />
           ) : null}
-          {detailsOpen &&
+          {!localOnly && detailsOpen &&
           model &&
           isCurrent &&
           canPrepareMixedQaSourceProposals(model) ? (
@@ -410,7 +414,7 @@ export function CaptureProgress({
                             : "capture.pending",
                       )}
                     </UiText>
-                    {showLegacyPhotoReview &&
+                    {!localOnly && showLegacyPhotoReview &&
                     photoRelevanceCopy &&
                     isCurrent &&
                     model &&
@@ -432,7 +436,7 @@ export function CaptureProgress({
                           ) : null;
                         })()
                       : null}
-                    {hosted && historical && captureId && onOpenHistoricalMaterial && isCurrent ? (
+                    {(localOnly || (hosted && historical)) && captureId && onOpenHistoricalMaterial && isCurrent ? (
                       <UiButton
                         label={t("importDocuments.openOriginal")}
                         variant="text"

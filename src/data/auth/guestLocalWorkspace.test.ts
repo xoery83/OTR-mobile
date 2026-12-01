@@ -1,6 +1,7 @@
 import { readGuestCapturePreparation } from "./guestCapturePartition";
 import * as authRepository from "./authRepository";
 import { createCaptureSubmissionRepository } from "../repositories/captureSubmissionRepository";
+import { createCaptureSubmissionSession } from "../operations/captureSubmission";
 import { guestP1DraftSnapshotSchema } from "@/domain/auth/guestP1Draft";
 import { createGuestHandoffInventory } from "./guestHandoffInventory";
 import { createGuestTripDraftInventory } from "./guestTripDraftInventory";
@@ -198,6 +199,47 @@ const tripInput = () => ({
   destination: null,
   startDate: "2026-10-29",
   endDate: "2026-10-30",
+});
+
+it("saves a mixed Capture in the Guest store, reopens the same originals, and fences it after an Account change", async () => {
+  const network = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+    throw Error("NETWORK_FORBIDDEN");
+  });
+  const f = fixture();
+  const workspace = await f.newOpener()();
+  const trip = tripInput();
+  await workspace.trips.createTrip(trip);
+  const dependencies = {
+    sha256: tripCoreSha256Hex,
+    now: () => "2026-10-30T00:00:00.000Z",
+    newId: randomUUID,
+  };
+  const bytes = Uint8Array.of(255, 216, 255, 1, 2);
+  const session = createCaptureSubmissionSession({
+    ...workspace.capture(dependencies),
+    ...dependencies,
+    context: { accountId: f.guestId, generation: workspace.scope.generation, tripId: "" },
+    open: async () => ({ bytes }),
+  });
+  const saved = await session.submit([
+    { source: "magic_input", text: "Synthetic museum plan", stagingId: 1 },
+    { source: "photos", name: "qa.jpg", typeHint: "image/jpeg", temporaryUri: "file:///qa.jpg", size: bytes.length },
+  ], () => undefined, trip.tripId);
+  expect(saved.allInputsAccepted).toBe(true);
+  expect(saved.batch.context.tripPrior?.id).toBe(trip.tripId);
+  expect(saved.processing.capability).toBe("NOT_INSTALLED");
+  expect(f.opened[0].sql.prepare("SELECT operation_type,attempt_count FROM sync_operations").all())
+    .toEqual([{ operation_type: "CREATE_TRIP", attempt_count: 0 }]);
+  f.close();
+  const reopened = (await f.newOpener()()).capture(dependencies);
+  expect(await reopened.repository.reopen(saved.batch.jobId)).toEqual(saved);
+  const original = await reopened.originals.getForSourceHandoff(saved.inputs[1].captureId!);
+  expect(original.bytes).toEqual(bytes);
+  expect(original.capture.tripId).toBeNull();
+  f.setPrincipal({ kind: "ACCOUNT", accountId: randomUUID() });
+  advanceAccountGeneration();
+  await expect(reopened.repository.reopen(saved.batch.jobId)).rejects.toThrow();
+  expect(network).not.toHaveBeenCalled();
 });
 
 it("persists Trip edit and P1 through a real file close/reopen with no Accepted authority or network", async () => {

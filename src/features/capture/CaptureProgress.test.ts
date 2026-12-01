@@ -178,6 +178,27 @@ it("retains C3 validation history behind the processing-details disclosure", asy
   expect(html).not.toContain(t("capture.progress.partialHistory"));
   expect(model.availableActions.canReviewNow).toBe(false);
 });
+it("keeps a locally saved batch readable without mounting an Analyze or photo-processing path", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  state.detailsOpen = true;
+  const f = fixture();
+  const request = await f.submit();
+  const model = await f.submissions.reopen(request.jobId);
+  const open = vi.fn();
+  const html = renderToStaticMarkup(createElement(CaptureProgress, {
+    model, localOnly: true, hosted: true, accountId: model.batch.accountId,
+    busy: false, reading: false, error: false, canRetry: false,
+    isCurrent: () => true, onOpenHistoricalMaterial: open,
+    onRetry: vi.fn(), onRecover: vi.fn(), onOpenJob: vi.fn(),
+    onActivity: vi.fn(), onNewImport: vi.fn(),
+  }));
+  expect(html).toContain(t("capture.guest.localHint"));
+  expect(state.universalViews).toHaveLength(0);
+  expect(state.photoRows).toHaveLength(0);
+  const original = state.buttons.find((button) => button.label === t("importDocuments.openOriginal"));
+  original.onPress();
+  expect(open).toHaveBeenCalledWith(model.inputs[0].captureId, undefined);
+});
 it("shows a local partial result and C4 event without granting Review", async () => {
   state.detailsOpen = true;
   const f = fixture();

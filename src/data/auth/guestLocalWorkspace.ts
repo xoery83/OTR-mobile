@@ -29,7 +29,12 @@ import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
 import { copyFrozenGuestSqlite } from "./guestCaptureRecoverySqlite";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
-import type { LocalCaptureDatabase } from "../repositories/localCaptureInboxRepository";
+import {
+  createLocalCaptureInboxRepository,
+  type LocalCaptureDatabase,
+  type LocalCaptureDependencies,
+} from "../repositories/localCaptureInboxRepository";
+import { createCaptureSubmissionRepository } from "../repositories/captureSubmissionRepository";
 import type { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
 import type { LaunchIdentity } from "./guestPrincipalRepository";
 import { getAccountGeneration } from "./accountGeneration";
@@ -444,6 +449,13 @@ export function createGuestLocalWorkspaceOpener(deps: {
       syncAllowed: false as const,
       readCensus,
       readCaptureInventory,
+      capture(dependencies: LocalCaptureDependencies) {
+        return {
+          getActiveUserId: repositoryOwner,
+          repository: createCaptureSubmissionRepository(database, repositoryOwner, dependencies),
+          originals: createLocalCaptureInboxRepository(database, repositoryOwner, dependencies),
+        };
+      },
       inspectPublicationRequests: recovery.inspectPublicationRequests,
       // The local install boundary requires an empty current-schema database.
       async prepareEmptySessionInstall(target?: PrepareLocalGuestTarget): Promise<EmptyGuestSessionPreparation> {

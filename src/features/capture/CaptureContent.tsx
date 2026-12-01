@@ -1,6 +1,7 @@
 import type { ImportManualRequest } from "./hostedImportManual";
 import { LocalItemImportOriginals } from "@/features/day-feed/LocalItemImportOriginals";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { ImportDocumentsPanel } from "@/features/documents/ImportDocumentsPanel";
 import type { ImportDocumentScope } from "@/data/repositories/importDocumentsRepository";
 import { universalQaFixture } from "@/data/operations/universalQaFixture";
@@ -52,6 +53,8 @@ export function CaptureContent({
   hostedChild = false,
   onHostedBack,
   accountId,
+  localScope,
+  onSignInForConnections,
 }: {
   isCurrent: () => boolean;
   tripName?: string;
@@ -76,6 +79,8 @@ export function CaptureContent({
   hostedChild?: boolean;
   onHostedBack?: () => void;
   accountId?: string;
+  localScope?: AccountScope;
+  onSignInForConnections?: () => void;
 }) {
   useUiLocale();
   const [{ staging, invocationTripName, invocationTripPrior }] = useState(() => ({
@@ -195,7 +200,7 @@ export function CaptureContent({
     try {
       const api = await import("@/data/operations/defaultCaptureSubmission");
       if (!stillCurrent()) return;
-      const next = await api.reopenDefaultCaptureJob(id);
+      const next = await api.reopenDefaultCaptureJob(id, localScope);
       if (stillCurrent()) {
         setModel(next);
         if (next && jobId !== id) onReopenJob?.(id);
@@ -223,6 +228,7 @@ export function CaptureContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staging]);
   useEffect(() => {
+    if (localScope) return;
     let listening = true;
     let newest = 0;
     const qualified = () => listening && active.current && (activityScope ?? isCurrent)();
@@ -270,7 +276,9 @@ export function CaptureContent({
       }
       setAttempted(true);
       session.current ??= import("@/data/operations/defaultCaptureSubmission")
-        .then((api) => api.createDefaultCaptureSubmissionSession())
+        .then((api) => localScope
+          ? api.createLocalCaptureSubmissionSession(localScope)
+          : api.createDefaultCaptureSubmissionSession())
         .catch((error) => {
           session.current = null;
           throw error;
@@ -286,7 +294,7 @@ export function CaptureContent({
         ? await owner.submit(selected, progress, submitPrior)
         : await owner.submit(selected, progress);
       if (
-        retained.allInputsAccepted &&
+        !localScope && retained.allInputsAccepted &&
         (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
         process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
       ) {
@@ -333,7 +341,7 @@ export function CaptureContent({
         recoveryActions.current.set(
           inputId,
           api
-            .createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision)
+            .createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision, localScope)
             .catch((error) => {
               recoveryActions.current.delete(inputId);
               throw error;
@@ -396,6 +404,7 @@ export function CaptureContent({
     const materialReadEpoch = readEpoch.current;
     const progressContent = accountId ? (
       <CaptureProgress
+        localOnly={Boolean(localScope)}
         historical={reopening && !attempted}
         hosted={hostedComposer}
         onOpenRelatedUpdates={onOpenRelatedUpdates ? activity => {
@@ -414,6 +423,23 @@ export function CaptureContent({
         }
         onOpenHistoricalMaterial={(captureId, tripId) => {
           const batchId = model?.batch.batchId;
+          if (localScope) {
+            const id = model?.batch.jobId;
+            const visible = () => current() && materialReadEpoch === readEpoch.current &&
+              modelRef.current?.batch.jobId === id;
+            if (!id || !visible()) return;
+            void (async () => {
+              const { readLocalCaptureOriginal } = await import("@/data/operations/defaultCaptureSubmission");
+              const original = await readLocalCaptureOriginal(localScope, id, captureId);
+              if (!visible()) return;
+              const { previewImportOriginal } = await import("@/native/importOriginalPreview");
+              await previewImportOriginal(original, visible,
+                original.document.kind === "TEXT" ? `${t("capture.ai.submittedText")}.txt` : undefined);
+            })().catch(() => {
+              if (visible()) setReadError(true);
+            });
+            return;
+          }
           if (batchId && current() && materialReadEpoch === readEpoch.current
             && modelRef.current?.batch.batchId === batchId)
             setDocuments({
@@ -520,8 +546,9 @@ export function CaptureContent({
           if (reviewJob && current()) onOpenReview?.(reviewJob);
         }}
         snapshot={draft}
+        onSignInForConnections={onSignInForConnections}
         maxAttachments={
-          process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
+          localScope || process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
             ? 5
             : undefined
         }
@@ -551,7 +578,7 @@ export function CaptureContent({
             : undefined
         }
         onQaSample={
-          universalQaFixture(
+          !localScope && universalQaFixture(
             accountId,
             selectedTripPrior,
             typeof __DEV__ !== "undefined" && __DEV__,
@@ -789,6 +816,7 @@ export function CaptureContent({
               <CaptureActivity
                 isCurrent={current}
                 expectedAccountId={accountId}
+                localScope={localScope}
                 onOpenJob={(id) => {
                   if (!current() || running.current) return;
                   if (onOpenActivityJob) onOpenActivityJob(id);
@@ -803,7 +831,7 @@ export function CaptureContent({
           ) : undefined
         }
         onDocuments={
-          accountId
+          accountId && !localScope
             ? (scope) => {
                 if (
                   !current() ||

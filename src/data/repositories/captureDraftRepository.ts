@@ -364,7 +364,9 @@ export async function adoptCaptureDraftInventory(
 export async function retainCaptureDraftSelection(
   accountId: string,
   selection: CaptureSelection,
+  isCurrent: () => boolean = () => true,
 ): Promise<CaptureSelection> {
+  if (!isCurrent()) throw Error("CAPTURE_CONTEXT_STALE");
   assertDraftWritable(accountId);
   if (!selection.temporaryUri?.startsWith("file://")) return selection;
   const file = new File(selection.temporaryUri);
@@ -373,6 +375,7 @@ export async function retainCaptureDraftSelection(
   const bytes = await file.bytes();
   const digest = bytesToHex(sha256(bytes));
   await withAccountApplyGate(async () => {
+    if (!isCurrent()) throw Error("CAPTURE_CONTEXT_STALE");
     assertDraftWritable(accountId);
     await retainImportOriginal(accountId, digest, bytes);
   });

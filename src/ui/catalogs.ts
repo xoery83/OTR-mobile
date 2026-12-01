@@ -1191,6 +1191,9 @@ export const en = {
   "capture.composer.add": "Add",
   "capture.composer.alreadyAdded": "Already added",
   "capture.composer.submit": "Submit Batch",
+  "capture.guest.save": "Save materials on this device",
+  "capture.guest.localHint": "Materials stay on this device. Sign in when you’re ready to process them online.",
+  "capture.guest.connectionHint": "Sign in to connect email or an AI service. Your draft stays on this device.",
   "capture.composer.clear": "Clear All",
   "capture.composer.preview": "Preview {name}",
   "capture.composer.cameraPermission":
@@ -4919,6 +4922,9 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.composer.add": "添加",
   "capture.composer.alreadyAdded": "已添加",
   "capture.composer.submit": "提交批次",
+  "capture.guest.save": "将材料保存到此设备",
+  "capture.guest.localHint": "材料保存在此设备上。需要在线处理时，可先登录。",
+  "capture.guest.connectionHint": "登录后可连接邮箱或 AI 服务。草稿会保留在此设备上。",
   "capture.composer.clear": "清空全部",
   "capture.composer.preview": "预览{name}",
   "capture.composer.cameraPermission":

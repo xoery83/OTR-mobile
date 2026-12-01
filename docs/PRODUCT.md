@@ -407,3 +407,17 @@ The Owner V-N05 Guest entry slice exposes only the existing local P1/P3 factorie
 ### Guest entry after sign-in — Owner clarification, 21 November 2026
 
 A user who has already signed in cannot return to Guest access. Do not add a Guest entry after logout/account switching, or clear retained account data to manufacture a fresh Guest state for QA. Fresh Guest coverage applies only to the legitimate never-signed-in initial state; return-to-Guest is not an applicable acceptance scenario for an existing signed-in QA user. Existing account data and Auth ownership remain unchanged.
+
+### Guest local Capture
+
+First-use Guest users can open Import Travel Plans from My Trips or a local
+Trip, retain a draft and its originals, and save a Capture batch on the device.
+Import Activity reopens the same locally saved material after restart. The
+selected Trip is a prior for interpreting the material. Local intake by itself
+does not create shared Trip items or document links.
+
+Guest intake uses the isolated Guest store and participates in the existing
+whole-workspace adoption. Remote processing and persistent connections use
+their owning credential and entitlement contracts. See
+[Capture product flow](architecture/OTR_CAPTURE_END_TO_END_PRODUCT_FLOW.md#approved--flow-1-first-time-guest--first-value--soft-conversion)
+and [Auth product design](auth/design-v1-20261018/01_AUTH.md).

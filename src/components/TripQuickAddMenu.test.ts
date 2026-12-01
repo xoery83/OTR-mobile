@@ -27,6 +27,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
 const state = vi.hoisted(() => ({
   guest: false,
+  localTrip: vi.fn(),
   runHostedEffect: false,
   hooks: [] as unknown[],
   cursor: 0,
@@ -118,9 +119,11 @@ vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
 }));
 const itinerary = vi.fn(),
   expense = vi.fn(),
-  photos = vi.fn();
+  photos = vi.fn(),
+  capture = vi.fn();
 let initialDate: string | undefined;
 let useManual = false;
+let useCapture = false;
 const manualSaved = vi.fn();
 function render(mode: "fallback" | "hosted" | "entry" = "fallback") {
   state.cursor = 0;
@@ -136,6 +139,7 @@ function render(mode: "fallback" | "hosted" | "entry" = "fallback") {
       onManualSaved: useManual ? manualSaved : undefined,
       expense,
       photos,
+      capture: useCapture ? capture : undefined,
       triggerStyle: {},
     }),
   );
@@ -154,6 +158,9 @@ beforeEach(() => {
   state.refs = [];
   state.generation = 1;
   useManual = false;
+  useCapture = false;
+  state.localTrip.mockReset();
+  capture.mockReset();
   state.manualProps = null;
   manualSaved.mockReset();
   state.actor.mockResolvedValue({ memberId: "m", role: "owner" });
@@ -316,11 +323,28 @@ it("does not rebind an open manual chooser to the next account generation", asyn
 });
 
 vi.mock("@/data/auth/localTripAccess", () => ({
+  readLocalTripRepository: async () => ({ getTrip: state.localTrip }),
   readLocalTripPrincipal: async () =>
     state.guest
       ? { kind: "GUEST", localId: "guest" }
       : { kind: "ACCOUNT", accountId: "account" },
 }));
+it.each([false, true])("offers Guest Capture only for an owned local Trip (%s)", async (owned) => {
+  state.guest = true;
+  useCapture = true;
+  state.localTrip.mockResolvedValue(owned ? { id: "a" } : null);
+  render();
+  state.nodes.find((node) => node.accessibilityLabel === "actionIsland.addToTrip").onPress();
+  await flush();
+  render();
+  expect(state.localTrip).toHaveBeenCalledWith("a");
+  const action = button("actionIsland.importPlans");
+  expect(action.disabled).toBe(!owned);
+  if (owned) action.onPress();
+  expect(capture).toHaveBeenCalledTimes(owned ? 1 : 0);
+  expect(readCaptureTripPrior).not.toHaveBeenCalled();
+  expect(getDefaultLedgerReportingRepository).not.toHaveBeenCalled();
+});
 it("Guest Quick Add passes P1-only scope to the shared chooser without Account Capture or Ledger reads", async () => {
   state.guest = true;
   useManual = true;

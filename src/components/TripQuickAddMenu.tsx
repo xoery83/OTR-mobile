@@ -2,7 +2,7 @@ import { readManualItinerary, releaseManualItinerary, stageManualItinerary } fro
 import { router, useFocusEffect } from "expo-router";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { stageHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
-import { readLocalTripPrincipal } from "@/data/auth/localTripAccess";
+import { readLocalTripPrincipal, readLocalTripRepository } from "@/data/auth/localTripAccess";
 import { ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
 import {
   getAccountGeneration,
@@ -154,6 +154,11 @@ export function TripQuickAddPanel({
     try {
       const principal = await readLocalTripPrincipal();
       if (ticket !== request.current || !current()) return;
+      if (principal?.kind === "GUEST") {
+        const trip = await (await readLocalTripRepository()).getTrip(tripId);
+        if (ticket === request.current && current()) setCaptureReady(trip?.id === tripId);
+        return;
+      }
       if (principal?.kind !== "ACCOUNT") return;
       setLocalOnly(false);
       const scope = await captureAccountScope(requireActiveUserId);

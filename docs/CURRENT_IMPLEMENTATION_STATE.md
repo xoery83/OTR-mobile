@@ -10,20 +10,24 @@ remain **NO GO**.
   one-Trip fixture. Attachment and draft recovery has targeted local coverage
   and still needs the normal App and Shared DEV run. Build693 preserves the
   original isolated pending publication and offers its recovery from My Trips.
+  Guest now uses the existing Import composer, on-device Capture workspace,
+  Activity and original preview. A local Trip stays a prior. The mixed
+  repository regression covers a cold database reopen and Account transition.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
   read. Recover by original operation ID. The claimant Profile fix is on Main
-  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Confirm the deployed
-  artifact, then verify normal member read and revocation with two accounts.
+  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
+  verified the software-only Capture `0ed983bc8747` update and ordinary Trip
+  reads. Normal member read and revocation with two accounts still need verification.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Native and independent Shared DEV revocation still need verification.
-- **R13/R14.** Build691 reopened the same 162-byte original after cold launch
-  and verified both links. Pending authorized execution is one Rename and,
-  after original receipt and independent readback, one Unlink of the Waterfront
-  test edge while preserving the Harbour edge and original. R15 and R10/N25
-  remain closed.
+- **R13/R14.** One approved Rename and one Waterfront test edge Unlink
+  each have their original APPLIED receipt and an independent Shared DEV
+  readback. Build691 reopened the same 162-byte original after cold launch,
+  retained the Harbour attachment, and reopened Waterfront without that
+  attachment. R15 and R10/N25 remain closed.
 - **R18/R22/R23.** Build692 passed local Capture notification, marking and cold
   recovery. Build695 passed the ordinary date-and-number flight create, receipt,
   independent readback and cold reopen. The existing imported P2 still needs a
