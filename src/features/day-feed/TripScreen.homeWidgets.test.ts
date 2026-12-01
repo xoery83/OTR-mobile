@@ -2184,6 +2184,23 @@ it("refreshes the open Trip Home after metadata discovery for the current Accoun
   expect(find(render(), LocalTripWorkspace).refreshKey).toBe(revision + 1);
 });
 
+it("hides the open Trip Home and cached header after a confirmed local revoke", async () => {
+  state.quickActions = { tripId: reference, generation: 5, tripName: "Previously accessible trip" };
+  await loaded();
+  (state.focusEffect as () => void)();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(find(render(), LocalTripWorkspace)).toBeTruthy();
+
+  state.read.mockRejectedValue(Error("CORE_ACCESS_REVOKED"));
+  state.syncCompletion?.({ accountId: actor, generation: 5, journeyIds: [reference], discoveryChanged: true });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  state.mount = true;
+  const node = render();
+  expect(find(node, LocalTripWorkspace)).toBeNull();
+  expect(JSON.stringify(node)).toContain("dayFeed.unavailable");
+  expect(state.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: "navigation.trip" }));
+});
+
 it("publishes an acknowledged remote revision before an unrelated Home snapshot completes", async () => {
   state.routeMode = "day";
   await loaded();
