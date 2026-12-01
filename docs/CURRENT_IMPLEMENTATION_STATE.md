@@ -32,11 +32,12 @@ remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
-- **R22 metered form assistance (source candidate).** Opt-in P2–P5 intake
-  reuses existing immutable V3 input and Task, and requires current Trip write
-  access and a priced Universal persistence port before dispatch. Native's
-  Form Instance and Draft Revision mapping and the ordinary metered deployment
-  binding remain open. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+- **R22 metered form assistance (source candidate).** Ordinary P2–P5 forms
+  use the existing metered V3 intake after a read-only capability check.
+  Existing Task results bind the live form and draft digest. EDIT also
+  checks the current Core Item revision, and retries read the original Task.
+  First DEV use still needs compatible release/rollback and the existing
+  priced runtime and PostgreSQL qualification. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
 
 ## Beta Native handoff · 29 November 2026 NZDT
 

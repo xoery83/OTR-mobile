@@ -9,6 +9,7 @@ import { tripDirectedInviteReadBoundary, type DirectedInviteReadPort } from "./t
 import { AiFormError, type AiFormProvider } from "./aiFormProvider";
 import { aiFormFailure, createAiFormHttp } from "./aiFormHttp";
 import { aiFormPath } from "./aiFormProviderContracts";
+import type { AiBinding, AiFamily } from "../../src/domain/intelligence/aiFormContracts";
 import type { UniversalV3Execution } from "./universalV3Execution";
 import { universalV3IntakeBoundary, universalV3IntakePath, type UniversalV3Intake } from "./universalV3Intake";
 import { sourcePngPreparationBoundary, type SourcePngPreparationForRequest } from "./sourcePngPreparationHttp";
@@ -2744,6 +2745,24 @@ export function createDevBackendHandler({
       );
     });
   };
+  const authorizeAiForm = async (
+    actorId: string, tripId: string, family: AiFamily, binding: AiBinding,
+  ) => {
+    const read = coreConnection?.read?.advisoryAccess;
+    if (!read) throw new AiFormError(503, "AI_ACCESS_UNAVAILABLE");
+    if (!(await gateway.canWriteTrip(actorId, tripId)))
+      throw new AiFormError(403, "TRIP_FORBIDDEN");
+    const access = await read(
+      actorId, tripId, binding.mode === "EDIT" ? binding.targetItemId.toLowerCase() : undefined,
+    );
+    if (!access) throw new AiFormError(403, "TRIP_FORBIDDEN");
+    if (binding.mode !== "EDIT") return;
+    if (!access.item || access.item.family !== family)
+      throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
+    if (access.item.revision !== binding.targetRevision)
+      throw new AiFormError(409, "AI_EDIT_STALE");
+  };
+
   return async function handle(request: Request) {
     const startedAt = now();
     const requestId = randomUUID();
@@ -2809,19 +2828,7 @@ export function createDevBackendHandler({
         else {
           const actor = await authenticateNormalAccount(request, gateway);
           response = await aiFormHttp(request, action, actor.id, async (family, binding) => {
-            const read = coreConnection?.read?.advisoryAccess;
-            if (!read) throw new AiFormError(503, "AI_ACCESS_UNAVAILABLE");
-            if (!(await gateway.canWriteTrip(actor.id, tripId)))
-              throw new AiFormError(403, "TRIP_FORBIDDEN");
-            const access = await read(
-              actor.id, tripId, binding.mode === "EDIT" ? binding.targetItemId.toLowerCase() : undefined,
-            );
-            if (!access) throw new AiFormError(403, "TRIP_FORBIDDEN");
-            if (binding.mode !== "EDIT") return;
-            if (!access.item || access.item.family !== family)
-              throw new AiFormError(403, "AI_EDIT_FORBIDDEN");
-            if (access.item.revision !== binding.targetRevision)
-              throw new AiFormError(409, "AI_EDIT_STALE");
+            await authorizeAiForm(actor.id, tripId, family, binding);
           });
         }
       } else if (
@@ -2887,6 +2894,10 @@ export function createDevBackendHandler({
               ? gateway.canWriteTrip(account, trip)
               : Promise.resolve(false)
             : undefined,
+          async ({ family, binding }) => {
+            if (!isNormalAccount(actor)) throw new AiFormError(403, "TRIP_FORBIDDEN");
+            await authorizeAiForm(actor.id, url.searchParams.get("tripId")!.toLowerCase(), family, binding);
+          },
         );
       } else if (
         /^\/v2\/import-batches\/[^/]+\/interpretations(?:\/[^/]+)?$/.test(url.pathname)

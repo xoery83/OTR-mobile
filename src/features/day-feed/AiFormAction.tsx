@@ -102,6 +102,8 @@ export function AiFormAction<T extends object>({
   const working = activity !== undefined;
   const [failure, setFailure] = useState<number>();
   const [advice, setAdvice] = useState<AiAdvice>();
+  const [meteredStatus, setMeteredStatus] = useState<"PROCESSING" | "OUTCOME_UNKNOWN" | "UNAVAILABLE">();
+  const adviceDraft = useRef<T | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
   const [choice, setChoice] = useState<number>();
   const [used, setUsed] = useState(false);
@@ -136,6 +138,11 @@ export function AiFormAction<T extends object>({
     const snapshot = fields();
     const selected = response.objects[index];
     if (!snapshot || !selected || !current()) return;
+    if (!flight && snapshot !== adviceDraft.current) {
+      setFailure(409);
+      setAdvice(undefined);
+      return;
+    }
     const pasted = text.trim() ? makePastedOriginal(t("aiForm.pasted"), text) : undefined;
     const suggest = (object: FormSuggestion["object"]): FormSuggestion => ({
       object,
@@ -176,6 +183,7 @@ export function AiFormAction<T extends object>({
     const active = () =>
       current() && request.current === controller && !controller.signal.aborted;
     setActivity("ANALYZE");
+    setMeteredStatus(undefined);
     setUndo(undefined);
     setFailure(undefined);
     setAdvice(undefined);
@@ -202,15 +210,30 @@ export function AiFormAction<T extends object>({
         }
       }
       if (!active() || fields() !== snapshot) return;
-      const { requestFormAdvice } = await import("@/data/api/aiFormTransport");
-      if (!active() || fields() !== snapshot) return;
-      const response = await requestFormAdvice(
-        tripId,
-        flight
-          ? { ...header, ...flight, trigger: "USER_CLICK" }
-          : { ...header, family, materials },
-        controller.signal,
-      );
+      let response: AiAdvice;
+      if (flight) {
+        const { requestFormAdvice } = await import("@/data/api/aiFormTransport");
+        if (!active() || fields() !== snapshot) return;
+        response = await requestFormAdvice(tripId,
+          { ...header, ...flight, trigger: "USER_CLICK" }, controller.signal);
+      } else {
+        const { requestMeteredFormAdvice } = await import("@/data/api/meteredFormAdvice");
+        const assertDraft = () => {
+          if (!active() || fields() !== snapshot) throw Error("AI_FORM_DRAFT_CHANGED");
+        };
+        assertDraft();
+        const result = await requestMeteredFormAdvice(
+          tripId, { ...header, family, materials },
+          snapshot, controller.signal, assertDraft,
+        );
+        assertDraft();
+        if (result.state !== "REVIEW_READY") {
+          setMeteredStatus(result.state);
+          return;
+        }
+        response = result.advice;
+        adviceDraft.current = snapshot;
+      }
       if (!active()) return;
       setAdvice(response);
       if (fields() !== snapshot) {
@@ -227,7 +250,8 @@ export function AiFormAction<T extends object>({
       )
         receive(response, 0, !flight);
     } catch (error) {
-      if (active()) setFailure(error instanceof ApiClientError ? (error.status ?? 0) : 0);
+      if (active())
+        setFailure(fields() !== snapshot ? 409 : error instanceof ApiClientError ? (error.status ?? 0) : 0);
     } finally {
       if (request.current === controller) {
         request.current = null;
@@ -238,6 +262,7 @@ export function AiFormAction<T extends object>({
   const editInput = (change: () => void) => {
     change();
     setAdvice(undefined);
+    setMeteredStatus(undefined);
     setChoice(undefined);
     setPending(undefined);
     setFailure(undefined);
@@ -342,6 +367,12 @@ export function AiFormAction<T extends object>({
             setActivity(undefined);
           }}
         />
+      )}
+      {meteredStatus && (
+        <UiText accessibilityRole="alert">
+          {t(meteredStatus === "PROCESSING" ? "aiForm.processing"
+            : meteredStatus === "OUTCOME_UNKNOWN" ? "aiForm.outcomeUnknown" : "aiForm.unavailable")}
+        </UiText>
       )}
       {failure !== undefined && (
         <UiText accessibilityRole="alert">

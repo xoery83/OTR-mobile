@@ -25,7 +25,7 @@ type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
-  "form without cost guard", "form without price", "form without write access",
+  "form without cost guard", "form without price", "form without write access", "stale form edit",
   "metered form", "metered form unknown"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
@@ -43,10 +43,15 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const original = Buffer.from("Rail museum on 2026-12-14");
       const form = outcome.includes("form");
       const formMaySend = outcome === "metered form" || outcome === "metered form unknown";
+      const targetItemId = randomUUID();
+      const formBinding = {
+        family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
+        binding: { mode: "EDIT", targetItemId, targetRevision: 2 },
+      } as const;
       const manifest = {
         version: "otr.import.local-first/1",
         tripId: trip,
-        ...(form ? { mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3" }
+        ...(form ? { mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3", form: formBinding }
           : { mode: "UNIVERSAL" }),
         files: [
           {
@@ -167,8 +172,10 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const reserve = vi.fn(async () => {});
       const settle = vi.fn(async () => {});
       const complete = vi.fn(async () => {});
-      const assertFormWrite = vi.fn(async () => {
-        if (outcome === "form without write access") throw Error("FIXTURE_FORBIDDEN");
+      let formAuthorized = outcome !== "form without write access";
+      const advisoryAccess = vi.fn(async (a: string, t: string, itemId?: string) => {
+        if (!formAuthorized || a !== actor || t !== trip || itemId !== targetItemId) return null;
+        return { item: { family: "P3", revision: outcome === "stale form edit" ? 3 : 2 } };
       });
       if (form) {
         lifecycleSpy = vi.spyOn(persistenceHost, "createUniversalPersistenceHost").mockReturnValue({
@@ -208,7 +215,6 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             return {
               selectProvider: form ? selectFormProvider : legacySelect,
               ...(form && {
-                assertFormWrite,
                 persistence: {
                   costGuardEnabled: outcome !== "form without cost guard",
                 } as NonNullable<Awaited<ReturnType<
@@ -229,7 +235,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         });
         return createDevBackendHandler({
           gateway,
-          coreConnection: { read: { capabilities: coreCapability } } as never,
+          coreConnection: { read: { capabilities: coreCapability, advisoryAccess } } as never,
           universalV3Intake: intake,
           universalV3Execution: {
             ...execution,
@@ -280,28 +286,28 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       });
       expect((await start("reader")).status).toBe(403);
       expect((await start("invalid")).status).toBe(401);
+      if (form) {
+        const formQuery = "&form=" + encodeURIComponent(JSON.stringify(formBinding));
+        expect(await (await get("/capability", "editor", formQuery)).json())
+          .toEqual({ available: formMaySend });
+        if (!formMaySend) {
+          expect((await start()).status).toBe(503);
+          expect((await upload()).status).toBe(404);
+          expect(send).not.toHaveBeenCalled();
+          expect(lifecycleSpy).not.toHaveBeenCalled();
+          expect(sql.prepare("SELECT count(*) n FROM universal_material_intake").get()?.n).toBe(0);
+          if (outcome !== "form without price") expect(selectFormProvider).not.toHaveBeenCalled();
+          return;
+        }
+      }
       expect((await start()).status).toBe(202);
       expect((await upload(Buffer.alloc(original.length, 1))).status).toBe(422);
       expect(send).not.toHaveBeenCalled();
       if (form) {
         expect((await upload()).status).toBe(204);
-        const launches = await Promise.allSettled(starts);
-        if (outcome === "form without write access") {
-          expect(launches).toEqual([{
-            status: "rejected", reason: Error("FIXTURE_FORBIDDEN"),
-          }]);
-        } else {
-          expect(launches).toEqual([{ status: "fulfilled", value: undefined }]);
-        }
-        const execution = async () => (await (await get("", "editor", "&execution=1")).json());
-        if (!formMaySend) {
-          expect(await execution()).toEqual({ state: "NEEDS_ACTION" });
-          expect(send).not.toHaveBeenCalled();
-          expect(lifecycleSpy).not.toHaveBeenCalled();
-          expect(sql.prepare("SELECT count(*) n FROM intelligence_continuations").get()?.n).toBe(0);
-          if (outcome !== "form without price") expect(selectFormProvider).not.toHaveBeenCalled();
-          return;
-        }
+        await Promise.all(starts);
+        const formQuery = "&form=" + encodeURIComponent(JSON.stringify(formBinding));
+        const execution = async () => (await (await get("", "editor", "&execution=1" + formQuery)).json());
         await vi.waitFor(() =>
           expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"),
         );
@@ -328,8 +334,13 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         sql = new DatabaseSync(database);
         handle = make();
         expect(await execution()).toEqual(before);
+        expect((await get("", "editor", "&execution=1")).status).toBe(404);
+        expect((await get("", "editor", "&execution=1&form=" +
+          encodeURIComponent(JSON.stringify({ ...formBinding, draftSha256: "b".repeat(64) })))).status).toBe(404);
         expect((await start()).status).toBe(202);
-        expect((await get("", "reader", "&execution=1")).status).toBe(404);
+        formAuthorized = false;
+        expect((await get("", "editor", "&execution=1" + formQuery)).status).toBe(403);
+        expect((await get("", "reader", "&execution=1" + formQuery)).status).toBe(404);
         expect(send).toHaveBeenCalledOnce();
         return;
       }

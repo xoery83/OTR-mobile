@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { createUniversalV3Intake, universalV3IntakeBoundary } from "./universalV3Intake";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
+import type { UniversalV3Execution } from "./universalV3Execution";
+import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { createUniversalMaterialIntake } from "./universalMaterialIntake";
 
 it("accepts files under one immutable scoped identity, survives reopen, and expires temporary files", async () => {
@@ -72,7 +74,9 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     }))).status).toBe(400);
     expect((await call(start({
       ...manifest, mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3",
-    }))).status).toBe(409);
+      form: { family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
+        binding: { mode: "CREATE" } },
+    }))).status).toBe(503);
     expect(await readdir(spool)).toEqual([]);
     expect((await call(upload(data))).status).toBe(204);
     expect((await call(upload(data))).status).toBe(204);
@@ -95,6 +99,46 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     await intake.cleanup();
     expect(await readdir(spool)).toEqual([]);
     expect((await call(upload(data))).status).toBe(204);
+  } finally {
+    sql.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("filters a marked result that appears during an unbound original Task read", async () => {
+  const root = await mkdtemp(join(tmpdir(), "otr-v3-form-race-"));
+  const sql = new DatabaseSync(":memory:");
+  try {
+    const scope = { accountId: randomUUID(), tripId: randomUUID(), analysisId: randomUUID() };
+    const form = { family: "P3", formId: randomUUID(), draftSha256: "b".repeat(64),
+      binding: { mode: "CREATE" } } as const;
+    const intake = createUniversalV3Intake(initializeUniversalTaskDatabase(sql), root);
+    const manifest = universalV3Manifest.parse({
+      version: "otr.import.local-first/1", tripId: scope.tripId,
+      mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: form.family, form,
+      files: [{ fileId: randomUUID(), documentId: randomUUID(), length: 20,
+        sha256: "a".repeat(64), mediaType: "text/plain" }],
+    });
+    const execution = {
+      ordinary: false,
+      acceptsIntake: () => false,
+      available: async () => false,
+      formAvailable: async () => false,
+      start: async () => {},
+      async read() {
+        await intake.start(scope, manifest);
+        return { state: "REVIEW_READY", taskId: randomUUID(), candidates: [] };
+      },
+    } satisfies UniversalV3Execution;
+    const rootUrl = `https://fixture.invalid/v2/import-batches/${scope.analysisId}/interpretations/intake`;
+    const authorize = async () => {};
+    const call = (path: string, query: string) => universalV3IntakeBoundary(
+      new Request(`${rootUrl}${path}?tripId=${scope.tripId}${query}`),
+      scope.accountId, async () => true, intake, execution, undefined, authorize,
+    );
+    expect((await call("", "&execution=1")).status).toBe(404);
+    expect(await (await call("/capability", "")).json()).toEqual({ localFirst: false, existing: null });
+    expect((await call("", "&execution=1&form=" + encodeURIComponent(JSON.stringify(form)))).status).toBe(200);
   } finally {
     sql.close();
     await rm(root, { recursive: true, force: true });

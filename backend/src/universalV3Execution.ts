@@ -12,6 +12,7 @@ import {
 import {
   universalV3Candidate,
   type UniversalV3ExecutionStatus,
+  type UniversalV3Form,
 } from "../../src/data/api/universalV3Contracts";
 import { createUniversalPersistenceHost } from "./universalPersistenceHost";
 import { prepareUniversalV3Materials } from "./universalV3Materials";
@@ -40,6 +41,8 @@ import type { universalContinuousSelectionSchema } from "./universalRegisteredTa
 import type { Task } from "../../src/domain/intelligence/persistence";
 
 type Scope = { accountId: string; tripId: string; analysisId: string };
+export type AuthorizeV3Form = (form: UniversalV3Form) => Promise<void>;
+
 type Persistence = Parameters<typeof createUniversalPersistenceHost>[0];
 const now = () => new Date().toISOString();
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -57,7 +60,6 @@ export function createUniversalV3Execution(deps: {
     write: boolean,
   ): Promise<{
     assertCurrent(): Promise<void>;
-    assertFormWrite?(): Promise<void>;
     selectProvider?(): Promise<z.infer<typeof universalContinuousSelectionSchema>>;
     persistence?: Pick<
       Persistence,
@@ -178,7 +180,14 @@ export function createUniversalV3Execution(deps: {
       await owner.ownership.selectProvider!();
       return true;
     },
-    async start(scope: Scope, request: Request) {
+    async formAvailable(scope: Scope, request: Request, form: UniversalV3Form, authorize: AuthorizeV3Form) {
+      const { ownership } = await current(scope, request, true);
+      if (ownership.persistence?.costGuardEnabled !== true ||
+          !ownership.selectProvider) return false;
+      await authorize(form);
+      return Boolean((await ownership.selectProvider()).priceScheduleId);
+    },
+    async start(scope: Scope, request: Request, authorizeForm?: AuthorizeV3Form) {
       const owner = await current(scope, request, true);
       if (deps.ordinaryProvider && !acceptsIntake()) return;
       if (
@@ -192,20 +201,21 @@ export function createUniversalV3Execution(deps: {
         return;
       const retained = await deps.intake.load(scope);
       if (!retained) return;
-      const formAssist = retained.manifest.purpose === "FORM_ASSIST";
+      const form = retained.manifest.form;
+      const formAssist = form !== undefined;
       const { persistence } = owner.ownership;
       if (
         formAssist &&
         (previous?.task.work_disposition === "UNKNOWN" ||
           persistence?.costGuardEnabled !== true ||
           !owner.ownership.selectProvider ||
-          !owner.ownership.assertFormWrite)
+          !authorizeForm)
       )
         return;
       const ordinaryProvider = formAssist ? undefined : deps.ordinaryProvider;
       const assertCurrent = async () => {
         await owner.ownership.assertCurrent();
-        if (formAssist) await owner.ownership.assertFormWrite!();
+        if (form) await authorizeForm!(form);
       };
       const status = await deps.intake.read(scope);
       if (!status || status.missingFiles.length) return;

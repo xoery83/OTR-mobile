@@ -44,7 +44,7 @@ const material = z.discriminatedUnion("kind", [
     page: z.number().int().positive().max(10000),
   }),
 ]);
-const binding = z.discriminatedUnion("mode", [
+export const aiFormBinding = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("CREATE") }),
   z.strictObject({
     mode: z.literal("EDIT"),
@@ -56,7 +56,7 @@ const envelope = {
   version: z.literal("otr.form-assist/1"),
   requestId: id,
   formId: id,
-  binding,
+  binding: aiFormBinding,
 };
 export const formRequest = z.strictObject({
   ...envelope,

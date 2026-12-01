@@ -45,30 +45,36 @@ all existing Source/Core guards still run. Manual requests omit operationId and 
 
 ## R22 metered form interpretation candidate — 1 December 2026
 
-The existing local-first intake manifest may opt into form interpretation with
-`purpose: "FORM_ASSIST"`, `mode: "TYPE_SCOPED"` and family P2, P3, P4 or P5.
-This uses real uploaded material and the existing immutable Actor, Trip, analysis,
-Task and manifest digest. The same analysis ID cannot change purpose or family.
-Start requires current Trip write access, the existing Universal persistence
-port with cost guarding enabled, and a selected price schedule. It never falls
-back to the ordinary unmetered sender. The original Task and its existing
-execution read recover published suggestions or retain UNKNOWN without dispatch.
+P2–P5 use the existing V3 intake with purpose FORM_ASSIST and an immutable
+form binding (family, Form Instance, draft digest, and CREATE or EDIT
+Item/revision). The normal form requests metered availability on the existing
+intake capability endpoint before sending any source bytes. This is a
+read-only check. Starting and uploading recheck current authorization;
+the provider lifecycle rechecks it before dispatch. EDIT uses the same
+Core advisory item access, family and revision check as existing form-assist.
 
-**Integration Delta.** The result is the existing family-filtered V3 candidate
-with document references. Before field review, Native must bind it to the
-current Form Instance and Draft Revision, and for EDIT verify the target
-Item, family and current Core revision through existing advisory access.
-Use the existing Manual Save.
+The owning form identity includes the Account, Trip, family, CREATE/EDIT
+binding, exact draft digest and ordered material hashes. Explicit Analyze
+with the same inputs can recover the same analysis and Task after reopening.
+The live editor separately checks its mounted instance, active account
+generation and draft before receiving or adopting results. The result GET
+requires the original owning form binding and remains available when pricing
+closes. An UNKNOWN is never resubmitted. Suggestions use the selected family
+and evidenced materials. Pasted text preserves its exact bytes, selected PDF
+pages use the existing typed raster material, and byte-identical inputs share
+a V3 document pin. Manual Save owns all mutations. Synchronous form-assist
+and Flight lookup remain compatible with existing clients.
 
-The synchronous form-assist wire stays unchanged. Ordinary V3
-`localFirst: true` advertises generic intake only. That runtime can retain
-marked inputs but cannot dispatch them, so an explicit metered availability
-check is needed before Native uploads. The existing metered composition
-still has its MANUAL CREATE_ITEM admission and price/account grant. The
-tracked sustained SQL additionally requires a linked Owner and a qualifying
-v2 Trip CREATE receipt. Those are integration dependencies, not new form
-requirements. Keep a purpose-aware Reader available through rollback before
-enabling marked traffic, since an older strict manifest decoder rejects it.
+**Integration Delta.** The form does not automatically rebuild an abandoned
+editor or repick its local materials. Recovery after close uses the original
+sources and unchanged draft under an explicit Analyze.
+The existing metered runtime needs its current priced
+account grant and configured Universal persistence. The ordinary V3 runtime
+by itself has no paid port. The tracked sustained SQL requires a linked
+Owner and a qualifying v2 Trip CREATE receipt. Native refuses to send bytes
+when the metered capability declines. Release qualification must preserve
+a purpose-aware Reader through rollback and verify the existing ledger with
+real PostgreSQL before the first marked DEV request.
 
 ## Universal existing Task context and Native consumer candidate — 24 October 2026
 

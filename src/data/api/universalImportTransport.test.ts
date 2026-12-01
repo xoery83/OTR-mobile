@@ -557,7 +557,7 @@ it("reads the idle ordinary V3 analysis through the installed client's bounded t
       canReadTrip: async (id: string, t: string) => id === account && t === trip,
       canWriteTrip: async (id: string, t: string) => id === account && t === trip,
     } as unknown as DevBackendGateway,
-    universalV3Intake: {} as never,
+    universalV3Intake: { readForm: async () => undefined } as never,
     universalV3Execution: { ordinary: true, read: status, start } as never,
   });
   const getAccountId = async () => account;
