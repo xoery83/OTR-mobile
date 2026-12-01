@@ -18,7 +18,10 @@ Beta and TestFlight remain **NO GO**.
   retained a separate composer draft. The shared composer now keeps immediate
   progress on its own route, and Activity only reads the existing analysis.
   Standalone, never-dispatched Guest Capture uses the same local private restore
-  and Session install. Native original preview and real sign-in remain open.
+  and Session install. Build700 displayed the exact original text and photo and
+  restored the unsent draft after cold launch. Build702 corrected the QA client
+  configuration, but the device could not connect to the DEV Auth endpoint.
+  Real sign-in and readback of this combined workspace remain open.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
