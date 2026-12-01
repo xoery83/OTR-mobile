@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
-import { ApiClientError } from "@/data/api/client";
+import { isCaptureRequestError } from "@/data/operations/captureRequestError";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import { createUuid } from "@/domain/localId";
@@ -210,17 +210,17 @@ export function AiFormAction<T extends object>({
         }
       }
       if (!active() || fields() !== snapshot) return;
+      const assertDraft = () => {
+        if (!active() || fields() !== snapshot) throw Error("AI_FORM_DRAFT_CHANGED");
+      };
       let response: AiAdvice;
       if (flight) {
-        const { requestFormAdvice } = await import("@/data/api/aiFormTransport");
-        if (!active() || fields() !== snapshot) return;
+        const { requestFormAdvice } = await import("@/data/operations/aiFormTransport");
+        assertDraft();
         response = await requestFormAdvice(tripId,
-          { ...header, ...flight, trigger: "USER_CLICK" }, controller.signal);
+          { ...header, ...flight, trigger: "USER_CLICK" }, controller.signal, assertDraft);
       } else {
-        const { requestMeteredFormAdvice } = await import("@/data/api/meteredFormAdvice");
-        const assertDraft = () => {
-          if (!active() || fields() !== snapshot) throw Error("AI_FORM_DRAFT_CHANGED");
-        };
+        const { requestMeteredFormAdvice } = await import("@/data/operations/meteredFormAdvice");
         assertDraft();
         const result = await requestMeteredFormAdvice(
           tripId, { ...header, family, materials },
@@ -251,7 +251,7 @@ export function AiFormAction<T extends object>({
         receive(response, 0, !flight);
     } catch (error) {
       if (active())
-        setFailure(fields() !== snapshot ? 409 : error instanceof ApiClientError ? (error.status ?? 0) : 0);
+        setFailure(fields() !== snapshot ? 409 : isCaptureRequestError(error) ? (error.status ?? 0) : 0);
     } finally {
       if (request.current === controller) {
         request.current = null;
