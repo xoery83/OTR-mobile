@@ -210,7 +210,7 @@ function LocalTripContent({
     [remoteSelected, setRemoteSelected] = useState<TripListSummary | null>(null),
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
-  const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE">("LOADING");
+  const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
     observation: AccountTripRestoreObservation | null;
@@ -766,12 +766,13 @@ function LocalTripContent({
         }
       }
     } catch (error) {
+      const errorCode = error instanceof Error ? error.message : null;
+      const publicationHeld = errorCode === "GUEST_PUBLICATION_STATUS_REQUIRED";
+      const needsAdoptionRecovery = publicationHeld && mode === "LIST" && !tripId;
       if (
         guestLocalId &&
-        loadedGuest.current === guestLocalId &&
-        error instanceof Error &&
-        (error.message === "GUEST_INVENTORY_FROZEN" ||
-          error.message === "GUEST_PUBLICATION_STATUS_REQUIRED")
+        (needsAdoptionRecovery || (loadedGuest.current === guestLocalId &&
+          (publicationHeld || errorCode === "GUEST_INVENTORY_FROZEN")))
       ) {
         const current = await readLocalTripPrincipal().catch(() => null);
         // Keep mounted drafts only while the same Guest's Auth fence pauses reads.
@@ -781,8 +782,10 @@ function LocalTripContent({
           ticket === request.current &&
           current?.kind === "GUEST" &&
           current.localId === guestLocalId
-        )
+        ) {
+          if (needsAdoptionRecovery) setStatus("ADOPTION_PENDING");
           return;
+        }
       }
       if (
         !alive.current ||
@@ -2176,7 +2179,21 @@ function LocalTripContent({
       ) : mode === "LIST" ? (
         <>
           <TripInvitationsNotice enabled={guest === false} />
-          {status === "UNAVAILABLE" || accountListPresentation === "UNAVAILABLE" ? (
+          {status === "ADOPTION_PENDING" ? (
+            <View>
+              <Text accessibilityRole="alert" style={styles.status}>
+                {t("auth.adoptionPending")}
+              </Text>
+              <UiButton
+                label={t("auth.adoptionRetry")}
+                variant="text"
+                onPress={() => {
+                  if (alive.current && generation === getAccountGeneration() && navigation.isFocused())
+                    router.push("/account");
+                }}
+              />
+            </View>
+          ) : status === "UNAVAILABLE" || accountListPresentation === "UNAVAILABLE" ? (
             <View>
               <Text accessibilityRole="alert" style={styles.status}>
                 {t("myTrips.loadFailed")}
@@ -2188,7 +2205,7 @@ function LocalTripContent({
               />
             </View>
           ) : null}
-          {showTripList ? (
+          {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
               trips={trips}
               remoteTrips={remoteTrips}
