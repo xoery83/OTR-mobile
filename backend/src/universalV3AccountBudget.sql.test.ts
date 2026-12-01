@@ -49,6 +49,10 @@ it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract o
   const reserve = (who: string, trip: string, call: string) => withMeter(who, trip, async (tx) =>
     (await tx.query("SELECT public.flight_activation_reserve_call('{}',$1) result",
       [JSON.stringify({ account_id: who, trip_id: trip, call_id: call })])).rows[0].result);
+  const mark = (who: string, trip: string, call: string, marked = true) =>
+    withMeter(who, trip, async (tx) => (await tx.query(
+      "SELECT public.universal_import_mark_continuous_dispatch('{}',$1) result",
+      [JSON.stringify({ call_id: call })])).rows[0].result, marked);
   try {
     // The fixture uses the production authorization body and exact CP15 splice
     // anchors/budget predicate. Provider I/O and unrelated CP14 validation are out of scope.
@@ -160,26 +164,50 @@ it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract o
     await expect(select(actor, first, false)).rejects.toThrow("TRIP");
     await expect(select(guest, first)).rejects.toThrow("TRIP");
     await expect(select(revoked, first)).rejects.toThrow("TRIP");
+    await db.exec("SET SESSION AUTHORIZATION postgres");
+    await db.query("INSERT INTO public.trip_sustained_dev_policy VALUES ($1,true,null,true,now()-interval '2 days')",
+      [actor]);
+    await db.query("INSERT INTO public.trip_create_receipts VALUES ($1,$2,$3::jsonb,now()-interval '1 day')",
+      [actor, first, JSON.stringify({ formatVersion: 2 })]);
+    await db.query("INSERT INTO public.flight_activation_account_grants VALUES ($1,$2,7,now()-interval '1 day',false)",
+      [scope, actor]);
+    await expect(select(actor, first, false)).rejects.toThrow("ACCOUNT");
+    await expect(select(actor, first)).resolves.toEqual({ revision: 0 });
+    await expect(select(actor, second)).resolves.toEqual({ revision: 0 });
     const call = randomUUID();
     await expect(reserve(actor, first, call)).resolves.toEqual({ call });
     await expect(reserve(actor, first, call)).resolves.toEqual({ call });
     await expect(reserve(actor, second, randomUUID())).rejects.toThrow("CP15_BUDGET");
     await expect(reserve(other, second, randomUUID())).resolves.toHaveProperty("call");
-    const marked = await withMeter(actor, first, async (tx) =>
-      (await tx.query("SELECT public.universal_import_mark_continuous_dispatch('{}',$1) result",
-        [JSON.stringify({ call_id: call })])).rows[0].result);
-    expect(marked).toEqual({ revision: 0 });
+    await expect(mark(actor, first, call)).resolves.toEqual({ revision: 0 });
     await db.exec("SET SESSION AUTHORIZATION postgres");
-    expect((await db.query("SELECT count(*)::int count FROM public.flight_activation_account_grants")).rows)
-      .toEqual([{ count: 0 }]);
+    expect((await db.query("SELECT revision::int, revoked, expires_at<now() AS expired FROM public.flight_activation_account_grants")).rows)
+      .toEqual([{ revision: 7, revoked: false, expired: true }]);
     expect((await db.query("SELECT count(*)::int count FROM public.flight_call_resource_holds")).rows)
       .toEqual([{ count: 2 }]);
-    await db.query("INSERT INTO public.flight_activation_account_grants VALUES ($1,$2,1,now()+interval '1 day',true)",
+
+    // Even a live legacy grant does not become the source of ordinary V3 limits.
+    await db.query("UPDATE public.flight_activation_account_grants SET revision=8,expires_at=now()+interval '1 day' WHERE account_id=$1",
+      [actor]);
+    await expect(select(actor, first, false)).resolves.toEqual({ revision: 8 });
+    await expect(select(actor, first)).resolves.toEqual({ revision: 0 });
+    await expect(mark(actor, first, call)).resolves.toEqual({ revision: 0 });
+
+    // A retained positive-revision hold remains on the original grant path.
+    await db.exec("SET SESSION AUTHORIZATION postgres");
+    const legacyCall = randomUUID();
+    await db.query("INSERT INTO public.external_integration_calls VALUES ($1,$2,$3)", [legacyCall, actor, first]);
+    await db.query("INSERT INTO public.flight_call_resource_holds VALUES ($1,$2,$3,8,current_date,10)", [legacyCall, scope, actor]);
+    await expect(mark(actor, first, legacyCall, false)).resolves.toEqual({ revision: 8 });
+
+    // Its expiry cannot disguise an explicit denial of new paid work.
+    await db.exec("SET SESSION AUTHORIZATION postgres");
+    await db.query("INSERT INTO public.flight_activation_account_grants VALUES ($1,$2,1,now()-interval '1 day',true)",
       [scope, other]);
     await expect(select(other, second)).rejects.toThrow("ACCOUNT");
     await db.exec("SET SESSION AUTHORIZATION postgres");
     await expect(db.query("INSERT INTO public.flight_call_resource_holds VALUES ($1,$2,$3,1,current_date,10)",
-      [randomUUID(), scope, actor])).rejects.toThrow("foreign key");
+      [randomUUID(), scope, revoked])).rejects.toThrow("foreign key");
   } finally {
     await db.close();
   }

@@ -81,6 +81,8 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       } as DevBackendGateway;
       const bytes = new Map<string, Uint8Array>();
       const raw = new Map<string, { pin: Pin; binding: unknown }>();
+      let formAuthorized = outcome !== "form without write access";
+      let revokeDuringCustody = false;
       const retained = new Map<string, Pin>();
       const stores = {
         custody: {
@@ -91,6 +93,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             return { reference: pin.reservationId };
           },
           async read(input: Parameters<Stores["custody"]["read"]>[0]) {
+            if (revokeDuringCustody) formAuthorized = false;
             const found = bytes.get(input.accountId + input.reference);
             if (!found) throw Error("FIXTURE_PRIVATE_CUSTODY");
             assertCustodyPayload(
@@ -175,7 +178,6 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const reserve = vi.fn(async () => {});
       const settle = vi.fn(async () => {});
       const complete = vi.fn(async () => {});
-      let formAuthorized = outcome !== "form without write access";
       const advisoryAccess = vi.fn(async (a: string, t: string, itemId?: string) => {
         if (!formAuthorized || t !== trip || (a !== actor && a !== reader)) return null;
         if (itemId === undefined) return { item: null };
@@ -360,8 +362,16 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         expect(reserve).toHaveBeenCalledOnce();
         expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
         expect(send).toHaveBeenCalledOnce();
-        formAuthorized = false;
-        expect((await get("", "editor", "&execution=1")).status).toBe(404);
+        for (const [path, query] of [["", "&execution=1"], ["/capability", ""]]) {
+          formAuthorized = true;
+          revokeDuringCustody = true;
+          const response = await get(path, "editor", query);
+          expect(await gateway.canReadTrip(actor, trip)).toBe(true);
+          expect(formAuthorized).toBe(false);
+          expect(response.status).toBe(404);
+          expect(await response.json()).toEqual({ error: { code: "UNIVERSAL_V3_INTAKE_UNAVAILABLE" } });
+        }
+        expect(send).toHaveBeenCalledOnce();
         return;
       }
       if (outcome === "expired retained Task") {

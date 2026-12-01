@@ -88,7 +88,7 @@ BEGIN
       replacement:=member_branch||needle;
     ELSE
       replacement:=needle||format(
-        E'\n IF (%s) AND (%s) AND %s.scope_id IS NOT NULL AND g.scope_id IS NULL THEN\n'
+        E'\n IF (%s) AND (%s) AND %s.scope_id IS NOT NULL AND (g.scope_id IS NULL OR g.revoked IS FALSE) THEN\n'
         ' g.scope_id:=%s.scope_id; g.account_id:=%s; g.revision:=0; g.expires_at:=%s.expires_at; g.revoked:=false;\n END IF;',
         entry[6],replace(replace(marked,'$actor',entry[4]),'$trip',entry[5]),
         entry[3],entry[3],entry[4],entry[3]);

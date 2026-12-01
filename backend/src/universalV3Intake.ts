@@ -413,6 +413,8 @@ export async function universalV3IntakeBoundary(
       return Response.json({ available: await checkForm(formQuery) }, { headers });
     const existing = intake ? await execution?.read(scope, request) : null;
     const unbound = await intake?.readForm(scope) ? null : existing;
+    if (unbound && execution?.accountMetered && !(await canReadTrip(actor, tripId.data)))
+      return reply(404);
     const available =
       unbound || (await execution?.available(scope, request).catch(() => false));
     return Response.json(
@@ -444,6 +446,9 @@ export async function universalV3IntakeBoundary(
       if (!formQuery && await intake.readForm(scope)) return reply(404);
       if (formQuery && !(await authorizeForm!(formQuery).then(() => true, () => false)))
         return reply(403);
+      if (found && !formQuery && execution?.accountMetered &&
+          !(await canReadTrip(actor, tripId.data)))
+        return reply(404);
     }
     if (found) return Response.json(found, { headers });
     // The installed client cannot distinguish the empty execution 404 from an API failure.

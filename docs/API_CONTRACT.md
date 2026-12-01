@@ -53,7 +53,10 @@ No Account/Trip allowlist or standing CREATE policy is needed. Explicit
 metering revocation, Trip denial, expiry and both existing shutdown controls
 still apply. No new ordinary V3 analysis falls back to an unmetered Provider.
 
-Existing holds keep their original grant revision and foreign-key semantics.
+Expired and active legacy grants with `revoked=false` do not affect the
+ordinary default. An explicit `revoked=true` still blocks new paid work.
+Non-V3 admission and existing holds keep their original grant revision and
+foreign-key semantics.
 New default holds use revision zero and the same immutable hold, call, usage,
 and model-task ledger. Recovery reads original Tasks and receipts even after
 closing admission. After a default hold exists, restore compatible readers

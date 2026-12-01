@@ -48,8 +48,10 @@ Beta and TestFlight remain **NO GO**.
 - **R22/R23 default DEV Account metering (source candidate).** Ordinary V3
   Form and Universal use the same existing CP15 Account allowance across
   authorized Trips. The independent candidate removes manual default grants,
-  standing CREATE policy and the fixed Account/Trip mount. Explicit meter
-  denial, Core Trip denial and platform limits remain. The production
+  standing CREATE policy and the fixed Account/Trip mount. Active or expired
+  non-revoked legacy grants do not override the default. Explicit meter denial
+  and platform limits remain. Retained Universal results recheck Core Trip
+  access after loading. The production
   catalog, priced configuration and complete ledger/Provider acceptance
   still need verification. See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
 
