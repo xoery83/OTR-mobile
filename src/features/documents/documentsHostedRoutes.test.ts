@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import DocumentsLayout from "../../../app/documents/_layout";
 import DocumentsRoute from "../../../app/documents";
+import DocumentsSheetSearch from "../../../app/documents/search";
 import DocumentsSearchFiltersRoute from "../../../app/documents-search-filters";
 import DocumentsTripPickerRoute from "../../../app/documents-trip-picker";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -10,6 +11,7 @@ import { openDocumentsTripPicker, releaseDocumentsTripPicker } from "./documents
 const qa = vi.hoisted(() => ({
   close: vi.fn<(action: () => void) => void>(),
   requestClose: vi.fn(),
+  back: vi.fn(),
   useState: vi.fn(),
   invocation: "",
   exitPending: false,
@@ -24,7 +26,10 @@ vi.mock("react", async (original) => ({
   useSyncExternalStore: vi.fn(),
   useRef: (value: unknown) => ({ current: value }),
 }));
-vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ invocation: qa.invocation }) }));
+vi.mock("expo-router", () => ({
+  router: { back: qa.back },
+  useLocalSearchParams: () => ({ invocation: qa.invocation }),
+}));
 vi.mock("react-native", () => ({ StyleSheet: { create: (value: unknown) => value }, View: "View" }));
 vi.mock("@/components/SheetHost", () => ({
   useSheetMotion: () => ({
@@ -71,6 +76,14 @@ it("hosts the Documents directory in the immersive sheet and closes through the 
   expect(screen.type).toBe("DocumentsScreen");
   screen.props.onClose();
   expect(qa.requestClose).toHaveBeenCalledTimes(1);
+});
+
+it("takes Search back to the directory within the same sheet", () => {
+  const screen = DocumentsSheetSearch();
+  expect(screen.props.searchOnly).toBe(true);
+  screen.props.onBack();
+  expect(qa.back).toHaveBeenCalledTimes(1);
+  expect(qa.requestClose).not.toHaveBeenCalled();
 });
 
 it("applies filters only through a successful Done close for the current search", () => {

@@ -109,8 +109,8 @@ const icons = {
 } as const;
 
 type DocumentsScreenProps =
-  | { searchOnly: true; onClose?: never }
-  | { searchOnly?: false; onClose: () => void };
+  | { searchOnly: true; onBack?: () => void; onClose?: never }
+  | { searchOnly?: false; onBack?: never; onClose: () => void };
 
 export default function DocumentsScreen(props: DocumentsScreenProps) {
   const generation = useSyncExternalStore(
@@ -128,6 +128,7 @@ export default function DocumentsScreen(props: DocumentsScreenProps) {
 function DocumentsWorkspace({
   generation,
   searchOnly,
+  onBack,
   onClose,
 }: DocumentsScreenProps & { generation: number }) {
   useUiLocale();
@@ -343,7 +344,7 @@ function DocumentsWorkspace({
     onPress: () => {
       if (!active()) return;
       router.push({
-        pathname: "/document-search",
+        pathname: "/documents/search",
         params: {
           ...(tripId ? { tripId } : {}),
           scope: tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP",
@@ -584,6 +585,13 @@ function DocumentsWorkspace({
   );
 
   if (searchOnly) {
+    if (onBack) {
+      return (
+        <SheetRoutePanel title={t("documents.searchTitle")} onBack={onBack} ownsScroll>
+          {content}
+        </SheetRoutePanel>
+      );
+    }
     return (
       <>
         <Stack.Screen

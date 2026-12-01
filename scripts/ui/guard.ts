@@ -286,6 +286,7 @@ export function newUiDebt(
 export const representativeRoots = [
   "app/documents/_layout.tsx",
   "app/documents/index.tsx",
+  "app/documents/search.tsx",
   "app/document-search.tsx",
   "app/document-detail.tsx",
   "src/features/documents/ImportDocuments.tsx",
