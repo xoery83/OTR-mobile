@@ -4,6 +4,8 @@ import { createClaimResolutionPgStorage, composeClaimResolutionPg, composeClaimO
 import type { CorePgLease } from "./tripCoreV2PgStorage";
 import { readClaimResolutionDirectedOriginOnTransaction, type ClaimResolutionTransaction } from "./tripClaimResolutionCore";
 
+const transactionSetup = "BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'";
+
 function fixture(result: unknown = true) {
   const scope = { actorAccountId: randomUUID(), tripId: randomUUID() };
   const lease: CorePgLease = {
@@ -58,8 +60,18 @@ it("stays closed without enablement and qualified effects", () => {
 it("uses exact trusted scope on one lease and commits only awaited work", async () => {
   const f = fixture();
   await expect(f.storage.atomic(f.scope, tx => tx.resolver())).resolves.toBe(true);
+  expect(f.statements()[0]).toBe(transactionSetup);
   expect(f.lock.mock.calls[0][1]).toEqual([f.scope.actorAccountId, f.scope.tripId]);
   expect(f.statements().at(-1)).toBe("COMMIT");
+});
+it("rolls back a setup failure before locking the Trip or running work", async () => {
+  const f = fixture();
+  const work = vi.fn();
+  vi.mocked(f.lease.query).mockRejectedValueOnce(Error("setup interrupted"));
+  await expect(f.storage.atomic(f.scope, work)).rejects.toThrow("setup interrupted");
+  expect(f.statements()).toEqual([transactionSetup, "ROLLBACK"]);
+  expect(f.lock).not.toHaveBeenCalled();
+  expect(work).not.toHaveBeenCalled();
 });
 it("rejects invalid scope before acquiring SQL", async () => {
   const f = fixture();
@@ -182,7 +194,7 @@ it("runs the fixed directed-origin verifier on the caller's bounded transaction"
   const f = fixture(fact);
   const input = { requestId: randomUUID(), inviteId: randomUUID(), requestedPersonId: randomUUID() };
   await expect(f.storage.atomic(f.scope, tx => readClaimResolutionDirectedOriginOnTransaction(tx, f.scope, input))).resolves.toEqual(fact);
-  expect(f.statements().filter(sql => sql === "BEGIN")).toHaveLength(1);
+  expect(f.statements().filter(sql => sql === transactionSetup)).toHaveLength(1);
   expect(f.statements().at(-1)).toBe("COMMIT");
   expect(vi.mocked(f.lease.query).mock.calls.find(([sql]) => sql.includes("'directedOrigin'"))?.[1])
     .toEqual([f.scope.actorAccountId, f.scope.tripId, JSON.stringify(input)]);
@@ -218,7 +230,7 @@ it.each([
     requestId, snapshot: { revision: 1 }, canConsent: false,
     proposalPreview: { personId, displayName: "Trip public label" } });
   expect(view?.eligibleActions).toHaveLength(actions);
-  expect(f.statements().filter(sql => sql === "BEGIN")).toHaveLength(1);
+  expect(f.statements().filter(sql => sql === transactionSetup)).toHaveLength(1);
   expect(f.statements().at(-1)).toBe("COMMIT");
 });
 it("treats a v3 invite receipt as an occupied operation, never absent or a Claim receipt", async () => {
@@ -247,7 +259,7 @@ it("maps pending index from the original Submit operation on one transaction", a
   expect(value).toMatchObject({ accountId: f.scope.actorAccountId, tripId: f.scope.tripId,
     entries: [{ requestId: entry.requestId, initialOperationId: initialSubmitOperationId, revision: 3 }], nextRequestId: null });
   expect(value?.entries[0]).not.toHaveProperty("initialSubmitOperationId");
-  expect(f.statements().filter(sql => sql === "BEGIN")).toHaveLength(1);
+  expect(f.statements().filter(sql => sql === transactionSetup)).toHaveLength(1);
   expect(f.statements().at(-1)).toBe("COMMIT");
 });
 it("preserves unauthorized pending index as null and missing data as failure", async () => {

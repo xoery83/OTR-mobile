@@ -185,9 +185,7 @@ export function createClaimResolutionPgStorage(connection: CorePgConnection, ass
         ])) as ClaimResolutionTransaction;
         try {
           assertOpen();
-          await lease.query("BEGIN");
-          await lease.query("SET LOCAL lock_timeout='3s'");
-          await lease.query("SET LOCAL statement_timeout='10s'");
+          await lease.query("BEGIN; SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='10s'");
           // Bind trusted scope and lock Trip before any request row: one order for role/CAS writes.
           const locked = await query(`WITH scope AS MATERIALIZED (
             SELECT set_config('otr.core.actor',$1,true) AS actor,
