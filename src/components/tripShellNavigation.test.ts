@@ -100,3 +100,24 @@ it("native Stack POP walks the two retained keys after repeated section replacem
   dispatch(StackActions.pop());
   expect(state.routes[state.index].key).toBe(tripsKey);
 });
+
+it("an older link to the Trip tab still opens a real Home above the existing My Trips list", () => {
+  const legacyTabs = {
+    ...trips,
+    state: {
+      routes: [{
+        name: "trip",
+        key: "trip-tab",
+        state: { routes: [{ name: "index", key: "list", params: { tripId: "a", view: "home" } }] },
+      }],
+    },
+  };
+  const routes = tripShellBackStack({ routes: [legacyTabs] })!;
+  expect(routes[0].key).toBe("tabs");
+  expect(routes[0].state?.routes[0].state?.routes[0]).toMatchObject({
+    key: "list",
+    params: { view: "trips" },
+  });
+  expect(routes[1]).toEqual({ name: "trip-home", params: { tripId: "a", view: "home" } });
+  expect(tripShellBackStack({ routes })).toBeUndefined();
+});

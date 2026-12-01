@@ -58,18 +58,21 @@ export function isTripSectionPath(pathname: string) {
 export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined {
   const top = focused(state);
   if (!top) return;
-  const params = routeParams(top.params);
-  const legacyDay = top.name === "trip-home" && params?.view === "day";
-  const homeEntry = top.name === "trip-home" && !legacyDay;
   const child = focused(top.state);
+  const legacyTrip = top.name === "(tabs)" && child?.name === "trip";
+  const tabTrip = legacyTrip ? focused(child.state) : undefined;
+  const params = routeParams(legacyTrip ? tabTrip?.params ?? child.params : top.params);
+  const claimedTrip = params?.view !== "trips" && params?.view !== "create";
+  const legacyDay = (top.name === "trip-home" || legacyTrip) && params?.view === "day";
+  const homeEntry = (top.name === "trip-home" || legacyTrip) && !legacyDay;
   const nestedParams = routeParams((params?.params ?? child?.params) as object | undefined);
   const ledgerEntry =
     top.name === "expenses" &&
     (!child || child.name === "index" || child.name === "journey/[journeyId]");
   const tripId =
-    top.name === "trip-home" || top.name === "trip-day" || top.name === "updates" ||
-      top.name === "trip-photos" ||
-      (top.name === "documents" && params?.fromTripHome === "1")
+    (top.name === "trip-home" || top.name === "trip-day" || top.name === "updates" ||
+      top.name === "trip-photos" || legacyTrip ||
+      (top.name === "documents" && params?.fromTripHome === "1")) && claimedTrip
       ? params?.tripId ?? nestedParams?.tripId
       : ledgerEntry
         ? params?.journeyId ?? nestedParams?.journeyId
@@ -81,9 +84,9 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
   const myTripsParams = { view: "trips" };
   const tabParams = routeParams(tabs?.params);
   const myTrips = currentTab
-    ? currentTab.name === "trip" &&
-      !routeParams(currentTab.params)?.tripId &&
-      routeParams(currentTab.params)?.view !== "create"
+    ? currentTab.name === "trip" && !legacyTrip &&
+      !routeParams(focused(currentTab.state)?.params ?? currentTab.params)?.tripId &&
+      routeParams(focused(currentTab.state)?.params ?? currentTab.params)?.view !== "create"
     : tabParams?.screen === "trip" &&
       (tabParams.params as { view?: string } | undefined)?.view === "trips";
   const tripsState = tabs?.state;
@@ -100,13 +103,27 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
               stale: true,
               index: tripTabIndex,
               routes: tripsState.routes.map((route, index) =>
-                index === tripTabIndex ? { ...route, params: myTripsParams } : route,
+                index === tripTabIndex
+                  ? {
+                      ...route,
+                      params: { screen: "index", params: myTripsParams },
+                      state: route.state
+                        ? {
+                            ...route.state,
+                            stale: true,
+                            routes: route.state.routes.map((page) =>
+                              page.name === "index" ? { ...page, params: myTripsParams } : page,
+                            ) as PartialState<NavigationState>["routes"],
+                          }
+                        : undefined,
+                    }
+                  : route,
               ) as PartialState<NavigationState>["routes"],
             }
           : undefined,
       };
   const home = homeEntry
-    ? top
+    ? legacyTrip ? { name: "trip-home", params } : top
     : state.routes.find((route) =>
         route.name === "trip-home" &&
         routeParams(route.params)?.view !== "day" &&
