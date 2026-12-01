@@ -29,10 +29,13 @@ const mismatch = () => {
   throw Error("CLAIM_RESOLUTION_AUTHORITY_RESPONSE_MISMATCH");
 };
 
+export type ClaimResolutionFailureStage = "profile" | "authority" | "response";
+
 // Source-only boundary. No route/bootstrap import; an injected fixture is not a production authority.
 export function createClaimResolutionAdapter(
   authority?: ClaimResolutionAuthority,
   ensureClaimantProfile?: () => Promise<void>,
+  observeFailure?: (stage: ClaimResolutionFailureStage) => void,
 ) {
   return {
     async preview(scopeInput: unknown, input: unknown) {
@@ -68,18 +71,23 @@ export function createClaimResolutionAdapter(
         return { status: "DENIED" as const };
       if (!authority) return { status: "CLOSED" as const };
       const expectedDigest = claimResolutionIntentDigest(scope, command);
+      let stage: ClaimResolutionFailureStage = "response";
       try {
         // Give the owning port its own parsed copy, retaining the immutable expected wire identity here.
         const wire = claimResolutionCommandSchema.parse(command);
         // A new account can enter from an invite before any Trip sync creates its profile.
-        if (wire.kind === "SUBMIT_PENDING_CLAIM" || wire.kind === "CONSENT_TO_RESOLUTION")
+        if (wire.kind === "SUBMIT_PENDING_CLAIM" || wire.kind === "CONSENT_TO_RESOLUTION") {
+          stage = "profile";
           await ensureClaimantProfile?.();
+        }
+        stage = "authority";
         const raw =
           wire.kind === "SUBMIT_PENDING_CLAIM"
             ? await authority.submitPendingClaim({ ...scope }, wire)
             : wire.kind === "RESOLVE_CLAIM_REQUEST"
               ? await authority.resolveClaimRequest({ ...scope }, wire)
               : await authority.consentToResolution({ ...scope }, wire);
+        stage = "response";
         const result = claimResolutionResultSchema.parse(raw);
         if (result.status !== "RECORDED") return result;
         const receipt = result.receipt;
@@ -183,6 +191,7 @@ export function createClaimResolutionAdapter(
         // RECORDED is historical disposition, not a replacement for current Member/Person readback.
         return result;
       } catch {
+        observeFailure?.(stage);
         return { status: "UNAVAILABLE" as const };
       }
     },
@@ -205,10 +214,11 @@ export function createClaimResolutionAdapter(
       const scope = claimResolutionScopeSchema.parse(scopeInput);
       const original = claimResolutionRecoveryInputSchema.parse(input);
       if (!authority) return { status: "CLOSED" as const };
+      let stage: ClaimResolutionFailureStage = "authority";
       try {
-        const result = claimResolutionRecoverySchema.parse(
-          await authority.recoverOperation({ ...scope }, { ...original }),
-        );
+        const raw = await authority.recoverOperation({ ...scope }, { ...original });
+        stage = "response";
+        const result = claimResolutionRecoverySchema.parse(raw);
         if (
           result.status === "FOUND" &&
           (result.receipt.actorAccountId !== scope.actorAccountId ||
@@ -220,6 +230,7 @@ export function createClaimResolutionAdapter(
           mismatch();
         return result;
       } catch {
+        observeFailure?.(stage);
         return { status: "UNAVAILABLE" as const };
       }
     },
