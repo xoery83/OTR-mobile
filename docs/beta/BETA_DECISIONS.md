@@ -1,3 +1,10 @@
+## AI 使用、计量及 Shared DEV 验收 · Owner Decision · 2026-12-02 NZDT
+
+- Shared DEV 正常注册的测试 Account 默认可以通过正式产品入口使用已批准的 AI Form、Universal Import 和其他现有 AI 功能。正常开发与验收所需的有界真实 Provider 调用已获批准。历史 CP15 管理员逐次放行、测试账号白名单、单独预算、Trip 预算绑定、限时窗口及逐次 Owner 额度审批均由本决定覆盖。
+- Beta／Production 的额度按注册 Account 由统一产品政策自动取得，不同行程计入同一 Account。管理员负责平台的 Provider、模型、价格、额度政策和运营。商业套餐、具体免费额度、收费标准与刷新周期待未来 Owner 决定。
+- 复用既有计量、结算、权限和 Admin Gateway。保留平台级成本保护、实际用量与费用记录、异常限流、幂等、重复费用保护，以及现有 Account／Trip 权限、隐私、撤权、原 Operation／Task 和冷恢复。既有 UNKNOWN 按原标识处理。
+- Native V3 协调 Import、Root1、Root2、Auth，按 Shared DEV 常规增量流程交付。真实验收覆盖 R22/R23 普通 AI 建议和混合材料 Analyze → Review → Confirm → Save、独立读回及冷恢复。Beta／TestFlight 正式发布仍需 Owner 批准。
+
 # FLIGHT-PARTIAL-01 phased Owner approval — 2026-10-17
 
 - FP-02A approved for isolated versioned Sparse Anchor Proof implementation,

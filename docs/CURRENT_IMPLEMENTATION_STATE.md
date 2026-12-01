@@ -1,3 +1,16 @@
+## AI Owner decision · 2 December 2026 NZDT
+
+Normal registered Shared DEV accounts use the existing approved AI features by
+default. Necessary bounded real Provider validation is authorized as routine
+DEV work. The historical CP15 individual grant, Trip funding and test window
+are superseded. Platform cost protection and actual usage/settlement remain
+required, as do current Account/Trip authorization and original Task/Operation
+recovery. Future commercial terms remain open. Native V3 coordinates Root1
+backend, Root2 deployment, Import device validation and Auth review. Latest
+direction and historical override are in the [Owner Decision Register](beta/BETA_DECISIONS.md).
+Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
+Beta/TestFlight remains NO GO.
+
 ## Beta Native V3 handoff · 1 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains

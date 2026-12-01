@@ -4,6 +4,14 @@
 
 权威来源：2026-11-21 Owner《OTR AI Form — Shared Design Baseline Preparation》最新指令；以及本目录逐字保留的四份同日 V2 审计/设计原文。阅读顺序、来源校验与共同字段合同见 [README](README.md) 和 [FIELD_CONTRACT](FIELD_CONTRACT.md)。本文件将最新指令完整写入仓库，新 Agent 无需继承聊天。
 
+## 更新 · 2026-12-02 NZDT
+
+[Owner Decision Register](../../beta/BETA_DECISIONS.md#ai-使用计量及-shared-dev-验收--owner-decision--2026-12-02-nzdt)
+覆盖本文件历史执行限制。Shared DEV 正常注册账号默认经普通入口使用已批准 AI，
+正常验收可必要地真实调用 Provider。移除专项管理员、账号或 Trip 预算、白名单、
+限时窗口和逐次额度审批。保留平台成本保护、实际计量和原 Task 恢复。
+Beta／Production 按 Account 应用统一政策，商业套餐与具体计费参数留待后续决定。
+
 ## 已确定的产品原则
 
 | ID    | Owner 决策                                                  | 明确含义                                                                                                                                                     |
