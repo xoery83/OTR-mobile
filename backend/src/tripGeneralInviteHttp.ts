@@ -9,8 +9,16 @@ const response = (status: number, body: unknown) => Response.json(body, { status
   headers: { "Cache-Control": "private, no-store", Vary: "Authorization" } });
 const failure = (status: number, code: string) => response(status, { error: { code } });
 
+export type GeneralInviteLog = {
+  action: "ISSUE" | "CLOSE" | "ROTATE" | "recovery" | "delivery";
+  failure?: "unclassified" | "schema" | "55P03" | "57014" | "40P01";
+};
+
 // Delivery is an explicit sensitive read, distinct from original-operation recovery and acceptance.
-export async function tripGeneralInviteBoundary(request: Request, user: AuthenticatedAccount, authority?: GeneralInviteAuthority) {
+export async function tripGeneralInviteBoundary(
+  request: Request, user: AuthenticatedAccount, authority?: GeneralInviteAuthority,
+  observe?: (event: GeneralInviteLog) => void,
+) {
   if (!isNormalAccount(user)) return failure(403, "GENERAL_INVITE_NORMAL_ACCOUNT_REQUIRED");
   const url = new URL(request.url), path = /^\/v2\/trips\/([^/]+)\/general-invite-operations(?:\/(recovery|delivery))?$/.exec(url.pathname);
   const trip = coreUuid.safeParse(path?.[1]);
@@ -26,6 +34,10 @@ export async function tripGeneralInviteBoundary(request: Request, user: Authenti
   const parsed = (path[2] ? z.strictObject({ operationId: coreUuid }) :
     generalInviteCommandSchema).safeParse(raw);
   if (!parsed.success || request.headers.get("Idempotency-Key") !== parsed.data.operationId) return failure(400, "GENERAL_INVITE_INVALID");
+  const kind = "kind" in parsed.data ? parsed.data.kind : undefined;
+  const action = path[2] === "recovery" || path[2] === "delivery"
+    ? path[2] : kind === "CLOSE" || kind === "ROTATE" ? kind : "ISSUE";
+  let fault: GeneralInviteLog["failure"];
   try {
     if (request.signal.aborted) return failure(503, "GENERAL_INVITE_UNAVAILABLE");
     if (path[2] === "delivery") {
@@ -55,5 +67,12 @@ export async function tripGeneralInviteBoundary(request: Request, user: Authenti
     if (request.signal.aborted) return response(503, { status: "UNAVAILABLE" });
     if (value.status === "RECORDED") generalInviteReceiptForOriginal(scope, input, value.receipt);
     return response(value.status === "RECORDED" ? 200 : value.status === "DENIED" ? 403 : value.status === "CONFLICT" ? 409 : 503, value);
-  } catch { return path[2] === "delivery" ? failure(503, "GENERAL_INVITE_UNAVAILABLE") : response(503, { status: "UNAVAILABLE" }); }
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    fault = code === "55P03" || code === "57014" || code === "40P01" ? code
+      : error instanceof z.ZodError ? "schema" : "unclassified";
+    return path[2] === "delivery" ? failure(503, "GENERAL_INVITE_UNAVAILABLE") : response(503, { status: "UNAVAILABLE" });
+  } finally {
+    observe?.({ action, ...(fault ? { failure: fault } : {}) });
+  }
 }
