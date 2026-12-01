@@ -18,11 +18,17 @@ the execution record. The independently read integration baseline is GitHub
 Main `0fb69654220f` ([PR #76](https://github.com/xoery83/OTR-mobile/pull/76)).
 Beta and TestFlight remain **NO GO**.
 
-- **iPhone QA.** Build712 was independently read back on the Owner's iPhone
-  after an in-place update. It includes the Main Import Trip-picker fix and
-  the PR #72 Trip navigation candidate. Physical interaction and animation
-  acceptance remain open. See the delivery queue for the signed build and
-  exact device evidence.
+- **iPhone QA.** Build715 was independently read back after in-place update.
+  It includes the Main Import Trip-picker fix and the PR #72 navigation
+  candidate. On the iPhone, Documents opened in the Members sheet from Trip
+  Home and Day and closed to the opener. Search stayed in the sheet and
+  returned to the original Trip list. Native finger-swipe animation and
+  cancellation still need verification. The delivery queue links the evidence.
+- **Architecture boundary candidate.** P1 document linking and People now
+  call the existing data operations. An isolated combination with PR #72
+  passed the unchanged architecture guard and 47 integration checks.
+  The two candidate branches are independent. Main remains at the baseline
+  above pending integration.
 
 - **R05 supported mixed Guest adoption passed.** Build705 used ordinary
   Resend verification and published once. The original v2 PUBLISHED receipt
