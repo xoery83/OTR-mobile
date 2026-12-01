@@ -26,8 +26,11 @@ Beta and TestFlight remain **NO GO**.
   operation ID. The claimant Profile fix is on Main
   ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
   verified the software-only Capture `0ed983bc8747` update and ordinary Trip
-  reads. Owner approved one new isolated two-account acceptance run. Normal
-  member read and revocation remain open until its exact receipts are verified.
+  reads. In the approved isolated run, the Trip, Person and Invite have their
+  original receipts. The new Recipient Submit returned 503 and its original
+  receipt read returned 202. Independent Shared DEV matched both requests and
+  found no exact Claim request, Submit receipt or Recipient member. Preserve
+  that original UNKNOWN. Owner confirmation and revocation remain unsent.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Native and independent Shared DEV revocation still need verification.
