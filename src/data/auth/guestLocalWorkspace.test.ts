@@ -3529,3 +3529,107 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     if (!hasGuestPublicationHold(f.guestId)) await handoff.resumeGuestBeforePublication();
   }
 }, 15000);
+
+it.each(["cold-retry", "attempted", "foreign-prior"] as const)("uses normal login for standalone saved Guest Capture: %s", async (kind) => {
+  await useRegisteredGuestSchema(83);
+  const network = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw Error("NETWORK_FORBIDDEN"); });
+  const { createAuthRepository } = await import("./authSessionRepository");
+  const { beginAccountTransition, endAccountTransition } = await import("./accountRequestContext");
+  const f = fixture();
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: async (key: string) => values.get(key) ?? null,
+    setItem: async (key: string, value: string) => { values.set(key, value); },
+    deleteItem: async (key: string) => { values.delete(key); },
+  };
+  const target = randomUUID();
+  const bytes = Uint8Array.of(255, 216, 255, 1, 2);
+  const digest = await tripCoreSha256Hex(bytes);
+  const dependencies = { sha256: tripCoreSha256Hex, now: () => "2026-12-01T00:00:00.000Z", newId: randomUUID };
+  let repo!: ReturnType<typeof createAuthRepository>;
+  let failCopyResponse = true;
+  let retainedAttempt: { batchId: string; tripId: string } | undefined;
+  const openTarget = vi.fn(async () => {
+    const db = await f.connect("account.db");
+    await runMigrations(db);
+    return db;
+  });
+  const open = () => createGuestLocalWorkspaceOpener({
+    readPrincipal: () => repo.readCommittedLocalPrincipal(),
+    open: f.open, recoveryFiles: () => f.files, openCaptureTarget: openTarget,
+    assertNoGuestExternalFiles: async () => {},
+    submissionReader: owner => ({ read: async () => null, inventory: async () => {
+      await owner.assertCurrent();
+      return retainedAttempt && owner.accountId === f.guestId
+        ? [{ batchId: retainedAttempt.batchId, variant: "pending", record: {
+          ...retainedAttempt, version: 2, accountId: f.guestId,
+          confirmBeforeSave: true, confirmed: false, resolutions: {},
+        } }]
+        : [];
+    } }),
+    readCaptureDraftInventory: async ({ accountId, generation, assertCurrent }) => {
+      await assertCurrent();
+      return { accountId, generation, uncovered: [], files: [
+        { store: "import-originals", name: digest, sha256: digest, byteCount: bytes.length },
+      ] };
+    },
+    adoptCaptureDraftInventory: async (proof, auth) => {
+      await auth.assertSourceAuthorized(proof);
+      if (failCopyResponse) { failCopyResponse = false; throw Error("INTERRUPTED_AFTER_SQLITE_RESTORE"); }
+      return { drafts: [], readback: { canonicalText: "{}", bytes: 2, sha256: digest } };
+    },
+  });
+  const createRepo = () => {
+    const workspace = open();
+    repo = createAuthRepository(storage, () => f.guestId, {
+      async prepareEmptyGuest(_localId, candidate) {
+        return (await workspace()).prepareEmptySessionInstall(candidate);
+      },
+    });
+    return workspace;
+  };
+  const openSource = createRepo();
+  await repo.readLocalAuthSnapshot();
+  const workspace = await openSource();
+  const capture = createCaptureSubmissionSession({ ...workspace.capture(dependencies), ...dependencies,
+    context: { accountId: f.guestId, generation: workspace.scope.generation, tripId: "" }, open: async () => ({ bytes }) });
+  const saved = await capture.submit([{ source: "photos", name: "qa.jpg", typeHint: "image/jpeg", temporaryUri: "file:///qa.jpg", size: bytes.length }], () => undefined,
+    kind === "foreign-prior" ? randomUUID() : null);
+  expect(saved.allInputsAccepted).toBe(true);
+  const original = f.opened[0].sql.prepare("SELECT * FROM capture_submission_inputs").all();
+  if (kind === "attempted") retainedAttempt = { batchId: saved.batch.batchId, tripId: randomUUID() };
+  const signIn = (userId: string) => repo.prepareSessionInstall({
+    accessToken: "isolated-normal-login", refreshToken: "isolated-normal-login", expiresAt: "2026-12-02T00:00:00Z",
+    identity: { userId, displayName: "", email: "qa@example.test" },
+  });
+  if (kind !== "cold-retry") {
+    await expect(signIn(target)).rejects.toThrow(kind === "attempted"
+      ? "GUEST_ADOPTION_PREFLIGHT_REQUIRED" : "GUEST_CAPTURE_FOREIGN_TRIP");
+    expect([...values.keys()].some(key => key.includes("guest-composer-target"))).toBe(false);
+    expect(openTarget).not.toHaveBeenCalled();
+    expect(f.opened[0].sql.prepare("SELECT * FROM capture_submission_inputs").all()).toEqual(original);
+    expect(network).not.toHaveBeenCalled();
+    return;
+  }
+  await expect(signIn(target)).rejects.toThrow("INTERRUPTED_AFTER_SQLITE_RESTORE");
+  expect(await repo.readCommittedLocalPrincipal()).toEqual({ kind: "GUEST", localId: f.guestId });
+  expect(f.opened[0].sql.prepare("SELECT * FROM capture_submission_inputs").all()).toEqual(original);
+  f.close();
+  advanceAccountGeneration();
+  createRepo();
+  await expect(signIn(randomUUID())).rejects.toThrow("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
+  const prepared = await signIn(target);
+  const lease = await beginAccountTransition();
+  try { await prepared.install(lease); } finally { endAccountTransition(lease); prepared.release(); }
+  expect(await createAuthRepository(storage).readCommittedLocalPrincipal()).toEqual({ kind: "ACCOUNT", accountId: target });
+  const targetDb = await f.connect("account.db");
+  const restored = await createCaptureSubmissionRepository(targetDb, async () => target, dependencies).reopen(saved.batch.jobId);
+  expect(restored.batch).toMatchObject({ accountId: target, jobId: saved.batch.jobId, batchId: saved.batch.batchId });
+  expect(restored.inputs).toEqual(saved.inputs.map(input => ({ ...input, revision: 2 })));
+  const targets = f.opened.at(-1)!.sql;
+  expect(targets.prepare("SELECT bytes FROM local_capture_payloads WHERE account_id=?").get(target)?.bytes).toEqual(bytes);
+  expect(targets.prepare("SELECT count(*) AS n FROM capture_submission_batches").get()?.n).toBe(1);
+  expect(targets.prepare("SELECT count(*) AS n FROM sync_operations").get()?.n).toBe(0);
+  expect(await f.files.listAttempts()).toEqual([]);
+  expect(network).not.toHaveBeenCalled();
+});
