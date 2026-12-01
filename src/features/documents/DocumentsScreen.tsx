@@ -586,7 +586,13 @@ function DocumentsWorkspace({
   if (searchOnly) {
     return (
       <>
-        <Stack.Screen options={{ title: t("documents.searchTitle"), headerBackVisible: true }} />
+        <Stack.Screen
+          options={{
+            title: t("documents.searchTitle"),
+            headerShown: true,
+            headerBackVisible: true,
+          }}
+        />
         {content}
       </>
     );
