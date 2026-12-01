@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { CaptureContent } from "./CaptureContent";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { createCaptureStaging } from "./captureStaging";
 import { announceCaptureProcessingActivity } from "@/data/operations/captureProcessingActivity";
 import type { ImportManualRequest } from "./hostedImportManual";
@@ -13,6 +14,9 @@ const qa = vi.hoisted(() => {
     scheduled: [] as (() => void)[],
     indexes: { ref: 0, state: 0, effect: 0 },
     reopen: vi.fn(),
+    revoked: new Set<string>(),
+    listen: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
+    createRecovery: vi.fn(),
   };
 });
 vi.mock("react", async (original) => ({
@@ -39,8 +43,17 @@ vi.mock("react", async (original) => ({
   },
   useSyncExternalStore: (_: unknown, getSnapshot: () => unknown) => getSnapshot(),
 }));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: (listener: typeof qa.listen) => {
+    qa.listen = listener;
+    return () => { qa.listen = undefined; };
+  },
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: async () => ({ readRevokedTripIds: async () => new Set(qa.revoked) }),
+}));
 vi.mock("react-native", () => ({ ScrollView: "ScrollView", Text: "Text", View: "View", StyleSheet: { create: (styles: unknown) => styles } }));
-vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section" }));
+vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section", UiText: "Text" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 vi.mock("@/features/day-feed/LocalItemImportOriginals", () => ({ LocalItemImportOriginals: "Originals" }));
@@ -49,7 +62,7 @@ vi.mock("@/native/capturePicker", () => ({ pickCaptureMaterial: vi.fn() }));
 vi.mock("./CaptureActivity", () => ({ CaptureActivity: "Activity", captureJobTitle: vi.fn() }));
 vi.mock("./CaptureComposer", () => ({ CaptureComposer: "Composer" }));
 vi.mock("./CaptureProgress", () => ({ CaptureProgress: "Progress" }));
-vi.mock("@/data/operations/defaultCaptureSubmission", () => ({ reopenDefaultCaptureJob: qa.reopen }));
+vi.mock("@/data/operations/defaultCaptureSubmission", () => ({ reopenDefaultCaptureJob: qa.reopen, createDefaultCaptureRecoveryAction: qa.createRecovery }));
 
 function render(props: Parameters<typeof CaptureContent>[0]) {
   qa.indexes = { ref: 0, state: 0, effect: 0 };
@@ -63,6 +76,8 @@ afterEach(() => {
   qa.refs.length = 0;
   qa.states.length = 0;
   qa.reopen.mockReset();
+  qa.createRecovery.mockReset();
+  qa.revoked.clear();
 });
 
 it("keeps the root composer interactive if its hosted cancellation fails to remove the sheet", () => {
@@ -120,7 +135,11 @@ it("keeps a covered manual fallback lease only for the original Batch and Trip a
   };
   render(props);
   await vi.waitFor(() => expect(qa.reopen).toHaveBeenCalledOnce());
-  const progress = render(props).props.content.props.children[0].props.children.props;
+  let progress: any;
+  await vi.waitFor(() => {
+    progress = render(props).props.content.props.children[0]?.props.children.props;
+    expect(progress?.isCurrent()).toBe(true);
+  });
   progress.onOpenManualFallback();
   expect(open).toHaveBeenCalledOnce();
   const lease = open.mock.calls[0][0];
@@ -136,4 +155,75 @@ it("keeps a covered manual fallback lease only for the original Batch and Trip a
   await vi.waitFor(() => expect(qa.reopen).toHaveBeenCalledTimes(2));
   render(props);
   expect(lease.isBatchCurrent()).toBe(false);
+});
+
+it("removes an open historical original and invalidates its old preview and recovery callbacks", async () => {
+  const accountId = "account-a", tripId = "trip-a", jobId = "job-a";
+  const staging = createCaptureStaging(vi.fn(), () => true, { accountId, tripPrior: null });
+  const model = {
+    batch: { accountId, jobId, batchId: "batch-a", context: {} },
+    assignedTripId: tripId,
+    inputs: [{ id: "input-a", revision: 1 }],
+    availableActions: { reacquireInputIds: ["input-a"] },
+  };
+  qa.reopen.mockResolvedValue(model);
+  let acquisitionCurrent: (() => boolean) | undefined;
+  let release: (() => void) | undefined;
+  const run = vi.fn(async (_progress, current: () => boolean) => {
+    acquisitionCurrent = current;
+    await new Promise<void>((resolve) => { release = resolve; });
+    if (!current()) throw Error("Capture recovery acquisition closed");
+    return model;
+  });
+  const readReceipt = vi.fn();
+  qa.createRecovery.mockResolvedValue({ run, recover: readReceipt });
+  const props = { accountId, jobId, draftStaging: staging, isCurrent: () => true,
+    onCancel: vi.fn(), hostedComposer: true };
+  const draw = () => render(props).props.content;
+  draw();
+  let progress: any;
+  await vi.waitFor(() => {
+    progress = draw().props.children[0]?.props.children.props;
+    expect(progress?.model).toEqual(model);
+    expect(progress.isCurrent()).toBe(true);
+  });
+  progress.onOpenHistoricalMaterial("capture-original", tripId);
+  const original = draw().props.children[1];
+  expect(original.type).toBe("Documents");
+  expect(original.props).toMatchObject({
+    accountId, tripId, captureId: "capture-original", originalBatchId: "batch-a",
+  });
+  progress.onRecover("input-a");
+  await vi.waitFor(() => expect(acquisitionCurrent?.()).toBe(true));
+  qa.revoked.add(tripId);
+  const generation = getAccountGeneration();
+  qa.listen?.({ accountId: "someone-else", generation, journeyIds: [tripId] });
+  qa.listen?.({ accountId, generation: generation + 1, journeyIds: [tripId] });
+  qa.listen?.({ accountId, generation, journeyIds: ["other-trip"] });
+  expect(draw().props.children[1]?.type).toBe("Documents");
+  qa.listen?.({ accountId, generation, journeyIds: [tripId] });
+  await vi.waitFor(() => expect(draw().props.accessibilityRole).toBe("alert"));
+  expect(original.props.isCurrent()).toBe(false);
+  expect(acquisitionCurrent?.()).toBe(false);
+  release?.();
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  expect(readReceipt).not.toHaveBeenCalled();
+  progress.onRecover("input-a");
+  expect(qa.createRecovery).toHaveBeenCalledOnce();
+});
+
+it("keeps a cold-reopened denied Trip history closed from its first qualified render", async () => {
+  const accountId = "account-a", tripId = "trip-a", jobId = "job-a";
+  const staging = createCaptureStaging(vi.fn(), () => true, { accountId, tripPrior: null });
+  qa.revoked.add(tripId);
+  qa.reopen.mockResolvedValue({
+    batch: { accountId, jobId, batchId: "batch-a", context: {} },
+    assignedTripId: tripId, inputs: [],
+  });
+  const props = { accountId, jobId, draftStaging: staging, isCurrent: () => true,
+    onCancel: vi.fn(), hostedComposer: true };
+  render(props);
+  await vi.waitFor(() => expect(render(props).props.content.props.accessibilityRole).toBe("alert"));
+  expect(qa.reopen).toHaveBeenCalledExactlyOnceWith(jobId);
+  expect(qa.createRecovery).not.toHaveBeenCalled();
 });

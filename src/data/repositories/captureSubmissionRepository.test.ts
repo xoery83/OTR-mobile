@@ -1254,6 +1254,74 @@ it("Camera recovery rejects A→B→A after picker before any new registration o
   expect(open).not.toHaveBeenCalled();
   expect(f.count("capture_submission_batches")).toBe(1);
 });
+it("does not resume or register after access closes during the recovery reopen", async () => {
+  const f = fixture();
+  const request = f.request(1);
+  request.inputs[0].acquisitionSource = "camera";
+  request.inputs[0].kind = "IMAGE";
+  await f.repo.register(request);
+  let current = true;
+  const source = { source: "camera" as const, temporaryUri: "temp://late", name: null, typeHint: "image/jpeg" };
+  const repository = {
+    ...f.repo,
+    reopen: vi.fn(f.repo.reopen)
+      .mockImplementationOnce(f.repo.reopen)
+      .mockImplementationOnce(async (...args) => {
+        const model = await f.repo.reopen(...args);
+        current = false;
+        return model;
+      }),
+    submit: vi.fn(f.repo.submit),
+    resume: vi.fn(f.repo.resume),
+  };
+  const open = vi.fn(async () => ({ bytes: new Uint8Array([2]) }));
+  const action = createCaptureRecoveryAction({
+    repository, getActiveUserId: f.getUser, ...deps, open, pick: async () => [source],
+  }, request.jobId, request.inputs[0].id, 1);
+  await expect(action.run(vi.fn(), () => current)).rejects.toThrow("Capture recovery acquisition closed");
+  expect(repository.reopen).toHaveBeenCalledTimes(2);
+  expect(repository.resume).not.toHaveBeenCalled();
+  expect(repository.submit).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(f.count("capture_submission_batches")).toBe(1);
+});
+it.each(["view closed", "persisted denial"] as const)(
+  "keeps the pinned original unchanged when %s arrives during a byte read",
+  async (loss) => {
+    const f = fixture(true, true);
+    const tripId = randomUUID(), request = f.request(1, tripId);
+    const requestAccount = request.accountId;
+    const query = f.db.getFirstAsync.bind(f.db);
+    let full = true;
+    f.db.getFirstAsync = async <T>(sql: string, ...args: unknown[]) =>
+      sql.includes("AS accountBytes") && full
+        ? ({ accountBytes: 0, deviceBytes: 0, rows: 1000 } as T)
+        : query<T>(sql, ...(args as never[]));
+    const item = (await f.repo.submit(request, f.sources(request))).inputs[0];
+    expect(item.contentSha256).not.toBeNull();
+    full = false;
+    let current = true;
+    const source = { source: "files" as const, temporaryUri: "temp://old", name: null, typeHint: null };
+    const action = createCaptureRecoveryAction({
+      repository: f.repo, getActiveUserId: f.getUser, ...deps,
+      pick: async () => [source],
+      open: async () => {
+        if (loss === "view closed") current = false;
+        else f.sql.prepare(
+          "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)",
+        ).run(requestAccount, tripId);
+        return f.sources(request).get(item.id)!();
+      },
+    }, request.jobId, item.id, item.revision);
+    await expect(action.run(vi.fn(), () => current, tripId)).rejects.toThrow(
+      loss === "view closed" ? "Capture recovery acquisition closed" : "CORE_ACCESS_REVOKED",
+    );
+    f.reopen();
+    expect((await f.repo.reopen(request.jobId)).inputs[0]).toEqual(item);
+    expect(f.count("local_capture_inbox")).toBe(0);
+    expect(f.count("capture_submission_batches")).toBe(1);
+  },
+);
 it("forward64 failure rolls back the whole copy/swap and restores original51 guards and rows", async () => {
   const f = fixture(true, false, 63),
     r = f.request(2);

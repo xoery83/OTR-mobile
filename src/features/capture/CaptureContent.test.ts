@@ -13,6 +13,12 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
   renderToStaticMarkup(element: ReactNode): string;
 };
 // Directory native controls have their own owning tests.
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: () => () => undefined,
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: vi.fn(),
+}));
 vi.mock("./ImportActivityList", () => ({ ImportActivityList: () => null }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 const state = vi.hoisted(() => ({
