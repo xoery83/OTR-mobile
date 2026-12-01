@@ -46,8 +46,10 @@ const tripSectionOptions = {
   animationDuration: 220,
   animationTypeForReplace: "push" as const,
   gestureEnabled: true,
-  fullScreenGestureEnabled: false,
-  animationMatchesGesture: true,
+  // Keep the shell fade on taps and use the native horizontal transition on swipes.
+  fullScreenGestureEnabled: true,
+  gestureResponseDistance: { end: 32 },
+  animationMatchesGesture: false,
 };
 
 function TripShellBackStack() {

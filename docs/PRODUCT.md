@@ -190,8 +190,9 @@ implementation and its remaining accepted-Day Native limit.
 
 Within a Trip, the native return hierarchy is My Trips → Trip Home → one
 primary section. Day Feed, Ledger, Updates and Documents use the same
-right-swipe return to their Trip Home. Future Trip Photos follows the same
-hierarchy. Trip Home returns to My Trips. Switching sections through Bottom
+interactive horizontal swipe back to their Trip Home. Future Trip Photos
+follows the same hierarchy. Trip Home uses the same horizontal swipe to
+return to My Trips. Switching sections through Bottom
 Shell uses a centered expansion so the motion carries no left/right ordering.
 Details and sheets retain their own owning return routes.
 

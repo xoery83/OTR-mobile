@@ -1361,7 +1361,7 @@ it("enables native right-swipe on Home and Day with Day removal intercepted", as
   expect(state.setOptions.mock.lastCall![0].fullScreenGestureEnabled).toBe(false);
 });
 
-it("uses the same native edge swipe for the dedicated Day section", async () => {
+it("keeps the native interactive swipe enabled for the dedicated Day section", async () => {
   await loaded();
   state.pathname = "/trip-day";
   state.routeMode = "day";
@@ -1369,7 +1369,7 @@ it("uses the same native edge swipe for the dedicated Day section", async () => 
   render(true, true, true);
   expect(state.setOptions.mock.lastCall![0]).toMatchObject({
     gestureEnabled: true,
-    fullScreenGestureEnabled: false,
+    fullScreenGestureEnabled: true,
   });
 });
 

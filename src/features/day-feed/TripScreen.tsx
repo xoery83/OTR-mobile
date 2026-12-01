@@ -1616,7 +1616,7 @@ function TripContent({
       headerTransparent: true,
       headerShown: !!params.importJobId || !dayActive || (!readingOnly && !moveActive),
       gestureEnabled: !moveActive,
-      fullScreenGestureEnabled: !moveActive && immersiveHome,
+      fullScreenGestureEnabled: !moveActive && (immersiveHome || pathname === "/trip-day"),
       headerStyle: {
         backgroundColor:
           dayActive && !dayPastIntroduction && !moveActive
@@ -1688,6 +1688,7 @@ function TripContent({
     styles.dateIsland,
     readingOnly,
     immersiveHome,
+    pathname,
     colors,
     heroBehindStatus,
     dayActive,
