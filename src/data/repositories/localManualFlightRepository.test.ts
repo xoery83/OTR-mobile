@@ -1333,13 +1333,55 @@ it("normal V2 Trip between P1 and P2 cutoffs remains local with no formal intent
   }
 });
 
-it('formal sparse number/date-only Create is durable with unknown destination and original operation IDs', async () => {
-  const f = fixture(), {repo, tripId} = await normalFormalTrip(f), draft = await repo.createDraft(tripId);
-  const segment = {...emptyFlightSegment('sparse', '2026-10-29'), flightNumberLiteral:'NZ9401'};
+it("queues only the original Sparse Create when the user enters no endpoint details", async () => {
+  const f = fixture(), { repo, tripId } = await normalFormalTrip(f);
+  const draft = await repo.createDraft(tripId);
+  const segment = {
+    ...emptyFlightSegment("sparse", "2026-10-29"),
+    flightNumberLiteral: "NZ9401",
+  };
   const plan = sparseFlightSavePlan([segment]);
-  expect(plan.kind).toBe('READY');
-  if(plan.kind !== 'READY')throw Error('PLAN_NOT_READY');
-  const result = await repo.save(draft, plan.fields, ()=>true);
-  expect(result.itemId).toBe(draft.itemId);
-  expect((await f.core.pending(await f.core.captureContext(tripId))).map(p=>p.command.operationId)).toEqual(draft.formalOperationIds);
+  if (plan.kind !== "READY") throw Error("PLAN_NOT_READY");
+  const saved = await repo.save(draft, plan.fields, () => true);
+  expect(saved).toMatchObject({ itemId: draft.itemId, operationIds: [draft.operationId] });
+  const pending = await f.core.pending(await f.core.captureContext(tripId));
+  expect(pending.map(({ command }) => [command.command, command.operationId])).toEqual([
+    ["CREATE_SPARSE_FLIGHT", draft.operationId],
+  ]);
+  const recovered = JSON.parse(JSON.stringify(draft));
+  expect(await repo.recover(recovered)).toEqual(saved);
+  expect(await repo.save(recovered, plan.fields, () => true)).toEqual(saved);
+  const restored = flightSegmentFromRead(await repo.readForForm(tripId, draft.itemId));
+  expect(restored).toMatchObject({
+    flightNumberLiteral: "NZ9401",
+    departureDate: "2026-10-29",
+    arrivalDate: "",
+    originCode: "",
+    destinationCode: "",
+  });
+  await expect(repo.save(recovered, { ...plan.fields, flightNumberLiteral: "NZ9402" }, () => true))
+    .rejects.toThrow("LOCAL_MANUAL_DRAFT_FROZEN");
+  await expect(repo.save(recovered, { ...plan.fields, ...formalFields() }, () => true))
+    .rejects.toThrow("LOCAL_MANUAL_DRAFT_FROZEN");
+});
+
+it("retains both original commands when recovering an older date-only flight save", async () => {
+  const f = fixture(), { repo, tripId } = await normalFormalTrip(f);
+  const draft = await repo.createDraft(tripId);
+  const departureDate = "2026-10-29";
+  const fields = { departureDate, flightNumberLiteral: "NZ9401" };
+  const origin = {
+    airportCode: null, name: null, terminal: null, time: coreDateBoundary(departureDate),
+  };
+  const saved = await repo.save(draft, {
+    ...fields, origin, destination: { ...origin, time: { ...origin.time, local_date: null } },
+  }, () => true);
+  const recovered = JSON.parse(JSON.stringify(draft));
+  expect(saved).toMatchObject({ operationIds: draft.formalOperationIds });
+  expect(await repo.recover(recovered)).toEqual(saved);
+  expect(await repo.save(recovered, fields, () => true)).toEqual(saved);
+  const pending = await f.core.pending(await f.core.captureContext(tripId));
+  expect(pending.map(({ command }) => command.command)).toEqual([
+    "CREATE_SPARSE_FLIGHT", "SET_AUTHORED_FLIGHT_DETAILS",
+  ]);
 });

@@ -90,6 +90,7 @@
 
 ## P2 normal save on an existing Trip · 29 November 2026 NZDT
 
+- A fresh manual flight with just a number and departure date uses one existing Sparse Create command. Entered endpoint facts continue to use the authored-details command. Recovery keeps the original operation IDs and still reads older two-command saves. Build694 measured the old two-command path at 46 and 99 seconds from local queue creation on one QA flight. The new path needs paired Shared DEV validation.
 - Standalone P2 reuses normal Account Cloud Sync and the accepted Core Actor/Trip on an existing synchronized Trip. An offline provisional Trip still requires its original local CREATE. A synchronized sparse Item can open on a clean device from its accepted authored state. The Core submit path still owns Item permissions, source rules, CAS and immutable receipts.
 - No new environment switch, endpoint, schema, queue, or proof. At that checkpoint Journey retained its historical client restrictions. Physical Acceptance Phase 01 supersedes that client requirement; R10/N25 DEV still needs a qualified exact Trip and server window. No C0 activation or protected writes. Beta/TestFlight **NO GO**.
 
