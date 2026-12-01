@@ -42,7 +42,11 @@ Beta and TestFlight remain **NO GO**.
   reads. Normal member read and revocation with two accounts still need verification.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
-  backdrop. Native and independent Shared DEV revocation still need verification.
+  backdrop. Trip-linked Import Activity now checks the same persisted denial
+  on cold entry and when the owning sync reports that Trip. A confirmed loss
+  hides the historical batch contents and retires its old actions. Private
+  originals, operation IDs, and cached rows are retained. Native two-account
+  Shared DEV revocation still needs verification.
 - **R13/R14.** One approved Rename and one Waterfront test edge Unlink
   each have their original APPLIED receipt and an independent Shared DEV
   readback. Build691 reopened the same 162-byte original after cold launch,

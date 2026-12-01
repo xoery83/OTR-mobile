@@ -1,3 +1,6 @@
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import {
   isPhotoImportMaterial,
   isV3PhotoImportMaterial,
@@ -58,7 +61,7 @@ export function CaptureProgress({
   onResultsReady,
   onDone,
   activityPositionsRef,
-  isCurrent,
+  isCurrent: isRequestCurrent,
   photoRelevanceCopy,
 }: {
   model: CaptureJobReadModel | null;
@@ -102,6 +105,55 @@ export function CaptureProgress({
   }>();
   const originalRequest = useRef(0);
   const trip = model?.batch.context.tripPrior?.id ?? model?.assignedTripId;
+  const generation = getAccountGeneration();
+  const historyScope = historical && !localOnly && trip && model?.batch.accountId === accountId
+    ? JSON.stringify([accountId, generation, trip, model.batch.jobId, model.batch.batchId])
+    : null;
+  const [historyAccess, setHistoryAccess] = useState({
+    scope: null as string | null,
+    denied: false,
+  });
+  const deniedScope = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!historyScope || !trip) return;
+    if (deniedScope.current === historyScope) {
+      setHistoryAccess({ scope: historyScope, denied: true });
+      return;
+    }
+    let active = true;
+    const current = () => active && generation === getAccountGeneration() &&
+      deniedScope.current !== historyScope;
+    const check = async () => {
+      try {
+        const reader = await readLocalTripDiscoveryRepository();
+        const revoked = await reader.readRevokedTripIds({ accountId, generation });
+        if (current() && revoked.has(trip)) {
+          deniedScope.current = historyScope;
+          setHistoryAccess({ scope: historyScope, denied: true });
+        }
+      } catch {
+        // An unavailable local read is not a confirmed revocation.
+      } finally {
+        if (current()) setHistoryAccess((previous) =>
+          previous.scope === historyScope ? previous : { scope: historyScope, denied: false },
+        );
+      }
+    };
+    const stop = subscribeLedgerOperationalSyncCompletion((event) => {
+      if (event.accountId === accountId && event.generation === generation &&
+          event.journeyIds.includes(trip) && current()) void check();
+    });
+    void check();
+    return () => { active = false; stop(); };
+  }, [accountId, generation, historyScope, trip]);
+  const currentHistoryAction = useCallback(
+    () => (!historyScope || (deniedScope.current !== historyScope &&
+      historyAccess.scope === historyScope && !historyAccess.denied)) &&
+      (isRequestCurrent?.() ?? false),
+    [historyAccess, historyScope, isRequestCurrent],
+  );
+  const isCurrent = historyScope && isRequestCurrent ? currentHistoryAction : isRequestCurrent;
+  const canActOnHistory = () => !historyScope || isCurrent?.();
   const universalScope = model
     ? `${model.batch.accountId}:${model.batch.batchId}:${trip ?? ""}`
     : null;
@@ -121,6 +173,15 @@ export function CaptureProgress({
         : 0;
     restoring.current = position.current.y > 0;
   }, [positionKey, activityPositionsRef]);
+  if (historyScope && (historyAccess.scope !== historyScope || historyAccess.denied)) {
+    const denied = historyAccess.scope === historyScope && historyAccess.denied;
+    return (
+      <UiText accessibilityRole={denied ? "alert" : undefined} accessibilityLiveRegion="polite"
+        style={denied ? styles.error : styles.copy}>
+        {t(denied ? "capture.jobReadError" : "capture.jobLoading")}
+      </UiText>
+    );
+  }
   const page = (direction: number) => {
     const p = position.current;
     p.y = Math.max(
@@ -482,7 +543,7 @@ export function CaptureProgress({
                         )}
                         variant="secondary"
                         disabled={busy || reading}
-                        onPress={() => onRecover(item.inputId)}
+                        onPress={() => { if (canActOnHistory()) onRecover(item.inputId); }}
                       />
                     ) : null}
                     {item.continuesFromJobId ? (
@@ -490,7 +551,7 @@ export function CaptureProgress({
                         label={t("capture.priorJob")}
                         variant="text"
                         disabled={busy || reading}
-                        onPress={() => onOpenJob(item.continuesFromJobId!)}
+                        onPress={() => { if (canActOnHistory()) onOpenJob(item.continuesFromJobId!); }}
                       />
                     ) : null}
                     {item.continuedIn.map((link) => (
@@ -499,7 +560,7 @@ export function CaptureProgress({
                         label={t("capture.nextJob")}
                         variant="text"
                         disabled={busy || reading}
-                        onPress={() => onOpenJob(link.jobId)}
+                        onPress={() => { if (canActOnHistory()) onOpenJob(link.jobId); }}
                       />
                     ))}
                   </View>
@@ -517,7 +578,7 @@ export function CaptureProgress({
         <UiButton
           label={t("capture.progress.retryIntake")}
           disabled={busy || reading}
-          onPress={onRetry}
+          onPress={() => { if (canActOnHistory()) onRetry(); }}
         />
       ) : null}
       {!historical && (!canSelectV3 || detailsOpen) ? (

@@ -11,6 +11,7 @@ import {
 import { createCaptureProcessingRepository } from "@/data/repositories/captureProcessingRepository";
 import { buildCaptureLocalResult } from "@/domain/capture/captureLocalInterpretation";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { randomUUID } from "node:crypto";
 import { CaptureProgress } from "./CaptureProgress";
 import { CaptureActivityList, captureActivityTime } from "./CaptureActivity";
@@ -31,6 +32,10 @@ const state = vi.hoisted(() => ({
   detailsOpen: false,
   legacyPhotoScope: null as string | null,
   original: undefined as unknown,
+  access: undefined as { scope: string | null; denied: boolean } | undefined,
+  layout: [] as (() => (() => void) | undefined)[],
+  readRevokedTrips: vi.fn(),
+  syncListener: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -38,7 +43,13 @@ vi.mock("react", async (original) => ({
     state.universalViews.push(props);
     return createElement("aside");
   },
-  useState: (initial: unknown) => initial === undefined ? [
+  useLayoutEffect: (effect: () => (() => void) | undefined) => state.layout.push(effect),
+  useState: (initial: unknown) => initial && typeof initial === "object" && "denied" in initial ? [
+    state.access ?? initial,
+    (value: typeof state.access | ((previous: typeof state.access) => typeof state.access)) => {
+      state.access = typeof value === "function" ? value(state.access ?? { scope: null, denied: false }) : value;
+    },
+  ] : initial === undefined ? [
     state.original,
     (value: unknown) => { state.original = value; },
   ] : initial === null ? [
@@ -50,6 +61,15 @@ vi.mock("react", async (original) => ({
       state.detailsOpen = typeof value === "function" ? value(state.detailsOpen) : value;
     },
   ],
+}));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: (listener: typeof state.syncListener) => {
+    state.syncListener = listener;
+    return () => { state.syncListener = undefined; };
+  },
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: async () => ({ readRevokedTripIds: state.readRevokedTrips }),
 }));
 vi.mock("./CaptureCustodyDevAction", () => ({ CaptureCustodyDevAction: () => null }));
 vi.mock("./UniversalPhotoRelevanceRow", () => ({
@@ -89,8 +109,21 @@ beforeEach(() => {
   state.detailsOpen = false;
   state.legacyPhotoScope = null;
   state.original = undefined;
+  state.access = undefined;
+  state.layout = [];
+  state.syncListener = undefined;
+  state.readRevokedTrips.mockReset().mockResolvedValue(new Set());
   setUiLocale("en");
 });
+const settleLocalAccess = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+};
+function startLayouts() {
+  const cleanup = state.layout.splice(0).map((effect) => effect());
+  return () => { for (const stop of cleanup) stop?.(); };
+}
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -221,12 +254,18 @@ it("opens locally saved photo and text originals without mounting a processing p
   const tripId = randomUUID();
   state.detailsOpen = false;
   state.buttons = [];
-  renderToStaticMarkup(createElement(CaptureProgress, {
+  const attached = createElement(CaptureProgress, {
     ...view.props,
     historical: true,
     localOnly: false,
     model: { ...model, assignedTripId: tripId },
-  }));
+  });
+  state.layout = [];
+  renderToStaticMarkup(attached);
+  const stop = startLayouts();
+  await settleLocalAccess();
+  renderToStaticMarkup(attached);
+  stop();
   const history = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
   expect(history).toHaveLength(2);
   await history[1].onPress();
@@ -816,6 +855,11 @@ it("keeps intake recovery and unattached batches on the original history flow", 
   expect(renderToStaticMarkup(createElement(CaptureProgress, defaults)))
     .not.toContain("historical-detail");
   const attached = { ...model, assignedTripId: randomUUID() };
+  state.layout = [];
+  renderToStaticMarkup(createElement(CaptureProgress, { ...defaults, model: attached }));
+  const stop = startLayouts();
+  await settleLocalAccess();
+  stop();
   expect(renderToStaticMarkup(createElement(CaptureProgress, { ...defaults, model: attached, canRetry: true })))
     .not.toContain("historical-detail");
   expect(renderToStaticMarkup(createElement(CaptureProgress, { ...defaults, model: attached })))
@@ -849,4 +893,49 @@ it("opens a retained personal original from the hosted historical fallback while
   current = false;
   original.onPress();
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])("retires an attached historical batch after confirmed access loss (cold=%s)", async (cold) => {
+  vi.stubGlobal("__DEV__", false);
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  const f = fixture();
+  const submitted = await f.submit();
+  const original = await f.submissions.reopen(submitted.jobId);
+  const tripId = randomUUID();
+  const accountId = original.batch.accountId;
+  const generation = getAccountGeneration();
+  const model = { ...original, assignedTripId: tripId };
+  const props = {
+    model, historical: true, accountId,
+    busy: false, reading: false, error: false, canRetry: false,
+    onRetry: vi.fn(), onRecover: vi.fn(), onOpenJob: vi.fn(),
+    onActivity: vi.fn(), onNewImport: vi.fn(), isCurrent: () => true,
+  };
+  const draw = () => renderToStaticMarkup(createElement(CaptureProgress, props));
+  if (cold) state.readRevokedTrips.mockResolvedValue(new Set([tripId]));
+  expect(draw()).toContain(t("capture.jobLoading"));
+  const stop = startLayouts();
+  await settleLocalAccess();
+  if (!cold) {
+    expect(draw()).toContain("historical-detail");
+    state.readRevokedTrips.mockRejectedValueOnce(Error("offline"));
+    state.syncListener?.({ accountId, generation, journeyIds: [tripId] });
+    await settleLocalAccess();
+    expect(draw()).toContain("historical-detail");
+    const before = state.readRevokedTrips.mock.calls.length;
+    state.syncListener?.({ accountId: "another-account", generation, journeyIds: [tripId] });
+    state.syncListener?.({ accountId, generation: generation + 1, journeyIds: [tripId] });
+    state.syncListener?.({ accountId, generation, journeyIds: ["another-trip"] });
+    await settleLocalAccess();
+    expect(state.readRevokedTrips).toHaveBeenCalledTimes(before);
+    state.readRevokedTrips.mockResolvedValue(new Set([tripId]));
+    state.syncListener?.({ accountId, generation, journeyIds: [tripId] });
+    await settleLocalAccess();
+  }
+  expect(state.readRevokedTrips).toHaveBeenCalledWith({ accountId, generation });
+  const retired = draw();
+  expect(retired).toContain(t("capture.jobReadError"));
+  expect(retired).not.toContain("historical-detail");
+  stop();
+  expect(state.syncListener).toBeUndefined();
 });
