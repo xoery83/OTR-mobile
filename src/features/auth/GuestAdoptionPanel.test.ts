@@ -169,6 +169,18 @@ it("renders cold recovery as Check status and cancels only through the recovered
   expect(publish).not.toHaveBeenCalled();
   expect(s.prepare).not.toHaveBeenCalled();
 });
+it("opens non-cancellable cold recovery with only the original status action available", async () => {
+  const cancel = vi.fn(), publish = vi.fn(async () => {});
+  props.recoveredAttempt = { targetAccountId: "target", canCancel: false, cancel, publish };
+  expect(render().find((node) => node.props.label === "auth.adoptionCancel")?.props.disabled).toBe(true);
+  press("auth.adoptionCancel");
+  expect(cancel).not.toHaveBeenCalled();
+  expect(props.onCancel).not.toHaveBeenCalled();
+  press("auth.adoptionRetry");
+  await vi.waitFor(() => expect(props.onComplete).toHaveBeenCalledOnce());
+  expect(publish).toHaveBeenCalledOnce();
+  expect(s.prepare).not.toHaveBeenCalled();
+});
 it("offers the original publication recovery when a v2 cancellation loses to publication", async () => {
   const cancel = vi.fn(async () => { throw Error("GUEST_CAPTURE_PUBLICATION_WON"); });
   const publish = vi.fn(async () => {});
