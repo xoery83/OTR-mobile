@@ -1,5 +1,3 @@
-import { useState } from "react";
-import { UpdatesActionContext, type UpdatesAction } from "@/features/updates/UpdatesActionContext";
 import { TripSearchEntry } from "@/features/trip-search/TripSearchEntry";
 import { Tabs, usePathname } from "expo-router";
 
@@ -15,12 +13,11 @@ export default function TabsLayout() {
   useUiLocale();
   const colors = useUiTheme();
   const pathname = usePathname();
-  const [updatesAction, setUpdatesAction] = useState<UpdatesAction | null>(null);
-  const tabs = (
+  return (
     <Tabs
       initialRouteName="trip"
       tabBar={() => (
-        <ExperienceBottomShell visible={bottomBarVisible(pathname)} pathname={pathname} updatesAction={updatesAction} />
+        <ExperienceBottomShell visible={bottomBarVisible(pathname)} pathname={pathname} />
       )}
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
@@ -47,21 +44,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="expenses"
-        listeners={({ navigation }) => ({
-          tabPress: (event) => {
-            if (navigation.isFocused()) event.preventDefault();
-          },
-        })}
-        options={{
-          headerShown: false,
-          tabBarIcon: ({ color }) => (
-            <AppIcon color={color} name="list.bullet.rectangle" />
-          ),
-          title: t("navigation.ledger"),
-        }}
-      />
-      <Tabs.Screen
         name="capture"
         options={{
           headerLeft: () => <GlobalMenu module="CAPTURE" />,
@@ -69,7 +51,6 @@ export default function TabsLayout() {
           title: t("navigation.capture"),
         }}
       />
-      <Tabs.Screen name="updates" options={{ href: null, headerShown: false }} />
       <Tabs.Screen
         name="trip"
         options={{
@@ -80,5 +61,4 @@ export default function TabsLayout() {
       />
     </Tabs>
   );
-  return <UpdatesActionContext.Provider value={setUpdatesAction}>{tabs}</UpdatesActionContext.Provider>;
 }

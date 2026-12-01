@@ -1,3 +1,5 @@
+import type { NavigationState, PartialState } from "expo-router/react-navigation";
+
 // Route identity is navigation intent, never Trip read/write authority.
 export function isExplicitTripDay(params: {
   view?: unknown;
@@ -13,5 +15,108 @@ export function isExplicitTripDay(params: {
   );
 }
 export function isTripWorkspacePath(pathname: string) {
-  return pathname === "/trip" || pathname === "/trip-home";
+  return pathname === "/trip" || pathname === "/trip-home" || pathname === "/trip-day";
+}
+
+type ShellRoute =
+  | NavigationState["routes"][number]
+  | PartialState<NavigationState>["routes"][number];
+type ShellState = {
+  key?: string;
+  index?: number;
+  routeNames?: readonly string[];
+  routes: readonly ShellRoute[];
+};
+
+function routeParams(params: object | undefined) {
+  return params as Readonly<Record<string, unknown>> | undefined;
+}
+
+export function findTripShellNavigator(state?: ShellState): ShellState | undefined {
+  if (state?.routeNames?.includes("(tabs)") || state?.routes.some(({ name }) => name === "(tabs)")) return state;
+  const route = focused(state);
+  return route?.state ? findTripShellNavigator(route.state) : undefined;
+}
+
+function focused(state?: ShellState) {
+  return state?.routes[state.index ?? state.routes.length - 1];
+}
+
+export function isTripSectionPath(pathname: string) {
+  return (
+    pathname === "/trip-day" ||
+    pathname === "/expenses" ||
+    /^\/expenses\/journey\/[^/]+$/.test(pathname) ||
+    pathname === "/updates" ||
+    pathname === "/documents" ||
+    pathname === "/trip-photos"
+  );
+}
+
+// A direct entry has the same parents as a tap. Keep the existing My Trips and
+// Home instances so that a native pop restores their actual scroll and state.
+export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined {
+  const top = focused(state);
+  if (!top) return;
+  const params = routeParams(top.params);
+  const legacyDay = top.name === "trip-home" && params?.view === "day";
+  const homeEntry = top.name === "trip-home" && !legacyDay;
+  const child = focused(top.state);
+  const nestedParams = routeParams((params?.params ?? child?.params) as object | undefined);
+  const ledgerEntry =
+    top.name === "expenses" &&
+    (!child || child.name === "index" || child.name === "journey/[journeyId]");
+  const tripId =
+    top.name === "trip-home" || top.name === "trip-day" || top.name === "updates" ||
+      top.name === "trip-photos" ||
+      (top.name === "documents" && params?.fromTripHome === "1")
+      ? params?.tripId ?? nestedParams?.tripId
+      : ledgerEntry
+        ? params?.journeyId ?? nestedParams?.journeyId
+        : undefined;
+  if (typeof tripId !== "string" || !tripId) return;
+
+  const tabs = state.routes.find((route) => route.name === "(tabs)");
+  const currentTab = focused(tabs?.state);
+  const myTripsParams = { view: "trips" };
+  const tabParams = routeParams(tabs?.params);
+  const myTrips = currentTab
+    ? currentTab.name === "trip" &&
+      !routeParams(currentTab.params)?.tripId &&
+      routeParams(currentTab.params)?.view !== "create"
+    : tabParams?.screen === "trip" &&
+      (tabParams.params as { view?: string } | undefined)?.view === "trips";
+  const tripsState = tabs?.state;
+  const tripTabIndex = tripsState?.routes.findIndex((route) => route.name === "trip") ?? -1;
+  const root: ShellRoute = myTrips && tabs
+    ? tabs
+    : {
+        ...tabs,
+        name: "(tabs)",
+        params: { screen: "trip", params: myTripsParams },
+        state: tripsState && tripTabIndex >= 0
+          ? {
+              ...tripsState,
+              stale: true,
+              index: tripTabIndex,
+              routes: tripsState.routes.map((route, index) =>
+                index === tripTabIndex ? { ...route, params: myTripsParams } : route,
+              ) as PartialState<NavigationState>["routes"],
+            }
+          : undefined,
+      };
+  const home = homeEntry
+    ? top
+    : state.routes.find((route) =>
+        route.name === "trip-home" &&
+        routeParams(route.params)?.view !== "day" &&
+        routeParams(route.params)?.tripId === tripId,
+      ) ?? { name: "trip-home", params: { tripId, view: "home" } };
+  const section = legacyDay ? { name: "trip-day", params } : top;
+  const routes = homeEntry ? [root, home] : [root, home, section];
+  if (
+    routes.length === state.routes.length &&
+    routes.every((route, index) => route === state.routes[index])
+  ) return;
+  return routes;
 }

@@ -1,4 +1,5 @@
-import { Stack } from "expo-router";
+import { TripSectionFrame } from "@/components/TripSectionFrame";
+import { Stack, usePathname } from "expo-router";
 
 import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -7,7 +8,9 @@ import { t } from "@/ui/locale";
 export default function LedgerLayout() {
   useUiLocale();
   const colors = useUiTheme();
-  return (
+  const activePath = usePathname();
+  const pathname = activePath.startsWith("/expenses") ? activePath : "/expenses";
+  const stack = (
     <Stack
       screenOptions={{
         contentStyle: { backgroundColor: colors.background },
@@ -111,4 +114,5 @@ export default function LedgerLayout() {
       />
     </Stack>
   );
+  return <TripSectionFrame pathname={pathname} expand>{stack}</TripSectionFrame>;
 }

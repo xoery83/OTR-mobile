@@ -188,6 +188,13 @@ placeholder destination is exposed yet. This does not change the long-term
 pillar direction above. See BD49 and the Shell S0 contract for this bounded
 implementation and its remaining accepted-Day Native limit.
 
+Within a Trip, the native return hierarchy is My Trips → Trip Home → one
+primary section. Day Feed, Ledger, Updates and Documents use the same
+right-swipe return to their Trip Home. Future Trip Photos follows the same
+hierarchy. Trip Home returns to My Trips. Switching sections through Bottom
+Shell uses a centered expansion so the motion carries no left/right ordering.
+Details and sheets retain their own owning return routes.
+
 BD50 approves My Trips as the unified Trip selection root. Accessible Active
 Trips use separate large photographic cards; Upcoming, undated and Past use
 compact image-bearing rows. Eligible Active cards have a separate Open Today

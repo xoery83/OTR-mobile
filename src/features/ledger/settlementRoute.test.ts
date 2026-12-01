@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-import SettlementRoute from "../../../app/(tabs)/expenses/settlement";
+import SettlementRoute from "../../../app/expenses/settlement";
 
 const navigation = vi.hoisted(() => ({
   root: { key: "root", index: 0, routes: [] as { key: string; name: string }[] },

@@ -1,1 +1,1 @@
-export { default } from "../(tabs)/expenses/expense/[id]";
+export { default } from "../expenses/expense/[id]";

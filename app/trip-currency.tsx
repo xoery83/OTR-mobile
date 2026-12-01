@@ -1,1 +1,1 @@
-export { default } from "./(tabs)/expenses/settings";
+export { default } from "./expenses/settings";

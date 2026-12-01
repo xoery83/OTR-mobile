@@ -7,7 +7,7 @@ import {
   StackActions,
 } from "expo-router/build/react-navigation/routers/StackRouter";
 import RootLayout from "../../../app/_layout";
-import LedgerLayout from "../../../app/(tabs)/expenses/_layout";
+import LedgerLayout from "../../../app/expenses/_layout";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(node: ReactNode): string;
@@ -43,8 +43,16 @@ vi.mock("expo-router", async () => {
     ThemeProvider: content,
     DarkTheme: { colors: {} },
     DefaultTheme: { colors: {} },
+    useNavigationContainerRef: () => ({}),
+    usePathname: () => "/expenses",
   };
 });
+vi.mock("@/components/TripSectionFrame", () => ({
+  TripSectionFrame: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("expo-router/react-navigation", () => ({
+  CommonActions: { reset: vi.fn() },
+}));
 vi.mock("react-native", () => ({ useColorScheme: () => "light" }));
 vi.mock("@tanstack/react-query", () => ({
   QueryClient: class {},
