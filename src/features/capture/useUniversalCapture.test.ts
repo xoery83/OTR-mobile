@@ -687,3 +687,40 @@ it("does not allow a disabled Start while passive Task identity is still unresol
   expect(h.start).not.toHaveBeenCalled();
   expect(h.stageV3).not.toHaveBeenCalled();
 });
+
+
+it.each(
+  (["capability", "execution"] as const).flatMap((phase) =>
+    (["network", 401, 403, 503] as const).map((failure) => [phase, failure] as const)),
+)(
+  "drops a queued V3 Analyze when its passive %s read fails with %s",
+  async (phase, failure) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+    let rejectRead!: (error: Error) => void;
+    const pending = () => new Promise<never>((_resolve, reject) => { rejectRead = reject; });
+    const capability = vi.fn().mockResolvedValue({ localFirst: true, existing: null });
+    const read = vi.fn().mockResolvedValue(null);
+    if (phase === "capability") capability.mockImplementationOnce(pending);
+    else read.mockImplementationOnce(pending);
+    h.transport.mockReturnValue({
+      localFirstCapability: capability,
+      readLocalFirstExecution: read,
+    });
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(Harness().canStartDuringRead).toBe(true);
+    await Harness().start();
+    rejectRead(failure === "network"
+      ? new ApiClientError("status response lost", "network")
+      : new ApiClientError("status rejected", "http", failure));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.stageV3).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+    expect(Harness().unavailable).toBe(true);
+    expect(Harness().busy).toBe(false);
+    // A later explicit read recovers the same batch without reviving the old click.
+    await Harness().recover();
+    expect(h.stageV3).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+  },
+);
