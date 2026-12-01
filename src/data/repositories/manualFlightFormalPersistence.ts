@@ -13,7 +13,7 @@ import {
 } from "@/domain/trip/tripCoreV2Temporal";
 import { emptyCoreBoundary, sparseFlightPatchSchema } from "@/domain/trip/tripCoreSparseFields";
 import { authoredFlightDetailsSchema } from "@/domain/trip/authoredFlightDetails";
-import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
+import { corePayloadSchemas, validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
@@ -331,8 +331,6 @@ export function createFormalManualFlightPersistence(
       ...wanted,
     );
     if (!rows.length) return null;
-    if (rows.length !== 2 && draft.expectedRevision === undefined)
-      throw Error("MANUAL_FLIGHT_FORMAL_RETRY_MISMATCH");
     const commands: Command[] = [];
     for (let index = 0; index < rows.length; index++) {
       const row = rows.find((r) => r.operation_id === wanted[index]);
@@ -631,6 +629,7 @@ export function createFormalManualFlightPersistence(
         };
         const prior = await retained(ctx, draft);
         if (prior) {
+          const create = prior.find((c) => c.command === "CREATE_SPARSE_FLIGHT");
           const details = prior.find((c) => c.command === "SET_AUTHORED_FLIGHT_DETAILS");
           const supplied = authoredFlightDetailsSchema.parse({
             flightNumberLiteral: fields.flightNumberLiteral,
@@ -653,6 +652,15 @@ export function createFormalManualFlightPersistence(
           const opened = states.get(draft);
           if (opened?.attempt && opened.attempt.fields !== normalized)
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
+          if (create && !details) {
+            const sparse = corePayloadSchemas.CREATE_SPARSE_FLIGHT.parse(create.payload);
+            if (
+              fields.origin || fields.destination ||
+              sparse.flightNumberLiteral !== fields.flightNumberLiteral ||
+              sparse.departureDate !== fields.departureDate
+            )
+              throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
+          }
           if (details && !Object.hasOwn(details.payload as object, "patch") && json(details.payload) !== json(supplied))
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
           if (!opened?.attempt &&
@@ -753,7 +761,9 @@ export function createFormalManualFlightPersistence(
                     participation,
                   },
                 },
-                { command: "SET_AUTHORED_FLIGHT_DETAILS", payload: details },
+                ...(fields.origin || fields.destination
+                  ? [{ command: "SET_AUTHORED_FLIGHT_DETAILS", payload: details }]
+                  : []),
               ]
             : [
                 { command: "SET_AUTHORED_FLIGHT_DETAILS", payload: details },
