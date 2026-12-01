@@ -13,7 +13,7 @@ it("opens a selected Home from My Trips with one native push", () => {
   });
 });
 
-it.each(["/trip-day", "/expenses", "/updates", "/documents"])(
+it.each(["/trip-day", "/expenses", "/updates"])(
   "returns from %s to the existing Home without pushing another copy",
   (pathname) => {
     openTripHome("a", pathname);

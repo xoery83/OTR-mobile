@@ -284,7 +284,8 @@ export function newUiDebt(
 // Owner-approved representative UI roots. Relative/component imports expand coverage
 // automatically, so adding a child cannot silently restore baseline debt.
 export const representativeRoots = [
-  "app/documents.tsx",
+  "app/documents/_layout.tsx",
+  "app/documents/index.tsx",
   "app/document-search.tsx",
   "app/document-detail.tsx",
   "src/features/documents/ImportDocuments.tsx",

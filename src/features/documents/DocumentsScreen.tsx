@@ -28,7 +28,7 @@ import {
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -46,9 +46,8 @@ import {
   type ActivityView,
 } from "@/features/capture/ImportActivityList";
 import { CaptureActivity } from "@/features/capture/CaptureActivity";
-import { NavigationContextTitle } from "@/components/navigationChrome";
 import { AppIcon } from "@/components/AppIcon";
-import { GlobalMenu } from "@/components/GlobalMenu";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetHeader } from "@/components/SheetHeader";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
@@ -109,9 +108,11 @@ const icons = {
   FILE: "doc",
 } as const;
 
-export default function DocumentsScreen({
-  searchOnly = false,
-}: { searchOnly?: boolean } = {}) {
+type DocumentsScreenProps =
+  | { searchOnly: true; onClose?: never }
+  | { searchOnly?: false; onClose: () => void };
+
+export default function DocumentsScreen(props: DocumentsScreenProps) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -120,21 +121,18 @@ export default function DocumentsScreen({
     <DocumentsWorkspace
       key={generation}
       generation={generation}
-      searchOnly={searchOnly}
+      {...props}
     />
   );
 }
 function DocumentsWorkspace({
   generation,
   searchOnly,
-}: {
-  generation: number;
-  searchOnly: boolean;
-}) {
+  onClose,
+}: DocumentsScreenProps & { generation: number }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
-  const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const stackTabs = width / fontScale < 310;
   const params = useLocalSearchParams<{
@@ -144,7 +142,6 @@ function DocumentsWorkspace({
   }>();
   const navigation = useNavigation<{ setParams(params: { tripId: string }): void }>();
   const fromTripHome = params.fromTripHome === "1";
-  const showBack = searchOnly || fromTripHome;
   const { workingTrip, switchTrip } = useTripView();
   const tripId =
     typeof params.tripId === "string" && params.tripId
@@ -340,32 +337,22 @@ function DocumentsWorkspace({
       if (active()) setChooseError(true);
     }
   };
-  return (
-    <SafeAreaView
-      edges={collapsed && !showBack && tab !== "ACTIVITY" ? ["top"] : []}
-      style={styles.body}
-    >
-      <Stack.Screen
-        options={{
-          headerShown: showBack || !collapsed || tab === "ACTIVITY",
-          headerBackVisible: showBack,
-          title: t(searchOnly ? "documents.searchTitle" : "tripHome.documents"),
-          headerTitle: () => (
-            <NavigationContextTitle
-              title={t(
-                searchOnly
-                  ? "documents.searchTitle"
-                  : tab === "ACTIVITY" && collapsed
-                    ? "documents.activityTab"
-                    : "tripHome.documents",
-              )}
-            />
-          ),
-        }}
-      />
-      {!showBack && (!collapsed || tab === "ACTIVITY") ? (
-        <GlobalMenu module="TRIP" journeyId={tripId} nativeToolbar />
-      ) : null}
+  const searchAction = !collapsed && tab !== "ACTIVITY" ? {
+    icon: "magnifyingglass" as const,
+    label: t("documents.searchTitle"),
+    onPress: () => {
+      if (!active()) return;
+      router.push({
+        pathname: "/document-search",
+        params: {
+          ...(tripId ? { tripId } : {}),
+          scope: tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP",
+        },
+      });
+    },
+  } : undefined;
+  const content = (
+    <View style={styles.body}>
       {showImportActivitySourceFilter && !searchOnly && tab === "ACTIVITY" && collapsed ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -374,26 +361,6 @@ function DocumentsWorkspace({
           >
             {t(`activity.source.${activitySource}`)}
           </Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      ) : null}
-      {!searchOnly && !collapsed && tab !== "ACTIVITY" ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="magnifyingglass"
-            tintColor={colors.accent}
-            separateBackground
-            accessibilityLabel={t("documents.searchTitle")}
-            onPress={() => {
-              if (active())
-                router.push({
-                  pathname: "/document-search",
-                  params: {
-                    ...(tripId ? { tripId } : {}),
-                    scope: tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP",
-                  },
-                });
-            }}
-          />
         </Stack.Toolbar>
       ) : null}
       {!searchOnly && !collapsed ? (
@@ -493,7 +460,7 @@ function DocumentsWorkspace({
                       if (active())
                         router.push({ pathname: "/import-plans", params: { jobId } });
                     }}
-                    onHide={() => router.back()}
+                    onHide={onClose}
                     onReturn={() => {
                       setTab("TRIP");
                       pager.current?.setPage(0);
@@ -531,7 +498,7 @@ function DocumentsWorkspace({
                       addedFileVersion={addedFileVersion}
                       bottomPadding={
                         tab === name && canAddFiles
-                          ? insets.bottom + visual.bottomShell.height + visual.space.heading
+                          ? visual.bottomShell.height + visual.space.heading
                           : 0
                       }
                       visible={focused && tab === name}
@@ -556,8 +523,8 @@ function DocumentsWorkspace({
           style={[
             styles.addFiles,
             {
-              bottom: insets.bottom + visual.space.heading,
-              right: Math.max(insets.right, visual.space.page),
+              bottom: visual.space.heading,
+              right: visual.space.page,
             },
           ]}
         >
@@ -613,7 +580,26 @@ function DocumentsWorkspace({
           </ScrollView>
         </SafeAreaView>
       </Modal>
-    </SafeAreaView>
+    </View>
+  );
+
+  if (searchOnly) {
+    return (
+      <>
+        <Stack.Screen options={{ title: t("documents.searchTitle"), headerBackVisible: true }} />
+        {content}
+      </>
+    );
+  }
+
+  return (
+    <SheetRoutePanel
+      title={t(tab === "ACTIVITY" && collapsed ? "documents.activityTab" : "tripHome.documents")}
+      action={searchAction}
+      ownsScroll
+    >
+      {content}
+    </SheetRoutePanel>
   );
 }
 function DocumentDirectory({

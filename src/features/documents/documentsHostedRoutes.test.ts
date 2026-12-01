@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import DocumentsLayout from "../../../app/documents/_layout";
+import DocumentsRoute from "../../../app/documents";
 import DocumentsSearchFiltersRoute from "../../../app/documents-search-filters";
 import DocumentsTripPickerRoute from "../../../app/documents-trip-picker";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -7,6 +9,7 @@ import { openDocumentsTripPicker, releaseDocumentsTripPicker } from "./documents
 
 const qa = vi.hoisted(() => ({
   close: vi.fn<(action: () => void) => void>(),
+  requestClose: vi.fn(),
   useState: vi.fn(),
   invocation: "",
   exitPending: false,
@@ -25,6 +28,7 @@ vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ invocation: qa.in
 vi.mock("react-native", () => ({ StyleSheet: { create: (value: unknown) => value }, View: "View" }));
 vi.mock("@/components/SheetHost", () => ({
   useSheetMotion: () => ({
+    requestClose: qa.requestClose,
     exitPending: qa.exitPending,
     isExitPending: () => qa.exitPending,
     getExitAttempt: () => qa.exitAttempt,
@@ -32,6 +36,8 @@ vi.mock("@/components/SheetHost", () => ({
   }),
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
+vi.mock("@/components/SheetRouteLayout", () => ({ SheetRouteLayout: "SheetRouteLayout" }));
+vi.mock("./DocumentsScreen", () => ({ default: "DocumentsScreen" }));
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "SheetScrollView" }));
 vi.mock("@/components/TripChoiceRow", () => ({
   TripChoiceRow: "TripChoiceRow",
@@ -54,6 +60,17 @@ afterEach(() => {
   qa.exitPending = false;
   qa.exitAttempt = 0;
   vi.resetAllMocks();
+});
+
+it("hosts the Documents directory in the immersive sheet and closes through the host", () => {
+  expect(DocumentsLayout()).toMatchObject({
+    type: "SheetRouteLayout",
+    props: { immersive: true },
+  });
+  const screen = DocumentsRoute();
+  expect(screen.type).toBe("DocumentsScreen");
+  screen.props.onClose();
+  expect(qa.requestClose).toHaveBeenCalledTimes(1);
 });
 
 it("applies filters only through a successful Done close for the current search", () => {

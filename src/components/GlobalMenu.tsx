@@ -1,5 +1,4 @@
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
-import { openTripSection } from "./openTripSection";
 import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
 import {
   readTripPreparationSetupRepository,
@@ -243,7 +242,7 @@ export function GlobalMenu({
               currentReturn.current === returnLease &&
               generation === getAccountGeneration()
             )
-              openTripSection(pathname, {
+              router.push({
                 pathname: "/documents",
                 params: { tripId: tripContextId!, scope: "TRIP", fromTripHome: "1" },
               });

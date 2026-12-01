@@ -134,6 +134,7 @@ screens may show Journey context; detail/task screens use native Back and minima
 task actions. Use `bottomBarVisibility` to keep the shell off detail routes. Trip sections
 share the native return hierarchy and centered shell transition defined in
 [Product](../PRODUCT.md#approved-long-term-navigation-direction).
+Documents uses the immersive Members sheet shell and closes to its opener.
 Do not introduce a second top bar or repeat Journey selection on deep pages.
 
 `SheetHeader` owns existing sheet titles, action targets, disabled state and

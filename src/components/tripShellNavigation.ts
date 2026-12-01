@@ -59,7 +59,6 @@ export function isTripSectionPath(pathname: string) {
     pathname === "/expenses" ||
     /^\/expenses\/journey\/[^/]+$/.test(pathname) ||
     pathname === "/updates" ||
-    pathname === "/documents" ||
     pathname === "/trip-photos"
   );
 }
@@ -83,8 +82,7 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
     (ledgerPage === "index" || ledgerPage === "journey/[journeyId]");
   const tripId =
     (top.name === "trip-home" || top.name === "trip-day" || top.name === "updates" ||
-      top.name === "trip-photos" || legacyTrip ||
-      (top.name === "documents" && params?.fromTripHome === "1")) && claimedTrip
+      top.name === "trip-photos" || legacyTrip) && claimedTrip
       ? params?.tripId ?? nestedParams?.tripId
       : ledgerEntry
         ? params?.journeyId ?? nestedParams?.journeyId

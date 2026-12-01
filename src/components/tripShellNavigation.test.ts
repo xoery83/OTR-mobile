@@ -25,7 +25,6 @@ const sections = [
   { name: "trip-day", params: { tripId: "a", date: "2026-12-02", zone: "" } },
   { name: "expenses", state: { routes: [{ name: "index", params: { journeyId: "a" } }] } },
   { name: "updates", params: { screen: "index", params: { tripId: "a" } } },
-  { name: "documents", params: { tripId: "a", fromTripHome: "1", scope: "TRIP" } },
   { name: "trip-photos", params: { tripId: "a" } },
 ];
 
@@ -60,6 +59,7 @@ it("keeps unrelated global, detail, and sheet navigation in its owning history",
   for (const route of [
     { name: "updates" },
     { name: "documents", params: { tripId: "a" } },
+    { name: "documents", params: { tripId: "a", fromTripHome: "1", scope: "TRIP" } },
     { name: "expenses", state: { routes: [{ name: "new", params: { journeyId: "a" } }] } },
     { name: "trip-photos-sheet", params: { tripId: "a" } },
     { name: "p1-detail", params: { tripId: "a" } },
@@ -83,7 +83,7 @@ it("finds the primary stack inside Expo Router's outer slot", () => {
 it("native Stack POP walks the two retained keys after repeated section replacements", async () => {
   const { StackActions, StackRouter } = await import("expo-router/build/react-navigation/routers/StackRouter");
   const options = {
-    routeNames: ["(tabs)", "trip-home", ...sections.map(({ name }) => name)],
+    routeNames: ["(tabs)", "trip-home", "documents", ...sections.map(({ name }) => name)],
     routeParamList: {},
     routeGetIdList: {},
   };
@@ -100,8 +100,12 @@ it("native Stack POP walks the two retained keys after repeated section replacem
   dispatch(StackActions.push("trip-day", sections[0].params));
   dispatch(StackActions.replace("expenses", { journeyId: "a" }));
   dispatch(StackActions.replace("updates", { tripId: "a" }));
-  dispatch(StackActions.replace("documents", { tripId: "a", fromTripHome: "1" }));
-  expect(state.routes.map(({ name }) => name)).toEqual(["(tabs)", "trip-home", "documents"]);
+  const updatesKey = state.routes[state.index].key;
+  dispatch(StackActions.push("documents", { tripId: "a", fromTripHome: "1" }));
+  expect(state.routes.map(({ name }) => name)).toEqual(["(tabs)", "trip-home", "updates", "documents"]);
+  expect(tripShellBackStack(state)).toBeUndefined();
+  dispatch(StackActions.pop());
+  expect(state.routes[state.index].key).toBe(updatesKey);
   dispatch(StackActions.pop());
   expect(state.routes[state.index].key).toBe(homeKey);
   dispatch(StackActions.pop());

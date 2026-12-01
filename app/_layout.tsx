@@ -206,10 +206,13 @@ export default function RootLayout() {
             <Stack.Screen name="updates" options={tripSectionOptions} />
             <Stack.Screen
               name="documents"
-              options={({ route }) => ({
-                ...(route.params && "fromTripHome" in route.params ? tripSectionOptions : {}),
-                headerShown: true,
-              })}
+              options={{
+                presentation: "transparentModal",
+                animation: "none",
+                contentStyle: { backgroundColor: colors.transparent },
+                gestureEnabled: false,
+                orientation: "all",
+              }}
             />
             <Stack.Protected guard={hostedTripCreateEnabled}>
               <Stack.Screen
