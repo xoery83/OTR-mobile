@@ -81,3 +81,22 @@ it("does not present a code when the Account changes during authorized delivery"
   expect(f.delivery).toHaveBeenCalledOnce();
   expect(present).not.toHaveBeenCalled();
 });
+
+it("keeps link management busy until automatic sharing completes", async () => {
+  const f = await fixture();
+  const sharing = Promise.withResolvers<void>();
+  const present = vi.fn(() => sharing.promise);
+  const phases: string[] = [];
+  const unsubscribe = f.controller.subscribe(() => phases.push(f.controller.getSnapshot().phase));
+  const issue = f.controller.issueAndShare(() => true, present);
+  try {
+    await vi.waitFor(() => expect(present).toHaveBeenCalledOnce());
+    expect(f.controller.getSnapshot().phase).toBe("BUSY");
+    expect(phases).not.toContain("READY");
+  } finally {
+    unsubscribe();
+    sharing.resolve();
+    await issue;
+  }
+  expect(f.controller.getSnapshot().phase).toBe("READY");
+});
