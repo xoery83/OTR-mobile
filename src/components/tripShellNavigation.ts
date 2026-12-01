@@ -42,6 +42,17 @@ function focused(state?: ShellState) {
   return state?.routes[state.index ?? state.routes.length - 1];
 }
 
+export function hasTripQuickAddParent(state: ShellState | undefined, tripId: string) {
+  if (!state) return false;
+  const index = state.index ?? state.routes.length - 1;
+  const parent = state.routes[index - 1];
+  return (
+    state.routes[index]?.name === "trip-item-expense" &&
+    (parent?.name === "trip-home" || parent?.name === "trip-day") &&
+    routeParams(parent.params)?.tripId === tripId
+  );
+}
+
 export function isTripSectionPath(pathname: string) {
   return (
     pathname === "/trip-day" ||

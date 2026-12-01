@@ -59,7 +59,7 @@ describe("New Expense compact presentation", () => {
   it("returns a saved Trip quick-add expense to its existing Home", () => {
     const source = readFileSync(new URL("./LedgerExpenseEntryScreen.tsx", import.meta.url), "utf8");
     expect(source).toMatch(
-      /reportLocalOutcome\(saved\.journeyId, saveGeneration, saved\.id\);\s*if \(router\.canGoBack\(\)\) router\.back\(\);\s*else\s*router\.replace\(\{\s*pathname: "\/trip-home"/,
+      /reportLocalOutcome\(saved\.journeyId, saveGeneration, saved\.id\);\s*if \(navigation\.isFocused\(\)\) \{\s*if \(hasTripQuickAddParent\(navigation\.getState\(\), saved\.journeyId\)\) router\.back\(\);\s*else\s*router\.replace\(\{\s*pathname: "\/trip-home"/,
     );
   });
 

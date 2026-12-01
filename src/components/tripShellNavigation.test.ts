@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { findTripShellNavigator, isExplicitTripDay, isTripWorkspacePath, tripShellBackStack } from "./tripShellNavigation";
+import { findTripShellNavigator, hasTripQuickAddParent, isExplicitTripDay, isTripWorkspacePath, tripShellBackStack } from "./tripShellNavigation";
 it("cold and warm root entry stays My Trips unless a Day intent is explicit", () => {
   for (const params of [{}, { tripId: "a" }, { view: "home" }, { view: "trips" }])
     expect(isExplicitTripDay(params)).toBe(false);
@@ -140,4 +140,13 @@ it("anchors an explicitly requested Ledger journey before the child navigator mo
   expect(tripShellBackStack({ routes: [trips, ledger] })).toEqual([trips, {
     name: "trip-home", params: { tripId: "a", view: "home" },
   }, ledger]);
+});
+
+it("only pops Quick Add to an actual Home or Day for the saved Trip", () => {
+  const form = { name: "trip-item-expense", params: { journeyId: "a" } };
+  expect(hasTripQuickAddParent({ routes: [trips, home, form] }, "a")).toBe(true);
+  expect(hasTripQuickAddParent({ routes: [trips, home, sections[0], form] }, "a")).toBe(true);
+  expect(hasTripQuickAddParent({ routes: [trips, form] }, "a")).toBe(false);
+  expect(hasTripQuickAddParent({ routes: [trips, home, form] }, "another")).toBe(false);
+  expect(hasTripQuickAddParent({ index: 1, routes: [trips, home, form] }, "a")).toBe(false);
 });
