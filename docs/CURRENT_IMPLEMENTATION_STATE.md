@@ -18,23 +18,15 @@ the execution record. The independently read integration baseline is GitHub
 Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
 Beta and TestFlight remain **NO GO**.
 
-- **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
-  original receipt, independent Shared DEV readback and cold reopen for the
-  one-Trip fixture. Attachment and draft recovery has targeted local coverage
-  and still needs the normal App and Shared DEV run. Build693 preserves the
-  original isolated pending publication and offers its recovery from My Trips.
-  Guest now uses the existing Import composer, on-device Capture workspace,
-  Activity and original preview. A local Trip stays a prior. The mixed
-  repository regression covers a cold database reopen and Account transition.
-  Build698 durably saved the original photo and text from the normal Trip
-  Quick Add. Build699 reopened the original batch cold through My Trips and
-  retained a separate composer draft. The shared composer now keeps immediate
-  progress on its own route, and Activity only reads the existing analysis.
-  Standalone, never-dispatched Guest Capture uses the same local private restore
-  and Session install. Build700 displayed the exact original text and photo and
-  restored the unsent draft after cold launch. Build702 corrected the QA client
-  configuration, but the device could not connect to the DEV Auth endpoint.
-  Real sign-in and readback of this combined workspace remain open.
+- **R05 supported mixed Guest adoption passed.** Build705 used ordinary
+  Resend verification and published once. The original v2 PUBLISHED receipt
+  and CAPTURE_RESTORED were verified on device. After cold launch, My Trips
+  reopened the same Trip and the original photo, text, and unsent private
+  draft. Original bytes and the seven recovery checkpoints matched. An
+  independent Shared DEV read-only transaction confirmed the exact receipt
+  hash, Trip and one linked Owner. The older isolated UNKNOWN publication
+  remains on its original operation. See the Beta queue's Build705 Native
+  and independent readbacks for scope.
 - **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
   and writes SQLite migration 80 in the current Guest workspace. Normal login
   accounts for that draft in the existing local target binding or published v2
@@ -64,7 +56,7 @@ Beta and TestFlight remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
-- **R22/R23 default DEV Account metering (source candidate).** Ordinary V3
+- **R22/R23 default DEV Account metering (Main PR #71).** Ordinary V3
   Form and Universal use the same existing CP15 Account allowance across
   authorized Trips. The independent candidate removes manual default grants,
   standing CREATE policy and the fixed Account/Trip mount. Active or expired
