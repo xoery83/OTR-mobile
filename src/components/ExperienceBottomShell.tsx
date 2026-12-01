@@ -313,7 +313,7 @@ export function ExperienceBottomShell({
           key="home"
           accessibilityRole="button"
           accessibilityLabel={t(shellTripId ? "shell.home" : "dayFeed.myTrips")}
-          accessibilityHint={t("shell.openMyTrips")}
+          accessibilityHint={shellTripId ? undefined : t("shell.openMyTrips")}
           accessibilityState={{ selected: isTripWorkspacePath(pathname) && !isDay }}
           onPress={openMyTrips}
           style={[

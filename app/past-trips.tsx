@@ -32,9 +32,9 @@ export default function PastTripsRoute() {
         onOpen={(id) => {
           if (generation !== getAccountGeneration()) return;
           switchTrip(id, generation);
-          router.navigate({
-            pathname: "/trip",
-            params: { tripId: id, date: "", zone: "", view: "home" },
+          router.push({
+            pathname: "/trip-home",
+            params: { tripId: id, view: "home" },
           });
         }}
         onKnownTrip={unusedAction}
