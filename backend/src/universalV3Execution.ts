@@ -36,8 +36,10 @@ import {
 import { createSupabaseDevGateway } from "./supabaseGateway";
 import { isNormalAccount } from "./authAccountQualification";
 import { persistenceDigest } from "./externalIntegrationPersistence";
+import { createModelTaskPgConnection } from "./tripCoreV2PgConnection";
+import { createUniversalTaskPersistenceGateway, universalProviderPgTransaction } from "./universalPg";
 import type { UniversalProviderCustody } from "./universalDeepSeekProvider";
-import type { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
+import { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
 import type { Task } from "../../src/domain/intelligence/persistence";
 
 type Scope = { accountId: string; tripId: string; analysisId: string };
@@ -60,10 +62,11 @@ export function createUniversalV3Execution(deps: {
     write: boolean,
   ): Promise<{
     assertCurrent(): Promise<void>;
+    assertFormBillingCurrent?(): void;
     selectProvider?(): Promise<z.infer<typeof universalContinuousSelectionSchema>>;
     persistence?: Pick<
       Persistence,
-      "gateway" | "connection" | "environment" | "costGuardEnabled"
+      "gateway" | "connection" | "environment" | "costGuardEnabled" | "formScope"
     >;
   }>;
   send?: ReturnType<typeof createFlightHttpsSend>;
@@ -183,7 +186,8 @@ export function createUniversalV3Execution(deps: {
     async formAvailable(scope: Scope, request: Request, form: UniversalV3Form, authorize: AuthorizeV3Form) {
       const { ownership } = await current(scope, request, true);
       if (ownership.persistence?.costGuardEnabled !== true ||
-          !ownership.selectProvider) return false;
+          !ownership.selectProvider || !ownership.assertFormBillingCurrent) return false;
+      ownership.assertFormBillingCurrent();
       await authorize(form);
       return Boolean((await ownership.selectProvider()).priceScheduleId);
     },
@@ -209,13 +213,18 @@ export function createUniversalV3Execution(deps: {
         (previous?.task.work_disposition === "UNKNOWN" ||
           persistence?.costGuardEnabled !== true ||
           !owner.ownership.selectProvider ||
+          !owner.ownership.assertFormBillingCurrent ||
           !authorizeForm)
       )
         return;
       const ordinaryProvider = formAssist ? undefined : deps.ordinaryProvider;
       const assertCurrent = async () => {
         await owner.ownership.assertCurrent();
-        if (form) await authorizeForm!(form);
+        if (form) {
+          owner.ownership.assertFormBillingCurrent!();
+          await authorizeForm!(form);
+          owner.ownership.assertFormBillingCurrent!();
+        }
       };
       const status = await deps.intake.read(scope);
       if (!status || status.missingFiles.length) return;
@@ -500,6 +509,8 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   // The retained reader only needs the authenticated, pinned store.
   const decodersReady = Boolean(providerKey()) && await universalV3DecodersPresent();
   const readOnly = !decodersReady;
+  const formBilling = decodersReady ? config.formBilling : undefined;
+  const taskConnection = formBilling && createModelTaskPgConnection(formBilling.taskPg);
   const gateway = createSupabaseDevGateway({
     url: env.OTR_DEV_SUPABASE_URL!,
     publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
@@ -554,22 +565,62 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
         const token = /^Bearer ([^\s]+)$/i.exec(
           request.headers.get("Authorization") ?? "",
         )?.[1];
+        const assertCurrent = async () => {
+          if (closed || !token || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3")
+            throw Error("UNIVERSAL_AUTH_REQUIRED");
+          const user = await gateway.validateAccessToken(token);
+          const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
+          if (
+            user?.id !== scope.accountId ||
+            !isNormalAccount(user) ||
+            !(await allowed.call(gateway, scope.accountId, scope.tripId)) ||
+            closed
+          )
+            throw Error("UNIVERSAL_AUTH_REJECTED");
+          const retained = await check();
+          if (retained.ino !== before.ino || retained.dev !== before.dev)
+            throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
+        };
+        if (!formBilling || !taskConnection || !write) return { assertCurrent };
+        const assertBilling = () => {
+          formBilling.assertCurrent();
+          if (
+            closed || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3" ||
+            env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT !== "enabled" || !providerKey()
+          ) throw Error("UNIVERSAL_FORM_BILLING_CLOSED");
+        };
+        const assertBillableActor = async () => {
+          await assertCurrent();
+          assertBilling();
+        };
         return {
-          async assertCurrent() {
-            if (closed || !token || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3")
-              throw Error("UNIVERSAL_AUTH_REQUIRED");
-            const user = await gateway.validateAccessToken(token);
-            const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
-            if (
-              user?.id !== scope.accountId ||
-              !isNormalAccount(user) ||
-              !(await allowed.call(gateway, scope.accountId, scope.tripId)) ||
-              closed
-            )
-              throw Error("UNIVERSAL_AUTH_REJECTED");
-            const retained = await check();
-            if (retained.ino !== before.ino || retained.dev !== before.dev)
-              throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
+          assertCurrent,
+          assertFormBillingCurrent: assertBilling,
+          async selectProvider() {
+            await assertBillableActor();
+            const raw = await universalProviderPgTransaction(taskConnection, true, async (lease) =>
+              (await lease.query(
+                "SELECT public.universal_import_select_v3($1::uuid,$2::uuid,$3) AS selection",
+                [scope.accountId, scope.tripId, formBilling.integrationId],
+              )).rows[0]?.selection,
+            scope);
+            const selection = universalContinuousSelectionSchema.strip().parse(raw);
+            if (!selection.priceScheduleId || selection.integrationId !== formBilling.integrationId)
+              throw Error("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
+            return selection;
+          },
+          persistence: {
+            connection: taskConnection,
+            gateway: createUniversalTaskPersistenceGateway(
+              taskConnection, scope.accountId, assertBillableActor,
+              { costGuardEnabled: true, assertOpen: assertBilling, formScope: scope },
+            ),
+            costGuardEnabled: true,
+            formScope: scope,
+            environment: (key: string) => {
+              assertBilling();
+              return env[key];
+            },
           },
         };
       },

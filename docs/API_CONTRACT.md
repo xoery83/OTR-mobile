@@ -68,13 +68,25 @@ and Flight lookup remain compatible with existing clients.
 **Integration Delta.** The form does not automatically rebuild an abandoned
 editor or repick its local materials. Recovery after close uses the original
 sources and unchanged draft under an explicit Analyze.
-The existing metered runtime needs its current priced
-account grant and configured Universal persistence. The ordinary V3 runtime
-by itself has no paid port. The tracked sustained SQL requires a linked
-Owner and a qualifying v2 Trip CREATE receipt. Native refuses to send bytes
-when the metered capability declines. Release qualification must preserve
-a purpose-aware Reader through rollback and verify the existing ledger with
-real PostgreSQL before the first marked DEV request.
+The ordinary V3 loader uses optional `formBilling` in its existing pinned
+runtime mount. It contains the existing Model Task database connection and
+Universal integration ID. The mount must identify the original hosted DEV
+project. The Form path always meters, even when generic V3 has its diagnostic
+cost bypass, and uses the original priced selection, account grant, holds,
+settlement and independent receipts. Generic Import and Flight lookup keep
+their current runtime selection. The existing Universal transport stop
+continues to close Form dispatch. The legacy global form/flight switch
+is independent.
+
+The narrow SQL candidate adds an exact, transaction-local form Actor/Trip
+branch to the existing Meter policy. It checks current linked Owner and
+removal denial, keeps the existing standing policy and priced grant, and
+allows a Trip with no historical v2 CREATE receipt. It grants no privileges
+and does not change the unmarked Source or Meter path. Before first DEV
+use, qualify the current catalog preimage and rollback, the active cost
+schedule and available budget. A compatible reader must survive rollback
+after any accepted form intake.
+
 
 ## Universal existing Task context and Native consumer candidate — 24 October 2026
 

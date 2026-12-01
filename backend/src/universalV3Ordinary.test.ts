@@ -10,6 +10,8 @@ import { createUniversalV3Execution, loadUniversalV3Runtime } from "./universalV
 import * as persistenceHost from "./universalPersistenceHost";
 import type { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
 import type { z } from "zod";
+import * as decoders from "./universalV3Decoders";
+import * as pgConnector from "./tripCoreV2PgConnection";
 import * as custodyRuntime from "./flightPrivateCustody";
 import * as storeConfig from "./universalContinuousConfig";
 import * as gatewayRuntime from "./supabaseGateway";
@@ -215,6 +217,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             return {
               selectProvider: form ? selectFormProvider : legacySelect,
               ...(form && {
+                assertFormBillingCurrent() {},
                 persistence: {
                   costGuardEnabled: outcome !== "form without cost guard",
                 } as NonNullable<Awaited<ReturnType<
@@ -486,3 +489,96 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
     }
   },
 );
+
+it("ordinary v3 loader selects existing pricing only for form and forces transaction-local metering", async () => {
+  const root = await mkdtemp(join(tmpdir(), "otr-v3-form-runtime-"));
+  const database = join(root, "task.sqlite");
+  const sql = new DatabaseSync(database);
+  initializeUniversalTaskDatabase(sql);
+  sql.close();
+  await chmod(database, 0o600);
+  const scope = { accountId: randomUUID(), tripId: randomUUID(), analysisId: randomUUID() };
+  const form = {
+    family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
+    binding: { mode: "CREATE" },
+  } as const;
+  const env = {
+    OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3",
+    OTR_DEV_DEEPSEEK_API_KEY: "synthetic-test-key",
+    OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT: "enabled",
+    AI_COST_GUARD_ENABLED: "false",
+  };
+  let drift = false;
+  const assertPinned = vi.fn(() => { if (drift) throw Error("FIXTURE_MOUNT_DRIFT"); });
+  const taskPg = {
+    host: "db.tuqigdxrvrerfewsxqgm.supabase.co", port: 5432, database: "postgres",
+    password: "synthetic", ca: "synthetic",
+  } as const;
+  const config = {
+    directory: root, taskDatabase: database,
+    identity: { store_id: randomUUID(), device: "0", inode: "0" },
+  } as unknown as Awaited<ReturnType<typeof storeConfig.readUniversalV3StoreConfig>>;
+  const selection = {
+    integrationId: "configured", configVersion: 2, configurationSha256: "a".repeat(64),
+    providerConfigId: randomUUID(), priceScheduleId: randomUUID(),
+    providerId: "DeepSeek", modelId: "deepseek-flash", modelVersion: "DeepSeek-V4.1-Flash",
+    adapterVersion: "fixture", region: "fixture", route: "fixture",
+    maxCostNanos: "1000000", taskLifetimeMs: 60000,
+  };
+  const query = vi.fn(async (statement: string) =>
+    ({ rows: statement.startsWith("SELECT public.universal_import_select_v3") ? [{ selection }] : [] }),
+  );
+  vi.spyOn(pgConnector, "createModelTaskPgConnection").mockReturnValue({
+    withLease: (work) => work({ query, retire() {} }),
+  });
+  const readConfig = vi.spyOn(storeConfig, "readUniversalV3StoreConfig");
+  vi.spyOn(decoders, "universalV3DecodersPresent").mockResolvedValue(true);
+  vi.spyOn(custodyRuntime, "createFlightPrivateCustody").mockResolvedValue({ close: async () => {} } as Stores);
+  vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue({
+    validateAccessToken: async () => ({ id: scope.accountId, accountClass: "NORMAL_ACCOUNT" }),
+    canWriteTrip: async (actor: string, trip: string) => actor === scope.accountId && trip === scope.tripId,
+    canReadTrip: async () => true,
+  } as unknown as DevBackendGateway);
+  const request = new Request("https://fixture.invalid", { headers: { Authorization: "Bearer fixture" } });
+  const authorize = vi.fn(async () => {});
+  let runtime: Awaited<ReturnType<typeof loadUniversalV3Runtime>>;
+  try {
+    readConfig.mockResolvedValue(config);
+    runtime = await loadUniversalV3Runtime(env);
+    expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+    await runtime!.close();
+
+    readConfig.mockResolvedValue({
+      ...config, formBilling: { taskPg, integrationId: "configured", assertCurrent: assertPinned },
+    });
+    runtime = await loadUniversalV3Runtime(env);
+    expect(await runtime!.execution.available(scope, request)).toBe(true);
+    expect(query).not.toHaveBeenCalled();
+    expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(true);
+    expect(query.mock.calls).toEqual([
+      ["BEGIN ISOLATION LEVEL READ COMMITTED"],
+      [expect.stringContaining("'otr.ai_cost_guard', 'on', true"), [`${scope.accountId}/${scope.tripId}`]],
+      [expect.stringContaining("public.universal_import_select_v3"), [scope.accountId, scope.tripId, "configured"]],
+      ["COMMIT"],
+    ]);
+    expect(authorize).toHaveBeenCalledWith(form);
+    Object.assign(selection, { priceScheduleId: null });
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
+    query.mockClear();
+    env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT = "";
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("UNIVERSAL_FORM_BILLING_CLOSED");
+    env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT = "enabled";
+    drift = true;
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("FIXTURE_MOUNT_DRIFT");
+    expect(await runtime!.execution.available(scope, request)).toBe(true);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    await runtime?.close();
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+});

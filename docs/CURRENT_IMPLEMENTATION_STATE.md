@@ -36,8 +36,10 @@ remain **NO GO**.
   use the existing metered V3 intake after a read-only capability check.
   Existing Task results bind the live form and draft digest. EDIT also
   checks the current Core Item revision, and retries read the original Task.
-  First DEV use still needs compatible release/rollback and the existing
-  priced runtime and PostgreSQL qualification. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+  Ordinary V3 now composes the existing priced Task gateway from its optional
+  pinned Form config. A scoped SQL candidate removes the historical CREATE
+  dependency for Form only. First DEV use still needs catalog, active budget
+  and compatible release/rollback qualification. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
 
 ## Beta Native handoff · 29 November 2026 NZDT
 
