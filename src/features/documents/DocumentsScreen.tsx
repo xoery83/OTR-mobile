@@ -67,6 +67,7 @@ import {
   documentChromeAfterScroll,
   documentReadFailure,
   searchDocumentRows,
+  showDocumentDirectoryRows,
   mergeDocumentRows,
   filterDocumentSearch,
   type DocumentSearchFilters,
@@ -696,24 +697,32 @@ function DocumentDirectory({
   );
   const [accessVersion, setAccessVersion] = useState(0);
   const accessRevision = useRef(0);
-  const readScope = useMemo(
-    () => Symbol(JSON.stringify([visible, generation, accountId, tripId, scope, searchScope, accessVersion])),
-    [visible, generation, accountId, tripId, scope, searchScope, accessVersion],
+  const directory = searching ? searchScope : scope;
+  const accessScope = useMemo(
+    () => Symbol(),
+    [generation, accountId, tripId, directory, accessVersion],
   );
+  const readScope = useMemo(() => Symbol(), [visible, accessScope]);
   const currentReadScope = useRef(readScope);
   useLayoutEffect(() => {
     currentReadScope.current = readScope;
   }, [readScope]);
-  const [qualifiedScope, setQualifiedScope] = useState<symbol>();
-  const rowsQualified = qualifiedScope === readScope;
+  const [qualifiedRead, setQualifiedRead] = useState<{ readScope: symbol; accessScope: symbol }>();
+  const rowsQualified = qualifiedRead?.readScope === readScope;
+  const showRows = showDocumentDirectoryRows(
+    visible, rowsQualified, qualifiedRead?.accessScope, accessScope,
+  );
   useLayoutEffect(
     () => subscribeLedgerOperationalSyncCompletion((event) => {
-      if (event.generation !== generation || event.accountId !== accountId ||
-          !(searching && searchScope === "ALL" ? event.journeyIds.length : tripId && event.journeyIds.includes(tripId))) return;
+      if (event.generation !== generation || event.accountId !== accountId) return;
+      const affectsDirectory = directory === "ALL"
+        ? event.journeyIds.length > 0
+        : directory === "TRIP" && tripId !== null && event.journeyIds.includes(tripId);
+      if (!affectsDirectory) return;
       accessRevision.current++;
       setAccessVersion(accessRevision.current);
     }),
-    [accountId, generation, searchScope, searching, tripId],
+    [accountId, generation, directory, tripId],
   );
   useEffect(() => {
     alive.current = true;
@@ -810,7 +819,6 @@ function DocumentDirectory({
           cached.rows.map((doc) => captureDocumentRow(doc, t("capture.ai.submittedText"))),
         ).map((row) => ({ ...row, tripId: directoryTrip, tripTitle: title }));
       };
-      const directory = searching ? searchScope : scope;
       let result: DocumentListEntry[];
       if (directory === "ALL") {
         result = await readDirectory(null);
@@ -821,7 +829,7 @@ function DocumentDirectory({
         }
       } else result = await readDirectory(directory === "TRIP" ? tripId : null);
       if (valid()) {
-        setQualifiedScope(readScope);
+        setQualifiedRead({ readScope, accessScope });
         setHasMore([...pages.current.values()].some((entry) => !entry.done));
         setRows(
           result.sort(
@@ -847,7 +855,9 @@ function DocumentDirectory({
     generation,
     scope,
     visible,
+    directory,
     readScope,
+    accessScope,
     accessVersion,
     refresh,
     addedFileVersion,
@@ -1056,7 +1066,7 @@ function DocumentDirectory({
         }}
         scrollEventThrottle={32}
       >
-        {loading && !rows.length ? (
+        {!visible && !showRows ? null : loading && !rows.length ? (
           <UiText style={styles.message}>{t("importDocuments.loading")}</UiText>
         ) : error ? (
           <View style={styles.content}>
@@ -1075,6 +1085,8 @@ function DocumentDirectory({
               onPress={() => setRefresh(refresh + 1)}
             />
           </View>
+        ) : !showRows ? (
+          <UiText style={styles.message}>{t("importDocuments.loading")}</UiText>
         ) : centerEmpty ? (
           <UiEmptyMessage>{t("importDocuments.empty")}</UiEmptyMessage>
         ) : !filtered.length ? (
@@ -1085,7 +1097,7 @@ function DocumentDirectory({
           filtered.slice(0, limit).map((entry) => (
             <View
               key={`${entry.origin}:${entry.id}`}
-              style={[styles.row, visible && !rowsQualified && styles.unqualified]}
+              style={styles.row}
               pointerEvents={rowsQualified ? "auto" : "none"}
               accessibilityElementsHidden={!rowsQualified}
               importantForAccessibility={rowsQualified ? "auto" : "no-hide-descendants"}
@@ -1175,7 +1187,7 @@ function DocumentDirectory({
             </View>
           ))
         )}
-        {!error && (filtered.length > limit || hasMore) ? (
+        {rowsQualified && !error && (filtered.length > limit || hasMore) ? (
           <UiButton label={t("capture.activityMore")} variant="text" onPress={more} />
         ) : null}
       </ScrollView>
@@ -1185,7 +1197,6 @@ function DocumentDirectory({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
-    unqualified: { opacity: 0 },
     addFiles: {
       position: "absolute",
       borderRadius: visual.radius.pill,
