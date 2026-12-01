@@ -1,3 +1,4 @@
+import { readGuestPrivateProfile } from "./privateAccountProfileLocal";
 import { isKnownGuestSqliteSchema } from "./guestSqliteSchema";
 import { isTripCoverAssetId } from "@/domain/trip/tripCoverAssets";
 import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
@@ -29,6 +30,7 @@ export const guestExternalInventorySchema = z.strictObject({
 export type GuestExternalInventory = z.infer<typeof guestExternalInventorySchema>;
 
 const supported = new Set([
+  "account_private_profile_local",
   "local_trip_containers",
   "local_trip_destinations",
   "local_trip_ledger_bindings",
@@ -140,6 +142,14 @@ export function createGuestDatasetCensus(
             continue;
           }
           const captureTable = partition === "INERT_CAPTURE" && inertCaptureTables.has(name);
+          if (name === "account_private_profile_local") {
+            try { await readGuestPrivateProfile(database, scope.localId); }
+            catch {
+              blockers.push(`UNSUPPORTED_TABLE:${name}`);
+              tables.push({ name, rows: count, sha256: null });
+              continue;
+            }
+          }
           if (!supported.has(name) && !captureTable) {
             blockers.push(`UNSUPPORTED_TABLE:${name}`);
             tables.push({ name, rows: count, sha256: null });

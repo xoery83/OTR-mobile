@@ -161,14 +161,13 @@ function unmount() {
   for (const value of hooks.values) value?.cleanup?.();
 }
 function pageFixture() {
-  const onSignIn = vi.fn();
   const render = () => {
     hooks.cursor = 0;
-    const tree = nodes(AccountPrivateProfilePage({ onSignIn, onSaved: vi.fn() }));
+    const tree = nodes(AccountPrivateProfilePage({ onSaved: vi.fn() }));
     for (const effect of hooks.effects.splice(0)) effect();
     return tree;
   };
-  return { render, onSignIn };
+  return { render };
 }
 
 it("loads the normal page through the existing local repository entry", async () => {
@@ -183,16 +182,15 @@ it("loads the normal page through the existing local repository entry", async ()
   expect(page.render().some((v) => v.props.label === "common.cancel")).toBe(false);
 });
 
-it("offers sign-in to a committed Guest without showing a draft read error", async () => {
-  vi.mocked(getDefaultAccountPrivateProfileEditor).mockResolvedValueOnce(null);
+it("renders the existing editor for a committed Guest", async () => {
+  const guest = { ...a, accountId: "33333333-3333-4333-8333-333333333333" };
+  const local = fixture().local;
+  vi.mocked(getDefaultAccountPrivateProfileEditor).mockResolvedValueOnce({ scope: guest, local });
   const page = pageFixture();
   page.render();
   await tick();
-  const tree = page.render();
-  expect(tree.some((v) => v.props.children === "privateProfile.signInRequired")).toBe(true);
-  expect(tree.some((v) => v.props.label === "common.tryAgain")).toBe(false);
-  tree.find((v) => v.props.label === "navigation.signIn").props.onPress();
-  expect(page.onSignIn).toHaveBeenCalledOnce();
+  const screen = page.render().find((node) => node.type === AccountPrivateProfileScreen);
+  expect(screen?.props).toMatchObject({ scope: guest, local });
 });
 
 it("hides A and ignores its late page entry after switching to B", async () => {

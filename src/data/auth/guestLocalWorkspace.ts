@@ -1,5 +1,6 @@
 import type { adoptCaptureDraftInventory, CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
+import { createPrivateProfileLocalStore, readGuestPrivateProfile, seedAdoptedPrivateProfile } from "./privateAccountProfileLocal";
 import { isKnownGuestSqliteSchema } from "./guestSqliteSchema";
 import { guestTripDraftInventory } from "./guestTripDraftInventory";
 import { guestP1DraftInventory } from "./guestP1DraftInventory";
@@ -412,6 +413,12 @@ export function createGuestLocalWorkspaceOpener(deps: {
       if (inventoryFreezes.has(localId)) throw Error("GUEST_INVENTORY_FROZEN");
       return owner;
     }
+    const profile = createPrivateProfileLocalStore(database, async () => {
+      const owner = await localOwner();
+      assertGuestPublicationNotRequested(owner);
+      await readGuestPrivateProfile(database, owner);
+      return owner;
+    }, undefined, repositoryOwner);
     const readCensus = createGuestDatasetCensus(database, localOwner, scope);
     const readCaptureInventory = createGuestCaptureInventory(database, localOwner, scope);
     const core = createTripCoreV2Repository(database, repositoryOwner, tripCoreSha256Hex);
@@ -450,6 +457,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
       kind: "GUEST_LOCAL" as const,
       scope,
       syncAllowed: false as const,
+      profile: { read: profile.read, saveDraft: profile.saveDraft },
       readCensus,
       readCaptureInventory,
       capture(dependencies: LocalCaptureDependencies) {
@@ -510,12 +518,19 @@ export function createGuestLocalWorkspaceOpener(deps: {
             }).inventory();
             if (intents.length) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
             let savedCapture = false;
+            let profile: Awaited<ReturnType<typeof readGuestPrivateProfile>> = null;
             await database.withTransactionAsync(async () => {
               const version = await getSchemaVersion(database);
               if (!(await isEmptySessionGuestSchema(database, version)))
                 throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
               for (const { name } of await listGuestBusinessTables(database)) {
                 if ((await countGuestTableRows(database, name)) === 0) continue;
+                if (name === "account_private_profile_local") {
+                  if (!target || !deps.openCaptureTarget) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+                  try { profile = await readGuestPrivateProfile(database, localId); }
+                  catch { throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED"); }
+                  continue;
+                }
                 if (!target || !deps.openCaptureTarget || !inertCaptureTables.has(name))
                   throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
                 savedCapture = true;
@@ -523,18 +538,18 @@ export function createGuestLocalWorkspaceOpener(deps: {
             });
             tripDrafts.assertCurrent();
             p1Drafts?.assertCurrent();
-            return savedCapture;
+            return { savedCapture, profile };
           }
           try {
             p1Drafts = guestP1DraftInventory.freezeEmpty();
             inventoryFreezes.set(localId, { token, generation });
-            const savedCapture = await assertLocalOnly();
+            const { savedCapture, profile } = await assertLocalOnly();
             await localOwner();
             return {
-              release, assertFrozen, savedCapture,
+              release, assertFrozen, savedCapture, profile,
               async qualify(lease: AccountTransitionLease) {
                 async function assertCurrent() {
-                  if (await assertLocalOnly(lease) !== savedCapture)
+                  if (canonicalGuestCapture(await assertLocalOnly(lease)) !== canonicalGuestCapture({ savedCapture, profile }))
                     throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
                   assertGuestPublicationNotRequested(localId);
                   await assertFrozen(lease);
@@ -568,11 +583,14 @@ export function createGuestLocalWorkspaceOpener(deps: {
             }, "INERT_CAPTURE", composerSha);
             if (!census.readyForServerPreflight || !census.inventorySha256 || census.tripIds.length ||
                 census.tables.some(({ name, rows }) => rows && !inertCaptureTables.has(name) &&
-                  name !== "schema_migrations" && name !== "sqlite_sequence"))
+                  name !== "schema_migrations" && name !== "sqlite_sequence" && name !== "account_private_profile_local"))
               throw Error("GUEST_CAPTURE_WORKSPACE_UNSUPPORTED");
             captureCensus = { inventorySha256: census.inventorySha256, sqliteVersion: census.sqliteVersion };
           }
-          const inventorySha256 = captureCensus?.inventorySha256 ?? composerSha;
+          const captureSha = captureCensus?.inventorySha256 ?? composerSha;
+          const inventorySha256 = frozen.profile && !captureCensus
+            ? await guestCaptureDigest(canonicalGuestCapture({ captureSha: captureSha ?? null, profile: frozen.profile }))
+            : captureSha;
           if (inventorySha256) {
             if (!target || (composerSha && (!inventory || !deps.adoptCaptureDraftInventory)))
               throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
@@ -630,6 +648,10 @@ export function createGuestLocalWorkspaceOpener(deps: {
                   return (await targetReader.inventory()).find(entry => entry.batchId === batch.batchId)?.record ?? null;
                 },
               }, manifest);
+            }
+            if (frozen.profile && deps.openCaptureTarget) {
+              const accountDatabase = await deps.openCaptureTarget();
+              await seedAdoptedPrivateProfile(accountDatabase, target.accountId, frozen.profile, current);
             }
             if (composerSha && inventory && deps.adoptCaptureDraftInventory) {
               await deps.adoptCaptureDraftInventory(inventory, {
