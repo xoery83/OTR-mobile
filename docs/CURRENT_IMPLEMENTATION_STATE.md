@@ -1,6 +1,6 @@
 ## Beta Native handoff · 29 November 2026 NZDT
 
-- **Updates inbox.** The Updates tab reserves the right bottom action for marking the displayed unread notices, opens local search from the top toolbar, and keeps Unread only beside the category chips. Import batches open from their own notices, while the full Activity workspace stays in Documents. The Capture modal retains its own controls.
+- **Updates inbox.** The Updates tab reserves the right bottom action for marking the displayed unread notices, opens local search from the top toolbar, and keeps Unread only beside the category chips. Import batches open from their own notices, while the full Activity workspace stays in Documents. The Capture modal retains its own controls. If the user switches search, batch or job while marking displayed notices, the action stops before starting another write in the former scope. SQLite regressions cover the previously failing search and same-batch job changes.
 
 - **Guest adoption recovery.** The Account panel uses the retained attempt’s cancellation eligibility from its first render. A stale Cancel action cannot cancel an ineligible attempt. Check status continues the existing attempt without creating a new one. The real v2 publication and immutable receipt acceptance still need end-to-end validation.
 

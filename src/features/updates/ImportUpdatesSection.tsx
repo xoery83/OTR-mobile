@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -41,7 +41,7 @@ export function ImportUpdatesSection({
   onOpen(jobId: string, originGeneration: number, destination?: "REVIEW"): void;
   batchId?: string;
   jobId?: string;
-  onReadControls?(count: number, mark: () => Promise<void>, total: number | null): void;
+  onReadControls?(count: number, mark: (isCurrent: () => boolean) => Promise<void>, total: number | null): void;
 }) {
   const styles = useThemedStyles(createStyles);
   const visible = filter.category !== "MESSAGES";
@@ -207,11 +207,11 @@ export function ImportUpdatesSection({
           .toLocaleLowerCase()
           .includes(query),
     ) ?? [];
-  const mark = async (selected: readonly UniversalImportUpdate[]) => {
+  const mark = async (selected: readonly UniversalImportUpdate[], isCurrent: () => boolean) => {
     if (!visible || !loaded || !current(loaded.ticket)) return;
     const ticket = loaded.ticket;
     for (const card of selected) {
-      if (!current(ticket)) return;
+      if (!isCurrent() || !current(ticket)) return;
       await markDefaultUniversalImportUpdateRead(loaded.context, card);
       if (current(ticket))
         setSeen((value) => ({
@@ -220,10 +220,10 @@ export function ImportUpdatesSection({
         }));
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     onReadControls?.(
       visible ? cards.filter(unread).length : 0,
-      () => mark(cards.filter(unread)),
+      (isCurrent) => mark(cards.filter(unread), isCurrent),
       !visible ? 0 : loading || failed ? null : cards.length + localJobs.length,
     );
   });

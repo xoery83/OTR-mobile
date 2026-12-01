@@ -91,13 +91,16 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh, navigation
     typeof params.activityId === "string"
       ? params.activityId
       : undefined;
-  const importMark = useRef<(() => Promise<void>) | null>(null);
+  const activityJobId = activityId && typeof params.activityJobId === "string"
+    ? params.activityJobId
+    : undefined;
+  const importMark = useRef<((isCurrent: () => boolean) => Promise<void>) | null>(null);
   const [importUnread, setImportUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [invitationCount, setInvitationCount] = useState(0);
   const [importCount, setImportCount] = useState<number | null>(null);
   const bindImportRead = useCallback(
-    (count: number, mark: () => Promise<void>, total?: number | null) => {
+    (count: number, mark: (isCurrent: () => boolean) => Promise<void>, total?: number | null) => {
       importMark.current = mark;
       setImportUnread(count);
       setImportCount(total ?? null);
@@ -141,7 +144,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh, navigation
     return (state: CaptureUpdateCard["sourceState"], count: number) =>
       `${state === "ACTION_REQUIRED" ? title.replace("{count}", String(count)) : states[state]} ${source}`;
   }, [locale]);
-  const filterKey = JSON.stringify([filter, locale]);
+  const filterKey = JSON.stringify([filter, locale, activityId, activityJobId]);
   const renderedIntent = useMemo(
     () => Symbol(`${filterKey}:${generation}`),
     [filterKey, generation],
@@ -306,7 +309,10 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh, navigation
   const markAll = () => {
     if (markDisabled) return;
     void operate(async (reader) => {
-      await importMark.current?.();
+      const ticket = request.current;
+      const isCurrent = () => current(ticket, renderedIntent);
+      await importMark.current?.(isCurrent);
+      if (!isCurrent()) return;
       await reader.repository.markAllRead(filter, reader.context, {
         presentationText,
         ...(activityId ? { batchId: activityId } : {}),
@@ -432,9 +438,7 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh, navigation
           filter={filter}
           generation={generation}
           batchId={activityId}
-          jobId={
-            typeof params.activityJobId === "string" ? params.activityJobId : undefined
-          }
+          jobId={activityJobId}
           refreshKey={refreshKey}
           otherRows={intakeCards.map((card) => ({
             batchId: card.batchId,
