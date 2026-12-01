@@ -5,6 +5,8 @@ import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { t } from "@/ui/locale";
 
+export const unstable_settings = { initialRouteName: "index" } as const;
+
 export default function LedgerLayout() {
   useUiLocale();
   const colors = useUiTheme();

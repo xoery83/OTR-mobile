@@ -1115,10 +1115,12 @@ export function LedgerExpenseEntryScreen() {
         if (saveGeneration !== getAccountGeneration()) return;
         if (params.returnTo === "home") {
           reportLocalOutcome(saved.journeyId, saveGeneration, saved.id);
-          router.dismissTo({
-            pathname: "/trip",
-            params: { tripId: saved.journeyId, view: "home" },
-          });
+          if (router.canGoBack()) router.back();
+          else
+            router.replace({
+              pathname: "/trip-home",
+              params: { tripId: saved.journeyId, view: "home" },
+            });
         } else router.back();
       } else if (existing) router.back();
       else

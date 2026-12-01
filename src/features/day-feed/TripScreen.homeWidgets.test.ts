@@ -25,7 +25,7 @@ vi.mock("./useMinuteClock", () => ({
 vi.mock("./useP1CivilMove", () => ({
   useP1CivilMove: () => ({
     confirmationModel: null,
-    active: false,
+    active: state.moveCapture,
     canMove: () => false,
     handlers: {},
     touchHandlers: { onMoveShouldSetResponderCapture: () => state.moveCapture },
@@ -90,6 +90,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   navigate: vi.fn(),
   back: vi.fn(),
+  dismissTo: vi.fn(),
   replace: vi.fn(),
   canGoBack: true,
   routeTrip: null as string | null,
@@ -229,6 +230,7 @@ vi.mock("expo-router", () => ({
     navigate: (...args: any[]) => state.navigate(...args),
     push: (...args: any[]) => state.push(...args),
     back: () => state.back(),
+    dismissTo: state.dismissTo,
     replace: (...args: any[]) => state.replace(...args),
     canGoBack: () => state.canGoBack,
   },
@@ -310,9 +312,9 @@ vi.mock("./TripViewContext", async (original) => ({
     quickActions: state.quickActions,
   }),
 }));
-function render(contentFrameManaged = false, hasBottomShell = true) {
+function render(contentFrameManaged = false, hasBottomShell = true, sectionDay = false) {
   state.cursor = state.refCursor = state.callbackCursor = 0;
-  const outer = TripScreen({ contentFrameManaged, hasBottomShell });
+  const outer = TripScreen({ contentFrameManaged, hasBottomShell, sectionDay });
   const content = outer.type as (props: typeof outer.props) => ReactElement;
   const node = content(outer.props);
   for (const effect of state.effects.splice(0)) effect();
@@ -428,6 +430,8 @@ beforeEach(() => {
   state.push.mockReset();
   state.navigate.mockReset();
   state.back.mockReset();
+  state.dismissTo.mockReset();
+  state.moveCapture = false;
   state.replace.mockReset();
   state.canGoBack = true;
   state.resume = null;
@@ -446,19 +450,16 @@ it("pushes Home without replacing My Trips params and returns through the native
   });
   expect(state.params).not.toHaveBeenCalled();
   workspace.onBackToTrips();
-  expect(state.back).toHaveBeenCalledOnce();
-  state.canGoBack = false;
-  workspace.onBackToTrips();
-  expect(state.replace).toHaveBeenCalledWith({
+  expect(state.dismissTo).toHaveBeenCalledWith({
     pathname: "/trip",
-    params: { view: "trips", tripId: "" },
+    params: { view: "trips" },
   });
 });
 it("marks the Today destination explicitly so the ordinary root stays My Trips", async () => {
   const workspace = find(await loaded(), LocalTripWorkspace);
   workspace.onOpenToday(reference, { date: "2027-02-06", zone: "Asia/Tokyo" });
-  expect(state.navigate).toHaveBeenCalledWith({
-    pathname: "/trip-home",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
     params: {
       view: "day",
       tripId: reference,
@@ -785,12 +786,15 @@ it("Home Day action enters the saved plan directly without a date/zone sheet", a
   const workspace = find(node, LocalTripWorkspace);
   workspace.onChooseDay();
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  expect(state.params).toHaveBeenCalledWith({
-    tripId: reference,
-    date: "2027-02-06",
-    zone: "Asia/Tokyo",
-    viewMode: "NAMED_ZONE",
-    view: "day",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: {
+      tripId: reference,
+      date: "2027-02-06",
+      zone: "Asia/Tokyo",
+      viewMode: "NAMED_ZONE",
+      view: "day",
+    },
   });
   expect(find(render(), "Modal")).toBeNull();
 });
@@ -806,12 +810,15 @@ it("Day entry prefers Trip start over item dates when no saved or explicit date 
   const workspace = find(await loaded(), LocalTripWorkspace);
   workspace.onChooseDay("2026-10-16");
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  expect(state.params).toHaveBeenCalledWith({
-    tripId: reference,
-    date: "2026-10-16",
-    zone: "",
-    viewMode: "FLOATING",
-    view: "day",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: {
+      tripId: reference,
+      date: "2026-10-16",
+      zone: "",
+      viewMode: "FLOATING",
+      view: "day",
+    },
   });
   expect(state.select).toHaveBeenCalledWith({
     tripId: reference,
@@ -990,12 +997,15 @@ it("a genuine local read selects explicit Floating context and connects actual r
   expect(workspace.onChooseDay).toBeTypeOf("function");
   workspace.onChooseDay();
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  expect(state.params).toHaveBeenCalledWith({
-    tripId: reference,
-    date: "2027-02-06",
-    zone: "",
-    viewMode: "FLOATING",
-    view: "day",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: {
+      tripId: reference,
+      date: "2027-02-06",
+      zone: "",
+      viewMode: "FLOATING",
+      view: "day",
+    },
   });
   expect(state.select).toHaveBeenCalledWith({
     tripId: reference,
@@ -1135,8 +1145,9 @@ it("defaults the local Home widget to device Today instead of the previous readi
     ...localRead(),
     today: { date: "2026-10-16", zone: null },
   });
-  expect(state.navigate).toHaveBeenCalledWith(
+  expect(state.push).toHaveBeenCalledWith(
     expect.objectContaining({
+      pathname: "/trip-day",
       params: expect.objectContaining({
         date: "2026-10-16",
         zone: "",
@@ -1166,9 +1177,10 @@ it("keeps the Day action stable across quick-action publication rerenders", asyn
   expect(changed).not.toBe(initial);
   changed();
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  expect(state.params).toHaveBeenCalledWith(
-    expect.objectContaining({ date: "2027-02-07", view: "day" }),
-  );
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: expect.objectContaining({ date: "2027-02-07", view: "day" }),
+  });
 });
 
 it("a retained unfocused Trip cannot replace the active working Trip", async () => {
@@ -1256,15 +1268,7 @@ it("keeps unresolved Day entry in its loading shell rather than the legacy Today
   expect(find(node, "ScrollView")).toBeNull();
   expect(find(node, LocalTripWorkspace)).toBeNull();
   expect(find(node, "ThemedText").children).toBe("dayFeed.loading");
-  const host = node.props as any;
-  const event = (pageX: number) => ({
-    nativeEvent: { pageX, pageY: 300, touches: [{}] },
-  });
-  host.onStartShouldSetResponderCapture(event(10));
-  expect(host.onMoveShouldSetResponderCapture(event(90))).toBe(true);
-  host.onResponderRelease(event(150));
-  expect(state.params).toHaveBeenCalledWith({ view: "home" });
-  expect(state.back).not.toHaveBeenCalled();
+  expect(state.params).not.toHaveBeenCalled();
 });
 
 it("keeps Trip title until the textual introduction scrolls off, then shows the visible date range", async () => {
@@ -1302,12 +1306,15 @@ it("Home returns to the current same-Trip Floating bookmark before its stale ent
   find(await loaded(), LocalTripWorkspace).onChooseDay();
   for (let i = 0; i < 16; i++) await Promise.resolve();
   expect(state.select).toHaveBeenCalledWith({ ...state.resume });
-  expect(state.params).toHaveBeenCalledWith({
-    tripId: reference,
-    date: "2027-02-12",
-    zone: "",
-    viewMode: "FLOATING",
-    view: "day",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: {
+      tripId: reference,
+      date: "2027-02-12",
+      zone: "",
+      viewMode: "FLOATING",
+      view: "day",
+    },
   });
 });
 it("does not discard accepted v1 when a local read coexists with an explicit Floating selection", async () => {
@@ -1352,6 +1359,18 @@ it("enables native right-swipe on Home and Day with Day removal intercepted", as
   state.mount = true;
   render();
   expect(state.setOptions.mock.lastCall![0].fullScreenGestureEnabled).toBe(false);
+});
+
+it("uses the same native edge swipe for the dedicated Day section", async () => {
+  await loaded();
+  state.pathname = "/trip-day";
+  state.routeMode = "day";
+  state.mount = true;
+  render(true, true, true);
+  expect(state.setOptions.mock.lastCall![0]).toMatchObject({
+    gestureEnabled: true,
+    fullScreenGestureEnabled: false,
+  });
 });
 
 it("Preparation local Recent opens the native Stay detail and preserves Home", async () => {
@@ -1762,19 +1781,20 @@ it("opens real P2 through the native detail route with the originating Item", as
   });
 });
 
-it("disables the native pop preview on Day and re-enables it when Home is visible", async () => {
+it("keeps Day native Back available before and after drag mode", async () => {
   state.routeMode = "day";
+  state.pathname = "/trip-day";
   state.mount = true;
-  render();
-  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(false);
-  expect(state.preventRemove).toBeTypeOf("function");
-  state.preventRemove!({ data: { action: { type: "POP" } } });
-  expect(state.params).toHaveBeenCalledWith({ view: "home" });
-  expect(state.back).not.toHaveBeenCalled();
-  state.routeMode = "home";
-  state.mount = true;
-  render();
+  render(true, true, true);
+  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(true);
   expect(state.preventRemove).toBeNull();
+  state.moveCapture = true;
+  state.mount = true;
+  render(true, true, true);
+  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(false);
+  state.moveCapture = false;
+  state.mount = true;
+  render(true, true, true);
   expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(true);
 });
 
@@ -1820,43 +1840,11 @@ it("lets explicit My Trips and route replacement exit Day", async () => {
     return null;
   };
   walk(homeSlot).onBackToTrips();
-  const action = { type: "POP" };
-  state.preventRemove!({ data: { action } });
-  expect(state.dispatch).toHaveBeenCalledWith(action);
-  const replacement = { type: "REPLACE" };
-  state.preventRemove!({ data: { action: replacement } });
-  expect(state.dispatch).toHaveBeenCalledWith(replacement);
-});
-
-it("recognizes a horizontal Day swipe without taking a vertical scroll", async () => {
-  state.routeMode = "day";
-  const root = await loaded();
-  const search = (node: ReactNode): any => {
-    if (!isValidElement(node)) return null;
-    const props = node.props as any;
-    if (props.onStartShouldSetResponderCapture) return props;
-    for (const child of Children.toArray(props.children)) {
-      const found = search(child);
-      if (found) return found;
-    }
-    return null;
-  };
-  const host = search(root);
-  const event = (x: number, y: number) => ({
-    nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+  expect(state.dismissTo).toHaveBeenCalledWith({
+    pathname: "/trip",
+    params: { view: "trips" },
   });
-  host.onStartShouldSetResponderCapture(event(20, 300));
-  expect(host.onMoveShouldSetResponderCapture(event(25, 400))).toBe(false);
-  expect(host.onMoveShouldSetResponderCapture(event(90, 310))).toBe(true);
-  host.onResponderRelease(event(180, 315));
-  expect(state.params).toHaveBeenCalledWith({ view: "home" });
-  state.params.mockClear();
-  host.onStartShouldSetResponderCapture(event(20, 300));
-  state.moveCapture = true;
-  expect(host.onMoveShouldSetResponderCapture(event(90, 310))).toBe(true);
-  state.moveCapture = false;
-  host.onResponderRelease(event(180, 315));
-  expect(state.params).not.toHaveBeenCalled();
+  expect(state.preventRemove).toBeNull();
 });
 
 it.each([
@@ -2069,8 +2057,9 @@ it("Guest mounts the existing Today widget through its real local Reader adapter
     }),
   ).toBeNull();
   await today.onOpenLocalToday(read);
-  expect(state.navigate).toHaveBeenCalledWith(
+  expect(state.push).toHaveBeenCalledWith(
     expect.objectContaining({
+      pathname: "/trip-day",
       params: expect.objectContaining({
         tripId: reference,
         date: "2026-10-26",
@@ -2270,7 +2259,10 @@ it("Guest Past mounts the original Snapshot and uses normal local P1 and Floatin
   await p.content.props.onOpenItem({ scope: local.scope, certificate: null, localSource: { scope: local.scope, source: local.source }, item: local.items[0] });
   expect(state.push).toHaveBeenCalledWith({ pathname: "/p1-detail", params: { tripId: reference, itemId: "guest-plan", occurrence: "START" } });
   await p.content.props.onReviewItinerary({ scope: local.scope, epoch: null, localSource: { scope: local.scope, source: local.source }, candidateDays: state.snapshot.candidateDays });
-  expect(state.params).toHaveBeenCalledWith(expect.objectContaining({ view: "day", date: "2026-10-16", zone: "", viewMode: "FLOATING" }));
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: expect.objectContaining({ view: "day", date: "2026-10-16", zone: "", viewMode: "FLOATING" }),
+  });
   expect(state.resolveDay).not.toHaveBeenCalled();
 });
 it.each(["fingerprint", "revision", "removed", "generation"])("Guest Past rejects stale %s detail callbacks", async (kind) => {

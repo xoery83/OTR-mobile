@@ -56,6 +56,13 @@ describe("New Expense compact presentation", () => {
     expect(source).not.toContain("<Stack.Header hidden");
   });
 
+  it("returns a saved Trip quick-add expense to its existing Home", () => {
+    const source = readFileSync(new URL("./LedgerExpenseEntryScreen.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(
+      /reportLocalOutcome\(saved\.journeyId, saveGeneration, saved\.id\);\s*if \(router\.canGoBack\(\)\) router\.back\(\);\s*else\s*router\.replace\(\{\s*pathname: "\/trip-home"/,
+    );
+  });
+
   it("uses local compact dates without changing the stored key", () => {
     expect(compactExpenseDate("2026-09-28", new Date(2026, 0, 1))).not.toContain("2026");
     expect(compactExpenseDate("2025-09-28", new Date(2026, 0, 1))).toContain("2025");

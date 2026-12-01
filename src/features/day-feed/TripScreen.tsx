@@ -1616,7 +1616,7 @@ function TripContent({
       headerTransparent: true,
       headerShown: !!params.importJobId || !dayActive || (!readingOnly && !moveActive),
       gestureEnabled: !moveActive,
-      fullScreenGestureEnabled: !moveActive && (sectionDay || immersiveHome),
+      fullScreenGestureEnabled: !moveActive && immersiveHome,
       headerStyle: {
         backgroundColor:
           dayActive && !dayPastIntroduction && !moveActive
@@ -1682,7 +1682,6 @@ function TripContent({
     navigation,
     appearance,
     params.importJobId,
-    sectionDay,
     today,
     headerTitle,
     styles.navTitle,
