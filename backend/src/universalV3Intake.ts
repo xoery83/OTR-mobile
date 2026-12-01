@@ -397,6 +397,7 @@ export async function universalV3IntakeBoundary(
     execution && authorizeForm
       ? execution.formAvailable(scope, request, form, authorizeForm).catch(() => false)
       : false;
+  const checkMeteredIntake = () => execution?.available(scope, request).catch(() => false);
   const rawForm = url.searchParams.get("form");
   let formQuery: z.infer<typeof universalV3Form> | undefined;
   if (request.method === "GET" && rawForm !== null) {
@@ -424,6 +425,8 @@ export async function universalV3IntakeBoundary(
     const fileId = uuid.safeParse(ids[2]);
     if (request.method !== "PUT") return reply(405);
     if (!fileId.success) return reply(400);
+    const form = await intake.readForm(scope);
+    if (execution?.accountMetered && !form && !(await checkMeteredIntake())) return reply(503);
     const code = await intake.receive(scope, fileId.data, request, checkForm);
     if (code === 204) await advance(Boolean(await intake.readForm(scope)));
     return reply(code);
@@ -474,6 +477,7 @@ export async function universalV3IntakeBoundary(
   const parsed = universalV3Manifest.safeParse(json);
   if (!parsed.success || parsed.data.tripId !== scope.tripId) return reply(400);
   if (parsed.data.form && !(await checkForm(parsed.data.form))) return reply(503);
+  if (execution?.accountMetered && !parsed.data.form && !(await checkMeteredIntake())) return reply(503);
   const accepted = await intake.start(scope, parsed.data);
   if (accepted && !accepted.missingFiles.length) await advance(Boolean(parsed.data.form));
   return accepted ? Response.json(accepted, { status: 202, headers }) : reply(409);

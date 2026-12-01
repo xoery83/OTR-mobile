@@ -2873,9 +2873,11 @@ export function createDevBackendHandler({
         response = await universalV3IntakeBoundary(
           request,
           actor.id,
-          (account, trip) => isNormalAccount(actor)
-            ? gateway.canReadTrip(account, trip)
-            : Promise.resolve(false),
+          async (account, trip) => {
+            if (!isNormalAccount(actor) || !(await gateway.canReadTrip(account, trip))) return false;
+            return !universalV3Execution?.accountMetered ||
+              !!(await coreConnection?.read?.advisoryAccess?.(account, trip));
+          },
           universalV3Intake,
           universalV3Execution && {
             ...universalV3Execution,
@@ -2890,9 +2892,11 @@ export function createDevBackendHandler({
             },
           },
           universalV3Execution?.ordinary
-            ? (account, trip) => isNormalAccount(actor)
-              ? gateway.canWriteTrip(account, trip)
-              : Promise.resolve(false)
+            ? async (account, trip) => {
+              if (!isNormalAccount(actor) || !(await gateway.canWriteTrip(account, trip))) return false;
+              return !universalV3Execution.accountMetered ||
+                !!(await coreConnection?.read?.advisoryAccess?.(account, trip));
+            }
             : undefined,
           async ({ family, binding }) => {
             if (!isNormalAccount(actor)) throw new AiFormError(403, "TRIP_FORBIDDEN");

@@ -1,4 +1,4 @@
-import { universalProviderPgTransaction, type UniversalFormScope } from "./universalPg";
+import { universalProviderPgTransaction, type UniversalAccountScope } from "./universalPg";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Task, Attempt } from "../../src/domain/intelligence/persistence";
@@ -25,7 +25,7 @@ const scopeSchema = z.object({
   scope_id: z.uuid().optional(),
   scope_revision: z.number().int().positive().optional(),
   scope_sha256: z.string().optional(),
-  grant_revision: z.number().int().positive().optional(),
+  grant_revision: z.number().int().nonnegative().optional(),
   execution_pins: z.record(z.string(), z.unknown()).optional(),
   actor_id: z.uuid(),
   trip_id: z.uuid(),
@@ -103,7 +103,7 @@ export function universalPriceScheduleFromUnits(raw: unknown) {
 export function createUniversalPersistenceHost(deps: {
   connection: CorePgConnection;
   costGuardEnabled?: boolean;
-  formScope?: UniversalFormScope;
+  accountScope?: UniversalAccountScope;
   continuous?: { priceScheduleId: string | null; providerRequestSha256: string };
   gateway: ReturnType<typeof createClosedPersistenceGateway>;
   stores: Pick<
@@ -126,7 +126,7 @@ export function createUniversalPersistenceHost(deps: {
   const pricedContinuous = costGuardEnabled && deps.continuous;
   const transaction = <T>(
     work: Parameters<typeof universalProviderPgTransaction<T>>[2],
-  ) => universalProviderPgTransaction(deps.connection, costGuardEnabled, work, deps.formScope);
+  ) => universalProviderPgTransaction(deps.connection, costGuardEnabled, work, deps.accountScope);
   const checks = createUniversalTaskReceiptChecks(deps.connection);
   let admittedScope: Scope | null = null,
     secretValue: string | null = null;
@@ -212,7 +212,8 @@ export function createUniversalPersistenceHost(deps: {
       (!scope.scope_id ||
         !scope.scope_revision ||
         !scope.scope_sha256 ||
-        !scope.grant_revision ||
+        scope.grant_revision === undefined ||
+        (scope.grant_revision === 0 && !deps.accountScope) ||
         !scope.execution_pins ||
         scope.execution_pins.provider_request_sha256 !==
           deps.continuous.providerRequestSha256)

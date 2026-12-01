@@ -28,7 +28,7 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 
 it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
   "form without cost guard", "form without price", "form without write access", "stale form edit",
-  "metered form", "metered form unknown"] as const)(
+  "metered form", "metered form unknown", "metered universal"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -44,6 +44,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         documentId = randomUUID();
       const original = Buffer.from("Rail museum on 2026-12-14");
       const form = outcome.includes("form");
+      const meteredUniversal = outcome === "metered universal";
       const formMaySend = outcome === "metered form" || outcome === "metered form unknown";
       const targetItemId = randomUUID();
       const formBinding = {
@@ -129,7 +130,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
               JSON.stringify({
                 id: "fixture-deepseek-request",
                 model: "deepseek-flash",
-                ...(form && { usage: {
+                ...((form || meteredUniversal) && { usage: {
                   prompt_tokens: 100, completion_tokens: 20, total_tokens: 120,
                   prompt_cache_hit_tokens: 0,
                 } }),
@@ -176,10 +177,12 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const complete = vi.fn(async () => {});
       let formAuthorized = outcome !== "form without write access";
       const advisoryAccess = vi.fn(async (a: string, t: string, itemId?: string) => {
-        if (!formAuthorized || a !== actor || t !== trip || itemId !== targetItemId) return null;
+        if (!formAuthorized || t !== trip || (a !== actor && a !== reader)) return null;
+        if (itemId === undefined) return { item: null };
+        if (a !== actor || itemId !== targetItemId) return null;
         return { item: { family: "P3", revision: outcome === "stale form edit" ? 3 : 2 } };
       });
-      if (form) {
+      if (form || meteredUniversal) {
         lifecycleSpy = vi.spyOn(persistenceHost, "createUniversalPersistenceHost").mockReturnValue({
           assertCurrent: async () => {},
           assertDurableStart: reserve,
@@ -208,6 +211,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           stores,
           send,
           ordinaryProvider: () => "fixture-key",
+          ...(meteredUniversal && { accountMetered: true as const }),
           validateImage: async () => {
             throw Error("UNEXPECTED_IMAGE");
           },
@@ -215,8 +219,8 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             const token =
               request.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
             return {
-              selectProvider: form ? selectFormProvider : legacySelect,
-              ...(form && {
+              selectProvider: form || meteredUniversal ? selectFormProvider : legacySelect,
+              ...((form || meteredUniversal) && {
                 assertFormBillingCurrent() {},
                 persistence: {
                   costGuardEnabled: outcome !== "form without cost guard",
@@ -347,6 +351,19 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         expect(send).toHaveBeenCalledOnce();
         return;
       }
+      if (meteredUniversal) {
+        expect((await upload()).status).toBe(204);
+        await vi.waitFor(() =>
+          expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"));
+        const execution = await (await get("", "editor", "&execution=1")).json();
+        expect(execution).toMatchObject({ state: "REVIEW_READY", candidates: [{ kind: "P1" }] });
+        expect(reserve).toHaveBeenCalledOnce();
+        expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
+        expect(send).toHaveBeenCalledOnce();
+        formAuthorized = false;
+        expect((await get("", "editor", "&execution=1")).status).toBe(404);
+        return;
+      }
       if (outcome === "expired retained Task") {
         const db = initializeUniversalTaskDatabase(sql);
         const intake = createUniversalV3Intake(db, join(root, "spool"));
@@ -450,6 +467,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           expect(privateStore).toHaveBeenCalledWith(root, expect.any(Object), undefined, { readOnly: true });
           handle = createDevBackendHandler({
             gateway, universalV3Intake: runtime?.intake, universalV3Execution: runtime?.execution,
+            coreConnection: { read: { advisoryAccess } } as never,
           });
           expect(await (await get("/capability")).json()).toEqual({
             localFirst: true, existing: originalStatus,
@@ -490,7 +508,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
   },
 );
 
-it("ordinary v3 loader selects existing pricing only for form and forces transaction-local metering", async () => {
+it("ordinary v3 loader selects existing pricing for Form and Universal and forces transaction-local metering", async () => {
   const root = await mkdtemp(join(tmpdir(), "otr-v3-form-runtime-"));
   const database = join(root, "task.sqlite");
   const sql = new DatabaseSync(database);
@@ -550,27 +568,28 @@ it("ordinary v3 loader selects existing pricing only for form and forces transac
     readConfig.mockResolvedValue(config);
     runtime = await loadUniversalV3Runtime(env);
     expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(false);
+    expect(await runtime!.execution.available(scope, request)).toBe(false);
     expect(query).not.toHaveBeenCalled();
     await runtime!.close();
 
     readConfig.mockResolvedValue({
-      ...config, formBilling: {
-        accountId: scope.accountId, tripId: scope.tripId,
+      ...config, accountBilling: {
         taskPg, integrationId: "configured", assertCurrent: assertPinned,
       },
     });
     runtime = await loadUniversalV3Runtime(env);
     expect(await runtime!.execution.available(scope, request)).toBe(true);
-    expect(query).not.toHaveBeenCalled();
-    expect(await runtime!.execution.formAvailable(
-      { ...scope, tripId: otherTrip }, request, form, authorize,
-    )).toBe(false);
+    expect(await runtime!.execution.available({ ...scope, tripId: otherTrip }, request)).toBe(true);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("public.universal_import_select_v3"),
+      [scope.accountId, otherTrip, "configured"]);
+    query.mockClear();
     const otherRequest = new Request(request.url, { headers: { Authorization: "Bearer other" } });
     expect(await runtime!.execution.formAvailable(
       { ...scope, accountId: otherAccount }, otherRequest, form, authorize,
-    )).toBe(false);
-    expect(authorize).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
+    )).toBe(true);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("public.universal_import_select_v3"),
+      [otherAccount, scope.tripId, "configured"]);
+    query.mockClear();
     expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(true);
     expect(query.mock.calls).toEqual([
       ["BEGIN ISOLATION LEVEL READ COMMITTED"],
@@ -590,7 +609,7 @@ it("ordinary v3 loader selects existing pricing only for form and forces transac
     drift = true;
     await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
       .rejects.toThrow("FIXTURE_MOUNT_DRIFT");
-    expect(await runtime!.execution.available(scope, request)).toBe(true);
+    await expect(runtime!.execution.available(scope, request)).rejects.toThrow("FIXTURE_MOUNT_DRIFT");
     expect(query).not.toHaveBeenCalled();
   } finally {
     await runtime?.close();
