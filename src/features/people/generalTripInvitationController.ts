@@ -25,7 +25,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
   let running = false;
   let ready: { receipt: Shareable; operationId: string } | null = null;
 
-  async function restore() {
+  async function restore(presentingOperationId?: string) {
     const saved = await ports.attempts.readGeneralInvite(context);
     await model.guard();
     ready = null;
@@ -39,7 +39,10 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
         model.update({ phase: "EMPTY", expiresAt: null });
       } else {
         ready = { receipt, operationId: saved.original.operationId };
-        model.update({ phase: "READY", expiresAt: receipt.expiresAt });
+        model.update({
+          phase: presentingOperationId === saved.original.operationId ? "BUSY" : "READY",
+          expiresAt: receipt.expiresAt,
+        });
       }
     } else if (saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION") {
       await ports.attempts.clearResolvedGeneralInvite(context, saved.original.operationId);
@@ -91,7 +94,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
       return;
     }
     await model.guard();
-    await restore();
+    await restore(openShareSheet ? original.operationId : undefined);
     const issued = ready;
     if (openShareSheet && issued?.operationId === original.operationId) {
       await openShare(issued.receipt, isCurrent, openShareSheet);

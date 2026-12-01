@@ -250,11 +250,15 @@ it("reuses the retained lifecycle receipt to share only the replacement and keep
   const open = () => createGeneralTripInvitationController(f.context, {
     account: f.account, attempts: f.open(), delivery: f.authority.delivery,
   });
-  const share = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined);
   const c = open();
+  let phaseAtShare: string | undefined;
+  const share = vi.fn(async (_url: string) => {
+    phaseAtShare = c.getSnapshot().phase;
+  });
   await c.load();
   expect(c.getSnapshot().phase).toBe("READY");
   await c.rotate(() => true, share);
+  expect(phaseAtShare).toBe("BUSY");
   expect(f.port.lifecycle).toHaveBeenCalledOnce();
   expect(f.port.delivery).toHaveBeenCalledExactlyOnceWith(
     { actorAccountId: f.context.accountId, tripId: f.context.tripId }, replacement.operationId,
