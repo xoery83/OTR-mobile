@@ -397,9 +397,7 @@ export function openUniversalCaptureBackend(
   });
 }
 export type UniversalCaptureBackend = ReturnType<typeof openUniversalCaptureBackend>;
-export function isCaptureRequestError(error: unknown): error is ApiClientError {
-  return error instanceof ApiClientError;
-}
+export { isCaptureRequestError } from "./captureRequestError";
 export function parsePreparedUniversalBatch(value: unknown) {
   return universalBatchPreparedSchema.parse(value);
 }

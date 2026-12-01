@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
-import { ApiClientError } from "@/data/api/client";
+import { isCaptureRequestError } from "@/data/operations/captureRequestError";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import type { projectCaptureActivity } from "@/domain/capture/captureActivityProjection";
@@ -124,7 +124,7 @@ export function HistoricalImportBatchDetail({
       .catch((error: unknown) => {
         if (!current()) return;
         if (
-          (error instanceof ApiClientError && [401, 403, 404].includes(error.status ?? 0)) ||
+          (isCaptureRequestError(error) && [401, 403, 404].includes(error.status ?? 0)) ||
           (error instanceof Error && "code" in error && error.code === "NOT_FOUND") ||
           (error instanceof Error &&
             ["CORE_ACCESS_REVOKED", "DOCUMENTS_SCOPE_MISMATCH", "IMPORT_ORIGINAL_SCOPE_CHANGED",
