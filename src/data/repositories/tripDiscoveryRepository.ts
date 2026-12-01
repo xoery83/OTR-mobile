@@ -61,7 +61,17 @@ export function createTripDiscoveryRepository(
   account: () => Promise<string>,
   clock = () => new Date().toISOString(),
 ) {
+  async function readRevokedTripIds(scope: AccountScope) {
+    await assertAccountRequestContext(scope, account);
+    const rows = await database.getAllAsync<{ trip_id: string }>(
+      "SELECT trip_id FROM trip_core_scopes WHERE account_id=? AND revoked=1",
+      scope.accountId,
+    );
+    await assertAccountRequestContext(scope, account);
+    return new Set(rows.map(({ trip_id }) => trip_id));
+  }
   return {
+    readRevokedTripIds,
     async replaceSnapshot(scope: AccountScope, incoming: TripDiscoverySummary[]) {
       if (incoming.length > 1000) throw new Error("TRIP_DISCOVERY_LIMIT");
       const trips = incoming.map((item) => tripDiscoverySummarySchema.parse(item));
@@ -185,12 +195,7 @@ export function createTripDiscoveryRepository(
       }
       // Discovery and retained local rows are display projections. The existing
       // confirmed Core denial still applies if either cached source is older.
-      const revoked = await database.getAllAsync<{ trip_id: string }>(
-        "SELECT trip_id FROM trip_core_scopes WHERE account_id=? AND revoked=1",
-        scope.accountId,
-      );
-      await assertAccountRequestContext(scope, account);
-      for (const { trip_id } of revoked) entries.delete(trip_id);
+      for (const tripId of await readRevokedTripIds(scope)) entries.delete(tripId);
       return {
         cachedAt: snapshot?.refreshed_at ?? null,
         trips: [...entries.values()].sort(
