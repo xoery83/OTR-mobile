@@ -2201,6 +2201,25 @@ it("hides the open Trip Home and cached header after a confirmed local revoke", 
   expect(state.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: "navigation.trip" }));
 });
 
+it("checks confirmed access loss even if the previous Day read failed", async () => {
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "ACCOUNT", accountId: actor });
+  await loaded();
+  state.read.mockRejectedValue(Error("LOCAL_READ_FAILED"));
+  (state.focusEffect as () => void)();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(find(render(), LocalTripWorkspace)).toBeTruthy();
+  (state.focusEffect as () => void)();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  state.read.mockRejectedValue(Error("CORE_ACCESS_REVOKED"));
+  const event = { accountId: actor, generation: 5, journeyIds: [reference] };
+  state.syncCompletion?.({ ...event, accountId: "other-account" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(find(render(), LocalTripWorkspace)).toBeTruthy();
+  state.syncCompletion?.(event);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(find(render(), LocalTripWorkspace)).toBeNull();
+});
+
 it("publishes an acknowledged remote revision before an unrelated Home snapshot completes", async () => {
   state.routeMode = "day";
   await loaded();

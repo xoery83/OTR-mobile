@@ -556,6 +556,7 @@ function TripContent({
   );
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       void Promise.resolve().then(load);
       if (requested) void refreshTripFromCloud(requested).catch(() => undefined);
       const sub = AppState.addEventListener("change", (state) => {
@@ -574,22 +575,32 @@ function TripContent({
             .catch(() => undefined);
         }
         if (
+          requested &&
           event.generation === generation &&
           generation === getAccountGeneration() &&
-          event.accountId === trip?.scope.accountId &&
-          requested &&
           (event.discoveryChanged || event.journeyIds.includes(requested))
         ) {
-          setRevision((value) => value + 1);
-          void load();
+          const refresh = () => {
+            if (!active || generation !== getAccountGeneration()) return;
+            setRevision((value) => value + 1);
+            void load();
+          };
+          if (foregroundAccountId) {
+            if (event.accountId === foregroundAccountId) refresh();
+          } else {
+            void readLocalTripPrincipal().then((principal) => {
+              if (principal?.kind === "ACCOUNT" && principal.accountId === event.accountId) refresh();
+            }).catch(() => undefined);
+          }
         }
       });
       return () => {
+        active = false;
         stopSync();
         request.current += 1;
         sub.remove();
       };
-    }, [load, generation, trip?.scope.accountId, requested]),
+    }, [load, generation, foregroundAccountId, requested]),
   );
   const open = (id: string) => {
     if (generation !== getAccountGeneration()) return;
