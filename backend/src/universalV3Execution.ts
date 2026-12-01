@@ -581,7 +581,10 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
           if (retained.ino !== before.ino || retained.dev !== before.dev)
             throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
         };
-        if (!formBilling || !taskConnection || !write) return { assertCurrent };
+        // The existing CP15 account grant alone does not bind the funded Trip.
+        if (!formBilling || !taskConnection || !write ||
+            formBilling.accountId !== scope.accountId || formBilling.tripId !== scope.tripId)
+          return { assertCurrent };
         const assertBilling = () => {
           formBilling.assertCurrent();
           if (
