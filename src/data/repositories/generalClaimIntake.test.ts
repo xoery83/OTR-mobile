@@ -5,7 +5,7 @@ import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { createGeneralClaimIntake } from "./generalClaimIntake";
 
 async function fixture() {
-  let accountId = randomUUID();
+  let accountId: string = randomUUID();
   const account = async () => accountId, context = await captureAccountRequestContext(randomUUID(), account);
   const rows = new Map<string, string>();
   const storage = { getItem: vi.fn(async (key: string) => rows.get(key) ?? null),
@@ -17,7 +17,7 @@ async function fixture() {
   const input = { tripId: context.tripId, inviteId: randomUUID(), purpose: "PERSON_CLAIM" as const, token: "synthetic opaque bearer" };
   const open = () => createGeneralClaimIntake(storage, account, verify);
   return { context, rows, storage, verify, input, open, account,
-    switch(nextAccountId = randomUUID()) { accountId = nextAccountId; advanceAccountGeneration(); } };
+    switch(nextAccountId: string = randomUUID()) { accountId = nextAccountId; advanceAccountGeneration(); } };
 }
 it("captures before login without authority and returns only references with a stable request ID across cold reopen", async () => {
   const f = await fixture(), c = f.open();

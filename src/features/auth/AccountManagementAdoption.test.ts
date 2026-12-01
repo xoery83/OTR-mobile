@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
-  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), returnTo: undefined as string | undefined,
+  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -51,7 +51,7 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
 }));
 vi.mock("expo-router", () => ({
-  router: { push: state.push, replace: state.replace },
+  router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo },
   useLocalSearchParams: () => ({ returnTo: state.returnTo }), useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect(effect: () => void | (() => void)) {
     const i = state.focusCursor++;
@@ -114,9 +114,9 @@ beforeEach(() => {
 });
 
 it.each([
-  ["/trip-invitations/link?pending=account", "/trip-invitations/link?pending=account"],
-  ["/trip-invitations/link?requestId=private", "/"],
-])("returns from an Account switch to %s only through an allowed route", async (returnTo, expected) => {
+  ["/trip-invitations/link?pending=account", true],
+  ["/trip-invitations/link?requestId=private", false],
+])("returns from an Account switch to %s only through an allowed route", async (returnTo, allowed) => {
   vi.stubGlobal("__DEV__", true);
   state.returnTo = returnTo;
   state.listAccounts.mockResolvedValue([{ userId: "remembered-account", active: false }]);
@@ -125,7 +125,13 @@ it.each([
   row.props.onPress();
   await tick();
   expect(state.switchAccount).toHaveBeenCalledExactlyOnceWith("remembered-account");
-  expect(state.replace).toHaveBeenCalledExactlyOnceWith(expected);
+  if (allowed) {
+    expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith(returnTo);
+    expect(state.replace).not.toHaveBeenCalled();
+  } else {
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith("/");
+    expect(state.dismissTo).not.toHaveBeenCalled();
+  }
 });
 
 it.each([true, false])("rechecks original Guest recovery from Account (published=%s)", async (published) => {

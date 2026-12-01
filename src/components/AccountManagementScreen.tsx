@@ -156,12 +156,17 @@ export function AccountManagementScreen({ authBoundary = false }) {
     return () => listener.remove();
   }, [showLogin, devSelector]);
 
+  const finishAccountSwitch = () => {
+    if (returnTo === "/trip-invitations/link?pending=account") router.dismissTo(returnTo);
+    else router.replace(returnTo);
+  };
+
   const switchAccount = async (account: LocalAccount) => {
     setBusy(true);
     setError(null);
     try {
       await accountSwitch.switchAccount(account.userId);
-      router.replace(returnTo as never);
+      finishAccountSwitch();
     } catch {
       setError(t("account.switchFailed"));
     } finally {
@@ -203,7 +208,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
         throw new Error("This is not an approved test account.");
       await accountSwitch.activateSession(session);
       setPassword("");
-      router.replace(returnTo as never);
+      finishAccountSwitch();
     } catch (caught) {
       setPassword("");
       setError(
