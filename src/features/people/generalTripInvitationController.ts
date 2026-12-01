@@ -1,3 +1,4 @@
+import { ApiClientError } from "@/data/api/client";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
@@ -18,8 +19,8 @@ type Ports = Readonly<{
 }>;
 
 export function createGeneralTripInvitationController(context: AccountRequestContext, ports: Ports) {
-  const model = createPeopleFlowView<{ phase: Phase; expiresAt: string | null }>(
-    context, ports.account, { phase: "LOADING", expiresAt: null },
+  const model = createPeopleFlowView<{ phase: Phase; expiresAt: string | null; shareFailed: boolean }>(
+    context, ports.account, { phase: "LOADING", expiresAt: null, shareFailed: false },
   );
   context = model.context;
   let running = false;
@@ -58,7 +59,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     running = true;
     try {
       await model.guard();
-      model.update({ phase: "BUSY" });
+      model.update({ phase: "BUSY", shareFailed: false });
       await action();
     } catch (error) {
       const phase = error instanceof Error && error.message === "MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED"
@@ -69,16 +70,28 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     }
   }
 
-  async function openShare(receipt: Shareable, isCurrent: () => boolean, openShareSheet: PresentLink) {
-    if (!isCurrent()) return;
-    const delivery = await ports.delivery(context, {
-      operationId: receipt.operationId, expiresAt: receipt.expiresAt, maxUses: receipt.maxUses,
-    }, receipt);
-    await model.guard();
-    if (!isCurrent() || Date.parse(delivery.expiresAt) <= Date.now()) return;
-    await openShareSheet(shareTripInvitationUrl({
-      tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
-    }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT), delivery.expiresAt);
+  async function presentLink(receipt: Shareable, isCurrent: () => boolean, openShareSheet: PresentLink) {
+    let shareFailed = false;
+    if (isCurrent()) {
+      const delivery = await ports.delivery(context, {
+        operationId: receipt.operationId, expiresAt: receipt.expiresAt, maxUses: receipt.maxUses,
+      }, receipt).catch((error: unknown) => {
+        if (!(error instanceof ApiClientError) ||
+            (error.kind !== "network" && error.kind !== "timeout" && error.status !== 503)) throw error;
+        shareFailed = true;
+        return null;
+      });
+      await model.guard();
+      if (delivery && isCurrent() && Date.parse(delivery.expiresAt) > Date.now()) {
+        const url = shareTripInvitationUrl({
+          tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
+        }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT);
+        try { await openShareSheet(url, delivery.expiresAt); }
+        catch { shareFailed = true; }
+      }
+    }
+    await restore();
+    if (shareFailed && ready?.receipt.operationId === receipt.operationId) model.update({ shareFailed: true });
   }
 
   async function dispatch(original: GeneralInviteCommand, isCurrent: () => boolean,
@@ -97,8 +110,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     await restore(openShareSheet ? original.operationId : undefined);
     const issued = ready;
     if (openShareSheet && issued?.operationId === original.operationId) {
-      await openShare(issued.receipt, isCurrent, openShareSheet);
-      await restore();
+      await presentLink(issued.receipt, isCurrent, openShareSheet);
     }
   }
 
@@ -133,10 +145,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     share(isCurrent: () => boolean, openShareSheet: PresentLink) {
       const saved = ready;
       if (model.getSnapshot().phase !== "READY" || !saved?.receipt) return;
-      return run(async () => {
-        await openShare(saved.receipt, isCurrent, openShareSheet);
-        await restore();
-      });
+      return run(() => presentLink(saved.receipt, isCurrent, openShareSheet));
     },
   };
 }

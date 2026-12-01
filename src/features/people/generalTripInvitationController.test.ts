@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import { ApiClientError } from "@/data/api/client";
 import type { GeneralInviteCommand } from "@/data/api/generalInviteContracts";
 import { createGeneralTripInvitationController } from "./generalTripInvitationController";
 import { encodeTripInvitationQr } from "./encodeTripInvitationQr";
@@ -99,4 +100,33 @@ it("keeps link management busy until automatic sharing completes", async () => {
     await issue;
   }
   expect(f.controller.getSnapshot().phase).toBe("READY");
+});
+
+it.each(["delivery", "presentation"] as const)(
+  "keeps the issued invitation available after a %s failure",
+  async (failure) => {
+    const f = await fixture();
+    const present = vi.fn(async () => undefined);
+    if (failure === "delivery") f.delivery.mockRejectedValueOnce(new ApiClientError("DELIVERY_FAILED", "http", 503));
+    else present.mockRejectedValueOnce(Error("SHARE_FAILED"));
+    await f.controller.issueAndShare(() => true, present);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: "READY", shareFailed: true });
+
+    await f.controller.share(() => true, present);
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: "READY", shareFailed: false });
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.delivery.mock.calls).toHaveLength(2);
+    expect(present.mock.calls).toHaveLength(failure === "delivery" ? 1 : 2);
+  },
+);
+
+
+it("keeps access denial on the unavailable path without opening Share", async () => {
+  const f = await fixture();
+  f.delivery.mockRejectedValueOnce(new ApiClientError("NOT_DELIVERABLE", "http", 403));
+  const present = vi.fn(async () => undefined);
+  await f.controller.issueAndShare(() => true, present);
+  expect(f.controller.getSnapshot()).toMatchObject({ phase: "UNAVAILABLE", shareFailed: false });
+  expect(present).not.toHaveBeenCalled();
+  expect(f.execute).toHaveBeenCalledOnce();
 });

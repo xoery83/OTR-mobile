@@ -67,7 +67,7 @@ export default function TripInvitationLinkRoute() {
 }
 
 function InvitationLinkContent({ controller, isCurrent }: { controller: Controller; isCurrent(): boolean }) {
-  const { phase, expiresAt } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const { phase, expiresAt, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [qr, setQr] = useState<{
     code: ReturnType<typeof encodeTripInvitationQr>; expiresAt: number;
   } | null>(null);
@@ -119,6 +119,7 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
         phase === "UNKNOWN" ? "people.directedInvite.unknown" :
         phase === "OTHER_ORIGINAL" ? "people.tripLink.otherOriginal" :
         phase === "UNAVAILABLE" ? "people.directedInvite.unavailable" : "people.tripLink.description")}</UiText>
+      {shareFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.shareFailed")}</UiText> : null}
       {phase === "READY" && expiresAt ? (
         <UiText>{t("people.tripLink.expiry", { date: formatUiDate(new Date(expiresAt), { dateStyle: "medium", timeStyle: "short" }) })}</UiText>
       ) : null}
