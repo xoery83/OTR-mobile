@@ -7,6 +7,11 @@ import { expect, it, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
 import { createUniversalV3Execution, loadUniversalV3Runtime } from "./universalV3Execution";
+import * as persistenceHost from "./universalPersistenceHost";
+import type { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
+import type { z } from "zod";
+import * as decoders from "./universalV3Decoders";
+import * as pgConnector from "./tripCoreV2PgConnection";
 import * as custodyRuntime from "./flightPrivateCustody";
 import * as storeConfig from "./universalContinuousConfig";
 import * as gatewayRuntime from "./supabaseGateway";
@@ -21,12 +26,15 @@ type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read"] as const)(
+it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
+  "form without cost guard", "form without price", "form without write access", "stale form edit",
+  "metered form", "metered form unknown"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
     const database = join(root, "task.sqlite");
     let sql = new DatabaseSync(database);
+    let lifecycleSpy: ReturnType<typeof vi.spyOn> | undefined;
     try {
       const actor = randomUUID(),
         reader = randomUUID(),
@@ -35,10 +43,18 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         fileId = randomUUID(),
         documentId = randomUUID();
       const original = Buffer.from("Rail museum on 2026-12-14");
+      const form = outcome.includes("form");
+      const formMaySend = outcome === "metered form" || outcome === "metered form unknown";
+      const targetItemId = randomUUID();
+      const formBinding = {
+        family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
+        binding: { mode: "EDIT", targetItemId, targetRevision: 2 },
+      } as const;
       const manifest = {
         version: "otr.import.local-first/1",
         tripId: trip,
-        mode: "UNIVERSAL",
+        ...(form ? { mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3", form: formBinding }
+          : { mode: "UNIVERSAL" }),
         files: [
           {
             fileId,
@@ -104,7 +120,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         },
       } as unknown as Stores;
       const send = vi.fn(async () => {
-        if (outcome === "unknown") throw Error("FIXTURE_CONNECTION_LOST");
+        if (outcome === "unknown" || outcome === "metered form unknown") throw Error("FIXTURE_CONNECTION_LOST");
         return {
           status: 200,
           redirected: false,
@@ -113,12 +129,20 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
               JSON.stringify({
                 id: "fixture-deepseek-request",
                 model: "deepseek-flash",
+                ...(form && { usage: {
+                  prompt_tokens: 100, completion_tokens: 20, total_tokens: 120,
+                  prompt_cache_hit_tokens: 0,
+                } }),
                 choices: [
                   {
                     finish_reason: "stop",
                     message: {
                       content: JSON.stringify({
                         items: [
+                          ...(form ? [{
+                            kind: "P3", subtype: "ACCOMMODATION",
+                            fields: { "property.name": "Hotel" }, inputs: [0],
+                          }] : []),
                           {
                             kind: "P1",
                             subtype: "ACTIVITY",
@@ -138,6 +162,39 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const legacySelect = vi.fn(() => {
         throw Error("LEGACY_SCOPE_UNAVAILABLE");
       });
+      const selection = {
+        integrationId: "fixture", configVersion: 2, configurationSha256: "a".repeat(64),
+        providerConfigId: randomUUID(),
+        priceScheduleId: outcome === "form without price" ? null : randomUUID(),
+        providerId: "DeepSeek", modelId: "deepseek-flash", modelVersion: "DeepSeek-V4.1-Flash",
+        adapterVersion: "fixture", region: "fixture", route: "fixture",
+        maxCostNanos: "1000000", taskLifetimeMs: 3600000,
+      } satisfies z.infer<typeof universalContinuousSelectionSchema>;
+      const selectFormProvider = vi.fn(async () => selection);
+      const reserve = vi.fn(async () => {});
+      const settle = vi.fn(async () => {});
+      const complete = vi.fn(async () => {});
+      let formAuthorized = outcome !== "form without write access";
+      const advisoryAccess = vi.fn(async (a: string, t: string, itemId?: string) => {
+        if (!formAuthorized || a !== actor || t !== trip || itemId !== targetItemId) return null;
+        return { item: { family: "P3", revision: outcome === "stale form edit" ? 3 : 2 } };
+      });
+      if (form) {
+        lifecycleSpy = vi.spyOn(persistenceHost, "createUniversalPersistenceHost").mockReturnValue({
+          assertCurrent: async () => {},
+          assertDurableStart: reserve,
+          assertCompletion: complete,
+          priceSchedule: async () => ({
+            currency: "USD", inputNanosPerMillion: "1000000000",
+            cachedInputNanosPerMillion: "100000000", outputNanosPerMillion: "2000000000",
+          }),
+          custody: {
+            acquire: async () => ({ secret: "fixture-metered", assertCurrent: async () => {} }),
+            retainResponse: async () => {},
+            settle,
+          },
+        });
+      }
       const coreCapability = vi.fn(() => {
         throw Error("CORE_GATE_UNAVAILABLE");
       });
@@ -158,7 +215,15 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             const token =
               request.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
             return {
-              selectProvider: legacySelect,
+              selectProvider: form ? selectFormProvider : legacySelect,
+              ...(form && {
+                assertFormBillingCurrent() {},
+                persistence: {
+                  costGuardEnabled: outcome !== "form without cost guard",
+                } as NonNullable<Awaited<ReturnType<
+                  Parameters<typeof createUniversalV3Execution>[0]["provision"]
+                >>["persistence"]>,
+              }),
               async assertCurrent() {
                 const user = await gateway.validateAccessToken(token);
                 const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
@@ -173,7 +238,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         });
         return createDevBackendHandler({
           gateway,
-          coreConnection: { read: { capabilities: coreCapability } } as never,
+          coreConnection: { read: { capabilities: coreCapability, advisoryAccess } } as never,
           universalV3Intake: intake,
           universalV3Execution: {
             ...execution,
@@ -224,9 +289,64 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       });
       expect((await start("reader")).status).toBe(403);
       expect((await start("invalid")).status).toBe(401);
+      if (form) {
+        const formQuery = "&form=" + encodeURIComponent(JSON.stringify(formBinding));
+        expect(await (await get("/capability", "editor", formQuery)).json())
+          .toEqual({ available: formMaySend });
+        if (!formMaySend) {
+          expect((await start()).status).toBe(503);
+          expect((await upload()).status).toBe(404);
+          expect(send).not.toHaveBeenCalled();
+          expect(lifecycleSpy).not.toHaveBeenCalled();
+          expect(sql.prepare("SELECT count(*) n FROM universal_material_intake").get()?.n).toBe(0);
+          if (outcome !== "form without price") expect(selectFormProvider).not.toHaveBeenCalled();
+          return;
+        }
+      }
       expect((await start()).status).toBe(202);
       expect((await upload(Buffer.alloc(original.length, 1))).status).toBe(422);
       expect(send).not.toHaveBeenCalled();
+      if (form) {
+        expect((await upload()).status).toBe(204);
+        await Promise.all(starts);
+        const formQuery = "&form=" + encodeURIComponent(JSON.stringify(formBinding));
+        const execution = async () => (await (await get("", "editor", "&execution=1" + formQuery)).json());
+        await vi.waitFor(() =>
+          expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"),
+        );
+        const before = await execution();
+        if (outcome === "metered form unknown") {
+          expect(before).toMatchObject({ state: "OUTCOME_UNKNOWN" });
+          expect(settle).not.toHaveBeenCalled();
+        } else {
+          expect(before).toMatchObject({
+            state: "REVIEW_READY", candidates: [
+              { kind: "P3", fields: { "property.name": "Hotel" }, documentIds: [documentId] },
+            ],
+          });
+          expect(before.candidates).toHaveLength(1);
+          expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
+          expect(complete).toHaveBeenCalledOnce();
+        }
+        expect(lifecycleSpy).toHaveBeenCalledWith(expect.objectContaining({
+          continuous: { priceScheduleId: selection.priceScheduleId, providerRequestSha256: expect.any(String) },
+        }));
+        expect(reserve).toHaveBeenCalledOnce();
+        expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
+        sql.close();
+        sql = new DatabaseSync(database);
+        handle = make();
+        expect(await execution()).toEqual(before);
+        expect((await get("", "editor", "&execution=1")).status).toBe(404);
+        expect((await get("", "editor", "&execution=1&form=" +
+          encodeURIComponent(JSON.stringify({ ...formBinding, draftSha256: "b".repeat(64) })))).status).toBe(404);
+        expect((await start()).status).toBe(202);
+        formAuthorized = false;
+        expect((await get("", "editor", "&execution=1" + formQuery)).status).toBe(403);
+        expect((await get("", "reader", "&execution=1" + formQuery)).status).toBe(404);
+        expect(send).toHaveBeenCalledOnce();
+        return;
+      }
       if (outcome === "expired retained Task") {
         const db = initializeUniversalTaskDatabase(sql);
         const intake = createUniversalV3Intake(db, join(root, "spool"));
@@ -363,8 +483,102 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       );
       expect(send).toHaveBeenCalledTimes(1);
     } finally {
+      lifecycleSpy?.mockRestore();
       sql.close();
       await rm(root, { recursive: true, force: true });
     }
   },
 );
+
+it("ordinary v3 loader selects existing pricing only for form and forces transaction-local metering", async () => {
+  const root = await mkdtemp(join(tmpdir(), "otr-v3-form-runtime-"));
+  const database = join(root, "task.sqlite");
+  const sql = new DatabaseSync(database);
+  initializeUniversalTaskDatabase(sql);
+  sql.close();
+  await chmod(database, 0o600);
+  const scope = { accountId: randomUUID(), tripId: randomUUID(), analysisId: randomUUID() };
+  const form = {
+    family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
+    binding: { mode: "CREATE" },
+  } as const;
+  const env = {
+    OTR_DEV_UNIVERSAL_CONTINUOUS_HOST: "v3",
+    OTR_DEV_DEEPSEEK_API_KEY: "synthetic-test-key",
+    OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT: "enabled",
+    AI_COST_GUARD_ENABLED: "false",
+  };
+  let drift = false;
+  const assertPinned = vi.fn(() => { if (drift) throw Error("FIXTURE_MOUNT_DRIFT"); });
+  const taskPg = {
+    host: "db.tuqigdxrvrerfewsxqgm.supabase.co", port: 5432, database: "postgres",
+    password: "synthetic", ca: "synthetic",
+  } as const;
+  const config = {
+    directory: root, taskDatabase: database,
+    identity: { store_id: randomUUID(), device: "0", inode: "0" },
+  } as unknown as Awaited<ReturnType<typeof storeConfig.readUniversalV3StoreConfig>>;
+  const selection = {
+    integrationId: "configured", configVersion: 2, configurationSha256: "a".repeat(64),
+    providerConfigId: randomUUID(), priceScheduleId: randomUUID(),
+    providerId: "DeepSeek", modelId: "deepseek-flash", modelVersion: "DeepSeek-V4.1-Flash",
+    adapterVersion: "fixture", region: "fixture", route: "fixture",
+    maxCostNanos: "1000000", taskLifetimeMs: 60000,
+  };
+  const query = vi.fn(async (statement: string) =>
+    ({ rows: statement.startsWith("SELECT public.universal_import_select_v3") ? [{ selection }] : [] }),
+  );
+  vi.spyOn(pgConnector, "createModelTaskPgConnection").mockReturnValue({
+    withLease: (work) => work({ query, retire() {} }),
+  });
+  const readConfig = vi.spyOn(storeConfig, "readUniversalV3StoreConfig");
+  vi.spyOn(decoders, "universalV3DecodersPresent").mockResolvedValue(true);
+  vi.spyOn(custodyRuntime, "createFlightPrivateCustody").mockResolvedValue({ close: async () => {} } as Stores);
+  vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue({
+    validateAccessToken: async () => ({ id: scope.accountId, accountClass: "NORMAL_ACCOUNT" }),
+    canWriteTrip: async (actor: string, trip: string) => actor === scope.accountId && trip === scope.tripId,
+    canReadTrip: async () => true,
+  } as unknown as DevBackendGateway);
+  const request = new Request("https://fixture.invalid", { headers: { Authorization: "Bearer fixture" } });
+  const authorize = vi.fn(async () => {});
+  let runtime: Awaited<ReturnType<typeof loadUniversalV3Runtime>>;
+  try {
+    readConfig.mockResolvedValue(config);
+    runtime = await loadUniversalV3Runtime(env);
+    expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+    await runtime!.close();
+
+    readConfig.mockResolvedValue({
+      ...config, formBilling: { taskPg, integrationId: "configured", assertCurrent: assertPinned },
+    });
+    runtime = await loadUniversalV3Runtime(env);
+    expect(await runtime!.execution.available(scope, request)).toBe(true);
+    expect(query).not.toHaveBeenCalled();
+    expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(true);
+    expect(query.mock.calls).toEqual([
+      ["BEGIN ISOLATION LEVEL READ COMMITTED"],
+      [expect.stringContaining("'otr.ai_cost_guard', 'on', true"), [`${scope.accountId}/${scope.tripId}`]],
+      [expect.stringContaining("public.universal_import_select_v3"), [scope.accountId, scope.tripId, "configured"]],
+      ["COMMIT"],
+    ]);
+    expect(authorize).toHaveBeenCalledWith(form);
+    Object.assign(selection, { priceScheduleId: null });
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
+    query.mockClear();
+    env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT = "";
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("UNIVERSAL_FORM_BILLING_CLOSED");
+    env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT = "enabled";
+    drift = true;
+    await expect(runtime!.execution.formAvailable(scope, request, form, authorize))
+      .rejects.toThrow("FIXTURE_MOUNT_DRIFT");
+    expect(await runtime!.execution.available(scope, request)).toBe(true);
+    expect(query).not.toHaveBeenCalled();
+  } finally {
+    await runtime?.close();
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+});

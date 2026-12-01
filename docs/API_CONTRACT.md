@@ -43,6 +43,51 @@ all existing Source/Core guards still run. Manual requests omit operationId and 
 
 # OTR Mobile 2.0 API Contract Draft
 
+## R22 metered form interpretation candidate — 1 December 2026
+
+P2–P5 use the existing V3 intake with purpose FORM_ASSIST and an immutable
+form binding (family, Form Instance, draft digest, and CREATE or EDIT
+Item/revision). The normal form requests metered availability on the existing
+intake capability endpoint before sending any source bytes. This is a
+read-only check. Starting and uploading recheck current authorization;
+the provider lifecycle rechecks it before dispatch. EDIT uses the same
+Core advisory item access, family and revision check as existing form-assist.
+
+The owning form identity includes the Account, Trip, family, CREATE/EDIT
+binding, exact draft digest and ordered material hashes. Explicit Analyze
+with the same inputs can recover the same analysis and Task after reopening.
+The live editor separately checks its mounted instance, active account
+generation and draft before receiving or adopting results. The result GET
+requires the original owning form binding and remains available when pricing
+closes. An UNKNOWN is never resubmitted. Suggestions use the selected family
+and evidenced materials. Pasted text preserves its exact bytes, selected PDF
+pages use the existing typed raster material, and byte-identical inputs share
+a V3 document pin. Manual Save owns all mutations. Synchronous form-assist
+and Flight lookup remain compatible with existing clients.
+
+**Integration Delta.** The form does not automatically rebuild an abandoned
+editor or repick its local materials. Recovery after close uses the original
+sources and unchanged draft under an explicit Analyze.
+The ordinary V3 loader uses optional `formBilling` in its existing pinned
+runtime mount. It contains the existing Model Task database connection and
+Universal integration ID. The mount must identify the original hosted DEV
+project. The Form path always meters, even when generic V3 has its diagnostic
+cost bypass, and uses the original priced selection, account grant, holds,
+settlement and independent receipts. Generic Import and Flight lookup keep
+their current runtime selection. The existing Universal transport stop
+continues to close Form dispatch. The legacy global form/flight switch
+is independent.
+
+The narrow SQL candidate adds an exact, transaction-local form Actor/Trip
+branch to the existing Meter policy. It checks current linked Owner and
+removal denial, keeps the existing standing policy and priced grant, and
+allows a Trip with no historical v2 CREATE receipt. It grants no privileges
+and does not change the unmarked Source or Meter path. Before first DEV
+use, qualify the current catalog preimage and rollback, the active cost
+schedule and available budget. A compatible reader must survive rollback
+after any accepted form intake.
+
+
 ## Universal existing Task context and Native consumer candidate — 24 October 2026
 
 `GET /v2/import-batches/:batchId/interpretations?tripId=:tripId` is a read-only

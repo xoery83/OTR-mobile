@@ -1,0 +1,180 @@
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
+import {
+  AI_FORM_FIELD_CONTRACT,
+  adviceResponse,
+  outputFields,
+  formRequest,
+  type FormRequest,
+} from "@/domain/intelligence/aiFormContracts";
+import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
+import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
+import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
+import type { createUniversalImportTransport } from "./universalImportTransport";
+import { universalV3MediaType, type UniversalV3Form } from "./universalV3Contracts";
+
+const digest = (value: string | Uint8Array) => bytesToHex(sha256(value));
+function scopeId(scope: readonly unknown[]) {
+  const key = sha256(JSON.stringify(scope)).slice(0, 16);
+  key[6] = (key[6] & 15) | 128;
+  key[8] = (key[8] & 63) | 128;
+  const hex = bytesToHex(key);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+
+const fields = {
+  P2: {
+    flightNumberLiteral: ["flight_number", "marketing_flight", "operating_flight"],
+    departureDate: ["origin.local_date"], departureTime: ["origin.local_time"],
+    originCode: ["origin.airport_code"], originName: ["origin.place_label"],
+    arrivalDate: ["destination.local_date"], arrivalTime: ["destination.local_time"],
+    destinationCode: ["destination.airport_code"], destinationName: ["destination.place_label"],
+  },
+  P3: {
+    title: ["property.name", "title"], location: ["property.address"],
+    startDate: ["check_in.date", "checkin.local_date", "schedule.start.local_date"],
+    startTime: ["check_in.time"],
+    endDate: ["check_out.date", "checkout.local_date", "schedule.end.local_date"],
+    endTime: ["check_out.time"],
+  },
+  P4: {
+    title: ["title", "rental.company", "agency.name"],
+    pickupLocation: ["pickup.place_label", "pickup.place"], returnLocation: ["return.place"],
+    startDate: ["pickup.date"], startTime: ["pickup.time"],
+    endDate: ["return.date"], endTime: ["return.time"],
+  },
+  P5: {
+    title: ["service", "service.number", "operator.name", "operator"],
+    transportType: ["transport_subtype"],
+    departureDate: ["origin.local_date"], departureTime: ["origin.local_time"],
+    departureLocation: ["origin.place_label"],
+    arrivalDate: ["destination.local_date"], arrivalTime: ["destination.local_time"],
+    arrivalLocation: ["destination.place_label"],
+  },
+} satisfies Record<FormRequest["family"], Record<string, string[]>>;
+
+type V3Transport = Pick<ReturnType<typeof createUniversalImportTransport>,
+  "localFirstFormCapability" | "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
+
+export async function readMeteredFormAdvice(
+  context: AccountRequestContext,
+  input: FormRequest,
+  draft: object,
+  transport: V3Transport,
+  assertCurrent: () => void,
+) {
+  const originalMaterials = input.materials;
+  input = formRequest.parse(input);
+  const files = new Map<string, { bytes: Uint8Array<ArrayBuffer>; material: FormRequest["materials"][number];
+    pin: { fileId: string; documentId: string; sha256: string; length: number; mediaType: ReturnType<typeof universalV3MediaType> } }>();
+  for (const [index, material] of input.materials.entries()) {
+    const original = originalMaterials[index];
+    const bytes = original.kind === "TEXT"
+      ? new TextEncoder().encode(original.text)
+      : Uint8Array.from(atob(original.data), (character) => character.charCodeAt(0));
+    const sha = digest(bytes);
+    const id = localImportDocumentId(context.accountId, context.tripId, sha);
+    if (!files.has(id))
+      files.set(id, { bytes, material, pin: {
+        fileId: id, documentId: id, sha256: sha, length: bytes.length,
+        mediaType: universalV3MediaType(bytes, material.kind === "TEXT" ? "text/plain" :
+          material.kind === "PDF" ? "application/pdf" : material.mediaType),
+      } });
+  }
+  const businessFields = input.family === "P2"
+    ? Object.fromEntries(Object.entries(draft).filter(([key]) => key !== "key"))
+    : draft;
+  const draftSha256 = digest(canonicalCoreJson(JSON.parse(JSON.stringify(businessFields)) as Json));
+  // Explicit Analyze with the same draft/material after reopening recovers the same owning form.
+  const formId = scopeId([
+    "otr.import.form-binding/1", context.accountId, context.tripId, input.family,
+    input.binding, draftSha256, [...files.values()].map(({ pin }) => [pin.sha256, pin.mediaType]),
+  ]);
+  const form: UniversalV3Form = { family: input.family, formId, binding: input.binding, draftSha256 };
+  const analysis = scopeId(["otr.import.form-analysis/1", formId]);
+  assertCurrent();
+  let status = await transport.readLocalFirstExecution(context, analysis, form);
+  assertCurrent();
+  if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
+    return { state: status.state } as const;
+  if (status?.state !== "REVIEW_READY") {
+    const capability = await transport.localFirstFormCapability(context, analysis, form);
+    assertCurrent();
+    if (!capability.available) return { state: "UNAVAILABLE" } as const;
+  }
+  if (!status || status.state === "WAITING_INPUT" || status.state === "NEEDS_ACTION") {
+    const accepted = await transport.startLocalFirst(context, analysis, {
+      version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
+      purpose: "FORM_ASSIST", family: input.family, form,
+      files: Array.from(files.values(), ({ pin }) => pin),
+    });
+    for (const id of accepted.missingFiles) {
+      assertCurrent();
+      const file = files.get(id);
+      if (!file) throw Error("AI_ADVICE_BINDING_MISMATCH");
+      await transport.uploadLocalFirst(context, analysis, id, file.bytes);
+    }
+    assertCurrent();
+    status = await transport.readLocalFirstExecution(context, analysis, form);
+  }
+  assertCurrent();
+  if (status?.state !== "REVIEW_READY")
+    return { state: status?.state === "OUTCOME_UNKNOWN" ? "OUTCOME_UNKNOWN" : "PROCESSING" } as const;
+  const schema = outputFields(input.family, input.binding.mode);
+  const seen = new Set<string>();
+  const sourceIds = new Set<string>();
+  const objects = status.candidates.flatMap((candidate) => {
+    if (candidate.kind !== input.family || seen.has(candidate.candidateId))
+      throw Error("AI_ADVICE_BINDING_MISMATCH");
+    seen.add(candidate.candidateId);
+    const ids = candidate.documentIds.map((documentId) => {
+      const material = files.get(documentId)?.material;
+      if (!material) throw Error("AI_ADVICE_BINDING_MISMATCH");
+      return material.id;
+    });
+    const values: Record<string, unknown> = {};
+    for (const [key, paths] of Object.entries(fields[input.family])) {
+      for (const path of paths) {
+        const one = schema.safeParse({ [key]: candidate.fields[path] });
+        if (one.success && Object.hasOwn(one.data, key) && candidate.fields[path] !== undefined) {
+          values[key] = candidate.fields[path];
+          break;
+        }
+      }
+    }
+    if (input.family === "P5" && values.transportType === undefined)
+      values.transportType = schema.safeParse({ transportType: candidate.subtype }).success
+        ? candidate.subtype : undefined;
+    if (!Object.values(values).some((value) => value !== undefined)) return [];
+    ids.forEach((id) => sourceIds.add(id));
+    return [{
+      ref: candidate.candidateId, fields: values, sourceIds: ids,
+      uncertainFields: [], observations: [],
+    }];
+  });
+  return { state: "REVIEW_READY", advice: adviceResponse(input.family, input.binding.mode).parse({
+    version: input.version, fieldContract: AI_FORM_FIELD_CONTRACT, family: input.family,
+    mode: input.binding.mode, requestId: input.requestId, formId: input.formId,
+    coverage: "PARTIAL", issues: [], objects,
+    sources: input.materials.filter(({ id }) => sourceIds.has(id)).map((material) => ({
+      id: material.id, kind: material.kind === "PDF" ? "PDF_TEXT" : material.kind,
+      label: material.label, ...(material.kind === "PDF_PAGE" && { page: material.page }),
+    })),
+  }) } as const;
+}
+
+export async function requestMeteredFormAdvice(
+  tripId: string, input: FormRequest, draft: object, signal: AbortSignal, assertCurrent: () => void,
+) {
+  const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
+  if (!baseUrl) return { state: "UNAVAILABLE" } as const;
+  const [{ requireActiveUserId }, { createUniversalImportTransport }] = await Promise.all([
+    import("../auth/authRepository"), import("./universalImportTransport"),
+  ]);
+  assertCurrent();
+  const context = await captureAccountRequestContext(tripId, requireActiveUserId);
+  return readMeteredFormAdvice(context, input, draft, createUniversalImportTransport(
+    requireActiveUserId, { baseUrl, signal, assertCurrent },
+  ), assertCurrent);
+}

@@ -210,13 +210,31 @@ export async function readUniversalV3StoreConfig(
   env: Record<string, string | undefined>,
 ) {
   const mounted = await readPinnedUniversalRuntime(env);
-  return z
-    .object({
-      directory: universalFiniteConfigSchema.shape.directory,
-      identity: universalFiniteConfigSchema.shape.identity,
-      taskDatabase: universalFiniteConfigSchema.shape.taskDatabase,
-    })
-    .parse(mounted?.value);
+  const store = z.object({
+    directory: universalFiniteConfigSchema.shape.directory,
+    identity: universalFiniteConfigSchema.shape.identity,
+    taskDatabase: universalFiniteConfigSchema.shape.taskDatabase,
+  }).parse(mounted?.value);
+  const billing = z.object({
+    environment: z.literal("DEV"),
+    project: z.literal("tuqigdxrvrerfewsxqgm"),
+    formBilling: z.strictObject({
+      integrationId: universalContinuousConfigSchema.shape.integrationId,
+      taskPg: universalFiniteConfigSchema.shape.taskPg,
+    }),
+  }).safeParse(mounted?.value);
+  if (
+    !mounted || !billing.success ||
+    env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" ||
+    env.OTR_DEV_SUPABASE_URL !== "https://tuqigdxrvrerfewsxqgm.supabase.co"
+  ) return { ...store, formBilling: undefined };
+  return {
+    ...store,
+    formBilling: {
+      ...billing.data.formBilling,
+      assertCurrent() { assertPinnedMount(env, mounted.stat, mounted.sha256); },
+    },
+  };
 }
 
 async function readPinnedUniversalRuntime(env: Record<string, string | undefined>) {

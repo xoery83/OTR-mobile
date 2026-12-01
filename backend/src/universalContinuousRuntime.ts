@@ -40,12 +40,9 @@ import {
   createModelTaskPgConnection,
 } from "./tripCoreV2PgConnection";
 import { createFlightPrivateCustody } from "./flightPrivateCustody";
-import {
-  createClosedPersistenceGateway,
-  protectedCommands,
-} from "./externalIntegrationPersistence";
 import { createUniversalOriginalSourceConnection } from "./universalOriginalSource";
 import {
+  createUniversalTaskPersistenceGateway,
   isAiCostGuardEnabled,
   universalProviderPgTransaction,
   universalPgTransaction,
@@ -213,50 +210,10 @@ export async function loadDevUniversalContinuousRuntime(
       console.info("UNIVERSAL_PNG_RUNTIME_CLOSED");
     }
     function persistenceFor(actor: string, assertCurrentAuth: () => Promise<void>) {
-      return createClosedPersistenceGateway({
-        gatewayIdentity: "otr_external_integration_call_gateway",
-        now: () => new Date().toISOString(),
-        async verify(request) {
-          guard();
-          await assertCurrentAuth();
-          const stamp = new Date();
-          return {
-            version: 1,
-            principal_kind: "TRUSTED_WORKLOAD",
-            verified_actor_id: actor,
-            verified_account_id: actor,
-            verified_client_identity: null,
-            verified_external_subject: null,
-            verified_environment: "DEV",
-            auth_source: "SUPABASE_DEV_USER",
-            auth_config_version: 1,
-            auth_session_reference: `vault:otr/dev/auth-request/${randomUUID()}`,
-            verified_at: stamp.toISOString(),
-            expires_at: new Date(stamp.getTime() + 60000).toISOString(),
-            revoked: false,
-            request_id: request.requestId,
-            request_sha256: request.requestSha256,
-            command_kind: request.command,
-            gateway_identity: "otr_external_integration_call_gateway",
-          };
-        },
-        async execute(kind, context, command) {
-          guard();
-          if (!protectedCommands.includes(kind))
-            throw Error("UNIVERSAL_COMMAND_FORBIDDEN");
-          return universalProviderPgTransaction(
-            taskConnection,
-            costGuardEnabled,
-            async (lease) =>
-              (
-                await lease.query(`SELECT public.${kind}($1::jsonb,$2::jsonb) AS value`, [
-                  JSON.stringify(context),
-                  JSON.stringify(command),
-                ])
-              ).rows[0]?.value,
-          );
-        },
-      });
+      return createUniversalTaskPersistenceGateway(taskConnection, actor, async () => {
+        guard();
+        await assertCurrentAuth();
+      }, { costGuardEnabled, assertOpen: guard });
     }
     async function host(
       actor: string,

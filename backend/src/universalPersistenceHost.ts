@@ -1,4 +1,4 @@
-import { universalProviderPgTransaction } from "./universalPg";
+import { universalProviderPgTransaction, type UniversalFormScope } from "./universalPg";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Task, Attempt } from "../../src/domain/intelligence/persistence";
@@ -103,6 +103,7 @@ export function universalPriceScheduleFromUnits(raw: unknown) {
 export function createUniversalPersistenceHost(deps: {
   connection: CorePgConnection;
   costGuardEnabled?: boolean;
+  formScope?: UniversalFormScope;
   continuous?: { priceScheduleId: string | null; providerRequestSha256: string };
   gateway: ReturnType<typeof createClosedPersistenceGateway>;
   stores: Pick<
@@ -125,7 +126,7 @@ export function createUniversalPersistenceHost(deps: {
   const pricedContinuous = costGuardEnabled && deps.continuous;
   const transaction = <T>(
     work: Parameters<typeof universalProviderPgTransaction<T>>[2],
-  ) => universalProviderPgTransaction(deps.connection, costGuardEnabled, work);
+  ) => universalProviderPgTransaction(deps.connection, costGuardEnabled, work, deps.formScope);
   const checks = createUniversalTaskReceiptChecks(deps.connection);
   let admittedScope: Scope | null = null,
     secretValue: string | null = null;

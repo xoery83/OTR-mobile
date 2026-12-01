@@ -189,3 +189,32 @@ it.each([
       .success,
   ).toBe(false);
 });
+
+it("uses only the deliberate, hash-bound form billing config in ordinary v3", async () => {
+  const { readUniversalV3StoreConfig } = await import("./universalContinuousConfig");
+  const config = configFixture();
+  const formBilling = { integrationId: config.integrationId, taskPg: config.taskPg };
+  for (const [extra, mode, expected] of [
+    [{}, "host", false],
+    [{ formBilling: { ...formBilling, integrationId: "invalid label" } }, "host", false],
+    [{ formBilling }, "bridge", false],
+    [{ formBilling }, "host", true],
+  ] as const) {
+    const body = JSON.stringify({ ...config, ...extra });
+    f.open.mockResolvedValueOnce({
+      stat: async () => ({
+        isFile: () => true, uid: 0, gid: 999, mode: 0o440, nlink: 1, size: body.length,
+      }),
+      readFile: async () => body,
+      close: async () => {},
+    });
+    const result = await readUniversalV3StoreConfig({
+      OTR_DEV_BACKEND_NETWORK_MODE: mode,
+      OTR_DEV_SUPABASE_URL: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      OTR_DEV_UNIVERSAL_RUNTIME_SHA256: createHash("sha256").update(body).digest("hex"),
+    });
+    expect(result.taskDatabase).toBe(config.taskDatabase);
+    if (expected) expect(result.formBilling).toMatchObject(formBilling);
+    else expect(result.formBilling).toBeUndefined();
+  }
+});

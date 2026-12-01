@@ -6,9 +6,10 @@ import { z } from "zod";
 import { canonicalEventJson, type Json } from "../../src/domain/trip/eventIntentJson";
 import {
   universalV3Manifest,
+  universalV3Form,
   type UniversalV3Manifest,
 } from "../../src/data/api/universalV3Contracts";
-import type { UniversalV3Execution } from "./universalV3Execution";
+import type { AuthorizeV3Form, UniversalV3Execution } from "./universalV3Execution";
 import type { Task } from "../../src/domain/intelligence/persistence";
 import type { universalTaskDatabase } from "./universalTaskBootstrap";
 import { universalBatchIdentity } from "./universalBatchSource";
@@ -251,14 +252,23 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
       if (!matches) return null;
       return status(scope, input);
     },
+    async matchesForm(scope: Scope, form: z.infer<typeof universalV3Form>) {
+      const value = (await retained(scope))?.input.form;
+      return !!value && canonicalEventJson(value) === canonicalEventJson(form);
+    },
+    async readForm(scope: Scope) {
+      return (await retained(scope))?.input.form;
+    },
     async read(scope: Scope) {
       const item = await retained(scope);
       return item && status(scope, item.input);
     },
-    async receive(scope: Scope, fileId: string, request: Request) {
+    async receive(scope: Scope, fileId: string, request: Request,
+      canReceiveForm?: (form: z.infer<typeof universalV3Form>) => Promise<boolean> | boolean | undefined) {
       const item = await retained(scope);
       if (item && Date.now() - Date.parse(item.acceptedAt) >= intakeLifetimeMs)
         return 410;
+      if (item?.input.form && !(await canReceiveForm?.(item.input.form))) return 503;
       const file = item?.input.files.find((entry) => entry.fileId === fileId);
       if (!file) return 404;
       const body = request.body;
@@ -346,6 +356,7 @@ export async function universalV3IntakeBoundary(
   intake?: UniversalV3Intake,
   execution?: UniversalV3Execution,
   canWriteTrip?: typeof canReadTrip,
+  authorizeForm?: AuthorizeV3Form,
 ) {
   const headers = { "Cache-Control": "private, no-store", Vary: "Authorization" };
   const reply = (status: number) =>
@@ -368,9 +379,9 @@ export async function universalV3IntakeBoundary(
   } else if (!(await canReadTrip(actor, tripId.data))) return reply(404);
   if (writes && execution?.ordinary && !execution.acceptsIntake()) return reply(503);
   const scope = { accountId: actor, tripId: tripId.data, analysisId: analysisId.data };
-  const advance = () =>
-    (execution?.ordinary
-      ? execution.start(scope, request)
+  const advance = (form: boolean) =>
+    (form || execution?.ordinary
+      ? execution?.start(scope, request, authorizeForm)
       : execution?.available(scope, request).then(async (allowed) => {
           if (allowed) await execution.start(scope, request);
         })
@@ -382,12 +393,29 @@ export async function universalV3IntakeBoundary(
         }),
       );
     });
+  const checkForm = (form: z.infer<typeof universalV3Form>) =>
+    execution && authorizeForm
+      ? execution.formAvailable(scope, request, form, authorizeForm).catch(() => false)
+      : false;
+  const rawForm = url.searchParams.get("form");
+  let formQuery: z.infer<typeof universalV3Form> | undefined;
+  if (request.method === "GET" && rawForm !== null) {
+    let raw: unknown;
+    try { raw = rawForm.length <= 1024 ? JSON.parse(rawForm) : null; }
+    catch { return reply(400); }
+    const parsed = universalV3Form.safeParse(raw);
+    if (!parsed.success) return reply(400);
+    formQuery = parsed.data;
+  }
   if (request.method === "GET" && ids?.[3]) {
-    const existing = await execution?.read(scope, request);
+    if (formQuery)
+      return Response.json({ available: await checkForm(formQuery) }, { headers });
+    const existing = intake ? await execution?.read(scope, request) : null;
+    const unbound = await intake?.readForm(scope) ? null : existing;
     const available =
-      existing || (await execution?.available(scope, request).catch(() => false));
+      unbound || (await execution?.available(scope, request).catch(() => false));
     return Response.json(
-      { localFirst: Boolean(available), existing: existing ?? null },
+      { localFirst: Boolean(available), existing: unbound ?? null },
       { headers },
     );
   }
@@ -396,15 +424,24 @@ export async function universalV3IntakeBoundary(
     const fileId = uuid.safeParse(ids[2]);
     if (request.method !== "PUT") return reply(405);
     if (!fileId.success) return reply(400);
-    const code = await intake.receive(scope, fileId.data, request);
-    if (code === 204) await advance();
+    const code = await intake.receive(scope, fileId.data, request, checkForm);
+    if (code === 204) await advance(Boolean(await intake.readForm(scope)));
     return reply(code);
   }
   if (request.method === "GET") {
     const readsExecution = url.searchParams.get("execution") === "1";
+    if (readsExecution) {
+      if (formQuery && (!authorizeForm || !(await intake.matchesForm(scope, formQuery))))
+        return reply(404);
+    }
     const found = readsExecution
       ? await execution?.read(scope, request)
       : await intake.read(scope);
+    if (readsExecution) {
+      if (!formQuery && await intake.readForm(scope)) return reply(404);
+      if (formQuery && !(await authorizeForm!(formQuery).then(() => true, () => false)))
+        return reply(403);
+    }
     if (found) return Response.json(found, { headers });
     // The installed client cannot distinguish the empty execution 404 from an API failure.
     if (readsExecution && execution?.ordinary &&
@@ -436,7 +473,8 @@ export async function universalV3IntakeBoundary(
   }
   const parsed = universalV3Manifest.safeParse(json);
   if (!parsed.success || parsed.data.tripId !== scope.tripId) return reply(400);
+  if (parsed.data.form && !(await checkForm(parsed.data.form))) return reply(503);
   const accepted = await intake.start(scope, parsed.data);
-  if (accepted && !accepted.missingFiles.length) await advance();
+  if (accepted && !accepted.missingFiles.length) await advance(Boolean(parsed.data.form));
   return accepted ? Response.json(accepted, { status: 202, headers }) : reply(409);
 }

@@ -45,6 +45,15 @@ Beta and TestFlight remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
+- **R22 metered form assistance (source candidate).** Ordinary P2–P5 forms
+  use the existing metered V3 intake after a read-only capability check.
+  Existing Task results bind the live form and draft digest. EDIT also
+  checks the current Core Item revision, and retries read the original Task.
+  Ordinary V3 now composes the existing priced Task gateway from its optional
+  pinned Form config. A scoped SQL candidate removes the historical CREATE
+  dependency for Form only. First DEV use still needs catalog, active budget
+  and compatible release/rollback qualification. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+
 ## Beta Native handoff · 29 November 2026 NZDT
 
 - **MCP issuer resource binding · 30 November.** Real configured-host isolation confirms registered-client and fixed-client resource-bound tokens enter normal Consent, while ordinary `authenticated` and foreign audiences remain rejected. The archived issuer Hook is client-specific; general code/refresh resource binding is an issuer dependency, not a missing Claude tool pipeline. The current managed reader also rejects the upstream proposal's multi-audience shape. No validation was weakened or Hosted action taken. [Evidence and minimum owning repair](ops/mcp-resource-audience-20261130/HANDOFF.md).

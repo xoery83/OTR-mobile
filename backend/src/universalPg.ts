@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { createClosedPersistenceGateway, protectedCommands } from "./externalIntegrationPersistence";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 
 export function isAiCostGuardEnabled(environment: (key: string) => string | undefined) {
@@ -7,19 +9,74 @@ export function isAiCostGuardEnabled(environment: (key: string) => string | unde
   );
 }
 
+export type UniversalFormScope = Readonly<{ accountId: string; tripId: string }>;
+
 // The setting is transaction-local and only set by the trusted DEV provider process.
 export function universalProviderPgTransaction<T>(
   connection: CorePgConnection,
   costGuardEnabled: boolean,
   work: (lease: CorePgLease) => Promise<T>,
+  formScope?: UniversalFormScope,
 ) {
   return universalPgTransaction(connection, async (lease) => {
+    if (formScope) {
+      if (!costGuardEnabled) throw Error("UNIVERSAL_FORM_REQUIRES_METERING");
+      await lease.query(
+        "SELECT pg_catalog.set_config('otr.universal_v3_form_scope', $1, true), pg_catalog.set_config('otr.ai_cost_guard', 'on', true)",
+        [`${formScope.accountId}/${formScope.tripId}`],
+      );
+    }
     if (!costGuardEnabled)
       await lease.query(
         "SELECT pg_catalog.set_config('otr.ai_cost_guard', 'off', true)",
         [],
       );
     return work(lease);
+  });
+}
+
+export function createUniversalTaskPersistenceGateway(
+  connection: CorePgConnection,
+  accountId: string,
+  assertCurrent: () => Promise<void>,
+  options: { costGuardEnabled: boolean; assertOpen(): void; formScope?: UniversalFormScope },
+) {
+  return createClosedPersistenceGateway({
+    gatewayIdentity: "otr_external_integration_call_gateway",
+    now: () => new Date().toISOString(),
+    async verify(request) {
+      await assertCurrent();
+      const stamp = new Date();
+      return {
+        version: 1,
+        principal_kind: "TRUSTED_WORKLOAD",
+        verified_actor_id: accountId,
+        verified_account_id: accountId,
+        verified_client_identity: null,
+        verified_external_subject: null,
+        verified_environment: "DEV",
+        auth_source: "SUPABASE_DEV_USER",
+        auth_config_version: 1,
+        auth_session_reference: `vault:otr/dev/auth-request/${randomUUID()}`,
+        verified_at: stamp.toISOString(),
+        expires_at: new Date(stamp.getTime() + 60000).toISOString(),
+        revoked: false,
+        request_id: request.requestId,
+        request_sha256: request.requestSha256,
+        command_kind: request.command,
+        gateway_identity: "otr_external_integration_call_gateway",
+      };
+    },
+    async execute(kind, context, command) {
+      options.assertOpen();
+      if (!protectedCommands.includes(kind)) throw Error("UNIVERSAL_COMMAND_FORBIDDEN");
+      return universalProviderPgTransaction(connection, options.costGuardEnabled, async (lease) => {
+        options.assertOpen();
+        return (await lease.query(`SELECT public.${kind}($1::jsonb,$2::jsonb) AS value`, [
+          JSON.stringify(context), JSON.stringify(command),
+        ])).rows[0]?.value;
+      }, options.formScope);
+    },
   });
 }
 
