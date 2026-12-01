@@ -2,33 +2,32 @@
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
 the execution record. The independently read integration baseline is GitHub
-Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
+Main `a0f5aa39bc4e` ([PR #66](https://github.com/xoery83/OTR-mobile/pull/66)).
 Beta and TestFlight remain **NO GO**.
 
-- **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
-  original receipt, independent Shared DEV readback and cold reopen for the
-  one-Trip fixture. Attachment and draft recovery has targeted local coverage
-  and still needs the normal App and Shared DEV run. Build693 preserves the
-  original isolated pending publication and offers its recovery from My Trips.
-  Guest now uses the existing Import composer, on-device Capture workspace,
-  Activity and original preview. A local Trip stays a prior. The mixed
-  repository regression covers a cold database reopen and Account transition.
-  Build698 durably saved the original photo and text from the normal Trip
-  Quick Add. Build699 reopened the original batch cold through My Trips and
-  retained a separate composer draft. The shared composer now keeps immediate
-  progress on its own route, and Activity only reads the existing analysis.
-  Standalone, never-dispatched Guest Capture uses the same local private restore
-  and Session install. Build700 displayed the exact original text and photo and
-  restored the unsent draft after cold launch. Build702 corrected the QA client
-  configuration, but the device could not connect to the DEV Auth endpoint.
-  Real sign-in and readback of this combined workspace remain open.
+- **R05.** Build692 passed ordinary Resend sign-in, v2 publication, original
+  receipt, independent Shared DEV readback and cold reopen for the one-Trip
+  fixture. Build705 passed real ordinary sign-in and received the original
+  PUBLISHED v2 receipt after a single submission for a Guest workspace with
+  a Trip, photo, text and an unsent private draft. The target restored the
+  original Trip, two byte-identical on-device originals and the draft after
+  cold launch. Independent Shared DEV verification matched the original
+  receipt, recomputed digest, one Trip and one linked Owner. Build693 preserves
+  the separate historical UNKNOWN.
+  Guest uses the normal Import composer, on-device Activity and original preview.
+  The shared composer keeps live progress on its own route. Activity reads
+  existing results. Standalone, never-dispatched Guest Capture uses the same
+  private restoration and Session install.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
-  read. Recover by original operation ID. The claimant Profile fix is on Main
+  read. The original Organizer account checked that same request once on the
+  retained device and still showed an unconfirmed outcome. Recover by original
+  operation ID. The claimant Profile fix is on Main
   ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
   verified the software-only Capture `0ed983bc8747` update and ordinary Trip
-  reads. Normal member read and revocation with two accounts still need verification.
+  reads. Owner approved one new isolated two-account acceptance run. Normal
+  member read and revocation remain open until its exact receipts are verified.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Native and independent Shared DEV revocation still need verification.
@@ -42,8 +41,11 @@ Beta and TestFlight remain **NO GO**.
   independent readback and cold reopen. The existing imported P2 still needs a
   current ordinary session and one accepted edit. BETA09's original single-text
   Task passed the authenticated read and Build696 cold Results and original-file
-  reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
-  pending its approved Provider scope.
+  reopen. Build702 cold-opened the three S14 originals after the corrected
+  history route. Independent Shared DEV found no matching S14 Intake, Task
+  or Attempt. The original Batch and its evidence are retained. The mixed
+  analysis and TYPE_SCOPED acceptance remain open. The 1 December Provider
+  window ended at 21:30 NZDT.
 
 - **R22 metered form assistance (source candidate).** Ordinary P2–P5 forms
   use the existing metered V3 intake after a read-only capability check.
