@@ -10,6 +10,8 @@ import {
   retainImportOriginal,
 } from "../files/importOriginalFileStore";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
+import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
+import { readCaptureJobAssignment } from "./captureJobAssignment";
 
 function localItemImportDocuments(
   scope: AccountRequestContext,
@@ -124,6 +126,21 @@ export async function localItemImportOriginals(
   );
   const scope = await repository.captureContext(tripId);
   if (scope.generation !== generation) throw Error("IMPORT_ORIGINAL_SCOPE_CHANGED");
+  const jobTrip = async (job: CaptureJobReadModel) => {
+    const prior = job.batch.context.tripPrior?.id;
+    if (prior) return prior;
+    if (!job.allInputsAccepted) return null;
+    const { getDefaultLocalCaptureInboxRepository } =
+      await import("../repositories/defaultLocalCaptureInboxRepository");
+    const captures = await getDefaultLocalCaptureInboxRepository();
+    const assignment = await readCaptureJobAssignment(scope, job, {
+      captures,
+      getAccountId: requireAdoptedUserId,
+      isCurrent: () => true,
+    }).catch(() => null);
+    await assertAccountRequestContext(scope, requireAdoptedUserId);
+    return assignment;
+  };
   const documents = async (metadataOnly = false) => {
     await assertAccountRequestContext(scope, requireAdoptedUserId);
     return localItemImportDocuments(
@@ -240,19 +257,15 @@ export async function localItemImportOriginals(
       for (;;) {
         const page = await submissions.list({ limit: 100, before }, scope);
         await assertAccountRequestContext(scope, requireAdoptedUserId);
-        jobs.push(
-          ...page.filter(
-            (job) =>
-              job.batch.accountId === scope.accountId &&
-              job.batch.context.tripPrior?.id === scope.tripId &&
-              job.inputs.some(
-                (input) =>
-                  input.state === "ACCEPTED" &&
-                  input.contentSha256 === document.sha256 &&
-                  input.contentByteCount === document.byteCount,
-              ),
-          ),
-        );
+        for (const job of page) {
+          if (job.batch.accountId !== scope.accountId || !job.inputs.some(
+            (input) =>
+              input.state === "ACCEPTED" &&
+              input.contentSha256 === document.sha256 &&
+              input.contentByteCount === document.byteCount,
+          )) continue;
+          if (await jobTrip(job) === scope.tripId) jobs.push(job);
+        }
         if (page.length < 100) break;
         const last = page.at(-1)!;
         before = { createdAt: last.batch.createdAt, batchId: last.batch.batchId };
@@ -327,15 +340,18 @@ export async function localItemImportOriginals(
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const { getDefaultCaptureSubmissionRepository } =
         await import("./defaultCaptureSubmission");
-      const model = await (
+      const original = await (
         await getDefaultCaptureSubmissionRepository()
       ).reopen(jobId, scope);
       if (
-        model.batch.accountId !== scope.accountId ||
-        model.batch.batchId !== batchId ||
-        (model.batch.context.tripPrior?.id ?? model.assignedTripId) !== scope.tripId
+        original.batch.accountId !== scope.accountId ||
+        original.batch.batchId !== batchId ||
+        (await jobTrip(original)) !== scope.tripId
       )
         throw Error("DOCUMENTS_SCOPE_MISMATCH");
+      const model = original.batch.context.tripPrior
+        ? original
+        : { ...original, assignedTripId: scope.tripId };
       const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
       if (!baseUrl) throw Error("DOCUMENTS_RESULTS_UNAVAILABLE");
       const { createUniversalImportTransport } =
