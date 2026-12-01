@@ -57,6 +57,7 @@ export function createUniversalV3Execution(deps: {
     write: boolean,
   ): Promise<{
     assertCurrent(): Promise<void>;
+    assertFormWrite?(): Promise<void>;
     selectProvider?(): Promise<z.infer<typeof universalContinuousSelectionSchema>>;
     persistence?: Pick<
       Persistence,
@@ -191,6 +192,21 @@ export function createUniversalV3Execution(deps: {
         return;
       const retained = await deps.intake.load(scope);
       if (!retained) return;
+      const formAssist = retained.manifest.purpose === "FORM_ASSIST";
+      const { persistence } = owner.ownership;
+      if (
+        formAssist &&
+        (previous?.task.work_disposition === "UNKNOWN" ||
+          persistence?.costGuardEnabled !== true ||
+          !owner.ownership.selectProvider ||
+          !owner.ownership.assertFormWrite)
+      )
+        return;
+      const ordinaryProvider = formAssist ? undefined : deps.ordinaryProvider;
+      const assertCurrent = async () => {
+        await owner.ownership.assertCurrent();
+        if (formAssist) await owner.ownership.assertFormWrite!();
+      };
       const status = await deps.intake.read(scope);
       if (!status || status.missingFiles.length) return;
       if (
@@ -207,9 +223,9 @@ export function createUniversalV3Execution(deps: {
         accountWork.delete(scope.accountId);
       };
       try {
-        const selection = deps.ordinaryProvider
-          ? undefined
-          : await owner.ownership.selectProvider!();
+        if (formAssist) await assertCurrent();
+        const selection = ordinaryProvider ? undefined : await owner.ownership.selectProvider!();
+        if (formAssist && !selection?.priceScheduleId) return;
         const sources = await prepareUniversalV3Materials(
           retained.manifest,
           retained.readFile,
@@ -224,7 +240,7 @@ export function createUniversalV3Execution(deps: {
           // Intake retention and Task execution have separate lifetimes; never renew an existing Task.
           previous?.task.created_at ?? now(),
         );
-        await owner.ownership.assertCurrent();
+        await assertCurrent();
         if (Date.parse(draft.task.policy_snapshot.deadline!) <= Date.now()) return;
         await owner.repository.create(owner.context, draft.task);
         let wake = await readExactTaskWake(deps.db, draft.wakeId);
@@ -260,7 +276,7 @@ export function createUniversalV3Execution(deps: {
             const lifecycle =
               selection &&
               createUniversalPersistenceHost({
-                ...owner.ownership.persistence!,
+                ...persistence!,
                 stores: deps.stores,
                 localFirst: true,
                 continuous: {
@@ -270,13 +286,14 @@ export function createUniversalV3Execution(deps: {
                 attempt: draft.attempt,
                 requestMaterialByteCount: draft.marker.length,
                 async currentTask() {
-                  await owner.ownership.assertCurrent();
+                  await assertCurrent();
                   const value = await snapshot(owner);
                   if (!value) throw Error("UNIVERSAL_V3_TASK_SCOPE");
                   return value.task;
                 },
               });
-            const ordinaryProvider = deps.ordinaryProvider;
+            const priceSchedule = await lifecycle?.priceSchedule();
+            if (formAssist && !priceSchedule) throw Error("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
             const custody = lifecycle
               ? lifecycle.custody
               : ordinaryV3Custody(
@@ -296,13 +313,13 @@ export function createUniversalV3Execution(deps: {
               provider: {
                 custody,
                 allowMissingUsage: ordinaryProvider !== undefined,
-                priceSchedule: await lifecycle?.priceSchedule(),
+                priceSchedule,
                 costGuardDisabled:
                   ordinaryProvider !== undefined ||
-                  owner.ownership.persistence?.costGuardEnabled === false,
+                  persistence?.costGuardEnabled === false,
               },
               send: deps.send ?? createFlightHttpsSend(),
-              assertCurrent: owner.ownership.assertCurrent,
+              assertCurrent,
               assertDurableStart:
                 lifecycle?.assertDurableStart ??
                 (async (attempt, task) => {

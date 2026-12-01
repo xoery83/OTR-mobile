@@ -772,6 +772,11 @@ export async function loadDevUniversalContinuousRuntime(
         };
         return {
           assertCurrent,
+          async assertFormWrite() {
+            if (!(await gateway.canWriteTrip(scope.accountId, scope.tripId)))
+              throw Error("UNIVERSAL_AUTH_REJECTED");
+            guard();
+          },
           async selectProvider() {
             await assertCurrent();
             const raw = await universalProviderPgTransaction(

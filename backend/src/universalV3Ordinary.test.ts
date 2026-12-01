@@ -7,6 +7,9 @@ import { expect, it, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
 import { createUniversalV3Execution, loadUniversalV3Runtime } from "./universalV3Execution";
+import * as persistenceHost from "./universalPersistenceHost";
+import type { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
+import type { z } from "zod";
 import * as custodyRuntime from "./flightPrivateCustody";
 import * as storeConfig from "./universalContinuousConfig";
 import * as gatewayRuntime from "./supabaseGateway";
@@ -21,12 +24,15 @@ type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read"] as const)(
+it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
+  "form without cost guard", "form without price", "form without write access",
+  "metered form", "metered form unknown"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
     const database = join(root, "task.sqlite");
     let sql = new DatabaseSync(database);
+    let lifecycleSpy: ReturnType<typeof vi.spyOn> | undefined;
     try {
       const actor = randomUUID(),
         reader = randomUUID(),
@@ -35,10 +41,13 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         fileId = randomUUID(),
         documentId = randomUUID();
       const original = Buffer.from("Rail museum on 2026-12-14");
+      const form = outcome.includes("form");
+      const formMaySend = outcome === "metered form" || outcome === "metered form unknown";
       const manifest = {
         version: "otr.import.local-first/1",
         tripId: trip,
-        mode: "UNIVERSAL",
+        ...(form ? { mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3" }
+          : { mode: "UNIVERSAL" }),
         files: [
           {
             fileId,
@@ -104,7 +113,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         },
       } as unknown as Stores;
       const send = vi.fn(async () => {
-        if (outcome === "unknown") throw Error("FIXTURE_CONNECTION_LOST");
+        if (outcome === "unknown" || outcome === "metered form unknown") throw Error("FIXTURE_CONNECTION_LOST");
         return {
           status: 200,
           redirected: false,
@@ -113,12 +122,20 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
               JSON.stringify({
                 id: "fixture-deepseek-request",
                 model: "deepseek-flash",
+                ...(form && { usage: {
+                  prompt_tokens: 100, completion_tokens: 20, total_tokens: 120,
+                  prompt_cache_hit_tokens: 0,
+                } }),
                 choices: [
                   {
                     finish_reason: "stop",
                     message: {
                       content: JSON.stringify({
                         items: [
+                          ...(form ? [{
+                            kind: "P3", subtype: "ACCOMMODATION",
+                            fields: { "property.name": "Hotel" }, inputs: [0],
+                          }] : []),
                           {
                             kind: "P1",
                             subtype: "ACTIVITY",
@@ -138,6 +155,37 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const legacySelect = vi.fn(() => {
         throw Error("LEGACY_SCOPE_UNAVAILABLE");
       });
+      const selection = {
+        integrationId: "fixture", configVersion: 2, configurationSha256: "a".repeat(64),
+        providerConfigId: randomUUID(),
+        priceScheduleId: outcome === "form without price" ? null : randomUUID(),
+        providerId: "DeepSeek", modelId: "deepseek-flash", modelVersion: "DeepSeek-V4.1-Flash",
+        adapterVersion: "fixture", region: "fixture", route: "fixture",
+        maxCostNanos: "1000000", taskLifetimeMs: 3600000,
+      } satisfies z.infer<typeof universalContinuousSelectionSchema>;
+      const selectFormProvider = vi.fn(async () => selection);
+      const reserve = vi.fn(async () => {});
+      const settle = vi.fn(async () => {});
+      const complete = vi.fn(async () => {});
+      const assertFormWrite = vi.fn(async () => {
+        if (outcome === "form without write access") throw Error("FIXTURE_FORBIDDEN");
+      });
+      if (form) {
+        lifecycleSpy = vi.spyOn(persistenceHost, "createUniversalPersistenceHost").mockReturnValue({
+          assertCurrent: async () => {},
+          assertDurableStart: reserve,
+          assertCompletion: complete,
+          priceSchedule: async () => ({
+            currency: "USD", inputNanosPerMillion: "1000000000",
+            cachedInputNanosPerMillion: "100000000", outputNanosPerMillion: "2000000000",
+          }),
+          custody: {
+            acquire: async () => ({ secret: "fixture-metered", assertCurrent: async () => {} }),
+            retainResponse: async () => {},
+            settle,
+          },
+        });
+      }
       const coreCapability = vi.fn(() => {
         throw Error("CORE_GATE_UNAVAILABLE");
       });
@@ -158,7 +206,15 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
             const token =
               request.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
             return {
-              selectProvider: legacySelect,
+              selectProvider: form ? selectFormProvider : legacySelect,
+              ...(form && {
+                assertFormWrite,
+                persistence: {
+                  costGuardEnabled: outcome !== "form without cost guard",
+                } as NonNullable<Awaited<ReturnType<
+                  Parameters<typeof createUniversalV3Execution>[0]["provision"]
+                >>["persistence"]>,
+              }),
               async assertCurrent() {
                 const user = await gateway.validateAccessToken(token);
                 const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
@@ -227,6 +283,56 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       expect((await start()).status).toBe(202);
       expect((await upload(Buffer.alloc(original.length, 1))).status).toBe(422);
       expect(send).not.toHaveBeenCalled();
+      if (form) {
+        expect((await upload()).status).toBe(204);
+        const launches = await Promise.allSettled(starts);
+        if (outcome === "form without write access") {
+          expect(launches).toEqual([{
+            status: "rejected", reason: Error("FIXTURE_FORBIDDEN"),
+          }]);
+        } else {
+          expect(launches).toEqual([{ status: "fulfilled", value: undefined }]);
+        }
+        const execution = async () => (await (await get("", "editor", "&execution=1")).json());
+        if (!formMaySend) {
+          expect(await execution()).toEqual({ state: "NEEDS_ACTION" });
+          expect(send).not.toHaveBeenCalled();
+          expect(lifecycleSpy).not.toHaveBeenCalled();
+          expect(sql.prepare("SELECT count(*) n FROM intelligence_continuations").get()?.n).toBe(0);
+          if (outcome !== "form without price") expect(selectFormProvider).not.toHaveBeenCalled();
+          return;
+        }
+        await vi.waitFor(() =>
+          expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"),
+        );
+        const before = await execution();
+        if (outcome === "metered form unknown") {
+          expect(before).toMatchObject({ state: "OUTCOME_UNKNOWN" });
+          expect(settle).not.toHaveBeenCalled();
+        } else {
+          expect(before).toMatchObject({
+            state: "REVIEW_READY", candidates: [
+              { kind: "P3", fields: { "property.name": "Hotel" }, documentIds: [documentId] },
+            ],
+          });
+          expect(before.candidates).toHaveLength(1);
+          expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
+          expect(complete).toHaveBeenCalledOnce();
+        }
+        expect(lifecycleSpy).toHaveBeenCalledWith(expect.objectContaining({
+          continuous: { priceScheduleId: selection.priceScheduleId, providerRequestSha256: expect.any(String) },
+        }));
+        expect(reserve).toHaveBeenCalledOnce();
+        expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
+        sql.close();
+        sql = new DatabaseSync(database);
+        handle = make();
+        expect(await execution()).toEqual(before);
+        expect((await start()).status).toBe(202);
+        expect((await get("", "reader", "&execution=1")).status).toBe(404);
+        expect(send).toHaveBeenCalledOnce();
+        return;
+      }
       if (outcome === "expired retained Task") {
         const db = initializeUniversalTaskDatabase(sql);
         const intake = createUniversalV3Intake(db, join(root, "spool"));
@@ -363,6 +469,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       );
       expect(send).toHaveBeenCalledTimes(1);
     } finally {
+      lifecycleSpy?.mockRestore();
       sql.close();
       await rm(root, { recursive: true, force: true });
     }

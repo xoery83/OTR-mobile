@@ -64,6 +64,15 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     ).toBeNull();
     expect((await call(new Request(url), randomUUID())).status).toBe(404);
     expect((await call(upload("a".repeat(data.length)))).status).toBe(422);
+    expect((await call(start({
+      ...manifest, mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P1",
+    }))).status).toBe(400);
+    expect((await call(start({
+      ...manifest, purpose: "FORM_ASSIST",
+    }))).status).toBe(400);
+    expect((await call(start({
+      ...manifest, mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3",
+    }))).status).toBe(409);
     expect(await readdir(spool)).toEqual([]);
     expect((await call(upload(data))).status).toBe(204);
     expect((await call(upload(data))).status).toBe(204);

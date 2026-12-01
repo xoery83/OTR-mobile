@@ -32,6 +32,12 @@ remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
+- **R22 metered form assistance (source candidate).** Opt-in P2–P5 intake
+  reuses existing immutable V3 input and Task, and requires current Trip write
+  access and a priced Universal persistence port before dispatch. Native's
+  Form Instance and Draft Revision mapping and the ordinary metered deployment
+  binding remain open. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+
 ## Beta Native handoff · 29 November 2026 NZDT
 
 - **Updates inbox.** The Updates tab reserves the right bottom action for marking the displayed unread notices, opens local search from the top toolbar, and keeps Unread only beside the category chips. Import batches open from their own notices, while the full Activity workspace stays in Documents. The Capture modal retains its own controls. If the user switches search, batch or job while marking displayed notices, the action stops before starting another write in the former scope. SQLite regressions cover the previously failing search and same-batch job changes.

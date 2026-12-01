@@ -59,12 +59,15 @@ export const universalV3Manifest = z
     version: z.literal("otr.import.local-first/1"),
     tripId: z.uuid(),
     mode: z.enum(["UNIVERSAL", "TYPE_SCOPED"]),
+    purpose: z.literal("FORM_ASSIST").optional(),
     family: z.enum(universalV3Families).optional(),
     files: z.array(file).min(1).max(5),
   })
   .refine(
-    ({ mode, family, files }) =>
+    ({ mode, purpose, family, files }) =>
       (mode === "TYPE_SCOPED") === (family !== undefined) &&
+      (purpose === undefined ||
+        (family !== undefined && ["P2", "P3", "P4", "P5"].includes(family))) &&
       new Set(files.map(({ fileId }) => fileId)).size === files.length &&
       new Set(files.map(({ documentId }) => documentId)).size === files.length &&
       files.reduce((count, entry) => count + entry.length, 0) <= 48 * MiB,

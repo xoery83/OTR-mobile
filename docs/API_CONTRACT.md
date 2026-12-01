@@ -43,6 +43,33 @@ all existing Source/Core guards still run. Manual requests omit operationId and 
 
 # OTR Mobile 2.0 API Contract Draft
 
+## R22 metered form interpretation candidate — 1 December 2026
+
+The existing local-first intake manifest may opt into form interpretation with
+`purpose: "FORM_ASSIST"`, `mode: "TYPE_SCOPED"` and family P2, P3, P4 or P5.
+This uses real uploaded material and the existing immutable Actor, Trip, analysis,
+Task and manifest digest. The same analysis ID cannot change purpose or family.
+Start requires current Trip write access, the existing Universal persistence
+port with cost guarding enabled, and a selected price schedule. It never falls
+back to the ordinary unmetered sender. The original Task and its existing
+execution read recover published suggestions or retain UNKNOWN without dispatch.
+
+**Integration Delta.** The result is the existing family-filtered V3 candidate
+with document references. Before field review, Native must bind it to the
+current Form Instance and Draft Revision, and for EDIT verify the target
+Item, family and current Core revision through existing advisory access.
+Use the existing Manual Save.
+
+The synchronous form-assist wire stays unchanged. Ordinary V3
+`localFirst: true` advertises generic intake only. That runtime can retain
+marked inputs but cannot dispatch them, so an explicit metered availability
+check is needed before Native uploads. The existing metered composition
+still has its MANUAL CREATE_ITEM admission and price/account grant. The
+tracked sustained SQL additionally requires a linked Owner and a qualifying
+v2 Trip CREATE receipt. Those are integration dependencies, not new form
+requirements. Keep a purpose-aware Reader available through rollback before
+enabling marked traffic, since an older strict manifest decoder rejects it.
+
 ## Universal existing Task context and Native consumer candidate — 24 October 2026
 
 `GET /v2/import-batches/:batchId/interpretations?tripId=:tripId` is a read-only
