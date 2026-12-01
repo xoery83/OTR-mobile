@@ -1,3 +1,37 @@
+## Beta Native V3 handoff · 1 December 2026 NZDT
+
+Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
+the execution record. The resumed baseline is GitHub Main `08051bf626e3`
+([PR #61](https://github.com/xoery83/OTR-mobile/pull/61)). Beta and TestFlight
+remain **NO GO**.
+
+- **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
+  original receipt, independent Shared DEV readback and cold reopen for the
+  one-Trip fixture. Attachment and draft recovery has targeted local coverage
+  and still needs the normal App and Shared DEV run. Build693 preserves the
+  original isolated pending publication and offers its recovery from My Trips.
+- **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
+  have their original receipts. The original Organizer decision remains
+  UNKNOWN, with no decision receipt or linked membership in its last independent
+  read. Recover by original operation ID. The claimant Profile fix is on Main
+  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Confirm the deployed
+  artifact, then verify normal member read and revocation with two accounts.
+  An open Trip document and File Information now retire when the existing
+  Account-scoped local reader confirms revocation, including the blurred detail
+  backdrop. Native and independent Shared DEV revocation still need verification.
+- **R13/R14.** Build691 reopened the same 162-byte original after cold launch
+  and verified both links. Pending authorized execution is one Rename and,
+  after original receipt and independent readback, one Unlink of the Waterfront
+  test edge while preserving the Harbour edge and original. R15 and R10/N25
+  remain closed.
+- **R18/R22/R23.** Build692 passed local Capture notification, marking and cold
+  recovery. Build695 passed the ordinary date-and-number flight create, receipt,
+  independent readback and cold reopen. The existing imported P2 still needs a
+  current ordinary session and one accepted edit. BETA09's original single-text
+  Task passed the authenticated read and Build696 cold Results and original-file
+  reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
+  pending its approved Provider scope.
+
 ## Beta Native handoff · 29 November 2026 NZDT
 
 - **Updates inbox.** The Updates tab reserves the right bottom action for marking the displayed unread notices, opens local search from the top toolbar, and keeps Unread only beside the category chips. Import batches open from their own notices, while the full Activity workspace stays in Documents. The Capture modal retains its own controls. If the user switches search, batch or job while marking displayed notices, the action stops before starting another write in the former scope. SQLite regressions cover the previously failing search and same-batch job changes.
