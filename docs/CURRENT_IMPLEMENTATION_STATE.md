@@ -11,12 +11,18 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
-## Beta Native V3 handoff · 1 December 2026 NZDT
+## Beta Native V3 handoff · 2 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
 the execution record. The independently read integration baseline is GitHub
-Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
+Main `0fb69654220f` ([PR #76](https://github.com/xoery83/OTR-mobile/pull/76)).
 Beta and TestFlight remain **NO GO**.
+
+- **iPhone QA.** Build712 was independently read back on the Owner's iPhone
+  after an in-place update. It includes the Main Import Trip-picker fix and
+  the PR #72 Trip navigation candidate. Physical interaction and animation
+  acceptance remain open. See the delivery queue for the signed build and
+  exact device evidence.
 
 - **R05 supported mixed Guest adoption passed.** Build705 used ordinary
   Resend verification and published once. The original v2 PUBLISHED receipt
@@ -27,16 +33,22 @@ Beta and TestFlight remain **NO GO**.
   hash, Trip and one linked Owner. The older isolated UNKNOWN publication
   remains on its original operation. See the Beta queue's Build705 Native
   and independent readbacks for scope.
-- **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
+- **R21 Guest Profile is on Main and LOCAL_PASS.** Settings → Profile uses the existing editor
   and writes SQLite migration 80 in the current Guest workspace. Normal login
   accounts for that draft in the existing local target binding or published v2
   inventory before seeding the target's local Profile. Target drafts take
   precedence, the original Guest row remains private, and no Profile fields
-  are sent to the server. Native integration and device acceptance are pending.
+  are sent to the server. PR #67 shipped this path. Build706 saved a Guest
+  Profile in the ordinary Settings editor and reopened the same value after a
+  cold launch. SQLite showed a single local-private draft and unchanged Trip
+  and sync records. Account transition behavior has targeted test evidence.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
-  have their original receipts. The original Organizer decision remains
-  UNKNOWN, with no decision receipt or linked membership in its last independent
-  read. Recover by original operation ID. The claimant Profile fix is on Main
+  have their original receipts in the earlier positive samples. The original
+  Organizer decision remains UNKNOWN. The separate authorized recipient
+  submission returned 503 and its original recovery returned
+  ABSENT_UNCONFIRMED. Both original operations remain recovery-only.
+  PR #74 adds redacted Claim diagnostics to Main. An exact software-only
+  Shared DEV candidate is sealed and awaiting protected release authority. The claimant Profile fix is on Main
   ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
   verified the software-only Capture `0ed983bc8747` update and ordinary Trip
   reads. Normal member read and revocation with two accounts still need verification.
@@ -58,7 +70,8 @@ Beta and TestFlight remain **NO GO**.
   current ordinary session and one accepted edit. BETA09's original single-text
   Task passed the authenticated read and Build696 cold Results and original-file
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
-  pending its approved Provider scope.
+  pending the platform-priced Shared DEV rollout. Routine bounded tests use
+  the standing Owner decision in PR #68.
 
 - **R22/R23 default DEV Account metering (Main PR #71).** Ordinary V3
   Form and Universal use the same existing CP15 Account allowance across
@@ -74,15 +87,15 @@ Beta and TestFlight remain **NO GO**.
   the original analysis identity and keeps unconfirmed outcomes read-only.
   See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
 
-- **R22 metered form assistance (PR64/66 baseline).** Ordinary P2–P5 forms
+- **R22 metered form assistance (historical PR64/66 baseline).** Ordinary P2–P5 forms
   use the existing metered V3 intake after a read-only capability check.
   Existing Task results bind the live form and draft digest. EDIT also
   checks the current Core Item revision, and retries read the original Task.
   Ordinary V3 now composes the existing priced Task gateway from its optional
   pinned Form config. A scoped SQL candidate removes the historical CREATE
   and actor-wide standing policy dependencies for Form only. The pinned
-  billing mount restricts CP15 funding to its exact Account/Trip. First DEV
-  use still needs active CP15 issuance and compatible release/rollback. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
+  billing mount historically restricted CP15 funding to an exact Account/Trip.
+  PR #71 replaces that restriction with default Account metering. See [R22 API contract](API_CONTRACT.md#r22-metered-form-interpretation-candidate--1-december-2026).
 
 ## Beta Native handoff · 29 November 2026 NZDT
 
