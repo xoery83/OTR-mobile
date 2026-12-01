@@ -200,7 +200,9 @@ export function CaptureContent({
     try {
       const api = await import("@/data/operations/defaultCaptureSubmission");
       if (!stillCurrent()) return;
-      const next = await api.reopenDefaultCaptureJob(id, localScope);
+      const next = localScope
+        ? await api.reopenDefaultCaptureJob(id, localScope)
+        : await api.reopenDefaultCaptureJob(id);
       if (stillCurrent()) {
         setModel(next);
         if (next && jobId !== id) onReopenJob?.(id);
