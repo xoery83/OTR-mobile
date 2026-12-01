@@ -257,13 +257,17 @@ it("reuses the retained lifecycle receipt to share only the replacement and keep
   });
   await c.load();
   expect(c.getSnapshot().phase).toBe("READY");
+  share.mockImplementationOnce(async () => { throw Error("SHARE_FAILED"); });
   await c.rotate(() => true, share);
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", shareFailed: true });
+  await c.share(() => true, share);
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", shareFailed: false });
   expect(phaseAtShare).toBe("BUSY");
   expect(f.port.lifecycle).toHaveBeenCalledOnce();
-  expect(f.port.delivery).toHaveBeenCalledExactlyOnceWith(
+  expect(f.port.delivery.mock.calls).toEqual(Array.from({ length: 2 }, () => [
     { actorAccountId: f.context.accountId, tripId: f.context.tripId }, replacement.operationId,
-  );
-  expect(new URL(share.mock.calls[0][0]).searchParams.get("inviteId")).toBe(replacement.inviteId);
+  ]));
+  expect(new URL(share.mock.calls[1][0]).searchParams.get("inviteId")).toBe(replacement.inviteId);
   expect(JSON.stringify([...f.rows])).not.toContain(f.token);
   const reopened = open();
   await reopened.load();
@@ -273,7 +277,7 @@ it("reuses the retained lifecycle receipt to share only the replacement and keep
   await final.load();
   expect(final.getSnapshot().phase).toBe("EMPTY");
   await final.share(() => true, share);
-  expect(share).toHaveBeenCalledOnce();
+  expect(share).toHaveBeenCalledTimes(2);
   expect(f.port.issue).toHaveBeenCalledOnce();
 });
 
