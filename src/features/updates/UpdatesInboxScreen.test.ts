@@ -187,24 +187,57 @@ async function setup(withFailure = true) {
   await flush();
   return { f, submissions, source, repository, context, request };
 }
-it("uses the tab toolbar for search and the bottom shell for marking the displayed notices", async () => {
-  await setup();
+it("marks only the current search results through the bottom-shell action", async () => {
+  const data = await setup();
+  const second = data.f.request(2);
+  await data.submissions.submit(
+    second,
+    new Map(second.inputs.map((input) => [input.id, async () => ({ text: "" })])),
+  );
+
   const props = { navigationChrome: true };
   let node = render(props);
+  await flush();
+  node = render(props);
   expect(nodes(node, "Input")).toHaveLength(0);
   expect(button(node, t("updates.markAll"))).toBeUndefined();
-  expect(nodes(node, ImportUpdatesSection)[0]?.onActivity).toBeUndefined();
-  expect(s.bindAction.mock.lastCall?.[0]?.disabled).toBe(false);
+  const unfilteredMark = s.bindAction.mock.lastCall?.[0];
+  expect(unfilteredMark?.disabled).toBe(false);
 
   const search = nodes(node, "ToolbarButton")[0];
   expect(search.icon).toBe("magnifyingglass");
   search.onPress();
   node = render(props);
-  expect(nodes(node, "Input")).toHaveLength(1);
+  const input = nodes(node, "Input")[0];
+  input.onChangeText(t("updates.needsInput", { count: 1 }));
+  render(props);
+  await flush();
+  node = render(props);
+  expect(nodes(node, "Row")).toHaveLength(1);
+  const filteredMark = s.bindAction.mock.lastCall?.[0];
+  expect(filteredMark?.disabled).toBe(false);
+
+  const unread = () => data.repository.list(
+    { category: "ALL", unreadOnly: true, query: "", currentTripId: null },
+    data.context,
+  );
+  unfilteredMark.onPress();
+  await flush();
+  expect((await unread()).cards).toHaveLength(2);
+
+  filteredMark.onPress();
+  await flush();
+  node = render(props);
+  expect((await unread()).cards.map((card) => card.jobId)).toEqual([second.jobId]);
+  expect(s.bindAction.mock.lastCall?.[0]?.disabled).toBe(true);
+
   const close = nodes(node, "ToolbarButton")[0];
   expect(close.icon).toBe("xmark");
   close.onPress();
   expect(nodes(render(props), "Input")).toHaveLength(0);
+  await flush();
+  expect(nodes(render(props), "Row")).toHaveLength(2);
+  expect(s.bindAction.mock.lastCall?.[0]?.disabled).toBe(false);
 });
 
 it("opens search from the Android header using a supported symbol", async () => {
