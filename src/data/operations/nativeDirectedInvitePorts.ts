@@ -3,7 +3,7 @@ import { requireAdoptedUserId } from "../auth/authRepository";
 import { createDirectedInviteReadRepository } from "../repositories/directedInviteReadRepository";
 import { createMemberClaimAttemptRepository } from "../repositories/memberClaimAttemptRepository";
 import { createIncomingInvitationSelection } from "@/data/repositories/incomingInvitationSelection";
-import { refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
+import { invalidateTripFromCloud, refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
 import { createMemberRemovalTransport } from "../api/memberRemovalTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
@@ -36,6 +36,9 @@ export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
         return receipt && { operationId: receipt.operationId, outcome: receipt.outcome };
       },
       archive: attempts.clearResolvedMemberAccess,
+      async invalidateTrip(context: AccountRequestContext) {
+        return invalidateTripFromCloud(context);
+      },
     },
     resolutionReader,
     generalClaimIntake: createGeneralClaimIntake(storage, requireAdoptedUserId, resolutionReader.verifyOrigin),

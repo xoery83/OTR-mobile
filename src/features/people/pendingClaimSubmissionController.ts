@@ -1,8 +1,8 @@
 import type { z } from "zod";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
-import { directedInvitationDetailSchema } from "@/data/api/directedInviteReadContracts";
-import { claimGeneralInitialPersonsSchema } from "@/data/api/claimOriginContracts";
-import { pendingClaimPreviewSchema } from "@/data/api/claimResolutionContracts";
+import { directedInvitationDetailSchema } from "@/domain/auth/directedInviteReadContracts";
+import { claimGeneralInitialPersonsSchema } from "@/domain/auth/claimOriginContracts";
+import { pendingClaimPreviewSchema } from "@/domain/auth/claimResolutionContracts";
 import type { createDirectedInviteReadRepository } from "@/data/repositories/directedInviteReadRepository";
 import type { createClaimResolutionRepository } from "@/data/repositories/claimResolutionRepository";
 import { resolutionReceiptForCommand } from "@/data/repositories/claimResolutionRepository";

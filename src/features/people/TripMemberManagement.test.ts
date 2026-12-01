@@ -41,9 +41,9 @@ vi.mock("@/data/auth/accountRequestContext", () => ({
 vi.mock("@/data/auth/authRepository", () => ({
   readNativeDirectedInvitePorts: async () => ({ memberAccess: {
     hasPending: f.hasPending, readActions: f.readActions, recover: f.recover, archive: f.archive,
+    invalidateTrip: f.refresh,
   } }),
 }));
-vi.mock("@/data/sync/tripDownstreamCoordinator", () => ({ invalidateTripFromCloud: f.refresh }));
 vi.mock("@/domain/localId", () => ({ createUuid: () => "original-operation" }));
 
 const member = { personId: "member", displayName: "Traveler" };

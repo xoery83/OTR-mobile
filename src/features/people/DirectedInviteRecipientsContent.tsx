@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import type { z } from "zod";
-import type { directedInviteRecipientsSchema } from "@/data/api/directedInviteReadContracts";
+import type { directedInviteRecipientsSchema } from "@/domain/auth/directedInviteReadContracts";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import {
   getAccountGeneration,

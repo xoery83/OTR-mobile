@@ -5,7 +5,7 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
-import type { directedInvitationDetailSchema } from "@/data/api/directedInviteReadContracts";
+import type { directedInvitationDetailSchema } from "@/domain/auth/directedInviteReadContracts";
 import type { z } from "zod";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { useThemedStyles } from "@/ui/theme";
