@@ -18,23 +18,15 @@ the execution record. The independently read integration baseline is GitHub
 Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
 Beta and TestFlight remain **NO GO**.
 
-- **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
-  original receipt, independent Shared DEV readback and cold reopen for the
-  one-Trip fixture. Attachment and draft recovery has targeted local coverage
-  and still needs the normal App and Shared DEV run. Build693 preserves the
-  original isolated pending publication and offers its recovery from My Trips.
-  Guest now uses the existing Import composer, on-device Capture workspace,
-  Activity and original preview. A local Trip stays a prior. The mixed
-  repository regression covers a cold database reopen and Account transition.
-  Build698 durably saved the original photo and text from the normal Trip
-  Quick Add. Build699 reopened the original batch cold through My Trips and
-  retained a separate composer draft. The shared composer now keeps immediate
-  progress on its own route, and Activity only reads the existing analysis.
-  Standalone, never-dispatched Guest Capture uses the same local private restore
-  and Session install. Build700 displayed the exact original text and photo and
-  restored the unsent draft after cold launch. Build702 corrected the QA client
-  configuration, but the device could not connect to the DEV Auth endpoint.
-  Real sign-in and readback of this combined workspace remain open.
+- **R05 supported mixed Guest adoption passed.** Build705 used ordinary
+  Resend verification and published once. The original v2 PUBLISHED receipt
+  and CAPTURE_RESTORED were verified on device. After cold launch, My Trips
+  reopened the same Trip and the original photo, text, and unsent private
+  draft. Original bytes and the seven recovery checkpoints matched. An
+  independent Shared DEV read-only transaction confirmed the exact receipt
+  hash, Trip and one linked Owner. The older isolated UNKNOWN publication
+  remains on its original operation. See the Beta queue's Build705 Native
+  and independent readbacks for scope.
 - **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
   and writes SQLite migration 80 in the current Guest workspace. Normal login
   accounts for that draft in the existing local target binding or published v2
@@ -50,7 +42,11 @@ Beta and TestFlight remain **NO GO**.
   reads. Normal member read and revocation with two accounts still need verification.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
-  backdrop. Native and independent Shared DEV revocation still need verification.
+  backdrop. Trip-linked Import Activity now checks the same persisted denial
+  on cold entry and when the owning sync reports that Trip. A confirmed loss
+  hides the historical batch contents and retires its old actions. Private
+  originals, operation IDs, and cached rows are retained. Native two-account
+  Shared DEV revocation still needs verification.
 - **R13/R14.** One approved Rename and one Waterfront test edge Unlink
   each have their original APPLIED receipt and an independent Shared DEV
   readback. Build691 reopened the same 162-byte original after cold launch,
@@ -64,7 +60,7 @@ Beta and TestFlight remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
-- **R22/R23 default DEV Account metering (source candidate).** Ordinary V3
+- **R22/R23 default DEV Account metering (Main PR #71).** Ordinary V3
   Form and Universal use the same existing CP15 Account allowance across
   authorized Trips. The independent candidate removes manual default grants,
   standing CREATE policy and the fixed Account/Trip mount. Active or expired
@@ -72,7 +68,11 @@ Beta and TestFlight remain **NO GO**.
   and platform limits remain. Retained Universal results recheck Core Trip
   access after loading. The production
   catalog, priced configuration and complete ledger/Provider acceptance
-  still need verification. See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
+  still need verification. Native Form UI uses the existing scoped advisory
+  operations. Direct Flight Search rechecks the current editor through session
+  lookup before issuing the original request. Ordinary metered Form preserves
+  the original analysis identity and keeps unconfirmed outcomes read-only.
+  See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
 
 - **R22 metered form assistance (PR64/66 baseline).** Ordinary P2–P5 forms
   use the existing metered V3 intake after a read-only capability check.

@@ -9,6 +9,7 @@ import { claimProvisionalViewSchema } from "../../src/data/api/claimProvisionalC
 import {
   createClaimResolutionAdapter,
   ClaimResolutionReadUnavailable,
+  type ClaimResolutionFailureStage,
 } from "./tripClaimResolutionAdapter";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 
@@ -19,12 +20,19 @@ const reply = (status: number, body: unknown) =>
   });
 const failure = (status: number, code: string) => reply(status, { error: { code } });
 
+export type ClaimResolutionLog = {
+  action: "execute" | "recovery";
+  failure: ClaimResolutionFailureStage | "closed" | "disconnected" | "unavailable";
+  disconnected?: true;
+};
+
 // Mounted through the existing normal Auth getUser gateway; absent composition remains CLOSED.
 export async function tripClaimResolutionBoundary(
   request: Request,
   user: AuthenticatedAccount,
   authority?: ClaimResolutionAuthority,
   ensureClaimantProfile?: (signal: AbortSignal) => Promise<void>,
+  observe?: (event: ClaimResolutionLog) => void,
 ) {
   if (!isNormalAccount(user))
     return failure(403, "CLAIM_RESOLUTION_NORMAL_ACCOUNT_REQUIRED");
@@ -63,9 +71,23 @@ export async function tripClaimResolutionBoundary(
     return failure(400, "CLAIM_RESOLUTION_INVALID");
   if (request.method !== (read && !preview ? "GET" : "POST"))
     return failure(405, "METHOD_NOT_ALLOWED");
-  if (!authority) return failure(503, "CLAIM_RESOLUTION_CLOSED");
-  if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+  const report = (reason: ClaimResolutionLog["failure"]) => {
+    if (write) observe?.({
+      action: write[2] ? "recovery" : "execute",
+      failure: reason,
+      ...(request.signal.aborted ? { disconnected: true } : {}),
+    });
+  };
+  if (!authority) {
+    report("closed");
+    return failure(503, "CLAIM_RESOLUTION_CLOSED");
+  }
+  if (request.signal.aborted) {
+    report("disconnected");
+    return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+  }
   const scope = { actorAccountId: user.id, tripId: trip.data };
+  let stage: ClaimResolutionFailureStage | undefined;
   const adapter = createClaimResolutionAdapter(authority, ensureClaimantProfile && (async () => {
     const profileBoundary = createRequestBoundary(15000, request.signal);
     try {
@@ -73,7 +95,7 @@ export async function tripClaimResolutionBoundary(
     } finally {
       profileBoundary.close();
     }
-  }));
+  }), (failureStage) => { stage = failureStage; });
   try {
     if (read && !preview && requestId?.success) {
       if (read[3] === "/create-person-context" || read[3] === "/provisional") {
@@ -115,7 +137,10 @@ export async function tripClaimResolutionBoundary(
     } finally {
       boundary.close();
     }
-    if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+    if (request.signal.aborted) {
+      report("disconnected");
+      return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+    }
     if (preview) {
       const value = await adapter.preview(scope, raw);
       if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
@@ -133,7 +158,11 @@ export async function tripClaimResolutionBoundary(
     const result = write?.[2]
       ? await adapter.recover(scope, raw)
       : await adapter.execute(scope, raw);
-    if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+    if (request.signal.aborted) {
+      report(stage ?? "disconnected");
+      return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+    }
+    if (result.status === "UNAVAILABLE") report(stage ?? "unavailable");
     const status =
       result.status === "CLOSED" || result.status === "UNAVAILABLE"
         ? 503

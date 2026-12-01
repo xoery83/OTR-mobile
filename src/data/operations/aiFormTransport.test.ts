@@ -103,3 +103,23 @@ it("discards advice arriving after an account generation change", async () => {
   );
   await expect(request()).rejects.toThrow();
 });
+
+it("does not dispatch a flight lookup after its form changes during session lookup", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  let finishSession!: (value: { token: string; userId: string }) => void;
+  token.mockImplementationOnce(() => new Promise((resolve) => { finishSession = resolve; }));
+  let current = true;
+  const lookup = requestFormAdvice(trip, {
+    version: "otr.form-assist/1", requestId: "lookup", formId: "flight",
+    binding: { mode: "EDIT", targetItemId: item, targetRevision: 5 },
+    flightNumber: "NZ1", departureDate: "2026-12-12", trigger: "USER_CLICK",
+  }, new AbortController().signal, () => {
+    if (!current) throw Error("AI_FORM_DRAFT_CHANGED");
+  });
+  await vi.waitFor(() => expect(token).toHaveBeenCalledOnce());
+  current = false;
+  finishSession({ token: "synthetic-token", userId: account });
+  await expect(lookup).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+});

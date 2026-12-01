@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
 import { claimResolutionIntentDigest } from "./tripClaimResolutionAdapter";
 import type { ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
@@ -274,10 +275,11 @@ it("stops before claim dispatch if the request disconnects during profile bootst
   let finish!: () => void;
   const bootstrapPending = new Promise<void>((resolve) => { finish = resolve; });
   const request = new Request(post(), { signal: abort.signal });
+  const observe = vi.fn();
   const response = tripClaimResolutionBoundary(request, user, f.port, (signal) => {
     started(signal);
     return bootstrapPending;
-  });
+  }, observe);
 
   const signal = await bootstrapStarted;
   abort.abort();
@@ -286,4 +288,58 @@ it("stops before claim dispatch if the request disconnects during profile bootst
   finish();
   await bootstrapPending;
   expect(f.port.submitPendingClaim).not.toHaveBeenCalled();
+  expect(observe).toHaveBeenCalledExactlyOnceWith({
+    action: "execute", failure: "profile", disconnected: true,
+  });
+});
+
+it.each(["profile", "authority", "response"] as const)(
+  "logs only the safe %s failure stage on the original claim request",
+  async (stage) => {
+    const f = fixture();
+    const log = vi.fn();
+    const internal = "private diagnostic material";
+    if (stage === "authority") f.spies.submitPendingClaim.mockRejectedValueOnce(Error(internal));
+    if (stage === "response") f.spies.submitPendingClaim.mockResolvedValueOnce({ internal } as never);
+    const scope = { schemaId: "otr.auth.account-profile-bootstrap/1", accountId: user.id, ready: true } as const;
+    const ensure = vi.fn(async () => {
+      if (stage === "profile") throw Error(internal);
+      return scope;
+    });
+    const handler = createDevBackendHandler({
+      gateway: { validateAccessToken: async () => user } as unknown as DevBackendGateway,
+      claimResolutionPort: f.port,
+      accountProfileBootstrapPort: { ensure },
+      log,
+    });
+    const request = post();
+    request.headers.set("Authorization", "Bearer synthetic-test-token");
+    const response = await handler(request);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ status: "UNAVAILABLE" });
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestId: response.headers.get("X-Request-Id"),
+      claimResolution: { action: "execute", failure: stage },
+    }));
+    const entry = JSON.stringify(log.mock.calls);
+    for (const privateValue of [internal, operationId, requestId, user.id, tripId, "synthetic-test-token"])
+      expect(entry).not.toContain(privateValue);
+    expect(f.spies.submitPendingClaim).toHaveBeenCalledTimes(stage === "profile" ? 0 : 1);
+    expect(f.spies.recoverOperation).not.toHaveBeenCalled();
+  },
+);
+
+it("logs recovery unavailability without replacing the original receipt-only operation", async () => {
+  const f = fixture();
+  const observe = vi.fn();
+  const original = { operationId, requestId, intentDigest: "b".repeat(64) };
+  f.spies.recoverOperation.mockRejectedValueOnce(Error("private diagnostic material"));
+  const response = await tripClaimResolutionBoundary(post(original, "/recovery"), user, f.port, undefined, observe);
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ status: "UNAVAILABLE" });
+  expect(observe).toHaveBeenCalledExactlyOnceWith({ action: "recovery", failure: "authority" });
+  expect(f.spies.recoverOperation).toHaveBeenCalledExactlyOnceWith(
+    { actorAccountId: user.id, tripId }, original,
+  );
+  expect(f.spies.submitPendingClaim).not.toHaveBeenCalled();
 });

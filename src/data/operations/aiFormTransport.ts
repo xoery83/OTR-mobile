@@ -1,4 +1,4 @@
-import { createApiClient } from "./client";
+import { createApiClient } from "../api/client";
 import { sessionAccessToken } from "../auth/sessionAccessToken";
 import { requireActiveUserId } from "../auth/authRepository";
 import {
@@ -20,7 +20,9 @@ export async function requestFormAdvice(
   tripId: string,
   input: FormRequest | FlightRequest,
   signal: AbortSignal,
+  assertCurrent?: () => void,
 ) {
+  assertCurrent?.();
   const scope = await captureAccountRequestContext(
     z.uuid().parse(tripId),
     requireActiveUserId,
@@ -29,12 +31,16 @@ export async function requestFormAdvice(
   const body = form ? formRequest.parse(input) : flightRequest.parse(input);
   if (new TextEncoder().encode(JSON.stringify(body)).length > aiFormBodyLimit)
     throw Error("AI_FORM_INPUT_LIMIT");
+  assertCurrent?.();
   const session = await sessionAccessToken({ expectedUserId: scope.accountId });
   await assertAccountRequestContext(scope, async () => session.userId);
   const family = form ? input.family : "P2";
   const response = await createApiClient({
     accessToken: session.token,
-    assertRequestCurrent: () => assertAccountRequestGeneration(scope),
+    assertRequestCurrent: () => {
+      assertAccountRequestGeneration(scope);
+      assertCurrent?.();
+    },
     maxResponseBytes: 256 * 1024,
     timeoutMs: 48_000,
     signal,
@@ -44,6 +50,7 @@ export async function requestFormAdvice(
     adviceResponse(family, input.binding.mode),
   );
   await assertAccountRequestContext(scope, requireActiveUserId);
+  assertCurrent?.();
   const sources = new Set(response.sources.map(({ id }) => id));
   const materials = new Set(form ? input.materials.map(({ id }) => id) : []);
   if (

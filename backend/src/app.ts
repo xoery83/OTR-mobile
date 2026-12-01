@@ -1,5 +1,5 @@
 import { tripInvitationLanding } from "./tripInvitationLanding";
-import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
+import { tripClaimResolutionBoundary, type ClaimResolutionLog } from "./tripClaimResolutionHttp";
 import { tripClaimOriginBoundary } from "./tripClaimOriginHttp";
 import { tripGeneralInviteBoundary, type GeneralInviteLog } from "./tripGeneralInviteHttp";
 import type { GeneralInviteAuthority } from "../../src/data/api/generalInviteContracts";
@@ -677,6 +677,7 @@ export type SafeLogEvent = {
   route: string;
   method?: string;
   generalInvite?: GeneralInviteLog;
+  claimResolution?: ClaimResolutionLog;
   status: number;
   durationMs: number;
   singleFlightLeader?: boolean;
@@ -2769,6 +2770,7 @@ export function createDevBackendHandler({
     let route = "unknown";
     let mcpMethod: string | undefined;
     let generalInvite: GeneralInviteLog | undefined;
+    let claimResolution: ClaimResolutionLog | undefined;
     let response: Response;
     let myLedgerFlightLog:
       { leader: boolean; flight: MyLedgerFlight; keyCount: number } | undefined;
@@ -3030,6 +3032,7 @@ export function createDevBackendHandler({
             if (profile?.accountId !== actor.id || !profile.ready)
               throw Error("ACCOUNT_PROFILE_UNVERIFIED");
           },
+          (event) => { claimResolution = event; },
         );
       } else if (
         /^\/v2\/trips\/[^/]+\/directed-invite-recipients$/.test(url.pathname) ||
@@ -3446,6 +3449,7 @@ export function createDevBackendHandler({
       route,
       ...(mcpMethod ? { method: mcpMethod } : {}),
       ...(generalInvite ? { generalInvite } : {}),
+      ...(claimResolution ? { claimResolution } : {}),
       status: response.status,
       durationMs: now() - startedAt,
       ...(myLedgerFlightLog

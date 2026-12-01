@@ -62,6 +62,11 @@ const inputs = `SELECT typeof(row_revision) AS revisionStorage,typeof(content_by
 const fail = () => {
   throw new LocalCaptureError("INTEGRITY");
 };
+export type CaptureRecoveryScope = {
+  tripId: string;
+  isCurrent(): boolean;
+};
+
 export function createCaptureSubmissionRepository(
   database: LocalCaptureDatabase,
   getActiveUserId: () => Promise<string>,
@@ -73,13 +78,31 @@ export function createCaptureSubmissionRepository(
     assertAccountRequestContext(c, getActiveUserId);
   const hash = (json: string) =>
     hashCaptureBytes(new TextEncoder().encode(json), dependencies.sha256);
-  async function scoped<T>(c: AccountRequestContext, work: () => Promise<T>) {
+  async function scoped<T>(
+    c: AccountRequestContext,
+    work: () => Promise<T>,
+    recovery?: CaptureRecoveryScope,
+  ) {
+    const assertRecovery = () => {
+      if (recovery && !recovery.isCurrent())
+        throw Error("Capture recovery acquisition closed");
+    };
     return withAccountApplyGate(async () => {
       let result!: T;
       await database.withTransactionAsync(async () => {
         await assert(c);
+        if (recovery) {
+          const revoked = await database.getFirstAsync<{ revoked: number }>(
+            "SELECT revoked FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
+            c.accountId,
+            recovery.tripId,
+          );
+          if (revoked) throw Error("CORE_ACCESS_REVOKED");
+        }
+        assertRecovery();
         result = await work();
         await assert(c);
+        assertRecovery();
       });
       await assert(c);
       return result;
@@ -90,6 +113,7 @@ export function createCaptureSubmissionRepository(
     c: AccountRequestContext,
     raw: SubmissionRequest,
     lineageRevisions: Readonly<Record<string, number>> = {},
+    recovery?: CaptureRecoveryScope,
   ) {
     const request = submissionRequestSchema.parse(raw);
     if (request.accountId !== c.accountId) throw new LocalCaptureError("INVALID_INPUT");
@@ -158,7 +182,7 @@ export function createCaptureSubmissionRepository(
           i.continuesFromInputId,
         );
       await load(c, request.jobId);
-    });
+    }, recovery);
   }
   async function update(
     c: AccountRequestContext,
@@ -209,6 +233,7 @@ export function createCaptureSubmissionRepository(
     expectedRevision: number,
     source: (() => Promise<CapturePayloadInput>) | undefined,
     allowUnpinned: boolean,
+    recovery?: CaptureRecoveryScope,
   ) {
     let model = await readWith(c, jobId);
     let item = model.inputs.find((i) => i.id === inputId);
@@ -224,7 +249,7 @@ export function createCaptureSubmissionRepository(
             pendingReason: "REACQUIRE",
             failureCode: null,
           });
-      });
+      }, recovery);
       return readWith(c, jobId);
     }
     let payload: Awaited<ReturnType<typeof readCapturePayload>>;
@@ -239,7 +264,7 @@ export function createCaptureSubmissionRepository(
           ? safeIntakeFailureSchema.safeParse(error.code)
           : null;
       if (!code?.success) throw error;
-      await knownFailure(c, jobId, item, code.data);
+      await knownFailure(c, jobId, item, code.data, recovery);
       return readWith(c, jobId);
     }
     if (
@@ -247,7 +272,7 @@ export function createCaptureSubmissionRepository(
       (payload.sha256 !== item.contentSha256 ||
         payload.byteCount !== item.contentByteCount)
     ) {
-      await knownFailure(c, jobId, item, "CONTENT_MISMATCH");
+      await knownFailure(c, jobId, item, "CONTENT_MISMATCH", recovery);
       return readWith(c, jobId);
     }
     // A first pin is durable before quota/acceptance. Pin ACK loss is recovered by exact read.
@@ -264,7 +289,7 @@ export function createCaptureSubmissionRepository(
           pendingReason: "RECOVER_COMMIT",
           failureCode: null,
         });
-      });
+      }, recovery);
     } catch (error) {
       const recovered = (await readWith(c, jobId)).inputs.find((i) => i.id === inputId)!;
       if (recovered.state === "ACCEPTED") return readWith(c, jobId);
@@ -307,7 +332,7 @@ export function createCaptureSubmissionRepository(
           captureRevision: capture.revision,
           acceptedAt: dependencies.now(),
         });
-      });
+      }, recovery);
     } catch (error) {
       // Never repeat insert after an uncertain commit: verify exact Input binding first.
       const recovered = (await readWith(c, jobId)).inputs.find((i) => i.id === inputId)!;
@@ -316,7 +341,7 @@ export function createCaptureSubmissionRepository(
         error instanceof LocalCaptureError &&
         ["ROW_QUOTA", "ACCOUNT_BYTE_QUOTA", "DEVICE_BYTE_QUOTA"].includes(error.code)
       )
-        await knownFailure(c, jobId, recovered, error.code as SafeIntakeFailure);
+        await knownFailure(c, jobId, recovered, error.code as SafeIntakeFailure, recovery);
       else throw error;
     }
     return readWith(c, jobId);
@@ -326,6 +351,7 @@ export function createCaptureSubmissionRepository(
     jobId: string,
     item: CaptureSubmissionInput,
     code: SafeIntakeFailure,
+    recovery?: CaptureRecoveryScope,
   ) {
     await scoped(c, async () => {
       const current = (await load(c, jobId)).inputs.find((i) => i.id === item.id)!;
@@ -344,7 +370,7 @@ export function createCaptureSubmissionRepository(
             dependencies.now(),
           );
       }
-    });
+    }, recovery);
   }
   return {
     async register(
@@ -361,11 +387,12 @@ export function createCaptureSubmissionRepository(
       onProgress?: (model: CaptureJobReadModel) => void,
       expectedContext?: AccountRequestContext,
       lineageRevisions?: Readonly<Record<string, number>>,
+      recovery?: CaptureRecoveryScope,
     ) {
       const c = expectedContext ?? (await context());
       await assert(c);
       try {
-        await register(c, request, lineageRevisions);
+        await register(c, request, lineageRevisions, recovery);
       } catch (error) {
         // Registration ACK loss: only an exact verified same-key request is recoverable.
         const row = await scoped(c, () =>
@@ -394,6 +421,7 @@ export function createCaptureSubmissionRepository(
           item.revision,
           sources.get(item.id),
           true,
+          recovery,
         );
         onProgress?.(model);
       }
@@ -459,11 +487,12 @@ export function createCaptureSubmissionRepository(
       expectedRevision: number,
       source?: () => Promise<CapturePayloadInput>,
       expectedContext?: AccountRequestContext,
+      recovery?: CaptureRecoveryScope,
     ) {
       const c = expectedContext ?? (await context());
       await assert(c);
       submissionId.parse(inputId);
-      return acceptItem(c, jobId, inputId, expectedRevision, source, false);
+      return acceptItem(c, jobId, inputId, expectedRevision, source, false, recovery);
     },
   };
 }

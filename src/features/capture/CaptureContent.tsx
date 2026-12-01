@@ -1,13 +1,15 @@
 import type { ImportManualRequest } from "./hostedImportManual";
 import { LocalItemImportOriginals } from "@/features/day-feed/LocalItemImportOriginals";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { ImportDocumentsPanel } from "@/features/documents/ImportDocumentsPanel";
 import type { ImportDocumentScope } from "@/data/repositories/importDocumentsRepository";
 import { universalQaFixture } from "@/data/operations/universalQaFixture";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { UiButton, UiSection } from "@/ui/controls";
+import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import type { RelatedImportActivity } from "./importSheetNavigation";
@@ -159,6 +161,59 @@ export function CaptureContent({
     >(),
   );
   const current = () => active.current && isCurrent();
+  const generation = getAccountGeneration();
+  const historyTripId = accountId && reopening && !attempted && !localScope && model?.batch.accountId === accountId
+    ? model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined
+    : undefined;
+  const historyScope = historyTripId && model
+    ? JSON.stringify([accountId, generation, historyTripId, model.batch.jobId, model.batch.batchId])
+    : null;
+  const historyView = useRef<{ scope: string; denied: boolean } | undefined>(undefined);
+  const [historyAccess, setHistoryAccess] = useState<{ view: NonNullable<typeof historyView.current>; denied: boolean }>();
+  useEffect(() => {
+    if (!historyScope || !accountId || !historyTripId) return;
+    const view = { scope: historyScope, denied: false };
+    historyView.current = view;
+    const currentView = () => historyView.current === view && !view.denied &&
+      generation === getAccountGeneration();
+    const check = async () => {
+      try {
+        const reader = await readLocalTripDiscoveryRepository();
+        const revoked = await reader.readRevokedTripIds({ accountId, generation });
+        if (currentView() && revoked.has(historyTripId)) {
+          view.denied = true;
+          setHistoryAccess({ view, denied: true });
+        }
+      } catch {
+        // An unavailable local read is not a confirmed revocation.
+      } finally {
+        if (currentView()) setHistoryAccess((previous) =>
+          previous?.view === view && !previous.denied
+            ? previous : { view, denied: false },
+        );
+      }
+    };
+    const stop = subscribeLedgerOperationalSyncCompletion((event) => {
+      if (event.accountId === accountId && event.generation === generation &&
+          event.journeyIds.includes(historyTripId) && currentView()) void check();
+    });
+    void check();
+    return () => {
+      historyView.current = undefined;
+      stop();
+    };
+  }, [accountId, generation, historyScope, historyTripId]);
+  const owningHistoryView = historyView.current;
+  const historyQualified = historyAccess !== undefined && historyAccess.view === owningHistoryView &&
+    owningHistoryView.scope === historyScope;
+  const historyDenied = historyQualified && historyAccess.denied;
+  const historyBlocked = !!historyScope && (!historyQualified || historyDenied);
+  const historyEpoch = readEpoch.current;
+  const historyAuthorized = () => !historyScope ||
+    (!historyBlocked && owningHistoryView?.scope === historyScope && !owningHistoryView.denied &&
+      historyView.current === owningHistoryView && historyEpoch === readEpoch.current &&
+      generation === getAccountGeneration());
+  const historyCurrent = () => current() && historyAuthorized();
   const progress = (next: CaptureJobReadModel) => {
     if (current()) setModel(next);
   };
@@ -322,7 +377,7 @@ export function CaptureContent({
   };
   const recover = async (inputId: string) => {
     if (
-      !current() ||
+      !historyCurrent() ||
       running.current ||
       reading ||
       !model ||
@@ -337,7 +392,7 @@ export function CaptureContent({
     setSubmitError(false);
     try {
       const api = await import("@/data/operations/defaultCaptureSubmission");
-      if (!current()) return;
+      if (!historyCurrent()) return;
       if (!recoveryActions.current.has(inputId)) {
         const action = localScope
           ? api.createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision, localScope)
@@ -351,17 +406,22 @@ export function CaptureContent({
         );
       }
       const action = await recoveryActions.current.get(inputId)!;
-      if (!current()) return;
-      const result = await action.run(progress);
+      if (!historyCurrent()) return;
+      const showProgress = (value: CaptureJobReadModel) => {
+        if (historyCurrent()) progress(value);
+      };
+      const result = historyScope
+        ? await action.run(showProgress, historyCurrent, historyTripId)
+        : await action.run(progress);
       recoveryActions.current.delete(inputId);
-      progress(result);
+      showProgress(result);
     } catch {
-      if (current()) {
+      if (historyCurrent()) {
         setSubmitError(true);
         try {
           const action = await recoveryActions.current.get(inputId);
           const recovered = await action?.recover();
-          if (recovered) {
+          if (recovered && historyCurrent()) {
             recoveryActions.current.delete(inputId);
             progress(recovered);
           }
@@ -411,7 +471,7 @@ export function CaptureContent({
         hosted={hostedComposer}
         onOpenRelatedUpdates={onOpenRelatedUpdates ? activity => {
           const live = modelRef.current;
-          if (!current() || materialReadEpoch !== readEpoch.current || !live ||
+          if (!historyCurrent() || materialReadEpoch !== readEpoch.current || !live ||
               live.batch.accountId !== accountId || live.batch.batchId !== activity.batchId ||
               live.batch.jobId !== activity.jobId ||
               (live.batch.context.tripPrior?.id ?? live.assignedTripId ?? "") !== activity.tripId) return;
@@ -427,7 +487,7 @@ export function CaptureContent({
           const batchId = model?.batch.batchId;
           if (localScope) {
             const id = model?.batch.jobId;
-            const visible = () => current() && materialReadEpoch === readEpoch.current &&
+            const visible = () => historyCurrent() && materialReadEpoch === readEpoch.current &&
               modelRef.current?.batch.jobId === id;
             if (!id || !visible()) return;
             return (async () => {
@@ -443,7 +503,7 @@ export function CaptureContent({
               await previewImportOriginal(original, visible);
             })();
           }
-          if (batchId && current() && materialReadEpoch === readEpoch.current
+          if (batchId && historyCurrent() && materialReadEpoch === readEpoch.current
             && modelRef.current?.batch.batchId === batchId)
             setDocuments({
               scope: tripId ? "TRIP" : "PERSONAL_INBOX",
@@ -469,7 +529,7 @@ export function CaptureContent({
           skip: t("capture.photo.skipAi"),
         }}
         readTripTargets={readTripTargets}
-        isCurrent={current}
+        isCurrent={historyCurrent}
         model={model}
         accountId={accountId}
         busy={busy}
@@ -479,7 +539,7 @@ export function CaptureContent({
         onOpenAcceptedItem={
           onOpenAcceptedItem
             ? (target) => {
-                if (current()) onOpenAcceptedItem(target);
+                if (historyCurrent()) onOpenAcceptedItem(target);
               }
             : undefined
         }
@@ -489,11 +549,11 @@ export function CaptureContent({
           const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined;
           const isBatchCurrent = () => {
             const latest = modelRef.current;
-            return active.current && readEpoch.current === materialReadEpoch &&
+            return active.current && historyAuthorized() && readEpoch.current === materialReadEpoch &&
               latest?.batch.accountId === accountId && latest.batch.batchId === batchId && latest.batch.jobId === jobId &&
               (latest.batch.context.tripPrior?.id ?? latest.assignedTripId ?? undefined) === tripId;
           };
-          if (!current() || !isBatchCurrent()) return;
+          if (!historyCurrent() || !isBatchCurrent()) return;
           onOpenManualFallback({
             tripId,
             isBatchCurrent,
@@ -501,29 +561,31 @@ export function CaptureContent({
         } : undefined}
         onResultsReady={(ready) => setResultsJob(ready ? model?.batch.jobId : undefined)}
         activityPositionsRef={positionsRef}
-        onReturnToTrip={onReturnToTrip}
+        onReturnToTrip={onReturnToTrip && ((...args) => {
+          if (historyCurrent()) onReturnToTrip(...args);
+        })}
         onOpenDocument={(itemId, documentId) => {
           const tripId = model?.batch.context.tripPrior?.id ?? model?.assignedTripId;
-          if (current() && tripId) setResultDocument({ tripId, itemId, documentId });
+          if (historyCurrent() && tripId) setResultDocument({ tripId, itemId, documentId });
         }}
         onOpenReview={
           onOpenReview
             ? (id) => {
-                if (current()) {
+                if (historyCurrent()) {
                   if (embeddedComposer) onOpenReview(id);
                   else setReviewJob(id);
                 }
               }
             : undefined
         }
-        onRetry={() => void submit()}
-        onRecover={(id) => void recover(id)}
-        onOpenJob={(id) => void openJob(id)}
+        onRetry={() => { if (historyCurrent()) void submit(); }}
+        onRecover={(id) => { if (historyCurrent()) void recover(id); }}
+        onOpenJob={(id) => { if (historyCurrent()) void openJob(id); }}
         onActivity={() => {
-          if (current() && !running.current) setActivity(true);
+          if (historyCurrent() && !running.current) setActivity(true);
         }}
         onNewImport={() => {
-          if (!current() || running.current || reading) return;
+          if (!historyCurrent() || running.current || reading) return;
           ++readEpoch.current;
           session.current = null;
           recoveryActions.current.clear();
@@ -544,9 +606,9 @@ export function CaptureContent({
         hosted={hostedComposer}
         onParentBack={hostedChild ? hide : undefined}
         fixedHeight={reopening && !attempted && !activity && !documents && !resultDocument}
-        visible={!reviewJob}
+        visible={!reviewJob || historyBlocked}
         onDismiss={() => {
-          if (reviewJob && current()) onOpenReview?.(reviewJob);
+          if (reviewJob && historyCurrent()) onOpenReview?.(reviewJob);
         }}
         snapshot={draft}
         onSignInForConnections={onSignInForConnections}
@@ -741,7 +803,11 @@ export function CaptureContent({
         }
         content={
           accountId ? (
-            reopening &&
+            historyBlocked ? (
+              <UiText accessibilityRole={historyDenied ? "alert" : undefined} accessibilityLiveRegion="polite">
+                {t(historyDenied ? "capture.jobReadError" : "capture.jobLoading")}
+              </UiText>
+            ) : reopening &&
             !attempted &&
             !activity &&
             !resultDocument &&
@@ -769,7 +835,7 @@ export function CaptureContent({
                       if (current()) setDocuments(null);
                     }}
                     showHistoricalLinks={false}
-                    isCurrent={current}
+                    isCurrent={historyCurrent}
                     onOpenDocument={() => {}}
                     onOpenActivity={() => {}}
                   />
@@ -877,7 +943,7 @@ export function CaptureContent({
           staging.clearAllConfirmed();
           setDuplicate(false);
         }}
-        onSubmit={() => void submit()}
+        onSubmit={() => { if (historyCurrent()) void submit(); }}
         onActivity={() => {
           if (current() && !draft.selecting) setActivity(true);
         }}
