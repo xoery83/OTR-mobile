@@ -138,6 +138,7 @@ export async function prepareGuestInertCaptureAdoption(
         preparationAttempted = true;
         await prepare.prepare(handoff.preparation);
         await ensureCredential();
+        await transport.targetReads.ensureProfile();
         const publisher = createGuestAdoptionV2Publication(
           createGuestCaptureAdoptionCheckpoint({ binding, files, assertCurrent: scopeOnly }),
           transport.v2, scopeOnly, handoff.assertCurrent,
