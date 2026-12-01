@@ -49,7 +49,9 @@ export function GuestAdoptionPanel({
   const [locked, setLocked] = useState(!!recoveredAttempt || resumePublishedCapture);
   const [failed, setFailed] = useState(!!recoveredAttempt || resumePublishedCapture);
   const [finished, setFinished] = useState(false);
-  const [canCancel, setCanCancel] = useState(!resumePublishedCapture);
+  const [canCancel, setCanCancel] = useState(
+    !resumePublishedCapture && (recoveredAttempt?.canCancel ?? true),
+  );
   const [cancelling, setCancelling] = useState(false);
   const [stage, setStage] = useState<
     | "auth.adoptionCheck"
@@ -65,7 +67,8 @@ export function GuestAdoptionPanel({
     return () => cancelAnimationFrame(frame);
   }, [finished, locked, signal, onFinished]);
   async function run(cancel: boolean) {
-    if (running.current || signal.aborted || (cancel && resumePublishedCapture)) return;
+    if (running.current || signal.aborted) return;
+    if (cancel && (resumePublishedCapture || attempt.current?.canCancel === false)) return;
     running.current = true;
     setBusy(true);
     onBusyChange(true);
