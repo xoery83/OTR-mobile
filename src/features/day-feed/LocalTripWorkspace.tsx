@@ -213,7 +213,6 @@ function LocalTripContent({
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
-    visibleTripCount: number;
     observation: AccountTripRestoreObservation | null;
   } | null>(null);
   const [restoreWaitExpired, setRestoreWaitExpired] = useState(false);
@@ -222,7 +221,7 @@ function LocalTripContent({
         current: { ...accountRestore.scope, generation },
         cache: {
           scope: accountRestore.scope,
-          visibleTripCount: accountRestore.visibleTripCount,
+          visibleTripCount: trips.length + remoteTrips.length,
         },
         observation: accountRestore.observation,
         waitExpired: restoreWaitExpired,
@@ -667,7 +666,6 @@ function LocalTripContent({
         const scope = { accountId: principal.accountId, generation: captured };
         setAccountRestore({
           scope,
-          visibleTripCount: list.length + remoteList.length,
           observation: discoveryReadFailed
             ? { scope, status: "UNAVAILABLE" }
             : readTripDiscoveryReadObservation(scope),
@@ -817,21 +815,32 @@ function LocalTripContent({
               ? `ACCOUNT:${currentPrincipal.accountId}`
               : null;
         if (currentScope === principalScope) {
-          let retainedVisibleCount: number | undefined;
           const cached = loadedRemoteList.current;
           if (
-            discoveryReadFailed &&
-            refreshedLocalList &&
+            currentPrincipal?.kind === "ACCOUNT" &&
             cached?.scope === currentScope &&
             cached.generation === captured
           ) {
-            const localIds = new Set(refreshedLocalList.map((trip) => trip.id));
-            const remote = cached.rows.filter((trip) => !localIds.has(trip.id));
-            setTrips(refreshedLocalList);
+            const revoked = await readLocalTripDiscoveryRepository()
+              .then((reader) => reader.readRevokedTripIds({
+                accountId: currentPrincipal.accountId,
+                generation: captured,
+              }))
+              .catch(() => null);
+            if (!alive.current || captured !== getAccountGeneration() || ticket !== request.current)
+              return;
+            const local = refreshedLocalList?.filter((trip) => !revoked?.has(trip.id));
+            const localIds = new Set(local?.map((trip) => trip.id));
+            const remote = revoked
+              ? cached.rows.filter((trip) => !revoked.has(trip.id) && !localIds.has(trip.id))
+              : [];
+            // Retained cards require a current local denial check when a source read failed.
+            setTrips((previous) =>
+              local ?? (revoked ? previous.filter((trip) => !revoked.has(trip.id)) : []),
+            );
             setEligibleToday({});
             setRemoteTrips(remote);
-            loadedRemoteList.current = { ...cached, rows: remote };
-            retainedVisibleCount = refreshedLocalList.length + remote.length;
+            if (revoked) loadedRemoteList.current = { ...cached, rows: remote };
           }
           setAccountRestore((prior) =>
             prior &&
@@ -839,9 +848,6 @@ function LocalTripContent({
             currentScope === `ACCOUNT:${prior.scope.accountId}`
               ? {
                   ...prior,
-                  ...(retainedVisibleCount !== undefined
-                    ? { visibleTripCount: retainedVisibleCount }
-                    : {}),
                   observation: { scope: prior.scope, status: "UNAVAILABLE" },
                 }
               : null,

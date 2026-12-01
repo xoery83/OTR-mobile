@@ -531,6 +531,7 @@ beforeEach(() => {
   state.discovery.mockReset();
   state.discovery.mockResolvedValue({
     readMerged: async () => ({ cachedAt: null, trips: [] }),
+    readRevokedTripIds: async () => new Set(),
   });
   state.finance = null;
   state.personal.selection = null;
@@ -2940,8 +2941,8 @@ it("F02 failed refresh of a previously confirmed empty list becomes unavailable,
   render();
   state.focusReturned = false;
   await flush();
+  await vi.waitFor(() => expect(render()).toContain("myTrips.loadFailed"));
   const html = render();
-  expect(html).toContain("myTrips.loadFailed");
   expect(html).not.toContain("myTrips.emptyTitle");
 });
 
@@ -2987,7 +2988,7 @@ it("F02 same-scope remote-only cache survives a discovery read failure without l
       },
     ],
   });
-  state.discovery.mockResolvedValue({ readMerged });
+  state.discovery.mockResolvedValue({ readMerged, readRevokedTripIds: async () => new Set() });
   render();
   await flush();
   expect(render()).toContain("Qualified remote cached Trip");
@@ -3016,6 +3017,59 @@ it("F02 same-scope remote-only cache survives a discovery read failure without l
   expect(next).not.toContain("myTrips.emptyTitle");
 });
 
+it("removes confirmed revocations from retained My Trips when discovery is unavailable", async () => {
+  normalRestoreList();
+  const readMerged = vi.fn().mockResolvedValue({
+    cachedAt: "2026-11-04T00:00:00Z",
+    trips: [
+      { ...trip("removed", "Revoked remote Trip"), localStatus: null, remoteListed: true },
+      { ...trip("retained", "Still accessible Trip"), localStatus: null, remoteListed: true },
+    ],
+  });
+  const readRevokedTripIds = vi.fn().mockResolvedValue(new Set(["removed"]));
+  state.discovery.mockResolvedValue({ readMerged, readRevokedTripIds });
+  render();
+  await flush();
+  expect(render()).toContain("Revoked remote Trip");
+
+  readMerged.mockRejectedValue(Error("DISCOVERY_CACHE_READ_FAILED"));
+  state.focusReturned = true;
+  render();
+  state.focusReturned = false;
+  await flush();
+  await flush();
+  const failed = render();
+  expect(failed).toContain("myTrips.loadFailed");
+  expect(failed).toContain("Still accessible Trip");
+  expect(failed).not.toContain("Revoked remote Trip");
+  expect(readRevokedTripIds).toHaveBeenCalledWith({
+    accountId: (await readLocalTripPrincipal() as { accountId: string }).accountId,
+    generation: getAccountGeneration(),
+  });
+});
+
+it("does not offer the empty-state create action when a failed local read removes the final revoked Trip", async () => {
+  normalRestoreList();
+  const local = repository([trip("revoked-local", "Revoked local Trip")]);
+  state.repo.mockResolvedValue(local);
+  state.discovery.mockResolvedValue({
+    readMerged: async () => ({ cachedAt: null, trips: [] }),
+    readRevokedTripIds: async () => new Set(["revoked-local"]),
+  });
+  render();
+  await flush();
+  expect(render()).toContain("Revoked local Trip");
+
+  vi.mocked(local.listTrips).mockRejectedValue(Error("LOCAL_LIST_FAILED"));
+  state.focusReturned = true;
+  render();
+  state.focusReturned = false;
+  await vi.waitFor(() => expect(render()).toContain("myTrips.loadFailed"));
+  const failed = render();
+  expect(failed).not.toContain("Revoked local Trip");
+  expect(failed).not.toContain("myTrips.emptyTitle");
+});
+
 it("F02 mixed cache failure retains same-scope remote Trips while applying fresh local rows and ID deduplication", async () => {
   normalRestoreList();
   const local = repository([trip("local-a", "Original mixed local")]);
@@ -3032,7 +3086,7 @@ it("F02 mixed cache failure retains same-scope remote Trips while applying fresh
         },
       ],
     });
-  state.discovery.mockResolvedValue({ readMerged });
+  state.discovery.mockResolvedValue({ readMerged, readRevokedTripIds: async () => new Set() });
   render();
   await flush();
   expect(render()).toContain("Qualified mixed remote Trip");
