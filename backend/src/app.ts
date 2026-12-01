@@ -3004,7 +3004,18 @@ export function createDevBackendHandler({
       } else if (/^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/(?:preview|[^/]+(?:\/(?:decision-view|create-person-context|provisional))?))?|claim-request-operations(?:\/recovery)?)$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/claim-requests/:resource";
         const actor = await authenticateNormalAccount(request, gateway);
-        response = await tripClaimResolutionBoundary(request, actor, claimResolutionPort);
+        response = await tripClaimResolutionBoundary(
+          request,
+          actor,
+          claimResolutionPort,
+          async (signal) => {
+            const profile = await accountProfileBootstrapPort?.ensure(
+              actor.id, getBearerToken(request), signal,
+            );
+            if (profile?.accountId !== actor.id || !profile.ready)
+              throw Error("ACCOUNT_PROFILE_UNVERIFIED");
+          },
+        );
       } else if (
         /^\/v2\/trips\/[^/]+\/directed-invite-recipients$/.test(url.pathname) ||
         /^\/v1\/account\/directed-invitations(?:\/[^/]+)?$/.test(url.pathname)

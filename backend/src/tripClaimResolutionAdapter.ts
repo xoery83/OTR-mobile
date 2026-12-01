@@ -30,7 +30,10 @@ const mismatch = () => {
 };
 
 // Source-only boundary. No route/bootstrap import; an injected fixture is not a production authority.
-export function createClaimResolutionAdapter(authority?: ClaimResolutionAuthority) {
+export function createClaimResolutionAdapter(
+  authority?: ClaimResolutionAuthority,
+  ensureClaimantProfile?: () => Promise<void>,
+) {
   return {
     async preview(scopeInput: unknown, input: unknown) {
       const scope = claimResolutionScopeSchema.parse(scopeInput);
@@ -68,6 +71,9 @@ export function createClaimResolutionAdapter(authority?: ClaimResolutionAuthorit
       try {
         // Give the owning port its own parsed copy, retaining the immutable expected wire identity here.
         const wire = claimResolutionCommandSchema.parse(command);
+        // A new account can enter from an invite before any Trip sync creates its profile.
+        if (wire.kind === "SUBMIT_PENDING_CLAIM" || wire.kind === "CONSENT_TO_RESOLUTION")
+          await ensureClaimantProfile?.();
         const raw =
           wire.kind === "SUBMIT_PENDING_CLAIM"
             ? await authority.submitPendingClaim({ ...scope }, wire)
