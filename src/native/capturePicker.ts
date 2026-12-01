@@ -4,13 +4,14 @@ import * as ImagePicker from "expo-image-picker";
 import type { CapturePicker, CaptureSelection } from "@/features/capture/captureStaging";
 
 // Session-only selection and optional native thumbnail; no payload copy, upload or classification.
-export const pickCaptureMaterial: CapturePicker = async (
-  source,
+export const pickCaptureMaterial = async (
+  source: Parameters<CapturePicker>[0],
   isCurrent = () => true,
-) => {
+  retainFiles = false,
+): Promise<readonly CaptureSelection[]> => {
   if (!isCurrent()) return [];
   if (source === "files") {
-    const localFirst =
+    const localFirst = retainFiles ||
       process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
     if (!localFirst && hasCaptureFileLease())
       return (await pickLeasedCaptureFiles(isCurrent)) ?? [];

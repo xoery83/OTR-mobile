@@ -8,7 +8,8 @@ import { router, useFocusEffect, useIsFocused, useLocalSearchParams, useNavigati
 import { useRoute, type NavigationProp, type NavigationState } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StyleSheet, Text, View } from "react-native";
-import { readLocalSession } from "@/data/auth/authRepository";
+import { readCommittedLocalPrincipal, readLocalSession } from "@/data/auth/authRepository";
+import type { GuestLocalWorkspace } from "@/data/auth/guestLocalWorkspace";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -37,6 +38,7 @@ type Admission = {
   tripPrior: string | null;
   tripName?: string;
   current: () => boolean;
+  guest?: GuestLocalWorkspace;
 };
 // Only overlay invocations outlive their route. Purge on every account-generation change.
 type RetainedDrafts = {
@@ -94,13 +96,21 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
       void withAccountApplyGate(readLocalSession)
         .then(async (session) => {
           if (!active || getAccountGeneration() !== generation || canUseHostedSource?.() === false) return;
-          const accountId = session?.identity?.userId;
+          const principal = session?.identity?.userId ? null : await readCommittedLocalPrincipal();
+          const guest = principal?.kind === "GUEST"
+            ? await (await import("@/data/auth/guestLocalWorkspace")).openGuestLocalWorkspace()
+            : undefined;
+          const accountId = session?.identity?.userId ?? guest?.scope.localId;
           if (accountId) {
+            if (guest && (principal?.kind !== "GUEST" || guest.scope.generation !== generation ||
+                guest.scope.localId !== principal.localId))
+              return;
             const next = { accountId, generation };
             assertAccountRequestGeneration({ ...next, tripId: "" });
+            const readPrior = guest ? guest.trips.getTrip : (id: string) => readCaptureTripPrior(id, next);
             const prior =
               typeof tripId === "string" && tripId
-                ? await readCaptureTripPrior(tripId, next)
+                ? await readPrior(tripId)
                 : null;
             if (!active || generation !== getAccountGeneration() || canUseHostedSource?.() === false) return;
             if (tripId && !prior) throw new Error("CAPTURE_PRIOR_UNAVAILABLE");
@@ -118,17 +128,19 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               retained.current = { accountId, drafts: new Map(), activityPositions: {} };
             }
             activityPositionsRef.current = retained.current.activityPositions;
+            const persistDraft = Boolean(guest) ||
+              process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
             let staging = retained.current.drafts.get(owner.tripPrior);
             if (staging) staging.resume(owner, lease);
             else {
               const draftFiles =
-                process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
+                persistDraft
                   ? await import("@/data/repositories/captureDraftRepository")
                   : null;
               if (!lease()) return;
               staging = createCaptureStaging(
                 async (source, current) => {
-                  const selections = await pickCaptureMaterial(source, current);
+                  const selections = await pickCaptureMaterial(source, current, Boolean(guest));
                   if (!draftFiles) return selections;
                   const retainedSelections = [];
                   try {
@@ -138,6 +150,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
                         await draftFiles.retainCaptureDraftSelection(
                           accountId,
                           selection,
+                          current,
                         ),
                       );
                     }
@@ -156,7 +169,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
                   if (!lease()) return;
                   if (
                     saved?.tripTarget &&
-                    !(await readCaptureTripPrior(saved.tripTarget.id, next))
+                    !(await readPrior(saved.tripTarget.id))
                   ) {
                     setDraftWarning(true);
                   } else if (saved) staging.restore(saved);
@@ -168,7 +181,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               retained.current.drafts.set(owner.tripPrior, staging);
             }
             visibleStaging = staging;
-            if (process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true") {
+            if (persistDraft) {
               const draftFiles =
                 await import("@/data/repositories/captureDraftRepository");
               if (!lease()) return;
@@ -188,6 +201,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               tripPrior: owner.tripPrior,
               tripName: prior?.name,
               current: lease,
+              guest,
             });
           } else if (hosted) setAdmission(null);
           setChecked(generation);
@@ -289,19 +303,27 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
           draftStaging={admission.staging}
           draftPersistenceError={draftWarning}
           accountId={admission.accountId}
+          localScope={admission.guest ? { accountId: admission.accountId, generation } : undefined}
+          onSignInForConnections={admission.guest ? () => {
+            if (isCurrent()) router.push("/foundation");
+          } : undefined}
           tripName={admission.tripName}
           tripPrior={admission.tripPrior}
           readTripTargets={async () => {
             if (!isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
-            const trips = await listCaptureTripPriors(admission);
+            const trips = await (admission.guest
+              ? admission.guest.trips.listTrips()
+              : listCaptureTripPriors(admission));
             if (!isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
             return trips;
           }}
           validateTripPrior={async (id) => {
             if (!isCurrent()) return false;
-            return Boolean(await readCaptureTripPrior(id, admission)) && isCurrent();
+            return Boolean(await (admission.guest
+              ? admission.guest.trips.getTrip(id)
+              : readCaptureTripPrior(id, admission))) && isCurrent();
           }}
-          onReopenJob={(id) => navigation.setParams({ jobId: id })}
+          onReopenJob={hosted || admission.guest ? undefined : (id) => navigation.setParams({ jobId: id })}
           onOpenActivityJob={hosted ? (id) => {
             if (!isCurrent() || canUseHostedSource?.() === false) return;
             pushImportHistoryFromActivity(navigation, route.key, {

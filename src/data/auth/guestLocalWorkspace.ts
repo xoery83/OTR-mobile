@@ -19,17 +19,24 @@ import {
 import {
   createGuestDatasetCensus,
   guestExternalInventorySchema,
+  inertCaptureTables,
 } from "./guestDatasetCensus";
 import { createGuestCaptureInventory } from "./guestCaptureInventory";
 import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
-import { guestCaptureBindingSchema, readGuestCapturePreparation } from "./guestCapturePartition";
+import { canonicalGuestCapture, guestCaptureBindingSchema, guestCaptureDigest, readGuestCapturePreparation } from "./guestCapturePartition";
 import { assertGuestCaptureComposerTrips, guestCaptureComposerSha256, prepareGuestInertCapture, readGuestCaptureRegistry } from "./guestInertCapturePreparation";
 import { guestTripP1ProjectionV2Schema } from "./guestTripP1ProjectionV2";
-import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
+import { buildFrozenGuestCaptureManifest, buildGuestCaptureManifest } from "./guestCaptureManifest";
 import { copyFrozenGuestSqlite } from "./guestCaptureRecoverySqlite";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
+import { restoreStandaloneGuestCapture } from "../repositories/guestCaptureRestore";
 import { verifyFrozenGuestCaptureSource } from "../repositories/guestCaptureSourceProof";
-import type { LocalCaptureDatabase } from "../repositories/localCaptureInboxRepository";
+import {
+  createLocalCaptureInboxRepository,
+  type LocalCaptureDatabase,
+  type LocalCaptureDependencies,
+} from "../repositories/localCaptureInboxRepository";
+import { createCaptureSubmissionRepository } from "../repositories/captureSubmissionRepository";
 import type { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
 import type { LaunchIdentity } from "./guestPrincipalRepository";
 import { getAccountGeneration } from "./accountGeneration";
@@ -207,6 +214,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
   assertNoGuestExternalFiles?(localId: string): Promise<void>;
   readCaptureDraftInventory?: typeof readCaptureDraftInventory;
   adoptCaptureDraftInventory?: typeof adoptCaptureDraftInventory;
+  openCaptureTarget?(): Promise<LocalCaptureDatabase>;
   verifyCaptureRecoveryTarget?(scope: { kind: "GUEST"; localId: string; generation: number }, binding: ReturnType<typeof guestCaptureBindingSchema.parse>): Promise<string>;
 }) {
   async function submissionReader() {
@@ -444,8 +452,15 @@ export function createGuestLocalWorkspaceOpener(deps: {
       syncAllowed: false as const,
       readCensus,
       readCaptureInventory,
+      capture(dependencies: LocalCaptureDependencies) {
+        return {
+          getActiveUserId: repositoryOwner,
+          repository: createCaptureSubmissionRepository(database, repositoryOwner, dependencies),
+          originals: createLocalCaptureInboxRepository(database, repositoryOwner, dependencies),
+        };
+      },
       inspectPublicationRequests: recovery.inspectPublicationRequests,
-      // The local install boundary requires an empty current-schema database.
+      // The private install path accepts an empty workspace or only unassigned, inert Capture.
       async prepareEmptySessionInstall(target?: PrepareLocalGuestTarget): Promise<EmptyGuestSessionPreparation> {
         const frozen = await withAccountApplyGate(async () => {
           await localOwner();
@@ -480,7 +495,7 @@ export function createGuestLocalWorkspaceOpener(deps: {
             if (released || inventoryFreezes.get(localId)?.token !== token)
               throw Error("GUEST_LOCAL_SCOPE_CHANGED");
           }
-          async function assertEmpty(lease?: AccountTransitionLease) {
+          async function assertLocalOnly(lease?: AccountTransitionLease) {
             await assertFrozen(lease);
             tripDrafts.assertCurrent();
             p1Drafts?.assertCurrent();
@@ -494,28 +509,33 @@ export function createGuestLocalWorkspaceOpener(deps: {
               assertCurrent: () => assertFrozen(lease),
             }).inventory();
             if (intents.length) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+            let savedCapture = false;
             await database.withTransactionAsync(async () => {
               const version = await getSchemaVersion(database);
               if (!(await isEmptySessionGuestSchema(database, version)))
                 throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
               for (const { name } of await listGuestBusinessTables(database)) {
-                if ((await countGuestTableRows(database, name)) !== 0)
+                if ((await countGuestTableRows(database, name)) === 0) continue;
+                if (!target || !deps.openCaptureTarget || !inertCaptureTables.has(name))
                   throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+                savedCapture = true;
               }
             });
             tripDrafts.assertCurrent();
             p1Drafts?.assertCurrent();
+            return savedCapture;
           }
           try {
             p1Drafts = guestP1DraftInventory.freezeEmpty();
             inventoryFreezes.set(localId, { token, generation });
-            await assertEmpty();
+            const savedCapture = await assertLocalOnly();
             await localOwner();
             return {
-              release, assertFrozen,
+              release, assertFrozen, savedCapture,
               async qualify(lease: AccountTransitionLease) {
                 async function assertCurrent() {
-                  await assertEmpty(lease);
+                  if (await assertLocalOnly(lease) !== savedCapture)
+                    throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
                   assertGuestPublicationNotRequested(localId);
                   await assertFrozen(lease);
                 }
@@ -533,33 +553,95 @@ export function createGuestLocalWorkspaceOpener(deps: {
           const inventory = await deps.readCaptureDraftInventory?.({
             accountId: localId, generation, assertCurrent: frozen.assertFrozen,
           });
-          // A zero-Trip workspace can only retain unassigned composer material.
           assertGuestCaptureComposerTrips(inventory, []);
-          const inventorySha256 = await guestCaptureComposerSha256(inventory, scope, 0);
-          if (inventory && inventorySha256) {
-            if (!target || !deps.adoptCaptureDraftInventory)
+          const composerSha = await guestCaptureComposerSha256(inventory, scope, 0);
+          let captureCensus: { inventorySha256: string; sqliteVersion: number } | undefined;
+          if (frozen.savedCapture) {
+            if (!deps.assertNoGuestExternalFiles || !deps.readCaptureDraftInventory)
               throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
-            const reservation = await target.reserveComposer(inventorySha256);
+            const capture = await readCaptureInventory();
+            if (capture.status !== "CAPTURE_COMPLETE") throw Error("GUEST_CAPTURE_WORKSPACE_UNSUPPORTED");
+            const census = await readCensus({
+              sourceGuestLocalId: localId, generation,
+              files: { status: "COMPLETE", entries: capture.entries.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })) },
+              liveDrafts: { status: "COMPLETE", entries: [] },
+            }, "INERT_CAPTURE", composerSha);
+            if (!census.readyForServerPreflight || !census.inventorySha256 || census.tripIds.length ||
+                census.tables.some(({ name, rows }) => rows && !inertCaptureTables.has(name) &&
+                  name !== "schema_migrations" && name !== "sqlite_sequence"))
+              throw Error("GUEST_CAPTURE_WORKSPACE_UNSUPPORTED");
+            captureCensus = { inventorySha256: census.inventorySha256, sqliteVersion: census.sqliteVersion };
+          }
+          const inventorySha256 = captureCensus?.inventorySha256 ?? composerSha;
+          if (inventorySha256) {
+            if (!target || (composerSha && (!inventory || !deps.adoptCaptureDraftInventory)))
+              throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+            const createReader = await submissionReader();
+            const savedCensus = captureCensus;
+            const source = { accountId: localId, generation, assertCurrent: frozen.assertFrozen };
+            let manifest: Awaited<ReturnType<typeof buildGuestCaptureManifest>> | undefined;
+            const reservation = await target.reserveComposer(inventorySha256, savedCensus
+              ? async adoptionId => {
+                async function assertNoSubmissionFiles() {
+                  if ((await createReader(source).inventory()).length)
+                    throw Error("GUEST_CAPTURE_SOURCE_RECOVERY_REQUIRED");
+                  const latest = await deps.readCaptureDraftInventory?.(source);
+                  if (await guestCaptureComposerSha256(latest, scope, 0) !== composerSha)
+                    throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+                }
+                const binding = { sourceGuestLocalId: localId, targetAccountId: target.accountId, adoptionId };
+                const registrySha256 = await readGuestCaptureRegistry(database, savedCensus.sqliteVersion);
+                const sourceSha = await guestCaptureDigest(canonicalGuestCapture({
+                  kind: "LOCAL_CAPTURE_CUSTODY", ...binding, inventorySha256,
+                }));
+                manifest = await buildGuestCaptureManifest(database, { ...source, assertNoSubmissionFiles },
+                  { ...binding, ...savedCensus, registrySha256, trips: [] }, sourceSha);
+                await verifyInertCapture(database, source, manifest, generation, createReader);
+              } : undefined);
+            const binding = { sourceGuestLocalId: localId, targetAccountId: target.accountId, adoptionId: reservation.operationId };
+            const context = { accountId: target.accountId, generation, tripId: "" };
             const current = async () => {
               await frozen.assertFrozen();
               await reservation.assertCurrent();
               await frozen.assertFrozen();
             };
-            await deps.adoptCaptureDraftInventory(inventory, {
-              binding: { sourceGuestLocalId: localId, targetAccountId: target.accountId, adoptionId: reservation.operationId },
-              context: { accountId: target.accountId, generation },
-              async account() {
-                await current();
-                return target.accountId;
-              },
-              assertSourceGuest: current,
-              async assertSourceAuthorized(proof) {
-                await current();
-                if (await guestCaptureComposerSha256(proof, scope, 0) !== inventorySha256)
-                  throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
-              },
-              async assertTripReadable() { throw Error("GUEST_CAPTURE_COMPOSER_TRIP_SCOPE"); },
-            });
+            const account = async () => {
+              await current();
+              return target.accountId;
+            };
+            if (savedCensus) {
+              if (!manifest || !deps.openCaptureTarget) throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
+              const accountDatabase = await deps.openCaptureTarget();
+              const targetReader = createReader({ ...context, assertCurrent: current });
+              await restoreStandaloneGuestCapture({
+                database: accountDatabase, context, getAccountId: account, assertCurrent: current,
+                storage: {
+                  sha256: tripCoreSha256Hex,
+                  newId() { throw Error("GUEST_CAPTURE_RECOVERY_FIXED_ID_REQUIRED"); },
+                  now() { throw Error("GUEST_CAPTURE_RECOVERY_ORIGINAL_TIMESTAMP_REQUIRED"); },
+                },
+                async sourceBytes(payloadId) {
+                  const row = await database.getFirstAsync<{ bytes: Uint8Array }>(
+                    "SELECT bytes FROM local_capture_payloads WHERE account_id=? AND id=?", localId, payloadId);
+                  if (!(row?.bytes instanceof Uint8Array)) throw Error("GUEST_CAPTURE_ORIGINAL_MISSING");
+                  return row.bytes;
+                },
+                async readSubmissionIntent(batch) {
+                  return (await targetReader.inventory()).find(entry => entry.batchId === batch.batchId)?.record ?? null;
+                },
+              }, manifest);
+            }
+            if (composerSha && inventory && deps.adoptCaptureDraftInventory) {
+              await deps.adoptCaptureDraftInventory(inventory, {
+                binding, context, account, assertSourceGuest: current,
+                async assertSourceAuthorized(proof) {
+                  await current();
+                  if (await guestCaptureComposerSha256(proof, scope, 0) !== composerSha)
+                    throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+                },
+                async assertTripReadable() { throw Error("GUEST_CAPTURE_COMPOSER_TRIP_SCOPE"); },
+              });
+            }
             await current();
           }
           return { release: frozen.release, qualify: frozen.qualify };
@@ -815,6 +897,9 @@ export type GuestLocalWorkspace = Awaited<
 export const openGuestLocalWorkspace = createGuestLocalWorkspaceOpener({
   readPrincipal: requireCommittedGuestPrincipal,
   recoveryFiles: createGuestRecoveryFiles,
+  async openCaptureTarget() {
+    return (await import("../db/database")).openDatabase();
+  },
   async adoptCaptureDraftInventory(...args) {
     return (await import("../repositories/captureDraftRepository")).adoptCaptureDraftInventory(...args);
   },

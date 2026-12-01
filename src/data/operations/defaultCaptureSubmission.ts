@@ -5,6 +5,7 @@ import {
   captureAccountRequestContext,
   assertAccountRequestContext,
   type AccountRequestContext,
+  type AccountScope,
 } from "@/data/auth/accountRequestContext";
 import { pickCaptureMaterial } from "@/native/capturePicker";
 import { requireActiveUserId } from "@/data/auth/authRepository";
@@ -27,6 +28,13 @@ export async function getDefaultCaptureSubmissionRepository() {
     requireActiveUserId,
     captureStorageDependencies,
   );
+}
+async function openGuestCapture(scope: AccountScope) {
+  const { openGuestLocalWorkspace } = await import("@/data/auth/guestLocalWorkspace");
+  const workspace = await openGuestLocalWorkspace();
+  if (workspace.scope.localId !== scope.accountId || workspace.scope.generation !== scope.generation)
+    throw Error("GUEST_LOCAL_SCOPE_CHANGED");
+  return workspace.capture(captureStorageDependencies);
 }
 let foreground: { generation: number; refresh(): void; stop(): void } | null = null;
 let foregroundSetup: Promise<void> | null = null;
@@ -146,15 +154,17 @@ async function withLocalProcessing(
   }
   return results;
 }
-export async function getDefaultCaptureSubmissionDependencies(): Promise<
+export async function getDefaultCaptureSubmissionDependencies(guest?: AccountScope): Promise<
   Omit<
     Parameters<typeof createCaptureSubmissionSession>[0],
     "context" | "lineageRevisions"
   >
 > {
   return {
-    repository: await getDefaultCaptureSubmissionRepository(),
-    getActiveUserId: requireActiveUserId,
+    ...(guest ? await openGuestCapture(guest) : {
+      repository: await getDefaultCaptureSubmissionRepository(),
+      getActiveUserId: requireActiveUserId,
+    }),
     newId: randomUUID,
     now: () => new Date().toISOString(),
     open: async (selection) => ({
@@ -185,23 +195,25 @@ export async function createDefaultCaptureSubmissionSession(
   });
 }
 
+export async function createLocalCaptureSubmissionSession(scope: AccountScope) {
+  return createCaptureSubmissionSession({
+    ...(await getDefaultCaptureSubmissionDependencies(scope)),
+    context: { ...scope, tripId: "" },
+  });
+}
+
 export async function createDefaultCaptureRecoveryAction(
   jobId: string,
   inputId: string,
   expectedRevision: number,
+  guest?: AccountScope,
 ) {
-  const context = await captureAccountRequestContext("", requireActiveUserId);
+  const context = guest ? { ...guest, tripId: "" } : await captureAccountRequestContext("", requireActiveUserId);
   return createCaptureRecoveryAction(
     {
+      ...(await getDefaultCaptureSubmissionDependencies(guest)),
       context,
-      repository: await getDefaultCaptureSubmissionRepository(),
-      getActiveUserId: requireActiveUserId,
-      newId: randomUUID,
-      now: () => new Date().toISOString(),
-      pick: pickCaptureMaterial,
-      open: async (selection) => ({
-        reader: await openCaptureUriReader(selection.temporaryUri),
-      }),
+      pick: (source, current) => pickCaptureMaterial(source, current, Boolean(guest)),
     },
     jobId,
     inputId,
@@ -214,17 +226,29 @@ export async function listDefaultCaptureJobs(
   options: Parameters<
     ReturnType<typeof createCaptureSubmissionRepository>["list"]
   >[0] = {},
+  guest?: AccountScope,
 ) {
+  if (guest) return (await openGuestCapture(guest)).repository.list(options, { ...guest, tripId: "" });
   const context = await captureAccountRequestContext("", requireActiveUserId);
   const jobs = await (
     await getDefaultCaptureSubmissionRepository()
   ).list(options, context);
   return withLocalProcessing(context, jobs);
 }
-export async function reopenDefaultCaptureJob(jobId: string) {
+export async function reopenDefaultCaptureJob(jobId: string, guest?: AccountScope) {
+  if (guest) return (await openGuestCapture(guest)).repository.reopen(jobId, { ...guest, tripId: "" });
   const context = await captureAccountRequestContext("", requireActiveUserId);
   const job = await (
     await getDefaultCaptureSubmissionRepository()
   ).reopen(jobId, context);
   return (await withLocalProcessing(context, [job]))[0];
+}
+
+export async function readLocalCaptureOriginal(scope: AccountScope, jobId: string, captureId: string) {
+  const { repository, originals } = await openGuestCapture(scope);
+  const job = await repository.reopen(jobId, { ...scope, tripId: "" });
+  if (!job.inputs.some((input) => input.state === "ACCEPTED" && input.captureId === captureId))
+    throw Error("CAPTURE_ORIGINAL_UNAVAILABLE");
+  const { capture, bytes } = await originals.getForSourceHandoff(captureId);
+  return { document: capture, bytes };
 }

@@ -548,6 +548,34 @@ it("opening a saved Job uses the existing route invocation without clearing the 
   expect(ui.reopen).not.toHaveBeenCalled();
 });
 
+it("a normal Capture tab keeps a new Submit in live progress instead of opening history", async () => {
+  ui.session.mockResolvedValue({ identity: { userId: "A" } });
+  ui.setParams.mockImplementation(({ jobId }) => { ui.jobId = jobId; });
+  renderRoute();
+  await vi.waitFor(() => expect(renderRoute().type).toBe(CaptureContent));
+  const route = renderRoute();
+  expect(route.props.onReopenJob).toBeTypeOf("function");
+  route.props.draftStaging.setEditorText("Original Submit from the normal tab");
+  const routeSlots = ui.slots;
+  ui.slots = [];
+  const draw = () => {
+    ui.cursor = 0;
+    return CaptureContent(route.props).props;
+  };
+  const model = { allInputsAccepted: true, batch: { jobId: "new-job", context: {} }, inputs: [] };
+  ui.submit.mockImplementation(async (_selected, publish) => {
+    publish(model);
+    return model;
+  });
+  draw();
+  ui.cleanup = ui.effect?.() ?? null;
+  draw().onSubmit();
+  await vi.waitFor(() => expect(draw().content.props).toMatchObject({ model, historical: false }));
+  expect(ui.setParams).not.toHaveBeenCalled();
+  ui.slots = routeSlots;
+  expect(renderRoute().key).toBe(route.key);
+});
+
 it("reviewer: a submitted Files roster is not restored as a new unsubmitted draft after Close", async () => {
   const owner = { accountId: "A", tripPrior: null };
   const staging = createCaptureStaging(

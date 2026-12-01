@@ -12,25 +12,37 @@ import { createLocalCaptureTransactionStore, type LocalCaptureDatabase } from ".
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { guestCaptureDigest, readGuestCaptureCanonical } from "./guestCapturePartition";
 import { guestSourceCheckpointSchema } from "./guestTripP1SourceSchema";
-import { guestTripP1ProjectionV2Schema } from "./guestTripP1ProjectionV2";
+import { guestTripP1ProjectionV2Schema, type GuestTripP1ProjectionV2 } from "./guestTripP1ProjectionV2";
 
 type Row = { id: string; account_id: string };
 
-// Build the existing manifest from a frozen, dedicated Guest DB. The whole
-// partition and server publication still need their respective qualifications.
+type FrozenCaptureOwner = {
+  accountId: string;
+  generation: number;
+  assertCurrent(): Promise<void>;
+  assertNoSubmissionFiles(): Promise<void>;
+};
+
 export async function buildFrozenGuestCaptureManifest(
   database: LocalCaptureDatabase,
-  owner: {
-    accountId: string;
-    generation: number;
-    assertCurrent(): Promise<void>;
-    assertNoSubmissionFiles(): Promise<void>;
-  },
+  owner: FrozenCaptureOwner,
   rawProjection: unknown,
   sourceGeneration = owner.generation,
 ) {
   const checkpoint = guestSourceCheckpointSchema.parse(rawProjection);
   const projection = guestTripP1ProjectionV2Schema.parse(await readGuestCaptureCanonical(checkpoint));
+  return buildGuestCaptureManifest(database, owner, projection, checkpoint.sha256, sourceGeneration);
+}
+
+// The same frozen manifest also describes local-only custody before Session install.
+export async function buildGuestCaptureManifest(
+  database: LocalCaptureDatabase,
+  owner: FrozenCaptureOwner,
+  projection: Pick<GuestTripP1ProjectionV2,
+    "sourceGuestLocalId" | "targetAccountId" | "adoptionId" | "inventorySha256" | "sqliteVersion" | "registrySha256" | "trips">,
+  projectionSha256: string,
+  sourceGeneration = owner.generation,
+) {
   if (projection.sourceGuestLocalId !== owner.accountId ||
       projection.targetAccountId === owner.accountId)
     throw Error("GUEST_CAPTURE_SOURCE_SCOPE");
@@ -55,7 +67,7 @@ export async function buildFrozenGuestCaptureManifest(
     sourceGuestLocalId: owner.accountId, sourceGeneration,
     sourceSqliteVersion: projection.sqliteVersion, registryQualificationSha256: projection.registrySha256,
     targetAccountId: projection.targetAccountId, adoptionId: projection.adoptionId,
-    inventorySha256: projection.inventorySha256, serverProjectionSha256: checkpoint.sha256,
+    inventorySha256: projection.inventorySha256, serverProjectionSha256: projectionSha256,
     trips: [...tripIds].map(id => ({ sourceTripId: id, destinationTripId: id })),
     payloads: [], captures: [], batches: [], inputs: [], prospectiveDocuments: [], retainedRecovery: [],
   };

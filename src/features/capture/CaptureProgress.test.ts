@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   scrollTo: vi.fn(),
   detailsOpen: false,
   legacyPhotoScope: null as string | null,
+  original: undefined as unknown,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -37,7 +38,10 @@ vi.mock("react", async (original) => ({
     state.universalViews.push(props);
     return createElement("aside");
   },
-  useState: (initial: unknown) => initial === null ? [
+  useState: (initial: unknown) => initial === undefined ? [
+    state.original,
+    (value: unknown) => { state.original = value; },
+  ] : initial === null ? [
     state.legacyPhotoScope,
     (value: string | null) => { state.legacyPhotoScope = value; },
   ] : [
@@ -84,6 +88,7 @@ beforeEach(() => {
   state.scrollTo.mockClear();
   state.detailsOpen = false;
   state.legacyPhotoScope = null;
+  state.original = undefined;
   setUiLocale("en");
 });
 afterEach(() => {
@@ -177,6 +182,55 @@ it("retains C3 validation history behind the processing-details disclosure", asy
   expect(html).toContain(t("capture.progress.localValidationHistory"));
   expect(html).not.toContain(t("capture.progress.partialHistory"));
   expect(model.availableActions.canReviewNow).toBe(false);
+});
+it("opens locally saved photo and text originals without mounting a processing path", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  state.detailsOpen = true;
+  const f = fixture();
+  const request = f.request(2);
+  Object.assign(request.inputs[1], {
+    kind: "IMAGE", acquisitionSource: "photos",
+    originalFilename: "original.png", declaredContentType: "image/png",
+  });
+  const originalText = "Original itinerary text";
+  await f.submissions.submit(request, new Map([
+    [request.inputs[0].id, async () => ({ bytes: new TextEncoder().encode(originalText) })],
+    [request.inputs[1].id, async () => ({ bytes: Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10) })],
+  ]));
+  const model = await f.submissions.reopen(request.jobId);
+  const open = vi.fn(async (captureId: string) => captureId === model.inputs[0].captureId ? originalText : undefined);
+  const view = createElement(CaptureProgress, {
+    model, localOnly: true, hosted: true, accountId: model.batch.accountId,
+    busy: false, reading: false, error: false, canRetry: false,
+    isCurrent: () => true, onOpenHistoricalMaterial: open,
+    onRetry: vi.fn(), onRecover: vi.fn(), onOpenJob: vi.fn(),
+    onActivity: vi.fn(), onNewImport: vi.fn(),
+  });
+  const html = renderToStaticMarkup(view);
+  expect(html).toContain(t("capture.guest.localHint"));
+  expect(state.universalViews).toHaveLength(0);
+  expect(state.photoRows).toHaveLength(0);
+  const buttons = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
+  expect(buttons).toHaveLength(2);
+  await buttons[0].onPress();
+  expect(open).toHaveBeenCalledWith(model.inputs[0].captureId, undefined);
+  expect(renderToStaticMarkup(view)).toContain(originalText);
+  await buttons[1].onPress();
+  expect(open).toHaveBeenCalledWith(model.inputs[1].captureId, undefined);
+
+  const tripId = randomUUID();
+  state.detailsOpen = false;
+  state.buttons = [];
+  renderToStaticMarkup(createElement(CaptureProgress, {
+    ...view.props,
+    historical: true,
+    localOnly: false,
+    model: { ...model, assignedTripId: tripId },
+  }));
+  const history = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
+  expect(history).toHaveLength(2);
+  await history[1].onPress();
+  expect(open).toHaveBeenLastCalledWith(model.inputs[1].captureId, tripId);
 });
 it("shows a local partial result and C4 event without granting Review", async () => {
   state.detailsOpen = true;

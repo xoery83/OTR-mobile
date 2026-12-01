@@ -10,6 +10,7 @@ import {
   projectCaptureActivity,
 } from "@/domain/capture/captureActivityProjection";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
+import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { UiButton, UiSection, UiText as Text } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -50,6 +51,7 @@ export function CaptureActivity({
   onReturn,
   onHide,
   expectedAccountId,
+  localScope,
   directory,
   focused = true,
 }: {
@@ -58,6 +60,7 @@ export function CaptureActivity({
   onReturn: () => void;
   onHide: () => void;
   expectedAccountId?: string;
+  localScope?: AccountScope;
   directory?: ActivityDirectory;
   focused?: boolean;
 }) {
@@ -104,10 +107,13 @@ export function CaptureActivity({
       let last = older ? jobs.at(-1)?.batch : undefined;
       while (page.length < depth) {
         const limit = Math.min(100, depth - page.length);
-        const rows = await api.listDefaultCaptureJobs({
+        const options = {
           limit,
           before: last ? { createdAt: last.createdAt, batchId: last.batchId } : undefined,
-        });
+        };
+        const rows = localScope
+          ? await api.listDefaultCaptureJobs(options, localScope)
+          : await api.listDefaultCaptureJobs(options);
         if (!current()) return;
         page.push(...rows);
         if (rows.length < limit) break;
@@ -119,7 +125,7 @@ export function CaptureActivity({
       setJobs(next);
       setTaskActivities({});
       setV3Activities({});
-      void import("@/data/operations/universalActivityReader")
+      if (!localScope) void import("@/data/operations/universalActivityReader")
         .then(async (reader) => {
           if (!current()) return;
           const observations = await reader.readDefaultUniversalActivities(
@@ -183,6 +189,7 @@ export function CaptureActivity({
       directory={directory}
       isCurrent={() => active.current && isCurrent()}
       expectedAccountId={expectedAccountId}
+      localOnly={Boolean(localScope)}
       v3Activities={v3Activities}
       taskActivities={taskActivities}
       jobs={jobs}
@@ -214,6 +221,7 @@ export function CaptureActivityList({
   onReturn,
   onHide,
   expectedAccountId,
+  localOnly = false,
   isCurrent = () => false,
 }: {
   directory?: ActivityDirectory;
@@ -230,6 +238,7 @@ export function CaptureActivityList({
   onReturn: () => void;
   onHide: () => void;
   expectedAccountId?: string;
+  localOnly?: boolean;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -373,7 +382,7 @@ export function CaptureActivityList({
             disabled={!job.availableActions.canReopen}
             onPress={() => onOpenJob(job.batch.jobId)}
           />
-          <CaptureCustodyDevAction job={job} isCurrent={isCurrent} />
+          {!localOnly ? <CaptureCustodyDevAction job={job} isCurrent={isCurrent} /> : null}
         </UiSection>
       ))}
       {hasMore ? (

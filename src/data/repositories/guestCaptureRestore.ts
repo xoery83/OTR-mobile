@@ -32,19 +32,19 @@ import { createCaptureSubmissionTransactionStore } from "./captureSubmissionRepo
 import { hasGuestCaptureRecoveryRows } from "./guestCaptureSourceProof";
 
 type Mapped = z.infer<typeof guestCaptureMappedSchema>;
-// Trusted composition owns publication/partition qualification. This factory is intentionally unmounted.
-export function createGuestCaptureRestore(deps: {
+type RestoreDependencies = {
   database: LocalCaptureDatabase;
   getAccountId(): Promise<string>;
   context: AccountRequestContext;
   storage: LocalCaptureDependencies;
   assertCurrent(): Promise<void>;
   assertTripReadable(tripId: string): Promise<void>;
-  qualifyMapped(): Promise<{ preparation: unknown; mapped: Mapped }>;
   sourceBytes(sourcePayloadId: string): Promise<Uint8Array>;
   // Reads the existing Account ImportSubmission store; non-null intent is executable authority.
   readSubmissionIntent(batch: SubmissionRequest): Promise<unknown | null>;
-}) {
+};
+
+function createRestoreStore(deps: RestoreDependencies) {
   const { database: db, storage } = deps;
   const context = Object.freeze({ ...deps.context });
   const captures = createLocalCaptureTransactionStore(db, storage);
@@ -72,29 +72,9 @@ export function createGuestCaptureRestore(deps: {
     )
       throw Error("GUEST_CAPTURE_EXECUTABLE_INTENT");
   }
-  async function qualified() {
+  async function readSource(manifest: GuestCaptureHandoff) {
     await current();
-    const binding = await deps.qualifyMapped();
-    const original = await readGuestCapturePreparation(binding.preparation);
-    const mapped = guestCaptureMappedSchema.parse(binding.mapped);
-    const manifest = await validateGuestCaptureHandoff(original.manifest, storage.sha256);
-    if (
-      mapped.targetAccountId !== context.accountId ||
-      mapped.targetAccountId !== manifest.targetAccountId ||
-      mapped.sourceGuestLocalId !== manifest.sourceGuestLocalId ||
-      mapped.adoptionId !== manifest.adoptionId ||
-      manifest.inventorySha256 !== original.partition.inventorySha256 ||
-      manifest.serverProjectionSha256 !== original.partition.serverProjection.sha256 ||
-      mapped.manifestSha256 !== original.partition.captureManifest.sha256 ||
-      mapped.partitionSha256 !== original.preparation.partition.sha256 ||
-      mapped.preparationSha256 !==
-        (await guestCaptureDigest(captureHandoffJson(original.preparation))) ||
-      original.preparation.targetAccountId !== manifest.targetAccountId ||
-      original.preparation.sourceGuestLocalId !== manifest.sourceGuestLocalId ||
-      original.preparation.adoptionId !== manifest.adoptionId ||
-      captureHandoffJson([...original.preparation.tripIds].sort()) !==
-        captureHandoffJson(manifest.trips.map((t) => t.sourceTripId).sort())
-    )
+    if (manifest.targetAccountId !== context.accountId)
       throw Error("GUEST_CAPTURE_RESTORE_SCOPE");
     for (const trip of manifest.trips) {
       await deps.assertTripReadable(trip.destinationTripId);
@@ -115,7 +95,7 @@ export function createGuestCaptureRestore(deps: {
       bytes.set(payload.destinationPayloadId, value);
     }
     await current();
-    return { mapped, manifest, bytes };
+    return bytes;
   }
   async function readback(m: GuestCaptureHandoff, bytes: Map<string, Uint8Array>) {
     const observedCaptures = [];
@@ -315,8 +295,8 @@ export function createGuestCaptureRestore(deps: {
           c.destination.id,
         );
   }
-  async function apply(write: boolean) {
-    const { mapped, manifest, bytes } = await qualified();
+  async function apply(manifest: GuestCaptureHandoff, write: boolean) {
+    const bytes = await readSource(manifest);
     return withAccountApplyGate(async () => {
       await current();
       let digest = "";
@@ -349,12 +329,61 @@ export function createGuestCaptureRestore(deps: {
         await current();
       });
       await current();
-      return guestCaptureRestoredSchema.parse({
-        ...mapped,
-        checkpoint: "CAPTURE_RESTORED",
-        destinationMetadataSha256: digest,
-      });
+      return digest;
+    });
+  }
+  return { apply, current, accountId: context.accountId };
+}
+
+// The publication caller owns the authenticated partition and mapped receipt.
+export function createGuestCaptureRestore(deps: RestoreDependencies & {
+  qualifyMapped(): Promise<{ preparation: unknown; mapped: Mapped }>;
+}) {
+  const store = createRestoreStore(deps);
+  async function apply(write: boolean) {
+    await store.current();
+    const binding = await deps.qualifyMapped();
+    const original = await readGuestCapturePreparation(binding.preparation);
+    const mapped = guestCaptureMappedSchema.parse(binding.mapped);
+    const manifest = await validateGuestCaptureHandoff(original.manifest, deps.storage.sha256);
+    if (
+      mapped.targetAccountId !== store.accountId ||
+      mapped.targetAccountId !== manifest.targetAccountId ||
+      mapped.sourceGuestLocalId !== manifest.sourceGuestLocalId ||
+      mapped.adoptionId !== manifest.adoptionId ||
+      manifest.inventorySha256 !== original.partition.inventorySha256 ||
+      manifest.serverProjectionSha256 !== original.partition.serverProjection.sha256 ||
+      mapped.manifestSha256 !== original.partition.captureManifest.sha256 ||
+      mapped.partitionSha256 !== original.preparation.partition.sha256 ||
+      mapped.preparationSha256 !==
+        (await guestCaptureDigest(captureHandoffJson(original.preparation))) ||
+      original.preparation.targetAccountId !== manifest.targetAccountId ||
+      original.preparation.sourceGuestLocalId !== manifest.sourceGuestLocalId ||
+      original.preparation.adoptionId !== manifest.adoptionId ||
+      captureHandoffJson([...original.preparation.tripIds].sort()) !==
+        captureHandoffJson(manifest.trips.map((t) => t.sourceTripId).sort())
+    )
+      throw Error("GUEST_CAPTURE_RESTORE_SCOPE");
+    return guestCaptureRestoredSchema.parse({
+      ...mapped,
+      checkpoint: "CAPTURE_RESTORED",
+      destinationMetadataSha256: await store.apply(manifest, write),
     });
   }
   return { restore: () => apply(true), verifyDestination: () => apply(false) };
+}
+
+// Only the owning Guest login may qualify standalone, never-dispatched custody.
+export async function restoreStandaloneGuestCapture(
+  deps: Omit<RestoreDependencies, "assertTripReadable">,
+  input: GuestCaptureHandoff,
+) {
+  const manifest = await validateGuestCaptureHandoff(input, deps.storage.sha256);
+  if (manifest.trips.length || manifest.captures.some(({ destination }) => destination.tripId !== null) ||
+      manifest.batches.some(({ destination }) => destination.context.tripPrior !== null))
+    throw Error("GUEST_CAPTURE_RESTORE_SCOPE");
+  const store = createRestoreStore({ ...deps, async assertTripReadable() {
+    throw Error("GUEST_CAPTURE_RESTORE_SCOPE");
+  } });
+  return store.apply(manifest, true);
 }

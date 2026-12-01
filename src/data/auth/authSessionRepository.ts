@@ -52,7 +52,7 @@ export type EmptyGuestSessionPreparation = {
 };
 export type PrepareLocalGuestTarget = Readonly<{
   accountId: string;
-  reserveComposer(inventorySha256: string): Promise<{
+  reserveComposer(inventorySha256: string, qualify?: (operationId: string) => Promise<void>): Promise<{
     operationId: string;
     assertCurrent(): Promise<void>;
   }>;
@@ -309,7 +309,7 @@ export function createAuthRepository(
     },
     guestVerification,
     // Preparation opens the canonical Guest workspace before the transition gate.
-    // Only the owning zero-data reader may qualify installation under that gate.
+    // Only the owning private-inventory reader may qualify installation under that gate.
     async prepareSessionInstall(session: LocalSession, signal?: AbortSignal) {
       if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
       const generation = getAccountGeneration();
@@ -394,7 +394,7 @@ export function createAuthRepository(
       let composerReservation: string | null = null;
       const prepared = await options.prepareEmptyGuest(localId, {
         accountId: identity.userId,
-        reserveComposer(inventorySha256) {
+        reserveComposer(inventorySha256, qualify) {
           return withAccountApplyGate(async () => {
             if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
             assertAccountRequestGeneration({ accountId: localId, generation });
@@ -408,6 +408,12 @@ export function createAuthRepository(
               throw Error("GUEST_ADOPTION_LOCAL_TARGET_MISMATCH");
             if (pin.inventorySha256 !== inventorySha256)
               throw Error("GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED");
+            if (qualify) {
+              await qualify(pin.operationId);
+              if (signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
+              await assertUncommittedGuest();
+              assertAccountRequestGeneration({ accountId: localId, generation });
+            }
             const expected = raw ?? JSON.stringify(pin);
             if (raw === null) {
               if ((await storage.getItem(sessionKey)) !== null)

@@ -1,29 +1,42 @@
 ## Beta Native V3 handoff · 1 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
-the execution record. The resumed baseline is GitHub Main `08051bf626e3`
-([PR #61](https://github.com/xoery83/OTR-mobile/pull/61)). Beta and TestFlight
-remain **NO GO**.
+the execution record. The independently read integration baseline is GitHub
+Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
+Beta and TestFlight remain **NO GO**.
 
 - **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
   original receipt, independent Shared DEV readback and cold reopen for the
   one-Trip fixture. Attachment and draft recovery has targeted local coverage
   and still needs the normal App and Shared DEV run. Build693 preserves the
   original isolated pending publication and offers its recovery from My Trips.
+  Guest now uses the existing Import composer, on-device Capture workspace,
+  Activity and original preview. A local Trip stays a prior. The mixed
+  repository regression covers a cold database reopen and Account transition.
+  Build698 durably saved the original photo and text from the normal Trip
+  Quick Add. Build699 reopened the original batch cold through My Trips and
+  retained a separate composer draft. The shared composer now keeps immediate
+  progress on its own route, and Activity only reads the existing analysis.
+  Standalone, never-dispatched Guest Capture uses the same local private restore
+  and Session install. Build700 displayed the exact original text and photo and
+  restored the unsent draft after cold launch. Build702 corrected the QA client
+  configuration, but the device could not connect to the DEV Auth endpoint.
+  Real sign-in and readback of this combined workspace remain open.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
   read. Recover by original operation ID. The claimant Profile fix is on Main
-  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Confirm the deployed
-  artifact, then verify normal member read and revocation with two accounts.
+  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
+  verified the software-only Capture `0ed983bc8747` update and ordinary Trip
+  reads. Normal member read and revocation with two accounts still need verification.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Native and independent Shared DEV revocation still need verification.
-- **R13/R14.** Build691 reopened the same 162-byte original after cold launch
-  and verified both links. Pending authorized execution is one Rename and,
-  after original receipt and independent readback, one Unlink of the Waterfront
-  test edge while preserving the Harbour edge and original. R15 and R10/N25
-  remain closed.
+- **R13/R14.** One approved Rename and one Waterfront test edge Unlink
+  each have their original APPLIED receipt and an independent Shared DEV
+  readback. Build691 reopened the same 162-byte original after cold launch,
+  retained the Harbour attachment, and reopened Waterfront without that
+  attachment. R15 and R10/N25 remain closed.
 - **R18/R22/R23.** Build692 passed local Capture notification, marking and cold
   recovery. Build695 passed the ordinary date-and-number flight create, receipt,
   independent readback and cold reopen. The existing imported P2 still needs a

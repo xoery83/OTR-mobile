@@ -1,6 +1,7 @@
 import type { ImportManualRequest } from "./hostedImportManual";
 import { LocalItemImportOriginals } from "@/features/day-feed/LocalItemImportOriginals";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { ImportDocumentsPanel } from "@/features/documents/ImportDocumentsPanel";
 import type { ImportDocumentScope } from "@/data/repositories/importDocumentsRepository";
 import { universalQaFixture } from "@/data/operations/universalQaFixture";
@@ -25,6 +26,7 @@ import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { CaptureComposer } from "./CaptureComposer";
 import { createCaptureStaging, type CaptureStagingSnapshot } from "./captureStaging";
 import { subscribeCaptureProcessingActivity } from "@/data/operations/captureProcessingActivity";
+import { verifyUtf8TextFile } from "@/domain/capture/utf8TextFile";
 
 let pasteInvocation = 0;
 // Hosts remount on invocation-context change. Context is a prior, never assignment.
@@ -52,6 +54,8 @@ export function CaptureContent({
   hostedChild = false,
   onHostedBack,
   accountId,
+  localScope,
+  onSignInForConnections,
 }: {
   isCurrent: () => boolean;
   tripName?: string;
@@ -76,6 +80,8 @@ export function CaptureContent({
   hostedChild?: boolean;
   onHostedBack?: () => void;
   accountId?: string;
+  localScope?: AccountScope;
+  onSignInForConnections?: () => void;
 }) {
   useUiLocale();
   const [{ staging, invocationTripName, invocationTripPrior }] = useState(() => ({
@@ -195,7 +201,9 @@ export function CaptureContent({
     try {
       const api = await import("@/data/operations/defaultCaptureSubmission");
       if (!stillCurrent()) return;
-      const next = await api.reopenDefaultCaptureJob(id);
+      const next = localScope
+        ? await api.reopenDefaultCaptureJob(id, localScope)
+        : await api.reopenDefaultCaptureJob(id);
       if (stillCurrent()) {
         setModel(next);
         if (next && jobId !== id) onReopenJob?.(id);
@@ -223,6 +231,7 @@ export function CaptureContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staging]);
   useEffect(() => {
+    if (localScope) return;
     let listening = true;
     let newest = 0;
     const qualified = () => listening && active.current && (activityScope ?? isCurrent)();
@@ -270,7 +279,9 @@ export function CaptureContent({
       }
       setAttempted(true);
       session.current ??= import("@/data/operations/defaultCaptureSubmission")
-        .then((api) => api.createDefaultCaptureSubmissionSession())
+        .then((api) => localScope
+          ? api.createLocalCaptureSubmissionSession(localScope)
+          : api.createDefaultCaptureSubmissionSession())
         .catch((error) => {
           session.current = null;
           throw error;
@@ -286,7 +297,7 @@ export function CaptureContent({
         ? await owner.submit(selected, progress, submitPrior)
         : await owner.submit(selected, progress);
       if (
-        retained.allInputsAccepted &&
+        !localScope && retained.allInputsAccepted &&
         (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
         process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
       ) {
@@ -296,8 +307,6 @@ export function CaptureContent({
         if (current()) progress({ ...retained });
       }
       if (draftStaging && current() && retained.allInputsAccepted) staging.cancel();
-      if (current() && retained.allInputsAccepted && jobId !== retained.batch.jobId)
-        onReopenJob?.(retained.batch.jobId);
     } catch {
       if (current()) {
         setSubmitError(true);
@@ -330,14 +339,15 @@ export function CaptureContent({
       const api = await import("@/data/operations/defaultCaptureSubmission");
       if (!current()) return;
       if (!recoveryActions.current.has(inputId)) {
+        const action = localScope
+          ? api.createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision, localScope)
+          : api.createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision);
         recoveryActions.current.set(
           inputId,
-          api
-            .createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision)
-            .catch((error) => {
-              recoveryActions.current.delete(inputId);
-              throw error;
-            }),
+          action.catch((error) => {
+            recoveryActions.current.delete(inputId);
+            throw error;
+          }),
         );
       }
       const action = await recoveryActions.current.get(inputId)!;
@@ -396,6 +406,7 @@ export function CaptureContent({
     const materialReadEpoch = readEpoch.current;
     const progressContent = accountId ? (
       <CaptureProgress
+        localOnly={Boolean(localScope)}
         historical={reopening && !attempted}
         hosted={hostedComposer}
         onOpenRelatedUpdates={onOpenRelatedUpdates ? activity => {
@@ -414,6 +425,24 @@ export function CaptureContent({
         }
         onOpenHistoricalMaterial={(captureId, tripId) => {
           const batchId = model?.batch.batchId;
+          if (localScope) {
+            const id = model?.batch.jobId;
+            const visible = () => current() && materialReadEpoch === readEpoch.current &&
+              modelRef.current?.batch.jobId === id;
+            if (!id || !visible()) return;
+            return (async () => {
+              const { readLocalCaptureOriginal } = await import("@/data/operations/defaultCaptureSubmission");
+              const original = await readLocalCaptureOriginal(localScope, id, captureId);
+              if (!visible()) return;
+              const { document, bytes } = original;
+              if (document.kind === "TEXT")
+                return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+              if (document.kind === "FILE" && document.declaredContentType === "text/plain")
+                return verifyUtf8TextFile(bytes, document.originalFilename, document.declaredContentType).text;
+              const { previewImportOriginal } = await import("@/native/importOriginalPreview");
+              await previewImportOriginal(original, visible);
+            })();
+          }
           if (batchId && current() && materialReadEpoch === readEpoch.current
             && modelRef.current?.batch.batchId === batchId)
             setDocuments({
@@ -520,8 +549,9 @@ export function CaptureContent({
           if (reviewJob && current()) onOpenReview?.(reviewJob);
         }}
         snapshot={draft}
+        onSignInForConnections={onSignInForConnections}
         maxAttachments={
-          process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
+          localScope || process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
             ? 5
             : undefined
         }
@@ -551,7 +581,7 @@ export function CaptureContent({
             : undefined
         }
         onQaSample={
-          universalQaFixture(
+          !localScope && universalQaFixture(
             accountId,
             selectedTripPrior,
             typeof __DEV__ !== "undefined" && __DEV__,
@@ -789,6 +819,7 @@ export function CaptureContent({
               <CaptureActivity
                 isCurrent={current}
                 expectedAccountId={accountId}
+                localScope={localScope}
                 onOpenJob={(id) => {
                   if (!current() || running.current) return;
                   if (onOpenActivityJob) onOpenActivityJob(id);
@@ -803,7 +834,7 @@ export function CaptureContent({
           ) : undefined
         }
         onDocuments={
-          accountId
+          accountId && !localScope
             ? (scope) => {
                 if (
                   !current() ||

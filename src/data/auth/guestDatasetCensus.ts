@@ -39,7 +39,7 @@ const supported = new Set([
   "sync_operations",
   "trip_core_pending_intents",
 ]);
-const inertCaptureTables = new Set([
+export const inertCaptureTables: ReadonlySet<string> = new Set([
   "local_capture_payloads", "local_capture_inbox",
   "capture_submission_batches", "capture_submission_inputs",
 ]);

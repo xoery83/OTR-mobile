@@ -63,6 +63,7 @@ type Props = {
   onClear(): void;
   onSubmit(): void;
   onActivity(): void;
+  onSignInForConnections?(): void;
   onDocuments?(scope: "PERSONAL_INBOX" | "TRIP"): void;
   maxAttachments?: number;
   onPreview?(id: number): Promise<string | null>;
@@ -98,6 +99,7 @@ export function CaptureComposer({
   onClear,
   onSubmit,
   onActivity,
+  onSignInForConnections,
   onDocuments,
   maxAttachments,
   onPreview,
@@ -379,7 +381,7 @@ export function CaptureComposer({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t("capture.composer.submit")}
+            accessibilityLabel={t(onSignInForConnections ? "capture.guest.save" : "capture.composer.submit")}
             accessibilityState={{ disabled: sendDisabled }}
             disabled={sendDisabled}
             onPress={onSubmit}
@@ -430,7 +432,12 @@ export function CaptureComposer({
       </BodyScroll>
     ) : page === "email" || page === "ai" ? (
       <BodyScroll style={styles.body} keyboardShouldPersistTaps="handled">
-        <CaptureConnections page={page} onBack={() => setPage("composer")} />
+        {onSignInForConnections ? (
+          <View style={styles.child}>
+            <UiText style={styles.secondary}>{t("capture.guest.connectionHint")}</UiText>
+            <UiButton label={t("navigation.signIn")} onPress={onSignInForConnections} />
+          </View>
+        ) : <CaptureConnections page={page} onBack={() => setPage("composer")} />}
       </BodyScroll>
     ) : page === "context" ? (
       <BodyScroll
@@ -492,6 +499,7 @@ export function CaptureComposer({
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          {onSignInForConnections ? <UiText style={styles.secondary}>{t("capture.guest.localHint")}</UiText> : null}
           {snapshot.items.length ? (
             <ScrollView
               horizontal
