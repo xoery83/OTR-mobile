@@ -38,7 +38,7 @@ export async function createClaimMembershipPgFixture(modulePath: string, parentP
   await gateway();
   return work({ retire() {}, query: async (sql,params) => {
    // pg supports simple-query multi-SET; PGlite's prepared query API does not.
-   if (!params?.length && /^SET LOCAL[\s\S]*;/.test(sql)) { await db.exec(sql); return { rows: [] }; }
+   if (!params?.length && /^(?:BEGIN; )?SET LOCAL[\s\S]*;/.test(sql)) { await db.exec(sql); return { rows: [] }; }
    try { return await db.query<Record<string,unknown>>(sql,params ? [...params] : []); }
    catch (error) { lastSqlError = error; throw error; }
   } });
