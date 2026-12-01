@@ -43,6 +43,7 @@
 
 ## R23 Import receipt recovery · 30 November 2026 NZDT
 
+- Trip Documents resolve an inbox Batch assigned after intake through the existing read-only Capture assignment check. The Batch and Results views both verify the original Account, Trip, and material binding. The original BETA09 execution returned `REVIEW_READY` for its original Task through the formal GET on Shared DEV. Opening its App Results view after cold launch is still pending.
 - After an ambiguous V3 Analyze submission response, the client checks the original Import Batch once through the existing execution read. A confirmed task resumes in place. If the read cannot confirm a task, the original error is preserved. The client sends no additional Analyze. Independent review and 124 targeted tests passed. Normal iPad and Shared DEV acceptance remains open.
 - The owning Import capability transport recognizes an older router's explicit missing-endpoint response. A private or unclassified capability denial remains an error and cannot start or recover through the legacy path. No runtime policy or server route changes are required.
 

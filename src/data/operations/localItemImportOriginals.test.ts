@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   task: vi.fn(),
   pending: vi.fn(),
   originalName: vi.fn(),
+  captureHandoff: vi.fn(),
   pickedBytes: new Uint8Array(),
   closePicked: vi.fn(),
 }));
@@ -58,6 +59,9 @@ vi.mock("./defaultCaptureSubmission", () => ({
     list: async () => h.jobs,
     reopen: async (id: string) => h.jobs.find((job) => job.batch.jobId === id),
   }),
+}));
+vi.mock("../repositories/defaultLocalCaptureInboxRepository", () => ({
+  getDefaultLocalCaptureInboxRepository: async () => ({ getForSourceHandoff: h.captureHandoff }),
 }));
 vi.mock("../../native/captureUriReader", () => ({
   openCaptureUriReader: async () => {
@@ -141,6 +145,7 @@ beforeEach(() => {
   });
   h.pending.mockReset().mockResolvedValue([]);
   h.originalName.mockReset().mockResolvedValue(null);
+  h.captureHandoff.mockReset();
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://otr.test.invalid");
   h.read.mockReset();
   h.closePicked.mockReset();
@@ -366,6 +371,42 @@ it("maps only accepted original identity and exact Account/Trip to real Batch, n
   ]);
   expect(await scoped.batches(randomUUID())).toEqual([]);
   expect(h.read).not.toHaveBeenCalled();
+});
+
+it("reopens the same results for an inbox batch assigned to this Trip after intake", async () => {
+  function inboxJob() {
+    return {
+      batch: { jobId: randomUUID(), batchId: randomUUID(), accountId: account, context: {} },
+      allInputsAccepted: true,
+      inputs: [{
+        captureId: randomUUID(), payloadId: randomUUID(), state: "ACCEPTED",
+        contentSha256: digest, contentByteCount: bytes.length,
+      }],
+    } as unknown as CaptureJobReadModel;
+  }
+  const assigned = inboxJob(), otherTrip = inboxJob(), changed = inboxJob();
+  h.jobs = [assigned, otherTrip, changed];
+  h.captureHandoff.mockImplementation(async (captureId) => {
+    const job = h.jobs.find((entry) => entry.inputs[0].captureId === captureId)!;
+    return { capture: {
+      accountId: account, id: captureId, payloadId: job.inputs[0].payloadId,
+      tripId: job === otherTrip ? member : trip,
+      sha256: job === changed ? "a".repeat(64) : digest, byteCount: bytes.length,
+    } };
+  });
+  const scoped = await localItemImportOriginals(trip, undefined, 4);
+  expect(await scoped.batches(id)).toMatchObject([
+    { jobId: assigned.batch.jobId, batchId: assigned.batch.batchId, documents: [{ id }] },
+  ]);
+  await expect(scoped.batchResults(otherTrip.batch.jobId, otherTrip.batch.batchId))
+    .rejects.toThrow("DOCUMENTS_SCOPE_MISMATCH");
+  expect(h.task).not.toHaveBeenCalled();
+  expect(await scoped.batchResults(assigned.batch.jobId, assigned.batch.batchId))
+    .toMatchObject({ state: "REVIEW_READY" });
+  expect(h.task).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ accountId: account, tripId: trip }),
+    assigned.batch.batchId,
+  );
 });
 
 it("keeps legitimately shared metadata discoverable without granting the other Member original access", async () => {
