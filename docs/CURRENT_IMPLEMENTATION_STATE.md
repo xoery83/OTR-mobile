@@ -1,9 +1,9 @@
 ## Beta Native V3 handoff · 1 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
-the execution record. The resumed baseline is GitHub Main `08051bf626e3`
-([PR #61](https://github.com/xoery83/OTR-mobile/pull/61)). Beta and TestFlight
-remain **NO GO**.
+the execution record. The independently read integration baseline is GitHub
+Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
+Beta and TestFlight remain **NO GO**.
 
 - **R05.** Build692 passed ordinary Resend login, v2 Guest Trip publication,
   original receipt, independent Shared DEV readback and cold reopen for the
@@ -13,6 +13,9 @@ remain **NO GO**.
   Guest now uses the existing Import composer, on-device Capture workspace,
   Activity and original preview. A local Trip stays a prior. The mixed
   repository regression covers a cold database reopen and Account transition.
+  Build698 durably saved the original photo and text from the normal Trip
+  Quick Add. A follow-up keeps immediate progress in the current composer.
+  Native cold reopen and production-shaped whole-workspace recovery remain open.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
