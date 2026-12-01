@@ -1,7 +1,7 @@
 import { tripInvitationLanding } from "./tripInvitationLanding";
 import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
 import { tripClaimOriginBoundary } from "./tripClaimOriginHttp";
-import { tripGeneralInviteBoundary } from "./tripGeneralInviteHttp";
+import { tripGeneralInviteBoundary, type GeneralInviteLog } from "./tripGeneralInviteHttp";
 import type { GeneralInviteAuthority } from "../../src/data/api/generalInviteContracts";
 import type { ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
 import type { ClaimOriginAuthority } from "../../src/data/api/claimOriginContracts";
@@ -675,6 +675,7 @@ export type SafeLogEvent = {
   requestId: string;
   route: string;
   method?: string;
+  generalInvite?: GeneralInviteLog;
   status: number;
   durationMs: number;
   singleFlightLeader?: boolean;
@@ -2748,6 +2749,7 @@ export function createDevBackendHandler({
     const requestId = randomUUID();
     let route = "unknown";
     let mcpMethod: string | undefined;
+    let generalInvite: GeneralInviteLog | undefined;
     let response: Response;
     let myLedgerFlightLog:
       { leader: boolean; flight: MyLedgerFlight; keyCount: number } | undefined;
@@ -2994,7 +2996,7 @@ export function createDevBackendHandler({
       } else if (/^\/v2\/trips\/[^/]+\/general-invite-operations(?:\/(?:recovery|delivery))?$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/general-invite-operations/:resource";
         const actor = await authenticateNormalAccount(request, gateway);
-        response = await tripGeneralInviteBoundary(request, actor, generalInvitePort);
+        response = await tripGeneralInviteBoundary(request, actor, generalInvitePort, (event) => { generalInvite = event; });
       } else if (/^\/v2\/trips\/[^/]+\/claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people)$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/claim-origins/verify";
         const actor = await authenticateNormalAccount(request, gateway);
@@ -3417,6 +3419,7 @@ export function createDevBackendHandler({
       requestId,
       route,
       ...(mcpMethod ? { method: mcpMethod } : {}),
+      ...(generalInvite ? { generalInvite } : {}),
       status: response.status,
       durationMs: now() - startedAt,
       ...(myLedgerFlightLog

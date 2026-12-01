@@ -45,3 +45,23 @@ it("never echoes sensitive delivery error or accepts a foreign account delivery"
   const foreign = await tripGeneralInviteBoundary(f.request("/delivery", { operationId: f.input.operationId }), f.user, f.port);
   expect(foreign.status).toBe(503); expect(await foreign.text()).not.toContain(marker);
 });
+
+it("distinguishes a valid close failure from recovery without exposing request or error data", async () => {
+  const f = fixture(), observe = vi.fn();
+  const marker = "synthetic-sensitive-marker";
+  const lifecycle = vi.fn<NonNullable<GeneralInviteAuthority["lifecycle"]>>();
+  lifecycle.mockRejectedValueOnce(Object.assign(new Error(marker), { code: "55P03" }));
+  lifecycle.mockRejectedValueOnce(Object.assign(new Error(marker), { code: marker }));
+  const port = { ...f.port, lifecycle };
+  const close = { operationId: f.input.operationId, kind: "CLOSE", inviteId: randomUUID() };
+  for (const failure of ["55P03", "unclassified"]) {
+    const result = await tripGeneralInviteBoundary(f.request("", close), f.user, port, observe);
+    expect(result.status).toBe(503);
+    expect(await result.json()).toEqual({ status: "UNAVAILABLE" });
+    expect(observe).toHaveBeenLastCalledWith({ action: "CLOSE", failure });
+  }
+  expect((await tripGeneralInviteBoundary(f.request("/recovery", { operationId: close.operationId }), f.user, port, observe)).status).toBe(202);
+  expect(observe).toHaveBeenLastCalledWith({ action: "recovery" });
+  expect(JSON.stringify(observe.mock.calls)).not.toContain(marker);
+  expect(JSON.stringify(observe.mock.calls)).not.toContain(close.operationId);
+});
