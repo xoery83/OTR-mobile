@@ -53,11 +53,15 @@ Beta and TestFlight remain **NO GO**.
   Organizer decision remains UNKNOWN. The separate authorized recipient
   submission returned 503 and its original recovery returned
   ABSENT_UNCONFIRMED. Both original operations remain recovery-only.
-  PR #74 adds redacted Claim diagnostics to Main. An exact software-only
-  Shared DEV candidate is sealed and awaiting protected release authority. The claimant Profile fix is on Main
-  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
-  verified the software-only Capture `0ed983bc8747` update and ordinary Trip
-  reads. Normal member read and revocation with two accounts still need verification.
+  Shared DEV independently verified the separately authorized PR #74
+  Capture `66242a4dc33b` on container `7d37865189ba`, with health 200,
+  matching ordinary Trip reads before and after, and the prior container
+  retained. Claim phase logs redact business identity. The original 503
+  remains unresolved. The recorded Profile creation time falls inside the
+  request interval, and the timestamp is editable. R03's ordinary Owner
+  Create Person has an independent receipt. Organizer appointment, writing
+  and demotion have isolated HTTP/PostgreSQL evidence. Hosted two-account
+  acceptance still needs one active, linked Traveler.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Trip-linked Import Activity now checks the same persisted denial
@@ -77,7 +81,9 @@ Beta and TestFlight remain **NO GO**.
   Task passed the authenticated read and Build696 cold Results and original-file
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending the platform-priced Shared DEV rollout. Routine bounded tests use
-  the standing Owner decision in PR #68.
+  the standing Owner decision in PR #68. Build706 verified the native
+  unavailable-speech fallback on a simulator. Permission denial with retained
+  text and cancellation after listening still need a supported device.
 
 - **R22/R23 default DEV Account metering (Main PR #71).** Ordinary V3
   Form and Universal use the same existing CP15 Account allowance across
