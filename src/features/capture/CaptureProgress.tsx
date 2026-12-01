@@ -66,7 +66,7 @@ export function CaptureProgress({
   historical?: boolean;
   hosted?: boolean;
   historicalTripName?: string;
-  onOpenHistoricalMaterial?(captureId: string, tripId?: string): void;
+  onOpenHistoricalMaterial?(captureId: string, tripId?: string): void | Promise<string | undefined>;
   readTripTargets?: () => Promise<readonly { id: string; name: string }[]>;
   accountId: string;
   busy: boolean;
@@ -95,6 +95,12 @@ export function CaptureProgress({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [qaPrepareState, setQaPrepareState] = useState("IDLE");
   const [legacyPhotoScope, setLegacyPhotoScope] = useState<string | null>(null);
+  const [original, setOriginal] = useState<{
+    jobId: string;
+    captureId: string;
+    text: string | null;
+  }>();
+  const originalRequest = useRef(0);
   const trip = model?.batch.context.tripPrior?.id ?? model?.assignedTripId;
   const universalScope = model
     ? `${model.batch.accountId}:${model.batch.batchId}:${trip ?? ""}`
@@ -240,7 +246,7 @@ export function CaptureProgress({
               {t(localOnly ? "capture.guest.localHint" : "capture.progress.noCloud")}
             </UiText>
           ) : null}
-          {!hasUniversalReader || (detailsOpen && model?.processingEvents?.length) ? (
+          {!localOnly && (!hasUniversalReader || (detailsOpen && model?.processingEvents?.length)) ? (
             <UiText style={styles.secondary}>
               {t(
                 model?.processingEvents?.length
@@ -270,7 +276,7 @@ export function CaptureProgress({
               )}
             </UiText>
           ) : null}
-          {!hasUniversalReader ? (
+          {!localOnly && !hasUniversalReader ? (
             <UiText style={styles.secondary}>
               {t("capture.progress.outcomesUnavailable")}
             </UiText>
@@ -393,7 +399,7 @@ export function CaptureProgress({
               </UiText>
               {activity.currentInputs.map((item) => {
                 const input = model?.inputs.find(({ id }) => id === item.inputId);
-                const captureId = input?.kind === "TEXT" && input.state === "ACCEPTED"
+                const captureId = input?.state === "ACCEPTED" && (localOnly || input.kind === "TEXT")
                   ? input.captureId : undefined;
                 return (
                   <View key={item.inputId} style={styles.fact}>
@@ -440,10 +446,25 @@ export function CaptureProgress({
                       <UiButton
                         label={t("importDocuments.openOriginal")}
                         variant="text"
-                        onPress={() => {
-                          if (isCurrent()) onOpenHistoricalMaterial(captureId, trip ?? undefined);
+                        onPress={async () => {
+                          if (!isCurrent() || !positionKey) return;
+                          const request = ++originalRequest.current;
+                          setOriginal(undefined);
+                          try {
+                            const text = await onOpenHistoricalMaterial(captureId, trip ?? undefined);
+                            if (text !== undefined && isCurrent() && request === originalRequest.current)
+                              setOriginal({ jobId: positionKey, captureId, text });
+                          } catch {
+                            if (isCurrent() && request === originalRequest.current)
+                              setOriginal({ jobId: positionKey, captureId, text: null });
+                          }
                         }}
                       />
+                    ) : null}
+                    {original && original.jobId === positionKey && original.captureId === captureId && isCurrent?.() ? (
+                      original.text === null
+                        ? <UiText accessibilityRole="alert">{t("importDocuments.originalUnavailable")}</UiText>
+                        : <UiText selectable>{original.text}</UiText>
                     ) : null}
                     {item.failureCode ? (
                       <UiText style={styles.secondary}>

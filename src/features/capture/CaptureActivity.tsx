@@ -107,10 +107,13 @@ export function CaptureActivity({
       let last = older ? jobs.at(-1)?.batch : undefined;
       while (page.length < depth) {
         const limit = Math.min(100, depth - page.length);
-        const rows = await api.listDefaultCaptureJobs({
+        const options = {
           limit,
           before: last ? { createdAt: last.createdAt, batchId: last.batchId } : undefined,
-        }, localScope);
+        };
+        const rows = localScope
+          ? await api.listDefaultCaptureJobs(options, localScope)
+          : await api.listDefaultCaptureJobs(options);
         if (!current()) return;
         page.push(...rows);
         if (rows.length < limit) break;

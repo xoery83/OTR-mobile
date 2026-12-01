@@ -26,6 +26,7 @@ import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { CaptureComposer } from "./CaptureComposer";
 import { createCaptureStaging, type CaptureStagingSnapshot } from "./captureStaging";
 import { subscribeCaptureProcessingActivity } from "@/data/operations/captureProcessingActivity";
+import { verifyUtf8TextFile } from "@/domain/capture/utf8TextFile";
 
 let pasteInvocation = 0;
 // Hosts remount on invocation-context change. Context is a prior, never assignment.
@@ -340,14 +341,15 @@ export function CaptureContent({
       const api = await import("@/data/operations/defaultCaptureSubmission");
       if (!current()) return;
       if (!recoveryActions.current.has(inputId)) {
+        const action = localScope
+          ? api.createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision, localScope)
+          : api.createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision);
         recoveryActions.current.set(
           inputId,
-          api
-            .createDefaultCaptureRecoveryAction(prior.batch.jobId, inputId, item.revision, localScope)
-            .catch((error) => {
-              recoveryActions.current.delete(inputId);
-              throw error;
-            }),
+          action.catch((error) => {
+            recoveryActions.current.delete(inputId);
+            throw error;
+          }),
         );
       }
       const action = await recoveryActions.current.get(inputId)!;
@@ -430,17 +432,18 @@ export function CaptureContent({
             const visible = () => current() && materialReadEpoch === readEpoch.current &&
               modelRef.current?.batch.jobId === id;
             if (!id || !visible()) return;
-            void (async () => {
+            return (async () => {
               const { readLocalCaptureOriginal } = await import("@/data/operations/defaultCaptureSubmission");
               const original = await readLocalCaptureOriginal(localScope, id, captureId);
               if (!visible()) return;
+              const { document, bytes } = original;
+              if (document.kind === "TEXT")
+                return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+              if (document.kind === "FILE" && document.declaredContentType === "text/plain")
+                return verifyUtf8TextFile(bytes, document.originalFilename, document.declaredContentType).text;
               const { previewImportOriginal } = await import("@/native/importOriginalPreview");
-              await previewImportOriginal(original, visible,
-                original.document.kind === "TEXT" ? `${t("capture.ai.submittedText")}.txt` : undefined);
-            })().catch(() => {
-              if (visible()) setReadError(true);
-            });
-            return;
+              await previewImportOriginal(original, visible);
+            })();
           }
           if (batchId && current() && materialReadEpoch === readEpoch.current
             && modelRef.current?.batch.batchId === batchId)

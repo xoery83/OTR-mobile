@@ -90,6 +90,7 @@ export function UniversalCaptureResults({
   }, [ready, onResultsReady]);
   useEffect(() => {
     if (
+      historical ||
       submittedStart.current ||
       localFirstSelected !== true ||
       busy ||
@@ -113,6 +114,7 @@ export function UniversalCaptureResults({
       active = false;
     };
   }, [
+    historical,
     model,
     isCurrent,
     localFirstSelected,

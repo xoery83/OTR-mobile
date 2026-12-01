@@ -14,8 +14,11 @@ Beta and TestFlight remain **NO GO**.
   Activity and original preview. A local Trip stays a prior. The mixed
   repository regression covers a cold database reopen and Account transition.
   Build698 durably saved the original photo and text from the normal Trip
-  Quick Add. A follow-up keeps immediate progress in the current composer.
-  Native cold reopen and production-shaped whole-workspace recovery remain open.
+  Quick Add. Build699 reopened the original batch cold through My Trips and
+  retained a separate composer draft. The shared composer now keeps immediate
+  progress on its own route, and Activity only reads the existing analysis.
+  Standalone, never-dispatched Guest Capture uses the same local private restore
+  and Session install. Native original preview and real sign-in remain open.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent

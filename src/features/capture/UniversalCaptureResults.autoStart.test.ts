@@ -51,10 +51,10 @@ const model = {
   batch: { batchId: "original", context: { tripPrior: { id: "trip" } } },
 } as CaptureJobReadModel;
 const current = () => true;
-function draw() {
+function draw(historical = false) {
   h.cursor = 0;
   h.effects = [];
-  UniversalCaptureResults({ model, isCurrent: current });
+  UniversalCaptureResults({ model, isCurrent: current, historical });
   return h.effects.map((effect) => effect());
 }
 beforeEach(() => {
@@ -92,7 +92,14 @@ it.each(["PROCESSING", "OUTCOME_UNKNOWN", "REVIEW_READY"])(
     expect(h.start).not.toHaveBeenCalled();
   },
 );
-it("does not turn historical Activity without a retained Submit into Analyze", async () => {
+it("keeps historical Activity read-only even with a retained Submit and no Task", async () => {
+  h.state.localFirst = null;
+  draw(true);
+  await Promise.resolve();
+  expect(h.read).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+it("never starts Analyze from a composer without a retained Submit", async () => {
   h.read.mockResolvedValue(null);
   draw();
   await Promise.resolve();
