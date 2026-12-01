@@ -134,6 +134,12 @@ vi.mock("expo-router", () => ({
     }
   },
 }));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: () => () => undefined,
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: async () => ({ readRevokedTripIds: async () => new Set() }),
+}));
 vi.mock("react-native", () => ({
   ScrollView: "main",
   View: "div",
@@ -143,7 +149,7 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "div" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
-vi.mock("@/ui/controls", () => ({ UiButton: "button", UiSection: "section" }));
+vi.mock("@/ui/controls", () => ({ UiButton: "button", UiSection: "section", UiText: "span" }));
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: ui.session }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 // The Node harness renders route logic and reads props, without mounting native chrome.

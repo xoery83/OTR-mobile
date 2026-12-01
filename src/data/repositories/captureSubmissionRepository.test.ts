@@ -1254,6 +1254,37 @@ it("Camera recovery rejects A→B→A after picker before any new registration o
   expect(open).not.toHaveBeenCalled();
   expect(f.count("capture_submission_batches")).toBe(1);
 });
+it("does not resume or register after access closes during the recovery reopen", async () => {
+  const f = fixture();
+  const request = f.request(1);
+  request.inputs[0].acquisitionSource = "camera";
+  request.inputs[0].kind = "IMAGE";
+  await f.repo.register(request);
+  let current = true;
+  const source = { source: "camera" as const, temporaryUri: "temp://late", name: null, typeHint: "image/jpeg" };
+  const repository = {
+    ...f.repo,
+    reopen: vi.fn(f.repo.reopen)
+      .mockImplementationOnce(f.repo.reopen)
+      .mockImplementationOnce(async (...args) => {
+        const model = await f.repo.reopen(...args);
+        current = false;
+        return model;
+      }),
+    submit: vi.fn(f.repo.submit),
+    resume: vi.fn(f.repo.resume),
+  };
+  const open = vi.fn(async () => ({ bytes: new Uint8Array([2]) }));
+  const action = createCaptureRecoveryAction({
+    repository, getActiveUserId: f.getUser, ...deps, open, pick: async () => [source],
+  }, request.jobId, request.inputs[0].id, 1);
+  await expect(action.run(vi.fn(), () => current)).rejects.toThrow("Capture recovery acquisition closed");
+  expect(repository.reopen).toHaveBeenCalledTimes(2);
+  expect(repository.resume).not.toHaveBeenCalled();
+  expect(repository.submit).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(f.count("capture_submission_batches")).toBe(1);
+});
 it("forward64 failure rolls back the whole copy/swap and restores original51 guards and rows", async () => {
   const f = fixture(true, false, 63),
     r = f.request(2);

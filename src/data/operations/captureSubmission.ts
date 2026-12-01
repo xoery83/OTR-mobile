@@ -43,6 +43,7 @@ export function createCaptureSubmissionSession(dependencies: {
       onProgress: (model: CaptureJobReadModel) => void,
       tripPrior: string | null = null,
       continuesFromInputId: string | null = null,
+      acquisitionCurrent?: () => boolean,
     ) {
       if (running) return running;
       if (!frozen) {
@@ -125,8 +126,10 @@ export function createCaptureSubmissionSession(dependencies: {
           };
         });
       }
-      running = frozen.then(({ context, request, sources }) =>
-        dependencies.repository.submit(
+      running = frozen.then(({ context, request, sources }) => {
+        if (acquisitionCurrent && !acquisitionCurrent())
+          throw new Error("Capture recovery acquisition closed");
+        return dependencies.repository.submit(
           request,
           sources,
           (model) => {
@@ -135,8 +138,8 @@ export function createCaptureSubmissionSession(dependencies: {
           },
           context,
           dependencies.lineageRevisions,
-        ),
-      );
+        );
+      });
       running
         .finally(() => {
           running = null;
@@ -180,12 +183,17 @@ export function createCaptureRecoveryAction(
     ) {
       if (running) return running;
       running = (async () => {
+        const assertAcquisition = () => {
+          if (!acquisitionCurrent()) throw new Error("Capture recovery acquisition closed");
+        };
         const context = await contextPromise;
-        if (!acquisitionCurrent()) throw new Error("Capture recovery acquisition closed");
+        assertAcquisition();
         await assertAccountRequestContext(context, dependencies.getActiveUserId);
+        assertAcquisition();
         // A recovery submission keeps its original request even when no ACK was received.
-        if (session) return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId);
+        if (session) return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, acquisitionCurrent);
         const job = await dependencies.repository.reopen(jobId, context);
+        assertAcquisition();
         const item = job.inputs.find((i) => i.id === inputId);
         if (!item) throw new Error("Stale recovery action");
         if (item.state === "ACCEPTED") return job;
@@ -204,7 +212,7 @@ export function createCaptureRecoveryAction(
           }
         });
         await assertAccountRequestContext(context, dependencies.getActiveUserId);
-        if (!acquisitionCurrent()) throw new Error("Capture recovery acquisition closed");
+        assertAcquisition();
         if (!selections.length) return job;
         if (selections.length !== 1)
           throw new Error("Recovery requires exactly one selection");
@@ -213,6 +221,7 @@ export function createCaptureRecoveryAction(
         const current = (
           await dependencies.repository.reopen(jobId, context)
         ).inputs.find((i) => i.id === inputId);
+        assertAcquisition();
         if (
           !current ||
           current.revision !== expectedRevision ||
@@ -235,7 +244,7 @@ export function createCaptureRecoveryAction(
           context,
           lineageRevisions: { [inputId]: expectedRevision },
         });
-        return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId);
+        return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, acquisitionCurrent);
       })();
       running
         .finally(() => {
