@@ -24,6 +24,8 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
     const reference = await generalClaimIntake.capture(source);
     return `/trip-invitations/link?requestId=${encodeURIComponent(reference.requestId)}`;
   } catch (error) {
+    if (error instanceof Error && error.message === "GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED")
+      return "/trip-invitations/link?pending=account";
     if (error instanceof Error && error.message === "GENERAL_INTAKE_PENDING")
       return "/trip-invitations/link?pending=1";
     // Keep the bearer out of Route params, including on invalid or conflicting links.

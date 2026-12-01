@@ -95,8 +95,8 @@ export default function OpenTripInvitationRoute() {
     } catch (caught) {
       if (current()) {
         const code = caught instanceof Error ? caught.message : null;
-        if (code === "GENERAL_INTAKE_PENDING") {
-          router.replace({ pathname: "/trip-invitations/link", params: { pending: "1" } });
+        if (code === "GENERAL_INTAKE_PENDING" || code === "GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED") {
+          router.replace({ pathname: "/trip-invitations/link", params: { pending: code === "GENERAL_INTAKE_PENDING" ? "1" : "account" } });
         } else {
           setLinkError(code === "GENERAL_INTAKE_INVALID" ? pasteErrorLabel.invalid : pasteErrorLabel.unavailable);
         }
@@ -145,8 +145,10 @@ export default function OpenTripInvitationRoute() {
         await generalClaimIntake.cancel(context, reference.requestId,
           scope => attempts.assertRequestDiscardableWithinGate(scope, reference.requestId));
       }
-      if (isCurrent())
+      if (isCurrent()) {
         setView({ scope, entry: null });
+        if (scope.pending) router.replace("/trip-invitations/link");
+      }
     } catch { /* Keep the original available if it cannot be safely discarded. */ }
     finally { opening.current = false; }
   }
@@ -158,12 +160,19 @@ export default function OpenTripInvitationRoute() {
         <UiSection>
           {entry ? (
             <>
-              {scope.pending ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}
+              {scope.pending === "1" ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}
               {current.accountLabel ? <UiText>{current.accountLabel}</UiText> : null}
               <UiButton label={t(current.accountLabel ? "people.pendingClaim.continueWithAccount" : "people.pendingClaim.signIn")}
                 onPress={() => { void open(); }} />
               <UiButton label={t("people.pendingClaim.discardLink")} variant="secondary"
                 onPress={() => { void discard(); }} />
+            </>
+          ) : current && scope.pending === "account" ? (
+            <>
+              <UiText>{t("people.pendingClaim.originalAccount")}</UiText>
+              <UiButton label={t("navigation.account")} onPress={() => router.push({
+                pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" },
+              })} />
             </>
           ) : (
             current && pasteAvailable ? (

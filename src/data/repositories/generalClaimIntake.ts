@@ -63,6 +63,7 @@ export function createGeneralClaimIntake(
       });
     },
     capture(input: z.infer<typeof source>, admit?: () => boolean) {
+      const generation = getAccountGeneration();
       return withAccountApplyGate(async () => {
         if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         const parsed = source.safeParse(input);
@@ -70,6 +71,11 @@ export function createGeneralClaimIntake(
         const saved = await read();
         if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
         if (saved) {
+          if (saved.accountId !== null) {
+            try { await assertAccountRequestContext({ accountId: saved.accountId, tripId: saved.tripId, generation }, account); }
+            catch { throw Error("GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED"); }
+            if (admit && !admit()) throw Error("GENERAL_INTAKE_CANCELLED");
+          }
           if (saved.tripId !== parsed.data.tripId || saved.inviteId !== parsed.data.inviteId || saved.token !== parsed.data.token)
             throw Error("GENERAL_INTAKE_PENDING");
           return ref(saved);
