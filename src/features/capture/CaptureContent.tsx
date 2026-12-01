@@ -307,8 +307,6 @@ export function CaptureContent({
         if (current()) progress({ ...retained });
       }
       if (draftStaging && current() && retained.allInputsAccepted) staging.cancel();
-      if (current() && retained.allInputsAccepted && jobId !== retained.batch.jobId)
-        onReopenJob?.(retained.batch.jobId);
     } catch {
       if (current()) {
         setSubmitError(true);
