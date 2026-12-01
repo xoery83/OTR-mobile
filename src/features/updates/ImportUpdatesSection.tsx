@@ -25,7 +25,6 @@ export function ImportUpdatesSection({
   onOpen,
   batchId,
   jobId,
-  onActivity,
   onReadControls,
   otherRows = [],
   refreshKey = 0,
@@ -42,11 +41,9 @@ export function ImportUpdatesSection({
   onOpen(jobId: string, originGeneration: number, destination?: "REVIEW"): void;
   batchId?: string;
   jobId?: string;
-  onActivity?(): void;
   onReadControls?(count: number, mark: () => Promise<void>, total: number | null): void;
 }) {
-  const styles = useThemedStyles(createStyles),
-    colors = useUiTheme();
+  const styles = useThemedStyles(createStyles);
   const visible = filter.category !== "MESSAGES";
   const scope = `${generation}:${filter.currentTripId ?? "ACCOUNT"}:${batchId ?? "ALL"}${jobId ? `:${jobId}` : ""}`;
   const [seen, setSeen] = useState<Record<string, string>>({});
@@ -314,19 +311,6 @@ export function ImportUpdatesSection({
         .map(([id, value]) => (
           <View key={id}>{value.content}</View>
         ))}
-      {onActivity ? (
-        <View style={styles.history}>
-          <UiText style={styles.meta}>{t("updates.localHistory")}</UiText>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onActivity}
-            style={styles.historyLink}
-          >
-            <UiText style={styles.action}>{t("documents.activityTab")}</UiText>
-            <AppIcon name="chevron.right" size={12} color={colors.accent} />
-          </Pressable>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -408,19 +392,4 @@ const createStyles = (c: UiColors) =>
       color: c.textSecondary,
       paddingVertical: visual.space.card,
     },
-    history: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      flexWrap: "wrap",
-      gap: visual.space.heading,
-      paddingVertical: visual.space.heading,
-    },
-    historyLink: {
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: visual.space.heading,
-    },
-    action: { ...visual.type.action, color: c.accent },
   });
