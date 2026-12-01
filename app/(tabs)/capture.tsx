@@ -323,7 +323,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               ? admission.guest.trips.getTrip(id)
               : readCaptureTripPrior(id, admission))) && isCurrent();
           }}
-          onReopenJob={(id) => navigation.setParams({ jobId: id })}
+          onReopenJob={admission.guest ? undefined : (id) => navigation.setParams({ jobId: id })}
           onOpenActivityJob={hosted ? (id) => {
             if (!isCurrent() || canUseHostedSource?.() === false) return;
             pushImportHistoryFromActivity(navigation, route.key, {
