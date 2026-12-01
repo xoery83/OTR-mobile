@@ -24,7 +24,7 @@ type ShellRoute =
 type ShellState = {
   key?: string;
   index?: number;
-  routeNames?: readonly string[];
+  routeNames?: string[];
   routes: readonly ShellRoute[];
 };
 
