@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore, useRef, useEffect } from "react";
+import { useCallback, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import {
   Stack,
@@ -15,8 +15,10 @@ import {
 } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { requireActiveUserId } from "@/data/auth/authRepository";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import { getDefaultImportDocumentsRepository } from "@/data/operations/defaultImportDocuments";
+import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -89,10 +91,34 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
   const tripId = typeof params.tripId === "string" ? params.tripId : "";
   const id = typeof params.documentId === "string" ? params.documentId : "";
   const scope = JSON.stringify([generation, tripId, id, params.origin, params.captureId]);
+  const deniedScope = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!tripId) return;
+    let alive = true;
+    // File Information can keep this route mounted as a blurred backdrop.
+    const stop = subscribeLedgerOperationalSyncCompletion(({ accountId, generation: observed, journeyIds }) => {
+      const current = () => alive && generation === getAccountGeneration() && deniedScope.current !== scope;
+      if (observed !== generation || !journeyIds.includes(tripId) || !current()) return;
+      void (async () => {
+        if (await requireActiveUserId() !== accountId || !current()) return;
+        const reader = await readLocalTripDiscoveryRepository();
+        const revoked = await reader.readRevokedTripIds({ accountId, generation });
+        if (!current() || !revoked.has(tripId)) return;
+        deniedScope.current = scope;
+        setLoaded(null);
+        setError(true);
+      })().catch(() => undefined);
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [generation, scope, tripId]);
   useFocusEffect(
     useCallback(() => {
+      if (deniedScope.current === scope) return;
       let alive = true;
-      const current = () => alive && generation === getAccountGeneration();
+      const current = () => alive && generation === getAccountGeneration() && deniedScope.current !== scope;
       setError(false);
       void (async () => {
         const context = await captureAccountRequestContext(tripId, requireActiveUserId);
@@ -151,14 +177,15 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
     readQualifiedFileInfo(fileInfoKey, informationScope),
   );
   const verifyInformation = useCallback(() => {
-    if (informationOnly && fileInfoRootKey && ownerRouteKey && focused && loadedScope) {
+    if (informationOnly && fileInfoRootKey && ownerRouteKey && focused && loadedScope &&
+        deniedScope.current !== scope) {
       return publishQualifiedFileInfo(fileInfoRootKey, informationScope);
     }
-  }, [informationOnly, fileInfoRootKey, ownerRouteKey, focused, loadedScope, informationScope]);
+  }, [informationOnly, fileInfoRootKey, ownerRouteKey, focused, loadedScope, scope, informationScope]);
   const showBackdrop = qualifiedCover && Boolean(loadedScope);
   const visible = focused || showBackdrop;
   const current = () => mounted.current && focused && Boolean(loadedScope) &&
-    navigation.isFocused() && generation === getAccountGeneration();
+    navigation.isFocused() && generation === getAccountGeneration() && deniedScope.current !== scope;
   const openInformation = () => current() && Boolean(entry) && openHostedDocumentInformation({
     documentId: id,
     tripId,

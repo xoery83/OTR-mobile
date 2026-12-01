@@ -14,6 +14,12 @@ const state = vi.hoisted(() => ({
   previousKey: "detail",
   routeKey: "detail",
   originRouteKey: undefined as string | undefined,
+  tripId: "",
+  deniedScope: { current: undefined as string | undefined },
+  loadedRemoved: false,
+  stop: undefined as (() => void) | undefined,
+  completion: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
+  readRevoked: vi.fn(),
 }));
 
 function routeState(foreground = state.foreground) {
@@ -30,15 +36,20 @@ vi.mock("react", async (load) => ({
   ...await load<typeof import("react")>(),
   useCallback: (callback: unknown) => callback,
   useEffect: () => {},
-  useLayoutEffect: () => {},
-  useRef: (current: unknown) => ({ current }),
+  useLayoutEffect: (register: () => (() => void) | undefined) => {
+    state.stop?.();
+    state.stop = register();
+  },
+  useRef: (current: unknown) => current === undefined ? state.deniedScope : { current },
   useState: (initial: unknown) => [
-    initial === null ? {
-      scope: JSON.stringify([2, "", "test-pdf", "CAPTURE", undefined]),
+    initial === null && !state.loadedRemoved ? {
+      scope: JSON.stringify([2, state.tripId, "test-pdf", "CAPTURE", undefined]),
       entry: { origin: "CAPTURE" },
       accountId: "qa",
     } : initial,
-    vi.fn(),
+    (value: unknown) => {
+      if (initial === null && value === null) state.loadedRemoved = true;
+    },
   ],
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
@@ -51,7 +62,7 @@ vi.mock("expo-router", () => ({
   router: { push: vi.fn() },
   useFocusEffect: () => {},
   useIsFocused: () => state.focused,
-  useLocalSearchParams: () => ({ documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey }),
+  useLocalSearchParams: () => ({ tripId: state.tripId, documentId: state.documentId, origin: "CAPTURE", originRouteKey: state.originRouteKey }),
   useNavigation: () => ({ isFocused: () => state.focused, getState: () => routeState() }),
 }));
 vi.mock("expo-router/react-navigation", () => ({
@@ -63,8 +74,17 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: vi.fn(),
 }));
-vi.mock("@/data/auth/authRepository", () => ({}));
+vi.mock("@/data/auth/authRepository", () => ({ requireActiveUserId: async () => "qa" }));
 vi.mock("@/data/auth/accountRequestContext", () => ({}));
+vi.mock("@/data/operations/ledgerActivity", () => ({
+  subscribeLedgerOperationalSyncCompletion: (listener: typeof state.completion) => {
+    state.completion = listener;
+    return () => { state.completion = undefined; };
+  },
+}));
+vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
+  readLocalTripDiscoveryRepository: async () => ({ readRevokedTripIds: state.readRevoked }),
+}));
 vi.mock("@/data/operations/localItemImportOriginals", () => ({}));
 vi.mock("@/data/operations/defaultImportDocuments", () => ({}));
 vi.mock("@/ui/controls", () => ({ UiText: "text" }));
@@ -86,6 +106,8 @@ function render() {
 }
 
 beforeEach(() => {
+  state.stop?.();
+  state.stop = undefined;
   state.focused = false;
   state.generation = 2;
   state.documentId = "test-pdf";
@@ -94,9 +116,48 @@ beforeEach(() => {
   state.previousKey = "detail";
   state.routeKey = "detail";
   state.originRouteKey = undefined;
+  state.tripId = "";
+  state.deniedScope.current = undefined;
+  state.loadedRemoved = false;
+  state.readRevoked.mockReset().mockResolvedValue(new Set());
 });
 
-const scope = (id: string, owner = "detail") => JSON.stringify([owner, 2, "", id, "CAPTURE", undefined]);
+const scope = (id: string, owner = "detail") => JSON.stringify([owner, 2, state.tripId, id, "CAPTURE", undefined]);
+
+it("retires an open Trip document and its File Information backdrop only after confirmed access loss", async () => {
+  state.tripId = "test-trip";
+  state.focused = true;
+  const original = render().children[1];
+  expect(original?.type).toBe(ImportDocumentsPanel);
+  expect(original?.props.isCurrent()).toBe(true);
+  const event = { accountId: "qa", generation: 2, journeyIds: [state.tripId] };
+  state.completion?.({ ...event, accountId: "other-account" });
+  state.completion?.({ ...event, journeyIds: ["other-trip"] });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(state.readRevoked).not.toHaveBeenCalled();
+
+  state.readRevoked.mockRejectedValueOnce(Error("local reader unavailable"));
+  state.completion?.(event);
+  await vi.waitFor(() => expect(state.readRevoked).toHaveBeenCalledWith({ accountId: "qa", generation: 2 }));
+  expect(original?.props.isCurrent()).toBe(true);
+
+  state.focused = false;
+  const release = publishQualifiedFileInfo("file-info", scope("test-pdf"));
+  try {
+    expect(render().style).not.toContainEqual({ display: "none" });
+    state.readRevoked.mockResolvedValue(new Set([state.tripId]));
+    state.completion?.(event);
+    await vi.waitFor(() => expect(state.loadedRemoved).toBe(true));
+    const denied = render();
+    expect(denied.style).toContainEqual({ display: "none" });
+    expect(denied.children[1]).toBeNull();
+    state.focused = true;
+    expect(original?.props.isCurrent()).toBe(false);
+    expect(render().children[1]?.type).not.toBe(ImportDocumentsPanel);
+  } finally {
+    release();
+  }
+});
 
 it("keeps the owning detail visible and inert after authorized File Info reads it", () => {
   const release = publishQualifiedFileInfo("file-info", scope("test-pdf"));
