@@ -14,6 +14,7 @@ const runtime = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
   inputs: new Map<string, (text: string) => void>(),
   requestFormAdvice: vi.fn(),
+  requestMeteredFormAdvice: vi.fn(),
 }));
 
 vi.mock("react", async (original) => ({
@@ -72,8 +73,11 @@ vi.mock("@/ui/forms", () => ({
     return null;
   },
 }));
-vi.mock("@/data/api/aiFormTransport", () => ({
+vi.mock("@/data/operations/aiFormTransport", () => ({
   requestFormAdvice: runtime.requestFormAdvice,
+}));
+vi.mock("@/data/operations/meteredFormAdvice", () => ({
+  requestMeteredFormAdvice: runtime.requestMeteredFormAdvice,
 }));
 
 const advisory = (...titles: string[]) => ({
@@ -87,6 +91,7 @@ const advisory = (...titles: string[]) => ({
   })),
   sources: [{ id: "text", label: "Pasted text" }],
 });
+const ready = (...titles: string[]) => ({ state: "REVIEW_READY", advice: advisory(...titles) });
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
 const press = (label: string) => runtime.actions.get(label)!();
 const fixture = (
@@ -134,14 +139,20 @@ beforeEach(() => {
   runtime.refs = [];
   runtime.effects = [];
   runtime.requestFormAdvice.mockReset();
+  runtime.requestMeteredFormAdvice.mockReset();
 });
 
 it("starts only on click, fills blanks and presents one conflict decision with undo", async () => {
   const editor = fixture();
-  expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
-  runtime.requestFormAdvice.mockResolvedValue(advisory("Scanned stay", "Other stay"));
+  expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
+  runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Scanned stay", "Other stay"));
   press("Analyze with AI");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
   await settle();
+  expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({
+    family: "P3", materials: [{ kind: "TEXT", text: "Synthetic booking" }],
+  });
+  expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
   expect(editor.fields()).toEqual({ title: "My stay", location: "Harbour" });
   expect(editor.additional).toHaveBeenCalledWith([
     expect.objectContaining({
@@ -159,7 +170,7 @@ it("starts only on click, fills blanks and presents one conflict decision with u
 
 it("lets Edit choose the target's suggestion before retaining other objects separately", async () => {
   const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 });
-  runtime.requestFormAdvice.mockResolvedValue(advisory("Other stay", "Existing stay"));
+  runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Other stay", "Existing stay"));
   press("Analyze with AI");
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
@@ -175,14 +186,14 @@ it("lets Edit choose the target's suggestion before retaining other objects sepa
 
 it("keeps the draft unchanged when an empty or cancelled request returns", async () => {
   const editor = fixture();
-  runtime.requestFormAdvice.mockResolvedValueOnce(advisory());
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready());
   press("Analyze with AI");
   await settle();
   expect(editor.render()).toContain("No matching items");
   expect(editor.applied).not.toHaveBeenCalled();
 
-  let resolve!: (result: ReturnType<typeof advisory>) => void;
-  runtime.requestFormAdvice.mockImplementationOnce(
+  let resolve!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(
     () =>
       new Promise((done) => {
         resolve = done;
@@ -192,7 +203,7 @@ it("keeps the draft unchanged when an empty or cancelled request returns", async
   await settle();
   editor.render();
   press("Cancel");
-  resolve(advisory("Late"));
+  resolve(ready("Late"));
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.additional).not.toHaveBeenCalled();
@@ -216,4 +227,15 @@ it("keeps multiple Flight Search matches as references after a single click", as
   });
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.additional).not.toHaveBeenCalled();
+});
+
+it("keeps the manual draft and leaves the next check explicit for an unconfirmed analysis", async () => {
+  const editor = fixture();
+  runtime.requestMeteredFormAdvice.mockResolvedValue({ state: "OUTCOME_UNKNOWN" });
+  press("Analyze with AI");
+  await vi.waitFor(() => expect(editor.render()).toContain("The result is unconfirmed"));
+  expect(editor.fields()).toEqual({ title: "My stay", location: "" });
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
+  expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
 });

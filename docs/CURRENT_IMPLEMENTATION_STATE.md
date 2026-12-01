@@ -68,7 +68,11 @@ Beta and TestFlight remain **NO GO**.
   and platform limits remain. Retained Universal results recheck Core Trip
   access after loading. The production
   catalog, priced configuration and complete ledger/Provider acceptance
-  still need verification. See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
+  still need verification. Native Form UI uses the existing scoped advisory
+  operations. Direct Flight Search rechecks the current editor through session
+  lookup before issuing the original request. Ordinary metered Form preserves
+  the original analysis identity and keeps unconfirmed outcomes read-only.
+  See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
 
 - **R22 metered form assistance (PR64/66 baseline).** Ordinary P2–P5 forms
   use the existing metered V3 intake after a read-only capability check.

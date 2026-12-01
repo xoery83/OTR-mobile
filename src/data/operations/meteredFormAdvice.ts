@@ -10,8 +10,8 @@ import {
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
-import type { createUniversalImportTransport } from "./universalImportTransport";
-import { universalV3MediaType, type UniversalV3Form } from "./universalV3Contracts";
+import type { createUniversalImportTransport } from "../api/universalImportTransport";
+import { universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
 
 const digest = (value: string | Uint8Array) => bytesToHex(sha256(value));
 function scopeId(scope: readonly unknown[]) {
@@ -170,7 +170,7 @@ export async function requestMeteredFormAdvice(
   const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
   if (!baseUrl) return { state: "UNAVAILABLE" } as const;
   const [{ requireActiveUserId }, { createUniversalImportTransport }] = await Promise.all([
-    import("../auth/authRepository"), import("./universalImportTransport"),
+    import("../auth/authRepository"), import("../api/universalImportTransport"),
   ]);
   assertCurrent();
   const context = await captureAccountRequestContext(tripId, requireActiveUserId);

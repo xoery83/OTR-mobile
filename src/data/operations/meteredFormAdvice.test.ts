@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { readMeteredFormAdvice } from "./meteredFormAdvice";
 import type { FormRequest } from "@/domain/intelligence/aiFormContracts";
-import type { UniversalV3ExecutionStatus } from "./universalV3Contracts";
+import type { UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
 import { planFormPopulation } from "@/features/day-feed/aiFormPopulation";
 
 const context = { accountId: randomUUID(), tripId: randomUUID(), generation: 0 };
