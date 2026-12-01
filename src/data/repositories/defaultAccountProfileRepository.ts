@@ -12,7 +12,13 @@ export async function getDefaultAccountPrivateProfileEditor() {
   const generation = getAccountGeneration();
   const principal = await readCommittedLocalPrincipal();
   if (generation !== getAccountGeneration()) throw Error("Account changed during Profile entry.");
-  if (principal?.kind === "GUEST") return null;
+  if (principal?.kind === "GUEST") {
+    const { openGuestLocalWorkspace } = await import("@/data/auth/guestLocalWorkspace");
+    const guest = await openGuestLocalWorkspace();
+    if (guest.scope.localId !== principal.localId || guest.scope.generation !== generation)
+      throw Error("PRIVATE_PROFILE_ENTRY_GENERATION_MISMATCH");
+    return { scope: Object.freeze({ accountId: principal.localId, generation }), local: guest.profile };
+  }
   const scope = await captureAccountScope(requireAdoptedUserId);
   if (scope.generation !== generation) throw Error("Account changed during Profile entry.");
   const database = await readInitializedDatabase();
@@ -30,8 +36,10 @@ export async function getDefaultAccountPrivateProfileEditor() {
 // Only the saved name of the active Account is projected outside the Profile editor.
 export async function readLocalAccountDisplayName(accountId: string) {
   try {
+    const principal = await readCommittedLocalPrincipal();
+    if (principal?.kind !== "ACCOUNT" || principal.accountId !== accountId) return null;
     const editor = await getDefaultAccountPrivateProfileEditor();
-    if (!editor || editor.scope.accountId !== accountId) return null;
+    if (editor.scope.accountId !== accountId) return null;
     const profile = await editor.local.read(editor.scope);
     if (editor.scope.generation !== getAccountGeneration() || profile?.accountId !== accountId)
       return null;

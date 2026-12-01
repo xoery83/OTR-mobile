@@ -35,6 +35,12 @@ Beta and TestFlight remain **NO GO**.
   restored the unsent draft after cold launch. Build702 corrected the QA client
   configuration, but the device could not connect to the DEV Auth endpoint.
   Real sign-in and readback of this combined workspace remain open.
+- **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
+  and writes SQLite migration 80 in the current Guest workspace. Normal login
+  accounts for that draft in the existing local target binding or published v2
+  inventory before seeding the target's local Profile. Target drafts take
+  precedence, the original Guest row remains private, and no Profile fields
+  are sent to the server. Native integration and device acceptance are pending.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent

@@ -24,11 +24,50 @@ export type PrivateProfileLocalState = Readonly<{
 }>;
 type Row = { accepted_snapshot_json: string | null; draft_json: string };
 
+// Only a private draft under the original Guest principal is valid in a Guest database.
+export async function readGuestPrivateProfile(
+  database: Pick<PrivateProfileDatabase, "getFirstAsync">,
+  localId: string,
+) {
+  if (await database.getFirstAsync(
+    "SELECT 1 FROM account_private_profile_local WHERE account_id<>? OR accepted_snapshot_json IS NOT NULL LIMIT 1",
+    localId,
+  )) throw Error("GUEST_PRIVATE_PROFILE_SCOPE");
+  const row = await database.getFirstAsync<{ draft_json: string }>(
+    "SELECT draft_json FROM account_private_profile_local WHERE account_id=?",
+    localId,
+  );
+  return row ? privateProfileNameDraftSchema.parse(JSON.parse(row.draft_json)) : null;
+}
+
+// The caller holds the existing Guest-to-target binding. An existing target draft wins;
+// the original Guest row stays intact, including when the target has an accepted profile.
+export async function seedAdoptedPrivateProfile(
+  database: PrivateProfileDatabase,
+  targetAccountId: string,
+  draft: PrivateProfileNameDraft,
+  assertCurrent: () => Promise<void>,
+) {
+  const accountId = coreUuid.parse(targetAccountId);
+  await withAccountApplyGate(() => database.withTransactionAsync(async () => {
+    await assertCurrent();
+    await database.runAsync(
+      `INSERT INTO account_private_profile_local(account_id,accepted_snapshot_json,draft_json,updated_at)
+       VALUES(?,NULL,?,?) ON CONFLICT(account_id) DO NOTHING`,
+      accountId, JSON.stringify(draft), new Date().toISOString(),
+    );
+    if (!await database.getFirstAsync("SELECT 1 FROM account_private_profile_local WHERE account_id=?", accountId))
+      throw Error("PRIVATE_PROFILE_LOCAL_UNAVAILABLE");
+    await assertCurrent();
+  }));
+}
+
 // A local draft is not a server receipt. The enclosing Account repository owns this data source.
 export function createPrivateProfileLocalStore(
   database: PrivateProfileDatabase,
   account: () => Promise<string>,
   now: () => string = () => new Date().toISOString(),
+  assertWritable?: () => Promise<unknown>,
 ) {
   async function scoped<T>(input: AccountScope, work: (scope: AccountScope) => Promise<T>) {
     const scope = Object.freeze({ ...input });
@@ -74,6 +113,7 @@ export function createPrivateProfileLocalStore(
     saveDraft(input: AccountScope, value: PrivateProfileNameDraft) {
       const draft = privateProfileNameDraftSchema.parse(value);
       return scoped(input, async (scope) => {
+        await assertWritable?.();
         const prior = await read(scope);
         const result = { accountId: scope.accountId, accepted: prior?.accepted ?? null, draft };
         await write(result);

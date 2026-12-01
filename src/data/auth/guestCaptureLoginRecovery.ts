@@ -3,6 +3,7 @@ import { assertGuestCaptureComposerTrips, guestCaptureComposerSha256 } from "./g
 import type { CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { guestCaptureHandoffSchema } from "@/domain/capture/guestCaptureHandoff";
 import { guestAdoptionStatusV2RequestSchema } from "@/domain/auth/guestAdoptionReceiptV2";
+import { readGuestPrivateProfile, seedAdoptedPrivateProfile } from "./privateAccountProfileLocal";
 import { openDatabase } from "../db/database";
 import { createScopedImportSubmissionReader } from "../repositories/importSubmissionRepository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
@@ -165,7 +166,7 @@ export function createPublishedGuestCaptureLogin(deps: {
           },
         },
       });
-      return preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
+      const preparedSession = await preparePublishedGuestCaptureSession(binding, database, reads, recovery, {
         assertCurrent: assertSource,
         ...qualification,
       }, deps.bindEditorDrafts, composer && composerSha && deps.restoreComposer
@@ -184,6 +185,15 @@ export function createPublishedGuestCaptureLogin(deps: {
             },
           });
         } : undefined);
+      if (original.tables.some(({ name, rows }) => name === "account_private_profile_local" && rows)) {
+        const profile = await readGuestPrivateProfile(source.database, binding.sourceGuestLocalId);
+        if (!profile) throw Error("GUEST_CAPTURE_WORKSPACE_CHANGED");
+        await seedAdoptedPrivateProfile(database, binding.targetAccountId, profile, async () => {
+          await assertSource();
+          if (await reads.account() !== binding.targetAccountId) throw Error("GUEST_CAPTURE_RECOVERY_TARGET_MISMATCH");
+        });
+      }
+      return preparedSession;
     });
   }
 }

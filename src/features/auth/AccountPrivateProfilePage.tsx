@@ -13,12 +13,11 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { AccountPrivateProfileScreen } from "./AccountPrivateProfileScreen";
 
-type Editor = NonNullable<Awaited<ReturnType<typeof getDefaultAccountPrivateProfileEditor>>>;
+type Editor = Awaited<ReturnType<typeof getDefaultAccountPrivateProfileEditor>>;
 
 export function AccountPrivateProfilePage({
-  onSignIn,
   onSaved,
-}: { onSignIn(): void; onSaved(): void }) {
+}: { onSaved(): void }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const generation = useSyncExternalStore(
@@ -32,7 +31,6 @@ export function AccountPrivateProfilePage({
     generation: number;
     editor?: Editor;
     failed?: boolean;
-    guest?: boolean;
   } | null>(null);
   useEffect(() => {
     const current = { generation, active: true };
@@ -42,10 +40,6 @@ export function AccountPrivateProfilePage({
     void getDefaultAccountPrivateProfileEditor()
       .then((editor) => {
         if (!valid()) return;
-        if (!editor) {
-          setView({ generation, guest: true });
-          return;
-        }
         if (editor.scope.generation !== generation)
           throw Error("PRIVATE_PROFILE_ENTRY_GENERATION_MISMATCH");
         setView({ generation, editor });
@@ -79,12 +73,7 @@ export function AccountPrivateProfilePage({
       keyboardShouldPersistTaps="handled"
     >
       <UiSection>
-        {visible?.guest ? (
-          <>
-            <UiText style={styles.hint}>{t("privateProfile.signInRequired")}</UiText>
-            <UiButton label={t("navigation.signIn")} onPress={onSignIn} />
-          </>
-        ) : visible?.failed ? (
+        {visible?.failed ? (
           <>
             <UiText accessibilityLiveRegion="polite" style={styles.error}>
               {t("privateProfile.loadFailed")}
@@ -110,6 +99,5 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { padding: visual.space.page, gap: visual.space.section },
-    hint: { ...visual.type.row, color: colors.textSecondary },
     error: { ...visual.type.meta, color: colors.destructive },
   });
