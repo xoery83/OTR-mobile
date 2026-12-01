@@ -156,10 +156,10 @@ export function CaptureComposer({
     };
   }, [page, readTripTargets]);
   const chooseTrip = async (target: { id: string; name: string } | null) => {
-    if (targetBusy || !onTripTarget) return;
+    if (targetBusy || locked || !onTripTarget) return;
     setTargetBusy(true);
     setTargetError(false);
-    const epoch = targetEpoch.current;
+    const epoch = ++targetEpoch.current;
     const current = () => epoch === targetEpoch.current;
     try {
       const selected = await onTripTarget(target, current);
@@ -460,7 +460,7 @@ export function CaptureComposer({
             key={trip.id}
             title={trip.name}
             selected={snapshot.tripTarget?.id === trip.id}
-            disabled={targetBusy}
+            disabled={targetBusy || locked}
             onPress={() => void chooseTrip(trip)}
           />
         ))}
@@ -471,7 +471,8 @@ export function CaptureComposer({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("capture.composer.contextTitle")}
-          disabled={voice.busy}
+          accessibilityValue={{ text: context }}
+          disabled={locked}
           onPress={() => {
             setTargetBusy(true);
             setTargetError(false);

@@ -38,6 +38,7 @@ const ui = vi.hoisted(() => ({
   jobId: undefined as string | undefined,
   tripId: undefined as string | undefined,
   priorRead: vi.fn(),
+  targetsRead: vi.fn(),
   reopen: vi.fn(),
   submit: vi.fn(),
   createSession: vi.fn(),
@@ -199,6 +200,7 @@ beforeEach(() => {
   ui.jobId = undefined;
   ui.tripId = undefined;
   ui.priorRead.mockResolvedValue(null);
+  ui.targetsRead.mockReset();
   ui.files.mockResolvedValue(selected);
   ui.createSession.mockResolvedValue({ submit: ui.submit, recover: async () => null });
 });
@@ -868,8 +870,29 @@ it("denied fresh Trip prior keeps the unsubmitted draft and never creates a C3 s
 });
 
 vi.mock("@/features/capture/captureTripPrior", () => ({
+  listCaptureTripPriors: (...args: unknown[]) => ui.targetsRead(...args),
   readCaptureTripPrior: (...args: unknown[]) => ui.priorRead(...args),
 }));
+it("My Trips Import reads the local target list before any remote refresh and revalidates selection", async () => {
+  const trip = { id: "cached-trip", name: "Known trip" };
+  ui.session.mockResolvedValue({ identity: { userId: "A" } });
+  ui.targetsRead.mockImplementation(async (_scope, options) => {
+    if (options?.refresh !== false) throw Error("Foreground discovery unavailable");
+    return [trip];
+  });
+  ui.priorRead.mockResolvedValue(trip);
+  renderRoute();
+  await vi.waitFor(() => expect(renderRoute().type).toBe(CaptureContent));
+  const { readTripTargets, validateTripPrior } = renderRoute().props;
+  expect(await readTripTargets()).toEqual([trip]);
+  expect(await validateTripPrior(trip.id)).toBe(true);
+  expect(ui.targetsRead).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ accountId: "A" }),
+    { refresh: false },
+  );
+  expect(ui.submit).not.toHaveBeenCalled();
+});
+
 it("the existing Capture host retains separate same-account explicit-Trip drafts and invalidates the previous focus lease", async () => {
   const a = "40000000-0000-4000-8000-000000000001",
     b = "40000000-0000-4000-8000-000000000002";

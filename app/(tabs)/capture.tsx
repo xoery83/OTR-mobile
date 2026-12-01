@@ -234,7 +234,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
       };
     }, [generation, navigation, tripId, retained, overlay, hosted, canUseHostedSource]),
   );
-  const isCurrent = () => {
+  const isCurrent = useCallback(() => {
     if (
       !admission ||
       (hosted && admission.tripPrior !== (tripId || null)) ||
@@ -248,7 +248,24 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
     } catch {
       return false;
     }
-  };
+  }, [admission, hosted, tripId]);
+  const readTripTargets = useCallback(async () => {
+    if (!admission || !isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
+    // The composer opens on the same local discovery data as My Trips.
+    // A foreground refresh must not block an existing Trip from the picker.
+    const trips = await (admission.guest
+      ? admission.guest.trips.listTrips()
+      : listCaptureTripPriors(admission, { refresh: false }));
+    if (!isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
+    return trips;
+  }, [admission, isCurrent]);
+  const validateTripPrior = useCallback(async (id: string) => {
+    if (!admission || !isCurrent()) return false;
+    const trip = await (admission.guest
+      ? admission.guest.trips.getTrip(id)
+      : readCaptureTripPrior(id, admission));
+    return Boolean(trip) && isCurrent();
+  }, [admission, isCurrent]);
   // An unfocused transparent overlay must not leak stale admission copy behind its destination.
   if (overlay && !hosted && !focused) return <></>;
   const admitted = admission?.generation === generation && (!hosted || admission.tripPrior === (tripId || null));
@@ -309,20 +326,8 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
           } : undefined}
           tripName={admission.tripName}
           tripPrior={admission.tripPrior}
-          readTripTargets={async () => {
-            if (!isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
-            const trips = await (admission.guest
-              ? admission.guest.trips.listTrips()
-              : listCaptureTripPriors(admission));
-            if (!isCurrent()) throw new Error("CAPTURE_CONTEXT_STALE");
-            return trips;
-          }}
-          validateTripPrior={async (id) => {
-            if (!isCurrent()) return false;
-            return Boolean(await (admission.guest
-              ? admission.guest.trips.getTrip(id)
-              : readCaptureTripPrior(id, admission))) && isCurrent();
-          }}
+          readTripTargets={readTripTargets}
+          validateTripPrior={validateTripPrior}
           onReopenJob={hosted || admission.guest ? undefined : (id) => navigation.setParams({ jobId: id })}
           onOpenActivityJob={hosted ? (id) => {
             if (!isCurrent() || canUseHostedSource?.() === false) return;
