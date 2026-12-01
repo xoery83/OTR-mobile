@@ -21,6 +21,12 @@ it("discards ambiguous token input and leaves ordinary app routes alone", async 
   expect(capture).not.toHaveBeenCalled();
   expect(await redirectSystemPath({ path: "/my-trips", initial: true })).toBe("/my-trips");
 });
+it("routes another account to the account prompt without returning the original reference or token", async () => {
+  capture.mockClear().mockRejectedValueOnce(Error("GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED"));
+  const path = `otrmobile:///trip-invitations/link?tripId=${randomUUID()}&inviteId=${randomUUID()}&token=opaque`;
+  expect(await redirectSystemPath({ path, initial: false })).toBe("/trip-invitations/link?pending=account");
+  expect(capture).toHaveBeenCalledOnce();
+});
 it("sanitizes the two-slash native form and does not pass a relative URL bearer to the router", async () => {
   const tripId = randomUUID(), inviteId = randomUUID(), requestId = randomUUID();
   capture.mockClear().mockResolvedValueOnce({ requestId, tripId, inviteId });

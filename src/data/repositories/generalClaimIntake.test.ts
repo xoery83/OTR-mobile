@@ -17,7 +17,7 @@ async function fixture() {
   const input = { tripId: context.tripId, inviteId: randomUUID(), purpose: "PERSON_CLAIM" as const, token: "synthetic opaque bearer" };
   const open = () => createGeneralClaimIntake(storage, account, verify);
   return { context, rows, storage, verify, input, open, account,
-    switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
+    switch(nextAccountId = randomUUID()) { accountId = nextAccountId; advanceAccountGeneration(); } };
 }
 it("captures before login without authority and returns only references with a stable request ID across cold reopen", async () => {
   const f = await fixture(), c = f.open();
@@ -52,10 +52,15 @@ it("another normal account cannot read, rebind, verify or cancel retained privat
   const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
   await c.confirmAccount(f.context, ref.requestId); const before = [...f.rows];
   f.switch(); const other = await captureAccountRequestContext(f.context.tripId, f.account);
+  await expect(c.capture(f.input)).rejects.toThrow("GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED");
+  await expect(c.capture({ ...f.input, inviteId: randomUUID() })).rejects.toThrow("GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED");
   await expect(c.reference(other)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
   await expect(c.confirmAccount(other, ref.requestId)).rejects.toThrow("TARGET_CHANGED");
   await expect(c.verify(other)).rejects.toThrow(); await expect(c.cancel(other, ref.requestId)).rejects.toThrow();
   expect(f.verify).not.toHaveBeenCalled(); expect([...f.rows]).toEqual(before);
+  f.switch(f.context.accountId);
+  await expect(f.open().capture(f.input)).resolves.toEqual(ref);
+  await expect(f.open().continuationReference()).resolves.toEqual({ reference: ref, requiresAccountConfirmation: false });
 });
 it("rejects late verification after generation switch, cancellation, or mismatched server binding", async () => {
   for (const scenario of ["switch", "cancel", "server"] as const) {

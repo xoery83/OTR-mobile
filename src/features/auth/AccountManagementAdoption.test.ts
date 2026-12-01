@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
+  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), returnTo: undefined as string | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -50,8 +51,8 @@ vi.mock("react-native", () => ({
   ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
 }));
 vi.mock("expo-router", () => ({
-  router: { push: state.push },
-  useLocalSearchParams: () => ({}), useNavigation: () => ({ isFocused: () => true }),
+  router: { push: state.push, replace: state.replace },
+  useLocalSearchParams: () => ({ returnTo: state.returnTo }), useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect(effect: () => void | (() => void)) {
     const i = state.focusCursor++;
     const prior = state.focusDeps[i];
@@ -69,8 +70,10 @@ vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation, subscribeAccountGeneration: () => () => {},
 }));
-vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: async () => [] }));
-vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({ activateSession: state.activateSession }) }));
+vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: state.listAccounts }));
+vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({
+  activateSession: state.activateSession, switchAccount: state.switchAccount,
+}) }));
 vi.mock("@/data/auth/devAccountAuthentication", () => ({ authenticateDevAccount: vi.fn() }));
 vi.mock("@/data/auth/pendingGuestAdoption", () => ({ readPendingGuestAdoption: state.readPending }));
 vi.mock("@/features/auth/hostedSignIn", () => ({ hostedSignInEnabled: true, readSignIn: () => undefined, stageSignIn: state.stageSignIn, releaseSignIn: vi.fn() }));
@@ -102,10 +105,27 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.generation = 4;
+  state.returnTo = undefined;
+  state.listAccounts.mockResolvedValue([]);
   state.callbacks = [];
   state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.stubGlobal("__DEV__", false);
+});
+
+it.each([
+  ["/trip-invitations/link?pending=account", "/trip-invitations/link?pending=account"],
+  ["/trip-invitations/link?requestId=private", "/"],
+])("returns from an Account switch to %s only through an allowed route", async (returnTo, expected) => {
+  vi.stubGlobal("__DEV__", true);
+  state.returnTo = returnTo;
+  state.listAccounts.mockResolvedValue([{ userId: "remembered-account", active: false }]);
+  await loadFocused();
+  const row = render().find((node) => node.props.account?.userId === "remembered-account");
+  row.props.onPress();
+  await tick();
+  expect(state.switchAccount).toHaveBeenCalledExactlyOnceWith("remembered-account");
+  expect(state.replace).toHaveBeenCalledExactlyOnceWith(expected);
 });
 
 it.each([true, false])("rechecks original Guest recovery from Account (published=%s)", async (published) => {

@@ -623,7 +623,8 @@ function safeReturnPath(value?: string) {
   return value === "/expenses" ||
     value === "/trip" ||
     value === "/capture" ||
-    value === "/settings"
+    value === "/settings" ||
+    value === "/trip-invitations/link?pending=account"
     ? value
     : "/";
 }
