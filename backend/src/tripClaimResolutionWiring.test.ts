@@ -59,17 +59,43 @@ it("mounts preview, single submit and original recovery as distinct authority ca
   const submitPendingClaim = vi.fn(async () => ({ status: "DENIED" as const }));
   const recoverOperation = vi.fn(async () => ({ status: "ABSENT_UNCONFIRMED" as const }));
   const authority = { previewPendingClaim, submitPendingClaim, recoverOperation } as unknown as ClaimResolutionAuthority;
-  const handle = createDevBackendHandler({ gateway: gateway(), claimResolutionPort: authority });
+  const ensure = vi.fn(async () => ({
+    schemaId: "otr.auth.account-profile-bootstrap/1" as const, accountId, ready: true as const,
+  }));
+  const handle = createDevBackendHandler({
+    gateway: gateway(), claimResolutionPort: authority, accountProfileBootstrapPort: { ensure },
+  });
   const command = { kind: "SUBMIT_PENDING_CLAIM", operationId: randomUUID(), requestId, inviteId,
     requestedPersonId: randomUUID(), expectedRevision: null, expectedPreviewDigest: "a".repeat(64), explicitConsent: true };
   expect((await handle(request("POST", "/claim-requests/preview", { requestId, inviteId, requestedPersonId: command.requestedPersonId }))).status).toBe(404);
   expect(previewPendingClaim).toHaveBeenCalledOnce();
+  expect(ensure).not.toHaveBeenCalled();
   const submit = request("POST", "/claim-request-operations", command);
   submit.headers.set("Idempotency-Key", command.operationId);
   expect((await handle(submit)).status).toBe(403);
+  expect(ensure).toHaveBeenCalledExactlyOnceWith(accountId, "synthetic-normal", expect.any(AbortSignal));
+  expect(ensure.mock.invocationCallOrder[0]).toBeLessThan(submitPendingClaim.mock.invocationCallOrder[0]);
   expect(submitPendingClaim).toHaveBeenCalledExactlyOnceWith({ actorAccountId: accountId, tripId }, command);
   const recovery = request("POST", "/claim-request-operations/recovery", { operationId: command.operationId, requestId, intentDigest: "b".repeat(64) });
   recovery.headers.set("Idempotency-Key", command.operationId);
   expect((await handle(recovery)).status).toBe(202);
-  expect(recoverOperation).toHaveBeenCalledOnce(); expect(submitPendingClaim).toHaveBeenCalledOnce();
+  expect(recoverOperation).toHaveBeenCalledOnce();
+  expect(ensure).toHaveBeenCalledOnce();
+
+  ensure.mockRejectedValueOnce(new Error("profile storage is unavailable"));
+  const unavailable = request("POST", "/claim-request-operations", command);
+  unavailable.headers.set("Idempotency-Key", command.operationId);
+  expect((await handle(unavailable)).status).toBe(503);
+  expect(submitPendingClaim).toHaveBeenCalledOnce();
+
+  const resolveClaimRequest = vi.fn(async () => ({ status: "DENIED" as const }));
+  Object.assign(authority, { resolveClaimRequest });
+  const confirm = request("POST", "/claim-request-operations", {
+    kind: "RESOLVE_CLAIM_REQUEST", operationId: command.operationId, requestId,
+    expectedRevision: 1, decision: { kind: "CONFIRM" },
+  });
+  confirm.headers.set("Idempotency-Key", command.operationId);
+  expect((await handle(confirm)).status).toBe(403);
+  expect(resolveClaimRequest).toHaveBeenCalledOnce();
+  expect(ensure).toHaveBeenCalledTimes(2);
 });

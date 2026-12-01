@@ -5,6 +5,7 @@ import { definition } from "./__fixtures__/tripOrganizerPg";
 import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
 import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { tripGeneralInviteBoundary } from "./tripGeneralInviteHttp";
+import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
 import { composeClaimOriginPg, composeClaimResolutionPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
 
 const modulePath = process.env.OTR_R03_PGLITE_MODULE;
@@ -150,8 +151,24 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       if (!preview) throw Error("CLAIM_PREVIEW_REQUIRED");
       const submit = { ...selection, kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(),
         expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true as const };
-      const pending = await claims.submitPendingClaim(claimantScope, submit);
-      expect(pending).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
+      await admin();
+      await db.exec(`CREATE TABLE public.profiles(id uuid PRIMARY KEY);
+        INSERT INTO public.profiles SELECT user_id FROM public.journey_members WHERE user_id IS NOT NULL;
+        ALTER TABLE public.journey_members ADD CONSTRAINT journey_members_user_id_fkey
+          FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;`);
+      const claimResponse = await tripClaimResolutionBoundary(
+        new Request(`https://api.example.test/v2/trips/${trip}/claim-request-operations`, {
+          method: "POST", headers: { "Idempotency-Key": submit.operationId }, body: JSON.stringify(submit),
+        }),
+        { id: claimant, accountClass: "NORMAL_ACCOUNT" },
+        claims,
+        async () => {
+          await admin();
+          await db.query("INSERT INTO public.profiles(id) VALUES ($1) ON CONFLICT DO NOTHING", [claimant]);
+        },
+      );
+      expect(claimResponse.status).toBe(200);
+      expect(await claimResponse.json()).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
       await admin();
       expect((await db.query("SELECT revision FROM public.trip_claim_requests WHERE request_id=$1", [requestId])).rows)
         .toEqual([{ revision: 1 }]);

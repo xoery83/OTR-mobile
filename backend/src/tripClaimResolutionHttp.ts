@@ -24,6 +24,7 @@ export async function tripClaimResolutionBoundary(
   request: Request,
   user: AuthenticatedAccount,
   authority?: ClaimResolutionAuthority,
+  ensureClaimantProfile?: (signal: AbortSignal) => Promise<void>,
 ) {
   if (!isNormalAccount(user))
     return failure(403, "CLAIM_RESOLUTION_NORMAL_ACCOUNT_REQUIRED");
@@ -65,7 +66,14 @@ export async function tripClaimResolutionBoundary(
   if (!authority) return failure(503, "CLAIM_RESOLUTION_CLOSED");
   if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
   const scope = { actorAccountId: user.id, tripId: trip.data };
-  const adapter = createClaimResolutionAdapter(authority);
+  const adapter = createClaimResolutionAdapter(authority, ensureClaimantProfile && (async () => {
+    const profileBoundary = createRequestBoundary(15000, request.signal);
+    try {
+      await profileBoundary.run(() => ensureClaimantProfile(profileBoundary.signal));
+    } finally {
+      profileBoundary.close();
+    }
+  }));
   try {
     if (read && !preview && requestId?.success) {
       if (read[3] === "/create-person-context" || read[3] === "/provisional") {

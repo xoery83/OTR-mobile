@@ -264,3 +264,26 @@ it("only explicit own provisional denial is data, not missing scope, malformed g
   readProvisionalView.mockResolvedValueOnce({ ...value, access: "GRANTED" } as never);
   expect((await tripClaimResolutionBoundary(request(), user, port)).status).toBe(503);
 });
+
+
+it("stops before claim dispatch if the request disconnects during profile bootstrap", async () => {
+  const f = fixture();
+  const abort = new AbortController();
+  let started!: (signal: AbortSignal) => void;
+  const bootstrapStarted = new Promise<AbortSignal>((resolve) => { started = resolve; });
+  let finish!: () => void;
+  const bootstrapPending = new Promise<void>((resolve) => { finish = resolve; });
+  const request = new Request(post(), { signal: abort.signal });
+  const response = tripClaimResolutionBoundary(request, user, f.port, (signal) => {
+    started(signal);
+    return bootstrapPending;
+  });
+
+  const signal = await bootstrapStarted;
+  abort.abort();
+  expect((await response).status).toBe(503);
+  expect(signal.aborted).toBe(true);
+  finish();
+  await bootstrapPending;
+  expect(f.port.submitPendingClaim).not.toHaveBeenCalled();
+});
