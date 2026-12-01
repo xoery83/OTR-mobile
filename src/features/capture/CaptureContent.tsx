@@ -168,8 +168,8 @@ export function CaptureContent({
   const historyScope = historyTripId && model
     ? JSON.stringify([accountId, generation, historyTripId, model.batch.jobId, model.batch.batchId])
     : null;
-  const [historyAccess, setHistoryAccess] = useState<{ scope: string; denied: boolean }>();
   const historyView = useRef<{ scope: string; denied: boolean } | undefined>(undefined);
+  const [historyAccess, setHistoryAccess] = useState<{ view: NonNullable<typeof historyView.current>; denied: boolean }>();
   useEffect(() => {
     if (!historyScope || !accountId || !historyTripId) return;
     const view = { scope: historyScope, denied: false };
@@ -182,14 +182,14 @@ export function CaptureContent({
         const revoked = await reader.readRevokedTripIds({ accountId, generation });
         if (currentView() && revoked.has(historyTripId)) {
           view.denied = true;
-          setHistoryAccess({ scope: historyScope, denied: true });
+          setHistoryAccess({ view, denied: true });
         }
       } catch {
         // An unavailable local read is not a confirmed revocation.
       } finally {
         if (currentView()) setHistoryAccess((previous) =>
-          previous?.scope === historyScope && !previous.denied
-            ? previous : { scope: historyScope, denied: false },
+          previous?.view === view && !previous.denied
+            ? previous : { view, denied: false },
         );
       }
     };
@@ -203,10 +203,12 @@ export function CaptureContent({
       stop();
     };
   }, [accountId, generation, historyScope, historyTripId]);
-  const historyDenied = historyAccess?.scope === historyScope && historyAccess.denied;
-  const historyBlocked = !!historyScope && (historyAccess?.scope !== historyScope || historyDenied);
-  const historyEpoch = readEpoch.current;
   const owningHistoryView = historyView.current;
+  const historyQualified = historyAccess !== undefined && historyAccess.view === owningHistoryView &&
+    owningHistoryView.scope === historyScope;
+  const historyDenied = historyQualified && historyAccess.denied;
+  const historyBlocked = !!historyScope && (!historyQualified || historyDenied);
+  const historyEpoch = readEpoch.current;
   const historyAuthorized = () => !historyScope ||
     (!historyBlocked && owningHistoryView?.scope === historyScope && !owningHistoryView.denied &&
       historyView.current === owningHistoryView && historyEpoch === readEpoch.current &&
