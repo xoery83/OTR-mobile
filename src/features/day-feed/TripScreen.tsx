@@ -301,6 +301,7 @@ function TripContent({
     itemRevision: number;
   } | null>(null);
   const [homeSnapshot, setHomeSnapshot] = useState<SnapshotRead | null>(null);
+  const [accessLoss, setAccessLoss] = useState<{ tripId: string; generation: number } | null>(null);
   const home = params.view !== "day";
   const request = useRef(0);
   const requested = today
@@ -308,6 +309,7 @@ function TripContent({
     : params.view === "trips" || params.view === "create"
       ? ""
       : value(params.tripId);
+  const accessRevoked = accessLoss?.tripId === requested && accessLoss.generation === generation;
   const dayShell = useDayFeedShellState(JSON.stringify([requested, generation]));
   const dayFacts =
     dayTripFacts?.generation === generation && dayTripFacts.trip.id === requested
@@ -334,7 +336,7 @@ function TripContent({
     : null;
   const dayActive = !!requested && (today || params.view === "day");
   const leavingTrip = useRef(false);
-  usePreventRemove(!today && pathname === "/trip-home" && dayActive, ({ data }) => {
+  usePreventRemove(!accessRevoked && !today && pathname === "/trip-home" && dayActive, ({ data }) => {
     if (
       leavingTrip.current ||
       generation !== getAccountGeneration() ||
@@ -467,6 +469,7 @@ function TripContent({
           switchTrip(requested, captured);
         // The qualified Day read must not wait for the optional Home summary.
         setTrip(result);
+        setAccessLoss(null);
         setStatus(result.observed || result.localManual ? "READY" : "UNAVAILABLE");
         const restore = calendarRestore.current;
         if (restore?.tripId === requested && restore.generation === captured &&
@@ -513,8 +516,20 @@ function TripContent({
         if (getAccountGeneration() !== captured || ticket !== request.current) return;
         setStatus("READY");
       } else setStatus("READY");
-    } catch {
+    } catch (error) {
       if (getAccountGeneration() === captured && ticket === request.current) {
+        if (requested && error instanceof Error && error.message === "CORE_ACCESS_REVOKED") {
+          setAccessLoss({ tripId: requested, generation: captured });
+          setDayTripFacts(null);
+          setHomeSnapshot(null);
+          setHomeItem(null);
+          setLocalItem(null);
+          setPlanEdit(null);
+          setStayEdit(null);
+          setRentalEdit(null);
+          setTransportEdit(null);
+          setCalendarVisible(false);
+        }
         setTrip(null);
         setStatus("UNAVAILABLE");
       }
@@ -541,6 +556,7 @@ function TripContent({
   );
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       void Promise.resolve().then(load);
       if (requested) void refreshTripFromCloud(requested).catch(() => undefined);
       const sub = AppState.addEventListener("change", (state) => {
@@ -559,22 +575,32 @@ function TripContent({
             .catch(() => undefined);
         }
         if (
+          requested &&
           event.generation === generation &&
           generation === getAccountGeneration() &&
-          event.accountId === trip?.scope.accountId &&
-          requested &&
           (event.discoveryChanged || event.journeyIds.includes(requested))
         ) {
-          setRevision((value) => value + 1);
-          void load();
+          const refresh = () => {
+            if (!active || generation !== getAccountGeneration()) return;
+            setRevision((value) => value + 1);
+            void load();
+          };
+          if (foregroundAccountId) {
+            if (event.accountId === foregroundAccountId) refresh();
+          } else {
+            void readLocalTripPrincipal().then((principal) => {
+              if (principal?.kind === "ACCOUNT" && principal.accountId === event.accountId) refresh();
+            }).catch(() => undefined);
+          }
         }
       });
       return () => {
+        active = false;
         stopSync();
         request.current += 1;
         sub.remove();
       };
-    }, [load, generation, trip?.scope.accountId, requested]),
+    }, [load, generation, foregroundAccountId, requested]),
   );
   const open = (id: string) => {
     if (generation !== getAccountGeneration()) return;
@@ -1553,7 +1579,7 @@ function TripContent({
   );
   const readingOnly = dayActive && dayPastIntroduction && !dayShell.navigationVisible;
   useLayoutEffect(() => {
-    if (!dayActive || !navigation.isFocused()) return;
+    if (accessRevoked || !dayActive || !navigation.isFocused()) return;
     publishDayShellChrome(
       {
         tripId: requested,
@@ -1566,6 +1592,7 @@ function TripContent({
     );
     return () => publishDayShellChrome(null, dayChromeOwner);
   }, [
+    accessRevoked,
     dayActive,
     requested,
     generation,
@@ -1578,6 +1605,13 @@ function TripContent({
   ]);
   useLayoutEffect(() => {
     if (today && !dayActive) return;
+    if (accessRevoked) {
+      navigation.setOptions({
+        title: t("navigation.trip"), headerShown: true, headerTransparent: false,
+        headerTitle: undefined, gestureEnabled: true, fullScreenGestureEnabled: false,
+      });
+      return;
+    }
     const collapsedHome = immersiveHome && !heroBehindStatus;
     const blurHeader = dayActive && dayShell.navigationVisible;
     const nativeEdge =
@@ -1651,6 +1685,7 @@ function TripContent({
             ),
     });
   }, [
+    accessRevoked,
     navigation,
     appearance,
     params.importJobId,
@@ -2211,15 +2246,15 @@ function TripContent({
         />
       </>
     ) : null;
-  // Keep the requested Day shell while its local reader resolves; never paint the old Today root.
-  if (dayActive && !visibleTrip)
+  // A confirmed denial also retires retained Home and editor UI for this scope.
+  if (accessRevoked || (dayActive && !visibleTrip))
     return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]} {...daySwipeHandlers}>
+      <View style={[styles.root, { paddingTop: dayTopInset }]} {...(accessRevoked ? {} : daySwipeHandlers)}>
         <ThemedText
-          accessibilityRole={status === "UNAVAILABLE" ? "alert" : undefined}
+          accessibilityRole={accessRevoked || status === "UNAVAILABLE" ? "alert" : undefined}
           style={styles.meta}
         >
-          {t(status === "UNAVAILABLE" ? "dayFeed.unavailable" : "dayFeed.loading")}
+          {t(accessRevoked || status === "UNAVAILABLE" ? "dayFeed.unavailable" : "dayFeed.loading")}
         </ThemedText>
       </View>
     );
