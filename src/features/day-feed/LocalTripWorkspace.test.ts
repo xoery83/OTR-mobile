@@ -2544,6 +2544,30 @@ it("shows list skeleton before the first local read, not loading copy or an empt
   expect(state.nodes.some((n) => n.tripList)).toBe(false);
 });
 
+it("opens the original Account recovery when a cold Guest list is held", async () => {
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({
+    kind: "GUEST",
+    localId: "00000000-0000-4000-8000-000000000001",
+  });
+  vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
+  state.repo.mockRejectedValue(Error("GUEST_PUBLICATION_STATUS_REQUIRED"));
+  render();
+  await flush();
+  const html = render();
+  expect(html).toContain("auth.adoptionPending");
+  expect(html).not.toContain("myTrips.loadFailed");
+  expect(state.nodes.some((node) => node.tripList)).toBe(false);
+  vi.mocked(router.push).mockClear();
+  const openRecovery = button("auth.adoptionRetry").onPress;
+  openRecovery();
+  expect(router.push).toHaveBeenCalledExactlyOnceWith("/account");
+  state.focused = false;
+  openRecovery();
+  expect(router.push).toHaveBeenCalledOnce();
+  expect(state.repo).toHaveBeenCalledOnce();
+  expect(state.discovery).not.toHaveBeenCalled();
+});
+
 it("recovers a failed first list read with an explicit retry", async () => {
   state.repo.mockRejectedValueOnce(Error("READ_FAILED"));
   render();
