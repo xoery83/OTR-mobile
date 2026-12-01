@@ -56,6 +56,7 @@ export function createUniversalV3Execution(deps: {
   validateImage: Parameters<typeof prepareUniversalV3Materials>[2];
   extractPdf?: Parameters<typeof prepareUniversalV3Materials>[3];
   ordinaryProvider?: () => string | undefined;
+  accountMetered?: true;
   provision(
     scope: Scope,
     request: Request,
@@ -66,7 +67,7 @@ export function createUniversalV3Execution(deps: {
     selectProvider?(): Promise<z.infer<typeof universalContinuousSelectionSchema>>;
     persistence?: Pick<
       Persistence,
-      "gateway" | "connection" | "environment" | "costGuardEnabled" | "formScope"
+      "gateway" | "connection" | "environment" | "costGuardEnabled" | "accountScope"
     >;
   }>;
   send?: ReturnType<typeof createFlightHttpsSend>;
@@ -176,10 +177,17 @@ export function createUniversalV3Execution(deps: {
   return {
     read,
     ordinary: deps.ordinaryProvider !== undefined,
+    accountMetered: deps.accountMetered === true,
     acceptsIntake,
     async available(scope: Scope, request: Request) {
       const owner = await current(scope, request, true);
-      if (deps.ordinaryProvider) return acceptsIntake();
+      if (deps.ordinaryProvider && !acceptsIntake()) return false;
+      if (deps.accountMetered) {
+        if (!owner.ownership.assertFormBillingCurrent || !owner.ownership.selectProvider)
+          return false;
+        return Boolean((await owner.ownership.selectProvider()).priceScheduleId);
+      }
+      if (deps.ordinaryProvider) return true;
       await owner.ownership.selectProvider!();
       return true;
     },
@@ -206,23 +214,23 @@ export function createUniversalV3Execution(deps: {
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;
-      const formAssist = form !== undefined;
+      const metered = form !== undefined || deps.accountMetered === true;
       const { persistence } = owner.ownership;
       if (
-        formAssist &&
+        metered &&
         (previous?.task.work_disposition === "UNKNOWN" ||
           persistence?.costGuardEnabled !== true ||
           !owner.ownership.selectProvider ||
           !owner.ownership.assertFormBillingCurrent ||
-          !authorizeForm)
+          (form && !authorizeForm))
       )
         return;
-      const ordinaryProvider = formAssist ? undefined : deps.ordinaryProvider;
+      const ordinaryProvider = metered ? undefined : deps.ordinaryProvider;
       const assertCurrent = async () => {
         await owner.ownership.assertCurrent();
-        if (form) {
+        if (metered) {
           owner.ownership.assertFormBillingCurrent!();
-          await authorizeForm!(form);
+          if (form) await authorizeForm!(form);
           owner.ownership.assertFormBillingCurrent!();
         }
       };
@@ -242,9 +250,9 @@ export function createUniversalV3Execution(deps: {
         accountWork.delete(scope.accountId);
       };
       try {
-        if (formAssist) await assertCurrent();
+        if (metered) await assertCurrent();
         const selection = ordinaryProvider ? undefined : await owner.ownership.selectProvider!();
-        if (formAssist && !selection?.priceScheduleId) return;
+        if (metered && !selection?.priceScheduleId) return;
         const sources = await prepareUniversalV3Materials(
           retained.manifest,
           retained.readFile,
@@ -312,7 +320,7 @@ export function createUniversalV3Execution(deps: {
                 },
               });
             const priceSchedule = await lifecycle?.priceSchedule();
-            if (formAssist && !priceSchedule) throw Error("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
+            if (metered && !priceSchedule) throw Error("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
             const custody = lifecycle
               ? lifecycle.custody
               : ordinaryV3Custody(
@@ -508,9 +516,9 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   };
   // The retained reader only needs the authenticated, pinned store.
   const decodersReady = Boolean(providerKey()) && await universalV3DecodersPresent();
-  const readOnly = !decodersReady;
-  const formBilling = decodersReady ? config.formBilling : undefined;
-  const taskConnection = formBilling && createModelTaskPgConnection(formBilling.taskPg);
+  const accountBilling = decodersReady ? config.accountBilling : undefined;
+  const readOnly = !accountBilling;
+  const taskConnection = accountBilling && createModelTaskPgConnection(accountBilling.taskPg);
   const gateway = createSupabaseDevGateway({
     url: env.OTR_DEV_SUPABASE_URL!,
     publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
@@ -560,7 +568,8 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       stores,
       validateImage: normalizeUniversalV3Image,
       extractPdf: extractUniversalV3Pdf,
-      ordinaryProvider: () => decodersReady ? providerKey() : undefined,
+      ordinaryProvider: () => accountBilling ? providerKey() : undefined,
+      accountMetered: true,
       async provision(scope, request, write) {
         const token = /^Bearer ([^\s]+)$/i.exec(
           request.headers.get("Authorization") ?? "",
@@ -581,12 +590,9 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
           if (retained.ino !== before.ino || retained.dev !== before.dev)
             throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
         };
-        // The existing CP15 account grant alone does not bind the funded Trip.
-        if (!formBilling || !taskConnection || !write ||
-            formBilling.accountId !== scope.accountId || formBilling.tripId !== scope.tripId)
-          return { assertCurrent };
+        if (!accountBilling || !taskConnection || !write) return { assertCurrent };
         const assertBilling = () => {
-          formBilling.assertCurrent();
+          accountBilling.assertCurrent();
           if (
             closed || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3" ||
             env.OTR_DEV_UNIVERSAL_REMOTE_TRANSPORT !== "enabled" || !providerKey()
@@ -604,11 +610,11 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
             const raw = await universalProviderPgTransaction(taskConnection, true, async (lease) =>
               (await lease.query(
                 "SELECT public.universal_import_select_v3($1::uuid,$2::uuid,$3) AS selection",
-                [scope.accountId, scope.tripId, formBilling.integrationId],
+                [scope.accountId, scope.tripId, accountBilling.integrationId],
               )).rows[0]?.selection,
             scope);
             const selection = universalContinuousSelectionSchema.strip().parse(raw);
-            if (!selection.priceScheduleId || selection.integrationId !== formBilling.integrationId)
+            if (!selection.priceScheduleId || selection.integrationId !== accountBilling.integrationId)
               throw Error("UNIVERSAL_FORM_PRICE_UNAVAILABLE");
             return selection;
           },
@@ -616,10 +622,10 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
             connection: taskConnection,
             gateway: createUniversalTaskPersistenceGateway(
               taskConnection, scope.accountId, assertBillableActor,
-              { costGuardEnabled: true, assertOpen: assertBilling, formScope: scope },
+              { costGuardEnabled: true, assertOpen: assertBilling, accountScope: scope },
             ),
             costGuardEnabled: true,
-            formScope: scope,
+            accountScope: scope,
             environment: (key: string) => {
               assertBilling();
               return env[key];

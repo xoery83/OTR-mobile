@@ -9,21 +9,21 @@ export function isAiCostGuardEnabled(environment: (key: string) => string | unde
   );
 }
 
-export type UniversalFormScope = Readonly<{ accountId: string; tripId: string }>;
+export type UniversalAccountScope = Readonly<{ accountId: string; tripId: string }>;
 
 // The setting is transaction-local and only set by the trusted DEV provider process.
 export function universalProviderPgTransaction<T>(
   connection: CorePgConnection,
   costGuardEnabled: boolean,
   work: (lease: CorePgLease) => Promise<T>,
-  formScope?: UniversalFormScope,
+  accountScope?: UniversalAccountScope,
 ) {
   return universalPgTransaction(connection, async (lease) => {
-    if (formScope) {
+    if (accountScope) {
       if (!costGuardEnabled) throw Error("UNIVERSAL_FORM_REQUIRES_METERING");
       await lease.query(
-        "SELECT pg_catalog.set_config('otr.universal_v3_form_scope', $1, true), pg_catalog.set_config('otr.ai_cost_guard', 'on', true)",
-        [`${formScope.accountId}/${formScope.tripId}`],
+        "SELECT pg_catalog.set_config('otr.universal_v3_account_scope', $1, true), pg_catalog.set_config('otr.ai_cost_guard', 'on', true)",
+        [`${accountScope.accountId}/${accountScope.tripId}`],
       );
     }
     if (!costGuardEnabled)
@@ -39,7 +39,7 @@ export function createUniversalTaskPersistenceGateway(
   connection: CorePgConnection,
   accountId: string,
   assertCurrent: () => Promise<void>,
-  options: { costGuardEnabled: boolean; assertOpen(): void; formScope?: UniversalFormScope },
+  options: { costGuardEnabled: boolean; assertOpen(): void; accountScope?: UniversalAccountScope },
 ) {
   return createClosedPersistenceGateway({
     gatewayIdentity: "otr_external_integration_call_gateway",
@@ -75,7 +75,7 @@ export function createUniversalTaskPersistenceGateway(
         return (await lease.query(`SELECT public.${kind}($1::jsonb,$2::jsonb) AS value`, [
           JSON.stringify(context), JSON.stringify(command),
         ])).rows[0]?.value;
-      }, options.formScope);
+      }, options.accountScope);
     },
   });
 }

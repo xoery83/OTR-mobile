@@ -64,7 +64,17 @@ Beta and TestFlight remain **NO GO**.
   reopen. The current mixed-material and TYPE_SCOPED acceptance remains open
   pending its approved Provider scope.
 
-- **R22 metered form assistance (source candidate).** Ordinary P2–P5 forms
+- **R22/R23 default DEV Account metering (source candidate).** Ordinary V3
+  Form and Universal use the same existing CP15 Account allowance across
+  authorized Trips. The independent candidate removes manual default grants,
+  standing CREATE policy and the fixed Account/Trip mount. Active or expired
+  non-revoked legacy grants do not override the default. Explicit meter denial
+  and platform limits remain. Retained Universal results recheck Core Trip
+  access after loading. The production
+  catalog, priced configuration and complete ledger/Provider acceptance
+  still need verification. See [handoff](ops/dev-v3-account-budget-20261202/HANDOFF.md).
+
+- **R22 metered form assistance (PR64/66 baseline).** Ordinary P2–P5 forms
   use the existing metered V3 intake after a read-only capability check.
   Existing Task results bind the live form and draft digest. EDIT also
   checks the current Core Item revision, and retries read the original Task.

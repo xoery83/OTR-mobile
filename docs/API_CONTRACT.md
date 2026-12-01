@@ -57,10 +57,31 @@ retains its original identity without a second paid dispatch.
 
 The 1 December R22 binding and recovery contract remains applicable. Its exact
 Account/Trip billing mount and CP15 per-actor grant are historical rollout
-constraints superseded by this decision. The following candidate details
-describe the 1 December source, not the deployed state or the target policy.
+constraints superseded by this decision.
+
+## DEV V3 default Account AI budget candidate — 2 December 2026
+
+An authenticated normal Account can use ordinary V3 Form and Universal Import
+on Trips it may edit. Both use one configured Universal integration and the
+same CP15 Account/day, DEV/day and Provider limits. The pinned runtime needs
+the existing Model Task connection and a currently active priced scope.
+No Account/Trip allowlist or standing CREATE policy is needed. Explicit
+metering revocation, Trip denial, expiry and both existing shutdown controls
+still apply. No new ordinary V3 analysis falls back to an unmetered Provider.
+
+Expired and active legacy grants with `revoked=false` do not affect the
+ordinary default. An explicit `revoked=true` still blocks new paid work.
+Non-V3 admission and existing holds keep their original grant revision and
+foreign-key semantics.
+New default holds use revision zero and the same immutable hold, call, usage,
+and model-task ledger. Recovery reads original Tasks and receipts even after
+closing admission. After a default hold exists, restore compatible readers
+and keep the additive CP15 compatibility change; never delete ledger history.
 
 ## R22 metered form interpretation candidate — 1 December 2026
+
+The DEV default Account candidate above supersedes the PR64/66 per-Account and
+per-Trip mount. The form/result contract below remains the same.
 
 P2–P5 use the existing V3 intake with purpose FORM_ASSIST and an immutable
 form binding (family, Form Instance, draft digest, and CREATE or EDIT

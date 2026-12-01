@@ -190,19 +190,18 @@ it.each([
   ).toBe(false);
 });
 
-it("uses only the deliberate, hash-bound form billing config in ordinary v3", async () => {
+it("uses only the deliberate, hash-bound Account billing config in ordinary v3", async () => {
   const { readUniversalV3StoreConfig } = await import("./universalContinuousConfig");
   const config = configFixture();
-  const formBilling = {
-    accountId: randomUUID(), tripId: randomUUID(),
+  const accountBilling = {
     integrationId: config.integrationId, taskPg: config.taskPg,
   };
   for (const [extra, mode, expected] of [
     [{}, "host", false],
-    [{ formBilling: { integrationId: config.integrationId, taskPg: config.taskPg } }, "host", false],
-    [{ formBilling: { ...formBilling, integrationId: "invalid label" } }, "host", false],
-    [{ formBilling }, "bridge", false],
-    [{ formBilling }, "host", true],
+    [{ accountBilling: { ...accountBilling, accountId: randomUUID() } }, "host", false],
+    [{ accountBilling: { ...accountBilling, integrationId: "invalid label" } }, "host", false],
+    [{ accountBilling }, "bridge", false],
+    [{ accountBilling }, "host", true],
   ] as const) {
     const body = JSON.stringify({ ...config, ...extra });
     f.open.mockResolvedValueOnce({
@@ -218,7 +217,7 @@ it("uses only the deliberate, hash-bound form billing config in ordinary v3", as
       OTR_DEV_UNIVERSAL_RUNTIME_SHA256: createHash("sha256").update(body).digest("hex"),
     });
     expect(result.taskDatabase).toBe(config.taskDatabase);
-    if (expected) expect(result.formBilling).toMatchObject(formBilling);
-    else expect(result.formBilling).toBeUndefined();
+    if (expected) expect(result.accountBilling).toMatchObject(accountBilling);
+    else expect(result.accountBilling).toBeUndefined();
   }
 });

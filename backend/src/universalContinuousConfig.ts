@@ -218,9 +218,7 @@ export async function readUniversalV3StoreConfig(
   const billing = z.object({
     environment: z.literal("DEV"),
     project: z.literal("tuqigdxrvrerfewsxqgm"),
-    formBilling: z.strictObject({
-      accountId: z.uuid(),
-      tripId: z.uuid(),
+    accountBilling: z.strictObject({
       integrationId: universalContinuousConfigSchema.shape.integrationId,
       taskPg: universalFiniteConfigSchema.shape.taskPg,
     }),
@@ -229,11 +227,11 @@ export async function readUniversalV3StoreConfig(
     !mounted || !billing.success ||
     env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" ||
     env.OTR_DEV_SUPABASE_URL !== "https://tuqigdxrvrerfewsxqgm.supabase.co"
-  ) return { ...store, formBilling: undefined };
+  ) return { ...store, accountBilling: undefined };
   return {
     ...store,
-    formBilling: {
-      ...billing.data.formBilling,
+    accountBilling: {
+      ...billing.data.accountBilling,
       assertCurrent() { assertPinnedMount(env, mounted.stat, mounted.sha256); },
     },
   };
