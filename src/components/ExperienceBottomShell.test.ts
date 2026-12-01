@@ -157,7 +157,7 @@ type ShellElement = ReactElement<{
   children?: ReactNode;
   accessibilityLabel?: string;
   accessibilityHint?: string;
-  accessibilityState?: { selected?: boolean };
+  accessibilityState?: { selected?: boolean; disabled?: boolean };
   onPress?: () => void;
   style?: unknown;
 }>;
@@ -480,6 +480,23 @@ it("the qualified Updates fourth destination opens its actual route without chan
   expect(state.navigate).toHaveBeenCalledWith("/updates");
   expect(state.resume).not.toHaveBeenCalled();
   expect(state.setParams).not.toHaveBeenCalled();
+});
+
+it("puts the Updates read action in the right island, disabled until unread notices are available", () => {
+  const props = { visible: true, pathname: "/updates" };
+  const idle = pressables(ExperienceBottomShell(props));
+  expect(idle.at(-1)?.props.accessibilityLabel).toBe("updates.markAll");
+  expect(idle.at(-1)?.props.accessibilityState?.disabled).toBe(true);
+
+  const onPress = vi.fn();
+  const ready = pressables(ExperienceBottomShell({
+    ...props,
+    updatesAction: { disabled: false, onPress },
+  }));
+  expect(ready.at(-1)?.props.accessibilityState?.disabled).toBe(false);
+  ready.at(-1)?.props.onPress?.();
+  expect(onPress).toHaveBeenCalledOnce();
+  expect(ready.map((button) => button.props.accessibilityLabel)).not.toContain("actionIsland.startTrip");
 });
 
 it("Updates badge describes unread actionable aggregate cards without changing the owning route or bookmark", () => {

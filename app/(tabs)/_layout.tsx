@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { UpdatesActionContext, type UpdatesAction } from "@/features/updates/UpdatesActionContext";
 import { TripSearchEntry } from "@/features/trip-search/TripSearchEntry";
 import { Tabs, usePathname } from "expo-router";
 
@@ -13,11 +15,12 @@ export default function TabsLayout() {
   useUiLocale();
   const colors = useUiTheme();
   const pathname = usePathname();
-  return (
+  const [updatesAction, setUpdatesAction] = useState<UpdatesAction | null>(null);
+  const tabs = (
     <Tabs
       initialRouteName="trip"
       tabBar={() => (
-        <ExperienceBottomShell visible={bottomBarVisible(pathname)} pathname={pathname} />
+        <ExperienceBottomShell visible={bottomBarVisible(pathname)} pathname={pathname} updatesAction={updatesAction} />
       )}
       screenOptions={{
         tabBarActiveTintColor: colors.accent,
@@ -77,4 +80,5 @@ export default function TabsLayout() {
       />
     </Tabs>
   );
+  return <UpdatesActionContext.Provider value={setUpdatesAction}>{tabs}</UpdatesActionContext.Provider>;
 }

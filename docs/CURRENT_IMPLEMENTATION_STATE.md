@@ -1,5 +1,7 @@
 ## Beta Native handoff · 29 November 2026 NZDT
 
+- **Updates inbox.** The Updates tab reserves the right bottom action for marking the displayed unread notices, opens local search from the top toolbar, and keeps Unread only beside the category chips. Import batches open from their own notices, while the full Activity workspace stays in Documents. The Capture modal retains its own controls.
+
 - **Guest adoption recovery.** The Account panel uses the retained attempt’s cancellation eligibility from its first render. A stale Cancel action cannot cancel an ineligible attempt. Check status continues the existing attempt without creating a new one. The real v2 publication and immutable receipt acceptance still need end-to-end validation.
 
 - **Invitation transaction setup.** Claim and invitation transactions set both existing timeouts with `BEGIN` in one database round trip. Trip locking, permissions, operation receipts, rollback and unknown-commit recovery stay on the same lease. Isolated PostgreSQL verified fresh and prior-Origin General Invite paths. Shared DEV latency remains to be measured.

@@ -1,3 +1,4 @@
+import type { UpdatesAction } from "@/features/updates/UpdatesActionContext";
 import { openHostedTripCreate } from "@/features/day-feed/hostedTripCreate";
 import { releaseStartTrip, stageStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 import { releaseStaleHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
@@ -72,9 +73,11 @@ const Material = Glass ?? View;
 export function ExperienceBottomShell({
   visible,
   pathname,
+  updatesAction,
 }: {
   visible: boolean;
   pathname: string;
+  updatesAction?: UpdatesAction | null;
 }) {
   useUiLocale();
   const colors = useUiTheme();
@@ -224,6 +227,9 @@ export function ExperienceBottomShell({
   const tripList =
     pathname === "/trip" &&
     (!params.tripId || params.view === "trips" || params.view === "create");
+  const updates = pathname === "/updates";
+  const updatesDisabled = updatesAction?.disabled ?? true;
+  const updatesInk = updatesDisabled ? colors.textSecondary : colors.accent;
   const ledger = pathname.startsWith("/expenses") && Boolean(journeyId);
   const startTrip = () => {
     if (generation !== getAccountGeneration() || renderedTarget !== currentTarget.current)
@@ -522,7 +528,7 @@ export function ExperienceBottomShell({
             )}
           </NavigationMaterial>
         ) : null}
-        {!tripList && !ledger && contextualTripId ? (
+        {!tripList && !ledger && !updates && contextualTripId ? (
           <Material
             {...(Glass
               ? {
@@ -586,7 +592,7 @@ export function ExperienceBottomShell({
             />
           </Material>
         ) : null}
-        {tripList || ledger ? (
+        {tripList || ledger || updates ? (
           <Material
             {...(Glass
               ? {
@@ -606,10 +612,12 @@ export function ExperienceBottomShell({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t(
-                ledger ? "ledger.addExpense" : "actionIsland.startTrip",
+                updates ? "updates.markAll" : ledger ? "ledger.addExpense" : "actionIsland.startTrip",
               )}
+              disabled={updates && updatesDisabled}
+              accessibilityState={updates ? { disabled: updatesDisabled } : undefined}
               onPress={
-                ledger
+                updates ? updatesAction?.onPress : ledger
                   ? () => {
                       void openExpense();
                     }
@@ -617,7 +625,14 @@ export function ExperienceBottomShell({
               }
               style={styles.action}
             >
-              <AppIcon size={visual.bottomShell.icon} name="plus" color={colors.accent} />
+              {updates ? (
+                <View style={styles.doubleCheck}>
+                  <AppIcon size={visual.bottomShell.icon} name={{ ios: "checkmark", android: "check", web: "check" }} color={updatesInk} />
+                  <View style={styles.overlappingCheck}>
+                    <AppIcon size={visual.bottomShell.icon} name={{ ios: "checkmark", android: "check", web: "check" }} color={updatesInk} />
+                  </View>
+                </View>
+              ) : <AppIcon size={visual.bottomShell.icon} name="plus" color={colors.accent} />}
             </Pressable>
           </Material>
         ) : null}
@@ -678,6 +693,8 @@ const createStyles = (c: UiColors) =>
       borderWidth: StyleSheet.hairlineWidth,
       borderRadius: visual.radius.pill,
     },
+    doubleCheck: { flexDirection: "row", alignItems: "center" },
+    overlappingCheck: { marginLeft: -visual.space.card },
     action: {
       minWidth: visual.bottomShell.height,
       minHeight: visual.bottomShell.height,

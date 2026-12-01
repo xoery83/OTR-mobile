@@ -1,9 +1,11 @@
+import { UpdatesActionContext } from "./UpdatesActionContext";
 import { TripInvitationUpdates } from "@/features/people/TripInvitationUpdates";
 import { refreshTripInvitations } from "@/data/operations/tripInvitations";
 import { useSheetScrollDismissal } from "@/components/SheetHost";
 import { ImportUpdatesSection } from "./ImportUpdatesSection";
 import {
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -11,16 +13,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   useWindowDimensions,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { AppIcon } from "@/components/AppIcon";
 import {
   getAccountGeneration,
@@ -58,6 +60,7 @@ type OpenImport = (jobId: string, originGeneration: number, destination?: "REVIE
 
 type UpdatesInboxProps = {
   onOpenImport?: OpenImport;
+  navigationChrome?: boolean;
   bindRefresh?(refresh: (() => void) | null): void;
 };
 
@@ -68,7 +71,7 @@ export function UpdatesInboxScreen(props: UpdatesInboxProps = {}) {
   );
   return <UpdatesInboxContent key={generation} generation={generation} {...props} />;
 }
-function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesInboxProps & { generation: number }) {
+function UpdatesInboxContent({ generation, onOpenImport, bindRefresh, navigationChrome = false }: UpdatesInboxProps & { generation: number }) {
   const sheetScroll = useSheetScrollDismissal();
   const locale = useUiLocale();
   const bottomShellHeight = useBottomShellHeight();
@@ -101,6 +104,8 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
     },
     [],
   );
+  const bindAction = useContext(UpdatesActionContext);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [category, setCategory] = useState<UpdatesFilter["category"]>("ALL");
   const [unreadOnly, setUnreadOnly] = useState(false),
     [query, setQuery] = useState("");
@@ -297,11 +302,69 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
   const unread =
     intakeCards.filter((card) => card.unread && card.sourceState !== "UNAVAILABLE")
       .length ?? 0;
+  const markDisabled = !page || loading || busy || (!unread && !importUnread) || failed;
+  const markAll = () => {
+    if (markDisabled) return;
+    void operate(async (reader) => {
+      await importMark.current?.();
+      await reader.repository.markAllRead(filter, reader.context, {
+        presentationText,
+        ...(activityId ? { batchId: activityId } : {}),
+        notifications: intakeCards.map(({ notificationId, materialVersion }) => ({
+          notificationId,
+          materialVersion,
+        })),
+      });
+    });
+  };
+  const liveMark = useRef(markAll);
+  useLayoutEffect(() => { liveMark.current = markAll; });
+  useFocusEffect(useCallback(() => {
+    if (!navigationChrome || !bindAction) return;
+    bindAction({
+      disabled: markDisabled,
+      onPress: () => {
+        if (intent.current === renderedIntent) liveMark.current();
+      },
+    });
+    return () => bindAction(null);
+  }, [bindAction, markDisabled, navigationChrome, renderedIntent]));
+  const searchLabel = t(searchOpen ? "common.close" : "updates.search");
+  const searchIcon = searchOpen ? "xmark" : "magnifyingglass";
+  const toggleSearch = () => {
+    if (searchOpen) setQuery("");
+    setSearchOpen(!searchOpen);
+  };
   return (
     <SafeAreaView
       edges={bottomShellHeight ? ["left", "right"] : ["bottom", "left", "right"]}
       style={[styles.root, { paddingBottom: bottomShellHeight }]}
     >
+      {navigationChrome && (Platform.OS === "ios" ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon={searchIcon}
+            tintColor={colors.accent}
+            separateBackground
+            accessibilityLabel={searchLabel}
+            onPress={toggleSearch}
+          />
+        </Stack.Toolbar>
+      ) : (
+        <Stack.Screen options={{ headerRight: () => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searchLabel}
+            onPress={toggleSearch}
+            style={styles.searchAction}
+          >
+            <AppIcon
+              name={searchOpen ? { android: "close", web: "close" } : { android: "search", web: "search" }}
+              color={colors.accent}
+            />
+          </Pressable>
+        ) }} />
+      ))}
       <View style={styles.filters}>
         {activityId ? (
           <UiButton
@@ -333,27 +396,27 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
               onPress={() => setCategory(value)}
             />
           ))}
-        </ScrollView>
-        <View style={styles.unreadControl}>
-          <UiText style={styles.secondary}>{t("updates.unreadOnly")}</UiText>
-          <Switch
-            accessibilityLabel={t("updates.unreadOnly")}
-            value={unreadOnly}
-            onValueChange={setUnreadOnly}
-            trackColor={{ true: colors.accent }}
+          <UiChoiceChip
+            compact
+            label={t("updates.unreadOnly")}
+            selected={unreadOnly}
+            onPress={() => setUnreadOnly((value) => !value)}
           />
-        </View>
-        <UiTextInput
-          accessibilityLabel={t("updates.search")}
-          placeholder={t("updates.search")}
-          value={query}
-          onChangeText={setQuery}
-          maxLength={200}
-          autoCapitalize="none"
-          style={fontScale >= 2 ? {
-            minHeight: Math.ceil(visual.type.row.fontSize * fontScale) + 2 * visual.space.card,
-          } : undefined}
-        />
+        </ScrollView>
+        {!navigationChrome || searchOpen ? (
+          <UiTextInput
+            accessibilityLabel={t("updates.search")}
+            placeholder={t("updates.search")}
+            value={query}
+            autoFocus={navigationChrome}
+            onChangeText={setQuery}
+            maxLength={200}
+            autoCapitalize="none"
+            style={fontScale >= 2 ? {
+              minHeight: Math.ceil(visual.type.row.fontSize * fontScale) + 2 * visual.space.card,
+            } : undefined}
+          />
+        ) : null}
       </View>
       <ScrollView
         {...sheetScroll}
@@ -372,10 +435,6 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
           jobId={
             typeof params.activityJobId === "string" ? params.activityJobId : undefined
           }
-          onActivity={() => {
-            if (active.current && generation === getAccountGeneration())
-              router.push({ pathname: "/documents", params: { scope: "ACTIVITY" } });
-          }}
           refreshKey={refreshKey}
           otherRows={intakeCards.map((card) => ({
             batchId: card.batchId,
@@ -467,26 +526,11 @@ function UpdatesInboxContent({ generation, onOpenImport, bindRefresh }: UpdatesI
           />
         ) : null}
       </ScrollView>
-      <View style={styles.footer}>
-        <UiButton
-          label={t("updates.markAll")}
-          variant="secondary"
-          disabled={loading || busy || (!unread && !importUnread) || failed}
-          onPress={() =>
-            void operate(async (reader) => {
-              await importMark.current?.();
-              await reader.repository.markAllRead(filter, reader.context, {
-                presentationText,
-                ...(activityId ? { batchId: activityId } : {}),
-                notifications: intakeCards.map(({ notificationId, materialVersion }) => ({
-                  notificationId,
-                  materialVersion,
-                })),
-              });
-            })
-          }
-        />
-      </View>
+      {!navigationChrome ? (
+        <View style={styles.footer}>
+          <UiButton label={t("updates.markAll")} variant="secondary" disabled={markDisabled} onPress={markAll} />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -495,12 +539,6 @@ const createStyles = (c: UiColors) =>
     root: { flex: 1, backgroundColor: c.background },
     filters: { padding: visual.space.page, gap: visual.space.heading },
     categories: { gap: visual.space.heading },
-    unreadControl: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      minHeight: 44,
-    },
     list: { flex: 1, backgroundColor: c.background },
     content: { paddingHorizontal: visual.space.page, gap: visual.space.card },
     secondary: { ...visual.type.meta, color: c.textSecondary },
@@ -516,5 +554,6 @@ const createStyles = (c: UiColors) =>
     rowCopy: { flex: 1, gap: visual.space.heading },
     summary: { ...visual.type.row, color: c.textPrimary },
     unread: { fontWeight: visual.type.action.fontWeight },
+    searchAction: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
     footer: { padding: visual.space.page },
   });

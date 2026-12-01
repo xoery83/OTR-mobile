@@ -26,6 +26,8 @@ const s = vi.hoisted(() => ({
   fontScale: 1,
   bottomShellHeight: 0,
   params: {} as Record<string, string>,
+  bindAction: vi.fn(),
+  platform: "ios",
 }));
 vi.mock("@/features/people/TripInvitationUpdates", () => ({ TripInvitationUpdates: "TripInvitationUpdates" }));
 vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitations: async () => undefined }));
@@ -33,6 +35,7 @@ const same = (a: any[], b: any[]) =>
   a?.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
+  useContext: () => s.bindAction,
   useSyncExternalStore: (_: unknown, snapshot: () => unknown) => snapshot(),
   useState: (initial: any) => {
     const i = s.cursor++;
@@ -58,9 +61,9 @@ vi.mock("react", async (original) => ({
     if (!s.slots[i] || !same(s.slots[i].deps, deps)) s.slots[i] = { value, deps };
     return s.slots[i].value;
   },
-  useLayoutEffect: (callback: () => any, deps: any[]) => {
+  useLayoutEffect: (callback: () => any, deps?: any[]) => {
     const i = s.cursor++;
-    if (!s.slots[i] || !same(s.slots[i].deps, deps)) {
+    if (!deps || !s.slots[i] || !same(s.slots[i].deps, deps)) {
       s.slots[i]?.cleanup?.();
       s.slots[i] = { deps, cleanup: callback() };
     }
@@ -68,6 +71,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("@/components/SheetHost", () => ({ useSheetScrollDismissal: () => ({}) }));
 vi.mock("expo-router", () => ({
+  Stack: { Screen: "StackScreen", Toolbar: Object.assign(() => null, { Button: "ToolbarButton" }) },
   router: { push: s.push, setParams: vi.fn() },
   useLocalSearchParams: () => s.params,
   useFocusEffect: (callback: () => any) => {
@@ -82,6 +86,7 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("react-native", () => ({
+  Platform: { get OS() { return s.platform; } },
   View: "View",
   ScrollView: "Scroll",
   Pressable: "Row",
@@ -144,10 +149,12 @@ beforeEach(() => {
   s.slots = [];
   s.cursor = 0;
   s.fontScale = 1;
+  s.platform = "ios";
   s.bottomShellHeight = 0;
   s.params = {};
   s.queued = [];
   key = null;
+  s.bindAction.mockReset();
   s.open.mockReset();
   s.push.mockReset();
   s.trip = { tripId: randomUUID(), generation: getAccountGeneration() };
@@ -180,6 +187,38 @@ async function setup(withFailure = true) {
   await flush();
   return { f, submissions, source, repository, context, request };
 }
+it("uses the tab toolbar for search and the bottom shell for marking the displayed notices", async () => {
+  await setup();
+  const props = { navigationChrome: true };
+  let node = render(props);
+  expect(nodes(node, "Input")).toHaveLength(0);
+  expect(button(node, t("updates.markAll"))).toBeUndefined();
+  expect(nodes(node, ImportUpdatesSection)[0]?.onActivity).toBeUndefined();
+  expect(s.bindAction.mock.lastCall?.[0]?.disabled).toBe(false);
+
+  const search = nodes(node, "ToolbarButton")[0];
+  expect(search.icon).toBe("magnifyingglass");
+  search.onPress();
+  node = render(props);
+  expect(nodes(node, "Input")).toHaveLength(1);
+  const close = nodes(node, "ToolbarButton")[0];
+  expect(close.icon).toBe("xmark");
+  close.onPress();
+  expect(nodes(render(props), "Input")).toHaveLength(0);
+});
+
+it("opens search from the Android header using a supported symbol", async () => {
+  s.platform = "android";
+  await setup();
+  const props = { navigationChrome: true };
+  const node = render(props);
+  expect(nodes(node, "ToolbarButton")).toHaveLength(0);
+  const search = nodes(node, "StackScreen")[0].options.headerRight();
+  expect(nodes(search, "Icon")[0].name.android).toBe("search");
+  search.props.onPress();
+  expect(nodes(render(props), "Input")).toHaveLength(1);
+});
+
 it("loads actual owning personal notices without marking read and formats persisted seconds", async () => {
   const data = await setup();
   const node = render();
@@ -213,7 +252,7 @@ it("query/category/unread Mark All passes the exact current filter and never res
     .onPress();
   render();
   await flush();
-  nodes(render(), "Switch")[0].onValueChange(true);
+  nodes(render(), "Chip").find((item) => item.label === t("updates.unreadOnly")).onPress();
   render();
   await flush();
   nodes(render(), "Input")[0].onChangeText("EMPTY_PAYLOAD");
@@ -421,6 +460,7 @@ it("keeps the Updates search editable as the input grows and returns to its defa
   expect(input().style.minHeight).toBeGreaterThan(52);
   expect(input().value).toBe("QA");
   s.fontScale = 1;
+  s.platform = "ios";
   s.params = {};
   expect(input().style).toBeUndefined();
   expect(input().value).toBe("QA");

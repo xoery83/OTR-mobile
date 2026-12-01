@@ -11,7 +11,7 @@ export default function UpdatesRoute() {
     <>
       <Stack.Screen options={{ title: t("updates.title") }} />
       <GlobalMenu module="UPDATES" nativeToolbar />
-      <UpdatesInboxScreen />
+      <UpdatesInboxScreen navigationChrome />
     </>
   );
 }
