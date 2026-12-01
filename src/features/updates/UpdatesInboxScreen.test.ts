@@ -240,6 +240,48 @@ it("marks only the current search results through the bottom-shell action", asyn
   expect(s.bindAction.mock.lastCall?.[0]?.disabled).toBe(false);
 });
 
+it.each(["search", "batch", "job"])("stops the active mark action when the %s changes during the Import write", async (scope) => {
+  const data = await setup();
+  const props = { navigationChrome: true };
+  if (scope !== "search") {
+    s.params = {
+      activityId: data.request.batchId,
+      activityJobId: data.request.jobId,
+      originGeneration: String(data.context.generation),
+    };
+  }
+  let node = render(props);
+  nodes(node, "ToolbarButton")[0].onPress();
+  await flush();
+  node = render(props);
+  let finishImport!: () => void;
+  const markImport = vi.fn(() => new Promise<void>((resolve) => { finishImport = resolve; }));
+  nodes(node, ImportUpdatesSection)[0].onReadControls(1, markImport, 1);
+
+  render(props);
+  s.bindAction.mock.lastCall?.[0].onPress();
+  expect(markImport).toHaveBeenCalledOnce();
+  if (scope === "search") {
+    nodes(render(props), "Input")[0].onChangeText("no-matching-notice");
+  } else {
+    s.params = {
+      ...s.params,
+      activityId: scope === "batch" ? "different-batch" : data.request.batchId,
+      activityJobId: "different-job",
+    };
+  }
+  render(props);
+  await flush();
+
+  finishImport();
+  await flush();
+  const unread = await data.repository.list(
+    { category: "ALL", unreadOnly: true, query: "", currentTripId: null },
+    data.context,
+  );
+  expect(unread.cards.map((card) => card.jobId)).toEqual([data.request.jobId]);
+});
+
 it("opens search from the Android header using a supported symbol", async () => {
   s.platform = "android";
   await setup();

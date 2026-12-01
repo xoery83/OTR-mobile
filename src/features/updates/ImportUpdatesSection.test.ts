@@ -19,7 +19,9 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useEffect: (effect: () => void) => { fixture.observeControls = effect; },
+  useLayoutEffect: (effect: () => void, dependencies?: readonly unknown[]) => {
+    if (!dependencies) fixture.observeControls = effect;
+  },
   useState: (initial: unknown) => {
     const slot = fixture.stateSlot++;
     return [
@@ -76,7 +78,7 @@ function render(
     at: string;
     content: ReturnType<typeof createElement>;
   }[] = [],
-  onReadControls?: (count: number, mark: () => Promise<void>) => void,
+  onReadControls?: (count: number, mark: (isCurrent: () => boolean) => Promise<void>) => void,
 ) {
   fixture.stateSlot = 0;
   return renderToStaticMarkup(
@@ -252,15 +254,15 @@ it("does not let a mark control from the previous focus use a newer request tick
   fixture.localJobs = [];
   fixture.markRead.mockClear();
   fixture.read.mockImplementation(async () => {});
-  let mark!: () => Promise<void>;
+  let mark!: (isCurrent: () => boolean) => Promise<void>;
   render("", [], (_count, action) => { mark = action; });
   fixture.observeControls!();
   const blur = fixture.focus!();
-  await mark();
+  await mark(() => true);
   expect(fixture.markRead).toHaveBeenCalledTimes(1);
   blur();
   const done = fixture.focus!();
-  await mark();
+  await mark(() => true);
   expect(fixture.markRead).toHaveBeenCalledTimes(1);
   done();
   fixture.read.mockReset();
@@ -279,14 +281,33 @@ it("retires progressive row controls when their own read fails", async () => {
       failRead = () => reject(new Error("Unavailable"));
     });
   });
-  let mark!: () => Promise<void>;
+  let mark!: (isCurrent: () => boolean) => Promise<void>;
   render("", [], (_count, action) => { mark = action; });
   fixture.observeControls!();
   const blur = fixture.focus!();
   expect(fixture.observations.at(-1)).toMatchObject({ ticket: 1, settled: false });
   failRead();
   await vi.waitFor(() => expect(fixture.observations.at(-1)).toBeNull());
-  await mark();
+  await mark(() => true);
   expect(fixture.markRead).not.toHaveBeenCalled();
+  blur();
+});
+
+
+it("stops an Import batch mark between notices when the parent search changes", async () => {
+  fixture.cards = ["first", "second"].map((id) => ({
+    id, state: "RESULTS_READY", updatedAt: "2026-11-01T19:38:42Z",
+  }));
+  fixture.localJobs = [];
+  fixture.markRead.mockClear();
+  fixture.read.mockImplementationOnce(async () => {});
+  let active = true;
+  fixture.markRead.mockImplementationOnce(async () => { active = false; });
+  let mark!: (isCurrent: () => boolean) => Promise<void>;
+  render("", [], (_count, action) => { mark = action; });
+  fixture.observeControls!();
+  const blur = fixture.focus!();
+  await mark(() => active);
+  expect(fixture.markRead).toHaveBeenCalledOnce();
   blur();
 });
