@@ -14,7 +14,7 @@ import type {
   CaptureJobReadModel,
   SubmissionRequest,
 } from "@/domain/capture/captureSubmission";
-import type { createCaptureSubmissionRepository } from "@/data/repositories/captureSubmissionRepository";
+import type { CaptureRecoveryScope, createCaptureSubmissionRepository } from "@/data/repositories/captureSubmissionRepository";
 
 export type CaptureSubmissionMaterial =
   CaptureSelection | StagedCaptureText | StagedCapturePaste;
@@ -43,7 +43,7 @@ export function createCaptureSubmissionSession(dependencies: {
       onProgress: (model: CaptureJobReadModel) => void,
       tripPrior: string | null = null,
       continuesFromInputId: string | null = null,
-      acquisitionCurrent?: () => boolean,
+      recovery?: CaptureRecoveryScope,
     ) {
       if (running) return running;
       if (!frozen) {
@@ -127,7 +127,7 @@ export function createCaptureSubmissionSession(dependencies: {
         });
       }
       running = frozen.then(({ context, request, sources }) => {
-        if (acquisitionCurrent && !acquisitionCurrent())
+        if (recovery && !recovery.isCurrent())
           throw new Error("Capture recovery acquisition closed");
         return dependencies.repository.submit(
           request,
@@ -138,6 +138,7 @@ export function createCaptureSubmissionSession(dependencies: {
           },
           context,
           dependencies.lineageRevisions,
+          recovery,
         );
       });
       running
@@ -180,8 +181,10 @@ export function createCaptureRecoveryAction(
     run(
       onProgress: (model: CaptureJobReadModel) => void,
       acquisitionCurrent: () => boolean = () => true,
+      recoveryTripId?: string,
     ) {
       if (running) return running;
+      const recovery = recoveryTripId ? { tripId: recoveryTripId, isCurrent: acquisitionCurrent } : undefined;
       running = (async () => {
         const assertAcquisition = () => {
           if (!acquisitionCurrent()) throw new Error("Capture recovery acquisition closed");
@@ -191,7 +194,7 @@ export function createCaptureRecoveryAction(
         await assertAccountRequestContext(context, dependencies.getActiveUserId);
         assertAcquisition();
         // A recovery submission keeps its original request even when no ACK was received.
-        if (session) return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, acquisitionCurrent);
+        if (session) return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, recovery);
         const job = await dependencies.repository.reopen(jobId, context);
         assertAcquisition();
         const item = job.inputs.find((i) => i.id === inputId);
@@ -235,6 +238,7 @@ export function createCaptureRecoveryAction(
             expectedRevision,
             () => dependencies.open(selections[0]),
             context,
+            recovery,
           );
         // Retain the original passive context, never the currently open route's Trip.
         retainedTripPrior = job.batch.context.tripPrior?.id ?? null;
@@ -244,7 +248,7 @@ export function createCaptureRecoveryAction(
           context,
           lineageRevisions: { [inputId]: expectedRevision },
         });
-        return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, acquisitionCurrent);
+        return session.submit(retainedSelections, onProgress, retainedTripPrior, inputId, recovery);
       })();
       running
         .finally(() => {

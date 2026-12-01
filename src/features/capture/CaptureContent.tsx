@@ -163,7 +163,7 @@ export function CaptureContent({
   const current = () => active.current && isCurrent();
   const generation = getAccountGeneration();
   const historyTripId = accountId && reopening && !attempted && !localScope && model?.batch.accountId === accountId
-    ? model?.batch.context.tripPrior?.id ?? model?.assignedTripId
+    ? model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined
     : undefined;
   const historyScope = historyTripId && model
     ? JSON.stringify([accountId, generation, historyTripId, model.batch.jobId, model.batch.batchId])
@@ -411,7 +411,7 @@ export function CaptureContent({
         if (historyCurrent()) progress(value);
       };
       const result = historyScope
-        ? await action.run(showProgress, historyCurrent)
+        ? await action.run(showProgress, historyCurrent, historyTripId)
         : await action.run(progress);
       recoveryActions.current.delete(inputId);
       showProgress(result);
