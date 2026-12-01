@@ -392,14 +392,14 @@ export function CaptureProgress({
               ))}
             </View>
           ) : null}
-          {!canSelectV3 || detailsOpen || showLegacyPhotoReview ? (
+          {historical || !canSelectV3 || detailsOpen || showLegacyPhotoReview ? (
             <>
               <UiText accessibilityRole="header" style={styles.copy}>
                 {t("capture.ai.originals")}
               </UiText>
               {activity.currentInputs.map((item) => {
                 const input = model?.inputs.find(({ id }) => id === item.inputId);
-                const captureId = input?.state === "ACCEPTED" && (localOnly || input.kind === "TEXT")
+                const captureId = input?.state === "ACCEPTED"
                   ? input.captureId : undefined;
                 return (
                   <View key={item.inputId} style={styles.fact}>

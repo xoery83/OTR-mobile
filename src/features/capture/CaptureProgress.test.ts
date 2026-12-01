@@ -217,6 +217,20 @@ it("opens locally saved photo and text originals without mounting a processing p
   expect(renderToStaticMarkup(view)).toContain(originalText);
   await buttons[1].onPress();
   expect(open).toHaveBeenCalledWith(model.inputs[1].captureId, undefined);
+
+  const tripId = randomUUID();
+  state.detailsOpen = false;
+  state.buttons = [];
+  renderToStaticMarkup(createElement(CaptureProgress, {
+    ...view.props,
+    historical: true,
+    localOnly: false,
+    model: { ...model, assignedTripId: tripId },
+  }));
+  const history = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
+  expect(history).toHaveLength(2);
+  await history[1].onPress();
+  expect(open).toHaveBeenLastCalledWith(model.inputs[1].captureId, tripId);
 });
 it("shows a local partial result and C4 event without granting Review", async () => {
   state.detailsOpen = true;
