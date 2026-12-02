@@ -27,6 +27,11 @@
   item can reopen for editing when its pending commands replay locally.
   This retains the original request through an unknown outcome. Real devices
   and Shared DEV still require acceptance.
+- The same exact Core predecessor applies to standard P3 stay, P4 rental
+  and P5 transport item edits. On a device with an accepted item but no local
+  Create history, the editor can retain another edit after replaying the
+  preceding local command. Room and rental details, transport endpoints and
+  notes keep their existing business contracts. Formal DEV verification remains open.
 - The normal Core worker binds its active queue claim and exact intent before
   POST. Cold restart resumes an interrupted dispatch through the original
   receipt. Interruption during the preflight can continue with the original

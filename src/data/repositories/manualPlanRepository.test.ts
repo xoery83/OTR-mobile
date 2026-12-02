@@ -2236,10 +2236,15 @@ it.each(["CONFLICT", "REVIEW"] as const)(
   },
 );
 
-it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN after SQLite reopen", async () => {
-  const f = await acceptedPlanFixture(false, false, "P1", true);
+it.each(["P1", "P3", "P4"] as const)("fresh accepted %s keeps successive same-item edits and the original UNKNOWN after SQLite reopen", async (family) => {
+  const f = await acceptedPlanFixture(false, false, family, true);
   forgetSyntheticItemHistory(f);
-  const originalRepo = f.repo();
+  const makeRepo = () => family === "P3"
+    ? createManualStayRepository(f.coreDatabase, f.identity, f.core)
+    : family === "P4"
+      ? createManualRentalRepository(f.coreDatabase, f.identity, f.core)
+      : f.repo();
+  const originalRepo = makeRepo();
   const draft = await originalRepo.read(f.tripId, f.itemId, f.revision);
   const { operationIds: [original] } = await originalRepo.save(draft, {
     ...draft.fields, title: "First local title",
@@ -2253,7 +2258,7 @@ it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN 
   const row = f.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?");
   let parent = original;
   for (const title of ["Second local title", "Third local title"]) {
-    const repo = f.repo();
+    const repo = makeRepo();
     const next = await repo.read(f.tripId, f.itemId);
     const { operationIds: [child] } = await repo.save(next, { ...next.fields, title });
     expect(row.get(child)).toMatchObject({
@@ -2262,7 +2267,7 @@ it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN 
     });
     parent = child;
   }
-  expect((await f.repo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
+  expect((await makeRepo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
 });
 
 it.each(["BEFORE_POST", "AFTER_POST"] as const)(

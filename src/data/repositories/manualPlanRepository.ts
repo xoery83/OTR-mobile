@@ -487,14 +487,15 @@ export function createManualItemRepository(
             snapshot.cert &&
             ((await hasAcceptedItemCreate(database, context, itemId!, family)) ||
               (await hasFreshAcceptedItem(database, core, context, itemId!, (command) =>
-                (family === "P1" || family === "P6") &&
                 snapshot.replayedManualItemOperationIds.has(command.operationId) &&
                 ([
                   "SET_ITEM_TEXT",
                   "SET_ITEM_SCHEDULE",
-                  "SET_ITEM_PLACE",
                   "SET_ITEM_PARTICIPATION",
                 ].includes(command.command) ||
+                  (family !== "P4" && command.command === "SET_ITEM_PLACE") ||
+                  (family === "P3" && command.command === "SET_STAY_DETAILS") ||
+                  (family === "P4" && command.command === "SET_RENTAL_DETAILS") ||
                   (family === "P6" && command.command === "SET_ACTIVITY_DETAILS")),
               )))
           )
@@ -1116,9 +1117,7 @@ export function createManualItemRepository(
           })),
         );
         let graph = snapshot.graph;
-        let predecessor = family === "P1" || family === "P6"
-          ? snapshot.predictedManualItemOperationIds.get(draft.itemId)
-          : undefined;
+        let predecessor = snapshot.predictedManualItemOperationIds.get(draft.itemId);
         const dependencies = new Map<string, string>();
         const commands = payloads.map((p, i) => {
           const revision =
@@ -1168,7 +1167,7 @@ export function createManualItemRepository(
             true,
           );
           graph = predicted.graph;
-          if (family === "P1" || family === "P6") {
+          if (target.kind === "ITEM") {
             if (predecessor) dependencies.set(command.operationId, predecessor);
             if (predicted.changed.some(({ kind, id }) => kind === "ITEM" && id === draft.itemId))
               predecessor = command.operationId;
