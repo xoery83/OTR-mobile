@@ -26,6 +26,9 @@
   and an authentication pause retains it for the next authenticated run.
   SQLite tests cover both Trip origins, exact original receipt keys and zero
   new submits. The reported iPhone operations still need exact binding.
+  This P1 recovery selects its own commands before validating their queue
+  bindings. Attempted document and instruction commands in the same Trip
+  stay in their owning queues while the original P1 receipt is verified.
 - An already-attempted UNKNOWN manual Item edit can reach its original
   receipt when the accepted Item is temporarily unavailable to the local
   Trip wake. A failed fresh Trip readback after its original Create completed

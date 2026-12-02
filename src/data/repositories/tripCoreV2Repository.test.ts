@@ -1888,6 +1888,52 @@ it("recovers accepted P1 through readonly same-operation receipt and verified co
     }),
   ).toEqual({ recovered: 0 });
 });
+it.each(["manual document", "imported document", "stay instruction"] as const)(
+  "recovers the original P1 without touching a queued %s",
+  async (other) => {
+    const f = await lostP1RecoveryFixture();
+    const digest = "a".repeat(64);
+    const document = localImportDocumentId(account, trip, digest);
+    const command = other === "stay instruction" ? p3InstructionCommands().append : {
+      ...sparse(),
+      command: "CREATE_DOCUMENT_METADATA",
+      target: { kind: "DOCUMENT", id: document },
+      baseVector: [{ kind: "DOCUMENT", id: document, revision: null }],
+      admission: {
+        mode: other === "imported document" ? "IMPORT" : "MANUAL",
+        sourceIntentId: null,
+        policyVersion: null,
+      },
+      payload: { title: "Original.pdf", media_type: "application/pdf", sha256: digest, byte_size: 16 },
+    };
+    await f.repo.enqueue(f.ctx, command);
+    f.sql.prepare("UPDATE trip_core_pending_intents SET created_at=? WHERE operation_id=?")
+      .run("2026-10-11T00:00:00Z", command.operationId);
+    f.sql.prepare(
+      "UPDATE sync_operations SET status='RETRYABLE',attempt_count=1,next_attempt_at=?,failure_category='UNKNOWN' WHERE id=?",
+    ).run(f.due, command.operationId);
+    const readOtherQueueRow = () => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?")
+      .get(command.operationId);
+    const readOtherIntent = () => f.sql.prepare("SELECT * FROM trip_core_pending_intents WHERE operation_id=?")
+      .get(command.operationId);
+    const originalQueueRow = readOtherQueueRow(), originalIntent = readOtherIntent();
+    const transport = {
+      receipt: vi.fn(f.transport.receipt),
+      collection: vi.fn(f.transport.collection),
+    };
+    expect(await f.repo.recoverP1Receipts(f.ctx, transport)).toEqual({ recovered: 1 });
+    expect(transport.receipt).toHaveBeenCalledExactlyOnceWith(f.ctx, f.command.operationId);
+    expect(transport.collection).toHaveBeenCalledOnce();
+    const p1Queue = f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
+      .get(f.command.operationId);
+    expect(p1Queue).toEqual({ status: "COMPLETED" });
+    expect((await f.repo.readGraph(f.ctx)).itinerary_events)
+      .toContainEqual(expect.objectContaining({ id: item, experience_family: "P1" }));
+    expect(readOtherQueueRow()).toEqual(originalQueueRow);
+    expect(readOtherIntent()).toEqual(originalIntent);
+  },
+);
+
 it("missing or status-only P1 receipt never changes future business retry or submits", async () => {
   for (const projection of [
     null,
