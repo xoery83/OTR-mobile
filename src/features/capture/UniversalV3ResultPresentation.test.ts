@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { UniversalV3ResultPresentation } from "./UniversalV3ResultPresentation";
 import { setUiLocale, t } from "@/ui/locale";
+import { uiPalette } from "@/ui/palette";
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
 const h = vi.hoisted(() => ({ buttons: new Map<string, any>(), recovery: false }));
 vi.mock("react", async (original) => ({
@@ -11,14 +12,15 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   View: "div",
-  ActivityIndicator: () => createElement("span", {}, "loading-spinner"),
+  ActivityIndicator: ({ color }: { color: string }) =>
+    createElement("span", { "data-color": color }, "loading-spinner"),
   Pressable: "button",
   StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => uiPalette("light") }));
 vi.mock("@/ui/controls", () => ({
-  UiText: (p: any) => createElement("span", {}, p.children),
+  UiText: (p: any) => createElement("span", { "data-color": p.style?.at?.(-1)?.color }, p.children),
   UiButton: (p: any) => {
     h.buttons.set(p.label, p);
     return createElement("button", {}, p.label);
@@ -141,7 +143,11 @@ it("shows only the numbered steps and active spinner during live recognition", (
     }),
   );
   expect(html).toContain(t("capture.steps.current"));
-  expect(html).toContain("loading-spinner");
+  const colors = uiPalette("light");
+  expect(html).toContain(`data-color="${colors.info}">loading-spinner`);
+  expect(html).toContain(`data-color="${colors.info}">${t("capture.steps.current")}`);
+  expect(html).toContain(`data-color="${colors.success}">${t("capture.steps.done")}`);
+  expect(html).toContain(`data-color="${colors.textSecondary}">${t("capture.steps.next")}`);
   expect(html).not.toContain(t("capture.activityStatus.analyzing"));
   expect(html).not.toContain(t("capture.progress.closeHint"));
   expect(h.buttons.has(t("common.close"))).toBe(false);

@@ -217,7 +217,7 @@ export function CaptureProgress({
         <ImportProgressSteps
           completed={receivedLocally ? 1 : 0}
           paused={error}
-          signInRequired={receivedLocally}
+          unavailable={receivedLocally}
         />
       ) : null}
       {!canSelectV3 && !historical && !showSteps ? (

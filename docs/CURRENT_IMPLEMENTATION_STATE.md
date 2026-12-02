@@ -28,11 +28,15 @@ QA iPhone remains on Build 736. Shared DEV still serves the prior Capture
 runtime. The follow-up client preserves the old intake JSON shape and moves
 optional interpretation context to headers. Activity retains the last scoped
 observation during a refresh. The compact progress sheet uses the same four
-steps for Guests and Accounts, with a spinner on running steps and a sign-in
-state after verified Guest intake. The sheet header owns dismissal.
+steps for Guests and Accounts, with distinct theme colors for completed,
+running and waiting steps and a spinner while work is active. Guest intake
+continues locally and shows the actual availability of online recognition.
+The sheet header owns dismissal.
 
 Dedicated simulator QA verified Guest Chinese and English intake and local
-recovery. Signed-in recognition, Review, Add and verified Cloud readback
+recovery. The current runtime has no Guest recognition transport or entitled
+provider dispatch, although the product flow allows permitted Guest recognition.
+Signed-in recognition, Review, Add and verified Cloud readback
 remain pending after the paired Shared DEV runtime release. The 18:40 iPhone
 batch has one published analysis; the 18:41 batch has no recorded server task.
 

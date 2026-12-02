@@ -212,7 +212,7 @@ it("opens locally saved photo and text originals without mounting a processing p
   expect(html).toContain(t("capture.steps.receive"));
   expect(html).toContain(t("capture.steps.done"));
   expect(html).toContain(t("capture.steps.analyze"));
-  expect(html).toContain(t("capture.steps.signInRequired"));
+  expect(html).toContain(t("capture.steps.unavailable"));
   expect(html).toContain(t("capture.steps.review"));
   expect(html).toContain(t("capture.steps.add"));
   expect(html).not.toContain(t("capture.steps.current"));
@@ -231,7 +231,7 @@ it("opens locally saved photo and text originals without mounting a processing p
   state.detailsOpen = false;
   state.buttons = [];
   const compact = renderToStaticMarkup(view);
-  expect(compact).toContain(t("capture.steps.signInRequired"));
+  expect(compact).toContain(t("capture.steps.unavailable"));
   expect(compact).not.toContain(t("capture.guest.localHint"));
   expect(state.buttons).toHaveLength(0);
 
