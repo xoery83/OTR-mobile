@@ -38,7 +38,15 @@ retained. If the original receipt exists, Native applies that result
 instead.
 
 The candidate SQL uses the existing installation owner and adds two restricted
-functions. Run the targeted HTTP and transport tests with Vitest. To run the
+functions. To pause new v3 submissions, the owning deployment can withdraw the
+Person gateway's execute grant on the create function while retaining the
+result function and a v3-aware runtime. The roster stops advertising v3,
+queued v3 submissions get a retryable 503, and original v3 receipts remain
+readable. Restore the same create grant to resume original queued requests.
+Once v3 receipts exist, keep the result function and route available during
+rollback so clients can reconcile them.
+
+Run the targeted HTTP and transport tests with Vitest. To run the
 isolated PostgreSQL test, set `OTR_PERSON_V3_PGLITE` to the installed PGlite
 module and `OTR_PERSON_V3_OWNING_EVIDENCE` to the archived owning definition
 fixture, then run:

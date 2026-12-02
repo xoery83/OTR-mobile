@@ -76,6 +76,7 @@ function personStorage(
 }
 const additiveCommand = "public.trip_person_cloud_create_additive";
 const additiveResult = "public.trip_person_cloud_create_additive_result";
+const additiveCommandSignature = `${additiveCommand}(uuid,uuid,uuid,jsonb)`;
 
 function createAdditivePersonPort(connection: CorePgConnection): NonNullable<TripPersonCloudCreatePort["additive"]> {
   const run = async (actor: string, trip: string, operation: string, input?: unknown) => {
@@ -105,6 +106,17 @@ function createAdditivePersonPort(connection: CorePgConnection): NonNullable<Tri
             lease.retire();
             throw new PersonCloudCreateError(503, "PERSON_CREATE_UNAVAILABLE");
           }
+          if (request && (error as { code?: string })?.code === "42501") {
+            // A withdrawn create grant closes dispatch while the original
+            // result function remains available. With the grant present,
+            // keep the owning function's account and Trip denial.
+            const capability = await lease.query(
+              "SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE AS available",
+              [additiveCommandSignature],
+            );
+            if (capability.rows[0]?.available === false)
+              throw new PersonCloudCreateError(503, "PERSON_CREATE_V3_CLOSED");
+          }
           throw error;
         }
       });
@@ -125,7 +137,7 @@ function createAdditivePersonPort(connection: CorePgConnection): NonNullable<Tri
           const result = await lease.query(
             `SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE
                  AND has_function_privilege(to_regprocedure($2), 'EXECUTE') IS TRUE AS available`,
-            [`${additiveCommand}(uuid,uuid,uuid,jsonb)`, `${additiveResult}(uuid,uuid,uuid)`],
+            [additiveCommandSignature, `${additiveResult}(uuid,uuid,uuid)`],
           );
           return result.rows[0]?.available === true;
         });

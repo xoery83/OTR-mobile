@@ -36,7 +36,7 @@ it.skipIf(!modulePath || !owningEvidence)(
     ).then((result: { rows: { result: unknown }[] }) => result.rows[0].result);
     const request = (overrides = {}) => ({
       version: 3, tripId: trip, operationId: randomUUID(), personId: randomUUID(),
-      dataOwnership: "CLOUD_SHARED_AUTHORED", displayName: "Synthetic traveler", expectedEpoch: epoch,
+      dataOwnership: "CLOUD_SHARED_AUTHORED" as const, displayName: "Synthetic traveler", expectedEpoch: epoch,
       ...overrides,
     });
     try {
@@ -203,6 +203,28 @@ it.skipIf(!modulePath || !owningEvidence)(
       await db.query("DELETE FROM public.journey_members WHERE id=$1", [a.personId]);
       await act();
       await expect(read(owner, trip, a.operationId)).resolves.toEqual(first);
+
+      // Pause writes using the existing create-function grant. Original
+      // receipts must stay readable, and a queued create must stay retryable.
+      await admin();
+      const signature = "public.trip_person_cloud_create_additive(uuid,uuid,uuid,jsonb)";
+      await db.exec(`REVOKE EXECUTE ON FUNCTION ${signature} FROM otr_trip_person_command_gateway`);
+      const pending = { ...request(), version: 3 as const };
+      await act();
+      await expect(port.additive!.available()).resolves.toBe(false);
+      await expect(port.additive!.receipt(owner, trip, a.operationId)).resolves.toEqual(first);
+      await expect(port.additive!.receipt(owner, trip, pending.operationId)).resolves.toBeNull();
+      await expect(port.additive!.create(owner, pending))
+        .rejects.toMatchObject({ status: 503, code: "PERSON_CREATE_V3_CLOSED" });
+      await admin();
+      expect((await db.query("SELECT count(*) n FROM public.trip_person_create_receipts")).rows[0].n).toBe(5);
+      await db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO otr_trip_person_command_gateway`);
+      await act();
+      await expect(port.additive!.available()).resolves.toBe(true);
+      const resumed = await port.additive!.create(owner, pending);
+      await expect(port.additive!.receipt(owner, trip, pending.operationId)).resolves.toEqual(resumed);
+      await expect(port.additive!.create(member, { ...request(), version: 3 as const }))
+        .rejects.toMatchObject({ status: 403, code: "PERSON_CREATE_FORBIDDEN" });
     } finally {
       await db.close();
     }
