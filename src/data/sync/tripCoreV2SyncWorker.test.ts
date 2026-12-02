@@ -657,7 +657,7 @@ it("resolves a typed APPEND against a coherent authorized precommand snapshot wi
   await f.openWorker.push(f.operation);
   expect(f.transport.submit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ accountId: actor, tripId: trip }),
-    f.command, expect.any(Function));
+    f.command, expect.any(Function), expect.any(Function));
   expect(f.operation.entityId).toBe(f.command.target.id);
   expect(f.operation.entityId).not.toBe(id);
 });
@@ -756,7 +756,7 @@ it("leaves a reviewed relationship pending until the original Item and Document 
   expect(f.transport.submit).toHaveBeenCalledTimes(1);
   expect(f.transport.submit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
     command: "RECONCILE_ITEM_DOCUMENTS", operationId: op,
-  }), expect.any(Function));
+  }), expect.any(Function), expect.any(Function));
 });
 
 it("an UNKNOWN command reads its original receipt without repeating a POST", async () => {

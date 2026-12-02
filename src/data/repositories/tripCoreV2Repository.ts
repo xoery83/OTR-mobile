@@ -2451,12 +2451,14 @@ export function createTripCoreV2Repository(
     });
     return validated;
   }
-  async function recordCoreDispatch(
+  async function setCoreDispatchState(
     ctx: AccountRequestContext,
     operation: SyncOperation,
     intentSha256: string,
-    assertCurrent: () => void = () => {},
+    state: "IN_FLIGHT" | "BLOCKED",
+    assertCurrent: () => void,
   ) {
+    const prior = state === "IN_FLIGHT" ? "'BLOCKED','PENDING'" : "'IN_FLIGHT'";
     await withAccountApplyGate(async () => {
       await assertContext(ctx);
       const claimOwner = operation.claimOwner;
@@ -2465,9 +2467,9 @@ export function createTripCoreV2Repository(
         await scope(ctx);
         assertCurrent();
         const result = await database.runAsync(
-          `UPDATE trip_core_pending_intents AS intent SET state='IN_FLIGHT'
+          `UPDATE trip_core_pending_intents AS intent SET state=?
            WHERE intent.account_id=? AND intent.trip_id=? AND intent.operation_id=?
-           AND intent.state IN ('BLOCKED','PENDING') AND intent.reconciled_revision IS NULL
+           AND intent.state IN (${prior}) AND intent.reconciled_revision IS NULL
            AND intent.canonical_intent_text=? AND intent.intent_sha256=?
            AND EXISTS (SELECT 1 FROM sync_operations q
              WHERE q.id=intent.queue_operation_id AND q.id=intent.operation_id
@@ -2476,7 +2478,7 @@ export function createTripCoreV2Repository(
              AND q.entity_id=? AND q.idempotency_key=q.id AND q.payload_json=intent.canonical_intent_text
              AND q.dependency_operation_id IS ?
              AND q.status='PROCESSING' AND q.claim_owner=? AND q.lease_expires_at>?)`,
-          ctx.accountId, ctx.tripId, operation.id, operation.payloadJson, intentSha256,
+          state, ctx.accountId, ctx.tripId, operation.id, operation.payloadJson, intentSha256,
           operation.entityId, operation.dependencyOperationId ?? null, claimOwner, clock(),
         );
         if (result.changes !== 1) throw Error("CORE_DISPATCH_CLAIM_CHANGED");
@@ -3113,7 +3115,10 @@ export function createTripCoreV2Repository(
     beginRefresh,
     install,
     applyReceipt,
-    recordCoreDispatch,
+    recordCoreDispatch: (ctx: AccountRequestContext, op: SyncOperation, sha: string, assertCurrent = () => {}) =>
+      setCoreDispatchState(ctx, op, sha, "IN_FLIGHT", assertCurrent),
+    clearRejectedCoreDispatch: (ctx: AccountRequestContext, op: SyncOperation, sha: string, assertCurrent: () => void) =>
+      setCoreDispatchState(ctx, op, sha, "BLOCKED", assertCurrent),
     recoverP1Receipts,
     revoke,
     day,

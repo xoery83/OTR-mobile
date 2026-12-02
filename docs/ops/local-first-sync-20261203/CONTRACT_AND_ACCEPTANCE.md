@@ -75,3 +75,10 @@ before POST. A restarted
 worker with this evidence queries the original operation and never infers
 nonexecution from an absent receipt. A crash during receipt or capability
 read keeps the original pre-dispatch state and can continue the same request.
+
+The bounded Core transport distinguishes an owning `AUTH_REQUIRED` or
+`INVALID_SESSION` response from a bare HTTP 401. Only the typed pre-handler
+denial can clear the current marker and allow the normal authentication
+refresh to continue the same original request. A later attempt receives a
+new marker for the same operation. An ambiguous response keeps receipt-only
+recovery.

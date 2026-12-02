@@ -152,7 +152,7 @@ it("fresh own P6 uses normal capabilities, original operation and authorized Acc
   expect(f.capabilities).toHaveBeenCalledBefore(f.submit);
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ accountId, tripId }),
-    f.command, expect.any(Function));
+    f.command, expect.any(Function), expect.any(Function));
   expect(f.refresh).toHaveBeenCalledOnce();
   expect(await f.choose!(tripId, itemId, "P6")).toBe(true);
 });
@@ -237,7 +237,7 @@ it.each(["P3", "P4"])(
     expect(f.receipt).toHaveBeenCalledBefore(f.capabilities);
     expect(f.submit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ accountId, tripId }),
-      f.command, expect.any(Function));
+      f.command, expect.any(Function), expect.any(Function));
     expect(f.refresh).toHaveBeenCalledOnce();
     expect(await f.choose!(tripId, itemId, family)).toBe(true);
   },
@@ -361,7 +361,7 @@ it("normal Coordinator resolves the actual P3 parent for guarded submit without 
   });
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ accountId, tripId }),
-    f.command, expect.any(Function));
+    f.command, expect.any(Function), expect.any(Function));
   expect(f.command.target.kind).toBe("INSTRUCTION");
   expect(f.command.target.id).not.toBe(itemId);
 });
@@ -452,7 +452,7 @@ it.each(["fresh", "lost-response", "wrong-person", "inactive", "uncertified"])(
       expect(f.receipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), operationId);
       if (variant === "fresh") {
         expect(f.receipt).toHaveBeenCalledBefore(f.submit);
-        expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function));
+        expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
       } else {
         expect(f.submit).not.toHaveBeenCalled();
       }
@@ -499,7 +499,7 @@ it.each([false, true])("uses the original P3 document link once the accepted par
     return;
   }
   await run();
-  expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function));
+  expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
   expect(f.refresh).toHaveBeenCalledOnce();
 });
 
@@ -541,7 +541,7 @@ it.each([false, true])(
     } else {
       await run();
       expect(f.submit).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function));
+        expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
     }
     expect(f.receipt).toHaveBeenCalledBefore(f.capabilities);
   },

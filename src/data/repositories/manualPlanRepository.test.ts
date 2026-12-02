@@ -2473,3 +2473,111 @@ it.each(["token failure before fetch", "expired un-reclaimed lease"] as const)(
     expect(receipt.mock.calls).toEqual([[context, id], [context, id]]);
   },
 );
+
+it.each(["TYPED_BOTH", "GENERIC_FIRST", "GENERIC_SECOND"] as const)(
+  "Core admits an original retry only for definitive auth rejections: %s",
+  async (scenario) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, { ...draft.fields, title: "Original rejected title" });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { createCoreV2Transport } = await import("../api/tripCoreV2Transport");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const { createDevBackendHandler } = await import("../../../backend/src/app");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) => createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [operation] = await queue.listPending();
+    expect(await queue.claim(id, operation)).toBe(true);
+
+    const enteredCore = vi.fn();
+    const commit = vi.fn(async () => randomUUID());
+    const readOperation = vi.fn(async () => null);
+    const gate = vi.fn(async (token: string) =>
+      token === "valid" ? { id: f.originalAccount, accountClass: "NORMAL_ACCOUNT" } : null);
+    const handler = createDevBackendHandler({
+      gateway: { validateAccessToken: gate, canReadTrip: async () => true } as never,
+      coreConnection: {
+        hash,
+        commands: {
+          async withLockedCommand(scope, work) {
+            enteredCore(scope);
+            return work({
+              actor: f.acceptedActor,
+              readReceipt: readOperation,
+              hasLegacyOperation: async () => false,
+              canReadReceipt: async () => true,
+              enabledCommands: async () => ["SET_ITEM_TEXT"],
+              readLockedGraph: async () => f.acceptedGraph,
+              verifyAdmission: async () => {},
+              lifecycleGraphHash: async () => undefined,
+              commit,
+            });
+          },
+        },
+        readOperation,
+      },
+    });
+    const responses: { method: string; status: number; code?: string }[] = [];
+    const posts: string[] = [];
+    const fetchImplementation = vi.fn<typeof fetch>(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") posts.push(await request.clone().text());
+      const generic = request.method === "POST" &&
+        ((scenario === "GENERIC_FIRST" && posts.length === 1) ||
+          (scenario === "GENERIC_SECOND" && posts.length === 2));
+      const response = generic
+        ? Response.json(scenario === "GENERIC_SECOND" ? { error: { code: "INVALID_SESSION" } } : {}, { status: 401 })
+        : await handler(request);
+      responses.push({ method: request.method, status: response.status, code: (await response.clone().json()).error?.code });
+      return response;
+    });
+    const tokenProvider = vi.fn(async () => ({ token: "valid", userId: f.originalAccount }))
+      .mockResolvedValueOnce({ token: "valid", userId: f.originalAccount })
+      .mockResolvedValueOnce({ token: "expired-original", userId: f.originalAccount })
+      .mockResolvedValueOnce({ token: "expired-refresh", userId: f.originalAccount });
+    const transport = createCoreV2Transport(f.identity, hash, { baseUrl: "https://unit.invalid", fetchImplementation }, tokenProvider);
+    const capabilities = async () => ({
+      ...coreClosedCapabilities, activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"], enabledFamilies: ["P1"], enabledAdmissionModes: ["MANUAL"],
+    });
+    const makeWorker = () => createCoreV2SyncWorker(f.core, { ...transport, capabilities }, f.identity, hash);
+    await expect(makeWorker().push(operation)).rejects.toMatchObject({ status: 401 });
+    expect(responses.map(({ method, status, code }) => [method, status, code])).toEqual([
+      ["GET", 404, "NOT_VISIBLE"],
+      ["POST", 401, scenario === "GENERIC_FIRST" ? undefined : "INVALID_SESSION"],
+      ...(scenario === "GENERIC_FIRST"
+        ? []
+        : [["POST", 401, "INVALID_SESSION"]]),
+    ]);
+    expect(enteredCore).not.toHaveBeenCalled();
+    expect(f.sql.prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?").get(id))
+      .toEqual({ state: scenario === "TYPED_BOTH" ? "BLOCKED" : "IN_FLIGHT" });
+    f.reopenDatabase();
+    const resumedQueue = makeQueue("2026-10-20T00:06:00.000Z");
+    await resumedQueue.recoverInterrupted();
+    const [retained] = await resumedQueue.listPending();
+    expect(retained).toMatchObject({ id, payloadJson: operation.payloadJson });
+    expect(await resumedQueue.claim(id, retained)).toBe(true);
+    // Restore only the original authorized test session.
+    tokenProvider.mockReset().mockResolvedValue({ token: "valid", userId: f.originalAccount });
+    if (scenario === "TYPED_BOTH") {
+      await makeWorker().push(retained);
+      expect(enteredCore).toHaveBeenCalledOnce();
+      expect(commit).toHaveBeenCalledOnce();
+      const [accepted] = await f.core.pending(context, id);
+      expect(accepted.state).toBe("APPLIED");
+      expect(posts).toHaveLength(3);
+    } else {
+      await expect(makeWorker().push(retained)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
+      expect(enteredCore).not.toHaveBeenCalled();
+      expect(posts).toHaveLength(scenario === "GENERIC_FIRST" ? 1 : 2);
+    }
+    expect(posts.every((body) => body === posts[0])).toBe(true);
+  },
+);

@@ -1017,7 +1017,7 @@ it.each(["P1", "P6"] as const)(
       f.identity,
       hash,
     ).push(selected);
-    expect(submit).toHaveBeenCalledExactlyOnceWith(context, c.command, expect.any(Function));
+    expect(submit).toHaveBeenCalledExactlyOnceWith(context, c.command, expect.any(Function), expect.any(Function));
     expect(serverGraph.itinerary_events[0]).toMatchObject({
       semantic_revision: 2,
       title: "Local successor",
