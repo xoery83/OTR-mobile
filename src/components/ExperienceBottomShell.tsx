@@ -200,23 +200,23 @@ export function ExperienceBottomShell({
     releaseStartTrip(hostedStartTrip.current);
     pendingManualCreate.current = null;
   }, []);
-  const quickAddOwner = useRef<{ key: string; scope: string; tripId: string } | null>(null);
+  const quickAddOwner = useRef<{ target: symbol; scope: string; tripId: string } | null>(null);
   const quickAddScope = JSON.stringify([generation, workingTrip?.tripId, view?.tripId]);
   const sheetActive = activePath === "/import-plans" || activePath.startsWith("/import-plans/");
   useLayoutEffect(() => {
     if (!sheetActive) {
-      quickAddOwner.current = quickAddTripId ? { key: targetKey, scope: quickAddScope, tripId: quickAddTripId } : null;
+      quickAddOwner.current = quickAddTripId ? { target: renderedTarget, scope: quickAddScope, tripId: quickAddTripId } : null;
     } else if (quickAddOwner.current?.scope !== quickAddScope ||
         (routeTripId && quickAddOwner.current?.tripId !== routeTripId)) {
       quickAddOwner.current = null;
     }
-  }, [quickAddTripId, quickAddScope, routeTripId, sheetActive, targetKey]);
+  }, [quickAddTripId, quickAddScope, renderedTarget, routeTripId, sheetActive]);
   useLayoutEffect(() => () => { quickAddOwner.current = null; }, []);
   const isQuickAddOwnerCurrent = () =>
     quickAddTripId !== null &&
     generation === getAccountGeneration() &&
     !isTripRetired(quickAddTripId, generation) &&
-    (renderedTarget === currentTarget.current || quickAddOwner.current?.key === targetKey);
+    (renderedTarget === currentTarget.current || quickAddOwner.current?.target === renderedTarget);
   useLayoutEffect(() => {
     currentTarget.current = renderedTarget;
     return () => {

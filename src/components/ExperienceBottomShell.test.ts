@@ -36,7 +36,7 @@ const state = vi.hoisted(() => ({
   reduced: false,
   refCalls: 0,
   activePath: "",
-  quickAddOwnerRef: { current: null as { key: string; scope: string } | null },
+  quickAddOwnerRef: { current: null as { target: symbol; scope: string; tripId: string } | null },
   hostedStartTripRef: { current: undefined as string | undefined },
   pendingManualCreateRef: { current: null as { routeKey: string; generation: number } | null },
   currentRouteKey: "trips",
@@ -966,4 +966,27 @@ it("an explicit route change revokes old Quick Add even before working Trip chan
   state.params = { tripId: "b", view: "home" };
   ExperienceBottomShell({ visible: true, pathname: "/trip-home" });
   expect(launch.props.canOpenCapture()).toBe(false);
+});
+
+it("discards old Quick Add callback across same-generation Trip ABA", () => {
+  const walk = (node: ReactNode): ReactElement<any> | null => {
+    if (!isValidElement(node)) return null;
+    const element = node as ReactElement<any>;
+    return element.type === "TripQuickAddMenu"
+      ? element
+      : Children.toArray(element.props.children).map(walk).find(Boolean) ?? null;
+  };
+  const render = (tripId: string) => {
+    state.params = { tripId, view: "home" };
+    state.workingTrip = { tripId, generation: 1 };
+    state.activePath = "/trip-home";
+    return walk(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }))!;
+  };
+  const original = render("a");
+  expect(original.props.canOpenCapture()).toBe(true);
+  render("b");
+  expect(original.props.canOpenCapture()).toBe(false);
+  const reopened = render("a");
+  expect(reopened.props.canOpenCapture()).toBe(true);
+  expect(original.props.canOpenCapture()).toBe(false);
 });
