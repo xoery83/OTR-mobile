@@ -49,3 +49,13 @@ and unrelated progress after one failure. Inspect SQLite, official Server
 receipts and independent readback by identity. Current results are isolated
 tests. Historical originals, the approved Import deployment and Beta/TestFlight
 remain at their separately recorded boundaries.
+
+### Native Manual P1 and P6 successive edits
+
+A new local P1 or P6 change authored against a predicted item revision records
+the exact predecessor operation in the existing queue transaction. Wire
+command bytes and original receipt lookups retain their existing contract.
+Submit requires a positive same-scope receipt proving the child’s exact item
+base. A matching numeric revision from another device cannot substitute for
+the predecessor. Conflict retains the original intent and the local successor
+for review. The accepted graph remains separate from the pending prediction.

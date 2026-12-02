@@ -1,3 +1,4 @@
+import { hasAcceptedCoreQueueDependency } from "./tripCoreQueueDependency";
 import { createUuid } from "../../domain/localId";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
 import {
@@ -667,6 +668,7 @@ export function createTripCoreV2Repository(
     ctx: AccountRequestContext,
     input: unknown,
     createdAt = clock(),
+    dependencyOperationId?: string,
   ) {
     const command = validateCoreCommand(input);
     if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
@@ -718,6 +720,7 @@ export function createTripCoreV2Repository(
         (v) => v.kind === command.target.kind && v.id === command.target.id,
       )!.revision,
       payloadJson: text,
+      dependencyOperationId,
       status: "DEPENDENCY_BLOCKED",
       nextAttemptAt: null,
     });
@@ -2073,6 +2076,7 @@ export function createTripCoreV2Repository(
     ctx: AccountRequestContext,
     prepare: () => Promise<{
       commands: readonly unknown[];
+      dependencies?: ReadonlyMap<string, string>;
       result(): Promise<T>;
     }>,
     originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
@@ -2177,7 +2181,13 @@ export function createTripCoreV2Repository(
           )
             throw new Error("MANUAL_BATCH_INVALID");
         }
-        for (const command of toEnqueue) await enqueueWithinTransaction(ctx, command);
+        for (const command of toEnqueue)
+          await enqueueWithinTransaction(
+            ctx,
+            command,
+            undefined,
+            prepared.dependencies?.get(command.operationId),
+          );
         queued = toEnqueue.length > 0;
         result = await prepared.result();
         if (originals?.length) {
@@ -2229,8 +2239,13 @@ export function createTripCoreV2Repository(
       state: string;
       created_at: string;
       reconciled_revision: number | null;
+      dependency_operation_id: string | null;
     }>(
-      "SELECT canonical_intent_text,state,created_at,reconciled_revision FROM trip_core_pending_intents WHERE account_id=? AND trip_id=? AND (reconciled_revision IS NULL OR operation_id=?) ORDER BY created_at,operation_id",
+      `SELECT i.canonical_intent_text,i.state,i.created_at,i.reconciled_revision,q.dependency_operation_id
+       FROM trip_core_pending_intents i LEFT JOIN sync_operations q
+       ON q.id=i.queue_operation_id AND q.owner_user_id=i.account_id AND q.trip_id=i.trip_id
+       WHERE i.account_id=? AND i.trip_id=? AND (i.reconciled_revision IS NULL OR i.operation_id=?)
+       ORDER BY i.created_at,i.operation_id`,
       ctx.accountId,
       ctx.tripId,
       retainedOperationId ?? null,
@@ -2685,6 +2700,7 @@ export function createTripCoreV2Repository(
         throw new Error("CORE_PERSON_BINDING_MISMATCH");
     }
     const predictedIds = new Set<string>();
+    const predictedManualItemOperationIds = new Map<string, string>();
     for (const intent of await pending(ctx)) {
       if (
         (committed && !committed.has(intent.command.operationId)) ||
@@ -2694,6 +2710,14 @@ export function createTripCoreV2Repository(
           !isNormalImportCoreCommand(intent.command))
       )
         continue;
+      if (
+        intent.dependency_operation_id &&
+        predictedManualItemOperationIds.get(intent.command.target.id) !==
+          intent.dependency_operation_id &&
+        !(await hasAcceptedCoreQueueDependency(
+          database, ctx, intent.command, intent.dependency_operation_id, hash,
+        ))
+      ) continue;
       try {
         const predicted = applyCoreCommand(
           graph,
@@ -2705,14 +2729,21 @@ export function createTripCoreV2Repository(
           true,
         );
         Object.assign(graph, predicted.graph);
-        for (const changed of predicted.changed)
-          if (changed.kind === "ITEM") predictedIds.add(changed.id);
+        for (const changed of predicted.changed) {
+          if (changed.kind !== "ITEM") continue;
+          predictedIds.add(changed.id);
+          if (intent.command.admission.mode === "MANUAL" &&
+              intent.command.target.kind === "ITEM" && intent.command.target.id === changed.id)
+            predictedManualItemOperationIds.set(changed.id, intent.command.operationId);
+          else
+            predictedManualItemOperationIds.delete(changed.id);
+        }
       } catch {
         /* Accepted facts and conflicting intent remain separately durable. */
       }
     }
     await assertContext(ctx);
-    return { graph, cert, predictedIds, participatingPersonIds };
+    return { graph, cert, predictedIds, predictedManualItemOperationIds, participatingPersonIds };
   }
   // Read-only local authority: only durable MANUAL intents with their owning queue pin.
   async function manualReadSnapshot(
@@ -2888,7 +2919,7 @@ export function createTripCoreV2Repository(
       await scope(ctx);
       await database.withTransactionAsync(async () => {
         await database.runAsync(
-          "UPDATE sync_operations SET status='PENDING',next_attempt_at=NULL WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status='DEPENDENCY_BLOCKED' AND id IN (SELECT queue_operation_id FROM trip_core_pending_intents WHERE account_id=? AND trip_id=? AND state IN ('BLOCKED','PENDING','IN_FLIGHT')) AND (? IS NULL OR id=?)",
+          "UPDATE sync_operations SET status='PENDING',next_attempt_at=NULL WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status='DEPENDENCY_BLOCKED' AND dependency_operation_id IS NULL AND id IN (SELECT queue_operation_id FROM trip_core_pending_intents WHERE account_id=? AND trip_id=? AND state IN ('BLOCKED','PENDING','IN_FLIGHT')) AND (? IS NULL OR id=?)",
           ctx.accountId,
           ctx.tripId,
           ctx.accountId,
@@ -2896,6 +2927,40 @@ export function createTripCoreV2Repository(
           operationId ?? null,
           operationId ?? null,
         );
+        const dependents = await database.getAllAsync<{
+          id: string;
+          payload_json: string;
+          dependency_operation_id: string;
+        }>(
+          `SELECT q.id,q.payload_json,q.dependency_operation_id
+             FROM sync_operations q JOIN trip_core_pending_intents i
+               ON i.queue_operation_id=q.id AND i.operation_id=q.id
+               AND i.account_id=q.owner_user_id AND i.trip_id=q.trip_id
+             WHERE q.owner_user_id=? AND q.trip_id=? AND (? IS NULL OR q.id=?)
+               AND q.entity_type='TRIP_CORE_V2' AND q.operation_type='CORE_V2_COMMAND'
+               AND q.status='DEPENDENCY_BLOCKED' AND q.dependency_operation_id IS NOT NULL
+               AND i.state IN ('BLOCKED','PENDING','IN_FLIGHT')
+               AND q.payload_json=i.canonical_intent_text`,
+          ctx.accountId, ctx.tripId, operationId ?? null, operationId ?? null,
+        );
+        for (const row of dependents) {
+          let command;
+          try {
+            command = validateCoreCommand(JSON.parse(row.payload_json));
+          } catch {
+            continue;
+          }
+          if (command.operationId !== row.id ||
+              !(await hasAcceptedCoreQueueDependency(database, ctx, command, row.dependency_operation_id, hash)))
+            continue;
+          await assertContext(ctx);
+          await database.runAsync(
+            `UPDATE sync_operations SET status='PENDING',next_attempt_at=NULL
+               WHERE owner_user_id=? AND trip_id=? AND id=? AND status='DEPENDENCY_BLOCKED'
+                 AND dependency_operation_id=? AND payload_json=?`,
+            ctx.accountId, ctx.tripId, row.id, row.dependency_operation_id, row.payload_json,
+          );
+        }
         const accepted = await database.getAllAsync<{
           operation_id: string;
           canonical_intent_text: string;
@@ -2998,6 +3063,8 @@ export function createTripCoreV2Repository(
     consumeAndSubmitManualInstructionCorrection,
     pending,
     retainedReceipt,
+    hasAcceptedQueueDependency: (ctx: AccountRequestContext, command: ReturnType<typeof validateCoreCommand>, predecessor: string) =>
+      hasAcceptedCoreQueueDependency(database, ctx, command, predecessor, hash),
     beginRefresh,
     install,
     applyReceipt,

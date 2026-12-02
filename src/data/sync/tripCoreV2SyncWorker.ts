@@ -175,6 +175,12 @@ export function createCoreV2SyncWorker(
         transport.receipt(context, operation.id),
       );
       await assertAccountRequestContext(context, getAccountId);
+      if (!result && operation.dependencyOperationId) {
+        if (operation.failureCategory === "UNKNOWN") throw Error("CORE_OUTCOME_UNKNOWN");
+        if (!(await repository.hasAcceptedQueueDependency(context, command, operation.dependencyOperationId)))
+          throw new SyncDependencyError("CORE_PREDECESSOR_UNCONFIRMED", operation.dependencyOperationId);
+        await assertAccountRequestContext(context, getAccountId);
+      }
       if (
         !result &&
         command.command === "CORRECT_INSTRUCTION" &&
