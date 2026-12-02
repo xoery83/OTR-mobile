@@ -64,6 +64,9 @@ export const universalV3Form = z.strictObject({
 export type UniversalV3Form = z.infer<typeof universalV3Form>;
 export const universalV3FormCapability = z.strictObject({ available: z.boolean() });
 
+export const universalV3TimeZoneHeader = "X-OTR-Import-Time-Zone";
+export const universalV3RelativeInputHeader = "X-OTR-Import-Relative-Input";
+
 const requestTimeZone = z.string().max(100).refine((value) => {
   if (value !== "UTC" && !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+$/.test(value)) return false;
   try {

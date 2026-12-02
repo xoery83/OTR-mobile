@@ -6,6 +6,8 @@ import { z } from "zod";
 import { canonicalEventJson, type Json } from "../../src/domain/trip/eventIntentJson";
 import {
   universalV3Manifest,
+  universalV3RelativeInputHeader,
+  universalV3TimeZoneHeader,
   universalV3Form,
   type UniversalV3Manifest,
 } from "../../src/data/api/universalV3Contracts";
@@ -501,8 +503,22 @@ export async function universalV3IntakeBoundary(
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
-  const parsed = universalV3Manifest.safeParse(json);
-  if (!parsed.success || parsed.data.tripId !== scope.tripId) return reply(400);
+  // Old servers ignore these headers. Keep accepting the Build736 body shape.
+  const body = universalV3Manifest.safeParse(json);
+  if (!body.success || body.data.tripId !== scope.tripId) return reply(400);
+  const zone = request.headers.get(universalV3TimeZoneHeader);
+  const relativeInput = request.headers.get(universalV3RelativeInputHeader);
+  if (
+    (zone !== null && body.data.requestTimeZone !== undefined && zone !== body.data.requestTimeZone) ||
+    (relativeInput !== null && body.data.relativeDateInputId !== undefined &&
+      relativeInput !== body.data.relativeDateInputId)
+  ) return reply(400);
+  const parsed = universalV3Manifest.safeParse({
+    ...body.data,
+    ...(zone !== null && { requestTimeZone: zone }),
+    ...(relativeInput !== null && { relativeDateInputId: relativeInput }),
+  });
+  if (!parsed.success) return reply(400);
   if (parsed.data.form && !(await checkForm(parsed.data.form))) return reply(503);
   if (execution?.accountMetered && !parsed.data.form && !(await checkMeteredIntake())) return reply(503);
   const accepted = await intake.start(scope, parsed.data, readCalendar, execution?.structuredIntake);

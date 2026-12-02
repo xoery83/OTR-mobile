@@ -44,10 +44,10 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     const call = (request: Request, who = actor) =>
       universalV3IntakeBoundary(request, who, async () => true, intake, undefined, undefined, undefined,
         async () => { calendarReads++; return firstCalendar; });
-    const start = (value: unknown) =>
+    const start = (value: unknown, advisoryHeaders: Record<string, string> = {}) =>
       new Request(url, {
         method: "POST",
-        headers: { "Idempotency-Key": analysis },
+        headers: { "Idempotency-Key": analysis, ...advisoryHeaders },
         body: JSON.stringify(value),
       });
     const upload = (body: string) =>
@@ -61,6 +61,11 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
       });
     expect((await call(start({ ...manifest, requestTimeZone: "Mars/Olympus" }))).status).toBe(400);
     expect((await call(start({ ...manifest, interpretationCalendar: firstCalendar }))).status).toBe(400);
+    expect((await call(start(manifest, { "X-OTR-Import-Relative-Input": fileId }))).status).toBe(400);
+    expect((await call(start(manifest, { "X-OTR-Import-Time-Zone": "Mars/Olympus" }))).status).toBe(400);
+    expect((await call(start({ ...manifest, requestTimeZone: "Pacific/Auckland" }, {
+      "X-OTR-Import-Time-Zone": "America/Los_Angeles",
+    }))).status).toBe(400);
     expect((await call(start({ ...manifest, requestTimeZone: "Pacific/Auckland" }))).status).toBe(202);
     const scope = { accountId: actor, tripId, analysisId: analysis };
     const first = await intake.load(scope);

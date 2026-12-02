@@ -509,8 +509,18 @@ it("transports Local-First metadata and binary without legacy execution", async 
     const context = await captureAccountRequestContext(trip, getAccount);
     expect(await transport.startLocalFirst(context, analysis, {
       version: "otr.import.local-first/1", tripId: trip, mode: "UNIVERSAL",
+      requestTimeZone: "Pacific/Auckland", relativeDateInputId: file,
       files: [{ fileId: file, documentId: document, length: bytes.length, sha256: originalSha, mediaType: "text/plain" }],
     })).toEqual({ analysisId: analysis, missingFiles: [file] });
+    const start = fetcher.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+    expect(JSON.parse(String(start?.body))).not.toHaveProperty("requestTimeZone");
+    expect(JSON.parse(String(start?.body))).not.toHaveProperty("relativeDateInputId");
+    expect(new Headers(start?.headers).get("X-OTR-Import-Time-Zone")).toBe("Pacific/Auckland");
+    expect(new Headers(start?.headers).get("X-OTR-Import-Relative-Input")).toBe(file);
+    const retained = sql.prepare("SELECT v3_manifest_json FROM universal_material_intake").get();
+    expect(JSON.parse(String(retained?.v3_manifest_json))).toMatchObject({
+      requestTimeZone: "Pacific/Auckland", relativeDateInputId: file,
+    });
     await transport.uploadLocalFirst(context, analysis, file, bytes);
     expect(await transport.readLocalFirst(context, analysis)).toEqual({
       analysisId: analysis, missingFiles: [],
