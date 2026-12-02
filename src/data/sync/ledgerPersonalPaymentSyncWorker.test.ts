@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiClientError } from "@/data/api/client";
@@ -5,6 +6,12 @@ import type { LocalPersonalPayment } from "@/data/repositories/ledgerPersonalPay
 import { SyncConflictError, SyncDependencyError } from "./syncEngine";
 import { createLedgerPersonalPaymentSyncWorker } from "./ledgerPersonalPaymentSyncWorker";
 import type { SyncOperation } from "./syncOperationRepository";
+
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: async (_algorithm: string, value: string) =>
+    createHash("sha256").update(value).digest("hex"),
+}));
 
 const record: LocalPersonalPayment = {
   id: "70000000-0000-4000-8000-000000000001",
@@ -63,6 +70,8 @@ const operation: SyncOperation = {
 function repository() {
   return {
     get: vi.fn(async () => record),
+    readDispatch: vi.fn(async () => ({ wire: "null", predecessorKey: null })),
+    bindDispatch: vi.fn(),
     markSyncing: vi.fn(),
     markPending: vi.fn(),
     markConflict: vi.fn(),
@@ -84,14 +93,31 @@ function transport() {
   };
 }
 
+function worker(repo: ReturnType<typeof repository>, api: ReturnType<typeof transport>) {
+  return createLedgerPersonalPaymentSyncWorker(
+    repo as never,
+    (scope) => {
+      expect(scope).toMatchObject({ accountId: record.ownerUserId, tripId: record.journeyId });
+      return api as never;
+    },
+    async () => record.ownerUserId,
+    { withTransactionAsync: async (write) => write() },
+  );
+}
+
 describe("Settlement 2.0 Personal Payment sync worker", () => {
-  it("uses the stable idempotency key and current canonical base revision", async () => {
+  it("binds the original base and stable idempotency key before dispatch", async () => {
     const repo = repository();
     const api = transport();
-    await createLedgerPersonalPaymentSyncWorker(repo as never, api as never).push({
-      ...operation,
-      baseVersion: 0,
-    });
+    repo.get.mockResolvedValue({ ...record, revision: 9 });
+    await worker(repo, api).push(operation);
+    expect(repo.bindDispatch).toHaveBeenCalledWith(
+      operation,
+      expect.stringContaining('"baseRevision":1'),
+    );
+    expect(repo.bindDispatch.mock.invocationCallOrder[0]).toBeLessThan(
+      api.update.mock.invocationCallOrder[0],
+    );
     expect(api.update).toHaveBeenCalledWith(
       record.journeyId,
       record.id,
@@ -111,7 +137,7 @@ describe("Settlement 2.0 Personal Payment sync worker", () => {
       new ApiClientError("stale", "http", 409, "REVISION_CONFLICT"),
     );
     await expect(
-      createLedgerPersonalPaymentSyncWorker(repo as never, api as never).push(operation),
+      worker(repo, api).push(operation),
     ).rejects.toBeInstanceOf(SyncConflictError);
     expect(repo.markConflict).toHaveBeenCalledWith(record.id, "REVISION_CONFLICT");
   });
@@ -121,7 +147,7 @@ describe("Settlement 2.0 Personal Payment sync worker", () => {
     repo.get.mockResolvedValue({ ...record, revision: 0 });
     const api = transport();
     await expect(
-      createLedgerPersonalPaymentSyncWorker(repo as never, api as never).push(operation),
+      worker(repo, api).push({ ...operation, baseVersion: 0 }),
     ).rejects.toBeInstanceOf(SyncDependencyError);
     expect(api.update).not.toHaveBeenCalled();
     expect(repo.markFailed).not.toHaveBeenCalled();
@@ -141,7 +167,7 @@ describe("Settlement 2.0 Personal Payment sync worker", () => {
     const api = transport();
     api.update.mockRejectedValue(error);
     await expect(
-      createLedgerPersonalPaymentSyncWorker(repo as never, api as never).push(operation),
+      worker(repo, api).push(operation),
     ).rejects.toBe(error);
     if (outcome === "pending") {
       expect(repo.markPending).toHaveBeenCalledWith(record.id, operation.operationType);
@@ -154,10 +180,7 @@ describe("Settlement 2.0 Personal Payment sync worker", () => {
 
   it("never accepts another entity type", async () => {
     await expect(
-      createLedgerPersonalPaymentSyncWorker(
-        repository() as never,
-        transport() as never,
-      ).push({
+      worker(repository(), transport()).push({
         ...operation,
         entityType: "ledger_settlement_payment",
       }),

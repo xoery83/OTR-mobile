@@ -2345,7 +2345,7 @@ it("renders newly confirmed remote Trip dates as soon as the owning read finishe
   expect(readMerged).toHaveBeenCalledTimes(discoveryReads + 1);
 });
 
-it.each(["success", "cover", "revoked", "switched"])(
+it.each(["success", "pending", "cover", "revoked", "switched"])(
   "server-parent Details preserves formal CAS and stale-response isolation: %s",
   async (mode) => {
     const tripId = "20000000-0000-4000-8000-000000000001";
@@ -2383,8 +2383,11 @@ it.each(["success", "cover", "revoked", "switched"])(
       endDate: null,
       destinations: [],
     };
+    const editMetadata = mode === "pending" ? { ...metadata, name: "Locally queued name" } : metadata;
     const base = {
       context,
+      editMetadata,
+      pendingOperationIds: mode === "pending" ? ["20000000-0000-4000-8000-000000000002"] : [],
       snapshot: {
         formatVersion: 3,
         actorAccountId: context.accountId,
@@ -2482,8 +2485,8 @@ it.each(["success", "cover", "revoked", "switched"])(
         formatVersion: 3,
         tripId,
         expectedMetadataRevision: 7,
-        before: metadata,
-        after: { ...metadata, name: "Updated remote" },
+        before: editMetadata,
+        after: { ...editMetadata, name: "Updated remote" },
       }),
     );
     expect(repo.updateMetadata).not.toHaveBeenCalled();

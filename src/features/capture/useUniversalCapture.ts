@@ -31,7 +31,7 @@ export function useUniversalCapture(
   const localFirstEnabled = isDevSyncTransport();
   const [localFirst, setLocalFirst] = useState<UniversalV3ExecutionStatus | null>(null);
   const [analysisPath, setAnalysisPath] =
-    useState<"LOCAL_FIRST" | "LEGACY_START" | "LEGACY_READ" | null>(null);
+    useState<"LOCAL_FIRST" | "LEGACY_START" | "LEGACY_READ" | "LEGACY_ORIGINAL" | null>(null);
   const [activity, setActivity] = useState<UniversalTaskActivity | null>(null);
   const [result, setResult] = useState<UniversalImportResult | null>(null);
   const [busy, setBusy] = useState(false),
@@ -85,6 +85,7 @@ export function useUniversalCapture(
     | null
   >(null);
   const localFirstState = useRef<UniversalV3ExecutionStatus | null>(null);
+  const retainedLegacy = useRef(false);
   const consumer = useRef<ReturnType<typeof createUniversalCaptureConsumer> | null>(null);
   const scopeCurrent = () =>
     alive.current &&
@@ -104,7 +105,8 @@ export function useUniversalCapture(
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_PNG_ENABLED === "true";
   async function run(execute: boolean) {
     if (!current() || (execute && !model.batch.context?.tripPrior?.id)) return;
-    if (execute && !localFirstEnabled && localFirstTransport.current !== false) return;
+    if (execute && (retainedLegacy.current ||
+      (!localFirstEnabled && localFirstTransport.current !== false))) return;
     if (running.current) {
       if (execute && !executing.current && !deferredStart.current) {
         deferredStart.current = true;
@@ -127,7 +129,8 @@ export function useUniversalCapture(
     setAttempted(true);
     try {
       const trip = model.batch.context?.tripPrior?.id ?? model.assignedTripId;
-      let legacyMode: "start" | "resumeExisting" | "recover" = "start";
+      let legacyMode: "start" | "resumeExisting" | "recover" =
+        retainedLegacy.current ? "recover" : "start";
       if (
         trip &&
         (localFirstEnabled || !execute) &&
@@ -156,13 +159,37 @@ export function useUniversalCapture(
           });
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
-          const legacyTaskObserved = consumer.current?.taskObserved === true;
+          let legacyTaskObserved = consumer.current?.taskObserved === true;
+          if (!legacyTaskObserved && !capability.existing && localFirstEnabled) {
+            const { readImportSubmission } =
+              await import("@/data/repositories/importSubmissionRepository");
+            const pinned = await readImportSubmission(model);
+            if (!current()) return;
+            if (pinned?.analysisOwner === "LOCAL_FIRST") {
+              if (!capability.localFirst)
+                throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
+            } else if (capability.localFirst) {
+              try {
+                await transport.context(context, analysis);
+                if (!current()) return;
+                legacyTaskObserved = true;
+                retainedLegacy.current = true;
+                legacyMode = "recover";
+                localFirstTransport.current = false;
+              } catch (error) {
+                if (!isCaptureRequestError(error) ||
+                    error.status !== 404 || error.code !== "TASK_NOT_FOUND")
+                  throw error;
+              }
+              if (!current()) return;
+            }
+          }
           const selected = !legacyTaskObserved &&
             (Boolean(capability.existing) || (localFirstEnabled && capability.localFirst));
           // A modern server's closed admission is not legacy preparation authority.
           // Recheck the same Batch on a later action, while still reading existing legacy history.
           // If both routes now have retained state, keep the first bound Task read-only.
-          if (legacyTaskObserved && capability.existing)
+          if (retainedLegacy.current || (legacyTaskObserved && capability.existing))
             legacyMode = "recover";
           else if (!selected && !("legacyEndpointMissing" in capability))
             legacyMode = "resumeExisting";
@@ -171,7 +198,9 @@ export function useUniversalCapture(
               ? { context, transport, accountId }
               : false;
           setAnalysisPath(
-            selected ? "LOCAL_FIRST" : legacyMode === "start" ? "LEGACY_START" : "LEGACY_READ",
+            selected ? "LOCAL_FIRST"
+              : retainedLegacy.current ? "LEGACY_ORIGINAL"
+              : legacyMode === "start" ? "LEGACY_START" : "LEGACY_READ",
           );
           if (selected) {
             localFirstState.current = capability.existing;
@@ -546,10 +575,10 @@ export function useUniversalCapture(
     unavailable,
     photoReviewRequired,
     attempted,
-    canStart: canStart && !!model.batch.context?.tripPrior?.id &&
+    canStart: analysisPath !== "LEGACY_ORIGINAL" && canStart && !!model.batch.context?.tripPrior?.id &&
       (localFirstEnabled || analysisPath === "LEGACY_START"),
     canStartDuringRead:
-      !!model.batch.context?.tripPrior?.id && busy && reading && !startPending &&
+      analysisPath !== "LEGACY_ORIGINAL" && !!model.batch.context?.tripPrior?.id && busy && reading && !startPending &&
       (localFirstEnabled || analysisPath === "LEGACY_START"),
     queued,
     start: () => run(true),

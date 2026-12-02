@@ -5,6 +5,16 @@ export async function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
+  if (version === 84) {
+    if (!(await isKnownGuestSqliteSchema(database, 83))) return false;
+    const registered = await database.getFirstAsync<{ valid: number }>(`
+      SELECT 1 AS valid FROM schema_migrations WHERE id=84 AND name='personal_payment_dispatch'
+      AND EXISTS (
+        SELECT 1 FROM pragma_table_info('sync_operations')
+        WHERE name='personal_payment_wire_json' AND type='TEXT' AND "notnull"=0 AND pk=0
+      )`);
+    return registered?.valid === 1;
+  }
   if (version === 83) {
     if (!(await isKnownGuestSqliteSchema(database, 82))) return false;
     const registered = await database.getFirstAsync<{ valid: number }>(`

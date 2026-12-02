@@ -3,6 +3,9 @@ import { PDF_V2_OPTIONS_SHA } from "./sourcePdfV2Contracts";
 // ContinuationHost. Source/Catalog/Provider/usage-proof ports are controlled
 // synthetic fixtures, NOT DEV, real Provider, Auth or Admission acceptance.
 import { createHash, randomUUID } from "node:crypto";
+import { mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -19,6 +22,9 @@ import {
 } from "../../src/data/api/tripImportCatalogContracts";
 import catalogFixture from "../../src/data/repositories/__fixtures__/tripImportCatalogs.json";
 import { createUniversalContinuousHost } from "./universalContinuousHost";
+import { createUniversalV3Intake, universalV3IntakeBoundary } from "./universalV3Intake";
+import { createUniversalV3Execution } from "./universalV3Execution";
+import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
 import {
   universalRunBindingSchema,
@@ -37,8 +43,10 @@ const hostCases = [
   { expired: true, pdf: false },
   { expired: false, pdf: true },
   { expired: false, pdf: true, orphanWake: true },
+  { expired: false, pdf: false, v3First: true },
+  { expired: false, pdf: false, legacyUnknown: true },
 ];
-it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake }) => {
+it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake, v3First, legacyUnknown }) => {
   const sql = new DatabaseSync(":memory:"),
     db = initializeUniversalTaskDatabase(sql);
   try {
@@ -227,7 +235,7 @@ it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake }) =>
     const sends = vi.fn(async () => ({
       output: { v: 2, items: [], bookings: [], tickets: [], links: [], issues: [] },
       providerReceipt: {
-        outcome: "SETTLED" as const,
+        outcome: legacyUnknown ? "UNKNOWN" as const : "SETTLED" as const,
         requestId: "synthetic-no-network",
       },
     }));
@@ -360,6 +368,34 @@ it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake }) =>
           : pin,
       ],
     };
+    const v3Scope = { accountId: actor, tripId: trip, analysisId: batch };
+    const spool = join(tmpdir(), randomUUID());
+    const v3Intake = createUniversalV3Intake(db, spool);
+    const v3Manifest = universalV3Manifest.parse({
+      version: "otr.import.local-first/1",
+      tripId: trip,
+      mode: "UNIVERSAL",
+      files: [{
+        fileId: randomUUID(),
+        documentId: randomUUID(),
+        mediaType: "text/plain",
+        length: 1,
+        sha256: sha(Buffer.from("a")),
+      }],
+    });
+    if (v3First) {
+      expect(await v3Intake.start(v3Scope, v3Manifest)).not.toBeNull();
+      const original = await v3Intake.load(v3Scope);
+      if (!original) throw Error("FIXTURE_INTAKE_MISSING");
+      await expect(host.prepare(prepare)).rejects.toThrow("UNIVERSAL_BATCH_OWNER_BOUND");
+      expect(sql.prepare("SELECT count(*) AS n FROM intelligence_continuations").get()).toEqual({ n: 0 });
+      expect(sql.prepare("SELECT count(*) AS n FROM sync_operations").get()).toEqual({ n: 0 });
+      expect(await v3Intake.load(v3Scope)).toMatchObject({
+        acceptedAt: original.acceptedAt, manifestSha256: original.manifestSha256,
+      });
+      expect(sends).not.toHaveBeenCalled();
+      return;
+    }
     await expect(deniedHost.prepare(prepare)).rejects.toThrow(
       "UNIVERSAL_QA_EXECUTION_SCOPE_CLOSED",
     );
@@ -480,6 +516,9 @@ it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake }) =>
       expect(completeOriginals).toHaveBeenCalledTimes(2);
     }
     expect((await host.prepare(prepare)).status).toBe("EXISTING");
+    expect(await v3Intake.start(v3Scope, v3Manifest)).toBeNull();
+    expect(await v3Intake.read(v3Scope)).toBeNull();
+    expect(sql.prepare("SELECT task_id FROM intelligence_continuations").all()).toEqual([{ task_id: taskId }]);
     expect((await host.readContext(batch)).activity).toMatchObject({
       state: "PENDING",
       attemptCount: 0,
@@ -682,6 +721,83 @@ it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake }) =>
       owner: first.claimOwner!,
       baseVersion: first.baseVersion!,
     });
+    if (legacyUnknown) {
+      expect(result).toMatchObject({ taskId, status: "EXECUTION_OUTCOME_UNKNOWN" });
+      const originalAttempts = sql.prepare("SELECT * FROM intelligence_continuation_attempts").all();
+      expect(originalAttempts).toEqual([expect.objectContaining({
+        task_id: taskId, execution_observation: "UNKNOWN", metering_disposition: "UNKNOWN",
+      })]);
+      const coldHost = createUniversalContinuousHost(hostDeps);
+      const reader = createUniversalContinuousHost({
+        enabled: true,
+        context,
+        db,
+        assertCurrentAuth: hostDeps.assertCurrentAuth,
+        runtime: {
+          sourceConnection,
+          stores: hostDeps.runtime.stores,
+          readBinary: hostDeps.runtime.readBinary,
+        },
+      });
+      expect(await reader.readContext(batch)).toMatchObject({
+        taskId, activity: { state: "UNKNOWN", attemptCount: 1 },
+      });
+      expect(await reader.readResult(batch, taskId)).toMatchObject({
+        taskId, status: "EXECUTION_OUTCOME_UNKNOWN",
+      });
+      await expect(reader.prepare(prepare)).rejects.toThrow("UNIVERSAL_READ_ONLY");
+      await expect(reader.resume(batch, taskId)).rejects.toThrow("UNIVERSAL_READ_ONLY");
+      await expect(reader.executeQueued(batch, taskId, {
+        operationId: first.id, owner: first.claimOwner!, baseVersion: first.baseVersion!,
+      })).rejects.toThrow("UNIVERSAL_READ_ONLY");
+      expect(await v3Intake.start(v3Scope, v3Manifest)).toBeNull();
+      await expect(coldHost.executeQueued(batch, taskId, {
+        operationId: first.id,
+        owner: first.claimOwner!,
+        baseVersion: first.baseVersion!,
+      })).rejects.toThrow("NO_UNSETTLED_RECOVERY_FIXTURE");
+      expect(sql.prepare("SELECT * FROM intelligence_continuation_attempts").all()).toEqual(originalAttempts);
+      expect(sends).toHaveBeenCalledTimes(1);
+
+      // Reconstruct an intake persisted before the cross-version ownership fence.
+      const competingScope = { ...v3Scope, analysisId: randomUUID() };
+      expect(await v3Intake.start(competingScope, v3Manifest)).not.toBeNull();
+      await db.runAsync(
+        "UPDATE universal_material_intake SET batch_id=? WHERE account_id=? AND batch_id=?",
+        batch, actor, competingScope.analysisId,
+      );
+      await mkdir(spool, { mode: 0o700 });
+      try {
+        const send = vi.fn();
+        const v3 = createUniversalV3Execution({
+          db, intake: v3Intake, stores: stores as never, send,
+          validateImage: vi.fn(), ordinaryProvider: () => "synthetic",
+          provision: async () => ({ assertCurrent: async () => {} }),
+        });
+        const request = new Request("http://localhost/", {
+          method: "PUT", body: "a",
+          headers: { "content-length": "1", "content-type": "application/octet-stream" },
+        });
+        expect(await v3Intake.receive(v3Scope, v3Manifest.files[0].fileId, request)).toBe(204);
+        const capability = await universalV3IntakeBoundary(
+          new Request(`http://localhost/v2/import-batches/${batch}/interpretations/intake/capability?tripId=${trip}`),
+          actor, async () => true, v3Intake, v3,
+        );
+        expect(capability.status).toBe(200);
+        expect(await capability.json()).toEqual({ localFirst: true, existing: null });
+        expect(await v3.read(v3Scope, request)).toBeNull();
+        expect(await coldHost.readContext(batch)).toMatchObject({
+          taskId, activity: { state: "UNKNOWN", attemptCount: 1 },
+        });
+        await v3.start(v3Scope, request);
+        expect(send).not.toHaveBeenCalled();
+        expect(sql.prepare("SELECT task_id FROM intelligence_continuations").all()).toEqual([{ task_id: taskId }]);
+        expect(sql.prepare("SELECT * FROM intelligence_continuation_attempts").all()).toEqual(originalAttempts);
+      } finally {
+        await rm(spool, { recursive: true, force: true });
+      }
+      return;
+    }
     expect(result?.providerOutcome).toBe("SETTLED");
     await queue.settle(context, first);
     expect(sends).toHaveBeenCalledTimes(1);

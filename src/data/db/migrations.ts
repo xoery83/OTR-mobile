@@ -1749,4 +1749,17 @@ export const migrations: Migration[] = [
   tripCoreTransportIdentityMigration,
   coreFlightJourneyMigration,
   manualFormDocumentsMigration,
+  {
+    id: 84,
+    name: "personal_payment_dispatch",
+    sql: `
+      ALTER TABLE sync_operations ADD COLUMN personal_payment_wire_json TEXT;
+      UPDATE sync_operations SET personal_payment_wire_json = 'null'
+        WHERE entity_type = 'ledger_personal_payment'
+          AND status IN ('PENDING', 'DEPENDENCY_BLOCKED') AND attempt_count = 0
+          AND last_attempt_at IS NULL AND claim_owner IS NULL
+          AND lease_expires_at IS NULL AND first_failed_at IS NULL
+          AND last_request_id IS NULL;
+    `,
+  },
 ];

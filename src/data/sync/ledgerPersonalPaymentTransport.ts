@@ -8,6 +8,7 @@ import {
   createPersonalSettlementPaymentRequestSchema,
   deletePersonalSettlementPaymentRequestSchema,
   personalSettlementPaymentListResponseSchema,
+  personalSettlementPaymentOperationResultSchema,
   personalSettlementPaymentMutationResponseSchema,
   updatePersonalSettlementPaymentRequestSchema,
   type CreatePersonalSettlementPaymentRequest,
@@ -53,7 +54,7 @@ export function createLedgerPersonalPaymentTransport(
       input: CreatePersonalSettlementPaymentRequest,
       idempotencyKey: string,
     ) {
-      return (await client(dependencies)).post(
+      return (await client(dependencies, context)).post(
         `/v2/trips/${journeyId}/ledger/personal-payments`,
         createPersonalSettlementPaymentRequestSchema.parse(input),
         personalSettlementPaymentMutationResponseSchema,
@@ -66,7 +67,7 @@ export function createLedgerPersonalPaymentTransport(
       input: UpdatePersonalSettlementPaymentRequest,
       idempotencyKey: string,
     ) {
-      return (await client(dependencies)).patch(
+      return (await client(dependencies, context)).patch(
         `/v2/trips/${journeyId}/ledger/personal-payments/${id}`,
         updatePersonalSettlementPaymentRequestSchema.parse(input),
         personalSettlementPaymentMutationResponseSchema,
@@ -79,12 +80,27 @@ export function createLedgerPersonalPaymentTransport(
       input: DeletePersonalSettlementPaymentRequest,
       idempotencyKey: string,
     ) {
-      return (await client(dependencies)).delete(
+      return (await client(dependencies, context)).delete(
         `/v2/trips/${journeyId}/ledger/personal-payments/${id}`,
         deletePersonalSettlementPaymentRequestSchema.parse(input),
         personalSettlementPaymentMutationResponseSchema,
         { "Idempotency-Key": idempotencyKey },
       );
+    },
+    async readOperation(journeyId: string, id: string, idempotencyKey: string, exactKey = false) {
+      const path = `/v2/trips/${journeyId}/ledger/operations/${encodeURIComponent(idempotencyKey)}`;
+      try {
+        return await (await client(dependencies, context)).get(
+          `${path}?kind=PERSONAL_PAYMENT&targetId=${encodeURIComponent(id)}${exactKey ? "&exactKey=1" : ""}`,
+          personalSettlementPaymentOperationResultSchema,
+        );
+      } catch (error) {
+        if (error instanceof ApiClientError && error.status === 403)
+          throw new ApiClientError("Personal Payment receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
+        if (error instanceof ApiClientError && error.status === 400 && error.code === "INVALID_PAYLOAD")
+          throw new Error("Personal Payment receipt lookup is unavailable.", { cause: error });
+        throw error;
+      }
     },
     async list(journeyId: string, includeDeleted = true) {
       return (await client(dependencies, context)).get(

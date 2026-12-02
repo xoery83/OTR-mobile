@@ -423,12 +423,15 @@ export async function getExpenseOperationResult(
 
 export type { ExpenseUserPatch };
 
+type SyncOperation = import("@/data/sync/syncOperationRepository").SyncOperation;
+export type BoundExpenseOperation = SyncOperation & { readOriginalReceipt?: boolean };
+
 export async function bindExpenseOperation(
   database: LedgerExpenseDatabase,
   accountId: string,
-  operation: import("@/data/sync/syncOperationRepository").SyncOperation,
+  operation: SyncOperation,
   typed = false,
-) {
+): Promise<BoundExpenseOperation> {
   const command = (
     await readExpenseCommands(database, accountId, operation.entityId)
   ).find((row) => row.operationId === operation.id);
@@ -438,6 +441,7 @@ export async function bindExpenseOperation(
       ...operation,
       baseVersion: command.boundRevision,
       payloadJson: command.boundRequestJson,
+      readOriginalReceipt: true,
     };
   let revision = command.observedRevision;
   let causalBaseReceipt: ExpenseOperationReceipt | null = null;
@@ -499,7 +503,7 @@ export async function bindExpenseOperation(
       },
     });
   }
-  await database.runAsync(
+  const binding = await database.runAsync(
     `UPDATE ledger_expense_commands SET bound_execution_revision = ?, bound_request_json = ?
      WHERE account_id = ? AND operation_id = ? AND bound_request_json IS NULL`,
     revision,
@@ -507,6 +511,8 @@ export async function bindExpenseOperation(
     accountId,
     operation.id,
   );
+  if (binding.changes !== 1)
+    throw new Error("Expense binding changed before first dispatch.");
   return { ...operation, baseVersion: revision, payloadJson: JSON.stringify(payload) };
 }
 

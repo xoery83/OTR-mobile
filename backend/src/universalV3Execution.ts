@@ -36,7 +36,9 @@ import {
 import { createSupabaseDevGateway } from "./supabaseGateway";
 import { isNormalAccount } from "./authAccountQualification";
 import { persistenceDigest } from "./externalIntegrationPersistence";
-import { createModelTaskPgConnection } from "./tripCoreV2PgConnection";
+import { createModelTaskPgConnection, createSourcePgConnection } from "./tripCoreV2PgConnection";
+import { createUniversalContinuousHost } from "./universalContinuousHost";
+import type { UniversalPort } from "./universalImport";
 import { createUniversalTaskPersistenceGateway, universalProviderPgTransaction } from "./universalPg";
 import type { UniversalProviderCustody } from "./universalDeepSeekProvider";
 import { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
@@ -134,6 +136,8 @@ export function createUniversalV3Execution(deps: {
     const owner = await current(scope, request);
     const value = await snapshot(owner);
     if (!value) {
+      // An old V3 intake cannot shadow an exact retained Legacy Task.
+      if (await deps.intake.hasLegacyTask(scope)) return null;
       const intake = await deps.intake.read(scope);
       if (!intake) return null;
       return intake.missingFiles.length
@@ -214,6 +218,8 @@ export function createUniversalV3Execution(deps: {
       const previous = await snapshot(owner);
       if (previous?.attempts.length || previous?.task.work_disposition === "PUBLISHED")
         return;
+      // A batch retained before the intake fence may already have a Legacy Task.
+      if (await deps.intake.hasLegacyTask(scope)) return;
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;
@@ -526,6 +532,8 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
   const accountBilling = decodersReady ? config.accountBilling : undefined;
   const readOnly = !accountBilling;
   const taskConnection = accountBilling && createModelTaskPgConnection(accountBilling.taskPg);
+  const legacySource = "legacySource" in config ? config.legacySource : undefined;
+  const sourceConnection = legacySource && createSourcePgConnection(legacySource.sourcePg);
   const gateway = createSupabaseDevGateway({
     url: env.OTR_DEV_SUPABASE_URL!,
     publishableKey: env.OTR_DEV_SUPABASE_PUBLISHABLE_KEY ?? "",
@@ -549,6 +557,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
     if (closed) return;
     closed = true;
     sql?.close();
+    await sourceConnection?.close();
     await stores.close();
   }
   try {
@@ -569,6 +578,28 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       join(config.directory, "universal-v3-spool"),
       { readOnly },
     );
+    function authorize(request: Request, scope: Pick<Scope, "accountId" | "tripId">, write: boolean) {
+    const token = /^Bearer ([^\s]+)$/i.exec(
+      request.headers.get("Authorization") ?? "",
+    )?.[1];
+    const assertCurrent = async () => {
+      if (closed || !token || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3")
+        throw Error("UNIVERSAL_AUTH_REQUIRED");
+      const user = await gateway.validateAccessToken(token);
+      const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
+      if (
+        user?.id !== scope.accountId ||
+        !isNormalAccount(user) ||
+        !(await allowed.call(gateway, scope.accountId, scope.tripId)) ||
+        closed
+      )
+        throw Error("UNIVERSAL_AUTH_REJECTED");
+      const retained = await check();
+      if (retained.ino !== before.ino || retained.dev !== before.dev)
+        throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
+    };
+      return assertCurrent;
+    }
     const execution = createUniversalV3Execution({
       intake,
       db,
@@ -579,25 +610,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       accountMetered: true,
       ...(accountBilling?.structuredProfileSha256 && { newTaskProfile: "structured" as const }),
       async provision(scope, request, write) {
-        const token = /^Bearer ([^\s]+)$/i.exec(
-          request.headers.get("Authorization") ?? "",
-        )?.[1];
-        const assertCurrent = async () => {
-          if (closed || !token || env.OTR_DEV_UNIVERSAL_CONTINUOUS_HOST !== "v3")
-            throw Error("UNIVERSAL_AUTH_REQUIRED");
-          const user = await gateway.validateAccessToken(token);
-          const allowed = write ? gateway.canWriteTrip : gateway.canReadTrip;
-          if (
-            user?.id !== scope.accountId ||
-            !isNormalAccount(user) ||
-            !(await allowed.call(gateway, scope.accountId, scope.tripId)) ||
-            closed
-          )
-            throw Error("UNIVERSAL_AUTH_REJECTED");
-          const retained = await check();
-          if (retained.ino !== before.ino || retained.dev !== before.dev)
-            throw Error("UNIVERSAL_TASK_DATABASE_CHANGED");
-        };
+        const assertCurrent = authorize(request, scope, write);
         if (!accountBilling || !taskConnection || !write) return { assertCurrent };
         const assertBilling = () => {
           accountBilling.assertCurrent();
@@ -642,7 +655,57 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
         };
       },
     });
-    return { intake, execution, close };
+    function legacyReadPort(request: Request, accountId: string, requestId?: string): UniversalPort | undefined {
+      if (!legacySource || !sourceConnection || request.method !== "GET") return;
+      const tripFromRequest = new URL(request.url).searchParams.get("tripId");
+      const scoped = async (actor: string, tripId: string) => {
+        if (actor !== accountId || tripId !== tripFromRequest) throw Error("UNIVERSAL_AUTH_REJECTED");
+        const current = authorize(request, { accountId, tripId }, false);
+        const context = await captureAccountRequestContext(tripId, async () => accountId);
+        return createUniversalContinuousHost({
+          enabled: true,
+          context,
+          db,
+          sourceReadRequestId: requestId,
+          retainedResultsEnabled: true,
+          async assertCurrentAuth() {
+            legacySource.assertCurrent();
+            await current();
+            legacySource.assertCurrent();
+          },
+          runtime: {
+            sourceConnection,
+            stores,
+            readBinary: ({ accountId: owner, tripId: trip, representationId, sha256, byteCount }) => {
+              if (owner !== accountId || trip !== tripId) throw Error("SOURCE_ACCESS_DENIED");
+              return stores.custody.read({ accountId, reference: representationId, sha256, byteCount });
+            },
+          },
+        });
+      };
+      return {
+        async readContext(actor, batch, trip) {
+          const reader = await scoped(actor, trip);
+          try {
+            return await reader.readContext(batch);
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              error.message === "UNIVERSAL_BATCH_NOT_PREPARED" &&
+              await intake.hasLegacyTask({ accountId, tripId: trip, analysisId: batch })
+            ) throw Error("OWNING_TASK_READER_UNAVAILABLE");
+            throw error;
+          }
+        },
+        async read(actor, batch, task) {
+          return (await scoped(actor, z.uuid().parse(tripFromRequest))).readResult(batch, task);
+        },
+        async execute() {
+          throw Error("UNIVERSAL_READ_ONLY");
+        },
+      };
+    }
+    return { intake, execution, close, legacyReadPort };
   } catch (error) {
     await close();
     throw error;

@@ -18,6 +18,7 @@ export async function runLedgerSettlementPaymentSync(
     createLedgerSettlementPaymentSyncWorker(
       createLedgerSettlementRepository(database),
       createLedgerSettlementTransport(),
+      requireActiveUserId,
     ),
     undefined,
     (operation) =>

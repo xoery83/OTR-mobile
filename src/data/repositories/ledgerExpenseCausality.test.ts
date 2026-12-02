@@ -965,7 +965,10 @@ describe("Expense causal reconciliation gates", () => {
       serverExpense("server change", 4),
     );
     repository = createLedgerExpenseRepository(api, async () => userId);
-    expect(await repository.bindOperation(operation)).toEqual(bound);
+    expect(await repository.bindOperation(operation)).toEqual({
+      ...bound,
+      readOriginalReceipt: true,
+    });
     expect(await repository.getOperationResult(operation.id)).toMatchObject({
       state: "PENDING_SYNC",
     });
@@ -1679,3 +1682,41 @@ it("converges same-revision closure audit and later server time without stale fe
   expect(operationIds(sqlite, expense.id)).toHaveLength(1);
   sqlite.close();
 });
+
+it.each(["bound first request", "claim at compaction boundary"] as const)(
+  "retains the original Expense CREATE and queues its edit after %s",
+  async (boundary) => {
+    const { sqlite, api } = database();
+    const repository = createLedgerExpenseRepository(api, async () => userId);
+    const original = await repository.createExpense(command("original title"));
+    const operation = sqlite.prepare("SELECT * FROM sync_operations WHERE entity_id=?")
+      .get(original.id)!;
+    const readCreate = () => sqlite.prepare("SELECT * FROM sync_operations WHERE id=?")
+      .get(String(operation.id));
+    if (boundary === "bound first request") {
+      sqlite.prepare("UPDATE ledger_expense_commands SET bound_request_json=?,bound_execution_revision=0 WHERE operation_id=?")
+        .run('{"original":"frozen"}', String(operation.id));
+    } else {
+      const run = api.runAsync.bind(api);
+      vi.spyOn(api, "runAsync").mockImplementation(async (query, ...params) => {
+        if (query.includes("SET payload_json = ?, failure_category = NULL"))
+          sqlite.prepare("UPDATE sync_operations SET last_attempt_at=? WHERE id=?")
+            .run("2026-10-01T00:00:00.000Z", String(operation.id));
+        return run(query, ...params);
+      });
+    }
+    try {
+      await repository.updateExpense(original.id, command("offline edit"), "edit");
+      const kept = readCreate();
+      expect(kept).toMatchObject({
+        id: operation.id, payload_json: operation.payload_json,
+        idempotency_key: operation.idempotency_key,
+      });
+      expect(sqlite.prepare("SELECT status,dependency_operation_id FROM sync_operations WHERE entity_id=? AND operation_type='LEDGER_UPDATE_EXPENSE'").get(original.id))
+        .toMatchObject({ status: "DEPENDENCY_BLOCKED", dependency_operation_id: operation.id });
+      expect(await repository.getExpense(original.id)).toMatchObject({
+        title: "offline edit", syncStatus: "PENDING_UPDATE",
+      });
+    } finally { sqlite.close(); }
+  },
+);

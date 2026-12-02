@@ -3,7 +3,7 @@ import { coreMemberAccessInputSchema, memberAccessCommandPersonHeader } from "..
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import type { ImportHash } from "../../src/domain/trip/flightImportReview";
-import { rosterSnapshotSchema } from "../../src/domain/trip/tripPersonCloudCreate";
+import { personCloudCreateVersionHeader, rosterSnapshotSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import type { CorePgLease } from "./tripCoreV2PgStorage";
 
 export { rosterSnapshotSchema };
@@ -127,6 +127,7 @@ export async function tripPeopleBoundary(
   read?: { people?(actor: string, trip: string, memberAccessPersonId?: string): Promise<unknown> },
   existingPersonV2?: true,
   memberAccessEnabled?: true,
+  additivePersonAvailable?: () => Promise<boolean>,
 ) {
   const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
@@ -169,10 +170,14 @@ export async function tripPeopleBoundary(
     }
     if (result.actorAccountId !== actor || result.tripId !== match[1])
       return fail(503, "RESULT_MISMATCH");
+    const version = request.headers.get(personCloudCreateVersionHeader);
     return reply(200, {
       ...result,
+      ...(version === "3" && await additivePersonAvailable?.()
+        ? { additivePersonV3: true }
+        : {}),
       ...(existingPersonV2 === true &&
-      request.headers.get("OTR-Person-Create-Version") === "2"
+      (version === "2" || version === "3")
         ? { existingPersonV2 }
         : {}),
     });

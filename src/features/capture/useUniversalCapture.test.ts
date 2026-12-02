@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   start: vi.fn(),
   resumeExisting: vi.fn(),
   transport: vi.fn(),
+  readSubmission: vi.fn(),
+  legacyContext: vi.fn(),
   stageV3: vi.fn(),
   consent: vi.fn(),
   sourcePrepare: vi.fn(),
@@ -70,12 +72,14 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: vi.fn() }));
 vi.mock("@/data/api/universalImportTransport", () => ({
   createUniversalImportTransport: (...args: unknown[]) => ({
+    context: h.legacyContext,
     localFirstCapability: async () => ({
       localFirst: false, existing: null, legacyEndpointMissing: true,
     }),
     ...h.transport(...args),
   }),
 }));
+vi.mock("@/data/repositories/importSubmissionRepository", () => ({ readImportSubmission: h.readSubmission }));
 vi.mock("@/data/operations/universalV3Capture", () => ({
   stageLocalFirstCapture: h.stageV3,
 }));
@@ -147,6 +151,10 @@ beforeEach(() => {
   h.appState = "active";
   h.appStateListener = undefined;
   h.transport.mockReset();
+  h.readSubmission.mockReset().mockResolvedValue(null);
+  h.legacyContext.mockReset().mockRejectedValue(
+    new ApiClientError("missing", "http", 404, "TASK_NOT_FOUND"),
+  );
   vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   h.generation = 1;
   h.consent.mockReset();
@@ -903,3 +911,93 @@ it.each(
     expect(h.start).not.toHaveBeenCalled();
   },
 );
+
+it("cold-reopens the original Legacy UNKNOWN when the V3 capability reports no owning execution", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const original = { status: "EXECUTION_OUTCOME_UNKNOWN", providerOutcome: "UNKNOWN" };
+  h.legacyContext.mockResolvedValue({ taskId: "legacy-task" });
+  h.recover.mockImplementationOnce(async () => {
+    h.consumer.taskObserved = true;
+    h.consumer.activity = { state: "UNKNOWN" };
+    return original;
+  });
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: vi.fn().mockResolvedValue({ state: "NEEDS_ACTION" }),
+  });
+  Harness("legacy-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  const reopened = Harness("legacy-batch");
+  expect(h.legacyContext).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ accountId: "qa", tripId: "trip" }),
+    "legacy-batch",
+  );
+  expect(reopened.activity).toEqual({ state: "UNKNOWN" });
+  expect(reopened.canStart).toBe(false);
+  await reopened.start();
+  expect({
+    legacyReads: h.recover.mock.calls.length,
+    v3Stages: h.stageV3.mock.calls.length,
+    legacyStarts: h.start.mock.calls.length,
+    originalVisible: reopened.result === original,
+  }).toEqual({ legacyReads: 1, v3Stages: 0, legacyStarts: 0, originalVisible: true });
+});
+
+
+it.each([
+  new ApiClientError("lost", "network"),
+  new ApiClientError("denied", "http", 403, "TRIP_READ_FORBIDDEN"),
+  new ApiClientError("closed", "http", 503, "UNIVERSAL_IMPORT_CLOSED"),
+  new ApiClientError("no route", "http", 404, "NOT_FOUND"),
+])("withholds an unpinned Batch on an ambiguous original Legacy check", async (failure) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const read = vi.fn();
+  h.legacyContext.mockRejectedValue(failure);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: read,
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().unavailable).toBe(true);
+  await Harness().start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("an exact fresh durable pin works on a V3-only deployment without probing closed Legacy", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST" });
+  h.legacyContext.mockRejectedValue(
+    new ApiClientError("closed", "http", 503, "UNIVERSAL_IMPORT_CLOSED"),
+  );
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: vi.fn().mockResolvedValue({ state: "NEEDS_ACTION" }),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().localFirstSelected).toBe(true);
+  await Harness().start();
+  expect(h.stageV3).toHaveBeenCalledOnce();
+  expect(h.legacyContext).not.toHaveBeenCalled();
+  expect(h.recover).not.toHaveBeenCalled();
+});
+
+it("uses the original existing V3 Task without reading local pins or Legacy", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const state = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: state }),
+    readLocalFirstExecution: vi.fn().mockResolvedValue(state),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness().localFirst).toEqual(state);
+  await Harness().start();
+  expect(h.readSubmission).not.toHaveBeenCalled();
+  expect(h.legacyContext).not.toHaveBeenCalled();
+  expect(h.recover).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
+});

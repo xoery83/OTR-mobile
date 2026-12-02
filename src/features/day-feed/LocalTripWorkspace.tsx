@@ -295,8 +295,8 @@ function LocalTripContent({
     (remoteMetadataEditor
       ? {
           id: remoteMetadataEditor.context.tripId,
-          ...remoteMetadataEditor.snapshot.metadata,
-          destinations: remoteMetadataEditor.snapshot.metadata.destinations.map(
+          ...remoteMetadataEditor.editMetadata,
+          destinations: remoteMetadataEditor.editMetadata.destinations.map(
             (item, ordinal) => ({ ...item, ordinal }),
           ),
         }
@@ -1648,7 +1648,7 @@ function LocalTripContent({
           adoptedMetadataBase={remoteMetadataEditor?.snapshot}
           readAdoptedMetadataBase={remoteMetadataEditor ? async () => {
             const base = await readServerParentMetadataEditBase(remoteMetadataEditor.context, true);
-            return { confirmed: base.snapshot, pendingOperationIds: [] };
+            return { confirmed: base.snapshot, pendingOperationIds: [...base.pendingOperationIds] };
           } : undefined}
           onHandoffFrozenChange={(frozen) => {
             editorHandoff.current = frozen;
@@ -1674,13 +1674,14 @@ function LocalTripContent({
             if (!alive.current || generation !== getAccountGeneration() || !remoteMetadataEditor)
               throw new Error("TRIP_METADATA_CONTEXT_CHANGED");
             const base = remoteMetadataEditor.snapshot;
+            const beforeMetadata = remoteMetadataEditor.editMetadata;
             const next = {
               ...after,
               destination: null,
-              destinations: [...(destinations?.after ?? base.metadata.destinations)],
+              destinations: [...(destinations?.after ?? beforeMetadata.destinations)],
             };
             if (
-              canonicalCoreJson(base.metadata as Json) !==
+              canonicalCoreJson(beforeMetadata as Json) !==
               canonicalCoreJson(next as Json)
             ) {
               await saveServerParentTripMetadata(remoteMetadataEditor.context, {
@@ -1688,7 +1689,7 @@ function LocalTripContent({
                 operationId,
                 tripId: base.tripId,
                 expectedMetadataRevision: base.metadataRevision,
-                before: base.metadata,
+                before: beforeMetadata,
                 after: next,
               }, ...(adoptedDraftSlot ? [adoptedDraftSlot] as const : []));
               if (alive.current && generation === getAccountGeneration()) {

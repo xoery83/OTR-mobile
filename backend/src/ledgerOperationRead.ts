@@ -9,6 +9,11 @@ import {
   expenseTypedConflictResponseSchema,
 } from "../../src/data/api/ledgerMutationContracts";
 import { ledgerExpenseSchema } from "../../src/data/api/ledgerReadContracts";
+import {
+  personalSettlementPaymentMutationResponseSchema,
+  personalSettlementPaymentOperationResultSchema,
+  type PersonalSettlementPaymentDto,
+} from "../../src/data/api/ledgerSettlementContracts";
 import { journeyCurrencyCommitSchema } from "../../src/data/api/ledgerCurrencyContracts";
 import type { DevBackendGateway } from "./app";
 export const ledgerOperationQuerySchema = z.strictObject({
@@ -18,9 +23,14 @@ export const ledgerOperationQuerySchema = z.strictObject({
     "EXPENSE_PAYMENT_RECORD",
     "CURRENCY",
     "EXPENSE_RESOLUTION",
+    "PERSONAL_PAYMENT",
   ]),
   targetId: coreUuid.optional(),
-});
+  exactKey: z.literal("1").optional(),
+}).refine((query) =>
+  (query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined) &&
+  (!query.exactKey || ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind)),
+);
 export type LedgerOperationQuery = z.infer<typeof ledgerOperationQuerySchema>;
 const commands = {
   EXPENSE: [
@@ -32,6 +42,11 @@ const commands = {
   ],
   VALUATION: ["EXPENSE_COMMAND_V2", "APPLY_VALUATION"],
   EXPENSE_PAYMENT_RECORD: ["ADD_PAYMENT_RECORD"],
+  PERSONAL_PAYMENT: [
+    "CREATE_PERSONAL_SETTLEMENT_PAYMENT",
+    "UPDATE_PERSONAL_SETTLEMENT_PAYMENT",
+    "DELETE_PERSONAL_SETTLEMENT_PAYMENT",
+  ],
   CURRENCY: ["CHANGE_JOURNEY_CURRENCY"],
   EXPENSE_RESOLUTION: ["RESOLVE_EXPENSE_CHAIN_V2", "RESOLVE_EXPENSE_CONFLICT"],
 } as const;
@@ -57,12 +72,17 @@ export async function readLedgerOperationJournal(
 ) {
   const fields = [
     "idempotency_key",
-    ...(query.kind === "EXPENSE_RESOLUTION"
-      ? ["response_body->resolutionReceipt->>operationId"]
-      : query.kind === "EXPENSE" || query.kind === "VALUATION"
-        ? ["response_body->receipt->>operationId", "response_body->error->>commandId"]
-        : []),
+    ...(query.exactKey
+      ? []
+      : query.kind === "EXPENSE_RESOLUTION"
+        ? ["response_body->resolutionReceipt->>operationId"]
+        : query.kind === "EXPENSE" || query.kind === "VALUATION"
+          ? ["response_body->receipt->>operationId", "response_body->error->>commandId"]
+          : []),
   ];
+  const commandTypes = query.exactKey && ["EXPENSE", "VALUATION"].includes(query.kind)
+    ? [...commands.EXPENSE, "APPLY_VALUATION"]
+    : [...commands[query.kind]];
   const rows = new Map<string, LedgerOperationRow>();
   for (const field of fields) {
     const result = await service
@@ -72,7 +92,7 @@ export async function readLedgerOperationJournal(
       )
       .eq("actor_user_id", actor)
       .eq("journey_id", trip)
-      .in("command_type", [...commands[query.kind]])
+      .in("command_type", commandTypes)
       .eq(field, operation)
       .limit(101);
     if (result.error || !result.data)
@@ -143,6 +163,7 @@ export async function readLedgerOperationJournal(
   // Typed valuation shares its original Expense journal but has a distinct intent kind.
   return [...rows.values()].filter(
     (row) =>
+      query.exactKey ||
       row.command_type !== "EXPENSE_COMMAND_V2" ||
       query.kind !== "VALUATION" ||
       (
@@ -161,6 +182,7 @@ const receiptSchemas = {
   EXPENSE_PAYMENT_RECORD: ledgerPaymentRecordMutationResponseSchema,
   CURRENCY: journeyCurrencyCommitSchema,
   EXPENSE_RESOLUTION: expenseConflictChainResolutionResponseSchema,
+  PERSONAL_PAYMENT: personalSettlementPaymentMutationResponseSchema,
 };
 export const rejectedLedgerReceiptSchema = z.strictObject({
   responseStatus: z.literal(409),
@@ -195,6 +217,7 @@ export const ledgerOperationStatusSchema = z.union([
       ledgerPaymentRecordMutationResponseSchema,
       journeyCurrencyCommitSchema,
       expenseConflictChainResolutionResponseSchema,
+      personalSettlementPaymentMutationResponseSchema,
     ]),
   }),
   z.strictObject({
@@ -202,7 +225,7 @@ export const ledgerOperationStatusSchema = z.union([
     actorAccountId: coreUuid,
     tripId: coreUuid,
     requestDigest: z.null(),
-    state: z.literal("UNKNOWN"),
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
     receipt: z.null(),
   }),
 ]);
@@ -213,15 +236,30 @@ export function projectLedgerOperation(
   operation: string,
   query: LedgerOperationQuery,
 ) {
-  if (rows.some((row) => row.actor_user_id !== actor || row.journey_id !== trip))
+  if (rows.some((row) => row.actor_user_id !== actor || row.journey_id !== trip ||
+    (query.exactKey && row.idempotency_key !== operation)))
     throw new Error("RESULT_MISMATCH");
+  const common = { operationId: operation, actorAccountId: actor, tripId: trip };
+  const incomplete = (row: LedgerOperationRow) =>
+    row.completed_at === null || row.response_status === null || row.response_body === null;
+  if (query.exactKey && (!rows.length || rows.some(incomplete)))
+    return ledgerOperationStatusSchema.parse({
+      ...common,
+      requestDigest: null,
+      state: rows.length ? "UNKNOWN" : "NO_COMMITTED_RESULT",
+      receipt: null,
+    });
   const candidates = rows.filter((row) => {
     const body = (row.resolved_receipt ?? row.response_body) as {
       entity?: { id?: string };
       canonical?: { id?: string };
+      record?: { id?: string };
       changeId?: string;
       error?: { expenseId?: string };
     } | null;
+    if (query.kind === "PERSONAL_PAYMENT")
+      return row.idempotency_key === operation &&
+        (row.response_status === null || body?.record?.id === query.targetId);
     return (
       !query.targetId ||
       query.kind === "EXPENSE_PAYMENT_RECORD" ||
@@ -233,14 +271,8 @@ export function projectLedgerOperation(
   });
   if (rows.length && !candidates.length) throw new Error("OPERATION_TARGET_MISMATCH");
   if (candidates.length > 1) throw new Error("OPERATION_LOOKUP_AMBIGUOUS");
-  const row = candidates[0],
-    common = { operationId: operation, actorAccountId: actor, tripId: trip };
-  if (
-    !row ||
-    row.completed_at === null ||
-    row.response_status === null ||
-    row.response_body === null
-  )
+  const row = candidates[0];
+  if (!row || row.response_status === null || incomplete(row))
     return ledgerOperationStatusSchema.parse({
       ...common,
       requestDigest: null,
@@ -273,9 +305,29 @@ export function projectLedgerOperation(
       receipt,
     });
   }
-  const receipt = receiptSchemas[query.kind].parse(
-    row.resolved_receipt ?? row.response_body,
-  );
+  let body = row.resolved_receipt ?? row.response_body;
+  if (query.kind === "PERSONAL_PAYMENT") {
+    const stored = z.strictObject({
+      record: z.record(z.string(), z.unknown()),
+      idempotentReplay: z.literal(false),
+    }).parse(body);
+    const record = personalPaymentRowToDto(stored.record);
+    const creation = row.command_type === "CREATE_PERSONAL_SETTLEMENT_PAYMENT";
+    const deletion = row.command_type === "DELETE_PERSONAL_SETTLEMENT_PAYMENT";
+    if (
+      !commands.PERSONAL_PAYMENT.some((command) => command === row.command_type) ||
+      row.response_status !== (creation ? 201 : 200) ||
+      record.id !== query.targetId ||
+      record.journeyId !== trip ||
+      record.ownerUserId !== actor ||
+      record.revision < (creation ? 1 : 2) ||
+      (creation && record.revision !== 1) ||
+      deletion !== (record.deletedAt !== null)
+    )
+      throw new Error("RESULT_MISMATCH");
+    body = { record, idempotentReplay: false };
+  }
+  const receipt = receiptSchemas[query.kind].parse(body);
   return ledgerOperationStatusSchema.parse({
     ...common,
     requestDigest: row.payload_hash,
@@ -322,7 +374,8 @@ export async function ledgerOperationReadBoundary(
     operation.trim() !== operation ||
     request.body !== null ||
     new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length ||
-    !query.success
+    !query.success ||
+    (query.data.kind === "PERSONAL_PAYMENT" && !coreUuid.safeParse(operation).success)
   )
     return fail(400, "INVALID_PAYLOAD");
   try {
@@ -341,10 +394,13 @@ export async function ledgerOperationReadBoundary(
     if (
       result.actorAccountId !== actor ||
       result.tripId !== match[1] ||
-      result.operationId !== operation
+      result.operationId !== operation ||
+      (result.state === "NO_COMMITTED_RESULT" && !query.data.exactKey)
     )
       throw new Error("RESULT_MISMATCH");
-    return reply(200, result);
+    return reply(200, query.data.kind === "PERSONAL_PAYMENT"
+      ? personalSettlementPaymentOperationResultSchema.parse(result)
+      : result);
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     return code === "OPERATION_LOOKUP_AMBIGUOUS"
@@ -353,4 +409,54 @@ export async function ledgerOperationReadBoundary(
         ? fail(404, code)
         : fail(503, "CAPABILITY_UNAVAILABLE");
   }
+}
+
+export function personalPaymentRowToDto(
+  row: Record<string, unknown>,
+): PersonalSettlementPaymentDto {
+  return {
+    id: String(row.id),
+    journeyId: String(row.journey_id),
+    ownerUserId: String(row.owner_user_id),
+    ownerMemberId: String(row.owner_member_id),
+    counterpartyMemberId: String(row.counterparty_member_id),
+    direction: row.direction as PersonalSettlementPaymentDto["direction"],
+    amountMinor: Number(row.amount_minor),
+    currency: String(row.currency),
+    scale: Number(row.scale),
+    occurredAt: String(row.occurred_at),
+    economicDate: String(row.economic_date ?? String(row.occurred_at).slice(0, 10)),
+    economicDateSource:
+      row.economic_date_source == null
+        ? null
+        : (String(
+            row.economic_date_source,
+          ) as PersonalSettlementPaymentDto["economicDateSource"]),
+    note: row.note == null ? null : String(row.note),
+    recordedEquivalentMinor:
+      row.recorded_equivalent_minor == null
+        ? null
+        : Number(row.recorded_equivalent_minor),
+    recordedEquivalentCurrency:
+      row.recorded_equivalent_currency == null
+        ? null
+        : String(row.recorded_equivalent_currency),
+    recordedEquivalentScale:
+      row.recorded_equivalent_scale == null
+        ? null
+        : Number(row.recorded_equivalent_scale),
+    referenceRateDecimal:
+      row.reference_rate_decimal == null ? null : String(row.reference_rate_decimal),
+    referenceRateDate:
+      row.reference_rate_date == null ? null : String(row.reference_rate_date),
+    referenceSource: row.reference_source == null ? null : String(row.reference_source),
+    referenceProvenance:
+      row.reference_provenance == null
+        ? null
+        : (row.reference_provenance as Record<string, unknown>),
+    revision: Number(row.revision),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    deletedAt: row.deleted_at == null ? null : String(row.deleted_at),
+  };
 }

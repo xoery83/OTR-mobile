@@ -680,6 +680,25 @@ export const personalSettlementPaymentMutationResponseSchema = z.object({
   idempotentReplay: z.boolean(),
 });
 
+export const personalSettlementPaymentOperationResultSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    state: z.literal("CONFIRMED"),
+    actorAccountId: uuid,
+    tripId: uuid,
+    operationId: uuid,
+    requestDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    receipt: personalSettlementPaymentMutationResponseSchema,
+  }),
+  z.strictObject({
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
+    actorAccountId: uuid,
+    tripId: uuid,
+    operationId: uuid,
+    requestDigest: z.null(),
+    receipt: z.null(),
+  }),
+]);
+
 export const personalSettlementPaymentListResponseSchema = z.object({
   payments: z.array(personalSettlementPaymentSchema),
   projections: z.array(personalSettlementPaymentFxProjectionSchema).optional(),

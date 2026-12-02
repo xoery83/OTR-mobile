@@ -526,6 +526,34 @@ export const expenseTypedConflictResponseSchema = z.object({
     changedGroups: z.array(ledgerConflictFieldGroupSchema),
   }),
 });
+const expenseOperationReadIdentity = {
+  operationId: localIdSchema,
+  actorAccountId: z.uuid(),
+  tripId: z.uuid(),
+};
+export const expenseTypedOperationReadSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    ...expenseOperationReadIdentity,
+    state: z.literal("CONFIRMED"),
+    requestDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    receipt: ledgerExpenseMutationResponseSchema.required({ receipt: true }),
+  }),
+  z.strictObject({
+    ...expenseOperationReadIdentity,
+    state: z.literal("REJECTED"),
+    requestDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    receipt: z.strictObject({
+      responseStatus: z.literal(409),
+      responseBody: expenseTypedConflictResponseSchema,
+    }),
+  }),
+  z.strictObject({
+    ...expenseOperationReadIdentity,
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
+    requestDigest: z.null(),
+    receipt: z.null(),
+  }),
+]);
 export type ExpenseTypedConflictResponse = z.infer<
   typeof expenseTypedConflictResponseSchema
 >;

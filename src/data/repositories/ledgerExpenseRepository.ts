@@ -188,7 +188,7 @@ export type LedgerExpenseRepository = {
   bindOperation(
     operation: import("@/data/sync/syncOperationRepository").SyncOperation,
     typed?: boolean,
-  ): Promise<import("@/data/sync/syncOperationRepository").SyncOperation>;
+  ): Promise<import("./ledgerExpenseConsistency").BoundExpenseOperation>;
   markExpenseConflict(id: string): Promise<void>;
   markExpenseFailed(id: string): Promise<void>;
   cacheRateQuote(quote: RateQuote): Promise<void>;
@@ -538,20 +538,14 @@ export function createLedgerExpenseRepository(
           current.serverRevision === 0
             ? await findCausalCreate(database, id, userId)
             : null;
-        if (
+        const coalesced =
           causalCreate?.attemptCount === 0 &&
           causalCreate.status === "PENDING" &&
-          !causalCreate.lastAttemptAt
-        ) {
-          expense.syncStatus = "PENDING_CREATE";
-        }
+          !causalCreate.lastAttemptAt &&
+          (await coalesceIntoCreate(database, causalCreate.id, expense, userId));
+        if (coalesced) expense.syncStatus = "PENDING_CREATE";
         await replaceExpenseAggregate(database, expense, "UPDATED", reason, userId);
-        if (
-          causalCreate?.attemptCount === 0 &&
-          causalCreate.status === "PENDING" &&
-          !causalCreate.lastAttemptAt
-        ) {
-          await coalesceIntoCreate(database, causalCreate.id, expense, userId);
+        if (coalesced) {
           savedOperationId = causalCreate.id;
         } else if (causalCreate) {
           savedOperationId = await enqueueOrCompactDependentUpdate(
@@ -2412,15 +2406,25 @@ async function coalesceIntoCreate(
   userId: string,
 ) {
   const now = new Date().toISOString();
-  await database.runAsync(
+  const changed = await database.runAsync(
     `UPDATE sync_operations SET payload_json = ?, failure_category = NULL,
        last_error_code = NULL, last_error_message = NULL, next_attempt_at = NULL,
-       updated_at = ? WHERE id = ? AND owner_user_id = ?`,
+       updated_at = ? WHERE id = ? AND owner_user_id = ?
+       AND entity_type='ledger_expense' AND entity_id=? AND operation_type=?
+       AND status='PENDING' AND attempt_count=0 AND last_attempt_at IS NULL
+       AND claim_owner IS NULL AND lease_expires_at IS NULL
+       AND first_failed_at IS NULL AND last_request_id IS NULL
+       AND NOT EXISTS(SELECT 1 FROM ledger_expense_commands command
+         WHERE command.account_id=sync_operations.owner_user_id
+           AND command.operation_id=sync_operations.id AND command.bound_request_json IS NOT NULL)`,
     JSON.stringify(operationPayload(expense, null, expense)),
     now,
     operationId,
     userId,
+    expense.id,
+    createOperation,
   );
+  if (changed.changes !== 1) return false;
   await recordExpenseCommand(
     database,
     userId,
@@ -2431,12 +2435,17 @@ async function coalesceIntoCreate(
   await database.runAsync(
     `UPDATE sync_operations SET status = 'COMPLETED', updated_at = ?
      WHERE owner_user_id = ? AND entity_type = 'ledger_expense' AND entity_id = ?
-       AND operation_type = ? AND status <> 'PROCESSING' AND status <> 'COMPLETED'`,
+       AND operation_type = ? AND status IN ('PENDING','DEPENDENCY_BLOCKED')
+       AND attempt_count=0 AND last_attempt_at IS NULL AND claim_owner IS NULL
+       AND NOT EXISTS(SELECT 1 FROM ledger_expense_commands command
+         WHERE command.account_id=sync_operations.owner_user_id
+           AND command.operation_id=sync_operations.id AND command.bound_request_json IS NOT NULL)`,
     now,
     userId,
     expense.id,
     updateOperation,
   );
+  return true;
 }
 
 async function enqueueOrCompactDependentUpdate(
@@ -2451,14 +2460,35 @@ async function enqueueOrCompactDependentUpdate(
     `SELECT id FROM sync_operations
      WHERE owner_user_id = ? AND entity_type = 'ledger_expense' AND entity_id = ?
        AND operation_type = ? AND dependency_operation_id = ? AND attempt_count = 0 AND last_attempt_at IS NULL
-       AND status <> 'PROCESSING' AND status <> 'COMPLETED'
+       AND status IN ('PENDING','DEPENDENCY_BLOCKED') AND claim_owner IS NULL
+       AND NOT EXISTS(SELECT 1 FROM ledger_expense_commands command
+         WHERE command.account_id=sync_operations.owner_user_id
+           AND command.operation_id=sync_operations.id AND command.bound_request_json IS NOT NULL)
      ORDER BY created_at, rowid LIMIT 1`,
     userId,
     expense.id,
     updateOperation,
     dependencyOperationId,
   );
-  if (!existing) {
+  const changed = existing && await database.runAsync(
+    `UPDATE sync_operations SET payload_json = ?, base_version = ?,
+       status = 'DEPENDENCY_BLOCKED', failure_category = 'DEPENDENCY',
+       last_error_code = 'DEPENDENCY_BLOCKED',
+       last_error_message = 'Waiting for Expense create.', updated_at = ?
+     WHERE id=? AND owner_user_id=? AND dependency_operation_id=?
+       AND status IN ('PENDING','DEPENDENCY_BLOCKED') AND attempt_count=0
+       AND last_attempt_at IS NULL AND claim_owner IS NULL
+       AND NOT EXISTS(SELECT 1 FROM ledger_expense_commands command
+         WHERE command.account_id=sync_operations.owner_user_id
+           AND command.operation_id=sync_operations.id AND command.bound_request_json IS NOT NULL)`,
+    JSON.stringify(operationPayload(expense, reason, expense, baseExpense)),
+    baseExpense.serverRevision,
+    new Date().toISOString(),
+    existing.id,
+    userId,
+    dependencyOperationId,
+  );
+  if (!existing || changed?.changes !== 1)
     return enqueueOperation(
       database,
       expense,
@@ -2470,19 +2500,6 @@ async function enqueueOrCompactDependentUpdate(
       baseExpense,
       dependencyOperationId,
     );
-  }
-  await database.runAsync(
-    `UPDATE sync_operations SET payload_json = ?, base_version = ?,
-       status = 'DEPENDENCY_BLOCKED', failure_category = 'DEPENDENCY',
-       last_error_code = 'DEPENDENCY_BLOCKED',
-       last_error_message = 'Waiting for Expense create.', updated_at = ?
-     WHERE id = ? AND owner_user_id = ?`,
-    JSON.stringify(operationPayload(expense, reason, expense, baseExpense)),
-    baseExpense.serverRevision,
-    new Date().toISOString(),
-    existing.id,
-    userId,
-  );
   await recordExpenseCommand(
     database,
     userId,

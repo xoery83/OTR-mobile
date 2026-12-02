@@ -14,20 +14,20 @@ export function getSyncEngineStatus(authState: AuthState): SyncEngineStatus {
 export type SyncOperationRepository = {
   listPending(): Promise<SyncOperation[]>;
   markProcessing(id: string): Promise<void>;
-  markCompleted(id: string): Promise<void>;
-  markConflict?(id: string, error: Error): Promise<void>;
-  markRetryable(id: string, error: Error, nextAttemptAt: string): Promise<void>;
+  markCompleted(id: string, claim?: SyncOperation): Promise<void>;
+  markConflict?(id: string, error: Error, claim?: SyncOperation): Promise<void>;
+  markRetryable(id: string, error: Error, nextAttemptAt: string, claim?: SyncOperation): Promise<void>;
   recoverInterrupted?(): Promise<void>;
-  claim?(id: string): Promise<boolean>;
+  claim?(id: string, expected?: SyncOperation): Promise<boolean>;
   claimOperation?(operation: SyncOperation): Promise<boolean>;
   settleOperation?(
     operation: SyncOperation,
     error?: Error,
     nextAttemptAt?: string,
   ): Promise<void>;
-  markFailed?(id: string, error: Error): Promise<void>;
-  markPending?(id: string, error?: Error): Promise<void>;
-  markDependencyBlocked?(id: string, dependencyOperationId?: string, reason?: string): Promise<void>;
+  markFailed?(id: string, error: Error, claim?: SyncOperation): Promise<void>;
+  markPending?(id: string, error?: Error, claim?: SyncOperation): Promise<void>;
+  markDependencyBlocked?(id: string, dependencyOperationId?: string, reason?: string, claim?: SyncOperation): Promise<void>;
 };
 
 export type SyncWorker = {
@@ -152,6 +152,10 @@ const closedImportOperations = new Set([
 export const captureProcessingValidationKind = "CAPTURE_PROCESSING_VALIDATE";
 export const captureLocalInterpretationKind = "CAPTURE_LOCAL_INTERPRET";
 
+function claimed(operation: SyncOperation): [] | [SyncOperation] {
+  return operation.claimOwner ? [operation] : [];
+}
+
 export function createSyncEngine(
   repository: SyncOperationRepository,
   worker: SyncWorker,
@@ -198,7 +202,7 @@ export function createSyncEngine(
           seen.add(operation.id);
           if (!repository.claimOperation) {
             if (repository.claim) {
-              if (!(await repository.claim(operation.id))) continue;
+              if (!(await repository.claim(operation.id, operation))) continue;
             } else await repository.markProcessing(operation.id);
           }
           try {
@@ -207,19 +211,18 @@ export function createSyncEngine(
               !(await repository.claimOperation(operation))
             )
               continue;
+            if (generation !== getAccountGeneration())
+              return { status: "paused_auth", processedCount };
             processedCount += 1;
 
             await worker.push(operation);
             if (generation !== getAccountGeneration())
               return { status: "paused_auth", processedCount };
             if (repository.settleOperation) await repository.settleOperation(operation);
-            else await repository.markCompleted(operation.id);
+            else await repository.markCompleted(operation.id, ...claimed(operation));
           } catch (error) {
-            if (generation !== getAccountGeneration()) {
-              if (!repository.settleOperation)
-                await repository.markPending?.(operation.id);
+            if (generation !== getAccountGeneration())
               return { status: "paused_auth", processedCount };
-            }
             const normalized = error instanceof Error ? error : new Error("Sync failed.");
             if (repository.settleOperation) {
               await repository.settleOperation(
@@ -233,7 +236,7 @@ export function createSyncEngine(
             if (normalized instanceof SyncConflictError) {
               if (!repository.markConflict)
                 throw new Error("Sync repository cannot store conflicts.");
-              await repository.markConflict(operation.id, normalized);
+              await repository.markConflict(operation.id, normalized, ...claimed(operation));
             } else if (failure === "dependency") {
               await repository.markDependencyBlocked?.(
                 operation.id,
@@ -241,20 +244,22 @@ export function createSyncEngine(
                   ? normalized.dependencyOperationId
                   : undefined,
                 normalized.message,
+                ...claimed(operation),
               );
             } else if (failure === "retryable") {
               await repository.markRetryable(
                 operation.id,
                 normalized,
                 calculateNextAttemptAt(operation.attemptCount + 1),
+                ...claimed(operation),
               );
             } else if (failure === "auth") {
-              await repository.markPending?.(operation.id, normalized);
+              await repository.markPending?.(operation.id, normalized, ...claimed(operation));
               return { status: "paused_auth", processedCount };
             } else if (failure === "conflict" && repository.markConflict) {
-              await repository.markConflict(operation.id, normalized);
+              await repository.markConflict(operation.id, normalized, ...claimed(operation));
             } else if (repository.markFailed) {
-              await repository.markFailed(operation.id, normalized);
+              await repository.markFailed(operation.id, normalized, ...claimed(operation));
             } else {
               throw normalized;
             }

@@ -107,8 +107,10 @@ export function createLedgerSettlementTransport(dependencies: Dependencies = {})
       rootSettlementId: string,
       input: SettlementAdjustmentFinalizeRequest,
       idempotencyKey: string,
+      context?: AccountRequestContext,
     ) {
-      return (await client(dependencies)).post(
+      if (context && context.tripId !== journeyId) throw new Error("Journey context mismatch.");
+      return (await client(dependencies, undefined, context)).post(
         `/v2/trips/${journeyId}/settlements/${rootSettlementId}/adjustments`,
         settlementAdjustmentFinalizeRequestSchema.parse(input),
         settlementAdjustmentMutationResponseSchema,
@@ -147,8 +149,10 @@ export function createLedgerSettlementTransport(dependencies: Dependencies = {})
       transferId: string,
       input: RecordSettlementPaymentRequest,
       idempotencyKey: string,
+      context?: AccountRequestContext,
     ) {
-      return (await client(dependencies)).post(
+      if (context && context.tripId !== journeyId) throw new Error("Journey context mismatch.");
+      return (await client(dependencies, undefined, context)).post(
         `/v2/trips/${journeyId}/transfers/${transferId}/payments`,
         recordSettlementPaymentRequestSchema.parse(input),
         settlementPaymentMutationResponseSchema,
@@ -162,8 +166,10 @@ export function createLedgerSettlementTransport(dependencies: Dependencies = {})
       action: "confirm" | "reject" | "dispute",
       input: SettlementPaymentActionRequest,
       idempotencyKey: string,
+      context?: AccountRequestContext,
     ) {
-      return (await client(dependencies)).post(
+      if (context && context.tripId !== journeyId) throw new Error("Journey context mismatch.");
+      return (await client(dependencies, undefined, context)).post(
         `/v2/trips/${journeyId}/transfer-payments/${paymentId}/${action}`,
         settlementPaymentActionRequestSchema.parse(input),
         settlementPaymentMutationResponseSchema,
@@ -176,8 +182,10 @@ export function createLedgerSettlementTransport(dependencies: Dependencies = {})
       paymentId: string,
       input: CorrectSettlementPaymentRequest,
       idempotencyKey: string,
+      context?: AccountRequestContext,
     ) {
-      return (await client(dependencies)).post(
+      if (context && context.tripId !== journeyId) throw new Error("Journey context mismatch.");
+      return (await client(dependencies, undefined, context)).post(
         `/v2/trips/${journeyId}/transfer-payments/${paymentId}/correct`,
         correctSettlementPaymentRequestSchema.parse(input),
         settlementPaymentMutationResponseSchema,

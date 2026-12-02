@@ -13,6 +13,7 @@ import {
 import { announceLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
 import {
   captureAccountScope,
+  type AccountScope,
   assertAccountRequestContext,
   withAccountApplyGate,
 } from "../auth/accountRequestContext";
@@ -49,11 +50,28 @@ type Operation = {
   idempotency_key: string;
 };
 
+export async function enqueueDeferredTripMetadata(
+  database: Pick<Database, "runAsync">,
+  accountId: string,
+  action: DeferredTripMetadata,
+  dependencyOperationId: string,
+  now: string,
+) {
+  const { actionId, tripId } = action;
+  await database.runAsync(
+    "INSERT INTO sync_operations(id,trip_id,entity_type,entity_id,operation_type,idempotency_key,payload_json,owner_user_id,status,attempt_count,dependency_operation_id,last_error_code,created_at,updated_at) VALUES(?,?,'TRIP_LOCAL_ACTION',?,'TRIP_METADATA_DEFERRED',?,?,?,'DEPENDENCY_BLOCKED',0,NULL,'TRIP_METADATA_CONFIRMATION_REQUIRED',?,?)",
+    actionId, tripId, tripId, actionId,
+    json(retainedDeferredTripMetadataSchema.parse({ ...action, dependencyOperationId })),
+    accountId, now, now,
+  );
+}
+
 // Local authored actions share the durable outbox but are never transport requests.
 export function createTripDeferredMetadataRepository(
   database: Database,
   account: () => Promise<string>,
   clock: () => string,
+  qualifyServerParent?: (scope: AccountScope, tripId: string) => Promise<void>,
 ) {
   async function localBase(accountId: string, tripId: string) {
     const row = await database.getFirstAsync<{
@@ -210,17 +228,7 @@ export function createTripDeferredMetadataRepository(
             },
             now,
           );
-          await database.runAsync(
-            "INSERT INTO sync_operations(id,trip_id,entity_type,entity_id,operation_type,idempotency_key,payload_json,owner_user_id,status,attempt_count,dependency_operation_id,last_error_code,created_at,updated_at) VALUES(?,?,'TRIP_LOCAL_ACTION',?,'TRIP_METADATA_DEFERRED',?,?,?,'DEPENDENCY_BLOCKED',0,NULL,'TRIP_METADATA_CONFIRMATION_REQUIRED',?,?)",
-            action.actionId,
-            action.tripId,
-            action.tripId,
-            action.actionId,
-            json({ ...action, dependencyOperationId: dependency }),
-            scope.accountId,
-            now,
-            now,
-          );
+          await enqueueDeferredTripMetadata(database, scope.accountId, action, dependency, now);
           await database.runAsync(
             "UPDATE local_trip_containers SET name=?,destination=NULL,start_date=?,end_date=?,updated_at=? WHERE account_id=? AND id=?",
             action.after.name,
@@ -263,7 +271,11 @@ export function createTripDeferredMetadataRepository(
             tripId,
           );
           if (!rows.length) return;
-          await localBase(scope.accountId, tripId);
+          const local = await database.getFirstAsync(
+            "SELECT 1 FROM local_trip_containers WHERE account_id=? AND id=?", scope.accountId, tripId,
+          );
+          if (local || !qualifyServerParent) await localBase(scope.accountId, tripId);
+          else await qualifyServerParent(scope, tripId);
           for (const row of rows) {
             const action = retainedDeferredTripMetadataSchema.parse(
               JSON.parse(row.payload_json),

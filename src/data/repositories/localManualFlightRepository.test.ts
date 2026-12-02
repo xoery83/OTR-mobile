@@ -296,11 +296,16 @@ it("fills the real 68+70 registry gap transactionally, preserving photos and fou
       )
       .all() as { name: string }[]
   ).map((row) => row.name);
+  const originalQueueColumns = (
+    f.sql.prepare("PRAGMA table_info(sync_operations)").all() as { name: string }[]
+  ).map(({ name }) => `"${name}"`).join(",");
   const preserved = () =>
     Object.fromEntries(
       preservedTables.map((name) => [
         name,
-        f.sql.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(),
+        f.sql.prepare(
+          `SELECT ${name === "sync_operations" ? originalQueueColumns : "*"} FROM "${name}" ORDER BY rowid`,
+        ).all(),
       ]),
     );
   const before = preserved();
@@ -326,6 +331,9 @@ it("fills the real 68+70 registry gap transactionally, preserving photos and fou
   expect(preserved()).toEqual(before);
   await runMigrations({ ...adapter, runAsync: f.db.runAsync });
   expect(preserved()).toEqual(before);
+  expect(f.sql.prepare(
+    "SELECT count(*) AS n FROM sync_operations WHERE personal_payment_wire_json IS NOT NULL",
+  ).get()).toEqual({ n: 0 });
   expect(coverSchema()).toEqual(schema);
   expect(f.sql.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
   expect(

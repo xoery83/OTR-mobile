@@ -664,6 +664,20 @@ plain, and unknown failures remain retryable. Only current allow-listed validati
 permission codes are terminal/actionable; 401 pauses auth and 409 enters conflict.
 Retrying an attempted CREATE reuses its original body and idempotency key.
 
+The authenticated Ledger operation read supports
+`GET /v2/trips/:tripId/ledger/operations/:idempotencyKey?kind=PERSONAL_PAYMENT&targetId=:paymentId`.
+It requires current Trip/Ledger read access and reads an exact Account, Trip,
+key and payment target. A confirmed immutable snapshot includes the original
+request digest and payment revision. The response omits current FX projections.
+Default reads return `UNKNOWN` for an absent or incomplete journal.
+Typed Expense, valuation and Personal Payment workers may request `exactKey=1`.
+That mode matches only the authenticated Account, Trip and original idempotency
+key. It returns `NO_COMMITTED_RESULT` when the relevant journal has no row and
+`UNKNOWN` for an incomplete row. An empty result does not exclude a request
+still in flight. It permits the client to continue the exact original request
+under its existing idempotency contract when the client has a durable binding.
+The original mutation still performs its ordinary authorization and version checks.
+
 Personal Payment create/update requests carry `economicDate`; Backend responses
 also expose nullable `economicDateSource = EXPLICIT | LEGACY_DERIVED_UTC`.
 Deprecated

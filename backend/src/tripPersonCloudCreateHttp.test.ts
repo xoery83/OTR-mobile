@@ -232,3 +232,38 @@ it("returns only safe classified errors and never private database diagnostics",
   );
   expect(conflict.status).toBe(409);
 });
+
+it("requires explicit v3 negotiation and keeps v1 receipt parsing unchanged", async () => {
+  const f = fixture();
+  const { tripCreateOperationId: omitted, ...common } = f.request;
+  const request = { ...common, version: 3 as const, expectedEpoch: randomUUID() };
+  const receipt = { ...f.receipt, receiptVersion: 3 as const, request };
+  const additive = {
+    available: vi.fn(async () => true),
+    create: vi.fn(async () => receipt),
+    receipt: vi.fn(async (): Promise<typeof receipt | null> => receipt),
+  };
+  const port = { ...f.port, additive };
+  const negotiate = (base: Request) => {
+    base.headers.set("OTR-Person-Create-Version", "3");
+    return base;
+  };
+  expect((await tripPersonCloudCreateBoundary(f.post(request), f.actor, f.canRead, port)).status).toBe(400);
+  expect((await tripPersonCloudCreateBoundary(negotiate(f.post(request)), f.actor, f.canRead, f.port)).status).toBe(503);
+  expect((await tripPersonCloudCreateBoundary(
+    negotiate(f.post({ ...request, expectedAccessRevision: 1 })), f.actor, f.canRead, port,
+  )).status).toBe(400);
+  expect(additive.create).not.toHaveBeenCalled();
+  expect((await tripPersonCloudCreateBoundary(negotiate(f.post(request)), f.actor, f.canRead, port)).status).toBe(201);
+  expect(additive.create).toHaveBeenCalledExactlyOnceWith(f.actor, request);
+  expect(await (await tripPersonCloudCreateBoundary(negotiate(f.get()), f.actor, f.canRead, port)).json()).toEqual(receipt);
+  expect(await (await tripPersonCloudCreateBoundary(f.get(), f.actor, f.canRead, port)).json()).toEqual(f.receipt);
+  f.canRead.mockResolvedValue(false);
+  expect((await tripPersonCloudCreateBoundary(negotiate(f.get()), f.actor, f.canRead, port)).status).toBe(403);
+  expect(additive.receipt).toHaveBeenCalledOnce();
+  f.canRead.mockResolvedValue(true);
+  additive.receipt.mockResolvedValue(null);
+  const absent = await tripPersonCloudCreateBoundary(negotiate(f.get()), f.actor, f.canRead, port);
+  expect(absent.status).toBe(404);
+  expect(await absent.json()).toMatchObject({ error: { code: "PERSON_CREATE_V3_NOT_FOUND" } });
+});

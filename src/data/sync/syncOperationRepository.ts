@@ -66,10 +66,12 @@ export type EnqueueSyncOperation = Omit<
   "attemptCount" | "createdAt" | "ownerUserId" | "updatedAt"
 >;
 
-export type SyncQueueDatabase = Pick<SQLite.SQLiteDatabase, "getAllAsync" | "runAsync">;
+export type SyncQueueDatabase = Pick<SQLite.SQLiteDatabase, "getAllAsync" | "runAsync"> &
+  Partial<Pick<SQLite.SQLiteDatabase, "withTransactionAsync">>;
 
 const pendingStatuses: SyncOperationStatus[] = ["PENDING", "RETRYABLE"];
 const processClaimOwner = createLocalId("sync-process");
+const processClaimPrefix = `${processClaimOwner}:`;
 export const createSyncOperationClaimOwner = () =>
   `${processClaimOwner}:${createLocalId("claim")}`;
 
@@ -110,34 +112,99 @@ export function createSyncOperationRepository(
     if (selected && id !== selected.operationId) throw new Error("SYNC_TARGET_MISMATCH");
     await getActiveUserId();
   };
+  async function mutateOwnedQueueRow(
+    id: string,
+    set: string,
+    values: (string | null)[],
+    claim: SyncOperation | undefined,
+    wakeDependencies = false,
+    dependency?: { operationId: string | null },
+  ) {
+    const generation = getAccountGeneration();
+    if (selected && id !== selected.operationId) throw new Error("SYNC_TARGET_MISMATCH");
+    await withAccountApplyGate(async () => {
+      const userId = await getActiveUserId();
+      if (claim && claim.ownerUserId !== userId) return;
+      const scope = { accountId: userId, generation };
+      const claimSql = claim ? " AND status='PROCESSING' AND claim_owner=? AND trip_id IS ?" : "";
+      const claimArgs = claim ? [claim.claimOwner ?? null, claim.tripId] : [];
+      const apply = async () => {
+        assertAccountRequestGeneration(scope);
+        const dependencySql = dependency
+          ? ` AND NOT EXISTS (SELECT 1 FROM sync_operations parent
+               WHERE parent.id=COALESCE(?,sync_operations.dependency_operation_id)
+               AND parent.owner_user_id=sync_operations.owner_user_id AND parent.operation_type=?)`
+          : "";
+        const dependencyArgs = dependency ? [dependency.operationId, intelligenceWakeKind] : [];
+        if (dependency) {
+          const invalid = await database.getAllAsync<{ id: string }>(
+            `SELECT dependency.id FROM sync_operations operation
+             JOIN sync_operations dependency
+               ON dependency.id=COALESCE(?,operation.dependency_operation_id)
+              AND dependency.owner_user_id=operation.owner_user_id
+             WHERE operation.id=? AND operation.owner_user_id=? AND dependency.operation_type=?
+               ${selected ? "AND operation.trip_id=?" : ""}
+               ${claim ? "AND operation.status='PROCESSING' AND operation.claim_owner=? AND operation.trip_id IS ?" : ""}`,
+            dependency.operationId, id, userId, intelligenceWakeKind,
+            ...(selected ? [selected.tripId] : []), ...claimArgs,
+          );
+          assertAccountRequestGeneration(scope);
+          if (invalid.length) throw new Error("INTELLIGENCE_WAKE_NOT_SUCCESS_DEPENDENCY");
+        }
+        const result = await database.runAsync(
+          `UPDATE sync_operations SET ${set} WHERE id=? AND owner_user_id=?
+           AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')${identitySql}${claimSql}${dependencySql}`,
+          ...values, id, userId, ...identityParams, ...claimArgs, ...dependencyArgs,
+        );
+        assertAccountRequestGeneration(scope);
+        if (dependency && !claim && result.changes !== 1)
+          throw new Error("SYNC_DEPENDENCY_ADMISSION_CHANGED");
+        if (wakeDependencies && !selected && result.changes === 1)
+          await wakeCompletedDependencies(database, userId, id);
+        assertAccountRequestGeneration(scope);
+      };
+      if (database.withTransactionAsync) await database.withTransactionAsync(apply);
+      else await apply();
+    });
+  }
+
   return {
     async recoverInterrupted() {
-      const now = clockNow();
-      const userId = await getActiveUserId();
-      await database.runAsync(
-        `UPDATE sync_operations SET status = 'RETRYABLE', next_attempt_at = ?,
-          last_error_message = 'INTERRUPTED', claim_owner = NULL,
-          lease_expires_at = NULL, updated_at = ? WHERE status = 'PROCESSING'
-          AND owner_user_id = ?
-          AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
-          AND NOT (operation_type='CORE_V2_COMMAND' AND entity_type='TRIP_CORE_V2'
-            AND COALESCE(claim_owner,'') LIKE '["otr-core-correction-claim/%')
-          AND operation_type NOT IN (?,?)
-          AND (claim_owner IS NULL OR
-            (claim_owner <> ? AND NOT (operation_type=? AND substr(claim_owner,1,?)=?))
-            OR lease_expires_at <= ?)${identitySql}`,
-        now,
-        now,
-        userId,
-        captureProcessingValidationKind,
-        captureLocalInterpretationKind,
-        processClaimOwner,
-        intelligenceWakeKind,
-        processClaimOwner.length + 1,
-        `${processClaimOwner}:`,
-        now,
-        ...identityParams,
-      );
+      const generation = getAccountGeneration();
+      await withAccountApplyGate(async () => {
+        const now = clockNow();
+        const userId = await getActiveUserId();
+        const scope = { accountId: userId, generation };
+        const recover = async () => {
+          assertAccountRequestGeneration(scope);
+          await database.runAsync(
+            `UPDATE sync_operations SET status = 'RETRYABLE', next_attempt_at = ?,
+              last_error_message = 'INTERRUPTED', claim_owner = NULL,
+              lease_expires_at = NULL, updated_at = ? WHERE status = 'PROCESSING'
+              AND owner_user_id = ?
+              AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
+              AND NOT (operation_type='CORE_V2_COMMAND' AND entity_type='TRIP_CORE_V2'
+                AND COALESCE(claim_owner,'') LIKE '["otr-core-correction-claim/%')
+              AND operation_type NOT IN (?,?)
+              AND (claim_owner IS NULL OR
+                (claim_owner <> ? AND substr(claim_owner,1,?)<>?)
+                OR lease_expires_at <= ?)${identitySql}`,
+            now,
+            now,
+            userId,
+            captureProcessingValidationKind,
+            captureLocalInterpretationKind,
+            processClaimOwner,
+            processClaimPrefix.length,
+            processClaimPrefix,
+            now,
+            ...identityParams,
+          );
+          assertAccountRequestGeneration(scope);
+        };
+        if (database.withTransactionAsync) await database.withTransactionAsync(recover);
+        else await recover();
+      });
     },
     async enqueue(operation: EnqueueSyncOperation) {
       if (selected) await assertTarget(operation.id);
@@ -216,173 +283,133 @@ export function createSyncOperationRepository(
       );
     },
 
-    async claim(id: string) {
+    async claim(id: string, expected?: SyncOperation) {
+      const generation = getAccountGeneration();
       if (selected) await assertTarget(id);
       const now = clockNow();
       if (capped && now === selected.lastAttemptAt) return false;
       const userId = await getActiveUserId();
-      const result = await database.runAsync(
-        `UPDATE sync_operations SET status = 'PROCESSING', claim_owner = ?,
-          lease_expires_at = ?, last_attempt_at = ?, updated_at = ?
-         WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE') AND owner_user_id = ?
-           AND status IN ('PENDING', 'RETRYABLE')
-           AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
-           AND (next_attempt_at IS NULL OR next_attempt_at <= ?)${identitySql}${attemptSql}`,
-        processClaimOwner,
-        new Date(Date.parse(now) + 5 * 60_000).toISOString(),
-        now,
-        now,
-        id,
-        userId,
-        now,
-        ...identityParams,
-        ...attemptParams,
-      );
-      if (targetScope) assertAccountRequestGeneration(targetScope);
-      return result.changes === 1;
+      if (expected && (expected.id !== id || expected.ownerUserId !== userId)) return false;
+      // An offline edit may coalesce an unsent CREATE after listPending. Claim
+      // by the observed bytes and binding before handing that request to a worker.
+      const snapshotSql = expected
+        ? ` AND trip_id IS ? AND entity_type=? AND entity_id=? AND operation_type=?
+          AND idempotency_key=? AND base_version IS ? AND payload_json=?
+          AND dependency_operation_id IS ? AND status=? AND attempt_count=?
+          AND next_attempt_at IS ? AND updated_at=?
+          AND (CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE failure_category END) IS ?`
+        : "";
+      const snapshotParams = expected ? [
+        expected.tripId, expected.entityType, expected.entityId, expected.operationType,
+        expected.idempotencyKey, expected.baseVersion, expected.payloadJson,
+        expected.dependencyOperationId ?? null, expected.status, expected.attemptCount,
+        expected.nextAttemptAt, expected.updatedAt, expected.failureCategory ?? null,
+      ] : [];
+      const owner = expected ? `${processClaimPrefix}${createLocalId("claim")}` : processClaimOwner;
+      let claimed = false;
+      const claim = async () => {
+        const scope = { accountId: userId, generation };
+        assertAccountRequestGeneration(scope);
+        const result = await database.runAsync(
+          `UPDATE sync_operations SET status = 'PROCESSING', claim_owner = ?,
+            lease_expires_at = ?, last_attempt_at = ?, updated_at = ?
+           WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE') AND owner_user_id = ?
+             AND status IN ('PENDING', 'RETRYABLE')
+             AND (next_attempt_at IS NULL OR next_attempt_at <= ?)${identitySql}${attemptSql}${snapshotSql}`,
+          owner,
+          new Date(Date.parse(now) + 5 * 60_000).toISOString(),
+          now,
+          now,
+          id,
+          userId,
+          now,
+          ...identityParams,
+          ...attemptParams,
+          ...snapshotParams,
+        );
+        assertAccountRequestGeneration(scope);
+        claimed = result.changes === 1;
+      };
+      // Expo can otherwise execute a standalone UPDATE inside a different
+      // in-progress transaction on the same connection. Dispatch only after
+      // the claim's own transaction commits.
+      if (database.withTransactionAsync) await database.withTransactionAsync(claim);
+      else await claim();
+      if (claimed && expected) expected.claimOwner = owner;
+      return claimed;
     },
 
-    async markProcessing(id: string) {
-      if (selected) await assertTarget(id);
-      await database.runAsync(
-        "UPDATE sync_operations SET status = ?, last_attempt_at = ?, claim_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')",
-        "PROCESSING",
-        clockNow(),
-        clockNow(),
-        id,
+    markProcessing(id: string) {
+      const now = clockNow();
+      return mutateOwnedQueueRow(id,
+        "status='PROCESSING',last_attempt_at=?,claim_owner=NULL,lease_expires_at=NULL,updated_at=?",
+        [now, now], undefined,
       );
     },
 
-    async markCompleted(id: string) {
-      if (selected) await assertTarget(id);
-      const userId = await getActiveUserId();
-      await database.runAsync(
-        `UPDATE sync_operations SET status = ?, next_attempt_at = NULL,
-          failure_category = NULL, last_error_code = NULL, last_error_message = NULL,
-          last_request_id = NULL, claim_owner = NULL,
-          lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
-        "COMPLETED",
-        clockNow(),
-        id,
+    markCompleted(id: string, claim?: SyncOperation) {
+      return mutateOwnedQueueRow(id,
+        `status='COMPLETED',next_attempt_at=NULL,failure_category=NULL,last_error_code=NULL,
+         last_error_message=NULL,last_request_id=NULL,claim_owner=NULL,lease_expires_at=NULL,updated_at=?`,
+        [clockNow()], claim, true,
       );
-      if (!selected) await wakeCompletedDependencies(database, userId, id);
     },
 
-    async markConflict(id: string, error: Error) {
-      if (selected) await assertTarget(id);
+    markConflict(id: string, error: Error, claim?: SyncOperation) {
       const failure = errorDetails(error);
-      await database.runAsync(
-        `UPDATE sync_operations
-         SET status = ?, failure_category = ?, last_error_code = ?, last_error_message = ?, last_request_id = ?,
-             first_failed_at = COALESCE(first_failed_at, ?), claim_owner = NULL,
-             lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
-        "CONFLICT",
-        failure.category,
-        failure.code,
-        failure.message,
-        failure.requestId,
-        clockNow(),
-        clockNow(),
-        id,
+      const now = clockNow();
+      return mutateOwnedQueueRow(id,
+        `status='CONFLICT',failure_category=?,last_error_code=?,last_error_message=?,last_request_id=?,
+         first_failed_at=COALESCE(first_failed_at,?),claim_owner=NULL,lease_expires_at=NULL,updated_at=?`,
+        [failure.category, failure.code, failure.message, failure.requestId, now, now], claim,
       );
     },
 
-    async markRetryable(id: string, error: Error, nextAttemptAt: string) {
-      if (selected) await assertTarget(id);
+    markRetryable(id: string, error: Error, nextAttemptAt: string, claim?: SyncOperation) {
       const failure = errorDetails(error);
-      await database.runAsync(
-        `UPDATE sync_operations
-         SET status = ?, attempt_count = attempt_count + 1, next_attempt_at = ?,
-             failure_category = CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE ? END,
-             last_error_code = CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
-             last_error_message = ?, last_request_id = ?,
-             first_failed_at = COALESCE(first_failed_at, ?), claim_owner = NULL,
-             lease_expires_at = NULL, updated_at = ?
-         WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
-        "RETRYABLE",
-        nextAttemptAt,
-        failure.category,
-        failure.code,
-        failure.message,
-        failure.requestId,
-        clockNow(),
-        clockNow(),
-        id,
+      const now = clockNow();
+      return mutateOwnedQueueRow(id,
+        `status='RETRYABLE',attempt_count=attempt_count+1,next_attempt_at=?,
+         failure_category=CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE ? END,
+         last_error_code=CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
+         last_error_message=?,last_request_id=?,first_failed_at=COALESCE(first_failed_at,?),
+         claim_owner=NULL,lease_expires_at=NULL,updated_at=?`,
+        [nextAttemptAt, failure.category, failure.code, failure.message, failure.requestId, now, now], claim,
       );
     },
-    async markFailed(id: string, error: Error) {
-      if (selected) await assertTarget(id);
+
+    markFailed(id: string, error: Error, claim?: SyncOperation) {
       const failure = errorDetails(error);
-      await database.runAsync(
-        `UPDATE sync_operations SET status = 'FAILED', failure_category = ?,
-          last_error_code = ?, last_error_message = ?, last_request_id = ?,
-          first_failed_at = COALESCE(first_failed_at, ?),
-          next_attempt_at = NULL, claim_owner = NULL, lease_expires_at = NULL,
-          updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
-        failure.category,
-        failure.code,
-        failure.message,
-        failure.requestId,
-        clockNow(),
-        clockNow(),
-        id,
+      const now = clockNow();
+      return mutateOwnedQueueRow(id,
+        `status='FAILED',failure_category=?,last_error_code=?,last_error_message=?,last_request_id=?,
+         first_failed_at=COALESCE(first_failed_at,?),next_attempt_at=NULL,claim_owner=NULL,
+         lease_expires_at=NULL,updated_at=?`,
+        [failure.category, failure.code, failure.message, failure.requestId, now, now], claim,
       );
     },
-    async markPending(id: string, error?: Error) {
-      if (selected) await assertTarget(id);
+
+    markPending(id: string, error?: Error, claim?: SyncOperation) {
       const failure = error ? errorDetails(error) : null;
-      await database.runAsync(
-        `UPDATE sync_operations SET status = 'PENDING', next_attempt_at = NULL,
-          failure_category = 'AUTH',
-          last_error_code = CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
-          last_error_message = ?, last_request_id = ?,
-          first_failed_at = COALESCE(first_failed_at, ?), claim_owner = NULL,
-          lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
-        failure?.code ?? "AUTH_PAUSED",
-        failure?.message ?? "Authentication is paused.",
-        failure?.requestId ?? null,
-        clockNow(),
-        clockNow(),
-        id,
+      const now = clockNow();
+      return mutateOwnedQueueRow(id,
+        `status='PENDING',next_attempt_at=NULL,failure_category='AUTH',
+         last_error_code=CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
+         last_error_message=?,last_request_id=?,first_failed_at=COALESCE(first_failed_at,?),
+         claim_owner=NULL,lease_expires_at=NULL,updated_at=?`,
+        [failure?.code ?? "AUTH_PAUSED", failure?.message ?? "Authentication is paused.",
+          failure?.requestId ?? null, now, now], claim,
       );
     },
-    async markDependencyBlocked(id: string, dependencyOperationId?: string, reason?: string) {
-      if (selected) await assertTarget(id);
-      const userId = await getActiveUserId();
-      const invalid = await database.getAllAsync<{ id: string }>(
-        `SELECT dependency.id FROM sync_operations operation
-         JOIN sync_operations dependency
-           ON dependency.id=COALESCE(?,operation.dependency_operation_id)
-          AND dependency.owner_user_id=operation.owner_user_id
-         WHERE operation.id=? AND operation.owner_user_id=?
-           AND dependency.operation_type=?`,
-        dependencyOperationId ?? null,
-        id,
-        userId,
-        intelligenceWakeKind,
+    markDependencyBlocked(id: string, dependencyOperationId?: string, reason?: string, claim?: SyncOperation) {
+      return mutateOwnedQueueRow(id,
+        `status = 'DEPENDENCY_BLOCKED',dependency_operation_id=COALESCE(?,dependency_operation_id),
+         failure_category='DEPENDENCY',last_error_code='DEPENDENCY_BLOCKED',last_error_message=?,
+         next_attempt_at=NULL,claim_owner=NULL,lease_expires_at=NULL,updated_at=?`,
+        [dependencyOperationId ?? null, reason && /^CORE_[A-Z0-9_]{1,90}$/.test(reason)
+          ? reason : "Waiting for an earlier operation.", clockNow()],
+        claim, false, { operationId: dependencyOperationId ?? null },
       );
-      if (invalid.length) throw new Error("INTELLIGENCE_WAKE_NOT_SUCCESS_DEPENDENCY");
-      const admitted = await database.runAsync(
-        `UPDATE sync_operations SET status = 'DEPENDENCY_BLOCKED',
-          dependency_operation_id = COALESCE(?, dependency_operation_id),
-          failure_category = 'DEPENDENCY', last_error_code = 'DEPENDENCY_BLOCKED',
-          last_error_message = ?, next_attempt_at = NULL,
-          claim_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
-          AND owner_user_id=? AND NOT EXISTS (SELECT 1 FROM sync_operations dependency
-            WHERE dependency.id=COALESCE(?,sync_operations.dependency_operation_id)
-              AND dependency.owner_user_id=sync_operations.owner_user_id
-              AND dependency.operation_type=?)`,
-        dependencyOperationId ?? null,
-        reason && /^CORE_[A-Z0-9_]{1,90}$/.test(reason)
-          ? reason
-          : "Waiting for an earlier operation.",
-        clockNow(),
-        id,
-        userId,
-        dependencyOperationId ?? null,
-        intelligenceWakeKind,
-      );
-      if (admitted.changes !== 1) throw new Error("SYNC_DEPENDENCY_ADMISSION_CHANGED");
     },
   };
 }

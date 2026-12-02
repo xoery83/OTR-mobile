@@ -35,6 +35,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
 }));
 vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
+  saveExistingTripTravelerLocally: async () => null,
   readServerParentPeopleContext: state.read,
   saveServerParentTripTraveler: state.save,
   saveLocalCreatorTripTraveler: state.savePending,
@@ -57,6 +58,8 @@ const setup = (): TripPreparationSetup => ({
 });
 function render() {
   state.refCursor = 0;
+  // The React hooks are mocked here so the same fixture can drive account-generation changes.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
   const result = useServerParentTripPeople(props);
   state.mounted = true;
   return result;
@@ -105,8 +108,8 @@ it("offers Add immediately from the scoped cache and reads the owning contract o
       { personId: request.personId, displayName: request.displayName, localState: "LOCAL_PENDING" }] };
   });
   await save!(request);
-  expect(state.read).toHaveBeenCalledExactlyOnceWith(props.setup!.context);
-  expect(state.save).toHaveBeenCalledExactlyOnceWith(props.setup!.context, request, expect.any(Function));
+  expect(state.read).toHaveBeenCalledExactlyOnceWith(props.setup!.context, true);
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(props.setup!.context, request, expect.any(Function), true);
   expect(props.onSetup).toHaveBeenCalledWith(expect.objectContaining({
     members: { state: "AVAILABLE", canManageTravelers: true, people: [
       { personId: owner(), displayName: "", isCurrentActor: true },

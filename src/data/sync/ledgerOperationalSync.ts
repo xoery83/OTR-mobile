@@ -239,45 +239,60 @@ export function runLedgerOperationalSync(
 }
 
 async function runOperationalCycle(origin: LedgerOperationalSyncOrigin) {
+  const generation = getAccountGeneration();
+  const current = () => generation === getAccountGeneration() && !paused;
   if (hasNativeTripQaScope()) {
     const completion = await runNativeTripQaSync({
       manualRetry: origin === "DATA_HEALTH",
     });
-    if (completion) notifyLedgerReadCompletion(completion);
+    if (current() && completion) notifyLedgerReadCompletion(completion);
     return;
   }
   if (isGeneralAccountCloudSyncEnabled()) {
-    const normal = await runNativeTripQaSync({ manualRetry: origin === "DATA_HEALTH" });
-    if (normal) notifyLedgerReadCompletion(normal);
+    try {
+      const normal = await runNativeTripQaSync({ manualRetry: origin === "DATA_HEALTH" });
+      if (current() && normal) notifyLedgerReadCompletion(normal);
+    } catch {
+      // A failed Trip lane must not suppress other independently authorized work.
+    }
   }
+  if (!current()) return;
   const completion = await captureEligibleScopes();
+  if (!current()) return;
   // Receipt mapping commits before any dependent Expense can be selected for dispatch.
   await tripCreateSync?.().catch(() => undefined);
+  if (!current()) return;
   await runNativeTripMetadataSync().catch(() => undefined);
+  if (!current()) return;
+
+  const runCurrent = (run: () => unknown) =>
+    Promise.resolve().then(() => current() ? run() : undefined);
   await Promise.allSettled([
-    Promise.resolve().then(() => runLedgerPersonalPaymentSync()),
-    runLedgerExpenseSync().then(() => runLedgerReceiptSync()),
-    runLedgerSettlementPaymentSync(),
-    runLedgerReviewSync(),
-    runPersonalSettlementReviewSync(),
+    runCurrent(() => runLedgerPersonalPaymentSync()),
+    runCurrent(() => runLedgerExpenseSync())
+      .catch(() => undefined)
+      .then(() => runCurrent(() => runLedgerReceiptSync())),
+    runCurrent(() => runLedgerSettlementPaymentSync()),
+    runCurrent(() => runLedgerReviewSync()),
+    runCurrent(() => runPersonalSettlementReviewSync()),
     ...(intelligenceScheduling && !isGeneralAccountCloudSyncEnabled()
-      ? [intelligenceScheduling.run()]
+      ? [runCurrent(() => intelligenceScheduling?.run())]
       : []),
-  ])
-    .then(async () => {
-      try {
-        const database = await openDatabase();
-        await cleanupReconstructibleLedgerData(
-          database,
-          new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString(),
-        );
-        await enforceReceiptCacheLimit(database, 250 * 1024 * 1024);
-      } catch {
-        // Maintenance is best-effort and must never block cached startup or sync.
-      }
-    })
-    .then(() => undefined);
-  if (origin === "DATA_HEALTH" || !completion?.journeyIds.length) return;
+  ]);
+  if (!current()) return;
+  try {
+    const database = await openDatabase();
+    if (!current()) return;
+    await cleanupReconstructibleLedgerData(
+      database,
+      new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString(),
+    );
+    if (!current()) return;
+    await enforceReceiptCacheLimit(database, 250 * 1024 * 1024);
+  } catch {
+    // Maintenance is best-effort and must never block cached startup or sync.
+  }
+  if (!current() || origin === "DATA_HEALTH" || !completion?.journeyIds.length) return;
   for (const listener of completionListeners) listener(completion);
 }
 

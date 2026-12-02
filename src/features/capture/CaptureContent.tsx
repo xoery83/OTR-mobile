@@ -319,6 +319,7 @@ export function CaptureContent({
   const retryAcceptedSubmission = submitError && !!submittedSelections &&
     !!model?.allInputsAccepted && !localScope && isDevSyncTransport() &&
     !!(model.batch.context.tripPrior?.id ?? model.assignedTripId);
+  const localFirstSubmission = useRef<string | null>(null);
   const submit = async () => {
     if (!current() || running.current || snapshot.selecting) return;
     const roster =
@@ -353,25 +354,41 @@ export function CaptureContent({
         submittedTripPrior.current = submitPrior;
         setSubmittedSelections(selected);
       }
+      const needsImportIntent = (value: CaptureJobReadModel) =>
+        !localScope && value.allInputsAccepted &&
+        !!(value.batch.context.tripPrior?.id ?? value.assignedTripId) &&
+        isDevSyncTransport();
+      const reportProgress = (value: CaptureJobReadModel) => {
+        if (!reopening && !jobId && needsImportIntent(value)) {
+          // The status reader must wait for the fresh Batch's local owner pin.
+          localFirstSubmission.current = value.batch.batchId;
+          return;
+        }
+        progress(value);
+      };
       const retained = retryAcceptedSubmission
         ? await owner.recover()
         : submitPrior
-          ? await owner.submit(selected, progress, submitPrior)
-          : await owner.submit(selected, progress);
+          ? await owner.submit(selected, reportProgress, submitPrior)
+          : await owner.submit(selected, reportProgress);
       if (retryAcceptedSubmission && !current()) return;
       if (!retained || (retryAcceptedSubmission && (
         !retained.allInputsAccepted ||
         retained.batch.jobId !== model?.batch.jobId ||
         retained.batch.batchId !== model.batch.batchId
       ))) throw Error("CAPTURE_SUBMISSION_NOT_RECOVERED");
-      if (
-        !localScope && retained.allInputsAccepted &&
-        (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
-        isDevSyncTransport()
-      ) {
+      if (needsImportIntent(retained)) {
+        if (!retryAcceptedSubmission && !reopening && !jobId)
+          localFirstSubmission.current = retained.batch.batchId;
         const { retainImportSubmission } =
           await import("@/data/repositories/importSubmissionRepository");
-        await retainImportSubmission(retained);
+        if (!current()) return;
+        // This composer allocated the Batch here. A reopened or recovered Batch
+        // never receives a new owning interpretation path.
+        await retainImportSubmission(
+          retained,
+          localFirstSubmission.current === retained.batch.batchId ? "LOCAL_FIRST" : undefined,
+        );
         if (current()) progress({ ...retained });
       }
       if (draftStaging && current() && retained.allInputsAccepted) staging.cancel();
@@ -602,6 +619,7 @@ export function CaptureContent({
           if (!historyCurrent() || running.current || reading) return;
           ++readEpoch.current;
           session.current = null;
+          localFirstSubmission.current = null;
           recoveryActions.current.clear();
           setActivity(false);
           setModel(null);

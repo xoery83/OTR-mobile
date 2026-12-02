@@ -178,6 +178,14 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
       throw error;
     }
   }
+  async function hasLegacyTask(scope: Scope) {
+    return Boolean(await db.getFirstAsync(
+      `SELECT 1 FROM intelligence_continuations
+       WHERE account_id=? AND trip_id=? AND import_id=? AND stage='INTERPRETATION'
+         AND consumer_id='import' AND schema_id='UNIVERSAL_IMPORT_V1' LIMIT 1`,
+      scope.accountId, scope.tripId, scope.analysisId,
+    ));
+  }
   async function hasAcceptedAttempt(scope: Scope) {
     return Boolean(
       await db.getFirstAsync<{ accepted: number }>(
@@ -205,6 +213,7 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
   }
   return {
     cleanup,
+    hasLegacyTask,
     async discardFiles(scope: Scope) {
       const item = await retained(scope);
       if (!item) return;
@@ -252,18 +261,20 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
       const sha = digest(encoded);
       let accepted: UniversalV3Manifest | undefined;
       await db.withImmediateTransactionAsync(async () => {
-        await db.runAsync(
-          `INSERT INTO universal_material_intake
-             (account_id,trip_id,batch_id,manifest_sha256,state,input_id,owner_run,v3_manifest_json,v3_accepted_at)
-           VALUES(?,?,?,?,'PREPARING',NULL,?,?,?) ON CONFLICT DO NOTHING`,
-          scope.accountId,
-          scope.tripId,
-          scope.analysisId,
-          sha,
-          randomUUID(),
-          encoded,
-          new Date().toISOString(),
-        );
+        if (!(await hasLegacyTask(scope))) {
+          await db.runAsync(
+            `INSERT INTO universal_material_intake
+               (account_id,trip_id,batch_id,manifest_sha256,state,input_id,owner_run,v3_manifest_json,v3_accepted_at)
+             VALUES(?,?,?,?,'PREPARING',NULL,?,?,?) ON CONFLICT DO NOTHING`,
+            scope.accountId,
+            scope.tripId,
+            scope.analysisId,
+            sha,
+            randomUUID(),
+            encoded,
+            new Date().toISOString(),
+          );
+        }
         const current = await retained(scope);
         if (!current) return;
         // The first accepted timezone is contextual metadata. Material and form

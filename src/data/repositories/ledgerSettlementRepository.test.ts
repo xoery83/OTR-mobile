@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 
+import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
+import { migrations } from "@/data/db/migrations";
 import type { FinalizedSettlementDto } from "@/data/api/ledgerSettlementContracts";
 
 import { createLedgerSettlementRepository } from "./ledgerSettlementRepository";
@@ -220,4 +222,37 @@ describe("Stage 7.1 Settlement repository", () => {
     expect(local.balances).toEqual(entity.balances);
     expect(local.transfers).toEqual(entity.transfers);
   });
+});
+
+
+it("rolls back a scoped Settlement mutation if Account generation changes during SQLite apply", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    for (const migration of migrations) sqlite.exec(migration.sql);
+    const accountId = settlement.finalizedBy;
+    const context = { accountId, tripId: settlement.journeyId, generation: getAccountGeneration() };
+    const repository = createLedgerSettlementRepository({
+      async withTransactionAsync(task: () => Promise<void>) {
+        sqlite.exec("BEGIN");
+        try {
+          await task();
+          sqlite.exec("COMMIT");
+        } catch (error) {
+          sqlite.exec("ROLLBACK");
+          throw error;
+        }
+      },
+      async runAsync(sql: string, ...args: never[]) {
+        const result = sqlite.prepare(sql).run(...args);
+        if (sql.includes("INSERT OR REPLACE INTO ledger_settlements"))
+          advanceAccountGeneration();
+        return result;
+      },
+    } as never, async () => accountId);
+    await expect(repository.applyPaymentMutation(settlement, context)).rejects.toThrow("Account changed");
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM ledger_settlements").get()).toEqual({ n: 0 });
+    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM ledger_settlement_audit_events").get()).toEqual({ n: 0 });
+  } finally {
+    sqlite.close();
+  }
 });

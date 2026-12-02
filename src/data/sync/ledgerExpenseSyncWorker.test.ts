@@ -1,7 +1,17 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiClientError } from "@/data/api/client";
-import type { LedgerExpenseRepository } from "@/data/repositories/ledgerExpenseRepository";
+import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
+import type {
+  LedgerExpenseDatabase,
+  LedgerExpenseRepository,
+} from "@/data/repositories/ledgerExpenseRepository";
+import { bindExpenseOperation } from "@/data/repositories/ledgerExpenseConsistency";
+import { migrations } from "@/data/db/migrations";
 
 import { createLedgerExpenseSyncWorker } from "./ledgerExpenseSyncWorker";
 import type { SyncOperation } from "./syncOperationRepository";
@@ -429,4 +439,220 @@ describe("Ledger Expense sync worker", () => {
       }),
     );
   });
+});
+
+describe("typed Expense receipt-first recovery", () => {
+  const targetId = "40000000-0000-4000-8000-000000000001";
+  const envelope = {
+    commandId: operation.id,
+    intentVersion: 2,
+    intentSequence: 1,
+    predecessorOperationId: null,
+    observedServerRevision: 1,
+    observedBase: null,
+    patchOrIntent: { type: "UPDATE", patch: { descriptive: { title: "Changed" } } },
+    causalBaseReceipt: null,
+    boundExecutionRevision: 1,
+    idempotencyKey: operation.idempotencyKey,
+  };
+  const bound = {
+    ...operation,
+    operationType: "LEDGER_UPDATE_EXPENSE",
+    payloadJson: JSON.stringify({ envelope, auditReason: null }),
+  };
+  const canonical = { ...expense, id: targetId, revision: 2 };
+  const receipt = {
+    operationId: operation.id,
+    commandId: operation.id,
+    idempotencyKey: operation.idempotencyKey,
+    expenseId: targetId,
+    commandType: "UPDATE",
+    intentSequence: 1,
+    disposition: "APPLIED",
+    canonicalRevision: 2,
+  };
+  const accepted = { entity: canonical, receipt };
+  const identity = {
+    actorAccountId: operation.ownerUserId,
+    tripId: expense.journeyId,
+    operationId: operation.idempotencyKey,
+  };
+  function setup() {
+    const repo = repository();
+    vi.mocked(repo.getExpense).mockResolvedValue({ ...expense, serverId: targetId });
+    vi.mocked(repo.bindOperation).mockResolvedValue({ ...bound, readOriginalReceipt: true });
+    const transport = {
+      createExpense: vi.fn(),
+      updateExpense: vi.fn(),
+      deleteExpense: vi.fn(),
+      restoreExpense: vi.fn(),
+      executeCommand: vi.fn(async () => accepted as never),
+      readTypedOperation: vi.fn(async () => ({
+        ...identity, state: "CONFIRMED", requestDigest: "a".repeat(64), receipt: accepted,
+      }) as never),
+    };
+    return { repo, transport };
+  }
+
+  it("queries the original bound key before any retry and applies its exact accepted receipt", async () => {
+    const { repo, transport } = setup();
+    await createLedgerExpenseSyncWorker(repo, transport).push(bound);
+    expect(transport.readTypedOperation).toHaveBeenCalledExactlyOnceWith({
+      scope: expect.objectContaining({ accountId: operation.ownerUserId, tripId: expense.journeyId }),
+      idempotencyKey: operation.idempotencyKey,
+      targetId,
+      valuation: false,
+      exactKey: true,
+    });
+    expect(transport.executeCommand).not.toHaveBeenCalled();
+    expect(repo.confirmExpenseOperation).toHaveBeenCalledExactlyOnceWith(
+      operation.id, canonical, "APPLIED", receipt,
+    );
+  });
+
+  it("dispatches one never-bound original request against the captured Account", async () => {
+    const { repo, transport } = setup();
+    vi.mocked(repo.bindOperation).mockResolvedValue(bound);
+    await createLedgerExpenseSyncWorker(repo, transport).push(bound);
+    expect(transport.readTypedOperation).not.toHaveBeenCalled();
+    expect(transport.executeCommand).toHaveBeenCalledExactlyOnceWith({
+      journeyId: expense.journeyId, serverId: targetId,
+      command: { envelope, auditReason: null },
+      scope: expect.objectContaining({ accountId: operation.ownerUserId, tripId: expense.journeyId }),
+    });
+  });
+
+  it("keeps the same frozen request through SQLite reopen after a lost response", async () => {
+    const { repo, transport } = setup();
+    const folder = mkdtempSync(join(tmpdir(), "otr-expense-cold-receipt-"));
+    const path = join(folder, "ledger.sqlite");
+    let sqlite = new DatabaseSync(path);
+    try {
+      for (const migration of migrations) sqlite.exec(migration.sql);
+      sqlite.prepare(`
+        INSERT INTO sync_operations (id, trip_id, entity_type, entity_id, operation_type,
+          idempotency_key, payload_json, status, attempt_count, created_at, updated_at, owner_user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING', 0, ?, ?, ?)
+      `).run(bound.id, bound.tripId, bound.entityType, bound.entityId, bound.operationType,
+        bound.idempotencyKey, bound.payloadJson, bound.createdAt, bound.updatedAt, bound.ownerUserId);
+      sqlite.prepare(`
+        INSERT INTO ledger_expense_commands (account_id, expense_id, operation_id, intent_sequence,
+          observed_server_revision, intent_json, projection_json)
+        VALUES (?, ?, ?, 1, 1, ?, ?)
+      `).run(bound.ownerUserId, bound.entityId, bound.id,
+        JSON.stringify(envelope.patchOrIntent), JSON.stringify(expense));
+      const database = {
+        getAllAsync: async (sql: string, ...args: string[]) => sqlite.prepare(sql).all(...args),
+        runAsync: async (sql: string, ...args: string[]) => sqlite.prepare(sql).run(...args),
+      } as unknown as LedgerExpenseDatabase;
+      vi.mocked(repo.bindOperation).mockImplementation((op, typed) =>
+        bindExpenseOperation(database, bound.ownerUserId, op, typed),
+      );
+      transport.executeCommand.mockRejectedValueOnce(new Error("Simulated lost response."));
+      const worker = createLedgerExpenseSyncWorker(repo, transport);
+      await expect(worker.push(bound)).rejects.toThrow("Simulated lost response.");
+      const boundLocal = () => sqlite.prepare(
+        "SELECT bound_request_json,bound_execution_revision FROM ledger_expense_commands WHERE operation_id=?",
+      ).get(bound.id);
+      const first = boundLocal();
+      expect(JSON.parse(String(first?.bound_request_json))).toEqual({ envelope, auditReason: null });
+      expect(transport.readTypedOperation).not.toHaveBeenCalled();
+      sqlite.close();
+      sqlite = new DatabaseSync(path);
+      await worker.push({ ...bound, status: "RETRYABLE", attemptCount: 1 });
+      expect(transport.executeCommand).toHaveBeenCalledTimes(1);
+      expect(transport.readTypedOperation).toHaveBeenCalledTimes(1);
+      expect(repo.confirmExpenseOperation).toHaveBeenCalledWith(
+        bound.id, canonical, "APPLIED", receipt,
+      );
+      expect(boundLocal()).toEqual(first);
+    } finally {
+      sqlite.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("records the immutable typed rejection through the existing conflict path", async () => {
+    const { repo, transport } = setup();
+    const rejection = { error: {
+      code: "REVISION_CONFLICT",
+      conflictId: "45000000-0000-4000-8000-000000000001",
+      expenseId: targetId,
+      commandId: operation.id,
+      commandType: "UPDATE",
+      submittedIntent: envelope.patchOrIntent,
+      envelope,
+      baseRevision: 1,
+      currentRevision: 2,
+      current: {
+        ...canonical,
+        businessStatus: "ACCEPTED",
+        valuation: null,
+        auditEvents: [],
+        previousValuations: [],
+      },
+      changedGroups: ["DESCRIPTIVE"],
+    }};
+    transport.readTypedOperation.mockResolvedValueOnce({
+      ...identity,
+      state: "REJECTED",
+      requestDigest: "a".repeat(64),
+      receipt: { responseStatus: 409, responseBody: rejection },
+    } as never);
+    const collaboration = { recordConflict: vi.fn() };
+    await expect(createLedgerExpenseSyncWorker(repo, transport, collaboration as never)
+      .push(bound)).rejects.toThrow("unresolved conflict");
+    expect(transport.executeCommand).not.toHaveBeenCalled();
+    expect(repo.confirmExpenseOperation).not.toHaveBeenCalled();
+    expect(collaboration.recordConflict).toHaveBeenCalledWith(
+      expense.id, expect.objectContaining({ id: operation.id }), expect.objectContaining({
+        error: expect.objectContaining({ conflictId: rejection.error.conflictId }),
+      }),
+    );
+  });
+
+  it("resubmits the identical bound request only after receiving strict exact-key absence", async () => {
+    const { repo, transport } = setup();
+    transport.readTypedOperation.mockResolvedValueOnce({
+      ...identity, state: "NO_COMMITTED_RESULT", requestDigest: null, receipt: null,
+    } as never);
+    await createLedgerExpenseSyncWorker(repo, transport).push(bound);
+    expect(transport.readTypedOperation.mock.invocationCallOrder[0])
+      .toBeLessThan(transport.executeCommand.mock.invocationCallOrder[0]);
+    expect(transport.executeCommand).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ command: JSON.parse(bound.payloadJson) }),
+    );
+  });
+
+  it("never resubmits an earlier attempt without durable binding, even with a missing journal", async () => {
+    const { repo, transport } = setup();
+    vi.mocked(repo.bindOperation).mockResolvedValue({ ...bound, attemptCount: 1 });
+    transport.readTypedOperation.mockResolvedValueOnce({
+      ...identity, state: "NO_COMMITTED_RESULT", requestDigest: null, receipt: null,
+    } as never);
+    await expect(createLedgerExpenseSyncWorker(repo, transport).push(bound)).rejects.toThrow();
+    expect(transport.executeCommand).not.toHaveBeenCalled();
+    expect(repo.confirmExpenseOperation).not.toHaveBeenCalled();
+  });
+
+  it.each(["unknown", "wrong key", "account switched"] as const)(
+    "keeps the original unsettled with zero write when the lookup yields %s",
+    async (outcome) => {
+      const { repo, transport } = setup();
+      transport.readTypedOperation.mockImplementationOnce(async () => {
+        if (outcome === "account switched") advanceAccountGeneration();
+        if (outcome === "unknown")
+          return { ...identity, state: "UNKNOWN", requestDigest: null, receipt: null } as never;
+        return {
+          ...identity, state: "CONFIRMED", requestDigest: "a".repeat(64),
+          receipt: outcome === "wrong key" ? {
+            ...accepted, receipt: { ...receipt, idempotencyKey: "other-key" },
+          } : accepted,
+        } as never;
+      });
+      await expect(createLedgerExpenseSyncWorker(repo, transport).push(bound)).rejects.toThrow();
+      expect(transport.executeCommand).not.toHaveBeenCalled();
+      expect(repo.confirmExpenseOperation).not.toHaveBeenCalled();
+    },
+  );
 });

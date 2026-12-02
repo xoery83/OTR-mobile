@@ -1,5 +1,25 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- Existing server-created Trip metadata can keep editing its retained local
+  draft while the previous edit is awaiting confirmation. A later edit uses
+  the existing deferred action and forms its original reserved wire request
+  only after the predecessor's verified metadata matches the draft base.
+  The earlier request bytes and current authorization remain required.
+
+- The system-wide Local-first investigation supersedes the People-only recovery
+  branch. Shared Trip and Ledger scheduling now isolates ordinary failures
+  from unrelated eligible work while retaining dependency, revocation and
+  Account fences. Shared queue claim verifies the selected SQLite request
+  bytes and version before dispatch, preserving concurrent offline edits.
+  The integration candidate adds an opt-in Person create contract that keeps
+  the epoch and current manager check, supports receipt-first recovery of
+  explicitly rejected old writes, and retains ordinary offline authoring.
+  Same-store Legacy and V3 Import ownership is fenced. Personal Payment
+  retains the original first-dispatch bytes and uses the existing Ledger
+  receipt endpoint. These changes are under integration review.
+  Shared DEV device acceptance, the exact Hh/Kk outcomes and the standalone
+  Legacy Import reader remain open. See
+  [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. Missing receipts

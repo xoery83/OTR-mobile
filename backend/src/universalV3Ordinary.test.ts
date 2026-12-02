@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import { createDevBackendHandler, type DevBackendGateway } from "./app";
+import { universalBoundary } from "./universalImport";
 import { initializeUniversalTaskDatabase } from "./universalTaskBootstrap";
 import { createUniversalV3Execution, loadUniversalV3Runtime } from "./universalV3Execution";
 import * as persistenceHost from "./universalPersistenceHost";
@@ -672,6 +673,15 @@ it("ordinary v3 loader selects existing pricing for Form and Universal and force
     withLease: (work) => work({ query, retire() {} }),
   });
   const readConfig = vi.spyOn(storeConfig, "readUniversalV3StoreConfig");
+  const sourceQuery = vi.fn(async (statement: string) => ({
+    rows: statement.includes("find_sustained_universal_binding") ? [{ binding: null }] : [],
+  }));
+  const closeSource = vi.fn(async () => {});
+  vi.spyOn(pgConnector, "createSourcePgConnection").mockReturnValue({
+    withLease: (work) => work({ query: sourceQuery, retire() {} }),
+    discardIdle: async () => {},
+    close: closeSource,
+  });
   vi.spyOn(decoders, "universalV3DecodersPresent").mockResolvedValue(true);
   vi.spyOn(custodyRuntime, "createFlightPrivateCustody").mockResolvedValue({ close: async () => {} } as Stores);
   vi.spyOn(gatewayRuntime, "createSupabaseDevGateway").mockReturnValue({
@@ -691,7 +701,48 @@ it("ordinary v3 loader selects existing pricing for Form and Universal and force
     expect(await runtime!.execution.formAvailable(scope, request, form, authorize)).toBe(false);
     expect(await runtime!.execution.available(scope, request)).toBe(false);
     expect(query).not.toHaveBeenCalled();
+    expect(runtime!.legacyReadPort(request, scope.accountId)).toBeUndefined();
     await runtime!.close();
+
+    readConfig.mockResolvedValue({
+      ...config, legacySource: { sourcePg: taskPg, assertCurrent: assertPinned },
+    });
+    runtime = await loadUniversalV3Runtime(env);
+    const legacyRequest = new Request(
+      `https://fixture.invalid/v2/import-batches/${scope.analysisId}/interpretations?tripId=${scope.tripId}`,
+      { headers: { Authorization: "Bearer fixture" } },
+    );
+    const port = runtime!.legacyReadPort(legacyRequest, scope.accountId);
+    if (!port) throw Error("FIXTURE_LEGACY_PORT_MISSING");
+    await expect(port.execute(scope.accountId, scope.analysisId, {} as never)).rejects.toThrow("UNIVERSAL_READ_ONLY");
+    expect(runtime!.legacyReadPort(new Request(legacyRequest, { method: "POST" }), scope.accountId)).toBeUndefined();
+    await expect(port.readContext!(scope.accountId, scope.analysisId, otherTrip)).rejects.toThrow("UNIVERSAL_AUTH_REJECTED");
+    expect(sourceQuery).not.toHaveBeenCalled();
+    const legacyNotFound = await universalBoundary(legacyRequest, scope.accountId, async () => true, port);
+    expect(legacyNotFound.status).toBe(404);
+    expect(await legacyNotFound.json()).toEqual({ error: { code: "TASK_NOT_FOUND" } });
+    expect(sourceQuery).toHaveBeenCalledWith(expect.stringContaining("find_sustained_universal_binding"),
+      [scope.accountId, scope.tripId, scope.analysisId]);
+    const retainedOwner = vi.spyOn(runtime!.intake, "hasLegacyTask").mockResolvedValueOnce(true);
+    const missingOwnerSource = await universalBoundary(legacyRequest, scope.accountId, async () => true, port);
+    expect(missingOwnerSource.status).toBe(503);
+    expect(await missingOwnerSource.json()).toEqual({ error: { code: "UNIVERSAL_CONTEXT_UNAVAILABLE" } });
+    expect(retainedOwner).toHaveBeenCalledExactlyOnceWith(scope);
+    retainedOwner.mockRestore();
+    const callsAfterRead = sourceQuery.mock.calls.length;
+    const unavailable = runtime!.legacyReadPort(
+      new Request(legacyRequest, { headers: { Authorization: "Bearer other" } }), scope.accountId,
+    );
+    await expect(unavailable?.readContext!(scope.accountId, scope.analysisId, scope.tripId)).rejects.toThrow("UNIVERSAL_AUTH_REJECTED");
+    drift = true;
+    const drifted = await universalBoundary(legacyRequest, scope.accountId, async () => true, port);
+    expect(drifted.status).toBe(503);
+    expect(sourceQuery.mock.calls).toHaveLength(callsAfterRead);
+    drift = false;
+    expect(await runtime!.execution.available(scope, request)).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+    await runtime!.close();
+    expect(closeSource).toHaveBeenCalledOnce();
 
     readConfig.mockResolvedValue({
       ...config, accountBilling: {

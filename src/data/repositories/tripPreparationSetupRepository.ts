@@ -16,6 +16,7 @@ import { createLedgerSettlementRepository } from "./ledgerSettlementRepository";
 import { readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { createTripPersonRepository } from "./tripPersonRepository";
 import { requireStructuredTripPersonCreator } from "./localTripPersonRepository";
+import type { ExistingTravelerAuthority } from "./tripPersonCloudCreateRepository";
 
 export type TripPreparationSetup = {
   context: AccountRequestContext;
@@ -33,6 +34,7 @@ export type TripPreparationSetup = {
     | {
         state: "AVAILABLE";
         canManageTravelers?: true;
+        existingTravelerAuthority?: ExistingTravelerAuthority;
         canAddTravelersOffline?: true;
         canManageLinkedMembers?: true;
         selfDisplayName?: string;
@@ -146,16 +148,18 @@ export function createTripPreparationSetupRepository(
         return result;
       });
       if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE" ||
-          setup.members.canManageLinkedMembers || setup.members.canAddTravelersOffline) return setup;
+          setup.members.canAddTravelersOffline) return setup;
 
       const members = { ...setup.members };
-      delete members.canManageTravelers;
+      if (!members.canManageLinkedMembers) delete members.canManageTravelers;
       try {
         const { readExistingTravelerAuthority } = await import("./tripPersonCloudCreateRepository");
-        const authority = await readExistingTravelerAuthority(database, context, account, { refreshMissing: false, reuseReceipt: false });
+        const authority = await readExistingTravelerAuthority(database, context, account, { refreshMissing: false, reuseReceipt: false, preferAdditive: true });
         if (authority && members.people.some(person =>
-          person.isCurrentActor && person.personId === authority.personId))
+          person.isCurrentActor && person.personId === authority.personId)) {
           members.canManageTravelers = true;
+          members.existingTravelerAuthority = authority;
+        }
       } catch { /* Keep the roster readable when current management authority is unavailable. */ }
       await assertAccountRequestContext(context, account);
       return { ...setup, members };

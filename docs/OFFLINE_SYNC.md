@@ -143,6 +143,15 @@ Mutations are durable SQLite records. Each operation has:
 - Status and last error.
 
 Operations should be ordered per entity but may be batched per trip when safe.
+A failure to dispatch or inspect an operation suspends later work that targets
+the same entity or explicitly depends on that operation for the current wake.
+Independent targets remain eligible. Confirmed Trip access loss stops new work
+for that Trip, and an Account transition stops the entire old wake. The owning
+runner still verifies durable eligibility, permission and the original receipt.
+Before dispatch, the shared queue claims the same row binding, payload, base
+version and retry state it selected. If an offline edit changed a never-claimed
+CREATE in SQLite, the old snapshot cannot be sent. The current durable row
+stays eligible for a new wake.
 
 ## Retry
 
@@ -272,6 +281,18 @@ RESTORE, and evidence that require that identity remain dependency-blocked meanw
 ## Versioning
 
 Use server versions or revisions for syncable objects. Each mutation includes the base version known at edit time. Backend returns accepted version or conflict payload.
+
+A Personal Payment write retains its observed base revision. A queued follow-up
+to an unsynced edit of the same payment can take its base from that predecessor's
+exact accepted receipt. The worker binds the first outbound payload in the
+existing queue row before sending it. On restart or loss of acknowledgment, it
+queries that operation's original key and checks the returned request digest.
+The exact-key lookup of a bound Personal Payment or typed Expense distinguishes
+an empty journal from an incomplete one. An empty result allows one attempt with
+the same frozen request and key. The owning transaction serializes duplicate
+requests and checks the payload hash. Legacy attempted rows without a durable
+binding remain receipt-only. Incomplete or unavailable original results leave
+that operation unresolved while independent writes continue.
 
 ## App Restart
 
