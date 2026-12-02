@@ -43,6 +43,35 @@ it("waits past the old 15s cutoff only for publication and remains bounded", asy
   await f.assertGuest();
 });
 
+it.each([1, 2] as const)("keeps v%s publication single-dispatch after credential rejection", async (version) => {
+  const f = await fixture(), normalWire = f.wire.getMockImplementation()!;
+  const request = {
+    ...f.statusRequest, contractVersion: version, planSha256: "b".repeat(64),
+  };
+  f.wire.mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/publish") ||
+        new Headers(init?.headers).get("Authorization") === `Bearer ${f.initial.accessToken}`)
+      return Response.json({ error: { code: "INVALID_SESSION" } }, { status: 401 });
+    return normalWire(url, init);
+  });
+  const write = version === 2
+    ? f.transport.v2.publish(request)
+    : f.transport.publish({ ...request, contractVersion: 1 });
+  const failure = await write.catch((error: unknown) => error);
+  expect(f.wire).toHaveBeenCalledOnce();
+  expect(f.refresh).not.toHaveBeenCalled();
+  expect(failure).toMatchObject({ message: "GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN" });
+
+  const read = version === 2
+    ? f.transport.v2.status({ ...f.statusRequest, contractVersion: 2 })
+    : f.transport.status(f.statusRequest);
+  await expect(read).resolves.toMatchObject({ adoptionId: request.adoptionId, status: "NOT_FOUND" });
+  expect(f.refresh).toHaveBeenCalledOnce();
+  expect(f.wire.mock.calls.map(([url]) => new URL(String(url)).pathname.split("/").at(-1)))
+    .toEqual(["publish", "status", "status"]);
+  await f.assertGuest();
+});
+
 async function fixture() {
   const guestId = randomUUID(),
     accountId = randomUUID(),

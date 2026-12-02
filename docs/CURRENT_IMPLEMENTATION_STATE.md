@@ -31,6 +31,11 @@
   the added Person, original Capture IDs and text digest in their respective
   partitions. The earlier mixed-adoption receipt and the separate original
   UNKNOWN adoption retain their existing outcomes.
+  Both Guest publication transports now leave a rejected credential on the
+  original publication attempt. Only the subsequent status or receipt read
+  may refresh it. Tests exercise one wire publication and same-ID status
+  recovery after HTTP 401 on v1 and v2. The open legacy adoption panel also
+  reads only the original status and receipt after its first publish attempt.
 - The dedicated iOS simulator saved a second Guest text through the normal
   Import entry and reopened it after a cold start. Both accepted originals and
   their byte hashes were verified independently. The full app built with
