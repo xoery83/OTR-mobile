@@ -252,13 +252,6 @@ export function createNativeNormalTripSyncRunner(
           await assertAccountRequestContext(account, requireActiveUserId);
           if (!enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
           if (!local) throw Error("TRIP_LOCAL_RECORD_MISSING");
-          if (local.serverId !== target.tripId) {
-            await createAccountProfileRepository(requireActiveUserId, {
-              timeoutMs: 20000,
-            }).ensure(account);
-            await assertAccountRequestContext(account, requireActiveUserId);
-            if (!enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
-          }
           // Explicit Data Health retry preserves the original operation, payload and receipt-first worker.
           if (manualRetry) {
             await createSyncOperationRepository(
@@ -270,7 +263,18 @@ export function createNativeNormalTripSyncRunner(
             await assertAccountRequestContext(account, requireActiveUserId);
             if (!enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
           }
-          return createNativeTripCreateSyncRunner(target, enabled)();
+          return createNativeTripCreateSyncRunner(
+            target,
+            enabled,
+            undefined,
+            local.serverId === target.tripId ? undefined : async (scope) => {
+              await createAccountProfileRepository(requireActiveUserId, {
+                timeoutMs: 20000,
+              }).ensure(scope);
+              await assertAccountRequestContext(scope, requireActiveUserId);
+              if (!enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
+            },
+          )();
         },
         runMetadata: (target) => createNativeTripMetadataSyncRunner(enabled, target)(),
         runP1: async (target) => {

@@ -50,6 +50,10 @@
 - On ordinary Shared DEV builds, an unavailable Ledger queue read no longer
   drops the existing timer for a valid Trip retry. A failed Trip queue read
   likewise leaves the Ledger deadline available to the same scheduler.
+- Ordinary Trip Create now reads its original receipt before performing the
+  account-profile preflight. An accepted Create can recover during a profile
+  outage. A submission after authoritative receipt absence still requires
+  the same profile and account-generation checks and uses the original request.
 - A manual P1 create with a recorded attempt and an unknown result can
   read its original Core receipt even when the participant roster is
   unavailable. A transient receipt read failure preserves the unknown result,

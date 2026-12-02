@@ -4,6 +4,7 @@ import {
   captureAccountScope,
   assertAccountRequestGeneration,
   assertAccountRequestContext,
+  type AccountScope,
 } from "../auth/accountRequestContext";
 import { tripCreateWireRequestSchema as tripCreateRequestSchema } from "@/domain/trip/tripCreateWireContract";
 import type { TripRepository } from "../repositories/tripRepository";
@@ -19,6 +20,7 @@ export function createTripCreateSyncWorker(
   transport: TripCreateTransport,
   account: () => Promise<string>,
   dispatchGuard: () => void = () => {},
+  prepareCreate?: (scope: AccountScope) => Promise<void>,
 ): SyncWorker {
   return {
     async push(operation) {
@@ -46,7 +48,14 @@ export function createTripCreateSyncWorker(
           : await transport.receipt(scope, operation.id);
       await assertAccountRequestContext(scope, account);
       dispatchGuard();
-      if (!receipt) receipt = await transport.create(scope, request);
+      if (!receipt) {
+        if (prepareCreate) {
+          await prepareCreate(scope);
+          await assertAccountRequestContext(scope, account);
+          dispatchGuard();
+        }
+        receipt = await transport.create(scope, request);
+      }
       await assertAccountRequestContext(scope, account);
       if (
         receipt.tripId !== operation.tripId ||

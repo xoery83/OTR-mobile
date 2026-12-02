@@ -61,6 +61,7 @@ it("explicit composition reuses the existing queue, worker, formal transport and
     mocks.transport,
     expect.any(Function),
     expect.any(Function),
+    undefined,
   );
   expect(mocks.coordinator).toHaveBeenCalledWith(
     mocks.queue,

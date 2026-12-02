@@ -105,33 +105,32 @@ it.each(["own", "Source", "Qualified", "foreign", "Service", "ActiveBooking"])(
   },
 );
 
-it.each(["pending", "accepted", "failed"])(
-  "normal Trip %s bootstraps only its own Profile before Create",
+it.each(["pending", "accepted", "recovered", "failed"])(
+  "normal Trip %s prepares its Profile only after an absent original receipt",
   async (kind) => {
     f.ensure.mockReset();
     f.create.mockReset();
     f.getTrip.mockResolvedValue({ serverId: kind === "accepted" ? tripId : null });
-    if (kind === "failed")
+    if (kind === "failed" || kind === "recovered")
       f.ensure.mockRejectedValue(new Error("ACCOUNT_PROFILE_UNAVAILABLE"));
     else f.ensure.mockResolvedValue({ accountId, ready: true });
+    if (kind === "pending" || kind === "failed")
+      f.create.mockImplementation(async (_target, _enabled, _attempt, prepare) =>
+        prepare(await captureAccountRequestContext(tripId, async () => accountId)));
     await createNativeNormalTripSyncRunner(
       { accountId, newTripsFrom: "2026-10-29T00:00:00Z" },
       () => true,
     )("AUTHENTICATED_ONLINE");
     const target = { accountId, tripId, operationId: itemId };
-    if (kind === "failed") {
+    if (kind === "failed")
       await expect(f.runCreate!(target)).rejects.toThrow("ACCOUNT_PROFILE_UNAVAILABLE");
-      expect(f.create).not.toHaveBeenCalled();
-    } else {
-      await f.runCreate!(target);
-      expect(f.create).toHaveBeenCalledWith(target, expect.any(Function));
-    }
-    if (kind === "accepted") expect(f.ensure).not.toHaveBeenCalled();
+    else await f.runCreate!(target);
+    expect(f.create).toHaveBeenCalledWith(target, expect.any(Function), undefined,
+      kind === "accepted" ? undefined : expect.any(Function));
+    if (kind === "accepted" || kind === "recovered") expect(f.ensure).not.toHaveBeenCalled();
     else expect(f.ensure).toHaveBeenCalledWith(expect.objectContaining({ accountId }));
     if (kind === "pending")
-      expect(f.ensure.mock.invocationCallOrder[0]).toBeLessThan(
-        f.create.mock.invocationCallOrder[0],
-      );
+      expect(f.create).toHaveBeenCalledBefore(f.ensure);
   },
 );
 
@@ -142,6 +141,11 @@ it.each(["generation", "closed"])(
     f.create.mockReset();
     f.ensure.mockReset();
     f.getTrip.mockResolvedValue({ serverId: null });
+    const submitted = vi.fn();
+    f.create.mockImplementation(async (_target, _enabled, _attempt, prepare) => {
+      await prepare(await captureAccountRequestContext(tripId, async () => accountId));
+      submitted();
+    });
     await createNativeNormalTripSyncRunner(
       { accountId, newTripsFrom: "2026-10-29T00:00:00Z" },
       () => enabled,
@@ -156,7 +160,7 @@ it.each(["generation", "closed"])(
     ).rejects.toThrow(
       kind === "generation" ? "Account changed" : "TRIP_SYNC_PORT_CLOSED",
     );
-    expect(f.create).not.toHaveBeenCalled();
+    expect(submitted).not.toHaveBeenCalled();
   },
 );
 
