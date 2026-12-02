@@ -86,6 +86,10 @@
   and sends only the files it still lacks. Already-uploaded materials do not
   block continuation if their local handles are temporarily unavailable.
   The original manifest, timezone, and acceptance time stay pinned.
+  The active Import progress toolbar can check an unconfirmed status, then
+  continue a verified partial upload after rereading the original Submit.
+  The root sheet stops continuation when closing begins. The history view
+  keeps read-only status recovery.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

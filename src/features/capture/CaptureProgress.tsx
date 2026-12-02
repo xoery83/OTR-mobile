@@ -26,6 +26,7 @@ import { visual } from "@/ui/visual";
 import { captureActivityTime } from "./CaptureActivity";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { HistoricalImportBatchDetail } from "./HistoricalImportBatchDetail";
+import type { ImportProgressAction } from "./UniversalCaptureResults";
 import type { RelatedImportActivity } from "./importSheetNavigation";
 const UniversalResults = lazy(() =>
   import("./UniversalCaptureResults").then((module) => ({
@@ -58,6 +59,7 @@ export function CaptureProgress({
   onOpenDocument,
   onReturnToTrip,
   onResultsReady,
+  onProgressAction,
   onDone,
   activityPositionsRef,
   isCurrent,
@@ -87,6 +89,7 @@ export function CaptureProgress({
   onOpenDocument?(itemId: string, documentId: string): void;
   onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
   onResultsReady?(ready: boolean): void;
+  onProgressAction?(action: ImportProgressAction | null): void;
   onDone?(): void;
   activityPositionsRef?: { current: Record<string, number> };
   isCurrent?: () => boolean;
@@ -305,6 +308,7 @@ export function CaptureProgress({
                 onDone={onDone}
                 onHistoryChange={setDetailsOpen}
                 onResultsReady={onResultsReady}
+                onProgressAction={onProgressAction}
                 key={universalScope}
                 onLegacyPhotoReview={reportLegacyPhotoReview}
                 model={model}

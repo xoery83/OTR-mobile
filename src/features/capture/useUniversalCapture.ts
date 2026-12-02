@@ -534,6 +534,10 @@ export function useUniversalCapture(
       (localFirstEnabled || analysisPath === "LEGACY_START"),
     queued,
     start: () => run(true),
+    continueUpload: () => {
+      if (!running.current && localFirstState.current?.state === "WAITING_INPUT")
+        return run(true);
+    },
     recover: () => run(false),
   };
 }

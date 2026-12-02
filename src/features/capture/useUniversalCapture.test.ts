@@ -607,7 +607,7 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
   await vi.advanceTimersByTimeAsync(0);
   await Harness("original-batch").recover();
   expect(h.stageV3).not.toHaveBeenCalled();
-  await Harness("original-batch").start();
+  await Harness("original-batch").continueUpload();
   expect(h.stageV3).toHaveBeenCalledExactlyOnceWith(
     expect.anything(),
     expect.objectContaining({ batch: expect.objectContaining({ batchId: "original-batch" }) }),
@@ -615,6 +615,10 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
   );
   expect(read.mock.calls.map(([, id]) => id)).toEqual(Array(3).fill("original-batch"));
   expect(h.start).not.toHaveBeenCalled();
+  read.mockResolvedValue({ state: "NEEDS_ACTION" });
+  await Harness("original-batch").recover();
+  await Harness("original-batch").continueUpload();
+  expect(h.stageV3).toHaveBeenCalledOnce();
 });
 
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {

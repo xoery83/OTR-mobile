@@ -789,6 +789,19 @@ vi.mock("@/components/SheetRoutePanel", () => ({
   },
 }));
 
+it("places the active Import progress action in the existing hosted toolbar", () => {
+  const continueUpload = vi.fn();
+  render(empty, 0, {
+    hosted: true,
+    content: "Import progress",
+    progressAction: { label: "Continue upload", onPress: continueUpload },
+  });
+  const panel = state.nodes.find((node) => node.action?.icon === "arrow.clockwise");
+  expect(panel?.action).toMatchObject({ label: "Continue upload" });
+  panel?.action.onPress();
+  expect(continueUpload).toHaveBeenCalledOnce();
+});
+
 it("fits the hosted composer at a large text size without changing the legacy editor", () => {
   render(empty, 0, { hosted: true });
   expect(state.nodes.find((node) => node.multiline).style[1].height).toBeGreaterThan(44);

@@ -74,6 +74,7 @@ it("offers only a status read on a historical import with unconfirmed results", 
     canStartDuringRead: false,
     recover,
     start,
+    continueUpload: vi.fn(),
   });
   const html = renderToStaticMarkup(
     createElement(UniversalCaptureResults, {

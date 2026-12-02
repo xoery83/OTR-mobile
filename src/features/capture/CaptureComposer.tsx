@@ -58,6 +58,7 @@ type Props = {
   hosted?: boolean;
   fixedHeight?: boolean;
   compactProgress?: boolean;
+  progressAction?: { label: string; onPress(): void };
   onDismiss?(): void;
   onFiles(): void;
   onPhotos(): void;
@@ -94,6 +95,7 @@ export function CaptureComposer({
   hosted = false,
   fixedHeight = false,
   compactProgress = false,
+  progressAction,
   onDismiss,
   onFiles,
   onPhotos,
@@ -860,6 +862,11 @@ export function CaptureComposer({
         onBack={nested ? close : undefined}
         ownsScroll={content != null}
         compact={compactProgress}
+        action={progressAction && {
+          ...progressAction,
+          // ui-foundation-exception: string -- native SF Symbol identifier for Refresh
+          icon: "arrow.clockwise",
+        }}
         keyboardInsets={keyboardInsets}
         // The first input adds the count footer. Keep the same scroll mode while it appears.
         preferNativeScroll={isEditorPage}
@@ -894,12 +901,14 @@ export function CaptureComposer({
           ]}
         >
           <SheetHeader
-            category={onBack ? "form" : "composer"}
-            leftLabel={onBack ? t("common.back") : undefined}
+            category={onBack || progressAction ? "form" : "composer"}
+            leftLabel={onBack ? t("common.back") : progressAction ? t("common.close") : undefined}
             safeTop={false}
             title={header}
             wrapActions={content != null && contextLabel === ""}
             onLeft={close}
+            rightLabel={progressAction?.label}
+            onRight={progressAction?.onPress}
           />
           {body}
         </View>

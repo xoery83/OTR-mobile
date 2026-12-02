@@ -25,6 +25,7 @@ import type {
 } from "@/data/operations/defaultCaptureSubmission";
 import { CaptureActivity, captureJobTitle } from "./CaptureActivity";
 import { CaptureProgress } from "./CaptureProgress";
+import type { ImportProgressAction } from "./UniversalCaptureResults";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { CaptureComposer } from "./CaptureComposer";
 import { createCaptureStaging, type CaptureStagingSnapshot } from "./captureStaging";
@@ -118,6 +119,7 @@ export function CaptureContent({
   >(null);
   const [duplicate, setDuplicate] = useState(false);
   const [model, setModel] = useState<CaptureJobReadModel | null>(null);
+  const [progressAction, setProgressAction] = useState<ImportProgressAction | null>(null);
   const modelRef = useRef<CaptureJobReadModel | null>(null);
   useEffect(() => {
     modelRef.current = model;
@@ -481,6 +483,7 @@ export function CaptureContent({
         localOnly={Boolean(localScope)}
         historical={reopening && !attempted}
         hosted={hostedComposer}
+        onProgressAction={setProgressAction}
         onOpenRelatedUpdates={onOpenRelatedUpdates ? activity => {
           const live = modelRef.current;
           if (!historyCurrent() || materialReadEpoch !== readEpoch.current || !live ||
@@ -617,6 +620,10 @@ export function CaptureContent({
         hosted={hostedComposer}
         onParentBack={hostedChild ? hide : undefined}
         compactProgress={attempted && !activity && !documents && !resultDocument}
+        progressAction={
+          attempted && !activity && !documents && !resultDocument && !historyBlocked &&
+          progressAction?.jobId === model?.batch.jobId ? progressAction ?? undefined : undefined
+        }
         fixedHeight={reopening && !attempted && !activity && !documents && !resultDocument}
         visible={!reviewJob || historyBlocked}
         onDismiss={() => {
