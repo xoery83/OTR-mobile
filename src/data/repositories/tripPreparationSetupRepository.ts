@@ -166,7 +166,8 @@ export function createTripPreparationSetupRepository(
 export async function readTripPreparationSetupRepository() {
   if ((await readCommittedLocalPrincipal())?.kind === "GUEST") {
     const { openGuestLocalWorkspace } = await import("../auth/guestLocalWorkspace");
-    return { read: (await openGuestLocalWorkspace()).currency.readSetup };
+    const { currency } = await openGuestLocalWorkspace();
+    return { read: currency.readSetup, addGuestTraveler: currency.addTraveler };
   }
   const repository = createTripPreparationSetupRepository(
     await readInitializedDatabase(),
