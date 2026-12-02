@@ -66,6 +66,7 @@ export function HistoricalImportBatchDetail({
     tripId ? "loading" : "loaded",
   );
   const checking = request === "loading";
+  const [analysisProgress, setAnalysisProgress] = useState<"checking" | "suggestions">("checking");
   const [readback, setReadback] = useState<Readback | null>(null);
   const priorReadback = useRef<Readback | null>(null);
   const [retainedTripName, setRetainedTripName] = useState<string>();
@@ -100,6 +101,7 @@ export function HistoricalImportBatchDetail({
       active && currentRef.current() && generation === getAccountGeneration();
     if (!current()) return;
     setRequest("loading");
+    setAnalysisProgress("checking");
     void import("@/data/operations/localItemImportOriginals")
       .then(async ({ localItemImportOriginals }) => {
         if (!current()) return;
@@ -110,6 +112,9 @@ export function HistoricalImportBatchDetail({
           model.batch.jobId,
           model.batch.batchId,
           previous.map(({ itemId }) => itemId),
+          () => {
+            if (current()) setAnalysisProgress("suggestions");
+          },
         );
         if (current()) {
           const allowed = new Set("retainedItemIds" in result ? result.retainedItemIds : undefined);
@@ -161,12 +166,15 @@ export function HistoricalImportBatchDetail({
   const verifiedCount = items.filter(({ action }) => action).length;
   const uncertain = readback?.state === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN");
   const needsReview = reviewCount > 0 && request === "loaded";
+  const awaitingReviewCheck = request === "loaded" && readback?.hasSuggestions &&
+    !needsReview && !verifiedCount && !uncertain && !notCreated && !failures &&
+    !observations.includes("PENDING") && !observations.includes("ITEM_VERIFIED_RELATION_PENDING");
   const status = needsReview && !uncertain && !verifiedCount
     ? "capture.results.awaitingReview"
     : verifiedCount
     ? "capture.history.partial"
     : checking
-      ? "capture.ux.submitted"
+      ? analysisProgress === "suggestions" ? "capture.history.checkingSuggestions" : "capture.history.checkingResults"
       : request === "failed"
         ? "capture.history.resultsUnavailable"
         : uncertain
@@ -177,8 +185,10 @@ export function HistoricalImportBatchDetail({
               ? "capture.activityStatus.waiting"
               : reviewCount || readback?.state === "NEEDS_ACTION"
                 ? "capture.activityStatus.attention"
-                : "capture.history.batchUnconfirmed";
-  const canCheckAgain = !!tripId && (request === "failed" || (request === "loaded" && uncertain));
+                : awaitingReviewCheck
+                  ? "capture.history.suggestionsUnverified"
+                  : "capture.history.batchUnconfirmed";
+  const canCheckAgain = !!tripId && (request === "failed" || (request === "loaded" && uncertain) || awaitingReviewCheck);
   const sources = [
     ...new Set(model.inputs.map((input) => sourceLabel(input.acquisitionSource))),
   ];
@@ -317,7 +327,7 @@ export function HistoricalImportBatchDetail({
               <UiText style={styles.meta}>{t("capture.history.resultsUnavailable")}</UiText>
             ) : null}
             <UiButton
-              label={t("capture.history.retryOriginal")}
+              label={t(awaitingReviewCheck ? "capture.history.checkLatestStatus" : "capture.history.retryOriginal")}
               variant="text"
               onPress={() => {
                 if (!isCurrent()) return;
@@ -326,12 +336,10 @@ export function HistoricalImportBatchDetail({
               }}
             />
           </View>
-        ) : !items.length && !reviewCount && !notCreated && !failures ? (
+        ) : !checking && !items.length && !reviewCount && !notCreated && !failures ? (
           <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
             <UiText style={styles.meta}>
-              {t(checking
-                ? "capture.history.checkingResults"
-                : "capture.history.noVerifiedResults")}
+              {t("capture.history.noVerifiedResults")}
             </UiText>
           </View>
         ) : null}
