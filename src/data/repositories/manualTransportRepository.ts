@@ -234,7 +234,9 @@ export function createManualTransportRepository(
           !(
             snapshot.cert &&
             ((await hasAcceptedItemCreate(database, context, itemId!, "P5")) ||
-              (await hasFreshAcceptedItem(database, core, context, itemId!, true)))
+              (await hasFreshAcceptedItem(database, core, context, itemId!,
+                ({ command }) => ["SET_ITEM_TEXT", "SET_TRANSPORT_DETAILS", "SET_ITEM_PARTICIPATION"].includes(command),
+              )))
           )
         )
           throw new Error("MANUAL_TRANSPORT_UNAVAILABLE");

@@ -155,8 +155,10 @@ export function CaptureProgress({
       !activity?.currentInputs.some((input) => input.continuesFromJobId || input.continuedIn.length)
     )
   );
-  const showSteps = !historical && !localOnly &&
+  const showSteps = !historical &&
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+  const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
+  const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
   const body = (
     <ScrollView
       ref={scroll}
@@ -211,7 +213,13 @@ export function CaptureProgress({
         )
       ) : (
       <>
-      {showSteps && !hasUniversalReader ? <ImportProgressSteps completed={0} paused={error} /> : null}
+      {showSteps && !hasUniversalReader ? (
+        <ImportProgressSteps
+          completed={receivedLocally ? 1 : 0}
+          paused={error}
+          unavailable={receivedLocally}
+        />
+      ) : null}
       {!canSelectV3 && !historical && !showSteps ? (
         <UiText style={styles.secondary}>{t("capture.progress.closeHint")}</UiText>
       ) : null}
@@ -227,7 +235,7 @@ export function CaptureProgress({
       ) : null}
       {activity ? (
         <>
-          {!canSelectV3 ? (
+          {!canSelectV3 && !compactLocalProgress ? (
             <>
               <UiText style={styles.copy}>
                 {captureActivityTime(activity.recordedAt)}
@@ -245,7 +253,7 @@ export function CaptureProgress({
               </UiText>
             </>
           ) : null}
-          {!canSelectV3 && !historical ? (
+          {!canSelectV3 && !historical && !compactLocalProgress ? (
             <UiText style={styles.secondary}>
               {t(localOnly ? "capture.guest.localHint" : "capture.progress.noCloud")}
             </UiText>
@@ -313,7 +321,7 @@ export function CaptureProgress({
               />
             </Suspense>
           ) : null}
-          {!canSelectV3 &&
+          {!canSelectV3 && !compactLocalProgress &&
           (!historical || !!model?.processingEvents?.length || !!model?.localInterpretationEvents?.length) ? (
             <UiButton
               label={t(
@@ -397,7 +405,7 @@ export function CaptureProgress({
               ))}
             </View>
           ) : null}
-          {historical || !canSelectV3 || detailsOpen || showLegacyPhotoReview ? (
+          {!compactLocalProgress && (historical || !canSelectV3 || detailsOpen || showLegacyPhotoReview) ? (
             <>
               <UiText accessibilityRole="header" style={styles.copy}>
                 {t("capture.ai.originals")}
@@ -525,7 +533,7 @@ export function CaptureProgress({
           onPress={onRetry}
         />
       ) : null}
-      {!historical && (!canSelectV3 || detailsOpen) ? (
+      {!historical && !compactLocalProgress && (!canSelectV3 || detailsOpen) ? (
         <>
           <UiButton
             label={t("capture.progress.activeImports")}

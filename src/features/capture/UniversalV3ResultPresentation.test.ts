@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { UniversalV3ResultPresentation } from "./UniversalV3ResultPresentation";
 import { setUiLocale, t } from "@/ui/locale";
+import { uiPalette } from "@/ui/palette";
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
 const h = vi.hoisted(() => ({ buttons: new Map<string, any>(), recovery: false }));
 vi.mock("react", async (original) => ({
@@ -11,13 +12,15 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   View: "div",
+  ActivityIndicator: ({ color }: { color: string }) =>
+    createElement("span", { "data-color": color }, "loading-spinner"),
   Pressable: "button",
   StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => uiPalette("light") }));
 vi.mock("@/ui/controls", () => ({
-  UiText: (p: any) => createElement("span", {}, p.children),
+  UiText: (p: any) => createElement("span", { "data-color": p.style?.at?.(-1)?.color }, p.children),
   UiButton: (p: any) => {
     h.buttons.set(p.label, p);
     return createElement("button", {}, p.label);
@@ -128,19 +131,35 @@ it("rejected original operation opens only its recovery details, not semantic Re
   h.buttons.get(t("capture.ux.reconcile")).onPress();
   expect(reconcile).toHaveBeenCalledOnce();
 });
-it("UX-C2 Processing uses Close without cancelling work", () => {
-  const close = vi.fn();
-  renderToStaticMarkup(
+it("shows only the numbered steps and active spinner during live recognition", () => {
+  const html = renderToStaticMarkup(
     createElement(UniversalV3ResultPresentation, {
       ...base,
       resultReady: false,
+      steps: true,
       state: "analyzing",
-      onDone: close,
+      reviewCount: 0,
+      onDone: vi.fn(),
     }),
   );
+  expect(html).toContain(t("capture.steps.current"));
+  const colors = uiPalette("light");
+  expect(html).toContain(`data-color="${colors.info}">loading-spinner`);
+  expect(html).toContain(`data-color="${colors.info}">${t("capture.steps.current")}`);
+  expect(html).toContain(`data-color="${colors.success}">${t("capture.steps.done")}`);
+  expect(html).toContain(`data-color="${colors.textSecondary}">${t("capture.steps.next")}`);
+  expect(html).not.toContain(t("capture.activityStatus.analyzing"));
+  expect(html).not.toContain(t("capture.progress.closeHint"));
+  expect(h.buttons.has(t("common.close"))).toBe(false);
   expect(h.buttons.has(t("common.done"))).toBe(false);
-  h.buttons.get(t("common.close")).onPress();
-  expect(close).toHaveBeenCalledOnce();
+});
+it("shows a waiting step without a spinner before recognition starts", () => {
+  const html = renderToStaticMarkup(createElement(UniversalV3ResultPresentation, {
+    ...base, resultReady: false, steps: true, state: "waiting", reviewCount: 0,
+  }));
+  expect(html).toContain(t("capture.steps.next"));
+  expect(html).not.toContain("loading-spinner");
+  expect(html).not.toContain(t("capture.activityStatus.waiting"));
 });
 
 vi.mock("./ImportActivityList", () => ({ ImportActivityList: () => null }));

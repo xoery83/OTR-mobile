@@ -13,14 +13,38 @@ Beta/TestFlight remains NO GO.
 
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 
-The Native integration candidate shares the DeepSeek prompt and typed field rules,
+PR #79 is integrated at Main `48afcdca`. It shares the DeepSeek prompt and typed field rules,
 keeps localized evidence, and freezes version, Trip dates and eligible
 inline-note context at intake. Existing material uploads, in-flight Tasks and
 original receipt identities remain recoverable through the versioned read and
-resume paths. Main integration and real DEV provider validation are pending.
+resume paths. Real DEV provider validation is pending.
 The paired SQL/runtime release still needs its installed definition and
 deployment authority checks. See the
 [handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
+
+## Pure-text Import follow-up · 2 December 2026 NZDT
+
+QA iPhone remains on Build 736. Shared DEV still serves the prior Capture
+runtime. The follow-up client preserves the old intake JSON shape and moves
+optional interpretation context to headers. Activity retains the last scoped
+observation during a refresh. The compact progress sheet uses the same four
+steps for Guests and Accounts, with distinct theme colors for completed,
+running and waiting steps and a spinner while work is active. Guest intake
+continues locally and shows the actual availability of online recognition.
+The sheet header owns dismissal.
+
+Dedicated simulator Build 744 verified Guest Chinese and English intake and local
+recovery. The current runtime has no Guest recognition transport or entitled
+provider dispatch, although the product flow allows permitted Guest recognition.
+Signed-in recognition, Review, Add and verified Cloud readback
+remain pending after the paired Shared DEV runtime release. The 18:40 iPhone
+batch has one published analysis; the 18:41 batch has no recorded server task.
+
+P6 location edit reopen has a local follow-up. A valid projected manual location
+edit can reopen while its original operation is pending. Conflict, review and
+unknown remain guarded. Isolated tests verified venue and entrance operations
+through the original queue, Core receipt, collection and cold reopen. The QA
+iPhone's reported location operation has not been reconciled against its receipt.
 
 ## Import single-plan review · 2 December 2026 NZDT
 

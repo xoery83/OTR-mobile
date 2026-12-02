@@ -123,11 +123,10 @@ export function CaptureActivity({
       const next = older ? [...jobs, ...page] : page;
       inventory.current = next;
       setJobs(next);
-      setTaskActivities({});
-      setV3Activities({});
       if (!localScope) void import("@/data/operations/universalActivityReader")
         .then(async (reader) => {
           if (!current()) return;
+          const v3Observations: Record<string, V3ActivityProgress> = {};
           const observations = await reader.readDefaultUniversalActivities(
             next,
             current,
@@ -137,11 +136,19 @@ export function CaptureActivity({
             },
             undefined,
             (batchId, progress) => {
-              if (current())
-                setV3Activities((previous) => ({ ...previous, [batchId]: progress }));
+              if (!current()) return;
+              v3Observations[batchId] = progress;
+              setV3Activities((previous) =>
+                progress.state === "checking" && previous[batchId]
+                  ? previous
+                  : { ...previous, [batchId]: progress },
+              );
             },
           );
-          if (current()) setTaskActivities(observations);
+          if (current()) {
+            setTaskActivities(observations);
+            setV3Activities(v3Observations);
+          }
         })
         .catch(() => {});
       setHasMore(page.length === depth);
@@ -190,8 +197,8 @@ export function CaptureActivity({
       isCurrent={() => active.current && isCurrent()}
       expectedAccountId={expectedAccountId}
       localOnly={Boolean(localScope)}
-      v3Activities={v3Activities}
-      taskActivities={taskActivities}
+      v3Activities={localScope ? undefined : v3Activities}
+      taskActivities={localScope ? undefined : taskActivities}
       jobs={jobs}
       loading={loading}
       error={error}

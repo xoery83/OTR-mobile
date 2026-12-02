@@ -13,6 +13,7 @@ const ui = vi.hoisted(() => ({
   effect: null as null | (() => (() => void) | void),
   cleanup: null as null | (() => void),
   list: vi.fn(),
+  readActivities: vi.fn(),
   open: vi.fn(),
   hide: vi.fn(),
   back: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("react", () => ({
     return [
       ui.slots[i],
       (value: unknown) => {
-        ui.slots[i] = value;
+        ui.slots[i] = typeof value === "function" ? value(ui.slots[i]) : value;
       },
     ];
   },
@@ -39,7 +40,7 @@ vi.mock("react", () => ({
   },
 }));
 vi.mock("@/data/operations/universalActivityReader", () => ({
-  readDefaultUniversalActivities: async () => ({}),
+  readDefaultUniversalActivities: ui.readActivities,
 }));
 vi.mock("@/data/operations/defaultCaptureSubmission", () => ({
   listDefaultCaptureJobs: ui.list,
@@ -63,6 +64,7 @@ function render(current = () => true, focused = true, directory?: any) {
     onReturn: ui.back,
   }).props as {
     jobs: CaptureJobReadModel[];
+    v3Activities?: Record<string, { state: string }>;
     loading: boolean;
     error: boolean;
     hasMore: boolean;
@@ -87,6 +89,7 @@ beforeEach(() => {
   ui.effect = null;
   ui.cleanup = null;
   vi.resetAllMocks();
+  ui.readActivities.mockResolvedValue({});
 });
 it("loads 0/1/N real Jobs; cursor pagination, rapid taps and manual refresh reuse the read seam", async () => {
   for (const n of [0, 1, 20]) {
@@ -293,4 +296,44 @@ it("directory return refresh preserves the already loaded second page and its re
   );
   await vi.waitFor(() => expect(render().loading).toBe(false));
   expect(render().jobs).toHaveLength(40);
+});
+
+it("keeps an observed row stable while refreshing, then applies the owning status", async () => {
+  const jobs = page(1);
+  const id = jobs[0].batch.batchId;
+  ui.list.mockResolvedValue(jobs);
+  ui.readActivities.mockImplementationOnce(async (_jobs, _current, _legacy, _result, observe) => {
+    observe(id, { state: "analyzing", saved: 0 });
+    return {};
+  });
+  let finish!: () => void;
+  ui.readActivities.mockImplementationOnce(async (_jobs, _current, _legacy, _result, observe) => {
+    observe(id, { state: "checking", saved: 0 });
+    await new Promise<void>((resolve) => { finish = resolve; });
+    observe(id, { state: "confirmation", saved: 0 });
+    return {};
+  });
+  render();
+  ui.cleanup = ui.effect!() ?? null;
+  await vi.waitFor(() => expect(render().v3Activities?.[id]?.state).toBe("analyzing"));
+  render().onRefresh();
+  await vi.waitFor(() => expect(ui.readActivities).toHaveBeenCalledTimes(2));
+  expect(render().v3Activities?.[id]?.state).toBe("analyzing");
+  finish();
+  await vi.waitFor(() => expect(render().v3Activities?.[id]?.state).toBe("confirmation"));
+});
+
+it("clears a previous observation when the completed current read no longer returns it", async () => {
+  const jobs = page(1);
+  const id = jobs[0].batch.batchId;
+  ui.list.mockResolvedValue(jobs);
+  ui.readActivities.mockImplementationOnce(async (_jobs, _current, _legacy, _result, observe) => {
+    observe(id, { state: "analyzing", saved: 0 });
+    return {};
+  });
+  render();
+  ui.cleanup = ui.effect!() ?? null;
+  await vi.waitFor(() => expect(render().v3Activities?.[id]?.state).toBe("analyzing"));
+  render().onRefresh();
+  await vi.waitFor(() => expect(render().v3Activities?.[id]).toBeUndefined());
 });

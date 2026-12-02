@@ -788,6 +788,10 @@ export function CaptureContent({
                 : t("importDocuments.private")
             : reopening && !attempted
               ? ""
+              : localScope && attempted && !activity
+                ? model?.allInputsAccepted && !readError && !submitError
+                  ? t("capture.accepted")
+                  : ""
               : accountId && (activity || attempted || reopening || model)
                 ? !activity &&
                   model &&

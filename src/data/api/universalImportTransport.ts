@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   universalV3Manifest,
+  universalV3RelativeInputHeader,
+  universalV3TimeZoneHeader,
   universalV3IntakeStatus,
   universalV3Capability,
   universalV3Form,
@@ -215,9 +217,14 @@ export function createUniversalImportTransport(
     async startLocalFirst(context: AccountRequestContext, analysisId: string, input: UniversalV3Manifest) {
       const manifest = universalV3Manifest.parse(input);
       if (manifest.tripId !== context.tripId) throw Error("UNIVERSAL_CONTEXT_MISMATCH");
+      const { requestTimeZone, relativeDateInputId, ...body } = manifest;
       return scoped(context, async (api) => {
-        const result = await api.post(intakePath(context, analysisId), manifest,
-          universalV3IntakeStatus, { "Idempotency-Key": analysisId });
+        const result = await api.post(intakePath(context, analysisId), body,
+          universalV3IntakeStatus, {
+            "Idempotency-Key": analysisId,
+            ...(requestTimeZone && { [universalV3TimeZoneHeader]: requestTimeZone }),
+            ...(relativeDateInputId && { [universalV3RelativeInputHeader]: relativeDateInputId }),
+          });
         if (result.analysisId !== analysisId) throw Error("UNIVERSAL_CONTEXT_MISMATCH");
         return result;
       });

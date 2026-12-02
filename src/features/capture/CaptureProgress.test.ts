@@ -60,6 +60,7 @@ vi.mock("./UniversalPhotoRelevanceRow", () => ({
 }));
 vi.mock("react-native", async () => ({
   View: "div",
+  ActivityIndicator: () => createElement("span", {}, "loading-spinner"),
   Text: "span",
   ScrollView: (await import("react")).forwardRef((props: any, ref: any) => {
     state.scrollProps = props;
@@ -70,6 +71,7 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("@/ui/theme", () => ({
   useThemedStyles: (create: any) => create(uiPalette("light")),
+  useUiTheme: () => uiPalette("light"),
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/controls", () => ({
@@ -207,6 +209,14 @@ it("opens locally saved photo and text originals without mounting a processing p
     onActivity: vi.fn(), onNewImport: vi.fn(),
   });
   const html = renderToStaticMarkup(view);
+  expect(html).toContain(t("capture.steps.receive"));
+  expect(html).toContain(t("capture.steps.done"));
+  expect(html).toContain(t("capture.steps.analyze"));
+  expect(html).toContain(t("capture.steps.unavailable"));
+  expect(html).toContain(t("capture.steps.review"));
+  expect(html).toContain(t("capture.steps.add"));
+  expect(html).not.toContain(t("capture.steps.current"));
+  expect(html).not.toContain("loading-spinner");
   expect(html).toContain(t("capture.guest.localHint"));
   expect(state.universalViews).toHaveLength(0);
   expect(state.photoRows).toHaveLength(0);
@@ -218,9 +228,14 @@ it("opens locally saved photo and text originals without mounting a processing p
   await buttons[1].onPress();
   expect(open).toHaveBeenCalledWith(model.inputs[1].captureId, undefined);
 
-  const tripId = randomUUID();
   state.detailsOpen = false;
   state.buttons = [];
+  const compact = renderToStaticMarkup(view);
+  expect(compact).toContain(t("capture.steps.unavailable"));
+  expect(compact).not.toContain(t("capture.guest.localHint"));
+  expect(state.buttons).toHaveLength(0);
+
+  const tripId = randomUUID();
   renderToStaticMarkup(createElement(CaptureProgress, {
     ...view.props,
     historical: true,

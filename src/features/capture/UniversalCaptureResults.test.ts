@@ -27,6 +27,7 @@ vi.mock("./useUniversalCapture", () => ({ useUniversalCapture: vi.fn() }));
 vi.mock("./useUniversalP1Admission", () => ({ useUniversalP1Admission: () => ({}) }));
 vi.mock("react-native", () => ({
   View: "div",
+  ActivityIndicator: () => null,
   Modal: "dialog",
   StyleSheet: { create: (v: unknown) => v },
 }));
@@ -969,14 +970,18 @@ it("shows a new V3 batch as waiting without requiring a manual Analyze button", 
       isCurrent: () => true,
     }),
   );
-  expect(html).toContain(t("capture.activityStatus.waiting"));
+  expect(html).toContain(t("capture.steps.analyze"));
+  expect(html).toContain(t("capture.steps.next"));
+  expect(html).not.toContain(t("capture.activityStatus.waiting"));
+  expect(state.buttons.some((button) => button.label === t("capture.ai.check"))).toBe(false);
   expect(html).not.toContain(t("capture.ai.unavailable"));
   expect(state.buttons.some((button) => button.label === t("capture.ai.process"))).toBe(
     false,
   );
 });
 
-it("offline capability discovery waits rather than showing endless processing or enabling Analyze", () => {
+it("shows an offline pause in the steps without exposing the legacy Analysis controls", () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
   const start = vi.fn(),
     recover = vi.fn();
   vi.mocked(useUniversalCapture).mockReturnValue({
@@ -992,13 +997,13 @@ it("offline capability discovery waits rather than showing endless processing or
       isCurrent: () => true,
     }),
   );
-  expect(html).toContain(t("capture.activityStatus.waiting"));
+  expect(html).toContain(t("capture.steps.paused"));
   expect(html).not.toContain(t("capture.jobLoading"));
   expect(state.buttons.some((button) => button.label === t("capture.ai.process"))).toBe(
     false,
   );
-  state.buttons.find((button) => button.label === t("capture.ai.check"))!.onPress();
-  expect(recover).toHaveBeenCalledOnce();
+  expect(state.buttons.some((button) => button.label === t("capture.ai.check"))).toBe(false);
+  expect(recover).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
 });
 
