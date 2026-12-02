@@ -499,11 +499,9 @@ it("mounted retained composer includes editor once, blocks unsupported submissio
   composer.onSubmit();
   await Promise.resolve();
   expect(ui.createSession).not.toHaveBeenCalled();
-  composer.onAddText();
-  composer = draw();
-  expect(composer.count).toBe(1);
-  expect(composer.snapshot.editorText).toBe("");
-  expect(composer.snapshot.items[0].source).toBe("magic_input");
+  expect(composer.snapshot.editorText).toBe("Original travel note");
+  expect(composer.snapshot.items).toHaveLength(0);
+  expect(staging.prepareSubmit()).toMatchObject([{ source: "magic_input", text: "Original travel note" }]);
   const staleClear = composer.onClear;
   composer.onClose();
   ui.cleanup?.();

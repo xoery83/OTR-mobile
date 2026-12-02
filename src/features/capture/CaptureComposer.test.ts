@@ -192,7 +192,6 @@ function render(
     onCamera: vi.fn(),
     onRemove: vi.fn(),
     onText: vi.fn(),
-    onAddText: vi.fn(),
     onClear: vi.fn(),
     onSubmit: vi.fn(),
     onActivity: vi.fn(),
@@ -272,11 +271,11 @@ it("outside dismissal preserves rather than clears the unsent draft", () => {
   expect(props.onClose).toHaveBeenCalledOnce();
   expect(props.onClear).not.toHaveBeenCalled();
 });
-it("Inline Add stages text without submitting; Clear All requires confirmation", () => {
+it("offers direct Submit for editor text and keeps Clear All confirmation", () => {
   const { props } = render({ ...empty, editorText: "Keep this note" }, 1);
-  button("capture.composer.add").onPress();
-  expect(props.onAddText).toHaveBeenCalledOnce();
-  expect(props.onSubmit).not.toHaveBeenCalled();
+  expect(state.buttons.some(control => control.label === "Add text")).toBe(false);
+  button("capture.composer.submit").onPress();
+  expect(props.onSubmit).toHaveBeenCalledOnce();
   button("capture.composer.clear").onPress();
   expect(props.onClear).not.toHaveBeenCalled();
   const actions = state.confirm.mock.calls.at(-1)![2];
@@ -443,8 +442,7 @@ it("normal owning Activity stays in the existing Composer with Refresh, Job, ret
       onPhotos: vi.fn(),
       onRemove: vi.fn(),
       onText: vi.fn(),
-      onAddText: vi.fn(),
-      onClear: vi.fn(),
+        onClear: vi.fn(),
       onSubmit: vi.fn(),
       onActivity: vi.fn(),
       title: t("capture.progress.activeImports"),

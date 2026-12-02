@@ -262,19 +262,20 @@ const selection = (name = "one.pdf", identity?: { key: string; revision: string 
   typeHint: "application/pdf",
   ...(identity ? { identity } : {}),
 });
-it("retained editor Add and immutable Submit roster include unadded text once in selection order", async () => {
-  const staging = createCaptureStaging(async () => [selection()], scope(), draftOwner);
-  staging.setEditorText("   ");
-  expect(staging.prepareSubmit()).toEqual([]);
-  staging.setEditorText(" First text \n");
-  staging.addEditorText();
-  expect(staging.getDraftSnapshot().editorText).toBe("");
-  await staging.pick("files");
+it("restored text cards and current editor submit once with attachments in selection order", async () => {
+  const photo = { ...selection("boarding-pass.jpg"), source: "photos" as const, typeHint: "image/jpeg" };
+  const staging = createCaptureStaging(async () => [photo], scope(), draftOwner);
+  expect(staging.restore({ ...staging.getDraftSnapshot(), items: [
+    { source: "magic_input", stagingId: 1, text: " First text \n" },
+  ], editorText: "   " })).toBe(true);
+  expect(staging.getDraftSnapshot().editorText).toBe("   ");
+  expect(staging.prepareSubmit()).toHaveLength(1);
+  await staging.pick("photos");
   staging.setEditorText("Unadded text");
   const prepared = staging.prepareSubmit()!;
   expect(prepared.map((item) => item.source)).toEqual([
     "magic_input",
-    "files",
+    "photos",
     "magic_input",
   ]);
   expect(prepared[0]).toMatchObject({ text: " First text \n" });
@@ -286,12 +287,11 @@ it("retained editor Add and immutable Submit roster include unadded text once in
   expect(prepared[0]).toMatchObject({ text: " First text \n" });
   expect(prepared[2]).toMatchObject({ text: "Unadded text" });
   staging.clearAllConfirmed();
-  staging.setEditorText("Same text");
-  expect(staging.addEditorText()).toBe("added");
-  staging.setEditorText("Same text");
-  expect(staging.prepareSubmit()).toHaveLength(1);
-  expect(staging.addEditorText()).toBe("duplicate");
-  expect(staging.getDraftSnapshot().items).toHaveLength(1);
+  staging.restore({ ...staging.getDraftSnapshot(), items: [
+    { source: "magic_input", stagingId: 1, text: "Same text" },
+  ], editorText: "Same text" });
+  expect(staging.prepareSubmit()).toMatchObject([{ source: "magic_input", text: "Same text" }]);
+  expect(staging.getDraftSnapshot().editorText).toBe("Same text");
 });
 it("Close and unmount retain exact-owner draft; Clear All removes only draft while remaining open", async () => {
   const staging = createCaptureStaging(async () => [selection()], scope(), draftOwner);

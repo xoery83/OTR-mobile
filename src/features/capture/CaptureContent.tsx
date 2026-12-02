@@ -935,9 +935,6 @@ export function CaptureContent({
         onText={(text) => {
           if (current()) staging.setEditorText(text);
         }}
-        onAddText={() => {
-          if (current()) setDuplicate(staging.addEditorText() === "duplicate");
-        }}
         onClear={() => {
           if (!current()) return;
           staging.clearAllConfirmed();

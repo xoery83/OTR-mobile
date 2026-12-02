@@ -24,7 +24,7 @@ or timed-out handoff keeps the latest draft text and displays an explicit
 error. Build728 was installed on the QA iPhone and the Owner reported that
 the test passed. The next candidate keeps only US English in the speech
 language list, places Clear text at the trailing edge with a caret inset,
-and separates Add text from the attachment and send toolbar.
+and submits one current text field together with attachments. Older saved text cards remain supported.
 
 ## iPhone Import focused editor · 2 December 2026 NZDT
 
