@@ -75,6 +75,9 @@
   Home and Day routes withheld its cached content. An HTTP 503 on a cached
   collection now also checks the existing authenticated access-loss endpoint.
   Only a confirmed scoped observation changes access.
+  A direct, revoked Home link formerly left Add to this trip visible.
+  Quick Add now requires the matching scoped navigation context, and
+  confirmed local denial retires that Trip's active navigation actions.
 - The People candidate keeps Add Traveler available on locally created Trips
   before and after acceptance. The signed-in offline Save and reconnect
   regression passed with one original Person operation and one matching

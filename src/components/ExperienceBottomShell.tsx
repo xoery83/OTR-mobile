@@ -157,6 +157,7 @@ export function ExperienceBottomShell({
       : view?.generation === generation && matchesRoute(view.tripId)
         ? view.tripId
         : null);
+  const quickAddTripId = contextualTripId === shellTripId ? contextualTripId : null;
   const unreadActionable = useUpdatesSignal(
     shellTripId ?? null,
     pathname,
@@ -166,7 +167,7 @@ export function ExperienceBottomShell({
     pathname,
     journeyId,
     workingTrip?.tripId,
-    contextualTripId,
+    quickAddTripId,
     generation,
     visible,
     params.view,
@@ -203,13 +204,14 @@ export function ExperienceBottomShell({
   const sheetActive = activePath === "/import-plans" || activePath.startsWith("/import-plans/");
   useLayoutEffect(() => {
     if (!sheetActive) {
-      quickAddOwner.current = contextualTripId ? { key: targetKey, scope: quickAddScope } : null;
+      quickAddOwner.current = quickAddTripId ? { key: targetKey, scope: quickAddScope } : null;
     } else if (quickAddOwner.current?.scope !== quickAddScope) {
       quickAddOwner.current = null;
     }
-  }, [contextualTripId, quickAddScope, sheetActive, targetKey]);
+  }, [quickAddTripId, quickAddScope, sheetActive, targetKey]);
   useLayoutEffect(() => () => { quickAddOwner.current = null; }, []);
   const isQuickAddOwnerCurrent = () =>
+    quickAddTripId !== null &&
     generation === getAccountGeneration() &&
     (renderedTarget === currentTarget.current || quickAddOwner.current?.key === targetKey);
   useLayoutEffect(() => {
@@ -537,7 +539,7 @@ export function ExperienceBottomShell({
             )}
           </NavigationMaterial>
         ) : null}
-        {!tripList && !ledger && !updates && contextualTripId ? (
+        {!tripList && !ledger && !updates && quickAddTripId ? (
           <Material
             {...(Glass
               ? {
@@ -556,7 +558,7 @@ export function ExperienceBottomShell({
           >
             <TripQuickAddMenu
               key={`${targetKey}:${generation}`}
-              tripId={contextualTripId}
+              tripId={quickAddTripId}
               date={
                 isDay
                   ? resumeView?.tripId === view?.tripId &&
@@ -569,14 +571,15 @@ export function ExperienceBottomShell({
               triggerStyle={styles.action}
               onManualSaved={(id) => {
                 if (!isQuickAddOwnerCurrent()) return;
-                reportManualOutcome(contextualTripId, generation, id);
+                reportManualOutcome(quickAddTripId, generation, id);
               }}
               photos={
                 activeQuickActions?.photos
                   ? () => {
+                      if (!isQuickAddOwnerCurrent()) return;
                       router.navigate({
                         pathname: "/trip-home",
-                        params: { tripId: contextualTripId, view: "home" },
+                        params: { tripId: quickAddTripId, view: "home" },
                       });
                       activeQuickActions.photos?.();
                     }
@@ -589,14 +592,14 @@ export function ExperienceBottomShell({
                 router.navigate({
                   pathname: "/import-plans",
                   params: {
-                    tripId: contextualTripId,
+                    tripId: quickAddTripId,
                     origin: "TRIP",
                     originGeneration: String(generation),
                   },
                 });
               }}
               expense={(date) => {
-                void openExpense(contextualTripId, date, true, isQuickAddOwnerCurrent);
+                void openExpense(quickAddTripId, date, true, isQuickAddOwnerCurrent);
               }}
             />
           </Material>

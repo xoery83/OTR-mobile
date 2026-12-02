@@ -232,6 +232,7 @@ function TripContent({
     resumeView,
     select,
     switchTrip,
+    retireTrip,
     entry,
     saveReading,
     enterHeader,
@@ -510,6 +511,7 @@ function TripContent({
     } catch (error) {
       if (getAccountGeneration() === captured && ticket === request.current) {
         if (requested && error instanceof Error && error.message === "CORE_ACCESS_REVOKED") {
+          retireTrip(requested, captured);
           setAccessLoss({ tripId: requested, generation: captured });
           setDayTripFacts(null);
           setHomeSnapshot(null);
@@ -531,6 +533,7 @@ function TripContent({
     workingViewTripId,
     workingViewGeneration,
     switchTrip,
+    retireTrip,
     knownTrip,
     navigation,
   ]);

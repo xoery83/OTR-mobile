@@ -86,6 +86,7 @@ const state = vi.hoisted(() => ({
   enterHeader: vi.fn(),
   saveReading: vi.fn(),
   switchTrip: vi.fn(),
+  retireTrip: vi.fn(),
   params: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),
@@ -304,6 +305,7 @@ vi.mock("./TripViewContext", async (original) => ({
     view: state.view,
     select: state.select,
     switchTrip: state.switchTrip,
+    retireTrip: state.retireTrip,
     resumeView: state.resume,
     entry: undefined,
     saveReading: state.saveReading,
@@ -2186,6 +2188,7 @@ it("hides the open Trip Home and cached header after a confirmed local revoke", 
   state.mount = true;
   const node = render();
   expect(find(node, LocalTripWorkspace)).toBeNull();
+  expect(state.retireTrip).toHaveBeenCalledWith(reference, 5);
   expect(JSON.stringify(node)).toContain("dayFeed.unavailable");
   expect(state.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: "navigation.trip" }));
 });

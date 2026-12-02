@@ -233,6 +233,7 @@ const Context = createContext<{
   ) => void;
   workingTrip: { tripId: string; generation: number } | null;
   switchTrip: (tripId: string, generation: number) => void;
+  retireTrip: (tripId: string, generation: number) => void;
   view: TripView | null;
   resumeView: TripView | null;
   entry: DayEntry;
@@ -251,6 +252,7 @@ const Context = createContext<{
   publishQuickActions: () => {},
   workingTrip: null,
   switchTrip: () => {},
+  retireTrip: () => {},
   view: null,
   resumeView: null,
   entry: emptyTripNavigation.entry,
@@ -419,6 +421,22 @@ export function TripViewProvider({
     if (captured !== getAccountGeneration() || !tripId) return;
     setState((previous) => switchWorkingTrip(previous, tripId, captured));
   }, []);
+  const retireTrip = useCallback((tripId: string, captured: number) => {
+    if (captured !== getAccountGeneration()) return;
+    const matches = (value: { tripId: string; generation: number } | null | undefined) =>
+      value?.tripId === tripId && value.generation === captured;
+    setState((previous) => {
+      const clearView = matches(previous.view);
+      const clearWorkingTrip = matches(previous.workingTrip);
+      if (!clearView && !clearWorkingTrip) return previous;
+      return {
+        ...previous,
+        view: clearView ? null : previous.view,
+        workingTrip: clearWorkingTrip ? undefined : previous.workingTrip,
+      };
+    });
+    setQuickActions((previous) => matches(previous) ? null : previous);
+  }, []);
   // One navigation owner; bounded account preferences confer no business/read authority.
   return (
     <Context.Provider
@@ -433,6 +451,7 @@ export function TripViewProvider({
         publishQuickActions,
         workingTrip,
         switchTrip,
+        retireTrip,
         view: current,
         resumeView,
         entry: state.entry,

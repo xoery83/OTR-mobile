@@ -848,6 +848,20 @@ it.each([false, true])(
   },
 );
 
+it("requires a matching current Trip for Quick Add on direct Home", () => {
+  state.params = { tripId: "a", view: "home" };
+  const home = () => JSON.stringify(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }));
+  expect(home()).not.toContain("TripQuickAddMenu");
+
+  state.workingTrip = { tripId: "b", generation: 1 };
+  expect(home()).not.toContain("TripQuickAddMenu");
+
+  state.workingTrip = { tripId: "a", generation: 1 };
+  expect(home()).toContain("TripQuickAddMenu");
+  state.workingTrip = null;
+  expect(home()).not.toContain("TripQuickAddMenu");
+});
+
 it("retains the original Quick Add lease through its sheet and rejects a same-generation Trip change", () => {
   const findQuickAdd = (node: ReactNode): ReactElement<any> | null => {
     if (!isValidElement(node)) return null;
