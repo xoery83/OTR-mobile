@@ -600,7 +600,7 @@ describe("dormant observation SQLite persistence; owning validators are TEST-ONL
       await runMigrations(adapter);
       await runMigrations(adapter);
       expect(f.sql.prepare("SELECT max(id) AS id FROM schema_migrations").get()!.id).toBe(
-        79,
+        migrations.at(-1)!.id,
       );
       expect(f.c2Rows()).toBe(before);
     },
