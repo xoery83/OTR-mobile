@@ -112,17 +112,20 @@ export function createPersonCloudSyncWorker(
         request.tripId !== op.tripId
       )
         throw Error("PERSON_QUEUE_BINDING");
-      let result = await transport.receipt(scope, op.id);
+      let readback = await transport.receipt(scope, op.id);
       await assertAccountRequestContext(scope, account);
-      if (!result) result = await transport.create(scope, request);
-      await assertAccountRequestContext(scope, account);
-      // An immutable acceptance alone is insufficient to qualify participants: reconcile via the owning read endpoint.
-      const readback = await transport.receipt(scope, op.id);
-      await assertAccountRequestContext(scope, account);
+      if (!readback) {
+        const submitted = await transport.create(scope, request);
+        await assertAccountRequestContext(scope, account);
+        // A new submission still needs independent confirmation by the owning read endpoint.
+        readback = await transport.receipt(scope, op.id);
+        await assertAccountRequestContext(scope, account);
+        if (!readback ||
+            canonicalCoreJson(submitted as unknown as Json) !==
+              canonicalCoreJson(readback as unknown as Json))
+          throw Error("PERSON_READBACK_MISMATCH");
+      }
       if (
-        !readback ||
-        canonicalCoreJson(result as unknown as Json) !==
-          canonicalCoreJson(readback as unknown as Json) ||
         readback.actorAccountId !== scope.accountId ||
         canonicalCoreJson(readback.request as unknown as Json) !==
           canonicalCoreJson(request as unknown as Json)

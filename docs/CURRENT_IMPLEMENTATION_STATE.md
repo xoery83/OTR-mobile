@@ -20,6 +20,9 @@
   People distinguishes a confirmed terminal queue conflict and its blocked
   local dependents from retryable work. This read-only projection does not
   confer eligibility for invitations, claims or shared plan participants.
+  When reconnecting, a matching original receipt from the owning read
+  completes the Person operation even if a redundant read would fail.
+  A fresh submission still needs an independent matching receipt.
 - A manual P1 create with a recorded attempt and an unknown result can
   read its original Core receipt even when the participant roster is
   unavailable. A transient receipt read failure preserves the unknown result,

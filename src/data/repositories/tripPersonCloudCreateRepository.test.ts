@@ -1233,17 +1233,19 @@ it("does not dispatch an Organizer Person create when its original receipt GET i
   expect(JSON.parse(retained.payload_json)).toEqual(saved.request);
 });
 
-it("UNKNOWN POST is reconciled first on retry, without duplicate create or fabricated success", async () => {
+it.each(["POST", "readback"])("recovers the original Person with one read after a lost %s response", async (lost) => {
   const f = await fixture(),
     request = await f.repo.createAuthored(f.authored()),
     scope = await captureAccountRequestContext(f.trip, f.readAccount);
   f.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?").run(f.create);
   await f.repo.resume(scope, request.operationId);
   const receipt = f.accept(request);
-  const transport = {
-    receipt: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(receipt),
-    create: vi.fn().mockRejectedValue(Error("UNKNOWN")),
-  };
+  const read = vi.fn().mockResolvedValueOnce(null);
+  const create = vi.fn().mockResolvedValue(receipt);
+  if (lost === "POST") create.mockRejectedValueOnce(Error("UNKNOWN"));
+  else read.mockRejectedValueOnce(Error("UNKNOWN"));
+  read.mockResolvedValueOnce(receipt).mockRejectedValue(Error("Extra receipt read failed"));
+  const transport = { receipt: read, create };
   const worker = createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
     queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
       accountId: f.account,
@@ -1260,11 +1262,16 @@ it("UNKNOWN POST is reconciled first on retry, without duplicate create or fabri
   expect(
     f.sql.prepare("SELECT count(*) AS n FROM trip_person_cloud_create_receipts").get(),
   ).toMatchObject({ n: 0 });
+  read.mockClear();
+  f.reopen();
   await engine.run("AUTHENTICATED_ONLINE");
-  expect(transport.create).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledExactlyOnceWith(scope, request.operationId);
+  expect(create).toHaveBeenCalledExactlyOnceWith(scope, request);
   expect(
     f.sql.prepare("SELECT count(*) AS n FROM trip_person_cloud_create_receipts").get(),
   ).toMatchObject({ n: 1 });
+  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(request.operationId))
+    .toMatchObject({ status: "COMPLETED" });
 });
 it("readback mismatch and Account ABA never promote a local Person", async () => {
   const f = await fixture(),
