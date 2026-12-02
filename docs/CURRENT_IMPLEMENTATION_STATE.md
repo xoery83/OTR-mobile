@@ -20,10 +20,13 @@
   Shared DEV device acceptance, the exact Hh/Kk outcomes and the standalone
   Legacy Import reader remain open. See
   [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
-- The Native P1/P6 Edit candidate keeps consecutive saves local and records
-  each exact predicted predecessor in the existing queue. A positive Core
-  receipt for the matching item revision releases the child. Independent
-  revisions cannot authorize it. The real device and Shared DEV proof is open.
+- Main PR #91 keeps consecutive P1/P6 saves local and records each exact
+  predicted predecessor in the existing queue. A positive Core receipt for the
+  matching item revision releases the child. A matching revision from another
+  writer cannot authorize it. On a second device, a current accepted P1/P6
+  item can reopen for editing when its pending commands replay locally.
+  This retains the original request through an unknown outcome. Real devices
+  and Shared DEV still require acceptance.
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. Missing receipts

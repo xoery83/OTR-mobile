@@ -486,16 +486,16 @@ export function createManualItemRepository(
             ["P1", "P3", "P4", "P6"].includes(family) &&
             snapshot.cert &&
             ((await hasAcceptedItemCreate(database, context, itemId!, family)) ||
-              // A committed P6 place edit must not invalidate its accepted Create fallback.
-              (await hasFreshAcceptedItem(database, core, context, itemId!, async (command) =>
-                family === "P6" &&
-                (command.command === "SET_ITEM_PLACE" || command.command === "SET_ACTIVITY_DETAILS") &&
-                snapshot.predictedIds.has(itemId!) &&
-                snapshot.operations.some(({ operationId }) => operationId === command.operationId) &&
-                !!(await database.getFirstAsync(
-                  "SELECT 1 FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND id=? AND failure_category IS NOT 'UNKNOWN'",
-                  context.accountId, context.tripId, command.operationId,
-                )),
+              (await hasFreshAcceptedItem(database, core, context, itemId!, (command) =>
+                (family === "P1" || family === "P6") &&
+                snapshot.replayedManualItemOperationIds.has(command.operationId) &&
+                ([
+                  "SET_ITEM_TEXT",
+                  "SET_ITEM_SCHEDULE",
+                  "SET_ITEM_PLACE",
+                  "SET_ITEM_PARTICIPATION",
+                ].includes(command.command) ||
+                  (family === "P6" && command.command === "SET_ACTIVITY_DETAILS")),
               )))
           )
         )

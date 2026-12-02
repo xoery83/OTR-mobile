@@ -2701,6 +2701,7 @@ export function createTripCoreV2Repository(
     }
     const predictedIds = new Set<string>();
     const predictedManualItemOperationIds = new Map<string, string>();
+    const replayedManualItemOperationIds = new Set<string>();
     for (const intent of await pending(ctx)) {
       if (
         (committed && !committed.has(intent.command.operationId)) ||
@@ -2729,11 +2730,13 @@ export function createTripCoreV2Repository(
           true,
         );
         Object.assign(graph, predicted.graph);
+        const manualItem =
+          intent.command.admission.mode === "MANUAL" && intent.command.target.kind === "ITEM";
+        if (manualItem) replayedManualItemOperationIds.add(intent.command.operationId);
         for (const changed of predicted.changed) {
           if (changed.kind !== "ITEM") continue;
           predictedIds.add(changed.id);
-          if (intent.command.admission.mode === "MANUAL" &&
-              intent.command.target.kind === "ITEM" && intent.command.target.id === changed.id)
+          if (manualItem && intent.command.target.id === changed.id)
             predictedManualItemOperationIds.set(changed.id, intent.command.operationId);
           else
             predictedManualItemOperationIds.delete(changed.id);
@@ -2743,7 +2746,14 @@ export function createTripCoreV2Repository(
       }
     }
     await assertContext(ctx);
-    return { graph, cert, predictedIds, predictedManualItemOperationIds, participatingPersonIds };
+    return {
+      graph,
+      cert,
+      predictedIds,
+      predictedManualItemOperationIds,
+      replayedManualItemOperationIds,
+      participatingPersonIds,
+    };
   }
   // Read-only local authority: only durable MANUAL intents with their owning queue pin.
   async function manualReadSnapshot(

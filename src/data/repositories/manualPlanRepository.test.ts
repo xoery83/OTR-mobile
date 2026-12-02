@@ -867,6 +867,7 @@ async function acceptedPlanFixture(
   await f.core.refresh(context, { collection: async () => bundle });
   return {
     ...f,
+    get sql() { return f.sql; },
     itemId: draft.itemId,
     personId,
     acceptedGraph: graph,
@@ -2216,7 +2217,7 @@ it.each(["location", "entryLocation"] as const)(
   },
 );
 
-it.each(["CONFLICT", "REVIEW", "UNKNOWN"] as const)(
+it.each(["CONFLICT", "REVIEW"] as const)(
   "keeps an accepted P6 location editor closed while its original edit is %s",
   async (outcome) => {
     const f = await acceptedPlanFixture(false, false, "P6");
@@ -2228,17 +2229,41 @@ it.each(["CONFLICT", "REVIEW", "UNKNOWN"] as const)(
       ...draft.fields, location: "Museum gate",
     });
 
-    if (outcome === "UNKNOWN") {
-      f.sql.prepare("UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN' WHERE id=?")
-        .run(operationId);
-    } else {
-      f.sql.prepare("UPDATE trip_core_pending_intents SET state=? WHERE operation_id=?")
-        .run(outcome, operationId);
-    }
+    f.sql.prepare("UPDATE trip_core_pending_intents SET state=? WHERE operation_id=?")
+      .run(outcome, operationId);
 
     await expect(repo.read(f.tripId, f.itemId)).rejects.toThrow("MANUAL_PLAN_UNAVAILABLE");
   },
 );
+
+it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN after SQLite reopen", async () => {
+  const f = await acceptedPlanFixture(false, false, "P1", true);
+  forgetSyntheticItemHistory(f);
+  const originalRepo = f.repo();
+  const draft = await originalRepo.read(f.tripId, f.itemId, f.revision);
+  const { operationIds: [original] } = await originalRepo.save(draft, {
+    ...draft.fields, title: "First local title",
+  });
+  f.sql.prepare(
+    "UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?",
+  ).run(original);
+  const retained = f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(original);
+  f.reopenDatabase();
+  expect(f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(original)).toEqual(retained);
+  const row = f.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?");
+  let parent = original;
+  for (const title of ["Second local title", "Third local title"]) {
+    const repo = f.repo();
+    const next = await repo.read(f.tripId, f.itemId);
+    const { operationIds: [child] } = await repo.save(next, { ...next.fields, title });
+    expect(row.get(child)).toMatchObject({
+      dependency_operation_id: parent,
+      status: "DEPENDENCY_BLOCKED",
+    });
+    parent = child;
+  }
+  expect((await f.repo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
+});
 
 it.each([
   ["WHOLE_GROUP", false],

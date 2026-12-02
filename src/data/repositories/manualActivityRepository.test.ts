@@ -739,18 +739,29 @@ it("fresh Accepted own P6 edits through the original finite batch without invent
   });
 });
 
-it("fresh Accepted P6 refuses a second draft while the first target intent remains unreconciled", async () => {
-  const f = await freshAcceptedActivityFixture(),
-    repo = f.repo();
-  const draft = await repo.read(f.tripId, f.itemId, 1);
-  await repo.save(draft, { ...draft.fields, title: "Pending frozen change" });
-  const original = f.sql.prepare("SELECT id,payload_json FROM sync_operations").all();
-  await expect(f.repo().read(f.tripId, f.itemId)).rejects.toThrow(
-    "MANUAL_PLAN_UNAVAILABLE",
-  );
-  expect(f.sql.prepare("SELECT id,payload_json FROM sync_operations").all()).toEqual(
-    original,
-  );
+it("fresh Accepted P6 keeps another title edit local while the original receipt is unknown", async () => {
+  const f = await freshAcceptedActivityFixture(), repo = f.repo();
+  const first = await repo.read(f.tripId, f.itemId, 1);
+  const { operationIds: [parent] } =
+    await repo.save(first, { ...first.fields, title: "Pending frozen change" });
+  f.sql.prepare(
+    "UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?",
+  ).run(parent);
+  const row = f.sql.prepare("SELECT * FROM sync_operations WHERE id=?");
+  const original = row.get(parent);
+  const reopened = f.repo();
+  const second = await reopened.read(f.tripId, f.itemId, 2);
+  const { operationIds: [child] } =
+    await reopened.save(second, { ...second.fields, title: "Next local title" });
+  expect(row.get(parent)).toEqual(original);
+  expect(row.get(child)).toMatchObject({
+    base_version: 2,
+    dependency_operation_id: parent,
+    status: "DEPENDENCY_BLOCKED",
+  });
+  expect((await repo.read(f.tripId, f.itemId, 3)).fields.title).toBe("Next local title");
+  await f.core.resume(await f.core.captureContext(f.tripId), child);
+  expect(row.get(child)?.status).toBe("DEPENDENCY_BLOCKED");
 });
 it.each(["missing-queue", "missing-intent", "tampered-queue", "orphan-receipt"])(
   "fresh fallback does not rescue partial local Create history: %s",
