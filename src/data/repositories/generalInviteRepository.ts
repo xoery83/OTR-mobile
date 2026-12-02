@@ -1,11 +1,16 @@
 import { createAuthenticatedApiClient } from "@/data/api/authenticatedClient";
-import type { ApiClientOptions } from "@/data/api/client";
+import { ApiClientError, type ApiClientOptions } from "@/data/api/client";
 import { createRequestBoundary, readBoundedJson, boundedJsonResponse } from "@/data/api/requestBoundary";
 import { assertAccountRequestContext, type AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
   generalInviteReceiptForOriginal, generalInviteLifecycleSchema, generalInviteLifecycleResultSchema,
   generalInviteCommandSchema, generalInviteOperationReceiptForOriginal, type GeneralInviteCommand, type GeneralInviteIssue, type GeneralInviteLifecycle } from "@/data/api/generalInviteContracts";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
+
+export function isRetryableGeneralInviteDeliveryError(error: unknown) {
+  return error instanceof ApiClientError &&
+    (error.kind === "network" || error.kind === "timeout" || error.status === 503);
+}
 
 export function createGeneralInviteRepository(account: () => Promise<string>,
   options: Omit<ApiClientOptions, "accessToken" | "accessTokenProvider"> = {},

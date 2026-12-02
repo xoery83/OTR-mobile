@@ -5,8 +5,10 @@ import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ActionSheetIOS,
   Alert,
   Image,
+  findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -14,6 +16,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  type TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -29,6 +32,8 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import type { CaptureDraftSnapshot } from "./captureStaging";
 import { useImportDictation } from "./useImportDictation";
+import { CaptureVoiceActivity } from "./CaptureVoiceActivity";
+import { readSpeechLanguages } from "@/native/localDictation";
 
 type Props = {
   snapshot: CaptureDraftSnapshot;
@@ -59,7 +64,6 @@ type Props = {
   onRemove(id: number): void;
   onText(text: string): void;
   onQaSample?(): void;
-  onAddText(): void;
   onClear(): void;
   onSubmit(): void;
   onActivity(): void;
@@ -95,7 +99,6 @@ export function CaptureComposer({
   onRemove,
   onText,
   onQaSample,
-  onAddText,
   onClear,
   onSubmit,
   onActivity,
@@ -105,6 +108,7 @@ export function CaptureComposer({
   onPreview,
 }: Props) {
   const locale = useUiLocale();
+  const editorRef = useRef<TextInput>(null);
   const voice = useImportDictation(onText);
   const locked = snapshot.selecting || voice.busy;
   const closeVoice = voice.close;
@@ -115,6 +119,50 @@ export function CaptureComposer({
   const [page, setPage] = useState<"composer" | "email" | "ai" | "context" | "preview">(
     "composer",
   );
+  const languageMenu = useRef<{ sessionId: string; presented: boolean } | null>(null);
+  const listening = voice.state.status === "listening";
+  const activeLanguage = listening ? voice.state.language : undefined;
+  const activeSessionId = listening && visible && page === "composer" && content == null
+    ? voice.state.sessionId : undefined;
+  const listeningRef = useRef(activeSessionId);
+  listeningRef.current = activeSessionId;
+  useEffect(() => () => {
+    const menu = languageMenu.current;
+    if (!menu || menu.sessionId !== activeSessionId) return;
+    languageMenu.current = null;
+    if (menu.presented) ActionSheetIOS.dismissActionSheet();
+  }, [activeSessionId]);
+  const showSpeechLanguages = async () => {
+    const sessionId = listeningRef.current;
+    if (languageMenu.current || !sessionId) return;
+    const menu = { sessionId, presented: false };
+    languageMenu.current = menu;
+    const current = () => listeningRef.current === sessionId;
+    const reportUnavailable = () => {
+      if (current()) Alert.alert(t("capture.voice.languageUnavailable"));
+    };
+    try {
+      const choices = await readSpeechLanguages(locale);
+      if (languageMenu.current !== menu || !current()) return;
+      if (!choices.length) throw new Error("NO_LOCAL_SPEECH_LANGUAGES");
+      menu.presented = true;
+      ActionSheetIOS.showActionSheetWithOptions({
+        title: t("capture.voice.language"),
+        options: [...choices.map(choice => choice.label), t("common.cancel")],
+        cancelButtonIndex: choices.length,
+      }, index => {
+        if (languageMenu.current !== menu) return;
+        languageMenu.current = null;
+        if (!current() || !choices[index]) return;
+        void voice.changeLanguage(sessionId, choices[index].id).then(changed => {
+          if (!changed) reportUnavailable();
+        }).catch(reportUnavailable);
+      });
+    } catch {
+      if (languageMenu.current === menu) languageMenu.current = null;
+      reportUnavailable();
+    }
+  };
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
@@ -124,10 +172,12 @@ export function CaptureComposer({
   const [trips, setTrips] = useState<readonly { id: string; name: string }[]>([]);
   const [targetBusy, setTargetBusy] = useState(false);
   const [targetError, setTargetError] = useState(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const keyboardVisible = keyboardHeight > 0;
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    const show = Keyboard.addListener("keyboardDidShow", (event) => setKeyboardHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardHeight(0));
     return () => {
       show.remove();
       hide.remove();
@@ -173,13 +223,18 @@ export function CaptureComposer({
       if (current()) setTargetBusy(false);
     }
   };
-  // Keep the material names visible while the multiline editor owns the keyboard.
-  const inputLines = keyboardVisible && snapshot.items.length ? 3 : 6;
-  const maxInputHeight = inputLines * 22 * Math.max(1, fontScale) + 20;
+  const editing = editorFocused || keyboardVisible || voice.busy;
+  const lineHeight = Math.ceil(22 * Math.max(1, fontScale));
   const enlargedEditor = hosted && fontScale > 1.5;
   const prioritizeEditor = hosted && (enlargedEditor || width > height);
   const placeholderLines = enlargedEditor && !snapshot.editorText ? 2 : 1;
-  const minInputHeight = hosted ? Math.max(44, Math.ceil(fontScale * 22) * placeholderLines + 20) : 44;
+  const idleMinHeight = hosted ? Math.max(44, lineHeight * placeholderLines + 20) : 44;
+  // Leave space for the sheet header, editor controls and safe area.
+  const canClearText = snapshot.editorText.length > 0;
+  const maxInputHeight = editing
+    ? Math.max(idleMinHeight, Math.min(height * 0.68, height - insets.top - insets.bottom - keyboardHeight - 156))
+    : lineHeight * 6 + 20;
+  const minInputHeight = editing ? Math.min(maxInputHeight, lineHeight * 3 + 20) : idleMinHeight;
   const overLimit = maxAttachments !== undefined && count > maxAttachments;
   const sendDisabled =
     locked ||
@@ -235,11 +290,16 @@ export function CaptureComposer({
           : (title ?? t("capture.composer.title"));
   const editor = (
     <UiTextInput
+      ref={editorRef}
       variant="bare"
       value={snapshot.editorText}
       onChangeText={onText}
-      editable={!locked}
+      onFocus={() => setEditorFocused(true)}
+      onBlur={() => setEditorFocused(false)}
+      readOnly={locked}
+      accessibilityState={{ disabled: locked }}
       multiline
+      scrollEnabled={Platform.OS === "ios" || inputHeight > maxInputHeight}
       onContentSizeChange={({ nativeEvent }) =>
         setInputHeight(nativeEvent.contentSize.height)
       }
@@ -252,10 +312,11 @@ export function CaptureComposer({
       style={[
         styles.input,
         {
-          height: hosted || snapshot.editorText
+          height: editing || hosted || snapshot.editorText
             ? Math.min(maxInputHeight, Math.max(minInputHeight, inputHeight))
             : minInputHeight,
           maxHeight: maxInputHeight,
+          ...(canClearText ? { paddingEnd: visual.space.card + 44 } : {}),
         },
       ]}
     />
@@ -326,16 +387,22 @@ export function CaptureComposer({
   const editorControls = (
     <View key="editor" style={[styles.composerShadow, keyboardVisible && styles.keyboardEditor]}>
       <UiGlassSurface style={styles.composer}>
-        {renderImagePaste ? renderImagePaste(!locked, editor) : editor}
-        <View style={styles.footer}>
-          {snapshot.editorText.trim() ? (
-            <UiButton
-              variant="text"
-              label={t("capture.composer.add")}
-              disabled={locked || overLimit}
-              onPress={onAddText}
-            />
+        <View>
+          {renderImagePaste ? renderImagePaste(!locked, editor) : editor}
+          {canClearText ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("capture.composer.clearText")}
+              accessibilityState={{ disabled: locked }}
+              disabled={locked}
+              onPress={() => onText("")}
+              style={[styles.target, styles.clearText]}
+            >
+              <AppIcon name="xmark.circle" size={20} color={locked ? colors.disabled : colors.textSecondary} />
+            </Pressable>
           ) : null}
+        </View>
+        <View style={styles.footer}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("capture.composer.addAttachments")}
@@ -347,56 +414,59 @@ export function CaptureComposer({
             <AppIcon name="plus" size={25} color={colors.textPrimary} />
           </Pressable>
           <View style={styles.spacer} />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(
-              voice.busy ? "capture.voice.stop" : "capture.voice.start",
-            )}
-            accessibilityState={{
-              disabled:
+          <View style={styles.voiceControls}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(
+                voice.busy ? "capture.voice.stop" : "capture.voice.start",
+              )}
+              accessibilityState={{
+                disabled:
+                  snapshot.selecting ||
+                  voice.state.status === "starting" ||
+                  voice.state.status === "finishing",
+              }}
+              disabled={
                 snapshot.selecting ||
                 voice.state.status === "starting" ||
-                voice.state.status === "finishing",
-            }}
-            disabled={
-              snapshot.selecting ||
-              voice.state.status === "starting" ||
-              voice.state.status === "finishing"
-            }
-            onPress={() =>
-              voice.busy
-                ? voice.stop()
-                : voice.start(
-                    snapshot.editorText,
-                    locale === "zh-Hans" ? "zh-CN" : "en-US",
-                  )
-            }
-            style={styles.target}
-          >
-            <AppIcon
-              name={voice.busy ? "stop.fill" : "mic"}
-              size={22}
-              color={snapshot.selecting ? colors.disabled : colors.accent}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(onSignInForConnections ? "capture.guest.save" : "capture.composer.submit")}
-            accessibilityState={{ disabled: sendDisabled }}
-            disabled={sendDisabled}
-            onPress={onSubmit}
-            style={[
-              styles.target,
-              styles.send,
-              sendDisabled && styles.sendDisabled,
-            ]}
-          >
-            <AppIcon
-              name="arrow.up"
-              size={23}
-              color={sendDisabled ? colors.disabled : colors.onAccent}
-            />
-          </Pressable>
+                voice.state.status === "finishing"
+              }
+              onPress={() =>
+                voice.busy
+                  ? voice.stop()
+                  : voice.start(
+                      snapshot.editorText,
+                      locale,
+                      findNodeHandle(editorRef.current) ?? undefined,
+                    )
+              }
+              style={styles.target}
+            >
+              <AppIcon
+                name={voice.busy ? "stop.fill" : "mic"}
+                size={22}
+                color={snapshot.selecting ? colors.disabled : colors.accent}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(onSignInForConnections ? "capture.guest.save" : "capture.composer.submit")}
+              accessibilityState={{ disabled: sendDisabled }}
+              disabled={sendDisabled}
+              onPress={onSubmit}
+              style={[
+                styles.target,
+                styles.send,
+                sendDisabled && styles.sendDisabled,
+              ]}
+            >
+              <AppIcon
+                name="arrow.up"
+                size={23}
+                color={sendDisabled ? colors.disabled : colors.onAccent}
+              />
+            </Pressable>
+          </View>
         </View>
       </UiGlassSurface>
       {hosted ? attachmentMenu : null}
@@ -468,7 +538,7 @@ export function CaptureComposer({
     ) : (
       <>
         {prioritizeEditor ? editorControls : null}
-        <Pressable
+        {!editing ? <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("capture.composer.contextTitle")}
           accessibilityValue={{ text: context }}
@@ -484,8 +554,8 @@ export function CaptureComposer({
             {context}
           </UiText>
           <AppIcon name="chevron.down" size={12} color={colors.textSecondary} />
-        </Pressable>
-        {typeof __DEV__ !== "undefined" && __DEV__ && onQaSample ? (
+        </Pressable> : null}
+        {!editing && typeof __DEV__ !== "undefined" && __DEV__ && onQaSample ? (
           <UiButton
             variant="secondary"
             label={t("capture.composer.qaSample")}
@@ -495,7 +565,7 @@ export function CaptureComposer({
             }}
           />
         ) : null}
-        <BodyScroll
+        {!editing ? <BodyScroll
           style={styles.body}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
@@ -517,7 +587,8 @@ export function CaptureComposer({
                   item.source !== "magic_input" &&
                   item.typeHint?.startsWith("image/") &&
                   (("previewUri" in item && item.previewUri) ||
-                    (item.temporaryUri &&
+                    (!("draftOriginal" in item && item.draftOriginal) &&
+                      item.temporaryUri &&
                       !item.temporaryUri.startsWith("otr-capture-file://") &&
                       item.temporaryUri));
                 return (
@@ -697,9 +768,9 @@ export function CaptureComposer({
               {t("capture.composer.limit", { count: maxAttachments! })}
             </UiText>
           ) : null}
-        </BodyScroll>
+        </BodyScroll> : null}
         {!prioritizeEditor && hosted ? editorControls : null}
-        {count ? (
+        {!editing && count ? (
           <View style={[styles.footer, styles.countFooter, enlargedEditor && styles.countFooterLarge]}>
             <UiText accessibilityLiveRegion="polite" style={styles.secondary}>
               {t(count === 1 ? "capture.countOne" : "capture.countOther", {
@@ -729,16 +800,37 @@ export function CaptureComposer({
           </View>
         ) : null}
         {!hosted ? editorControls : null}
-        {voice.state.status !== "idle" ? (
+        {voice.state.status === "starting" ||
+        voice.state.status === "listening" ||
+        voice.state.status === "finishing" ? (
+          <View style={styles.recordingControls}>
+            <CaptureVoiceActivity
+              label={t(`capture.voice.${voice.state.status}`)}
+              listening={voice.state.status === "listening"}
+            />
+            {activeLanguage ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("capture.voice.language")}
+                accessibilityValue={{ text: activeLanguage.label }}
+                disabled={voice.state.switchingLanguage}
+                accessibilityState={{ disabled: voice.state.switchingLanguage, busy: voice.state.switchingLanguage }}
+                onPress={() => void showSpeechLanguages()}
+                style={[styles.languageControl, voice.state.switchingLanguage && styles.languageDisabled]}
+              >
+                <AppIcon name="globe" size={15} color={colors.textSecondary} />
+                <UiText numberOfLines={1} style={styles.languageLabel}>{activeLanguage.label}</UiText>
+                <AppIcon name="chevron.down" size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+            <UiButton variant="text" label={t("capture.voice.cancel")} onPress={voice.cancel} />
+          </View>
+        ) : voice.state.status === "error" ? (
           <View style={styles.voiceStatus}>
             <UiText accessibilityLiveRegion="polite" style={styles.secondary}>
-              {t(
-                voice.state.status === "error"
-                  ? `capture.voice.error.${voice.state.error ?? "failed"}`
-                  : `capture.voice.${voice.state.status}`,
-              )}
+              {t(`capture.voice.error.${voice.state.error ?? "failed"}`)}
             </UiText>
-            {voice.state.status === "error" && voice.diagnostic ? (
+            {voice.diagnostic ? (
               <UiText style={styles.secondary}>
                 {t("capture.voice.diagnostic", {
                   phase: voice.diagnostic.phase,
@@ -746,13 +838,6 @@ export function CaptureComposer({
                   code: voice.diagnostic.code ?? "?",
                 })}
               </UiText>
-            ) : null}
-            {voice.busy ? (
-              <UiButton
-                variant="text"
-                label={t("capture.voice.cancel")}
-                onPress={voice.cancel}
-              />
             ) : null}
           </View>
         ) : null}
@@ -775,6 +860,7 @@ export function CaptureComposer({
         keyboardInsets={keyboardInsets}
         // The first input adds the count footer. Keep the same scroll mode while it appears.
         preferNativeScroll={isEditorPage}
+        protectContentTouches={isEditorPage}
       >
         {body}
       </SheetRoutePanel>
@@ -932,16 +1018,42 @@ const createStyles = (c: UiColors) =>
       paddingVertical: 10,
     },
     voiceStatus: { paddingHorizontal: visual.space.page, gap: 4 },
+    recordingControls: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      paddingHorizontal: visual.space.page,
+    },
     footer: {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 6,
       paddingVertical: 4,
-      gap: 8,
+      gap: 4,
+      flexWrap: "wrap",
     },
     countFooter: { paddingHorizontal: visual.space.page },
     countFooterLarge: { flexDirection: "column", alignItems: "flex-start" },
     target: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    clearText: { position: "absolute", top: 0, end: 0 },
+    voiceControls: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
+    languageControl: {
+      minHeight: 44,
+      maxWidth: 140,
+      flexShrink: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 8,
+      borderRadius: visual.radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.separator,
+      backgroundColor: c.surface,
+    },
+    languageLabel: { ...visual.type.meta, color: c.textPrimary, flexShrink: 1 },
+    languageDisabled: { opacity: 0.6 },
+
     spacer: { flex: 1 },
     send: { borderRadius: visual.radius.pill, backgroundColor: c.accent },
     sendDisabled: { backgroundColor: c.controlTrack },

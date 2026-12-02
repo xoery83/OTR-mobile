@@ -177,7 +177,10 @@ export function ImportUpdatesSection({
         : t(`capture.ai.task.${card.state}`);
   const query = filter.query.trim().toLocaleLowerCase();
   const localTitle = (job: CaptureJobReadModel) =>
-    (job.batch.inputs?.length === 1 && job.batch.inputs[0].originalFilename) ||
+    (job.batch.inputs?.length === 1 &&
+      (job.batch.inputs[0].kind === "TEXT"
+        ? t("updates.textImport")
+        : job.batch.inputs[0].originalFilename)) ||
     t(
       job.counts.selected === 1
         ? "capture.progress.singleMaterialBatchTitle"
@@ -194,6 +197,11 @@ export function ImportUpdatesSection({
         !loaded.cards.some((card) => card.batchId === job.batch.batchId) &&
         localTitle(job).toLocaleLowerCase().includes(query),
     ) ?? [];
+  const cardTitle = (card: UniversalImportUpdate) =>
+    card.submittedText
+      ? t("updates.textImport")
+      : card.sourceDisplayName ??
+        t("updates.importActivity");
   const unread = (card: UniversalImportUpdate) =>
     card.unread !== false &&
     seen[`${scope}:${card.id}`] !== importUpdateReadVersion(card);
@@ -203,7 +211,7 @@ export function ImportUpdatesSection({
         (!batchId || card.batchId === batchId) &&
         (filter.category !== "NEEDS_ATTENTION" || !!card.attention) &&
         (!filter.unreadOnly || unread(card)) &&
-        `${t("updates.importActivity")} ${label(card)} ${card.sourceDisplayName ?? ""} ${card.submittedText ? t("capture.ai.submittedText") : ""}`
+        `${t("updates.importActivity")} ${label(card)} ${cardTitle(card)}`
           .toLocaleLowerCase()
           .includes(query),
     ) ?? [];
@@ -260,12 +268,7 @@ export function ImportUpdatesSection({
       at,
       content: (
         <ImportUpdateRow
-          title={
-            card.sourceDisplayName ??
-            (card.submittedText
-              ? t("capture.ai.submittedText")
-              : t("updates.importActivity"))
-          }
+          title={cardTitle(card)}
           summary={
             card.savedItemCount === undefined
               ? label(card)

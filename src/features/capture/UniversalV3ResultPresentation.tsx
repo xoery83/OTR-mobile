@@ -66,7 +66,6 @@ export function UniversalV3ResultPresentation({
     [recovery, setRecovery] = useState(false);
   const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId;
   const saved = results.filter((item) => item.action);
-  const preparingSave = state === "confirmation" || state === "checking";
   const failed = operations.filter((row) => row.receipt?.outcome === "REJECTED");
   const accepted = model.inputs.filter(
     (file) => file.state === "ACCEPTED" && file.acceptedAt,
@@ -80,12 +79,19 @@ export function UniversalV3ResultPresentation({
     .filter((at): at is string => !!at)
     .sort()
     .at(-1);
-  const showTimeline = !resultReady || history;
   const uncertain =
     state === "uncertain" || results.some((item) => item.state === "unknown");
+  const needsReview = reviewCount > 0 && !uncertain && state !== "checking" && state !== "applying";
+  const canAddManually = state === "empty" || failed.length > 0;
+  const statusLabel = uncertain
+    ? "capture.activityStatus.uncertain"
+    : needsReview && !saved.length
+      ? "capture.results.awaitingReview"
+      : needsReview
+        ? "capture.results.reviewCount"
+        : `capture.activityStatus.${state}` as const;
   return (
     <View style={styles.body}>
-      <UiText style={styles.meta}>{captureActivityTime(model.batch.createdAt)}</UiText>
       <View
         style={[
           styles.summary,
@@ -117,12 +123,7 @@ export function UniversalV3ResultPresentation({
             accessibilityRole="header"
             accessibilityLiveRegion="polite"
           >
-            {t(
-              resultReady && reviewCount
-                ? "capture.ux.finishedReview"
-                : `capture.activityStatus.${state}`,
-              { count: reviewCount },
-            )}
+            {t(statusLabel, { count: reviewCount })}
           </UiText>
           {resultReady ? (
             <View style={styles.tags}>
@@ -143,7 +144,7 @@ export function UniversalV3ResultPresentation({
           )}
         </View>
       </View>
-      {showTimeline ? (
+      {history ? (
         <View style={styles.timeline}>
           <TimelineRow label={t("capture.ux.submitted")} at={model.batch.createdAt} />
           {lastAcceptance ? (
@@ -155,9 +156,6 @@ export function UniversalV3ResultPresentation({
           {resultReady ? <TimelineRow label={t("capture.ux.recognitionReady")} /> : null}
           {lastReceipt ? (
             <TimelineRow label={t("capture.ux.savedResults")} at={lastReceipt} />
-          ) : null}
-          {!resultReady ? (
-            <TimelineRow label={t(`capture.activityStatus.${state}`)} current />
           ) : null}
         </View>
       ) : null}
@@ -187,8 +185,6 @@ export function UniversalV3ResultPresentation({
                 {t("capture.ux.savedResults")}
               </UiText>
             </>
-          ) : !preparingSave ? (
-            <UiText style={styles.meta}>{t("capture.results.noNew")}</UiText>
           ) : null}
           {results.map((item) => {
             const type = manualItineraryTypes.find((type) => type.id === item.family);
@@ -302,7 +298,7 @@ export function UniversalV3ResultPresentation({
               </View>
             );
           })}
-          {onAddManually && !preparingSave ? (
+          {onAddManually && canAddManually && !needsReview && !uncertain ? (
             <View style={styles.manual}>
               <UiText style={styles.meta}>{t("capture.results.manualReminder")}</UiText>
               <UiButton
@@ -314,7 +310,7 @@ export function UniversalV3ResultPresentation({
               />
             </View>
           ) : null}
-          {onUpdates && !preparingSave ? (
+          {onUpdates && history ? (
             <UiButton
               label={t("updates.relatedActivity")}
               variant="text"
@@ -323,16 +319,16 @@ export function UniversalV3ResultPresentation({
               }}
             />
           ) : null}
-          {reviewCount > 0 && onReview ? (
+          {(needsReview || (history && reviewCount > 0)) && onReview ? (
             <UiButton
-              variant="secondary"
-              label={t("capture.results.reviewCount", { count: reviewCount })}
+              variant={needsReview ? "primary" : "text"}
+              label={t("capture.results.reviewPlans")}
               onPress={() => {
                 if (isCurrent()) onReview();
               }}
             />
           ) : null}
-          {failed.length ? (
+          {failed.length && (history || (!needsReview && !uncertain)) ? (
             <>
               <UiText style={styles.status}>{t("capture.ux.failed")}</UiText>
               <UiButton
@@ -378,14 +374,14 @@ export function UniversalV3ResultPresentation({
       ) : null}
       {onDone ? (
         <UiButton
-          variant={preparingSave ? "text" : "primary"}
-          label={t(resultReady ? "common.done" : "common.close")}
+          variant="text"
+          label={t("common.close")}
           onPress={() => {
             if (isCurrent()) onDone();
           }}
         />
       ) : null}
-      {resultReady && onDay ? (
+      {resultReady && saved.length > 0 && onDay && !needsReview && !uncertain ? (
         <UiButton
           variant="text"
           label={t("capture.results.day")}

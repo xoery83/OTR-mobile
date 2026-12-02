@@ -47,8 +47,8 @@ vi.mock("@/components/SheetHost", () => ({
 }));
 vi.mock("@/features/day-feed/P1DocumentLinkPicker", () => ({
   DocumentLinkChoices: "document-choices",
-  readLinkPicker: vi.fn(),
 }));
+vi.mock("@/data/operations/p1DocumentLinks", () => ({ readP1DocumentLinkPicker: vi.fn() }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/controls", () => ({ UiText: "text" }));
 

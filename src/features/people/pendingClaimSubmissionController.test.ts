@@ -157,7 +157,7 @@ it("verifies a shared Trip invitation before showing its roster and submits only
   const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, { requestId, verify, people });
   await c.load();
   expect(c.getSnapshot()).toMatchObject({ phase: "CHOOSE_PERSON", requestId });
-  expect(verify).toHaveBeenCalledExactlyOnceWith(f.context);
+  expect(verify).toHaveBeenCalledExactlyOnceWith(f.context, { requestId, inviteId: f.inviteId });
   expect(people).toHaveBeenCalledExactlyOnceWith(f.context, { requestId, inviteId: f.inviteId, afterPersonId: null });
   expect(f.invitation).not.toHaveBeenCalled();
   await c.choosePerson(randomUUID());
@@ -243,3 +243,53 @@ it.each(["discard", "reserve"])("serializes the original submit and link discard
     expect((await intake.reference(f.context)).requestId).toBe(requestId);
   }
 });
+
+it.each(["origin response lost", "traveler read failed", "legacy origin", "legacy not visible"])(
+  "loads Travelers by the exact retained IDs without another Verify after %s",
+  async scenario => {
+    const f = await fixture();
+    const verify = vi.fn(async (_scope, input) => ({
+      accountId: f.context.accountId, tripId: f.context.tripId, requestId: input.requestId, inviteId: input.inviteId,
+      purpose: "PERSON_CLAIM" as const, verified: true as const, expiresAt: "2026-12-10T00:00:00Z",
+    }));
+    const intake = createGeneralClaimIntake(f.storage, f.ports.account, verify);
+    const original = await intake.capture({
+      tripId: f.context.tripId, inviteId: f.inviteId, purpose: "PERSON_CLAIM", token: "synthetic",
+    });
+    await intake.confirmAccount(f.context, original.requestId);
+    const page = {
+      ...original, accountId: f.context.accountId, version: 1 as const,
+      tripName: "Trip", expiresAt: "2026-12-10T00:00:00Z",
+      persons: [{ personId: f.personId, displayName: "Traveler" }], nextPersonId: null,
+    };
+    const people = vi.fn(async (): Promise<typeof page | null> => page);
+    const open = () => createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+      requestId: original.requestId, verify: createGeneralClaimIntake(f.storage, f.ports.account, verify).verify, people,
+    });
+    const legacyOrigin = scenario === "legacy origin" || scenario === "legacy not visible";
+    if (legacyOrigin) {
+      const [key, raw] = [...f.rows][0];
+      const legacy = JSON.parse(raw);
+      delete legacy.originVerificationStarted;
+      f.rows.set(key, JSON.stringify(legacy));
+    } else {
+      if (scenario === "origin response lost") verify.mockRejectedValueOnce(Error("response lost after commit"));
+      else people.mockRejectedValueOnce(Error("traveler response timeout"));
+      const first = open();
+      await first.load();
+      expect(first.getSnapshot().phase).toBe("UNAVAILABLE");
+      first.dispose();
+    }
+    if (scenario === "legacy not visible") people.mockResolvedValueOnce(null);
+    const resumed = open();
+    await resumed.load();
+    if (scenario === "legacy not visible") expect(resumed.getSnapshot().phase).toBe("NOT_VISIBLE");
+    else expect(resumed.getSnapshot()).toMatchObject({ phase: "CHOOSE_PERSON", requestId: original.requestId });
+    expect(people).toHaveBeenLastCalledWith(f.context, {
+      requestId: original.requestId, inviteId: f.inviteId, afterPersonId: null,
+    });
+    expect(verify).toHaveBeenCalledTimes(legacyOrigin ? 0 : 1);
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+  },
+);

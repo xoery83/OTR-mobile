@@ -4,6 +4,7 @@
   ],
   "apple": {
     "modules": [
+      "LocalDictationModule",
       "ImagePasteModule",
       "CaptureFileModule"
     ]

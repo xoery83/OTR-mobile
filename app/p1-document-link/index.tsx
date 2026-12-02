@@ -4,7 +4,8 @@ import { useIsFocused, usePreventRemove } from "expo-router/react-navigation";
 import { StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
-import { DocumentLinkChoices, readLinkPicker } from "@/features/day-feed/P1DocumentLinkPicker";
+import { readP1DocumentLinkPicker } from "@/data/operations/p1DocumentLinks";
+import { DocumentLinkChoices } from "@/features/day-feed/P1DocumentLinkPicker";
 import {
   beginP1DocumentLink, finishP1DocumentLink, p1DocumentLinkVersion, readP1DocumentLink, subscribeP1DocumentLink,
 } from "@/features/day-feed/p1DocumentLinkSheet";
@@ -13,7 +14,7 @@ import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
-type Picker = NonNullable<Awaited<ReturnType<typeof readLinkPicker>>>;
+type Picker = NonNullable<Awaited<ReturnType<typeof readP1DocumentLinkPicker>>>;
 type Candidate = Picker["candidates"][number];
 
 export default function P1DocumentLinkRoute() {
@@ -44,7 +45,7 @@ export default function P1DocumentLinkRoute() {
   useEffect(() => {
     if (!focused || !owner || owner.queued || !current() || !owner.revisionCurrent()) return;
     let active = true;
-    void readLinkPicker(owner.tripId, owner.itemId, owner.generation).then(result => {
+    void readP1DocumentLinkPicker(owner.tripId, owner.itemId, owner.generation).then(result => {
       if (!active || !current() || !owner.revisionCurrent()) return;
       if (result?.itemRevision === owner.itemRevision && result.candidates.length) setPicker(result);
       else setFailed(true);

@@ -8,6 +8,7 @@ import {
 import {
   beginAccountTransition,
   endAccountTransition,
+  withAccountApplyGate,
 } from "@/data/auth/accountRequestContext";
 import { createCaptureStaging } from "./captureStaging";
 import type { CaptureStagingSnapshot } from "./captureStaging";
@@ -150,7 +151,13 @@ vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: "div" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "button", UiSection: "section", UiText: "span" }));
-vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: ui.session }));
+vi.mock("@/data/auth/authRepository", () => ({
+  readLocalSession: ui.session,
+  readCommittedLocalPrincipal: () => withAccountApplyGate(async () => {
+    const session = await ui.session();
+    return session?.identity?.userId ? { kind: "ACCOUNT", accountId: session.identity.userId } : null;
+  }),
+}));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 // The Node harness renders route logic and reads props, without mounting native chrome.
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
@@ -265,6 +272,20 @@ it("Account transition hides A immediately, waits for gate release, then admits 
   advanceAccountGeneration();
   expect(b.props.isCurrent()).toBe(false);
 });
+it("switches from checking the account to opening the draft while a local Trip read is pending", async () => {
+  ui.tripId = "trip";
+  ui.session.mockResolvedValue({ identity: { userId: "A" } });
+  let resolve!: (value: { id: string; name: string }) => void;
+  ui.priorRead.mockImplementation(() => new Promise((done) => { resolve = done; }));
+  const message = () => renderRoute().props.children[0].props.children;
+
+  expect(message()).toBe("Checking the account on this device…");
+  await vi.waitFor(() => expect(ui.priorRead).toHaveBeenCalledOnce());
+  expect(message()).toBe("Opening the Import draft…");
+  resolve({ id: "trip", name: "Trip" });
+  await vi.waitFor(() => expect(renderRoute().type).toBe(CaptureContent));
+});
+
 it("blur during a local session read prevents late admission and refocus checks freshly", async () => {
   let resolve!: (value: unknown) => void;
   ui.session.mockImplementationOnce(
@@ -478,11 +499,9 @@ it("mounted retained composer includes editor once, blocks unsupported submissio
   composer.onSubmit();
   await Promise.resolve();
   expect(ui.createSession).not.toHaveBeenCalled();
-  composer.onAddText();
-  composer = draw();
-  expect(composer.count).toBe(1);
-  expect(composer.snapshot.editorText).toBe("");
-  expect(composer.snapshot.items[0].source).toBe("magic_input");
+  expect(composer.snapshot.editorText).toBe("Original travel note");
+  expect(composer.snapshot.items).toHaveLength(0);
+  expect(staging.prepareSubmit()).toMatchObject([{ source: "magic_input", text: "Original travel note" }]);
   const staleClear = composer.onClear;
   composer.onClose();
   ui.cleanup?.();

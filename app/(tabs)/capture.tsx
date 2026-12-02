@@ -8,16 +8,13 @@ import { router, useFocusEffect, useIsFocused, useLocalSearchParams, useNavigati
 import { useRoute, type NavigationProp, type NavigationState } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StyleSheet, Text, View } from "react-native";
-import { readCommittedLocalPrincipal, readLocalSession } from "@/data/auth/authRepository";
+import { readCommittedLocalPrincipal } from "@/data/auth/authRepository";
 import type { GuestLocalWorkspace } from "@/data/auth/guestLocalWorkspace";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
-import {
-  assertAccountRequestGeneration,
-  withAccountApplyGate,
-} from "@/data/auth/accountRequestContext";
+import { assertAccountRequestGeneration } from "@/data/auth/accountRequestContext";
 import { captureOriginPath } from "@/features/capture/captureOriginPath";
 import { activeImportSheetPage, pushImportHistoryFromActivity } from "@/features/capture/importSheetNavigation";
 import { createCaptureStaging } from "@/features/capture/captureStaging";
@@ -80,7 +77,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
   );
   const retained = overlay ? overlayRetained : tabRetained;
   const [admission, setAdmission] = useState<Admission | null>(null);
-  const [checked, setChecked] = useState<number | null>(null);
+  const [preparation, setPreparation] = useState<{ generation: number; stage: "draft" | "done" } | null>(null);
   const [draftWarning, setDraftWarning] = useState(false);
   const openingHostedReview = useRef(false);
   const activityPositionsRef = useRef<Record<string, number>>({});
@@ -91,16 +88,17 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
       let stopSaving: (() => void) | undefined;
       openingHostedReview.current = false;
       if (!hosted) setAdmission(null);
-      setChecked(null);
+      setPreparation(null);
       setDraftWarning(false);
-      void withAccountApplyGate(readLocalSession)
-        .then(async (session) => {
+      void readCommittedLocalPrincipal()
+        .then(async (principal) => {
           if (!active || getAccountGeneration() !== generation || canUseHostedSource?.() === false) return;
-          const principal = session?.identity?.userId ? null : await readCommittedLocalPrincipal();
+          if (principal?.kind === "ACCOUNT" || principal?.kind === "GUEST")
+            setPreparation({ generation, stage: "draft" });
           const guest = principal?.kind === "GUEST"
             ? await (await import("@/data/auth/guestLocalWorkspace")).openGuestLocalWorkspace()
             : undefined;
-          const accountId = session?.identity?.userId ?? guest?.scope.localId;
+          const accountId = principal?.kind === "ACCOUNT" ? principal.accountId : guest?.scope.localId;
           if (accountId) {
             if (guest && (principal?.kind !== "GUEST" || guest.scope.generation !== generation ||
                 guest.scope.localId !== principal.localId))
@@ -130,14 +128,11 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
             activityPositionsRef.current = retained.current.activityPositions;
             const persistDraft = Boolean(guest) ||
               process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+            const draftFiles = persistDraft ? await import("@/data/repositories/captureDraftRepository") : null;
+            if (!lease()) return;
             let staging = retained.current.drafts.get(owner.tripPrior);
             if (staging) staging.resume(owner, lease);
             else {
-              const draftFiles =
-                persistDraft
-                  ? await import("@/data/repositories/captureDraftRepository")
-                  : null;
-              if (!lease()) return;
               staging = createCaptureStaging(
                 async (source, current) => {
                   const selections = await pickCaptureMaterial(source, current, Boolean(guest));
@@ -165,7 +160,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               );
               if (draftFiles) {
                 try {
-                  const saved = await draftFiles.readCaptureDraft(owner);
+                  const saved = await draftFiles.readCaptureDraft(owner, { verifyOriginals: false });
                   if (!lease()) return;
                   if (
                     saved?.tripTarget &&
@@ -181,10 +176,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               retained.current.drafts.set(owner.tripPrior, staging);
             }
             visibleStaging = staging;
-            if (persistDraft) {
-              const draftFiles =
-                await import("@/data/repositories/captureDraftRepository");
-              if (!lease()) return;
+            if (draftFiles) {
               const currentStaging = staging;
               stopSaving = staging.subscribe(() => {
                 if (!lease() || !currentStaging.isVisible()) return;
@@ -204,12 +196,12 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               guest,
             });
           } else if (hosted) setAdmission(null);
-          setChecked(generation);
+          setPreparation({ generation, stage: "done" });
         })
         .catch(() => {
           if (!active) return;
           if (hosted) setAdmission(null);
-          setChecked(generation);
+          setPreparation({ generation, stage: "done" });
         });
       return () => {
         stopSaving?.();
@@ -269,6 +261,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
   // An unfocused transparent overlay must not leak stale admission copy behind its destination.
   if (overlay && !hosted && !focused) return <></>;
   const admitted = admission?.generation === generation && (!hosted || admission.tripPrior === (tripId || null));
+  const stage = preparation?.generation === generation ? preparation.stage : null;
   const body = admitted ? (
         <CaptureContent
           key={`${generation}:${jobId ?? ""}${admission.tripPrior ? `:${admission.tripPrior}` : ""}`}
@@ -389,14 +382,14 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
         <>
           <Text style={styles.message}>
             {t(
-              checked === generation
+              stage === "done"
                 ? tripId
                   ? "actionIsland.tripCaptureUnavailable"
                   : "capture.signIn"
-                : "capture.checking",
+                : stage === "draft" ? "capture.preparingDraft" : "capture.checking",
             )}
           </Text>
-          {checked === generation ? (
+          {stage === "done" ? (
             <UiButton
               label={t("navigation.signIn")}
               onPress={() => router.push("/foundation")}

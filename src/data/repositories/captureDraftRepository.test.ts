@@ -482,6 +482,25 @@ it("restores a mixed draft after process/container replacement without storing p
     text: "Original travel text",
   });
 });
+it("opens draft metadata without attachment bytes, but rejects a same-size change on preview", async () => {
+  const { selection } = await draft();
+  const original = selection.temporaryUri!;
+  const initial = storage.files.get(original)!;
+  const changed = initial.slice();
+  changed[0] ^= 1;
+  storage.files.set(original, changed);
+  const reads: string[] = [];
+  storage.onBytes = (uri) => reads.push(uri);
+
+  const saved = await readCaptureDraft(owner, { verifyOriginals: false });
+  expect(saved?.editorText).toBe("Additional note");
+  expect(saved?.items[0]).toMatchObject({ availability: "unverified", temporaryUri: original });
+  expect(reads).not.toContain(original);
+  await expect(readCaptureDraftPreview(owner.accountId, saved!.items[0]))
+    .rejects.toThrow("IMPORT_ORIGINAL_INTEGRITY");
+  expect(reads).toContain(original);
+  expect((await readCaptureDraft(owner))?.items[0]).toMatchObject({ availability: "unavailable" });
+});
 it("keeps Account and Trip namespaces isolated and rejects a forged record owner", async () => {
   await draft();
   expect(await readCaptureDraft({ ...owner, tripPrior: other })).toBeNull();

@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   setters: [] as ReturnType<typeof vi.fn>[],
   diagnostic: undefined as undefined | ((value: unknown) => void),
+  bridgeUnavailable: false,
 }));
 vi.mock("react", () => ({
   useState: (value: unknown) => {
@@ -18,6 +19,7 @@ vi.mock("react", () => ({
 }));
 vi.mock("@/native/localDictation", () => ({
   readLocalDictation: (options: { onDiagnostic(value: unknown): void }) => {
+    if (h.bridgeUnavailable) throw Error("internal native details");
     h.diagnostic = options.onDiagnostic;
     return {
       start: async () => {},
@@ -33,6 +35,7 @@ afterEach(() => {
   h.effects = [];
   h.setters = [];
   h.diagnostic = undefined;
+  h.bridgeUnavailable = false;
 });
 
 it.each([undefined, "0", "1"])(
@@ -54,3 +57,18 @@ it.each([undefined, "0", "1"])(
     expect(h.setters[1]).not.toHaveBeenCalled();
   },
 );
+
+it("shows safe diagnostics when opening the native bridge fails before any start", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_DICTATION_DIAGNOSTICS", "1");
+  h.bridgeUnavailable = true;
+  const onText = vi.fn();
+  const voice = useImportDictation(onText);
+  const cleanups = h.effects.map((effect) => effect());
+  voice.start("Retained draft", "en-US");
+  await vi.waitFor(() => expect(h.setters[0]).toHaveBeenLastCalledWith({
+    status: "error", error: "unavailable",
+  }));
+  expect(h.setters[1]).toHaveBeenLastCalledWith({ phase: "bridge", domain: "OTHER" });
+  expect(onText).not.toHaveBeenCalled();
+  cleanups.forEach((cleanup) => cleanup?.());
+});

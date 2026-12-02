@@ -160,7 +160,10 @@ export function HistoricalImportBatchDetail({
   const failures = rejected.size;
   const verifiedCount = items.filter(({ action }) => action).length;
   const uncertain = readback?.state === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN");
-  const status = verifiedCount
+  const needsReview = reviewCount > 0 && request === "loaded";
+  const status = needsReview && !uncertain && !verifiedCount
+    ? "capture.results.awaitingReview"
+    : verifiedCount
     ? "capture.history.partial"
     : checking
       ? "capture.ux.submitted"
@@ -293,7 +296,7 @@ export function HistoricalImportBatchDetail({
             </Pressable>
           );
         })}
-        {reviewCount > 0 ? (
+        {needsReview && (verifiedCount > 0 || uncertain) ? (
           <UiText style={styles.body}>
             {t("capture.results.reviewCount", { count: reviewCount })}
           </UiText>
@@ -331,6 +334,15 @@ export function HistoricalImportBatchDetail({
                 : "capture.history.noVerifiedResults")}
             </UiText>
           </View>
+        ) : null}
+        {needsReview && onReview ? (
+          <UiButton
+            variant={uncertain ? "text" : "primary"}
+            label={t("capture.results.reviewPlans")}
+            onPress={() => {
+              if (isCurrent()) onReview(model.batch.jobId);
+            }}
+          />
         ) : null}
       </UiSection>
 
@@ -439,14 +451,6 @@ export function HistoricalImportBatchDetail({
           </View>
         ) : null}
       </UiSection>
-      {reviewCount > 0 && onReview ? (
-        <UiButton
-          label={t("capture.history.continueReview")}
-          onPress={() => {
-            if (isCurrent()) onReview(model.batch.jobId);
-          }}
-        />
-      ) : null}
     </>
   );
 }

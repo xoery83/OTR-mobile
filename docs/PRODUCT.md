@@ -153,7 +153,7 @@ Travel Documents / Tickets:
 Capture:
 
 - A unified quick input entry point, not a separate heavy module.
-- Inputs include text, camera, photo, and document; Owner approved short on-device voice-to-text on 21 October 2026. Voice edits the existing draft only: explicit start/stop/cancel, no audio file retention or upload, no automatic itinerary submission. Unsupported local recognition retains manual input.
+- Inputs include text, camera, photo, and document. One text field supplies the written or dictated note alongside attachments when the user submits the batch; Owner approved short on-device voice-to-text on 21 October 2026. Voice edits the existing draft only: explicit start/stop/cancel, no audio file retention or upload, no automatic itinerary submission. Unsupported local recognition retains manual input. During recording, the status area shows the active on-device speech language and lets the user switch without ending audio capture. The app drains the old recognition task, holds transition audio briefly in memory, and appends subsequent transcription. The last explicit language is remembered on this device. English uses the US recognizer. First use chooses from the current keyboard, iOS preferred languages and enabled keyboards independently of the interface language.
 - Parser routes captured content to Itinerary, Expense, or Travel Document.
 
 Data & Sync:

@@ -61,7 +61,7 @@ beforeEach(() => {
   h.recovery = false;
 });
 it.each(["en", "zh-Hans"] as const)(
-  "separates business categories from operation outcomes and always permits Done in %s",
+  "separates business categories from operation outcomes and keeps Close separate from Review in %s",
   (locale) => {
     setUiLocale(locale);
     const done = vi.fn(),
@@ -84,8 +84,9 @@ it.each(["en", "zh-Hans"] as const)(
     );
     expect(html).toContain("Auckland");
     expect(html).toContain(t("capture.results.notCreated", { count: 1 }));
-    expect(h.buttons.get(t("common.done")).disabled).toBeUndefined();
-    h.buttons.get(t("common.done")).onPress();
+    expect(h.buttons.get(t("common.close")).variant).toBe("text");
+    expect(h.buttons.has(t("common.done"))).toBe(false);
+    h.buttons.get(t("common.close")).onPress();
     expect(done).toHaveBeenCalledOnce();
     expect(review).not.toHaveBeenCalled();
   },
@@ -127,7 +128,7 @@ it("rejected original operation opens only its recovery details, not semantic Re
   h.buttons.get(t("capture.ux.reconcile")).onPress();
   expect(reconcile).toHaveBeenCalledOnce();
 });
-it("UX-C2 Processing uses Close without cancelling work; recognized Results keep Done", () => {
+it("UX-C2 Processing uses Close without cancelling work", () => {
   const close = vi.fn();
   renderToStaticMarkup(
     createElement(UniversalV3ResultPresentation, {
@@ -147,12 +148,12 @@ vi.mock("./ImportActivityList", () => ({ ImportActivityList: () => null }));
 it("manual recovery uses the existing form callback and never changes Batch result counts", () => {
   const manual = vi.fn();
   const html = renderToStaticMarkup(
-    createElement(UniversalV3ResultPresentation, { ...base, onAddManually: manual }),
+    createElement(UniversalV3ResultPresentation, { ...base, state: "empty", results: [], reviewCount: 0, onAddManually: manual }),
   );
   expect(html).toContain(t("capture.results.manualReminder"));
   h.buttons.get(t("capture.results.addManually")).onPress();
   expect(manual).toHaveBeenCalledOnce();
-  expect(base.results).toHaveLength(1);
+  expect(html).not.toContain(t("capture.ux.savedResults"));
 });
 
 it.each(["confirmation", "checking"] as const)(
@@ -181,6 +182,34 @@ it.each(["confirmation", "checking"] as const)(
     expect(html).not.toContain(t("capture.results.noNew"));
     expect(h.buttons.has(t("capture.results.addManually"))).toBe(false);
     expect(h.buttons.has(t("updates.relatedActivity"))).toBe(false);
-    expect(h.buttons.get(t("common.done")).variant).toBe("text");
+    expect(h.buttons.get(t("common.close")).variant).toBe("text");
   },
 );
+
+it("makes Review the only forward action for a recognized but unsaved plan", () => {
+  const onReview = vi.fn();
+  const html = renderToStaticMarkup(
+    createElement(
+      UniversalV3ResultPresentation,
+      {
+        ...base,
+        results: [],
+        abstainCount: 0,
+        onReview,
+        onDone: vi.fn(),
+        onDay: vi.fn(),
+        onUpdates: vi.fn(),
+        onAddManually: vi.fn(),
+      },
+      createElement("span", {}, "接闺女 · 17:00"),
+    ),
+  );
+  expect(html).toContain("接闺女 · 17:00");
+  expect(html).toContain(t("capture.results.awaitingReview"));
+  expect(h.buttons.has(t("capture.results.day"))).toBe(false);
+  expect(h.buttons.has(t("capture.results.addManually"))).toBe(false);
+  expect(h.buttons.has(t("updates.relatedActivity"))).toBe(false);
+  expect(h.buttons.has(t("common.done"))).toBe(false);
+  h.buttons.get(t("capture.results.reviewPlans")).onPress();
+  expect(onReview).toHaveBeenCalledOnce();
+});

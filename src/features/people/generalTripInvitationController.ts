@@ -1,8 +1,7 @@
-import { ApiClientError } from "@/data/api/client";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
-import type { createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
+import { isRetryableGeneralInviteDeliveryError, type createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
-import { shareableGeneralInviteReceipt, type GeneralInviteCommand } from "@/data/api/generalInviteContracts";
+import { shareableGeneralInviteReceipt, type GeneralInviteCommand } from "@/domain/auth/generalInviteContracts";
 import { shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { createUuid } from "@/domain/localId";
 import { createPeopleFlowView } from "./directedInviteControllers";
@@ -76,8 +75,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
       const delivery = await ports.delivery(context, {
         operationId: receipt.operationId, expiresAt: receipt.expiresAt, maxUses: receipt.maxUses,
       }, receipt).catch((error: unknown) => {
-        if (!(error instanceof ApiClientError) ||
-            (error.kind !== "network" && error.kind !== "timeout" && error.status !== 503)) throw error;
+        if (!isRetryableGeneralInviteDeliveryError(error)) throw error;
         shareFailed = true;
         return null;
       });

@@ -86,6 +86,9 @@ export function projectUniversalImportUpdates(
         ...(batch.inputs?.length === 1 && batch.inputs[0].originalFilename
           ? { sourceDisplayName: batch.inputs[0].originalFilename }
           : {}),
+        ...(batch.inputs?.length === 1 && batch.inputs[0].kind === "TEXT"
+          ? { submittedText: true }
+          : {}),
         submittedAt: batch.createdAt,
       };
       updates.set(batch.batchId, {

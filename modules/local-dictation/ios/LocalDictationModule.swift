@@ -1,15 +1,28 @@
 import ExpoModulesCore
 import Foundation
+import Speech
+import UIKit
 
 public final class LocalDictationModule: Module {
   private let owner = UUID()
   public func definition() -> ModuleDefinition {
     Name("OTRLocalDictation")
     Events("transcript", "state")
-    AsyncFunction("start") { [weak self] (sessionId: String, locale: String) async -> [String: Any]? in
+    AsyncFunction("languageOptions") { (displayLanguage: String) in
+      MainActor.assumeIsolated { DictationLanguage.options(displayLanguage: displayLanguage) }
+    }.runOnQueue(.main)
+    AsyncFunction("changeLanguage") { [weak self] (sessionId: String, identifier: String) async -> Bool in
+      guard let owner = self?.owner else { return false }
+      return await LocalDictationEngine.shared.changeLanguage(owner: owner, sessionId: sessionId, identifier: identifier)
+    }
+    AsyncFunction("start") { [weak self] (sessionId: String, locale: String, inputTag: Int?) async -> [String: Any]? in
       do {
         guard let owner = self?.owner else { throw DictationFailure.interrupted }
-        try await LocalDictationEngine.shared.start(owner: owner, sessionId: sessionId, locale: locale) { [weak self] name, body in
+        let keyboard = await MainActor.run {
+          inputTag.flatMap { self?.appContext?.findView(withTag: $0, ofType: UIView.self) }
+            .flatMap { DictationLanguage.keyboardLanguage(in: $0) }
+        }
+        try await LocalDictationEngine.shared.start(owner: owner, sessionId: sessionId, displayLanguage: locale, keyboard: keyboard) { [weak self] name, body in
           self?.sendEvent(name, body)
         }
         return nil
@@ -35,5 +48,60 @@ public final class LocalDictationModule: Module {
     OnDestroy {
       Task { @MainActor in LocalDictationEngine.shared.destroy(owner: owner) }
     }
+  }
+}
+
+@MainActor enum DictationLanguage {
+  private static let selectedKey = "otr.speechRecognition.language"
+
+  private static var supported: [String] {
+    importSpeechLocales(SFSpeechRecognizer.supportedLocales().map(\.identifier)).sorted()
+  }
+
+  private static func onDevice(_ identifier: String) -> SFSpeechRecognizer? {
+    guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: identifier)),
+      recognizer.locale.identifier == Locale(identifier: identifier).identifier,
+      recognizer.supportsOnDeviceRecognition else { return nil }
+    return recognizer
+  }
+
+  static func label(_ identifier: String, displayLanguage: String) -> [String: String] {
+    ["id": identifier, "label": Locale(identifier: displayLanguage).localizedString(forIdentifier: identifier) ?? identifier]
+  }
+
+  static func options(displayLanguage: String) -> [[String: String]] {
+    return supported.compactMap { identifier in
+      guard onDevice(identifier) != nil else { return nil }
+      return label(identifier, displayLanguage: displayLanguage)
+    }.sorted { ($0["label"] ?? "").localizedStandardCompare($1["label"] ?? "") == .orderedAscending }
+  }
+
+  static func availableRecognizer(_ identifier: String) -> SFSpeechRecognizer? {
+    guard supported.contains(identifier), let recognizer = onDevice(identifier),
+      recognizer.isAvailable else { return nil }
+    return recognizer
+  }
+
+  static func rememberExplicitChoice(_ identifier: String) {
+    UserDefaults.standard.set(identifier, forKey: selectedKey)
+  }
+
+  static func makeRecognizer(keyboard: String?) -> SFSpeechRecognizer? {
+    let saved = UserDefaults.standard.string(forKey: selectedKey)
+    let preferred = [saved, keyboard].compactMap { $0 } + Locale.preferredLanguages
+      + UITextInputMode.activeInputModes.compactMap(\.primaryLanguage)
+    let candidates = dictationLocaleCandidates(preferred: preferred, supported: supported)
+    for identifier in candidates {
+      if let recognizer = onDevice(identifier), recognizer.isAvailable { return recognizer }
+    }
+    return nil
+  }
+
+  static func keyboardLanguage(in view: UIView) -> String? {
+    if let input = view as? UITextView { return input.textInputMode?.primaryLanguage }
+    for child in view.subviews {
+      if let language = keyboardLanguage(in: child) { return language }
+    }
+    return nil
   }
 }

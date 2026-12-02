@@ -108,9 +108,9 @@ export function createUniversalP3SourceInterpreter(dependencies: {
             ...dependencies.submission,
             context: accountContext,
             getActiveUserId: dependencies.requireNormalAccount,
-            open: async (selection) => {
+            open: async (selection, captureContext) => {
               assertCurrent();
-              return dependencies.submission.open(selection);
+              return dependencies.submission.open(selection, captureContext);
             },
           });
         })(),

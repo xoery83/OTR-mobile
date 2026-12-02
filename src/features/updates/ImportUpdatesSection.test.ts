@@ -120,7 +120,7 @@ it("shows one original notification time in compact rows and searches existing d
       updatedAt: "2026-11-01T19:38:42Z",
     },
   ];
-  expect(render("capture.ai.submittedText")).toContain("capture.ai.submittedText");
+  expect(render("updates.textImport")).toContain("updates.textImport");
   fixture.cards = [
     { id: "legacy", state: "RESULTS_READY", updatedAt: "2026-11-01T19:38:42Z" },
   ];
@@ -310,4 +310,40 @@ it("stops an Import batch mark between notices when the parent search changes", 
   await mark(() => active);
   expect(fixture.markRead).toHaveBeenCalledOnce();
   blur();
+});
+
+it("keeps a text import's title and submitted time when its Task status arrives", () => {
+  const submittedAt = "2026-12-02T02:14:33Z";
+  fixture.cards = [];
+  fixture.localJobs = [{
+    batch: {
+      accountId: "account",
+      batchId: "single-note",
+      jobId: "job",
+      createdAt: submittedAt,
+      context: { tripPrior: { id: "trip" } },
+      inputs: [{ kind: "TEXT" }],
+    },
+    allInputsAccepted: true,
+    availableActions: { canReopen: true },
+  }];
+  const submitted = render("updates.textImport");
+  fixture.cards = [{
+    id: "universal-import:single-note",
+    batchId: "single-note",
+    submittedText: true,
+    state: "RESULTS_READY",
+    attention: "REVIEW",
+    submittedAt,
+    updatedAt: "2026-12-02T02:15:00Z",
+  }];
+  const recognized = render("updates.textImport");
+  for (const html of [submitted, recognized]) {
+    expect(html.match(/updates.textImport/g)).toHaveLength(1);
+    expect(html).toContain("2026-12-02T02:14:33.000Z");
+  }
+  expect(submitted).toContain("capture.progress.registered");
+  expect(recognized).not.toContain("capture.progress.registered");
+  fixture.localJobs = [];
+  fixture.cards = [];
 });
