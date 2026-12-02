@@ -60,3 +60,9 @@ base. A matching numeric revision from another device cannot substitute for
 the predecessor. Conflict retains the original intent and the local successor
 for review. The accepted graph remains separate from the pending prediction.
 Queue maintenance retains scoped predecessors while their dependents remain.
+
+A second device with a current accepted item can author another Manual P1/P6
+edit once all existing pending edits for that item replay against the accepted
+graph. The fresh-device fallback still rejects incomplete Create provenance,
+unprojectable commands, conflicting intents, and invalid scope. Local editing
+during an unknown outcome retains the original request and dependency.
