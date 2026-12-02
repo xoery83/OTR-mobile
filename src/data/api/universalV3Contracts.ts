@@ -64,12 +64,23 @@ export const universalV3Form = z.strictObject({
 export type UniversalV3Form = z.infer<typeof universalV3Form>;
 export const universalV3FormCapability = z.strictObject({ available: z.boolean() });
 
+const requestTimeZone = z.string().max(100).refine((value) => {
+  if (value !== "UTC" && !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 export const universalV3Manifest = z
   .strictObject({
     version: z.literal("otr.import.local-first/1"),
     tripId: z.uuid(),
     mode: z.enum(["UNIVERSAL", "TYPE_SCOPED"]),
     purpose: z.literal("FORM_ASSIST").optional(),
+    requestTimeZone: requestTimeZone.optional(),
     form: universalV3Form.optional(),
     family: z.enum(universalV3Families).optional(),
     files: z.array(file).min(1).max(5),

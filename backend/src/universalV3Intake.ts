@@ -229,7 +229,7 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
     async start(scope: Scope, input: UniversalV3Manifest) {
       const encoded = canonicalEventJson(input as Json);
       const sha = digest(encoded);
-      let matches = false;
+      let accepted: UniversalV3Manifest | undefined;
       await db.withImmediateTransactionAsync(async () => {
         await db.runAsync(
           `INSERT INTO universal_material_intake
@@ -243,14 +243,16 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
           encoded,
           new Date().toISOString(),
         );
-        const current = await row(scope);
-        matches =
-          current?.trip_id === scope.tripId &&
-          current.manifest_sha256 === sha &&
-          current.v3_manifest_json === encoded;
+        const current = await retained(scope);
+        if (!current) return;
+        // The first accepted timezone is contextual metadata. Material and form
+        // identity stay exact and an old intake never gains a new timezone.
+        const { requestTimeZone: _incoming, ...intent } = input;
+        const { requestTimeZone: _original, ...retainedIntent } = current.input;
+        if (canonicalEventJson(intent as Json) === canonicalEventJson(retainedIntent as Json))
+          accepted = current.input;
       });
-      if (!matches) return null;
-      return status(scope, input);
+      return accepted ? status(scope, accepted) : null;
     },
     async matchesForm(scope: Scope, form: z.infer<typeof universalV3Form>) {
       const value = (await retained(scope))?.input.form;
