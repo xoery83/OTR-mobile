@@ -58,30 +58,27 @@ export async function setIntelligenceSchedulingAdapter(
 }
 async function scheduledQueueActivity() {
   if (hasNativeTripQaScope()) return getNativeTripQaQueueActivity();
-  const ledger = await getLedgerQueueActivity();
-  const extras = [];
-  if (isGeneralAccountCloudSyncEnabled())
-    extras.push(await getNativeTripQaQueueActivity());
-  if (await isTripMetadataSyncEnabled())
-    extras.push(
-      await getTripMetadataQueueActivity(
-        await openDatabase(),
-        await requireActiveUserId(),
-      ),
-    );
-  if (intelligenceScheduling && !isGeneralAccountCloudSyncEnabled())
-    extras.push(await intelligenceScheduling.activity());
-  const times = [ledger, ...extras]
-    .map((activity) => activity.nextActionableAt)
-    .filter((time): time is number => time !== null);
-  return {
-    ...ledger,
-    actionableNow: extras.reduce(
-      (total, activity) => total + activity.actionableNow,
-      ledger.actionableNow,
-    ),
-    nextActionableAt: times.length ? Math.min(...times) : null,
-  };
+  const general = isGeneralAccountCloudSyncEnabled();
+  const reads: Promise<{ actionableNow: number; nextActionableAt: number | null } | null>[] = [
+    getLedgerQueueActivity(),
+    (async () => (await isTripMetadataSyncEnabled())
+      ? getTripMetadataQueueActivity(await openDatabase(), await requireActiveUserId())
+      : null)(),
+  ];
+  if (general) reads.push(getNativeTripQaQueueActivity());
+  if (intelligenceScheduling && !general) reads.push(intelligenceScheduling.activity());
+
+  let actionableNow = 0;
+  let nextActionableAt: number | null = null;
+  // Scheduling one queue must survive a failed read of a different queue.
+  for (const read of await Promise.allSettled(reads)) {
+    if (read.status !== "fulfilled" || !read.value) continue;
+    const activity = read.value;
+    actionableNow += activity.actionableNow;
+    if (activity.nextActionableAt !== null)
+      nextActionableAt = Math.min(nextActionableAt ?? Infinity, activity.nextActionableAt);
+  }
+  return { actionableNow, nextActionableAt };
 }
 
 let running: Promise<void> | null = null;
