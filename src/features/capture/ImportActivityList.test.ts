@@ -99,6 +99,25 @@ it("renders one row per real Batch, no candidate count, and only loaded truthful
   expect(html).not.toContain('"count":5');
   expect(html).not.toContain("Check Processing Status");
 });
+it("reports locally accepted Guest originals without an unknown cloud save label", () => {
+  const html = renderToStaticMarkup(
+    createElement(ImportActivityList, {
+      jobs: [job("guest")],
+      v3: {},
+      tasks: {},
+      directory: directory(),
+      localOnly: true,
+      loading: false,
+      error: false,
+      hasMore: false,
+      onMore: vi.fn(),
+      onRefresh: vi.fn(),
+      onOpen: vi.fn(),
+    }),
+  );
+  expect(html).toContain("capture.activityStatus.local");
+  expect(html).not.toContain("capture.activityStatus.uncertain");
+});
 it("restores a selected status and uses the original Job ID when opened", () => {
   inputs.buttons = [];
   const view = directory();
