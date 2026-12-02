@@ -20,7 +20,7 @@ import {
   createCoreV2SyncWorker,
 } from "../sync/tripCoreV2SyncWorker";
 import { coreClosedCapabilities } from "@/domain/trip/tripCoreV2Commands";
-import type { TripCreateTransport } from "../sync/tripCreateTransport";
+import { createTripCreateTransport, type TripCreateTransport } from "../sync/tripCreateTransport";
 import type { CoreSyncTransport } from "../sync/tripCoreV2SyncWorker";
 import { createTripRepository } from "./tripRepository";
 import * as adoptedEditorDrafts from "./adoptedEditorDraftRepository";
@@ -30,6 +30,7 @@ import { createLedgerReadRepository } from "./ledgerReadRepository";
 import { createLedgerExpenseSyncWorker } from "../sync/ledgerExpenseSyncWorker";
 import { createSyncEngine } from "../sync/syncEngine";
 import { captureAccountScope } from "../auth/accountRequestContext";
+import { createAccountProfileRepository } from "../auth/accountProfileRepository";
 vi.mock("../files/tripPhotoFileStore", () => ({
   retainTripPhoto: vi.fn(),
   resolveRetainedTripPhoto: vi.fn(),
@@ -1213,8 +1214,10 @@ it("TCL01 retains approved fresh Journey financial defaults regardless of displa
   ).toMatchObject({ journeyId: other.id, settlementCurrency: "NZD", settlementScale: 2 });
 });
 
-async function tripExpense(f: ReturnType<typeof local>) {
-  const create = input();
+async function tripExpense(f: ReturnType<typeof local>, structured = false) {
+  const create = structured ? {
+    ...input(), syncFormatVersion: 2 as const, destination: null, destinations: [],
+  } : input();
   const trip = await f.repo.createTrip(create);
   const memberId = (await createLedgerReportingRepository(
     f.database,
@@ -1260,6 +1263,7 @@ async function tripExpense(f: ReturnType<typeof local>) {
     destination: trip.destination,
     startDate: trip.startDate,
     endDate: trip.endDate,
+    ...(structured && { formatVersion: 2 as const, destinations: [], metadataRevision: 0 as const }),
   };
   return { create, trip, memberId, command, repository, expense, receipt };
 }
@@ -1460,26 +1464,62 @@ it("TCL02 never rewrites an attempted Expense or releases a Trip blocked for ano
   expect((await f.repo.getTrip(saved.trip.id))?.serverId).toBeNull();
 });
 
-it("TCL02 lost Trip-create response recovers the formal receipt after cold reopen without a second create", async () => {
+it.each([false, true])("TCL02 recovers the same accepted Trip and dependent Expense after cold reopen (structured %s)", async (structured) => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-16T00:00:00Z"));
   const folder = mkdtempSync(join(tmpdir(), "otr-tcl02-response-loss-"));
   folders.push(folder);
   const path = join(folder, "trip.db");
   let f = local(path);
-  const saved = await tripExpense(f);
+  const saved = await tripExpense(f, structured);
+  const planOperationId = randomUUID();
+  await f.repo.addItem(saved.trip.id, {
+    operationId: planOperationId, itemId: randomUUID(), family: "P1",
+    title: "Meet at the QA library", startDate: "2027-01-16",
+  });
+  const originalPlan = (await f.repo.pendingItems(saved.trip.id))[0].command;
+  const originalPayload = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+    .get(saved.create.operationId)?.payload_json;
+  expect(typeof originalPayload).toBe("string");
+  const originalRequest = { ...JSON.parse(String(originalPayload)), operationId: saved.create.operationId };
   let retained = false;
-  const transport = {
-    receipt: vi.fn(async () => (retained ? saved.receipt : null)),
-    create: vi.fn(async () => {
-      retained = true;
-      throw new Error("CREATE_RESPONSE_LOST");
-    }),
-  } as unknown as TripCreateTransport;
+  const identity = async () => accountA;
+  const token = async () => ({ token: "test-only", userId: accountA });
+  const baseUrl = "https://api.example.test";
+  const wire: string[] = [];
+  const receiptPath = `/v2/trip-create-operations/${saved.create.operationId}`;
+  const profilePath = "/v1/account/profile/bootstrap";
+  const fetchImplementation = (async (url: string, options: RequestInit) => {
+    const path = new URL(url).pathname;
+    wire.push(`${options.method} ${path}`);
+    const headers = new Headers(options.headers);
+    expect(headers.get("Authorization")).toBe("Bearer test-only");
+    if (path === profilePath) {
+      return retained
+        ? Response.json({ error: { code: "ACCOUNT_PROFILE_UNAVAILABLE" } }, { status: 503 })
+        : Response.json({ schemaId: "otr.auth.account-profile-bootstrap/1", accountId: accountA, ready: true });
+    }
+    expect(headers.get("OTR-Trip-Create-Version")).toBe(structured ? "2" : null);
+    if (path === receiptPath) {
+      return retained
+        ? Response.json(saved.receipt)
+        : Response.json({ error: { code: "TRIP_CREATE_RECEIPT_NOT_FOUND" } }, { status: 404 });
+    }
+    expect(path).toBe("/v2/trips");
+    expect(headers.get("Idempotency-Key")).toBe(saved.create.operationId);
+    expect(JSON.parse(String(options.body))).toEqual(originalRequest);
+    retained = true;
+    throw new Error("CREATE_RESPONSE_LOST");
+  }) as typeof fetch;
+  const options = { baseUrl, fetchImplementation };
+  const transport = createTripCreateTransport(identity, options, token);
+  const profiles = createAccountProfileRepository(identity, options, token);
   const run = () =>
     createTripCreateSyncCoordinator(
       f.queue,
-      createTripCreateSyncWorker(f.repo, transport, async () => accountA),
+      createTripCreateSyncWorker(f.repo, transport, identity, undefined, async (scope) => {
+        await profiles.ensure(scope);
+      }),
       f.repo,
       () => true,
     ).run("AUTHENTICATED_ONLINE");
@@ -1499,8 +1539,9 @@ it("TCL02 lost Trip-create response recovers the formal receipt after cold reope
   vi.setSystemTime(new Date("2026-10-16T01:00:00Z"));
   f = local(path, false);
   expect((await run()).processedCount).toBe(1);
-  expect(transport.create).toHaveBeenCalledOnce();
-  expect(transport.receipt).toHaveBeenCalledTimes(2);
+  expect(wire).toEqual([
+    `GET ${receiptPath}`, `POST ${profilePath}`, "POST /v2/trips", `GET ${receiptPath}`,
+  ]);
   expect((await f.repo.getTrip(saved.trip.id))?.ownerPersonId).toBe(
     saved.receipt.ownerPersonId,
   );
@@ -1509,6 +1550,9 @@ it("TCL02 lost Trip-create response recovers the formal receipt after cold reope
   expect((await f.queue.listPending()).map((op) => op.id)).toEqual([
     saved.expense.operationResult!.operationId!,
   ]);
+  expect((await f.repo.pendingItems(saved.trip.id)).map(({ command }) => command)).toEqual([originalPlan]);
+  expect(f.sql.prepare("SELECT attempt_count FROM sync_operations WHERE id=?").get(planOperationId))
+    .toMatchObject({ attempt_count: 0 });
 });
 
 it("TCL02 retains an authoritative Ledger bootstrap that arrives before the Trip receipt", async () => {

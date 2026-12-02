@@ -54,6 +54,10 @@
   account-profile preflight. An accepted Create can recover during a profile
   outage. A submission after authoritative receipt absence still requires
   the same profile and account-generation checks and uses the original request.
+  A cold SQLite regression covers both Create wire versions using the normal
+  HTTP client. After a lost response it reads the original receipt once,
+  releases the original Expense operation and keeps the P1 intent at zero
+  dispatch attempts until its own Core path qualifies.
 - A manual P1 create with a recorded attempt and an unknown result can
   read its original Core receipt even when the participant roster is
   unavailable. A transient receipt read failure preserves the unknown result,
