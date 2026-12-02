@@ -19,6 +19,10 @@
   a status read. It animates recognition only when an owning result confirms
   processing. Regression coverage keeps repeat reads on the original Batch
   and confirms they never stage or start analysis.
+- Shared DEV Import targets refresh through the ordinary Trip catalog.
+  That catalog filters known revocations before choices are shown. The
+  structured P4 Form Assist adapter keeps validated supplier and reserved
+  category in Edit suggestions and preserves existing user-input conflicts.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

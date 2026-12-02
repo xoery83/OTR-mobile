@@ -4,6 +4,7 @@ import {
   AI_FORM_FIELD_CONTRACT,
   adviceResponse,
   outputFields,
+  rentalDetailFields,
   formRequest,
   type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
@@ -145,6 +146,16 @@ export async function readMeteredFormAdvice(
           break;
         }
       }
+    }
+    if (input.family === "P4" && input.binding.mode === "EDIT") {
+      const { supplier, reservedCategory } = rentalDetailFields;
+      const company = supplier.safeParse(candidate.fields["rental.company"]).data ??
+        supplier.safeParse(candidate.fields["agency.name"]).data;
+      const category = reservedCategory.safeParse(candidate.fields["rental.category"]).data;
+      if (company || category) values.rentalDetails = {
+        ...(company ? { supplier: company } : {}),
+        ...(category ? { reservedCategory: category } : {}),
+      };
     }
     if (input.family === "P5" && values.transportType === undefined)
       values.transportType = schema.safeParse({ transportType: candidate.subtype }).success

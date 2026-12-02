@@ -91,6 +91,37 @@ describe("metered ordinary form suggestions", () => {
     expect(t.startLocalFirst).toHaveBeenCalledOnce();
   });
 
+  it.each(["CREATE", "EDIT"] as const)("keeps structured rental fields only in the supported %s form", async (mode) => {
+    const { input, t } = fixture("P4");
+    if (mode === "CREATE") input.binding = { mode };
+    const draft = { title: "Rental", rentalDetails: { supplier: "My supplier" } };
+    await readMeteredFormAdvice(context, input, draft, t, current);
+    const manifest = t.startLocalFirst.mock.calls[0][2];
+    t.readLocalFirstExecution.mockResolvedValue({
+      state: "REVIEW_READY", taskId,
+      candidates: [{
+        candidateId: randomUUID(), kind: "P4", subtype: "RENTAL_CAR",
+        documentIds: [manifest.files[0].documentId],
+        fields: { "rental.company": "Travel Rentals", "rental.category": "Compact", "driver.name": "Synthetic driver" },
+      }],
+    });
+    const result = await readMeteredFormAdvice(context, input, draft, t, current);
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    expect(result.advice.objects[0]).toMatchObject({
+      fields: mode === "EDIT"
+        ? { title: "Travel Rentals", rentalDetails: { supplier: "Travel Rentals", reservedCategory: "Compact" } }
+        : { title: "Travel Rentals" },
+      sourceIds: ["text"],
+    });
+    if (mode === "CREATE") expect(result.advice.objects[0].fields).not.toHaveProperty("rentalDetails");
+    if (mode === "EDIT") {
+      const plan = planFormPopulation(draft, result.advice.objects[0], new Set(["rentalDetails.supplier"]));
+      expect(plan.blank.rentalDetails).toEqual({ supplier: "My supplier", reservedCategory: "Compact" });
+      expect(plan.conflicts).toContain("My supplier → Travel Rentals");
+    }
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+  });
+
   it("checks capability before source intake and preserves UNKNOWN under its original ID", async () => {
     const { input, t } = fixture("P3");
     t.localFirstFormCapability.mockResolvedValue({ available: false });
