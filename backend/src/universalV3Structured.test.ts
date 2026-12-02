@@ -293,6 +293,33 @@ it.each([
   ]);
 });
 
+it.each([
+  ["16:00", "16:00", true],
+  ["16:00", "07:00", false],
+  ["１６：００", "16:00", true],
+  ["１６：００", "07:00", false],
+  ["２４：００", "00:00", false],
+  ["午後4時", "16:00", true],
+  ["9:05 PM", "21:05", true],
+] as const)("checks explicit 24-hour time %j against %j", (quote, time, accepted) => {
+  const bytes = Buffer.from(`Museum visit\n${quote}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      fact("activity.time", time, quote),
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items.map(({ fields }) => fields)).toEqual([
+    { "activity.name": "Museum visit", ...(accepted ? { "activity.time": time } : {}) },
+  ]);
+});
+
 it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {
   const bytes = Buffer.from("接闺女，12月3日，下午4点。\n12月3日午後5時\n4 janvier à 18 heures\n");
   const source = { ...sources[0], bytes, sha256: sha(bytes) };

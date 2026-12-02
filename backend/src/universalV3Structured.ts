@@ -150,7 +150,8 @@ function supportsValue(
   if (dateBasis) return false;
   if (format === "time") {
     if (!canonicalClock.test(value)) return false;
-    return !/^\d{2}:\d{2}$/.test(quote) || quote === value;
+    const normalizedQuote = quote.normalize("NFKC");
+    return !/^\d{2}:\d{2}$/.test(normalizedQuote) || normalizedQuote === value;
   }
   if (format === "airport") return /^[A-Z]{3}$/.test(value) && quote.toUpperCase() === value;
   if (format === "flight") return quote.replace(/\s/g, "").toUpperCase() === value;

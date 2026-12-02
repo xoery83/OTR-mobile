@@ -18,6 +18,9 @@
   A contradictory date is omitted without dropping independently cited
   fields. Natural-language evidence and contextual year handling still
   use the existing structured contract.
+  Explicit ASCII and full-width 24-hour times must also match the
+  cited clock. An unsupported or conflicting clock leaves only that
+  field unset.
 - R22 P5 Form Assist keeps suggested route fields together when the
   proposed transport type or departure date conflicts with the current
   draft. Existing replace/undo controls handle the whole suggestion. A
