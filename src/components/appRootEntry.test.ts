@@ -53,7 +53,7 @@ it("preserves explicit Trip Day through the native Trip stack", () => {
   const result = RootEntry();
   expect(result.type).toBe("Redirect");
   expect(result.props.href).toEqual({
-    pathname: "/trip-home",
+    pathname: "/trip-day",
     params: { ...state.params, viewMode: "NAMED_ZONE" },
   });
 });

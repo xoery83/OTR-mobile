@@ -19,6 +19,7 @@ export function SheetScrollView({
     <View style={styles.body} {...(shortBody ? bodyDrag : undefined)}>
       <ScrollView
         ref={ref}
+        keyboardShouldPersistTaps="handled"
         {...props}
         {...dismissal}
         scrollEnabled={shortBody ? false : scrollEnabled}

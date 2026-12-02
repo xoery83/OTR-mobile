@@ -293,7 +293,7 @@ function LocalTripPhotoContent({
               onLeft={close}
               wrapActions
             />
-            <ScrollView contentContainerStyle={styles.gallery}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.gallery}>
               {content()}
             </ScrollView>
           </SafeAreaView>
