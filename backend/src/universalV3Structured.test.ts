@@ -68,6 +68,51 @@ it("retains supported facts and N:M review associations with their own evidence"
   expect(supported.tickets).toHaveLength(1);
 });
 
+it("keeps two English activities on their own sides of midnight across a year boundary", () => {
+  const bytes = Buffer.from(
+    "On December 31, 2026 at 11:30 PM, visit the synthetic QA observatory. " +
+    "On January 1, 2027 at 12:30 AM, visit the synthetic QA museum.\n",
+  );
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest,
+    files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const items = [
+    { token: "observatory", name: "visit the synthetic QA observatory",
+      date: "2026-12-31", dateQuote: "December 31, 2026", time: "23:30", timeQuote: "11:30 PM" },
+    { token: "museum", name: "visit the synthetic QA museum",
+      date: "2027-01-01", dateQuote: "January 1, 2027", time: "00:30", timeQuote: "12:30 AM" },
+  ];
+  const publication = projectUniversalV3Structured({
+    items: items.map(({ token, name, date, dateQuote, time, timeQuote }) => ({
+      token, kind: "P1", subtype: "ACTIVITY", fields: [
+        fact("activity.name", name, name),
+        fact("activity.date", date, dateQuote),
+        fact("activity.time", time, timeQuote),
+      ],
+    })),
+    bookings: [],
+    tickets: [],
+  }, inline, [source], { startDate: "2026-12-30", endDate: "2027-01-02" });
+  expect(publication.items).toHaveLength(2);
+  for (const [index, input] of items.entries()) {
+    expect(publication.items[index]).toMatchObject({
+      token: input.token,
+      fields: {
+        "activity.name": input.name,
+        "activity.date": input.date,
+        "activity.time": input.time,
+      },
+      documentIds: [inline.files[0].documentId],
+      evidence: expect.arrayContaining([
+        fact("activity.date", input.date, input.dateQuote),
+        fact("activity.time", input.time, input.timeQuote),
+      ]),
+    });
+  }
+});
+
 it("requires a proved reference for relative dates and never substitutes the server/device default", () => {
   const scoped = { ...manifest, mode: "TYPE_SCOPED" as const, family: "P1" as const };
   const document = { items: [{ token: "date", kind: "P1", subtype: "ACTIVITY", fields: [
