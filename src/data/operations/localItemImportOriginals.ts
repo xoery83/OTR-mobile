@@ -1,6 +1,7 @@
+import { getAccountGeneration } from "../auth/accountGeneration";
 import { coreCanRead } from "../../domain/trip/tripCoreV2Mutation";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
-import { matchesRetainedUniversalV3Task } from "../api/universalV3Contracts";
+import { matchesRetainedUniversalV3Task, retainableUniversalV3Task } from "../api/universalV3Contracts";
 import {
   assertAccountRequestContext,
   type AccountRequestContext,
@@ -363,15 +364,20 @@ export async function localItemImportOriginals(
       const { createUniversalImportTransport } =
         await import("../api/universalImportTransport");
       const transport = createUniversalImportTransport(requireAdoptedUserId, { baseUrl });
-      const { readImportSubmission } = await import("../repositories/importSubmissionRepository");
-      const [capability, submission] = await Promise.all([
-        transport.localFirstCapability(scope, batchId),
-        readImportSubmission(model),
-      ]);
+      const { readImportSubmission, retainImportTaskObservation } =
+        await import("../repositories/importSubmissionRepository");
+      const capability = await transport.localFirstCapability(scope, batchId);
+      const submission = await readImportSubmission(model);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const execution = capability.localFirst &&
         matchesRetainedUniversalV3Task(submission?.analysisTask, capability.existing)
         ? capability.existing : null;
+      if (submission && execution && retainableUniversalV3Task(execution)) {
+        await retainImportTaskObservation(model, execution, () => {
+          if (scope.generation !== getAccountGeneration()) throw Error("DOCUMENTS_SCOPE_MISMATCH");
+        });
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+      }
       if (execution?.state !== "REVIEW_READY") {
         const prior = new Set(previousResultIds);
         const snapshot = prior.size && execution ? await repository.acceptedSnapshot(scope) : null;

@@ -92,6 +92,7 @@ export function useUniversalCapture(
   >(null);
   const localFirstState = useRef<UniversalV3ExecutionStatus | null>(null);
   const originalTask = useRef<UniversalV3RetainedTask | undefined>(undefined);
+  const taskWriteUnconfirmed = useRef(false);
   const retainedLegacy = useRef(false);
   const consumer = useRef<ReturnType<typeof createUniversalCaptureConsumer> | null>(null);
   const scopeCurrent = () =>
@@ -113,13 +114,25 @@ export function useUniversalCapture(
   async function rememberOriginalTask(state: UniversalV3ExecutionStatus | null, hasSubmission: boolean) {
     const observed = retainableUniversalV3Task(state);
     if (!observed || !state) return;
-    originalTask.current = observed;
-    if (!hasSubmission) return;
-    const { retainImportTaskObservation } =
-      await import("@/data/repositories/importSubmissionRepository");
-    await retainImportTaskObservation(model, state, () => {
-      if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
-    });
+    if (hasSubmission) {
+      const { retainImportTaskObservation } =
+        await import("@/data/repositories/importSubmissionRepository");
+      try {
+        await retainImportTaskObservation(model, state, () => {
+          if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
+        });
+      } catch (error) {
+        if (current()) {
+          taskWriteUnconfirmed.current = true;
+          localFirstTransport.current = null;
+        }
+        throw error;
+      }
+    }
+    if (current()) {
+      originalTask.current = observed;
+      taskWriteUnconfirmed.current = false;
+    }
   }
 
   async function run(execute: boolean) {
@@ -184,7 +197,7 @@ export function useUniversalCapture(
           if (!current()) return;
           originalTask.current ??= pinned?.analysisTask;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
-          if (!legacyTaskObserved && !capability.existing && !originalTask.current) {
+          if (!legacyTaskObserved && !capability.existing && !originalTask.current && !taskWriteUnconfirmed.current) {
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
               if (!localFirstEnabled || !capability.localFirst) {
                 setAnalysisPath("LOCAL_FIRST");
@@ -207,7 +220,7 @@ export function useUniversalCapture(
             }
           }
           const selected = !legacyTaskObserved &&
-            (Boolean(originalTask.current || capability.existing) || (localFirstEnabled && capability.localFirst));
+            (Boolean(originalTask.current || taskWriteUnconfirmed.current || capability.existing) || (localFirstEnabled && capability.localFirst));
           // A modern server's closed admission is not legacy preparation authority.
           // Recheck the same Batch on a later action, while still reading existing legacy history.
           // If both routes now have retained state, keep the first bound Task read-only.
@@ -243,10 +256,11 @@ export function useUniversalCapture(
           };
           let stageFailure: ApiClientError | undefined;
           let stage = localFirstState.current?.state;
-          if (execute && originalTask.current &&
+          if (execute && (originalTask.current || taskWriteUnconfirmed.current) &&
               (!stage || stage === "WAITING_INPUT" || stage === "NEEDS_ACTION")) {
             const proof = await readOriginal();
             if (!current()) return;
+            if (taskWriteUnconfirmed.current) throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
             localFirstState.current = proof;
             setLocalFirst(proof);
             stage = proof?.state;

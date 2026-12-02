@@ -1116,3 +1116,45 @@ it("keeps an original UNKNOWN Task bound after cold remount and refuses a taskle
     expect.any(Function),
   );
 });
+
+it("rechecks the durable pin after another reader wins before local persistence", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const original = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  const other = { state: "PROCESSING", taskId: "other-v3-task" };
+  h.readSubmission.mockResolvedValueOnce({ analysisOwner: "LOCAL_FIRST" })
+    .mockResolvedValue({ analysisOwner: "LOCAL_FIRST", analysisTask: original });
+  h.retainTask.mockRejectedValueOnce(Error("IMPORT_SUBMISSION_TASK_MISMATCH"));
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: other }),
+    readLocalFirstExecution: vi.fn().mockResolvedValue(original),
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("pinned-original").unavailable).toBe(true);
+  await Harness("pinned-original").start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.readSubmission).toHaveBeenCalledTimes(2);
+  expect(Harness("pinned-original").localFirst).toEqual(original);
+});
+
+it("does not stage a taskless response when the first observation could not be written", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const original = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST" });
+  h.retainTask.mockRejectedValueOnce(Error("IMPORT_SUBMISSION_WRITE"));
+  h.transport.mockReturnValue({
+    localFirstCapability: vi.fn()
+      .mockResolvedValueOnce({ localFirst: true, existing: original })
+      .mockResolvedValue({ localFirst: true, existing: null }),
+    readLocalFirstExecution: vi.fn()
+      .mockResolvedValueOnce({ state: "NEEDS_ACTION" })
+      .mockResolvedValue(original),
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  await Harness("pinned-original").start();
+  expect(Harness("pinned-original").unavailable).toBe(true);
+  await Harness("pinned-original").start();
+  expect(Harness("pinned-original").localFirst).toEqual(original);
+  expect(h.stageV3).not.toHaveBeenCalled();
+});

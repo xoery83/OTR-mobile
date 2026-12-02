@@ -12,6 +12,7 @@ import type {
 
 import {
   matchesRetainedUniversalV3Task,
+  retainableUniversalV3Task,
   type UniversalV3ExecutionStatus,
 } from "../api/universalV3Contracts";
 import {
@@ -200,13 +201,22 @@ export async function readDefaultUniversalActivities(
       execution: async (context, job) => {
         const batchId = job.batch.batchId;
         const capability = await transport.localFirstCapability(context, batchId);
-        const { readImportSubmission } = await import("../repositories/importSubmissionRepository");
+        const { readImportSubmission, retainImportTaskObservation } =
+          await import("../repositories/importSubmissionRepository");
         if (!isCurrent()) return undefined;
         const pinned = await readImportSubmission(job);
         await assertAccountRequestContext(context, requireActiveUserId);
         if (!isCurrent() || !matchesRetainedUniversalV3Task(pinned?.analysisTask, capability.existing))
           return undefined;
-        if (capability.existing) return capability.existing;
+        if (capability.existing) {
+          if (pinned && retainableUniversalV3Task(capability.existing)) {
+            await retainImportTaskObservation(job, capability.existing, () => {
+              if (!isCurrent() || context.generation !== getAccountGeneration())
+                throw Error("UNIVERSAL_ACTIVITY_STALE");
+            });
+          }
+          return capability.existing;
+        }
         // A missing V3 route permits Legacy history only for a Batch without a V3 owner pin.
         if (pinned?.analysisOwner !== "LOCAL_FIRST") legacyIds.add(batchId);
         return undefined;

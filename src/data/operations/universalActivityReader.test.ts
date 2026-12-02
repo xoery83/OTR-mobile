@@ -14,12 +14,14 @@ const adapter = vi.hoisted(() => ({
   capability: vi.fn(),
   create: vi.fn(),
   readSubmission: vi.fn().mockResolvedValue(null),
+  retainTask: vi.fn(),
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: adapter.account }));
 vi.mock("../repositories/importSubmissionRepository", () => ({
   readImportSubmission: adapter.readSubmission,
+  retainImportTaskObservation: adapter.retainTask,
 }));
 vi.mock("../api/universalImportTransport", () => ({
   createUniversalImportTransport: () =>
@@ -606,6 +608,31 @@ it.each([false, true])("keeps the pinned V3 history separate from Legacy when th
     );
   } finally {
     adapter.readSubmission.mockReset().mockResolvedValue(null);
+    vi.unstubAllEnvs();
+  }
+});
+
+it("binds the first trusted Activity observation before it is exposed", async () => {
+  const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+  const [job] = fixture().jobs;
+  const observed = { state: "OUTCOME_UNKNOWN", taskId: randomUUID() };
+  let submission: Record<string, unknown> = { analysisOwner: "LOCAL_FIRST" };
+  adapter.account.mockResolvedValue(job.batch.accountId);
+  adapter.capability.mockResolvedValue({ localFirst: true, existing: observed });
+  adapter.readSubmission.mockImplementation(async () => submission);
+  adapter.retainTask.mockImplementation(async (_job, state) => {
+    submission = { ...submission, analysisTask: state };
+    return submission;
+  });
+  const observe = vi.fn();
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+  try {
+    await readDefaultUniversalActivities([job], () => true, undefined, undefined, observe);
+    expect(observe).toHaveBeenCalledOnce();
+    expect(submission.analysisTask).toEqual(observed);
+  } finally {
+    adapter.readSubmission.mockReset().mockResolvedValue(null);
+    adapter.retainTask.mockReset();
     vi.unstubAllEnvs();
   }
 });

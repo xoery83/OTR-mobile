@@ -17,8 +17,9 @@
   Same-store Legacy and V3 Import ownership is fenced. Personal Payment
   retains the original first-dispatch bytes and uses the existing Ledger
   receipt endpoint. PR #89 is integrated in Main.
-  Shared DEV device acceptance, the exact Hh/Kk outcomes and the standalone
-  Legacy Import reader remain open. See
+  Shared DEV device acceptance on a new synthetic Trip and the standalone
+  Legacy Import reader remain open. Historical Hh/Kk repair is outside the
+  acceptance scope. See
   [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
 - Main PR #91 keeps consecutive P1/P6 saves local and records each exact
   predicted predecessor in the existing queue. A positive Core receipt for the
