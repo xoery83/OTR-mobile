@@ -91,16 +91,22 @@ function supportsValue(
     return !dateBasis && format === "quantity" && (!/^\d+$/.test(quote) || Number(quote) === value);
   if (typeof value !== "string") {
     if (dateBasis || format !== "money") return false;
-    const parts = quote.split(/\s+/);
-    if (!parts.includes(value.currency)) return false;
-    // Always check simple decimals mechanically. Localized quotes remain a
-    // suggestion and still require an explicit unambiguous currency code.
-    const amount = parts.find((part) => part !== value.currency);
-    const decimal = parts.length === 2 && /^(\d{1,16})(?:\.(\d{1,4}))?$/.exec(amount ?? "");
-    if (!decimal) return /\d/.test(quote);
-    const fraction = decimal[2] ?? "";
+    const amount = quote.replace(/[\p{Zs}\t]+/gu, " ");
+    const prefix = value.currency + " ";
+    const suffix = " " + value.currency;
+    const numericText = amount.startsWith(prefix) ? amount.slice(prefix.length)
+      : amount.endsWith(suffix) ? amount.slice(0, -suffix.length) : "";
+    // A lone separator followed by three digits could denote grouping.
+    const simple = /^(\d{1,16})(?:[.,](\d{1,4}))?$/.exec(numericText);
+    const commaGrouped = /^(\d{1,3}(?:,\d{3})+)\.(\d{1,4})$/.exec(numericText);
+    const dotGrouped = /^(\d{1,3}(?:\.\d{3})+),(\d{1,4})$/.exec(numericText);
+    const spaceGrouped = /^(\d{1,3}(?: \d{3})+)(?:[.,](\d{1,4}))?$/.exec(numericText);
+    const grouped = commaGrouped ?? dotGrouped ?? spaceGrouped;
+    const whole = grouped?.[1].replace(/[., ]/g, "") ?? simple?.[1];
+    const fraction = grouped?.[2] ?? simple?.[2] ?? "";
+    if (!whole || whole.length > 16 || (!grouped && fraction.length === 3 && whole.length <= 3)) return false;
     return fraction.length <= value.scale &&
-      BigInt(decimal[1] + fraction.padEnd(value.scale, "0")) === BigInt(value.minor);
+      BigInt(whole + fraction.padEnd(value.scale, "0")) === BigInt(value.minor);
   }
   if (format === "money") return false;
   if (format === "date") {
@@ -190,6 +196,15 @@ export function projectUniversalV3Structured(
         const end = pos + evidence.quote.length;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
+        if (format === "money") {
+          const before = text.slice(0, pos);
+          const after = text.slice(end);
+          const signed = /[+\-−＋－][\p{Zs}\t]*$/u.test(before);
+          const parenthesized = /\([\p{Zs}\t]*$/u.test(before) && /^[\p{Zs}\t]*\)/u.test(after);
+          const cutStart = /^\d/.test(evidence.quote) && /(?:[.,]|\d[\p{Zs}\t])$/u.test(before);
+          const cutEnd = /\d$/.test(evidence.quote) && /^(?:[.,]\d|[\p{Zs}\t]\d{3}(?!\d))/u.test(after);
+          if (signed || parenthesized || cutStart || cutEnd) return false;
+        }
       }
       const inlineReference = manifest.relativeDateInputId === manifest.files[evidence.input].fileId &&
         source.mime === "text/plain" ? relativeIntentReference : undefined;

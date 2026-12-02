@@ -68,6 +68,56 @@ it("retains supported facts and N:M review associations with their own evidence"
   expect(supported.tickets).toHaveLength(1);
 });
 
+it.each([
+  ["NZD 12.34", "NZD 12.34", 1234, "NZD", true],
+  ["NZD 12.34", "NZD 12.34", 9999, "NZD", false],
+  ["NZD -12.34", "NZD -12.34", 1234, "NZD", false],
+  ["-NZD 12.34", "NZD 12.34", 1234, "NZD", false],
+  ["- NZD 12.34", "NZD 12.34", 1234, "NZD", false],
+  ["-12.34 NZD", "12.34 NZD", 1234, "NZD", false],
+  ["NZD 12.34", "NZD 12", 1200, "NZD", false],
+  ["(NZD 12.34)", "NZD 12.34", 1234, "NZD", false],
+  ["( NZD 12.34 )", "NZD 12.34", 1234, "NZD", false],
+  ["Total: NZD 12.34.", "NZD 12.34", 1234, "NZD", true],
+  ["NZD 12.34 USD 57.00", "NZD 12.34 USD 57.00", 9999, "NZD", false],
+  ["EUR 12,34", "EUR 12,34", 1234, "EUR", true],
+  ["EUR 12,34", "EUR 12,34", 9999, "EUR", false],
+  ["12,34 EUR", "12,34 EUR", 1234, "EUR", true],
+  ["EUR 12,345", "EUR 12,345", 1234500, "EUR", false],
+  ["EUR 12.345", "EUR 12.345", 1234, "EUR", false],
+  ["EUR 12", "EUR 12", 1200, "EUR", true],
+  ["NZD 12.34", "NZD 12.34", 1234, "EUR", false],
+  ["EUR 1 234,56", "EUR 1 234,56", 123456, "EUR", true],
+  ["EUR 1 234,56", "EUR 1", 100, "EUR", false],
+  ["1 234,56 EUR", "234,56 EUR", 23456, "EUR", false],
+  ["1.234,56 EUR", "1.234,56 EUR", 123456, "EUR", true],
+  ["NZD 1,234.56", "NZD 1,234.56", 123456, "NZD", true],
+  ["NZD 1,234.56", "NZD 1,234.56", 1234, "NZD", false],
+  ["EUR 12\n34", "EUR 12\n34", 1234, "EUR", false],
+] as const)("checks the booking amount in %j with quoted evidence %j", (sourceText, quote, minor, currency, accepted) => {
+  const bytes = Buffer.from(`Harbor Hotel\nHarbor Desk\nREF321\n${sourceText}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "hotel", kind: "P3", subtype: "ACCOMMODATION", fields: [
+      fact("property.name", "Harbor Hotel", "Harbor Hotel"),
+    ] }],
+    bookings: [{ items: ["hotel"], fields: [
+      fact("booking.supplier", "Harbor Desk", "Harbor Desk"),
+      fact("booking.reference", "REF321", "REF321"),
+      fact("booking.amount", { minor, currency, scale: 2 }, quote),
+    ] }],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items).toHaveLength(1);
+  expect(publication.bookings).toHaveLength(1);
+  expect(publication.bookings[0].evidence.map(({ path }) => path)).toEqual([
+    "booking.supplier", "booking.reference", ...(accepted ? ["booking.amount"] : []),
+  ]);
+});
+
 it("keeps two English activities on their own sides of midnight across a year boundary", () => {
   const bytes = Buffer.from(
     "On December 31, 2026 at 11:30 PM, visit the synthetic QA observatory. " +

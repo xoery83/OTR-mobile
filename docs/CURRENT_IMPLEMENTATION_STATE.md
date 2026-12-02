@@ -1,5 +1,14 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- The R23 Backend checks each advisory booking amount against one explicit
+  currency and a supported numeric literal. It accepts unambiguous decimal
+  and grouped values, and omits ambiguous or contradictory amounts without
+  dropping the booking reference or the associated itinerary item. Text
+  citations cannot omit an adjacent sign or part of a grouped amount. The
+  Provider request profile, current approved Capture and stored publications
+  keep their original identities. The candidate needs routine deployment
+  and real Shared DEV verification.
+
 - R08: the original Shared DEV revocation is independently verified at
   access revision 7. The same Native recipient retained that marker through
   simulator cold restart. My Trips hid the affected Trip, and the existing
