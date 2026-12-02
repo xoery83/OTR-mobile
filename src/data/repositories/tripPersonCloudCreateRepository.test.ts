@@ -24,7 +24,7 @@ import { createTripPersonRepository } from "./tripPersonRepository";
 import {
   createTripPersonCloudCreateRepository,
   saveAuthoredTripTraveler,
-  savePendingTripTraveler,
+  saveLocalCreatorTripTraveler,
   saveServerParentTripTraveler,
   readServerParentPeopleContext,
 } from "./tripPersonCloudCreateRepository";
@@ -781,13 +781,13 @@ it("offers the new Trip creator local Add and keeps the dependent original opera
   });
   const { operationId, personId, displayName } = f.authored("Offline traveler");
   const input = { operationId, personId, displayName };
-  const first = await savePendingTripTraveler(scope, input);
+  const first = await saveLocalCreatorTripTraveler(scope, input);
   expect(first.request).toMatchObject({ version: 1, tripCreateOperationId: f.create });
   expect(createClient).not.toHaveBeenCalled();
   expect(refreshTrip).not.toHaveBeenCalled();
   expect(parentRead).not.toHaveBeenCalled();
   f.reopen();
-  expect(await savePendingTripTraveler(scope, input)).toEqual(first);
+  expect(await saveLocalCreatorTripTraveler(scope, input)).toEqual(first);
   expect(f.sql.prepare(
     "SELECT status,attempt_count,dependency_operation_id FROM sync_operations WHERE id=?"
   ).get(operationId)).toMatchObject({
@@ -801,8 +801,46 @@ it("offers the new Trip creator local Add and keeps the dependent original opera
   f.sql.prepare("UPDATE sync_operations SET status='FAILED' WHERE id=?").run(f.create);
   expect((await setup.read(f.trip)).members).not.toHaveProperty("canAddTravelersOffline");
   const second = f.authored("Never queued");
-  await expect(savePendingTripTraveler(scope, second)).rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
+  await expect(saveLocalCreatorTripTraveler(scope, second)).rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
   expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
+});
+
+it("lets the locally bound Owner save the first traveler offline after Trip acceptance", async () => {
+  const f = await fixture();
+  await f.trips.acceptCreate({
+    actorAccountId: f.account,
+    tripId: f.trip,
+    operationId: f.create,
+    ownerPersonId: randomUUID(),
+    coreEpoch: randomUUID(),
+    coreRevision: 1,
+    coreAccessRevision: 1,
+    name: "New authored Trip",
+    destination: null,
+    startDate: null,
+    endDate: null,
+    formatVersion: 2,
+    destinations: [],
+    metadataRevision: 0,
+  });
+  f.reopen();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  const setup = await createTripPreparationSetupRepository(f.db, f.readAccount)
+    .read(f.trip, { refreshTravelerAuthority: true });
+  expect(setup.members).toMatchObject({ state: "AVAILABLE", canAddTravelersOffline: true });
+  const input = f.authored("Offline after acceptance");
+  const saved = await saveLocalCreatorTripTraveler(setup.context, input);
+  expect(saved.request).toMatchObject({
+    operationId: input.operationId,
+    version: 1,
+    tripCreateOperationId: f.create,
+  });
+  expect(createClient).not.toHaveBeenCalled();
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(refreshTrip).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT dependency_operation_id,attempt_count FROM sync_operations WHERE id=?")
+    .get(input.operationId)).toMatchObject({ dependency_operation_id: f.create, attempt_count: 0 });
 });
 
 it("withdraws local Add when the pending creator's Trip access is revoked", async () => {
@@ -816,7 +854,7 @@ it("withdraws local Add when the pending creator's Trip access is revoked", asyn
   const setup = await createTripPreparationSetupRepository(f.db, f.readAccount).read(f.trip);
   expect(setup.members).not.toHaveProperty("canAddTravelersOffline");
   const input = f.authored();
-  await expect(savePendingTripTraveler(scope, input)).rejects.toThrow("PERSON_PENDING_PARENT_REQUIRED");
+  await expect(saveLocalCreatorTripTraveler(scope, input)).rejects.toThrow("PERSON_LOCAL_PARENT_REQUIRED");
   expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(input.operationId)).toBeUndefined();
 });
 
