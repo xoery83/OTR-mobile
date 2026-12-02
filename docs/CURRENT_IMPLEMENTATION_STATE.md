@@ -50,7 +50,11 @@
   expose the V3 capability. A missing or mismatched observation cannot
   replace a known V3 operation. A known processing Task can continue only
   after a current pre-attempt read binds that exact Task. Older clients
-  retain their existing execution response shape.
+  retain their existing execution response shape. The existing local
+  submission record retains an observed Task ID and whether its outcome
+  was unknown or published. Progress, Activity and Results enforce that
+  binding after restart. Historical batches without a submission record keep
+  their read path without acquiring a new submission.
 - The R23 Backend checks each advisory booking amount against one explicit
   currency and a supported numeric literal. It accepts unambiguous decimal
   and grouped values, and omits ambiguous or contradictory amounts without

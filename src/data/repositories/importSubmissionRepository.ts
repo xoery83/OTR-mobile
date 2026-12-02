@@ -10,7 +10,13 @@ import {
   withAccountApplyGate,
   type AccountScope,
 } from "../auth/accountRequestContext";
-import { universalV3Candidate } from "../api/universalV3Contracts";
+import {
+  matchesRetainedUniversalV3Task,
+  retainableUniversalV3Task,
+  universalV3Candidate,
+  universalV3RetainedTask,
+  type UniversalV3ExecutionStatus,
+} from "../api/universalV3Contracts";
 
 const decision = z.discriminatedUnion("action", [
   z.object({ action: z.literal("NEW") }),
@@ -27,6 +33,7 @@ const submissionFields = {
   confirmBeforeSave: z.boolean(),
   confirmed: z.boolean(),
   analysisOwner: z.literal("LOCAL_FIRST").optional(),
+  analysisTask: universalV3RetainedTask.optional(),
   resolutions: z
     .record(
       z.uuid(),
@@ -205,11 +212,16 @@ async function editImportSubmission(
   model: CaptureJobReadModel,
   edit: (prior: ImportSubmission) => ImportSubmission,
   account: AccountScope,
+  observingOriginalTask = false,
 ) {
   const { file, directory } = await location(model);
   const prior = await readImportSubmission(model);
   if (!prior) throw Error("IMPORT_SUBMISSION_MISSING");
-  const next = importSubmissionSchema.parse(edit(prior));
+  const priorTaskId = prior.analysisTask?.taskId;
+  const priorTaskState = prior.analysisTask?.state;
+  const edited = edit(prior);
+  if (observingOriginalTask && edited === prior) return prior;
+  const next = importSubmissionSchema.parse(edited);
   if (
     next.accountId !== prior.accountId ||
     next.tripId !== prior.tripId ||
@@ -217,6 +229,10 @@ async function editImportSubmission(
     next.confirmBeforeSave !== prior.confirmBeforeSave ||
     next.version !== prior.version ||
     next.analysisOwner !== prior.analysisOwner ||
+    (!observingOriginalTask && (
+      next.analysisTask?.taskId !== priorTaskId ||
+      next.analysisTask?.state !== priorTaskState
+    )) ||
     (prior.confirmed && !next.confirmed)
   )
     throw Error("IMPORT_SUBMISSION_SCOPE");
@@ -263,4 +279,22 @@ export function updateImportSubmission(
   edit: (prior: ImportSubmission) => ImportSubmission,
 ) {
   return queueImportSubmissionMutation(model, (account) => editImportSubmission(model, edit, account));
+}
+
+export function retainImportTaskObservation(
+  model: CaptureJobReadModel,
+  observed: UniversalV3ExecutionStatus,
+  assertCurrent: () => void,
+) {
+  return queueImportSubmissionMutation(model, (account) =>
+    editImportSubmission(model, (prior) => {
+      assertCurrent();
+      if (!matchesRetainedUniversalV3Task(prior.analysisTask, observed))
+        throw Error("IMPORT_SUBMISSION_TASK_MISMATCH");
+      const analysisTask = retainableUniversalV3Task(observed);
+      if (!analysisTask || (analysisTask.taskId === prior.analysisTask?.taskId &&
+          analysisTask.state === prior.analysisTask.state)) return prior;
+      return { ...prior, analysisTask };
+    }, account, true),
+  );
 }

@@ -10,7 +10,10 @@ import type {
   UniversalImportResult,
 } from "../api/universalImportContracts";
 
-import type { UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
+import {
+  matchesRetainedUniversalV3Task,
+  type UniversalV3ExecutionStatus,
+} from "../api/universalV3Contracts";
 import {
   projectUniversalV3Activity,
   readRetainedUniversalV3Results,
@@ -197,13 +200,15 @@ export async function readDefaultUniversalActivities(
       execution: async (context, job) => {
         const batchId = job.batch.batchId;
         const capability = await transport.localFirstCapability(context, batchId);
-        if (capability.existing) return capability.existing;
         const { readImportSubmission } = await import("../repositories/importSubmissionRepository");
         if (!isCurrent()) return undefined;
         const pinned = await readImportSubmission(job);
         await assertAccountRequestContext(context, requireActiveUserId);
+        if (!isCurrent() || !matchesRetainedUniversalV3Task(pinned?.analysisTask, capability.existing))
+          return undefined;
+        if (capability.existing) return capability.existing;
         // A missing V3 route permits Legacy history only for a Batch without a V3 owner pin.
-        if (isCurrent() && pinned?.analysisOwner !== "LOCAL_FIRST") legacyIds.add(batchId);
+        if (pinned?.analysisOwner !== "LOCAL_FIRST") legacyIds.add(batchId);
         return undefined;
       },
       saves: async (job, result) => {
