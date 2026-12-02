@@ -2,9 +2,11 @@
 
 ## Client integration
 
-The existing V3 intake manifest accepts optional `requestTimeZone` (IANA or UTC).
+The client sends the optional `X-OTR-Import-Time-Zone` header (IANA or UTC).
 For one inline text note submitted by the ordinary Universal Capture composer,
-also set `relativeDateInputId` to its existing `fileId`. The Backend accepts
+send its existing `fileId` in `X-OTR-Import-Relative-Input`. The compatible
+backend also accepts earlier manifest fields `requestTimeZone` and
+`relativeDateInputId`. The Backend accepts
 this combination only for a single `text/plain` file in Universal mode with a
 valid zone. Leave the marker absent for file uploads, PDF, images, mixed batches
 and Form Assist. The marker describes intent context and carries no authority.

@@ -42,6 +42,7 @@ import {
   type V3ResultOperation,
 } from "@/data/operations/universalV3Activity";
 import { UniversalV3ResultPresentation } from "./UniversalV3ResultPresentation";
+import { ImportProgressSteps } from "./ImportProgressSteps";
 import { AppIcon } from "@/components/AppIcon";
 import type { RelatedImportActivity } from "./importSheetNavigation";
 
@@ -153,6 +154,9 @@ export function UniversalCaptureResults({
     );
   }
   if (state.localFirstSelected === null) {
+    if (!historical && process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true") {
+      return <ImportProgressSteps completed={1} paused={state.unavailable} />;
+    }
     return (
       <UiSection title={t("capture.activityStatus.activity")}>
         <UiText accessibilityLiveRegion="polite">
@@ -180,6 +184,7 @@ export function UniversalCaptureResults({
           model={model}
           execution={state.localFirst}
           readOnly={state.localFirstReadOnly}
+          checkingStatus={state.busy}
           onDone={onDone}
           onHistoryChange={onHistoryChange}
           onOpenReview={onOpenReview}
@@ -191,7 +196,7 @@ export function UniversalCaptureResults({
           formatUnavailable={state.formatUnavailable}
           isCurrent={isCurrent}
         />
-        {processingDetails || state.unavailable || unknown ? (
+        {processingDetails || (historical && (state.unavailable || unknown)) ? (
           <UiSection title={t("capture.activityStatus.analysis")}>
             <UiButton
               label={t("capture.ai.check")}
@@ -223,6 +228,7 @@ export function UniversalV3Activity({
   model,
   execution,
   readOnly = false,
+  checkingStatus = false,
   unavailable,
   formatUnavailable,
   isCurrent,
@@ -240,6 +246,7 @@ export function UniversalV3Activity({
   model: CaptureJobReadModel;
   execution: UniversalV3ExecutionStatus | null;
   readOnly?: boolean;
+  checkingStatus?: boolean;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   unavailable: boolean;
   formatUnavailable: boolean;
@@ -396,6 +403,8 @@ export function UniversalV3Activity({
       resultReady={!!result}
       steps={!readOnly}
       state={progressState}
+      checkingStatus={checkingStatus}
+      statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}
       reviewCount={reviewCount}

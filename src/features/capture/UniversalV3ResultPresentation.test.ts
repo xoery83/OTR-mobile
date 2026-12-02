@@ -11,6 +11,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   View: "div",
+  ActivityIndicator: () => createElement("span", {}, "loading-spinner"),
   Pressable: "button",
   StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 },
 }));
@@ -128,19 +129,31 @@ it("rejected original operation opens only its recovery details, not semantic Re
   h.buttons.get(t("capture.ux.reconcile")).onPress();
   expect(reconcile).toHaveBeenCalledOnce();
 });
-it("UX-C2 Processing uses Close without cancelling work", () => {
-  const close = vi.fn();
-  renderToStaticMarkup(
+it("shows only the numbered steps and active spinner during live recognition", () => {
+  const html = renderToStaticMarkup(
     createElement(UniversalV3ResultPresentation, {
       ...base,
       resultReady: false,
+      steps: true,
       state: "analyzing",
-      onDone: close,
+      reviewCount: 0,
+      onDone: vi.fn(),
     }),
   );
+  expect(html).toContain(t("capture.steps.current"));
+  expect(html).toContain("loading-spinner");
+  expect(html).not.toContain(t("capture.activityStatus.analyzing"));
+  expect(html).not.toContain(t("capture.progress.closeHint"));
+  expect(h.buttons.has(t("common.close"))).toBe(false);
   expect(h.buttons.has(t("common.done"))).toBe(false);
-  h.buttons.get(t("common.close")).onPress();
-  expect(close).toHaveBeenCalledOnce();
+});
+it("shows a waiting step without a spinner before recognition starts", () => {
+  const html = renderToStaticMarkup(createElement(UniversalV3ResultPresentation, {
+    ...base, resultReady: false, steps: true, state: "waiting", reviewCount: 0,
+  }));
+  expect(html).toContain(t("capture.steps.next"));
+  expect(html).not.toContain("loading-spinner");
+  expect(html).not.toContain(t("capture.activityStatus.waiting"));
 });
 
 vi.mock("./ImportActivityList", () => ({ ImportActivityList: () => null }));

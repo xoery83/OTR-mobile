@@ -13,14 +13,28 @@ Beta/TestFlight remains NO GO.
 
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 
-The Native integration candidate shares the DeepSeek prompt and typed field rules,
+PR #79 is integrated at Main `48afcdca`. It shares the DeepSeek prompt and typed field rules,
 keeps localized evidence, and freezes version, Trip dates and eligible
 inline-note context at intake. Existing material uploads, in-flight Tasks and
 original receipt identities remain recoverable through the versioned read and
-resume paths. Main integration and real DEV provider validation are pending.
+resume paths. Real DEV provider validation is pending.
 The paired SQL/runtime release still needs its installed definition and
 deployment authority checks. See the
 [handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
+
+## Pure-text Import follow-up · 2 December 2026 NZDT
+
+QA iPhone remains on Build 736. Shared DEV still serves the prior Capture
+runtime. The follow-up client preserves the old intake JSON shape and moves
+optional interpretation context to headers. Activity retains the last scoped
+observation during a refresh. The compact progress sheet uses the same four
+steps for Guests and Accounts, with a spinner on running steps and a sign-in
+state after verified Guest intake. The sheet header owns dismissal.
+
+Dedicated simulator QA verified Guest Chinese and English intake and local
+recovery. Signed-in recognition, Review, Add and verified Cloud readback
+remain pending after the paired Shared DEV runtime release. The 18:40 iPhone
+batch has one published analysis; the 18:41 batch has no recorded server task.
 
 ## Import single-plan review · 2 December 2026 NZDT
 

@@ -69,6 +69,7 @@ vi.mock("@/data/operations/universalV3Review", async (original) => ({
   openUniversalV3Review: h.open,
 }));
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
   View: "div",
   Pressable: "button",
   StyleSheet: { create: (v: unknown) => v },

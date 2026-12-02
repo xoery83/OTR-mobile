@@ -23,6 +23,8 @@ export function UniversalV3ResultPresentation({
   model,
   resultReady,
   steps = false,
+  checkingStatus = false,
+  statusUnavailable = false,
   state,
   results,
   operations,
@@ -43,6 +45,8 @@ export function UniversalV3ResultPresentation({
   model: CaptureJobReadModel;
   resultReady: boolean;
   steps?: boolean;
+  checkingStatus?: boolean;
+  statusUnavailable?: boolean;
   state: ReturnType<
     typeof import("@/data/operations/universalV3Activity").projectUniversalV3Activity
   >["state"];
@@ -86,6 +90,7 @@ export function UniversalV3ResultPresentation({
     state === "uncertain" || results.some((item) => item.state === "unknown");
   const needsReview = reviewCount > 0 && !uncertain && state !== "checking" && state !== "applying";
   const canAddManually = state === "empty" || failed.length > 0;
+  const stepsOnly = steps && !resultReady && (state === "waiting" || state === "analyzing");
   const statusLabel = uncertain
     ? "capture.activityStatus.uncertain"
     : needsReview && !saved.length
@@ -97,9 +102,10 @@ export function UniversalV3ResultPresentation({
     <View style={styles.body}>
       {steps ? <ImportProgressSteps
         completed={state === "complete" ? 4 : state === "applying" || state === "association" || state === "confirmation" ? 3 : resultReady ? 2 : 1}
-        paused={uncertain || needsReview || state === "confirmation" || state === "empty" || state === "attention"}
+        paused={statusUnavailable || uncertain || needsReview || state === "confirmation" || state === "empty" || state === "attention"}
+        waiting={(state === "waiting" || state === "association") && !checkingStatus}
       /> : null}
-      <View
+      {!stepsOnly ? <View
         style={[
           styles.summary,
           {
@@ -150,7 +156,7 @@ export function UniversalV3ResultPresentation({
             <UiText style={styles.meta}>{t("capture.progress.closeHint")}</UiText>
           )}
         </View>
-      </View>
+      </View> : null}
       {history ? (
         <View style={styles.timeline}>
           <TimelineRow label={t("capture.ux.submitted")} at={model.batch.createdAt} />
@@ -379,7 +385,7 @@ export function UniversalV3ResultPresentation({
           ) : null}
         </>
       ) : null}
-      {onDone ? (
+      {onDone && !steps ? (
         <UiButton
           variant="text"
           label={t("common.close")}

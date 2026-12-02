@@ -1,7 +1,10 @@
 ## Universal Import V3 interpretation profile
 
-Optional `requestTimeZone` freezes the request's IANA zone. Universal Capture may
-also identify one explicit inline text note by its existing `relativeDateInputId`.
+Use the optional `X-OTR-Import-Time-Zone` header for the request's IANA zone.
+Universal Capture may specify the existing file ID of one explicit inline text
+note with `X-OTR-Import-Relative-Input`. New clients preserve the original JSON
+body shape. The backend also accepts valid advisory fields from older clients'
+JSON bodies and rejects conflicting body/header values before creating intake.
 The first accepted intake freezes both context and the server-owned profile.
 Existing Tasks and waiting intakes retain their recorded profile and original
 request identity. Structured advice stays on the existing V3 candidate DTO,
