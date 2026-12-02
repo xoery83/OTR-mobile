@@ -18,6 +18,11 @@
   A contradictory date is omitted without dropping independently cited
   fields. Natural-language evidence and contextual year handling still
   use the existing structured contract.
+- R22 P5 Form Assist keeps suggested route fields together when the
+  proposed transport type or departure date conflicts with the current
+  draft. Existing replace/undo controls handle the whole suggestion. A
+  compatible suggestion still fills blanks, including an untouched
+  Create transport-type default.
 
 - R08: the original Shared DEV revocation is independently verified at
   access revision 7. The same Native recipient retained that marker through

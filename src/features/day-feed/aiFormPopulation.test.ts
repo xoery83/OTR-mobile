@@ -146,3 +146,32 @@ it("replaces an untouched P5 Create default only with an observed supported type
     ).replacement,
   ).toEqual({ transportType: "FERRY" });
 });
+
+it.each([
+  { transportType: "FERRY", departureDate: "2026-12-12" },
+  { transportType: "TRAIN", departureDate: "2026-12-13" },
+])("holds P5 route details when the existing service conflicts with %j", (anchor) => {
+  const current = {
+    title: "Existing train", transportType: "TRAIN", departureDate: "2026-12-12",
+    departureLocation: "", departureTime: "", arrivalLocation: "",
+  };
+  const suggested = {
+    ...anchor, departureLocation: "Wellington", departureTime: "14:15", arrivalLocation: "Picton",
+  };
+  const result = planFormPopulation(current, object(suggested), new Set());
+  expect(result.blank).toEqual({});
+  const changed = Object.fromEntries(Object.entries(suggested).filter(([key, value]) =>
+    current[key as keyof typeof current] !== value));
+  expect(result.replacement).toEqual(changed);
+});
+
+it("fills the route for a matching P5 or an untouched Create transport type", () => {
+  const current = { title: "", transportType: "TRAIN", departureDate: "", departureLocation: "" };
+  const fields = { transportType: "FERRY", departureDate: "2026-12-12", departureLocation: "Wellington" };
+  const suggestion = object(fields);
+  expect(planFormPopulation(current, suggestion, new Set(), {
+    untouchedTransportDefault: true,
+  }).blank).toEqual(fields);
+  const { transportType, ...route } = fields;
+  expect(planFormPopulation({ ...current, transportType }, suggestion, new Set()).blank).toEqual(route);
+});

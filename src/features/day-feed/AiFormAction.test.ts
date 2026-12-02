@@ -96,8 +96,11 @@ const press = (label: string) => runtime.actions.get(label)!();
 const fixture = (
   binding: AiBinding = { mode: "CREATE" },
   flight?: { flightNumber: string; departureDate: string },
+  initialFields: {
+    title: string; location: string; transportType?: string; departureLocation?: string;
+  } = { title: "My stay", location: "" },
 ) => {
-  let fields = { title: "My stay", location: "" };
+  let fields = initialFields;
   let mountedKey: string | null = null;
   const actions = {
     applied: vi.fn((changes: Partial<typeof fields>) => {
@@ -111,7 +114,7 @@ const fixture = (
     runtime.inputs.clear();
     const action = AiFormAction<typeof fields>({
       tripId: "trip",
-      family: flight ? "P2" : "P3",
+      family: flight ? "P2" : "transportType" in fields ? "P5" : "P3",
       flight,
       binding,
       disabled: false,
@@ -195,6 +198,29 @@ it("lets Edit choose the target's suggestion before retaining other objects sepa
   expect(editor.additional).toHaveBeenCalledWith([
     expect.objectContaining({ object: expect.objectContaining({ ref: "o0" }) }),
   ]);
+});
+
+it("keeps an edited train's route unchanged until the ferry suggestion is accepted", async () => {
+  const existing = { title: "Existing train", location: "", transportType: "TRAIN", departureLocation: "" };
+  const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 }, undefined, existing);
+  const proposed = ready("Ferry booking");
+  runtime.requestMeteredFormAdvice.mockResolvedValue({
+    ...proposed,
+    advice: { ...proposed.advice, objects: [{
+      ...proposed.advice.objects[0],
+      fields: { transportType: "FERRY", departureLocation: "Wellington" },
+    }] },
+  });
+  press("Analyze with AI");
+  await settle();
+  expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({ family: "P5" });
+  expect(editor.fields()).toEqual(existing);
+  editor.render();
+  press("Replace these values");
+  expect(editor.fields()).toEqual({ ...existing, transportType: "FERRY", departureLocation: "Wellington" });
+  editor.render();
+  press("Undo filled values");
+  expect(editor.fields()).toEqual(existing);
 });
 
 it("keeps the draft unchanged when an empty or cancelled request returns", async () => {

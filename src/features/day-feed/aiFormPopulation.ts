@@ -41,6 +41,11 @@ export function planFormPopulation<T extends object>(
   const isFlight = "flightNumberLiteral" in current;
   const flightAnchorConflict =
     isFlight && ["flightNumberLiteral", "departureDate"].some(differs);
+  const untouchedTransportDefault =
+    options.untouchedTransportDefault && !touched.has("transportType");
+  const transportAnchorConflict =
+    "transportType" in current &&
+    (differs("departureDate") || (!untouchedTransportDefault && differs("transportType")));
   const origin = new Set([
     "originCode",
     "originName",
@@ -82,17 +87,18 @@ export function planFormPopulation<T extends object>(
     }
     if (
       original === value &&
-      !(key === "transportType" && options.untouchedTransportDefault)
+      !(key === "transportType" && untouchedTransportDefault)
     )
       continue;
     const empty =
       original == null ||
       original === "" ||
-      (key === "transportType" && options.untouchedTransportDefault);
+      (key === "transportType" && untouchedTransportDefault);
     const replace =
       !empty ||
       touched.has(path) ||
       flightAnchorConflict ||
+      transportAnchorConflict ||
       (originConflict && origin.has(path)) ||
       (destinationConflict && destination.has(path));
     const target = (replace ? replacement : blank) as Record<string, unknown>;
