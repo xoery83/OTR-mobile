@@ -53,9 +53,10 @@
   A contradictory date is omitted without dropping independently cited
   fields. Natural-language evidence and contextual year handling still
   use the existing structured contract.
-  Explicit ASCII and full-width 24-hour times must also match the
-  cited clock. An unsupported or conflicting clock leaves only that
-  field unset.
+  Explicit numeric clocks must match the normalized 24-hour value, including
+  an unpadded hour and an explicit AM or PM marker. A text quote cannot
+  leave out the adjacent marker. An unsupported or conflicting clock
+  leaves only that field unset.
   Numeric evidence cannot omit an adjacent decimal digit, including full-width digits.
 - R22 Stay and Rental use the existing replacement confirmation for suggested
   date and time fields when a reliable start or end date conflicts with the

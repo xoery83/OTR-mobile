@@ -343,6 +343,48 @@ it.each([
   expect(publication.items.map(({ fields }) => fields)).toEqual([{ "activity.name": "Museum visit" }]);
 });
 
+it.each([
+  ["9:05", "9:05", "09:05", true],
+  ["9:05", "9:05", "21:05", false],
+  ["９：０５", "９：０５", "21:05", false],
+  ["9:05 PM", "9:05 PM", "21:05", true],
+  ["9:05 PM", "9:05 PM", "09:05", false],
+  ["9:05 PM", "9:05", "09:05", false],
+  ["09:05 p.m.", "09:05", "09:05", false],
+  ["12:30 AM", "12:30 AM", "00:30", true],
+  ["12:30 PM", "12:30 PM", "00:30", false],
+  ["12:30 PM", "12:30 PM", "12:30", true],
+  ["00:30 PM", "00:30 PM", "12:30", false],
+  ["24:00", "24:00", "00:00", false],
+  ["午後5時", "午後5時", "17:00", true],
+] as const)("checks explicit clock evidence in %s with quote %s and value %s", (sourceText, quote, time, accepted) => {
+  const bytes = Buffer.from(`Museum visit
+${sourceText}
+`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const input = universalV3Manifest.parse({
+    ...manifest,
+    files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{
+      token: "museum",
+      kind: "P1",
+      subtype: "ACTIVITY",
+      fields: [
+        fact("activity.name", "Museum visit", "Museum visit"),
+        fact("activity.time", time, quote),
+      ],
+    }],
+    bookings: [],
+    tickets: [],
+  }, input, [source]);
+  expect(publication.items.map(({ fields }) => fields)).toEqual([{
+    "activity.name": "Museum visit",
+    ...(accepted ? { "activity.time": time } : {}),
+  }]);
+});
+
 it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {
   const bytes = Buffer.from("接闺女，12月3日，下午4点。\n12月3日午後5時\n4 janvier à 18 heures\n");
   const source = { ...sources[0], bytes, sha256: sha(bytes) };

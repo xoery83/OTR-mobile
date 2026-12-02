@@ -80,6 +80,10 @@ export type UniversalV3Calendar = { startDate: string; endDate: string };
 
 type Fact = z.infer<typeof fact>;
 const canonicalClock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const numericClock = /^(\d{1,2}):(\d{2})(?:[\p{Zs}\t]*([ap])\.?m\.?)?$/iu;
+const bareNumericClock = /^\d{1,2}:\d{2}$/;
+const followingMeridiem = /^[\p{Zs}\t]*[ap]\.?m\.?(?![\p{L}\p{N}])/iu;
+
 function supportsValue(
   { value, evidence, dateBasis }: Fact,
   format: NonNullable<ReturnType<typeof universalV3FieldKind>>,
@@ -150,8 +154,13 @@ function supportsValue(
   if (dateBasis) return false;
   if (format === "time") {
     if (!canonicalClock.test(value)) return false;
-    const normalizedQuote = quote.normalize("NFKC");
-    return !/^\d{2}:\d{2}$/.test(normalizedQuote) || normalizedQuote === value;
+    const literal = numericClock.exec(quote.normalize("NFKC"));
+    if (!literal) return true;
+    const [, quotedHour, minute, meridiem] = literal;
+    const hour = Number(quotedHour);
+    if (meridiem && (hour < 1 || hour > 12)) return false;
+    const civilHour = meridiem ? hour % 12 + (meridiem.toLowerCase() === "p" ? 12 : 0) : hour;
+    return value === `${String(civilHour).padStart(2, "0")}:${minute}`;
   }
   if (format === "airport") return /^[A-Z]{3}$/.test(value) && quote.toUpperCase() === value;
   if (format === "flight") return quote.replace(/\s/g, "").toUpperCase() === value;
@@ -209,6 +218,8 @@ export function projectUniversalV3Structured(
         const pos = text.indexOf(evidence.quote);
         if (pos < 0 || pos !== text.lastIndexOf(evidence.quote)) return false;
         const end = pos + evidence.quote.length;
+        if (format === "time" && bareNumericClock.test(evidence.quote.normalize("NFKC")) &&
+            followingMeridiem.test(text.slice(end).normalize("NFKC"))) return false;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
         if ((/^\p{Nd}/u.test(evidence.quote) && /\p{Nd}$/u.test(text.slice(Math.max(0, pos - 2), pos))) ||
