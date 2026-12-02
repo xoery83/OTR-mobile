@@ -139,7 +139,7 @@ export function expenseAmountPresentation(
       primaryMinor === null
         ? estimateMinor === null
           ? "—"
-          : `≈ ${formatLedgerMoney(estimateMinor, expense.settlementCurrency, expense.settlementScale)}`
+          : `${t("ledger.estimatePrefix")}${formatLedgerMoney(estimateMinor, expense.settlementCurrency, expense.settlementScale)}`
         : formatLedgerMoney(
             primaryMinor,
             expense.settlementCurrency,

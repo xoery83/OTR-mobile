@@ -78,13 +78,6 @@ export function ReadFactTag({ label, onPress }: { label: string; onPress?: () =>
     tag
   );
 }
-function p1ClockLabel(time: string, estimated: boolean, compact = false) {
-  if (!estimated) return time;
-  return t(compact ? "fidelity.estimatedClockRail" : "fidelity.estimatedClock", {
-    time,
-  });
-}
-
 export function P1Row({
   event: sourceEvent,
   display,
@@ -145,22 +138,14 @@ export function P1Row({
       event.authored_address ||
       event.accepted_address_line1 ||
       event.authored_address_line1;
-  const primaryBoundary = occurrence === "END" ? clocks.end : clocks.start;
-  const primaryEstimated = primaryBoundary?.quality === "ESTIMATED";
-  const secondaryEstimated = clocks.end?.quality === "ESTIMATED";
-  const secondaryTime =
-    clocks.secondary && p1ClockLabel(clocks.secondary, secondaryEstimated);
   const primaryLabel =
-    clocks.primary &&
-    (occurrence === "END"
-      ? t(primaryEstimated ? "fidelity.estimatedEndAtTime" : "fidelity.endAtTime", {
-          time: clocks.primary,
-        })
-      : p1ClockLabel(clocks.primary, primaryEstimated));
+    clocks.primary && occurrence === "END"
+      ? t("fidelity.endAtTime", { time: clocks.primary })
+      : clocks.primary;
   const secondaryLabel =
-    secondaryTime && clocks.dayOffset
-      ? t("fidelity.clockOffset", { time: secondaryTime, days: clocks.dayOffset })
-      : secondaryTime;
+    clocks.secondary && clocks.dayOffset
+      ? t("fidelity.clockOffset", { time: clocks.secondary, days: clocks.dayOffset })
+      : clocks.secondary;
   const rowLabel = primaryLabel
     ? secondaryLabel
       ? t("fidelity.rowTimes", {
@@ -304,7 +289,7 @@ export function P1Row({
                   ) : null}
                   {b!.local_time ? (
                     <Text style={styles.largeClock}>
-                      {p1ClockLabel(b!.local_time.slice(0, 5), b!.quality === "ESTIMATED")}
+                      {b!.local_time.slice(0, 5)}
                     </Text>
                   ) : null}
                 </View>
@@ -419,16 +404,14 @@ export function P1Row({
             {clocks.primary
               ? renderClock(
                   "PRIMARY",
-                  <Text style={styles.clock}>
-                    {p1ClockLabel(clocks.primary, primaryEstimated, true)}
-                  </Text>,
+                  <Text style={styles.clock}>{clocks.primary}</Text>,
                 )
               : null}
             {clocks.secondary
               ? renderClock(
                   "SECONDARY",
                   <Text style={styles.endClock}>
-                    {p1ClockLabel(clocks.secondary, secondaryEstimated, true)}
+                    {clocks.secondary}
                     {clocks.dayOffset ? (
                       <Text style={styles.offset}>⁺{clocks.dayOffset}</Text>
                     ) : null}

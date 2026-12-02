@@ -34,6 +34,8 @@ import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repos
 import {
   localManualDraftScope,
   readLocalManualSnapshotWithinTransaction,
+  readManualParticipantOptionsWithinTransaction,
+  type ManualParticipantOption,
 } from "./tripLocalManualReadRepository";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 const json = (value: unknown) => canonicalCoreJson(value as Json);
@@ -76,7 +78,7 @@ export type ManualTransportDraft = Readonly<{
   baseRevision: number | null;
   itemId: string;
   fields: ManualTransportFields;
-  participantOptions: readonly { personId: string; displayName: string }[];
+  participantOptions: readonly ManualParticipantOption[];
 }>;
 export type ManualTransportSaveResult = Readonly<{
   localStatus: "PENDING";
@@ -254,18 +256,14 @@ export function createManualTransportRepository(
               description: null,
               participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null },
             };
-        const members = await database.getAllAsync<{ id: string; display_name: string }>(
-          "SELECT id,display_name FROM ledger_members WHERE journey_id=? AND status IN ('local','linked') ORDER BY id",
-          tripId,
-        );
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
           baseRevision: row ? Number(row.semantic_revision) : null,
           itemId: itemId ?? newId(),
           fields: structuredClone(fields),
-          participantOptions: members
-            .filter((m) => snapshot.actor.personIds.includes(m.id))
-            .map((m) => ({ personId: m.id, displayName: m.display_name })),
+          participantOptions: await readManualParticipantOptionsWithinTransaction(
+            database, context, snapshot, !!snapshot.cert,
+          ),
         });
         drafts.set(draft, {
           context,

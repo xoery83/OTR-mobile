@@ -1,3 +1,4 @@
+import type { ManualParticipantOption } from "@/data/repositories/tripLocalManualReadRepository";
 import { useState, type ReactNode } from "react";
 import {
   Keyboard,
@@ -152,7 +153,7 @@ export function FlightSegmentFields({
   explicitArrivalDate?: boolean;
   full: boolean;
   disabled: boolean;
-  participantOptions: readonly { personId: string; displayName: string }[];
+  participantOptions: readonly ManualParticipantOption[];
   initialNavigationDate?: string | null;
   lookupAction?: ReactNode;
   onChange(changes: Partial<FlightSegmentDraft>): void;

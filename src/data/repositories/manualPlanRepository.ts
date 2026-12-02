@@ -48,8 +48,9 @@ import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repos
 import {
   localManualDraftScope,
   readLocalManualSnapshotWithinTransaction,
+  readManualParticipantOptionsWithinTransaction,
+  type ManualParticipantOption,
 } from "./tripLocalManualReadRepository";
-import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 
 const json = (value: unknown) => canonicalCoreJson(value as Json);
@@ -146,11 +147,7 @@ export type ManualPlanDraft = Readonly<{
   baseRevision?: number | null;
   fields: ManualPlanFields;
   initialFields?: ManualPlanFields;
-  participantOptions: readonly {
-    personId: string;
-    displayName: string;
-    isCurrentActor?: boolean;
-  }[];
+  participantOptions: readonly ManualParticipantOption[];
 }>;
 export type ManualPlanSaveResult = Readonly<{
   localStatus: "PENDING";
@@ -552,34 +549,6 @@ export function createManualItemRepository(
           json(fields) !== json(recoveredDraft.initialFields) ||
           (await core.pending(context)).some((entry) => entry.command.target.id === itemId)
         )) throw Error("ADOPTED_EDITOR_DRAFT_CONFLICT");
-        const creator =
-          family === "P1"
-            ? await database.getFirstAsync<{ create_operation_id: string }>(
-                "SELECT create_operation_id FROM local_trip_ledger_bindings WHERE account_id=? AND trip_id=? AND authority='LOCAL_CREATOR'",
-                context.accountId,
-                tripId,
-              )
-            : null;
-        const authoredPersons = creator
-          ? await readLocalTripPersonRosterWithinTransaction(
-              database,
-              context,
-              account,
-              creator.create_operation_id,
-            )
-          : [];
-        const authoredPersonIds = new Set(
-          authoredPersons.map((person) => person.personId),
-        );
-        const members = await database.getAllAsync<{
-          id: string;
-          display_name: string;
-          status: string;
-          participation_active: number | null;
-        }>(
-          "SELECT id,display_name,status,participation_active FROM ledger_members WHERE journey_id=? AND status IN ('local','linked','unlinked') ORDER BY id",
-          tripId,
-        );
         draft = Object.freeze({
           mode: itemId ? "EDIT" : "CREATE",
           baseRevision: row ? Number(row.semantic_revision) : null,
@@ -588,20 +557,13 @@ export function createManualItemRepository(
           ...(recoveredDraft
             ? { initialFields: structuredClone(recoveredDraft.initialFields) }
             : {}),
-          participantOptions: (family === "P4" ? [] : members)
-            .filter(
-              (m) =>
-                snapshot.actor.personIds.includes(m.id) &&
-                (m.status !== "unlinked" ||
-                  (family === "P1" &&
-                    m.participation_active === 1 &&
-                    authoredPersonIds.has(m.id))),
-            )
-            .map((m) => ({
-              personId: m.id,
-              displayName: m.display_name,
-              ...(m.id === snapshot.actor.personId ? { isCurrentActor: true } : {}),
-            })),
+          participantOptions: family === "P4" ? [] : await readManualParticipantOptionsWithinTransaction(
+            database,
+            context,
+            snapshot,
+            !!snapshot.cert,
+            family === "P1" ? snapshot.localRoster.map(({ personId }) => personId) : [],
+          ),
         });
         drafts.set(draft, {
           guestRestoreScope: recovery?.guestScope,

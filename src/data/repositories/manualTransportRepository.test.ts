@@ -614,6 +614,7 @@ async function acceptedTransportFixture(
   origin: "MANUAL" | "SOURCE" | "PROVIDER" = "MANUAL",
   renamed = false,
   retainedTimeEvidence = false,
+  extraPerson?: string,
 ) {
   const f = await fixture(true),
     repo = f.repo(),
@@ -707,6 +708,13 @@ async function acceptedTransportFixture(
         participating: true,
         revision: 1,
       },
+      ...(extraPerson ? [{
+        person_id: extraPerson,
+        account_id: null,
+        active: true,
+        participating: true,
+        revision: 1,
+      }] : []),
     ],
     hash,
   );
@@ -738,6 +746,35 @@ it("reopens receipted accepted P5 at the same ID/revision and saves normal trans
     ["SET_TRANSPORT_DETAILS", f.itemId, 2],
   ]);
 });
+it("keeps an accepted unlinked P5 traveller and identifies the current actor", async () => {
+  const personId = randomUUID();
+  const f = await acceptedTransportFixture(false, "MANUAL", false, false, personId);
+  const cacheOnly = randomUUID();
+  const insert = f.sql.prepare(
+    "INSERT INTO ledger_members(id,journey_id,display_name,role,status,updated_at) VALUES(?,?,?,NULL,'unlinked','2026-10-20T00:00:00.000Z')",
+  );
+  insert.run(personId, f.tripId, "Accepted traveller");
+  insert.run(cacheOnly, f.tripId, "Cache only");
+  const repo = f.repo();
+  const draft = await repo.read(f.tripId, f.itemId, 1);
+  expect(draft.participantOptions).toEqual(expect.arrayContaining([
+    expect.objectContaining({ isCurrentActor: true }),
+    { personId, displayName: "Accepted traveller" },
+  ]));
+  expect(draft.participantOptions).toHaveLength(2);
+  await expect(repo.save(draft, {
+    ...draft.fields,
+    participation: { mode: "SELECTED_MEMBERS", people: [cacheOnly], selfPersonId: null },
+  })).rejects.toThrow("CROSS_TRIP_PERSON");
+  expect(await f.core.pending(await f.core.captureContext(f.tripId))).toHaveLength(0);
+  await repo.save(draft, {
+    ...draft.fields,
+    participation: { mode: "SELECTED_MEMBERS", people: [personId], selfPersonId: null },
+  });
+  expect((await f.core.pending(await f.core.captureContext(f.tripId)))[0].command)
+    .toMatchObject({ command: "SET_ITEM_PARTICIPATION", payload: { participation: { people: [personId] } } });
+});
+
 it.each([
   ["MANUAL", false], ["MANUAL", true],
   ["SOURCE", false], ["SOURCE", true], ["PROVIDER", true],

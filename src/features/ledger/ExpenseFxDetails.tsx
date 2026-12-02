@@ -276,7 +276,6 @@ export function ExpenseFxDetails({
           }
           currency={valuation?.settlement.currency ?? currency}
           scale={valuation?.settlement.scale ?? scale}
-          prefix={!valuation && estimate ? "≈ " : ""}
           placeholder={`${currency}—`}
         />
         <Text style={styles.meta}>
@@ -608,7 +607,7 @@ export function ExpenseFxDetails({
           minor={valuation ? valuation.settlement.minor : (estimate?.money.minor ?? null)}
           currency={valuation?.settlement.currency ?? currency}
           scale={valuation?.settlement.scale ?? scale}
-          prefix={!valuation && estimate ? "≈ " : ""}
+          prefix={!valuation && estimate ? t("ledger.estimatePrefix") : ""}
           placeholder={`${currency}—`}
         />
         {crossCurrency ? (

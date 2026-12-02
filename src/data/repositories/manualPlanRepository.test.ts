@@ -699,6 +699,7 @@ async function acceptedPlanFixture(
   family: "P1" | "P3" | "P4" | "P6" = "P1",
   fileBacked = false,
   sourceTemporalProof: boolean | "named-civil" = false,
+  personParticipating = true,
 ) {
   const f = await fixture(true, fileBacked);
   const repo =
@@ -855,7 +856,7 @@ async function acceptedPlanFixture(
               person_id: personId,
               account_id: null,
               active: true,
-              participating: true,
+              participating: personParticipating,
               revision: 0,
             },
           ]
@@ -1097,30 +1098,52 @@ it("accepted P1 picker includes exact receipted unlinked Person without claiming
       .get(f.originalAccount, f.tripId, f.personId!),
   ).toEqual({ linked_account_id: null });
 });
-it("does not expose an inactive receipted Person as a P1 participant", async () => {
-  const f = await acceptedPlanFixture(false, true);
-  f.sql
-    .prepare("UPDATE ledger_members SET participation_active=0 WHERE id=?")
-    .run(f.personId!);
-  expect(
-    (await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions.some(
-      (p) => p.personId === f.personId,
-    ),
-  ).toBe(false);
+it("does not expose a non-participating Person even when the name cache says active", async () => {
+  const f = await acceptedPlanFixture(false, true, "P1", false, false, false);
+  expect(f.sql.prepare("SELECT participation_active FROM ledger_members WHERE id=?").get(f.personId!))
+    .toEqual({ participation_active: 1 });
+  expect((await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions)
+    .toEqual([expect.objectContaining({ isCurrentActor: true })]);
 });
 
-it("does not use an unlinked name without its completed owning Person receipt operation", async () => {
+it.each(["P1", "P3", "P6"] as const)(
+  "restores the accepted %s roster after a cold read without a completed local Person operation",
+  async (family) => {
+    const f = await acceptedPlanFixture(false, true, family, true);
+    f.sql.prepare("UPDATE sync_operations SET status='RETRYABLE' WHERE entity_type='TRIP_PERSON'").run();
+    f.reopenDatabase();
+    const repo = family === "P1" ? f.repo() : family === "P3"
+      ? createManualStayRepository(f.coreDatabase, f.identity, f.core)
+      : createManualItemRepository("P6", f.coreDatabase, f.identity, f.core);
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    expect(draft.fields.participation.mode).toBe("WHOLE_GROUP");
+    expect(draft.participantOptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ isCurrentActor: true }),
+      { personId: f.personId, displayName: "Accepted traveller" },
+    ]));
+    expect(draft.participantOptions).toHaveLength(2);
+    await repo.save(draft as never, {
+      ...draft.fields,
+      participation: { mode: "SELECTED_MEMBERS", people: [f.personId!], selfPersonId: null },
+    } as never);
+    expect((await f.core.pending(await f.core.captureContext(f.tripId)))[0].command)
+      .toMatchObject({ command: "SET_ITEM_PARTICIPATION", payload: { participation: { people: [f.personId] } } });
+  },
+);
+
+it("uses the same certified roster for the P2 editor when a certified traveller has no cached name", async () => {
   const f = await acceptedPlanFixture(false, true);
-  f.sql
-    .prepare(
-      "UPDATE sync_operations SET status='RETRYABLE' WHERE entity_type='TRIP_PERSON'",
-    )
-    .run();
-  expect(
-    (await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions.some(
-      (p) => p.personId === f.personId,
-    ),
-  ).toBe(false);
+  const { createLocalManualFlightRepository } = await import("./localManualFlightRepository");
+  const flights = createLocalManualFlightRepository(f.core, f.identity, undefined, {
+    database: f.coreDatabase, scope: () => null,
+  });
+  f.sql.prepare("DELETE FROM ledger_members WHERE id=?").run(f.personId!);
+  expect(await flights.acceptedParticipantOptions(f.tripId)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ isCurrentActor: true }),
+    { personId: f.personId, displayName: "" },
+  ]));
+  f.switchAccount();
+  expect(await flights.acceptedParticipantOptions(f.tripId)).toBeNull();
 });
 
 it("real civil move persists the same local P1 and a cancelled frozen attempt can re-read a fresh draft", async () => {
@@ -2214,5 +2237,91 @@ it.each(["CONFLICT", "REVIEW", "UNKNOWN"] as const)(
     }
 
     await expect(repo.read(f.tripId, f.itemId)).rejects.toThrow("MANUAL_PLAN_UNAVAILABLE");
+  },
+);
+
+it.each([
+  ["WHOLE_GROUP", false],
+  ["SELECTED_MEMBERS", false],
+  ["WHOLE_GROUP", true],
+] as const)(
+  "uses certified %s P1 participation before Ledger hydrates, with a pending local Person=%s",
+  async (mode, withPendingPerson) => {
+    const f = await acceptedPlanFixture(false, true);
+    const scope = { accountId: f.originalAccount, newTripsFrom: "2026-10-19T00:00:00Z" };
+    const context = await f.core.captureContext(f.tripId);
+    const accepted = (await f.core.acceptedSnapshot(context))!;
+    expect(accepted.participatingPersonIds).toContain(f.personId);
+    const roster = createTripPersonRepository(f.coreDatabase, f.identity);
+    const { createTripPersonCloudCreateRepository } =
+      await import("./tripPersonCloudCreateRepository");
+    const pendingPerson = withPendingPerson
+      ? await createTripPersonCloudCreateRepository(f.coreDatabase, f.identity).createAuthored({
+          tripId: f.tripId,
+          operationId: randomUUID(),
+          personId: randomUUID(),
+          displayName: "Pending traveller",
+          dataOwnership: "CLOUD_SHARED_AUTHORED",
+        })
+      : null;
+    if (pendingPerson) {
+      f.sql.prepare("UPDATE sync_operations SET next_attempt_at=? WHERE id=?")
+        .run("2026-10-20T01:00:00Z", pendingPerson.operationId);
+    }
+    f.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE trip_id=? AND operation_type='CREATE_TRIP'")
+      .run(f.tripId);
+    f.sql.prepare("DELETE FROM ledger_actor_context WHERE journey_id=? AND user_id=?")
+      .run(f.tripId, f.originalAccount);
+    expect(await roster.listTripPersons(f.tripId)).toEqual([]);
+    expect(await roster.listLocalPendingPersonIds(f.tripId))
+      .toEqual(pendingPerson ? [pendingPerson.personId] : []);
+    const repo = f.repo(), draft = await repo.createDraft(f.tripId);
+    expect(draft.participantOptions.some(({ personId }) => personId === f.personId)).toBe(true);
+    const saved = await repo.save(draft, {
+      ...values(draft.fields),
+      participation: {
+        mode, people: mode === "SELECTED_MEMBERS" ? [f.personId!] : [], selfPersonId: null,
+      },
+    });
+    expect(saved.operationIds).toHaveLength(1);
+    expect((await f.core.pending(context, saved.operationIds[0]))[0].command).toMatchObject({
+      command: "CREATE_ITEM",
+      target: { id: saved.itemId },
+      payload: { participation: { mode } },
+    });
+    expect((await f.read(f.tripId))?.items.find(({ itemId }) => itemId === saved.itemId))
+      .toMatchObject({ localState: "PENDING" });
+    const { getNormalTripQueueActivity } = await import("../sync/tripNormalQueueActivity");
+    expect((await getNormalTripQueueActivity(f.coreDatabase, scope, Date.parse("2026-10-20T00:00:01Z"))).actionableNow)
+      .toBe(withPendingPerson ? 0 : 1);
+
+    const { createNormalTripSyncWake } = await import("../sync/tripNormalSync");
+    const { manualP1ParticipantsReady } = await import("../sync/p1SharedParticipantQualification");
+    const runP1 = vi.fn();
+    await createNormalTripSyncWake({
+      database: f.coreDatabase,
+      account: f.identity,
+      enabled: () => true,
+      deferred: { materializeDeferredMetadata: async () => 0 },
+      recoverP1Readback: async () => {},
+      recoverTripReadback: async () => {},
+      runCreate: async () => {},
+      runMetadata: async () => {},
+      runPerson: async () => {},
+      runP1,
+      isManualItem: async () => false,
+      participantsReady: (_tripId, command) => manualP1ParticipantsReady(
+        command,
+        f.originalAccount,
+        roster,
+        () => f.core.acceptedSnapshot(context),
+      ),
+    }, scope)("AUTHENTICATED_ONLINE");
+    if (withPendingPerson) expect(runP1).not.toHaveBeenCalled();
+    else expect(runP1).toHaveBeenCalledExactlyOnceWith({
+      accountId: f.originalAccount,
+      tripId: f.tripId,
+      operationId: saved.operationIds[0],
+    });
   },
 );

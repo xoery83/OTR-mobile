@@ -182,12 +182,12 @@ describe("Canonical money display", () => {
 
   it("preserves signed, negative, zero, estimate and unavailable semantics", () => {
     for (const minor of [123456, -12050, 0]) {
-      const node = render({ ...base, minor, signed: true, prefix: "≈ " });
-      const expected = `≈ ${minor > 0 ? "+" : ""}${formatLedgerMoney(minor, "NZD", 2)}`;
+      const node = render({ ...base, minor, signed: true, prefix: "Estimated " });
+      const expected = `Estimated ${minor > 0 ? "+" : ""}${formatLedgerMoney(minor, "NZD", 2)}`;
       expect(fullText(node)).toBe(expected);
       expect(node.props.accessibilityLabel).toBe(expected);
     }
-    expect(fullText(render({ ...base, minor: null, prefix: "≈ " }))).toBe("—");
+    expect(fullText(render({ ...base, minor: null, prefix: "Estimated " }))).toBe("—");
     expect(fullText(render({ ...base, minor: null, placeholder: "Unavailable" }))).toBe(
       "Unavailable",
     );

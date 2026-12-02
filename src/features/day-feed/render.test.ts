@@ -1981,7 +1981,7 @@ it("normal P1 first body tap visibly focuses, richer details opens and closes in
   expect(state.scrollTo).toHaveBeenLastCalledWith({ y: 172, animated: false });
 });
 
-it("P1 displays known estimated minute and named place without presenting a resolved rail", () => {
+it("P1 displays the unqualified local clock and place in Browse, Focus and Immersive", () => {
   const event = {
     ...poi,
     authored_label: "Named temple",
@@ -1998,13 +1998,13 @@ it("P1 displays known estimated minute and named place without presenting a reso
       },
     ],
   };
-  const html = render(createElement(P1Row, { event, depth: "B", onDepth: () => {} }));
-  expect(html).toContain(t("fidelity.estimatedClockRail", { time: "09:15" }));
-  expect(html).toContain(t("fidelity.estimatedClock", { time: "09:15" }));
-  expect(html).toContain("Named temple");
-  expect(html).not.toContain(">09:15<");
-  expect(render(createElement(P1Row, { event, depth: "I", onDepth: () => {} })))
-    .toContain(t("fidelity.estimatedClock", { time: "09:15" }));
+  for (const depth of ["B", "F", "I"] as const) {
+    const html = render(createElement(P1Row, { event, depth, onDepth: () => {} }));
+    expect(html).toContain(">09:15<");
+    expect(html).toContain("Named temple");
+    expect(html).not.toMatch(/\u2248|around 09:15/i);
+  }
+  expect(event.boundaries[0].instant).toBeNull();
 });
 
 it("accepted Sparse Flight stays a Flight in Browse, Focus and Immersive without guessed airport/time facts", () => {

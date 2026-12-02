@@ -134,6 +134,32 @@ it("labels only the existing unnamed current Actor as You without changing Perso
 });
 
 
+it("shows search from nine people and stops filtering when the roster returns to eight", () => {
+  const renderField = (size: number) => {
+    state.cursor = 0;
+    return nodes(PlanParticipantsField({
+      ...props(),
+      options: Array.from({ length: size }, (_, i) => ({
+        personId: String(i + 1),
+        displayName: `Person ${i + 1}`,
+      })),
+    }));
+  };
+  const rows = (tree: Element[]) =>
+    tree.filter((node) => node.props.accessibilityRole === "checkbox");
+  renderField(8).find((node) => node.type === "UiFormRow")!.props.onPress();
+  const eight = renderField(8);
+  expect(eight.some((node) => node.type === "UiTextInput")).toBe(false);
+  expect(rows(eight)).toHaveLength(8);
+
+  renderField(9).find((node) => node.type === "UiTextInput")!.props.onChangeText("person 9");
+  expect(rows(renderField(9)).map((row) => row.props.accessibilityLabel)).toEqual(["Person 9"]);
+
+  const shrunk = renderField(8);
+  expect(shrunk.some((node) => node.type === "UiTextInput")).toBe(false);
+  expect(rows(shrunk)).toHaveLength(8);
+});
+
 it("scopes the handoff to one live editor invocation and releases on Back", () => {
   const handoff = createParticipantPickerHandoff();
   let current: ReturnType<typeof props> | null = props();

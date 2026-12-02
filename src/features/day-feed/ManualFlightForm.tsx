@@ -32,6 +32,7 @@ import {
   type LocalManualFlightRepository,
   type ManualFlightDraft,
 } from "@/data/repositories/localManualFlightRepository";
+import type { ManualParticipantOption } from "@/data/repositories/tripLocalManualReadRepository";
 import { FlightSegmentFields } from "./FlightSegmentFields";
 import { FlightSegmentSummary } from "./FlightSegmentSummary";
 import {
@@ -91,7 +92,7 @@ export function ManualFlightForm({
   const [segments, setSegments] = useState<FlightSegmentDraft[]>(initial),
     [fullSegments, setFullSegments] = useState<ReadonlySet<string>>(new Set()),
     [participantOptions, setParticipantOptions] = useState<
-      readonly { personId: string; displayName: string }[]
+      readonly ManualParticipantOption[]
     >([]),
     [picking, setPicking] = useState(false),
     [ready, setReady] = useState(false),
@@ -265,13 +266,18 @@ export function ManualFlightForm({
         readyRef.current = true;
         setReady(true);
         onSaveEnabledChange?.(!pickers.current.size && canSaveFields(fields.current));
-        const setup = await readTripPreparationSetupRepository()
-          .then((source) => source.read(tripId))
-          .catch(() => null);
-        if (active() && setup?.members.state === "AVAILABLE")
-          setParticipantOptions(
-            setup.members.people.filter((person) => person.displayName.trim()),
-          );
+        const options = await repo.acceptedParticipantOptions(tripId).catch(() => []);
+        if (!active()) return;
+        if (options !== null) setParticipantOptions(options);
+        else {
+          const setup = await readTripPreparationSetupRepository()
+            .then((source) => source.read(tripId))
+            .catch(() => null);
+          if (active() && setup?.members.state === "AVAILABLE")
+            setParticipantOptions(setup.members.people.filter(
+              (person) => person.isCurrentActor || person.displayName.trim(),
+            ));
+        }
       } catch {
         if (active()) {
           setError(new Error());
