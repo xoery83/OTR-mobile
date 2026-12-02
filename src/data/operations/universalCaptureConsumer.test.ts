@@ -85,6 +85,56 @@ it("only an exact missing result permits initial explicit dispatch", async () =>
   expect(await f.consumer.start(f.model)).toBe(f.result);
   expect(f.transport.execute).toHaveBeenCalledTimes(1);
 });
+it.each([true, false])("existing-only legacy mode never prepares a missing Task (retained path: %s)", async (retained) => {
+  const prepare = vi.fn(async () => {});
+  const resume = vi.fn(async () => {});
+  const f = fixture(prepare, true, resume, retained);
+  f.transport.context.mockRejectedValueOnce(absent());
+  await expect(f.consumer.resumeExisting(f.model)).rejects.toMatchObject({ code: "TASK_NOT_FOUND" });
+  expect(f.consumer.taskObserved).toBe(false);
+  expect(f.startRetained).not.toHaveBeenCalled();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  expect(f.transport.execute).not.toHaveBeenCalled();
+});
+
+it("existing-only legacy mode can resume the same retained Task and rejects a replacement binding", async () => {
+  const prepare = vi.fn(async () => {});
+  const resume = vi.fn(async () => {});
+  const f = fixture(prepare, true, resume, true);
+  const original = await f.transport.context();
+  await f.consumer.recover(f.model);
+  expect(f.consumer.taskObserved).toBe(true);
+  f.transport.result.mockRejectedValueOnce(absent());
+  expect(await f.consumer.resumeExisting(f.model)).toBeNull();
+  expect(resume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    accountId: original.accountId, tripId: original.tripId,
+  }), original);
+  f.transport.context.mockResolvedValueOnce({ ...original, taskId: randomUUID() });
+  await expect(f.consumer.resumeExisting(f.model)).rejects.toThrow("UNIVERSAL_CAPTURE_STALE");
+  expect(resume).toHaveBeenCalledOnce();
+  expect(f.startRetained).not.toHaveBeenCalled();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(f.transport.execute).not.toHaveBeenCalled();
+});
+
+it("existing-only legacy mode cannot substitute Source prepare for a missing resume port", async () => {
+  const prepare = vi.fn(async () => {});
+  const f = fixture(prepare, true);
+  f.transport.result.mockRejectedValueOnce(absent());
+  expect(await f.consumer.resumeExisting(f.model)).toBeNull();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(f.transport.execute).not.toHaveBeenCalled();
+});
+
+it("existing-only legacy mode cannot execute an unstarted noncontinuous Task", async () => {
+  const f = fixture();
+  f.transport.result.mockRejectedValueOnce(absent());
+  expect(await f.consumer.resumeExisting(f.model)).toBeNull();
+  expect(f.consumer.taskObserved).toBe(true);
+  expect(f.transport.execute).not.toHaveBeenCalled();
+});
+
 it("cold/reopen recovery is read-only even when the result does not exist", async () => {
   const f = fixture();
   f.transport.result.mockRejectedValueOnce(absent());

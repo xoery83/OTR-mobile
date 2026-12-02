@@ -76,6 +76,12 @@
   upload response. Explicit recovery uploads only the files the original
   intake still needs. The editor reports processing only when the execution
   read confirms it and keeps the existing read-only recovery for UNKNOWN.
+- An installed V3 capability that reports closed admission keeps registered
+  imports on their original Batch. The legacy reader can reopen an
+  already-bound Task or use its owning resume endpoint. It cannot prepare
+  a replacement or run the synchronous legacy execute. Competing retained
+  state keeps the previously bound Task read-only. Only an explicit
+  older-router response retains the full legacy start path.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

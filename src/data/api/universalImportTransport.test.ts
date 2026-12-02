@@ -552,7 +552,7 @@ it("distinguishes an older API from a private capability denial", async () => {
     tokenProvider: async () => ({ userId: account, token: "synthetic" }),
   });
   await expect(transport.localFirstCapability(context, analysis))
-    .resolves.toEqual({ localFirst: false, existing: null });
+    .resolves.toEqual({ localFirst: false, existing: null, legacyEndpointMissing: true });
   await expect(transport.localFirstCapability(context, analysis))
     .rejects.toMatchObject({ kind: "http", status: 404, code: undefined });
 });

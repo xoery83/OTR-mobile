@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   generation: 1,
   recover: vi.fn(),
   start: vi.fn(),
+  resumeExisting: vi.fn(),
   transport: vi.fn(),
   stageV3: vi.fn(),
   consent: vi.fn(),
@@ -19,7 +20,7 @@ const h = vi.hoisted(() => ({
   pngTransport: vi.fn(),
   hash: vi.fn(),
   options: null as any,
-  consumer: { activity: null as unknown, queued: true, canDispatch: true },
+  consumer: { activity: null as unknown, queued: true, canDispatch: true, taskObserved: false },
 }));
 vi.mock("react", () => ({
   useState(initial: unknown) {
@@ -58,7 +59,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: vi.fn() }));
 vi.mock("@/data/api/universalImportTransport", () => ({
   createUniversalImportTransport: (...args: unknown[]) => ({
-    localFirstCapability: async () => ({ localFirst: false, existing: null }),
+    localFirstCapability: async () => ({
+      localFirst: false, existing: null, legacyEndpointMissing: true,
+    }),
     ...h.transport(...args),
   }),
 }));
@@ -77,8 +80,12 @@ vi.mock("@/data/operations/universalCaptureConsumer", async (original) => ({
         return h.consumer.queued;
       },
       canDispatch: true,
+      get taskObserved() {
+        return h.consumer.taskObserved;
+      },
       recover: h.recover,
       start: h.start,
+      resumeExisting: h.resumeExisting,
     };
   },
 }));
@@ -128,6 +135,8 @@ beforeEach(() => {
   h.consent.mockReset();
   h.consumer.activity = { state: "PROCESSING" };
   h.consumer.queued = true;
+  h.consumer.taskObserved = false;
+  h.resumeExisting.mockResolvedValue(null);
   h.recover.mockResolvedValue(null);
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.invalid");
 });
@@ -270,6 +279,62 @@ it("never starts the legacy consumer after a denied V3 capability read", async (
     h.transport.mockReset();
   }
 });
+
+it("a modern server with closed V3 can recover history and later open V3 on the original Batch", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const unavailable = { localFirst: false, existing: null };
+  const capability = vi.fn().mockResolvedValue(unavailable);
+  const read = vi.fn().mockResolvedValue({ state: "NEEDS_ACTION" });
+  h.transport.mockReturnValue({ localFirstCapability: capability, readLocalFirstExecution: read });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.recover).toHaveBeenCalledOnce();
+  await Harness("original-batch").start();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).toHaveBeenCalledOnce();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  capability.mockResolvedValue({ localFirst: true, existing: null });
+  await Harness("original-batch").recover();
+  expect(Harness("original-batch").localFirstSelected).toBe(true);
+  expect(capability.mock.calls.map(([, batchId]) => batchId)).toEqual(Array(3).fill("original-batch"));
+  await Harness("original-batch").start();
+  expect(h.stageV3).toHaveBeenCalledOnce();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
+it("keeps a modern closed server read-only even with the V3 transport disabled", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: false, existing: null }),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.recover).toHaveBeenCalledOnce();
+  expect(Harness().canStart).toBe(false);
+  await Harness().start();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
+});
+
+it.each([null, { state: "NEEDS_ACTION" }, { state: "PROCESSING", taskId: "v3-task" }])(
+  "keeps a verified legacy Task available when V3 reopens with %j",
+  async (existing) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+    const capability = vi.fn().mockResolvedValue({ localFirst: false, existing: null });
+    h.transport.mockReturnValue({ localFirstCapability: capability, readLocalFirstExecution: vi.fn() });
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    h.consumer.taskObserved = true;
+    capability.mockResolvedValue({ localFirst: true, existing });
+    await Harness().start();
+    expect(Harness().localFirstSelected).toBe(false);
+    expect(h.resumeExisting).toHaveBeenCalledTimes(existing ? 0 : 1);
+    expect(h.recover).toHaveBeenCalledTimes(existing ? 2 : 1);
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.stageV3).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["UNIVERSAL_SOURCE_PREPARATION_BLOCKED", "UNIVERSAL_SOURCE_PREPARATION_BLOCKED", false],

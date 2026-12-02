@@ -516,7 +516,7 @@ it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AU
     if (code === "NOT_FOUND") {
       await expect(
         real.localFirstCapability(context, f.jobs[0].batch.batchId),
-      ).resolves.toEqual({ localFirst: false, existing: null });
+      ).resolves.toEqual({ localFirst: false, existing: null, legacyEndpointMissing: true });
       fetcher.mockClear();
     }
     adapter.create.mockReturnValueOnce(real);

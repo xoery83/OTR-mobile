@@ -89,7 +89,7 @@ export function createUniversalCaptureConsumer(dependencies: {
   let dispatchUncertain = false;
   let materialContinuationSelected = false;
   let materialPrepareAttempted = false;
-  let observedTask = false;
+  let observedTaskId: string | undefined;
   let sourceTaskPrepareAttempted = false;
   let sourcePreparedTaskId: string | undefined;
   let queued = false;
@@ -101,7 +101,7 @@ export function createUniversalCaptureConsumer(dependencies: {
   const current = () => {
     if (!dependencies.isCurrent()) throw Error("UNIVERSAL_CAPTURE_STALE");
   };
-  async function read(model: CaptureJobReadModel, allowDispatch: boolean) {
+  async function read(model: CaptureJobReadModel, allowDispatch: boolean, allowPrepare = allowDispatch) {
     current();
     // Retained attribution is a GET hint, not authority to start new work.
     const trip =
@@ -116,17 +116,17 @@ export function createUniversalCaptureConsumer(dependencies: {
     let preparedThisAction = false;
     let queuedReceiptUsed = false;
     const continuation =
-      allowDispatch &&
+      allowPrepare &&
       dependencies.continuous &&
       !dispatchUncertain &&
       !materialPrepareAttempted &&
       !sourceTaskPrepareAttempted &&
-      !observedTask
+      !observedTaskId
         ? dependencies.materialContinuation
         : undefined;
     try {
       if (
-        allowDispatch &&
+        allowPrepare &&
         dependencies.startRetained &&
         !dispatchUncertain &&
         !terminalActivity()
@@ -160,7 +160,7 @@ export function createUniversalCaptureConsumer(dependencies: {
         found = await continuation.transport.materialReady(context, model.batch.batchId);
       } else {
         if (
-          !allowDispatch ||
+          !allowPrepare ||
           dispatchUncertain ||
           materialContinuationSelected ||
           sourceTaskPrepareAttempted ||
@@ -237,7 +237,7 @@ export function createUniversalCaptureConsumer(dependencies: {
       if (
         !continuation ||
         materialPrepareAttempted ||
-        observedTask ||
+        observedTaskId ||
         accountId !== context.accountId ||
         actorId !== context.accountId ||
         prepare.tripId !== context.tripId ||
@@ -285,9 +285,10 @@ export function createUniversalCaptureConsumer(dependencies: {
     } else {
       binding = found;
     }
-    if (sourcePreparedTaskId && binding.taskId !== sourcePreparedTaskId)
+    if ((sourcePreparedTaskId && binding.taskId !== sourcePreparedTaskId) ||
+        (observedTaskId && binding.taskId !== observedTaskId))
       throw Error("UNIVERSAL_CAPTURE_STALE");
-    observedTask = true;
+    observedTaskId = binding.taskId;
     activity = binding.activity ?? null;
     if (queuedReceiptUsed && !activity) queued = true;
     let result: UniversalImportResult;
@@ -309,7 +310,7 @@ export function createUniversalCaptureConsumer(dependencies: {
           !dispatchUncertain &&
           !terminalActivity() &&
           !preparedThisAction &&
-          (dependencies.resumeTask || dependencies.prepareSources)
+          (dependencies.resumeTask || (allowPrepare && dependencies.prepareSources))
         ) {
           if (dependencies.resumeTask) await dependencies.resumeTask(context, binding);
           else await dependencies.prepareSources!(context, model);
@@ -318,7 +319,7 @@ export function createUniversalCaptureConsumer(dependencies: {
         queued = !terminalActivity();
         return null;
       }
-      if (!allowDispatch || dispatchUncertain) return null;
+      if (!allowPrepare || dispatchUncertain) return null;
       // Set before the first possible send. Failure never enables a blind paid retry.
       dispatchUncertain = true;
       result = await dependencies.transport.execute(context, binding);
@@ -347,7 +348,7 @@ export function createUniversalCaptureConsumer(dependencies: {
       !terminalActivity() &&
       dependencies.continuous &&
       !preparedThisAction &&
-      (dependencies.resumeTask || dependencies.prepareSources) &&
+      (dependencies.resumeTask || (allowPrepare && dependencies.prepareSources)) &&
       result.status === "EXECUTION_OUTCOME_UNKNOWN" &&
       result.providerOutcome === "UNKNOWN"
     ) {
@@ -381,7 +382,11 @@ export function createUniversalCaptureConsumer(dependencies: {
     get canDispatch() {
       return !dispatchUncertain && !terminalActivity();
     },
+    get taskObserved() {
+      return observedTaskId !== undefined;
+    },
     start: (model: CaptureJobReadModel) => read(model, true),
+    resumeExisting: (model: CaptureJobReadModel) => read(model, true, false),
     recover: (model: CaptureJobReadModel) => read(model, false),
   };
 }
