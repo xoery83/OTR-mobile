@@ -57,6 +57,8 @@
 - On ordinary Shared DEV builds, an unavailable Ledger queue read no longer
   drops the existing timer for a valid Trip retry. A failed Trip queue read
   likewise leaves the Ledger deadline available to the same scheduler.
+  A partial read also keeps an already observed deadline in the same
+  Account generation until the sync cycle reaches it or a full read replaces it.
 - Ordinary Trip Create now reads its original receipt before performing the
   account-profile preflight. An accepted Create can recover during a profile
   outage. A submission after authoritative receipt absence still requires

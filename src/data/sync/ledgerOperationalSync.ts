@@ -57,7 +57,7 @@ export async function setIntelligenceSchedulingAdapter(
   }
 }
 async function scheduledQueueActivity() {
-  if (hasNativeTripQaScope()) return getNativeTripQaQueueActivity();
+  if (hasNativeTripQaScope()) return { ...await getNativeTripQaQueueActivity(), readFailed: false };
   const general = isGeneralAccountCloudSyncEnabled();
   const reads: Promise<{ actionableNow: number; nextActionableAt: number | null } | null>[] = [
     getLedgerQueueActivity(),
@@ -70,20 +70,26 @@ async function scheduledQueueActivity() {
 
   let actionableNow = 0;
   let nextActionableAt: number | null = null;
+  let readFailed = false;
   // Scheduling one queue must survive a failed read of a different queue.
   for (const read of await Promise.allSettled(reads)) {
-    if (read.status !== "fulfilled" || !read.value) continue;
+    if (read.status === "rejected") {
+      readFailed = true;
+      continue;
+    }
+    if (!read.value) continue;
     const activity = read.value;
     actionableNow += activity.actionableNow;
     if (activity.nextActionableAt !== null)
       nextActionableAt = Math.min(nextActionableAt ?? Infinity, activity.nextActionableAt);
   }
-  return { actionableNow, nextActionableAt };
+  return { actionableNow, nextActionableAt, readFailed };
 }
 
 let running: Promise<void> | null = null;
 let paused = false;
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
+let queueDeadline: { at: number; generation: number } | null = null;
 let workSignaledDuringRun = false;
 let queueScheduleVersion = 0;
 let readRetry: { at: number; generation: number; run(): Promise<unknown> } | null = null;
@@ -125,7 +131,8 @@ async function scheduleQueueWake() {
       version !== queueScheduleVersion
     )
       return;
-    const queueDelay =
+    const now = Date.now();
+    let queueDelay =
       workSignaledDuringRun && activity.actionableNow > 0
         ? 0
         : activity.actionableNow > 0
@@ -133,13 +140,18 @@ async function scheduleQueueWake() {
               60_000,
               activity.nextActionableAt === null
                 ? 60_000
-                : Math.max(0, activity.nextActionableAt - Date.now()),
+                : Math.max(0, activity.nextActionableAt - now),
             )
           : activity.nextActionableAt !== null
-            ? Math.max(0, activity.nextActionableAt - Date.now())
+            ? Math.max(0, activity.nextActionableAt - now)
             : null;
+    if (activity.readFailed && queueDeadline?.generation === generation) {
+      const retainedDelay = Math.max(0, queueDeadline.at - now);
+      queueDelay = queueDelay === null ? retainedDelay : Math.min(queueDelay, retainedDelay);
+    }
+    queueDeadline = queueDelay === null ? null : { at: now + queueDelay, generation };
     if (readRetry?.generation !== generation) readRetry = null;
-    const readDelay = readRetry ? Math.max(0, readRetry.at - Date.now()) : null;
+    const readDelay = readRetry ? Math.max(0, readRetry.at - now) : null;
     const delay =
       queueDelay === null
         ? readDelay
@@ -221,6 +233,7 @@ export function runLedgerOperationalSync(
   if (!running) {
     queueScheduleVersion += 1;
     clearQueueTimer();
+    if (queueDeadline && queueDeadline.at <= Date.now()) queueDeadline = null;
     running = runOperationalCycle(input.origin ?? "NORMAL").finally(() => {
       running = null;
       void scheduleQueueWake();
@@ -346,6 +359,7 @@ export async function pauseLedgerOperationalSync() {
   paused = true;
   queueScheduleVersion += 1;
   clearQueueTimer();
+  queueDeadline = null;
   workSignaledDuringRun = false;
   readRetry = null;
   await running;
