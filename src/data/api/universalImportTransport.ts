@@ -183,7 +183,7 @@ export function createUniversalImportTransport(
         } catch (error) {
           // The older router's missing endpoint is distinct from a private Trip denial.
           if (error instanceof ApiClientError && error.status === 404 && error.code === "NOT_FOUND")
-            return { localFirst: false, existing: null };
+            return { localFirst: false, existing: null, legacyEndpointMissing: true } as const;
           throw error;
         }
       });

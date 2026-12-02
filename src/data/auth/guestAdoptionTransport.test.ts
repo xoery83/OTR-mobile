@@ -43,6 +43,66 @@ it("waits past the old 15s cutoff only for publication and remains bounded", asy
   await f.assertGuest();
 });
 
+it.each([1, 2] as const)("keeps v%s publication single-dispatch after credential rejection", async (version) => {
+  const f = await fixture(), normalWire = f.wire.getMockImplementation()!;
+  const request = {
+    ...f.statusRequest, contractVersion: version, planSha256: "b".repeat(64),
+  };
+  f.wire.mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/publish") ||
+        new Headers(init?.headers).get("Authorization") === `Bearer ${f.initial.accessToken}`)
+      return Response.json({ error: { code: "INVALID_SESSION" } }, { status: 401 });
+    return normalWire(url, init);
+  });
+  const write = version === 2
+    ? f.transport.v2.publish(request)
+    : f.transport.publish({ ...request, contractVersion: 1 });
+  const failure = await write.catch((error: unknown) => error);
+  expect(f.wire).toHaveBeenCalledOnce();
+  expect(f.refresh).not.toHaveBeenCalled();
+  expect(failure).toMatchObject({ message: "GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN" });
+
+  const read = version === 2
+    ? f.transport.v2.status({ ...f.statusRequest, contractVersion: 2 })
+    : f.transport.status(f.statusRequest);
+  await expect(read).resolves.toMatchObject({ adoptionId: request.adoptionId, status: "NOT_FOUND" });
+  expect(f.refresh).toHaveBeenCalledOnce();
+  expect(f.wire.mock.calls.map(([url]) => new URL(String(url)).pathname.split("/").at(-1)))
+    .toEqual(["publish", "status", "status"]);
+  await f.assertGuest();
+});
+
+it.each([1, 2] as const)("does not dispatch v%s publication after closure during the final Guest check", async (version) => {
+  const f = await fixture();
+  const guest = await f.repository.readCommittedLocalPrincipal();
+  const controller = new AbortController();
+  let release!: () => void;
+  const guestCheck = new Promise<void>(resolve => { release = resolve; });
+  const readPrincipal = vi.fn(async () => guest)
+    .mockResolvedValueOnce(guest)
+    .mockResolvedValueOnce(guest)
+    .mockResolvedValueOnce(guest)
+    .mockImplementationOnce(async () => {
+      await guestCheck;
+      return guest;
+    });
+  const transport = createGuestAdoptionTransport(f.scope, f.binding, {
+    baseUrl: "https://api.example.test", fetchImplementation: f.wire, signal: controller.signal,
+  }, { verification: f.repository.guestVerification, readPrincipal });
+  const request = { ...f.statusRequest, planSha256: "b".repeat(64) };
+  const result = expect(version === 2
+    ? transport.v2.publish({ ...request, contractVersion: 2 })
+    : transport.publish(request)).rejects.toThrow();
+  await vi.waitFor(() => expect(readPrincipal).toHaveBeenCalledTimes(4));
+  expect(f.wire).not.toHaveBeenCalled();
+  controller.abort();
+  await result;
+  release();
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  expect(f.wire).not.toHaveBeenCalled();
+  await f.assertGuest();
+});
+
 async function fixture() {
   const guestId = randomUUID(),
     accountId = randomUUID(),

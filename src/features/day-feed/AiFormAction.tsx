@@ -11,6 +11,7 @@ import {
   type AiBinding,
   type AiFamily,
   type AiMaterial,
+  type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
 import { UiButton, UiText } from "@/ui/controls";
 import { UiTextInput } from "@/ui/forms";
@@ -69,19 +70,7 @@ export function AiDraftReferences({
   ) : null;
 }
 
-export function AiFormAction<T extends object>({
-  tripId,
-  family,
-  binding,
-  disabled,
-  fields,
-  apply,
-  isCurrent,
-  touched,
-  flight,
-  untouchedTransportDefault,
-  additional,
-}: {
+type AiFormActionProps<T extends object> = {
   tripId: string;
   family: AiFamily;
   binding: AiBinding;
@@ -93,7 +82,27 @@ export function AiFormAction<T extends object>({
   flight?: { flightNumber: string; departureDate: string };
   untouchedTransportDefault?: boolean;
   additional?(suggestions: FormSuggestion[]): void;
-}) {
+};
+
+export function AiFormAction<T extends object>(props: AiFormActionProps<T>) {
+  const { tripId, family, binding, flight } = props;
+  const key = JSON.stringify([getAccountGeneration(), tripId, family, binding, flight]);
+  return <AiFormDraftAction key={key} {...props} />;
+}
+
+function AiFormDraftAction<T extends object>({
+  tripId,
+  family,
+  binding,
+  disabled,
+  fields,
+  apply,
+  isCurrent,
+  touched,
+  flight,
+  untouchedTransportDefault,
+  additional,
+}: AiFormActionProps<T>) {
   useUiLocale();
   const [formId] = useState(createUuid);
   const [text, setText] = useState("");
@@ -104,6 +113,8 @@ export function AiFormAction<T extends object>({
   const [failure, setFailure] = useState<number>();
   const [advice, setAdvice] = useState<AiAdvice>();
   const [meteredStatus, setMeteredStatus] = useState<"PROCESSING" | "OUTCOME_UNKNOWN" | "UNAVAILABLE">();
+  const retainedAnalysis = useRef<{ input: FormRequest; draft: T } | undefined>(undefined);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const adviceDraft = useRef<T | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
   const [choice, setChoice] = useState<number>();
@@ -118,20 +129,16 @@ export function AiFormAction<T extends object>({
   const request = useRef<AbortController | null>(null);
   const generation = useRef(getAccountGeneration());
   const live = useRef(false);
-  const identity = JSON.stringify([tripId, family, binding, flight]);
-  const bindingRef = useRef(identity);
   useLayoutEffect(() => {
-    bindingRef.current = identity;
     live.current = true;
     return () => {
       live.current = false;
       request.current?.abort();
       request.current = null;
     };
-  }, [identity]);
+  }, []);
   const current = () =>
     live.current &&
-    bindingRef.current === identity &&
     generation.current === getAccountGeneration() &&
     isCurrent();
 
@@ -177,7 +184,8 @@ export function AiFormAction<T extends object>({
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
   };
   const analyze = async () => {
-    const snapshot = fields();
+    const retained = retainedAnalysis.current;
+    const snapshot = retained?.draft ?? fields();
     if (disabled || request.current || !snapshot || !current()) return;
     const controller = new AbortController();
     request.current = controller;
@@ -195,12 +203,12 @@ export function AiFormAction<T extends object>({
     try {
       const header = {
         version: "otr.form-assist/1" as const,
-        requestId: createUuid(),
+        requestId: retained?.input.requestId ?? createUuid(),
         formId,
         binding,
       };
       const materials: AiMaterial[] = [];
-      if (!flight) {
+      if (!flight && !retained) {
         if (text.trim())
           materials.push({ kind: "TEXT", id: "text", label: t("aiForm.pasted"), text });
         if (original) {
@@ -210,9 +218,9 @@ export function AiFormAction<T extends object>({
           );
         }
       }
-      if (!active() || fields() !== snapshot) return;
+      if (!active() || (!retained && fields() !== snapshot)) return;
       const assertDraft = () => {
-        if (!active() || fields() !== snapshot) throw Error("AI_FORM_DRAFT_CHANGED");
+        if (!active() || (!retained && fields() !== snapshot)) throw Error("AI_FORM_DRAFT_CHANGED");
       };
       let response: AiAdvice;
       if (flight) {
@@ -222,16 +230,24 @@ export function AiFormAction<T extends object>({
           { ...header, ...flight, trigger: "USER_CLICK" }, controller.signal, assertDraft);
       } else {
         const { requestMeteredFormAdvice } = await import("@/data/operations/meteredFormAdvice");
+        const input = retained?.input ?? { ...header, family, materials };
         assertDraft();
         const result = await requestMeteredFormAdvice(
-          tripId, { ...header, family, materials },
+          tripId, input,
           snapshot, controller.signal, assertDraft,
+          { readOnly: !!retained },
         );
         assertDraft();
         if (result.state !== "REVIEW_READY") {
+          if (!retained && result.state !== "UNAVAILABLE") {
+            retainedAnalysis.current = { input, draft: snapshot };
+            setCheckingStatus(true);
+          }
           setMeteredStatus(result.state);
           return;
         }
+        retainedAnalysis.current = undefined;
+        setCheckingStatus(false);
         response = result.advice;
         adviceDraft.current = snapshot;
       }
@@ -264,6 +280,8 @@ export function AiFormAction<T extends object>({
     change();
     setAdvice(undefined);
     setMeteredStatus(undefined);
+    retainedAnalysis.current = undefined;
+    setCheckingStatus(false);
     setChoice(undefined);
     setPending(undefined);
     setFailure(undefined);
@@ -351,7 +369,8 @@ export function AiFormAction<T extends object>({
       <UiButton
         variant="secondary"
         label={t(
-          working ? "aiForm.working" : flight ? "aiForm.searchFlight" : "aiForm.analyze",
+          working ? "aiForm.working" : flight ? "aiForm.searchFlight"
+            : checkingStatus ? "capture.ai.check" : "aiForm.analyze",
         )}
         disabled={
           disabled || working || !flightValid || (!flight && !original && !text.trim())

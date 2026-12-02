@@ -144,6 +144,11 @@ it("recovers a lost publication reply by status/receipt without publishing twice
     attempt = await f.prepare();
   f.transport.publish.mockRejectedValueOnce(Error("COMMIT_UNKNOWN"));
   await expect(attempt.publish()).rejects.toThrow("COMMIT_UNKNOWN");
+  for (const status of ["IN_PROGRESS", "NOT_FOUND"]) {
+    f.transport.status.mockResolvedValueOnce({ status });
+    await expect(attempt.publish()).rejects.toThrow("GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN");
+    expect(f.transport.publish).toHaveBeenCalledOnce();
+  }
   f.transport.status.mockResolvedValueOnce({
     status: "PUBLISHED",
     receipt: { receiptId: f.receipt.receiptId, receiptSha256: f.receipt.receiptSha256 },
@@ -151,6 +156,7 @@ it("recovers a lost publication reply by status/receipt without publishing twice
   await attempt.publish();
   expect(f.transport.publish).toHaveBeenCalledOnce();
   expect(f.transport.receipt).toHaveBeenCalledOnce();
+  expect(f.recovery.requestPublication).toHaveBeenCalledOnce();
 });
 it("revokes the provisional session and resumes Guest only after pre-publication cancellation", async () => {
   const f = await setup(),

@@ -7,7 +7,7 @@ import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 const runtime = vi.hoisted(() => ({
   state: [] as unknown[],
   refs: [] as { current: unknown }[],
-  effects: [] as unknown[],
+  effects: [] as (() => void)[],
   stateIndex: 0,
   refIndex: 0,
   effectIndex: 0,
@@ -33,11 +33,10 @@ vi.mock("react", async (original) => ({
   useRef(initial: unknown) {
     return (runtime.refs[runtime.refIndex++] ??= { current: initial });
   },
-  useLayoutEffect(effect: () => () => void, deps: unknown[]) {
+  useLayoutEffect(effect: () => () => void) {
     const i = runtime.effectIndex++;
     if (!(i in runtime.effects)) {
-      runtime.effects[i] = deps;
-      effect();
+      runtime.effects[i] = effect();
     }
   },
 }));
@@ -97,8 +96,12 @@ const press = (label: string) => runtime.actions.get(label)!();
 const fixture = (
   binding: AiBinding = { mode: "CREATE" },
   flight?: { flightNumber: string; departureDate: string },
+  initialFields: {
+    title: string; location: string; transportType?: string; departureLocation?: string;
+  } = { title: "My stay", location: "" },
 ) => {
-  let fields = { title: "My stay", location: "" };
+  let fields = initialFields;
+  let mountedKey: string | null = null;
   const actions = {
     applied: vi.fn((changes: Partial<typeof fields>) => {
       fields = { ...fields, ...changes };
@@ -109,20 +112,26 @@ const fixture = (
     runtime.stateIndex = runtime.refIndex = runtime.effectIndex = 0;
     runtime.actions.clear();
     runtime.inputs.clear();
-    return renderToStaticMarkup(
-      createElement(AiFormAction<typeof fields>, {
-        tripId: "trip",
-        family: flight ? "P2" : "P3",
-        flight,
-        binding,
-        disabled: false,
-        fields: () => fields,
-        apply: actions.applied,
-        isCurrent: () => true,
-        touched: () => new Set<string>(),
-        additional: actions.additional,
-      }),
-    );
+    const action = AiFormAction<typeof fields>({
+      tripId: "trip",
+      family: flight ? "P2" : "transportType" in fields ? "P5" : "P3",
+      flight,
+      binding,
+      disabled: false,
+      fields: () => fields,
+      apply: actions.applied,
+      isCurrent: () => true,
+      touched: () => new Set<string>(),
+      additional: actions.additional,
+    });
+    if (mountedKey !== action.key) {
+      runtime.effects.forEach(clean => clean());
+      runtime.state = [];
+      runtime.refs = [];
+      runtime.effects = [];
+      mountedKey = action.key;
+    }
+    return renderToStaticMarkup(action);
   };
   render();
   if (!flight) {
@@ -131,7 +140,14 @@ const fixture = (
     runtime.inputs.get("Paste booking details")!("Synthetic booking");
     render();
   }
-  return { ...actions, render, fields: () => fields };
+  return {
+    ...actions, render, fields: () => fields,
+    editTitle(title: string) { fields = { ...fields, title }; },
+    switchTarget(next: AiBinding) {
+      binding = next;
+      return render();
+    },
+  };
 };
 
 beforeEach(() => {
@@ -182,6 +198,29 @@ it("lets Edit choose the target's suggestion before retaining other objects sepa
   expect(editor.additional).toHaveBeenCalledWith([
     expect.objectContaining({ object: expect.objectContaining({ ref: "o0" }) }),
   ]);
+});
+
+it("keeps an edited train's route unchanged until the ferry suggestion is accepted", async () => {
+  const existing = { title: "Existing train", location: "", transportType: "TRAIN", departureLocation: "" };
+  const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 }, undefined, existing);
+  const proposed = ready("Ferry booking");
+  runtime.requestMeteredFormAdvice.mockResolvedValue({
+    ...proposed,
+    advice: { ...proposed.advice, objects: [{
+      ...proposed.advice.objects[0],
+      fields: { transportType: "FERRY", departureLocation: "Wellington" },
+    }] },
+  });
+  press("Analyze with AI");
+  await settle();
+  expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({ family: "P5" });
+  expect(editor.fields()).toEqual(existing);
+  editor.render();
+  press("Replace these values");
+  expect(editor.fields()).toEqual({ ...existing, transportType: "FERRY", departureLocation: "Wellington" });
+  editor.render();
+  press("Undo filled values");
+  expect(editor.fields()).toEqual(existing);
 });
 
 it("keeps the draft unchanged when an empty or cancelled request returns", async () => {
@@ -238,4 +277,52 @@ it("keeps the manual draft and leaves the next check explicit for an unconfirmed
   expect(editor.applied).not.toHaveBeenCalled();
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
   expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
+  const [, original, draft] = runtime.requestMeteredFormAdvice.mock.calls[0];
+  editor.editTitle("Manually revised");
+  editor.render();
+  expect(runtime.actions.has("Analyze with AI")).toBe(false);
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce({ state: "UNAVAILABLE" });
+  press("Check processing status");
+  await vi.waitFor(() => expect(editor.render()).toContain("Suggestions are unavailable"));
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("Old suggestion"));
+  press("Check processing status");
+  await vi.waitFor(() => expect(editor.render()).toContain("The form changed"));
+  for (const args of runtime.requestMeteredFormAdvice.mock.calls.slice(1)) {
+    expect(args[1]).toBe(original);
+    expect(args[2]).toBe(draft);
+    expect(args[5]).toEqual({ readOnly: true });
+  }
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(3);
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.fields().title).toBe("Manually revised");
+});
+
+it("aborts an old analysis when the editor changes target and lets the new editor analyze", async () => {
+  const editor = fixture({ mode: "EDIT", targetItemId: "first", targetRevision: 1 });
+  let resolve!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  press("Analyze with AI");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
+  const originalSignal: AbortSignal = runtime.requestMeteredFormAdvice.mock.calls[0][3];
+  editor.switchTarget({ mode: "EDIT", targetItemId: "second", targetRevision: 1 });
+  expect(originalSignal.aborted).toBe(true);
+  resolve(ready("Old suggestion"));
+  await settle();
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.fields()).toEqual({ title: "My stay", location: "" });
+
+  press("Fill from booking details");
+  editor.render();
+  expect(runtime.actions.has("Analyze with AI")).toBe(false);
+  runtime.inputs.get("Paste booking details")!("New booking material");
+  editor.render();
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("New suggestion"));
+  press("Analyze with AI");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2));
+  expect(runtime.requestMeteredFormAdvice.mock.calls[1][1]).toMatchObject({
+    binding: { mode: "EDIT", targetItemId: "second", targetRevision: 1 },
+    materials: [{ kind: "TEXT", text: "New booking material" }],
+  });
+  await settle();
+  expect(editor.applied).toHaveBeenCalledOnce();
 });

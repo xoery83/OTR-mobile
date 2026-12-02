@@ -24,7 +24,7 @@ import { createTripPersonRepository } from "./tripPersonRepository";
 import {
   createTripPersonCloudCreateRepository,
   saveAuthoredTripTraveler,
-  savePendingTripTraveler,
+  saveLocalCreatorTripTraveler,
   saveServerParentTripTraveler,
   readServerParentPeopleContext,
 } from "./tripPersonCloudCreateRepository";
@@ -38,12 +38,15 @@ import { ApiClientError } from "../api/client";
 import { createPersonCloudSyncWorker, createPersonCloudTransport } from "../sync/tripPersonCloudCreateSync";
 import { createSyncOperationRepository } from "../sync/syncOperationRepository";
 import { createSyncEngine } from "../sync/syncEngine";
+import { createNormalTripSyncWake } from "../sync/tripNormalSync";
+import { getNormalTripQueueActivity } from "../sync/tripNormalQueueActivity";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 import { emptyCoreGraph } from "@/domain/trip/tripCoreV2Mutation";
 import {
   personCloudCreateKind,
   type PersonCloudCreate,
   type PersonCloudCreateReceipt,
+  type PersonCloudCreateCommandReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
 const rosterRead = vi.hoisted(() => vi.fn());
 const createClient = vi.hoisted(() => vi.fn());
@@ -240,13 +243,13 @@ async function serverParentFixture() {
     active: true,
     canManageShared: false,
   };
-  const bundle = await buildCoreActorCollection(
+  const buildCollection = (revision: number) => buildCoreActorCollection(
     emptyCoreGraph(),
     actor,
     {
       epoch: parent.coreEpoch,
-      revision: 1,
-      accessRevision: 1,
+      revision,
+      accessRevision: revision,
       generatedAt: "2026-10-31T00:00:00Z",
     },
     [
@@ -260,6 +263,7 @@ async function serverParentFixture() {
     ],
     hash,
   );
+  const bundle = await buildCollection(1);
   const core = createTripCoreV2Repository(f.db, f.readAccount, hash);
   const scope = await captureAccountRequestContext(f.trip, f.readAccount);
   const refresh = await core.beginRefresh(scope, 1);
@@ -273,7 +277,7 @@ async function serverParentFixture() {
     .run(f.account, f.trip);
   f.sql.prepare("DELETE FROM sync_operations WHERE id=?").run(f.create);
   f.sql.prepare("UPDATE ledger_members SET status='linked' WHERE id=?").run(owner);
-  return Object.assign(f, { parent, scope, core, bundle });
+  return Object.assign(f, { parent, scope, core, bundle, buildCollection });
 }
 
 it("queues an explicit Person against a real parent read without inventing local Trip lineage", async () => {
@@ -326,6 +330,7 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   const f = await serverParentFixture();
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  createClient.mockReturnValue({ get: rosterRead });
   const roster = {
     actorAccountId: f.account,
     tripId: f.trip,
@@ -399,7 +404,7 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
     operationId: second.operationId,
     version: 2,
     expectedEpoch: f.parent.coreEpoch,
-    expectedAccessRevision: 1,
+    expectedAccessRevision: 2,
   });
   expect(next.people.find((person) => person.personId === second.personId)?.localState).toBe("LOCAL_PENDING");
   expect(rosterRead).toHaveBeenCalledTimes(reads);
@@ -423,6 +428,149 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(denied.operationId)).toBeUndefined();
   expect(rosterRead).toHaveBeenCalledTimes(qualifiedReads);
 });
+
+it.each(["accepted", "stale-access", "missing-receipt", "lost-first-reply"] as const)(
+  "orders existing-Trip People saves across reconnect (%s)",
+  async (outcome) => {
+    const f = await serverParentFixture();
+    vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+    vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+    createClient.mockReturnValue({ get: rosterRead });
+    rosterRead.mockResolvedValue({
+      actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+      people: [{ personId: f.parent.ownerPersonId, role: "OWNER", participationActive: true }],
+    });
+    const first = await saveAuthoredTripTraveler(f.scope, f.authored("First traveler"));
+    const second = await saveAuthoredTripTraveler(f.scope, f.authored("Second traveler"));
+    const third = await saveAuthoredTripTraveler(f.scope, f.authored("Third traveler"));
+    expect(first.request).toMatchObject({ version: 2, expectedAccessRevision: 1 });
+    expect(second.request).toMatchObject({ version: 2, expectedAccessRevision: 2 });
+    expect(third.request).toMatchObject({ version: 2, expectedAccessRevision: 3 });
+
+    f.reopen();
+    const operation = (id: string) => f.sql.prepare(
+      "SELECT status,dependency_operation_id,last_error_code,payload_json FROM sync_operations WHERE id=?",
+    ).get(id);
+    const secondId = second.request.operationId;
+    expect(operation(secondId)).toMatchObject({
+      status: "DEPENDENCY_BLOCKED", dependency_operation_id: first.request.operationId,
+    });
+    const thirdId = third.request.operationId;
+    expect(operation(thirdId)).toMatchObject({
+      status: "DEPENDENCY_BLOCKED", dependency_operation_id: secondId,
+    });
+    expect(await f.repo.resume(f.scope, secondId)).toBe(false);
+    expect(await f.repo.resume(f.scope, thirdId)).toBe(false);
+    const receipts = new Map<string, PersonCloudCreateCommandReceipt>();
+    let accessRevision = 1;
+    const transport: Parameters<typeof createPersonCloudSyncWorker>[1] = {
+      async create(_scope, request) {
+        if (request.version !== 2) throw Error("Expected a v2 Person");
+        if (request.expectedAccessRevision !== accessRevision) {
+          throw new ApiClientError("Stale access", "http", 409, "PERSON_CREATE_STALE");
+        }
+        accessRevision++;
+        const receipt = {
+          receiptVersion: 2 as const, actorAccountId: f.account, request,
+          acceptedAt: "2026-12-03T00:00:00Z",
+          person: {
+            personId: request.personId, tripId: f.trip, displayName: request.displayName,
+            status: "unlinked" as const, userId: null, participationActive: true as const,
+            participationRevision: 0 as const,
+          },
+        };
+        receipts.set(request.operationId, receipt);
+        if (outcome === "lost-first-reply" && request.operationId === first.request.operationId)
+          throw new ApiClientError("Connection lost after acceptance", "network");
+        return receipt;
+      },
+      async receipt(_scope, operationId) {
+        return receipts.get(operationId) ?? null;
+      },
+    };
+    const post = vi.spyOn(transport, "create");
+    async function runPerson(operationId: string) {
+      if (!(await f.repo.resume(f.scope, operationId))) return;
+      const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
+        accountId: f.account, tripId: f.trip, operationId,
+      });
+      await createSyncEngine(queue, createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
+        undefined, (op) => op.operationType === personCloudCreateKind)
+        .run("AUTHENTICATED_ONLINE");
+    }
+    await runPerson(secondId);
+    expect(post).not.toHaveBeenCalled();
+    const firstId = first.request.operationId;
+    await runPerson(firstId);
+    let afterRefresh;
+    if (outcome === "lost-first-reply") {
+      expect(operation(firstId)).toMatchObject({ status: "RETRYABLE" });
+      expect(await f.repo.resume(f.scope, secondId)).toBe(false);
+      const bundle = await f.buildCollection(accessRevision);
+      await f.core.install(await f.core.beginRefresh(f.scope, accessRevision), bundle.manifest, bundle.pages);
+      afterRefresh = await saveAuthoredTripTraveler(f.scope, f.authored("Saved after lost reply"));
+      expect(afterRefresh.request).toMatchObject({ version: 2, expectedAccessRevision: 4 });
+      expect(operation(afterRefresh.request.operationId)).toMatchObject({
+        status: "DEPENDENCY_BLOCKED", dependency_operation_id: thirdId,
+      });
+      f.sql.prepare("UPDATE sync_operations SET next_attempt_at=NULL WHERE id=?").run(firstId);
+      f.reopen();
+      await runPerson(firstId);
+      expect(post).toHaveBeenCalledExactlyOnceWith(f.scope, first.request);
+    }
+    expect(operation(firstId)).toMatchObject({ status: "COMPLETED" });
+
+    if (outcome === "stale-access") accessRevision++;
+    if (outcome === "missing-receipt") f.sql.prepare(
+      "DELETE FROM trip_person_cloud_create_receipts WHERE operation_id=?",
+    ).run(first.request.operationId);
+
+    const activity = () => getNormalTripQueueActivity(f.db, {
+      accountId: f.account, newTripsFrom: "1970-01-01T00:00:00.000Z",
+    });
+    expect((await activity()).actionableNow).toBe(outcome === "missing-receipt" ? 0 : 1);
+    if (outcome === "missing-receipt")
+      expect((await activity()).nextActionableAt).toBeNull();
+    await runPerson(secondId);
+    const completed = outcome === "accepted" || outcome === "lost-first-reply";
+    expect(operation(secondId)).toMatchObject({
+      status: completed ? "COMPLETED" :
+        outcome === "stale-access" ? "CONFLICT" : "DEPENDENCY_BLOCKED",
+    });
+    await runPerson(thirdId);
+    expect(operation(thirdId)).toMatchObject({
+      status: completed ? "COMPLETED" : "DEPENDENCY_BLOCKED",
+    });
+    expect(JSON.parse(String(operation(secondId)?.payload_json))).toEqual(second.request);
+    expect(JSON.parse(String(operation(thirdId)?.payload_json))).toEqual(third.request);
+    const expectedCalls = [first.request];
+    if (outcome !== "missing-receipt") expectedCalls.push(second.request);
+    if (completed) expectedCalls.push(third.request);
+    if (afterRefresh) {
+      await runPerson(afterRefresh.request.operationId);
+      expect(operation(afterRefresh.request.operationId)).toMatchObject({ status: "COMPLETED" });
+      expectedCalls.push(afterRefresh.request);
+    }
+    expect(post.mock.calls.map(([, request]) => request)).toEqual(expectedCalls);
+    expect(receipts.size).toBe(completed ? expectedCalls.length : 1);
+
+    if (outcome === "stale-access") {
+      const bundle = await f.buildCollection(accessRevision);
+      await f.core.install(await f.core.beginRefresh(f.scope, accessRevision), bundle.manifest, bundle.pages);
+      const fresh = await saveAuthoredTripTraveler(f.scope, f.authored("New after refresh"));
+      expect(fresh.request).toMatchObject({ version: 2, expectedAccessRevision: 3 });
+      expect(operation(fresh.request.operationId)).toMatchObject({
+        status: "PENDING", dependency_operation_id: null,
+      });
+      await runPerson(fresh.request.operationId);
+      expect(operation(fresh.request.operationId)).toMatchObject({ status: "COMPLETED" });
+      expect(operation(secondId)).toMatchObject({ status: "CONFLICT" });
+      expect(operation(thirdId)).toMatchObject({
+        status: "DEPENDENCY_BLOCKED", dependency_operation_id: secondId,
+      });
+    }
+  },
+);
 
 it.each(["certificate", "account"] as const)(
   "does not authorize a delegated Person save after the %s changes during the roster read",
@@ -781,13 +929,13 @@ it("offers the new Trip creator local Add and keeps the dependent original opera
   });
   const { operationId, personId, displayName } = f.authored("Offline traveler");
   const input = { operationId, personId, displayName };
-  const first = await savePendingTripTraveler(scope, input);
+  const first = await saveLocalCreatorTripTraveler(scope, input);
   expect(first.request).toMatchObject({ version: 1, tripCreateOperationId: f.create });
   expect(createClient).not.toHaveBeenCalled();
   expect(refreshTrip).not.toHaveBeenCalled();
   expect(parentRead).not.toHaveBeenCalled();
   f.reopen();
-  expect(await savePendingTripTraveler(scope, input)).toEqual(first);
+  expect(await saveLocalCreatorTripTraveler(scope, input)).toEqual(first);
   expect(f.sql.prepare(
     "SELECT status,attempt_count,dependency_operation_id FROM sync_operations WHERE id=?"
   ).get(operationId)).toMatchObject({
@@ -801,8 +949,103 @@ it("offers the new Trip creator local Add and keeps the dependent original opera
   f.sql.prepare("UPDATE sync_operations SET status='FAILED' WHERE id=?").run(f.create);
   expect((await setup.read(f.trip)).members).not.toHaveProperty("canAddTravelersOffline");
   const second = f.authored("Never queued");
-  await expect(savePendingTripTraveler(scope, second)).rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
+  await expect(saveLocalCreatorTripTraveler(scope, second)).rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
   expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
+});
+
+it("syncs the locally bound Owner’s first offline traveler after Trip acceptance and cold reopen", async () => {
+  const f = await fixture();
+  await f.trips.acceptCreate({
+    actorAccountId: f.account,
+    tripId: f.trip,
+    operationId: f.create,
+    ownerPersonId: randomUUID(),
+    coreEpoch: randomUUID(),
+    coreRevision: 1,
+    coreAccessRevision: 1,
+    name: "New authored Trip",
+    destination: null,
+    startDate: null,
+    endDate: null,
+    formatVersion: 2,
+    destinations: [],
+    metadataRevision: 0,
+  });
+  f.reopen();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  const setup = await createTripPreparationSetupRepository(f.db, f.readAccount)
+    .read(f.trip, { refreshTravelerAuthority: true });
+  expect(setup.members).toMatchObject({ state: "AVAILABLE", canAddTravelersOffline: true });
+  const input = f.authored("Offline after acceptance");
+  const saved = await saveLocalCreatorTripTraveler(setup.context, input);
+  expect(saved.request).toMatchObject({
+    operationId: input.operationId,
+    version: 1,
+    tripCreateOperationId: f.create,
+  });
+  expect(createClient).not.toHaveBeenCalled();
+  expect(parentRead).not.toHaveBeenCalled();
+  expect(refreshTrip).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT dependency_operation_id,attempt_count FROM sync_operations WHERE id=?")
+    .get(input.operationId)).toMatchObject({ dependency_operation_id: f.create, attempt_count: 0 });
+
+  const originalPayload = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+    .get(input.operationId)?.payload_json;
+  expect(JSON.parse(String(originalPayload))).toEqual(saved.request);
+  f.reopen();
+  if (saved.request.version !== 1) throw Error("EXPECTED_ORIGINAL_PERSON_V1_COMMAND");
+  const receipt = f.accept(saved.request);
+  const transport = {
+    receipt: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(receipt),
+    create: vi.fn().mockResolvedValue(receipt),
+  };
+  const runPerson = vi.fn(async (target: { accountId: string; tripId: string; operationId: string }) => {
+    const scope = await captureAccountRequestContext(target.tripId, f.readAccount);
+    await f.repo.resume(scope, target.operationId);
+    const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, target);
+    await createSyncEngine(
+      queue,
+      createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
+      undefined,
+      (operation) => operation.id === target.operationId && operation.operationType === personCloudCreateKind,
+    ).run("AUTHENTICATED_ONLINE");
+  });
+  const runP1 = vi.fn();
+  const wake = createNormalTripSyncWake({
+    database: f.db,
+    account: f.readAccount,
+    enabled: () => true,
+    deferred: { materializeDeferredMetadata: vi.fn() },
+    recoverP1Readback: vi.fn(),
+    recoverTripReadback: vi.fn(),
+    runCreate: vi.fn(),
+    runMetadata: vi.fn(),
+    runP1,
+    runPerson,
+    isManualItem: async () => false,
+    participantsReady: async () => false,
+  }, { accountId: f.account, newTripsFrom: "1970-01-01T00:00:00.000Z", manualOnly: true });
+  expect(await wake("AUTHENTICATED_OFFLINE")).toMatchObject({ status: "closed", runnerCalls: 0 });
+  expect(transport.receipt).not.toHaveBeenCalled();
+  await wake("AUTHENTICATED_ONLINE");
+  await wake("AUTHENTICATED_ONLINE");
+  expect(runPerson).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.account, tripId: f.trip, operationId: input.operationId,
+  });
+  expect(runP1).not.toHaveBeenCalled();
+  expect(transport.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ accountId: f.account, tripId: f.trip }), saved.request,
+  );
+  expect(transport.receipt).toHaveBeenCalledTimes(2);
+  f.reopen();
+  const operation = f.sql.prepare("SELECT status,payload_json FROM sync_operations WHERE id=?").get(input.operationId);
+  expect(operation).toMatchObject({ status: "COMPLETED", payload_json: originalPayload });
+  expect(f.sql.prepare("SELECT person_id FROM trip_person_cloud_create_receipts WHERE operation_id=?")
+    .all(input.operationId)).toEqual([{ person_id: input.personId }]);
+  expect(await f.personRepo.listTripPersons(f.trip)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ personId: input.personId, displayName: input.displayName, connection: "NOT_CONNECTED" }),
+  ]));
 });
 
 it("withdraws local Add when the pending creator's Trip access is revoked", async () => {
@@ -816,7 +1059,7 @@ it("withdraws local Add when the pending creator's Trip access is revoked", asyn
   const setup = await createTripPreparationSetupRepository(f.db, f.readAccount).read(f.trip);
   expect(setup.members).not.toHaveProperty("canAddTravelersOffline");
   const input = f.authored();
-  await expect(savePendingTripTraveler(scope, input)).rejects.toThrow("PERSON_PENDING_PARENT_REQUIRED");
+  await expect(saveLocalCreatorTripTraveler(scope, input)).rejects.toThrow("PERSON_LOCAL_PARENT_REQUIRED");
   expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(input.operationId)).toBeUndefined();
 });
 
@@ -956,6 +1199,7 @@ it("waits Create then accepts only independent matching readback, restoring dura
 });
 it("does not dispatch an Organizer Person create when its original receipt GET is forbidden", async () => {
   const f = await serverParentFixture();
+  createClient.mockReturnValue({ get: rosterRead });
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
   rosterRead.mockResolvedValueOnce({
@@ -989,17 +1233,19 @@ it("does not dispatch an Organizer Person create when its original receipt GET i
   expect(JSON.parse(retained.payload_json)).toEqual(saved.request);
 });
 
-it("UNKNOWN POST is reconciled first on retry, without duplicate create or fabricated success", async () => {
+it.each(["POST", "readback"])("recovers the original Person with one read after a lost %s response", async (lost) => {
   const f = await fixture(),
     request = await f.repo.createAuthored(f.authored()),
     scope = await captureAccountRequestContext(f.trip, f.readAccount);
   f.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?").run(f.create);
   await f.repo.resume(scope, request.operationId);
   const receipt = f.accept(request);
-  const transport = {
-    receipt: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(receipt),
-    create: vi.fn().mockRejectedValue(Error("UNKNOWN")),
-  };
+  const read = vi.fn().mockResolvedValueOnce(null);
+  const create = vi.fn().mockResolvedValue(receipt);
+  if (lost === "POST") create.mockRejectedValueOnce(Error("UNKNOWN"));
+  else read.mockRejectedValueOnce(Error("UNKNOWN"));
+  read.mockResolvedValueOnce(receipt).mockRejectedValue(Error("Extra receipt read failed"));
+  const transport = { receipt: read, create };
   const worker = createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
     queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
       accountId: f.account,
@@ -1016,11 +1262,16 @@ it("UNKNOWN POST is reconciled first on retry, without duplicate create or fabri
   expect(
     f.sql.prepare("SELECT count(*) AS n FROM trip_person_cloud_create_receipts").get(),
   ).toMatchObject({ n: 0 });
+  read.mockClear();
+  f.reopen();
   await engine.run("AUTHENTICATED_ONLINE");
-  expect(transport.create).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledExactlyOnceWith(scope, request.operationId);
+  expect(create).toHaveBeenCalledExactlyOnceWith(scope, request);
   expect(
     f.sql.prepare("SELECT count(*) AS n FROM trip_person_cloud_create_receipts").get(),
   ).toMatchObject({ n: 1 });
+  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(request.operationId))
+    .toMatchObject({ status: "COMPLETED" });
 });
 it("readback mismatch and Account ABA never promote a local Person", async () => {
   const f = await fixture(),

@@ -5,6 +5,7 @@ import {
   cloudSourceP1QueueSql,
   cloudSourceP1Command,
   normalManualQueueCommand,
+  isManualItemReceiptRecovery,
   cloudManualCreatePerson,
   normalTripSyncScopeSchema,
   type NormalTripSyncScope,
@@ -12,6 +13,7 @@ import {
 import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { tripMetadataWireUpdateSchema } from "@/domain/trip/tripMetadataV2Contract";
 import {
+  personCloudCreateCommandSchema,
   personCloudCreateKind,
   personCloudCreateSchema,
 } from "@/domain/trip/tripPersonCloudCreate";
@@ -24,6 +26,7 @@ import {
 } from "@/domain/trip/tripCoreV2Commands";
 import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
+import { hasAcceptedPersonQueueDependency } from "../repositories/tripPersonCloudCreateRepository";
 import { manualP1ParticipantsReady } from "./p1SharedParticipantQualification";
 import { createTripCoreV2Repository, type CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
@@ -37,6 +40,8 @@ type Row = {
   idempotency_key: string;
   payload_json: string;
   status: string;
+  attempt_count?: number;
+  intent_state?: string;
   failure_category: string | null;
   dependency_operation_id: string | null;
   next_attempt_at: string | null;
@@ -172,7 +177,8 @@ export async function getNormalTripQueueActivity(
               (c.admission.mode !== "MANUAL" && !isNormalImportCoreCommand(c) && !isReviewedSourceCreate(c))
             )
               continue;
-            const item = await database.getFirstAsync<{
+            const receiptRecovery = isManualItemReceiptRecovery(c, op);
+            const item = receiptRecovery ? null : await database.getFirstAsync<{
               experience_family: string;
             }>(
               "SELECT experience_family FROM trip_core_itinerary_events WHERE cache_account_id=? AND trip_id=? AND id=?",
@@ -183,10 +189,8 @@ export async function getNormalTripQueueActivity(
             const manual =
               isReviewedSourceCreate(c) || isNormalImportCoreCommand(c) ||
               isNormalManualCoreCommand(c, item?.experience_family);
-            eligible =
-              !!manual &&
-              (!!cloudManualCreatePerson(c) ||
-                (await participantsReady(c)));
+            eligible = receiptRecovery ||
+              (manual && (!!cloudManualCreatePerson(c) || (await participantsReady(c))));
           }
           if (!eligible) continue;
           if (op.dependency_operation_id) {
@@ -263,13 +267,23 @@ export async function getNormalTripQueueActivity(
       }
     }
     if (op.dependency_operation_id) {
-      const dependency = await database.getFirstAsync<{ status: string }>(
-        "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
-        op.dependency_operation_id,
-        scope.accountId,
-        op.trip_id,
-      );
-      if (dependency?.status !== "COMPLETED") continue;
+      const person = kind === "person"
+        ? personCloudCreateCommandSchema.parse(JSON.parse(op.payload_json))
+        : null;
+      if (person?.version === 2) {
+        if (!(await hasAcceptedPersonQueueDependency(
+          database, { accountId: scope.accountId, tripId: op.trip_id }, person,
+          op.dependency_operation_id,
+        ))) continue;
+      } else {
+        const dependency = await database.getFirstAsync<{ status: string }>(
+          "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
+          op.dependency_operation_id,
+          scope.accountId,
+          op.trip_id,
+        );
+        if (dependency?.status !== "COMPLETED") continue;
+      }
     }
     const due =
       op.status === "PROCESSING"
@@ -290,9 +304,8 @@ export async function getNormalTripQueueActivity(
   );
   for (const op of sourceRows) {
     if (op.failure_category === "AUTH") continue;
-    const command =
-      normalManualQueueCommand(op) ??
-      (scope.manualOnly ? null : cloudSourceP1Command(op));
+    const manual = normalManualQueueCommand(op);
+    const command = manual ?? (scope.manualOnly ? null : cloudSourceP1Command(op));
     if (!command) continue;
     if (
       op.status === "DEPENDENCY_BLOCKED" &&
@@ -305,8 +318,10 @@ export async function getNormalTripQueueActivity(
       ].includes(op.last_error_code)
     )
       continue;
+    // The worker reads the original receipt and cannot submit an UNKNOWN command.
+    const receiptRecovery = manual && isManualItemReceiptRecovery(manual, op);
     try {
-      if (!cloudManualCreatePerson(command) && !(await participantsReady(command)))
+      if (!receiptRecovery && !cloudManualCreatePerson(command) && !(await participantsReady(command)))
         continue;
     } catch {
       // A stale or revoked scoped roster must not hide other Trips' queue activity.

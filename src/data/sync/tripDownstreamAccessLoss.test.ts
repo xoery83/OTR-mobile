@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { ApiClientError } from "../api/client";
 import { getAccountGeneration } from "../auth/accountGeneration";
+import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import { refreshCoreDownstream } from "./tripDownstreamCoordinator";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
 
-function fixture(status: number) {
+function fixture(status: number, snapshot: CoreAcceptedSnapshot | null = null) {
   const context = {
     accountId: randomUUID(),
     tripId: randomUUID(),
@@ -14,7 +15,7 @@ function fixture(status: number) {
   };
   const error = new ApiClientError("READ_DENIED", "http", status);
   const core = {
-    acceptedSnapshot: vi.fn(async () => null),
+    acceptedSnapshot: vi.fn(async () => snapshot),
     refresh: vi.fn(async () => {
       throw Error("UNEXPECTED_COLLECTION_APPLY");
     }),
@@ -27,10 +28,10 @@ function fixture(status: number) {
   return { context, error, core, transport };
 }
 
-it.each([403, 404])(
+it.each([403, 404, 503])(
   "a denied %s read uses the formal self observation before notifying cache change",
   async (status) => {
-    const f = fixture(status);
+    const f = fixture(status, status === 503 ? ({} as CoreAcceptedSnapshot) : null);
     const loss = vi.fn(async () => ({
       status: "ACCESS_REVOKED" as const,
       observation: coreAccessLossSchema.parse({
@@ -50,8 +51,8 @@ it.each([403, 404])(
   },
 );
 
-it("an unconfirmed 404 preserves the original read failure, not a successful empty collection", async () => {
-  const f = fixture(404);
+it.each([404, 503])("an unconfirmed %s preserves the original read failure", async (status) => {
+  const f = fixture(status, {} as CoreAcceptedSnapshot);
   const loss = vi.fn(async () => ({ status: "ABSENT_UNCONFIRMED" as const }));
   await expect(refreshCoreDownstream(f.core, f.context, f.transport, loss)).rejects.toBe(
     f.error,

@@ -7,6 +7,7 @@ import {
   createTripCreateSyncCoordinator,
 } from "./tripCreateSyncWorker";
 import type { TripCreateTransport } from "./tripCreateTransport";
+import type { TripRepository } from "../repositories/tripRepository";
 
 const actor = randomUUID();
 function fixture() {
@@ -43,7 +44,7 @@ function fixture() {
     ownerUserId: actor,
   } as SyncOperation;
   const repository = {
-    acceptCreate: vi.fn(async () => undefined),
+    acceptCreate: vi.fn<TripRepository["acceptCreate"]>(),
     resumeCreateTrips: vi.fn(async () => {}),
   };
   const transport = {
@@ -56,7 +57,7 @@ function fixture() {
     operation,
     repository,
     transport,
-    worker: createTripCreateSyncWorker(repository as never, transport, async () => actor),
+    worker: createTripCreateSyncWorker(repository, transport, async () => actor),
   };
 }
 it("checks a durable receipt before sending once, then applies only matched owning context", async () => {
@@ -88,6 +89,43 @@ it("keeps an ambiguous create unresolved until receipt lookup on retry", async (
   await f.worker.push(f.operation);
   expect(f.transport.create).toHaveBeenCalledTimes(1);
   expect(f.repository.acceptCreate).toHaveBeenCalledOnce();
+});
+
+it("recovers the exact accepted Create after response loss even when profile preparation would fail", async () => {
+  const f = fixture();
+  const prepareCreate = vi.fn(async () => {});
+  const worker = createTripCreateSyncWorker(f.repository, f.transport, async () => actor,
+    undefined, prepareCreate);
+  vi.mocked(f.transport.create).mockRejectedValueOnce(new Error("response lost"));
+  await expect(worker.push(f.operation)).rejects.toThrow("response lost");
+  expect(f.transport.receipt).toHaveBeenCalledBefore(prepareCreate);
+  expect(prepareCreate).toHaveBeenCalledBefore(vi.mocked(f.transport.create));
+  expect(f.repository.acceptCreate).not.toHaveBeenCalled();
+
+  prepareCreate.mockRejectedValue(new Error("profile service unavailable"));
+  vi.mocked(f.transport.receipt).mockResolvedValueOnce(f.result);
+  await worker.push(f.operation);
+  expect(f.transport.receipt).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: actor }), f.operation.id);
+  expect(prepareCreate).toHaveBeenCalledOnce();
+  expect(f.transport.create).toHaveBeenCalledOnce();
+  expect(f.repository.acceptCreate).toHaveBeenCalledWith(f.result, expect.objectContaining({ accountId: actor }));
+});
+
+it("does not submit a fresh Create if profile preparation fails or the account changes", async () => {
+  const f = fixture();
+  const prepareCreate = vi.fn(async () => {});
+  const worker = createTripCreateSyncWorker(f.repository, f.transport, async () => actor,
+    undefined, prepareCreate);
+  prepareCreate.mockRejectedValueOnce(new Error("profile service unavailable"));
+  await expect(worker.push(f.operation)).rejects.toThrow("profile service unavailable");
+  prepareCreate.mockImplementationOnce(async () => {
+    advanceAccountGeneration();
+    advanceAccountGeneration();
+  });
+  await expect(worker.push(f.operation)).rejects.toThrow("Account changed");
+  expect(f.transport.receipt).toHaveBeenCalledTimes(2);
+  expect(f.transport.create).not.toHaveBeenCalled();
+  expect(f.repository.acceptCreate).not.toHaveBeenCalled();
 });
 it("rejects another actor or changed payload before local acceptance", async () => {
   const f = fixture();

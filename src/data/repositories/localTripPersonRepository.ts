@@ -30,12 +30,14 @@ export async function requireLocalTripPersonCreator(
   const creator = await database.getFirstAsync<{
     operationId: string;
     personId: string;
+    currentPersonId: string;
     payload: string;
     acceptedAt: string | null;
     createStatus: string;
   }>(
     `SELECT binding.create_operation_id AS operationId,
-    binding.person_id AS personId,op.payload_json AS payload,trip.accepted_at AS acceptedAt,
+    binding.person_id AS personId,actor.member_id AS currentPersonId,
+    op.payload_json AS payload,trip.accepted_at AS acceptedAt,
     op.status AS createStatus
    FROM local_trip_ledger_bindings binding
    JOIN local_trip_containers trip ON trip.account_id=binding.account_id
@@ -64,7 +66,7 @@ export async function requireLocalTripPersonCreator(
   return creator;
 }
 
-export async function requirePendingStructuredTripPersonCreator(
+export async function requireStructuredTripPersonCreator(
   database: LedgerReadDatabase,
   context: AccountRequestContext,
   account: () => Promise<string>,
@@ -74,15 +76,23 @@ export async function requirePendingStructuredTripPersonCreator(
     ...JSON.parse(creator.payload),
     operationId: creator.operationId,
   });
-  if (creator.acceptedAt || creator.createStatus === "COMPLETED" ||
+  if (Boolean(creator.acceptedAt) !== (creator.createStatus === "COMPLETED") ||
       await database.getFirstAsync(
         "SELECT 1 FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
         context.accountId,
         context.tripId,
       ))
-    throw Error("PERSON_PENDING_PARENT_REQUIRED");
+    throw Error("PERSON_LOCAL_PARENT_REQUIRED");
+  // After Trip acceptance the original provisional UUID is retained in the binding.
+  // People uses the current Owner UUID installed by the same receipt transaction.
+  const active = await database.getFirstAsync(
+    "SELECT 1 FROM ledger_members WHERE id=? AND journey_id=? AND COALESCE(participation_active,1)=1",
+    creator.currentPersonId,
+    context.tripId,
+  );
+  if (!active) throw Error("PERSON_LOCAL_PARENT_REQUIRED");
   await assertAccountRequestContext(context, account);
-  return creator;
+  return { ...creator, personId: creator.currentPersonId };
 }
 
 /** Caller holds the Account gate/transaction and the existing local creator proof. */

@@ -124,14 +124,10 @@ See `docs/IOS_DEVICE_RUNBOOK.md` for the repeatable physical-device workflow.
 
 The generated `ios/` and `android/` directories remain ignored. Native settings required by this project must be represented in Expo config or config plugins so prebuild regeneration is safe. Do not commit generated native output until the project deliberately adopts a committed-native-folder policy.
 
-Import simulator QA may explicitly set `EXPO_PUBLIC_OTR_CAPTURE_QA_PAGING=true`
-to expose the existing bounded Progress paging controls in a minified bundle.
-Default is hidden outside DEV; this affects only scroll position and grants no
-Auth, Source, Admission, storage or business authority.
+Import Progress uses the native scrolling interaction in every build.
 
 Binary Documents preview uses the existing Native bridge when it exposes
-contract version 2. `EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED=true` keeps
-legacy, unversioned bridge testing and diagnostics explicit. Unsupported Native
-binaries cannot preview binary originals. The repository continues to verify
-Account and Trip access and the original bytes before opening a preview.
+contract version 2. Unsupported Native binaries cannot preview binary originals.
+The repository continues to verify Account and Trip access and the original
+bytes before opening a preview.
 Physical-device viewer lifecycle acceptance remains separately tracked.

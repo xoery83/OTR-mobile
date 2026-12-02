@@ -2521,18 +2521,8 @@ export function createTripCoreV2Repository(
     const accepted: typeof rows = [];
     for (const row of rows) {
       const command = validateCoreCommand(JSON.parse(row.canonical_intent_text));
-      if (
-        command.tripId !== ctx.tripId ||
-        command.operationId !== row.operation_id ||
-        row.queue_id !== row.operation_id ||
-        row.idempotency_key !== row.operation_id ||
-        command.target.kind !== "ITEM" ||
-        command.target.id !== row.entity_id ||
-        row.payload_json !== row.canonical_intent_text ||
-        (await coreHashValue("otr-trip-core-intent-v2", command, hash)) !==
-          row.intent_sha256
-      )
-        throw Error("CORE_RECOVERY_QUEUE_PIN");
+      if (command.target.kind !== "ITEM" || command.admission.mode !== "MANUAL")
+        continue;
       const p1 =
         command.command === "CREATE_ITEM"
           ? (command.payload as { family: string }).family === "P1"
@@ -2545,7 +2535,18 @@ export function createTripCoreV2Repository(
             graph.itinerary_events.some(
               (item) => item.id === command.target.id && item.experience_family === "P1",
             );
-      if (!p1 || command.admission.mode !== "MANUAL") continue;
+      if (!p1) continue;
+      if (
+        command.tripId !== ctx.tripId ||
+        command.operationId !== row.operation_id ||
+        row.queue_id !== row.operation_id ||
+        row.idempotency_key !== row.operation_id ||
+        command.target.id !== row.entity_id ||
+        row.payload_json !== row.canonical_intent_text ||
+        (await coreHashValue("otr-trip-core-intent-v2", command, hash)) !==
+          row.intent_sha256
+      )
+        throw Error("CORE_RECOVERY_QUEUE_PIN");
       const result = await transport.receipt(ctx, command.operationId);
       await assertContext(ctx);
       if (

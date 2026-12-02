@@ -12,6 +12,7 @@ import {
 } from "../../../backend/src/universalImport";
 import { captureAccountRequestContext } from "../auth/accountRequestContext";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
+import { readMeteredFormAdvice } from "../operations/meteredFormAdvice";
 import { createUniversalImportTransport } from "./universalImportTransport";
 import { universalResultSchema } from "./universalImportContracts";
 
@@ -551,9 +552,9 @@ it("distinguishes an older API from a private capability denial", async () => {
     tokenProvider: async () => ({ userId: account, token: "synthetic" }),
   });
   await expect(transport.localFirstCapability(context, analysis))
-    .resolves.toEqual({ localFirst: false, existing: null });
+    .resolves.toEqual({ localFirst: false, existing: null, legacyEndpointMissing: true });
   await expect(transport.localFirstCapability(context, analysis))
-    .rejects.toMatchObject({ kind: "http", status: 404 });
+    .rejects.toMatchObject({ kind: "http", status: 404, code: undefined });
 });
 
 it("reads the idle ordinary V3 analysis through the installed client's bounded transport", async () => {
@@ -582,4 +583,54 @@ it("reads the idle ordinary V3 analysis through the installed client's bounded t
   status.mockRejectedValueOnce(Error("FIXTURE_STORE_UNAVAILABLE"));
   await expect(transport.readLocalFirstExecution(context, analysis)).rejects.toBeInstanceOf(ApiClientError);
   expect(start).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("reads a fresh bound Form before staging, Trip access=%s", async (allowed) => {
+  const account = randomUUID(), trip = randomUUID(), taskId = randomUUID();
+  const { DatabaseSync } = await import("node:sqlite");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { createUniversalV3Intake, universalV3IntakeBoundary } =
+    await import("../../../backend/src/universalV3Intake");
+  const { initializeUniversalTaskDatabase } = await import("../../../backend/src/universalTaskBootstrap");
+  const root = await mkdtemp(join(tmpdir(), "otr-form-bootstrap-"));
+  const sql = new DatabaseSync(":memory:");
+  const scopeAllows = async (a: string, t: string) => allowed && a === account && t === trip;
+  try {
+    const intake = createUniversalV3Intake(initializeUniversalTaskDatabase(sql), root);
+    const execute = vi.fn();
+    const fetcher = vi.fn((url: string, init?: RequestInit) =>
+      universalV3IntakeBoundary(new Request(url, init), account, scopeAllows, intake, {
+        ordinary: true, accountMetered: true, structuredIntake: true,
+        acceptsIntake: () => true,
+        formAvailable: async () => allowed,
+        start: execute,
+        read: async () => ({ state: "REVIEW_READY", taskId, candidates: [] }),
+        available: async () => false,
+      }, scopeAllows, async () => {}));
+    const getAccount = async () => account;
+    const transport = createUniversalImportTransport(getAccount, {
+      baseUrl: "https://api.example",
+      fetchImplementation: fetcher as typeof fetch,
+      tokenProvider: async () => ({ userId: account, token: "synthetic" }),
+    });
+    const context = await captureAccountRequestContext(trip, getAccount);
+    const result = await readMeteredFormAdvice(context, {
+      version: "otr.form-assist/1", requestId: randomUUID(), formId: randomUUID(), family: "P3",
+      binding: { mode: "CREATE" },
+      materials: [{ kind: "TEXT", id: "original", label: "Original", text: "Synthetic stay" }],
+    }, {}, transport, () => {});
+    expect(result.state).toBe(allowed ? "REVIEW_READY" : "UNAVAILABLE");
+    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(
+      allowed ? ["GET", "GET", "POST", "PUT", "GET"] : ["GET", "GET"],
+    );
+    const analysisId = new URL(fetcher.mock.calls[0][0]).pathname.split("/")[3];
+    expect(fetcher.mock.calls.every(([url]) => url.includes(`/import-batches/${analysisId}/`))).toBe(true);
+    if (allowed) expect(execute).toHaveBeenCalledOnce();
+    else expect(execute).not.toHaveBeenCalled();
+  } finally {
+    sql.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

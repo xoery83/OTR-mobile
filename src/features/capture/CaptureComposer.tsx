@@ -3,7 +3,7 @@ import { SheetHeader } from "@/components/SheetHeader";
 import { AppIcon } from "@/components/AppIcon";
 import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionSheetIOS,
   Alert,
@@ -58,6 +58,7 @@ type Props = {
   hosted?: boolean;
   fixedHeight?: boolean;
   compactProgress?: boolean;
+  progressAction?: { label: string; onPress(): void };
   onDismiss?(): void;
   onFiles(): void;
   onPhotos(): void;
@@ -94,6 +95,7 @@ export function CaptureComposer({
   hosted = false,
   fixedHeight = false,
   compactProgress = false,
+  progressAction,
   onDismiss,
   onFiles,
   onPhotos,
@@ -126,13 +128,16 @@ export function CaptureComposer({
   const activeLanguage = listening ? voice.state.language : undefined;
   const activeSessionId = listening && visible && page === "composer" && content == null
     ? voice.state.sessionId : undefined;
-  const listeningRef = useRef(activeSessionId);
-  listeningRef.current = activeSessionId;
-  useEffect(() => () => {
-    const menu = languageMenu.current;
-    if (!menu || menu.sessionId !== activeSessionId) return;
-    languageMenu.current = null;
-    if (menu.presented) ActionSheetIOS.dismissActionSheet();
+  const listeningRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    listeningRef.current = activeSessionId;
+    return () => {
+      listeningRef.current = undefined;
+      const menu = languageMenu.current;
+      if (!menu || menu.sessionId !== activeSessionId) return;
+      languageMenu.current = null;
+      if (menu.presented) ActionSheetIOS.dismissActionSheet();
+    };
   }, [activeSessionId]);
   const showSpeechLanguages = async () => {
     const sessionId = listeningRef.current;
@@ -860,6 +865,11 @@ export function CaptureComposer({
         onBack={nested ? close : undefined}
         ownsScroll={content != null}
         compact={compactProgress}
+        action={progressAction && {
+          ...progressAction,
+          // ui-foundation-exception: string -- native SF Symbol identifier for Refresh
+          icon: "arrow.clockwise",
+        }}
         keyboardInsets={keyboardInsets}
         // The first input adds the count footer. Keep the same scroll mode while it appears.
         preferNativeScroll={isEditorPage}
@@ -894,12 +904,14 @@ export function CaptureComposer({
           ]}
         >
           <SheetHeader
-            category={onBack ? "form" : "composer"}
-            leftLabel={onBack ? t("common.back") : undefined}
+            category={onBack || progressAction ? "form" : "composer"}
+            leftLabel={onBack ? t("common.back") : progressAction ? t("common.close") : undefined}
             safeTop={false}
             title={header}
             wrapActions={content != null && contextLabel === ""}
             onLeft={close}
+            rightLabel={progressAction?.label}
+            onRight={progressAction?.onPress}
           />
           {body}
         </View>

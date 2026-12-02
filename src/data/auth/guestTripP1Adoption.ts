@@ -11,7 +11,7 @@ import { revokeSupabaseDevSession, SupabaseDevAuthError } from "./devSupabaseAut
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 
 // Retain the attempt before its first local write; every Retry keeps the same UUID.
-// This flow never installs a Session, deletes source data or resumes after publication.
+// This flow retains the original receipt path without installing a Session or deleting source data.
 export async function prepareGuestTripP1Adoption(
   inputSession: LocalSession,
   confirmedTargetAccountId: string,
@@ -39,7 +39,7 @@ export async function prepareGuestTripP1Adoption(
     serverCancelled = false,
     credentialRevoked = false,
     busy = false;
-  let phase: "PREPARED" | "PUBLISHING" | "PUBLISHED" | "CANCELLED" = "PREPARED";
+  let phase: "PREPARED" | "PUBLISHING" | "AWAITING_RECEIPT" | "PUBLISHED" | "CANCELLED" = "PREPARED";
   let planSha256: string | null = null;
   const binding = () => ({
     sourceGuestLocalId: inventory!.scope.localId,
@@ -122,19 +122,24 @@ export async function prepareGuestTripP1Adoption(
           await local.inventory.assertCurrent();
           phase = "PUBLISHING";
         }
-        // Retry this immutable write after filesystem UNKNOWN, before any publication.
-        await local.recovery.requestPublication(
-          adoptionId,
-          confirmedTargetAccountId,
-          preparation.sha256,
-        );
+        // A failed local marker write may retry before the first network publication.
+        if (phase === "PUBLISHING")
+          await local.recovery.requestPublication(
+            adoptionId, confirmedTargetAccountId, preparation.sha256,
+          );
         const status = await local.transport.status(expected);
         if (status.status === "CANCELLED")
           throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
-        const receipt =
-          status.status === "PUBLISHED"
-            ? await local.transport.receipt({ ...expected, ...status.receipt })
-            : await local.transport.publish({ ...expected, planSha256: planSha256! });
+        let receipt;
+        if (status.status === "PUBLISHED") {
+          receipt = await local.transport.receipt({ ...expected, ...status.receipt });
+        } else {
+          if (phase !== "PUBLISHING")
+            throw Error("GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN");
+          // The same open panel can now recover only the original status and receipt.
+          phase = "AWAITING_RECEIPT";
+          receipt = await local.transport.publish({ ...expected, planSha256: planSha256! });
+        }
         if (receipt.outcome !== "PUBLISHED")
           throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
         phase = "PUBLISHED";

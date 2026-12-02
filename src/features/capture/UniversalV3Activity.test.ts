@@ -194,6 +194,19 @@ it("association-pending stays incomplete and only polls receipts; dismissal stop
   expect(h.check).toHaveBeenCalledTimes(2);
   expect(h.confirm).not.toHaveBeenCalled();
 });
+it("only shows recognition in progress after an owning processing status", () => {
+  const waiting = render({ execution: { state: "NEEDS_ACTION" } });
+  expect(waiting).toContain(t("capture.steps.next"));
+  expect(waiting).not.toContain(t("capture.steps.current"));
+
+  const processing = { state: "PROCESSING", taskId: "original-task" } as const;
+  const failedRead = render({ execution: processing, unavailable: true });
+  expect(failedRead).toContain(t("capture.steps.paused"));
+  expect(failedRead).not.toContain(t("capture.steps.current"));
+
+  expect(render({ execution: processing })).toContain(t("capture.steps.current"));
+});
+
 it("offline pre-confirmation reads retain recognized facts without inventing an UNKNOWN write", async () => {
   h.open.mockRejectedValue(Error("OFFLINE"));
   render();

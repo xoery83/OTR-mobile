@@ -19,7 +19,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { useUniversalCapture } from "./useUniversalCapture";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   readImportSubmission,
   updateImportSubmission,
@@ -47,6 +47,12 @@ import { ImportProgressSteps } from "./ImportProgressSteps";
 import { AppIcon } from "@/components/AppIcon";
 import type { RelatedImportActivity } from "./importSheetNavigation";
 
+export type ImportProgressAction = {
+  jobId: string;
+  label: string;
+  onPress(): void;
+};
+
 export function UniversalCaptureResults({
   onOpenManualFallback,
   model,
@@ -62,6 +68,7 @@ export function UniversalCaptureResults({
   onReturnToTrip,
   processingDetails = false,
   onResultsReady,
+  onProgressAction,
   onDone,
   onHistoryChange,
 }: {
@@ -78,6 +85,7 @@ export function UniversalCaptureResults({
   onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
   processingDetails?: boolean;
   onResultsReady?(ready: boolean): void;
+  onProgressAction?(action: ImportProgressAction | null): void;
   onDone?(): void;
   onHistoryChange?(open: boolean): void;
   isCurrent(): boolean;
@@ -86,6 +94,45 @@ export function UniversalCaptureResults({
   const historyStyles = useThemedStyles(styles);
   const { localFirstSelected, busy, canStart, unavailable, localFirst, start } = state;
   const submittedStart = useRef(false);
+  const [submitStarted, setSubmitStarted] = useState(false);
+  const handlers = useRef({ recover: state.recover, continueUpload: state.continueUpload, isCurrent });
+  useLayoutEffect(() => {
+    handlers.current = { recover: state.recover, continueUpload: state.continueUpload, isCurrent };
+  }, [state.recover, state.continueUpload, isCurrent]);
+  const canContinue = submitStarted && localFirstSelected === true &&
+    localFirst?.state === "WAITING_INPUT" && canStart && !state.formatUnavailable;
+  const progressLabel = !historical && !busy
+    ? canContinue
+      ? t("capture.ai.continueUpload")
+      : unavailable && localFirstSelected !== false
+        ? t("capture.ai.check")
+        : null
+    : null;
+  useLayoutEffect(() => {
+    if (!onProgressAction || !progressLabel) return;
+    let active = true;
+    let readingIntent = false;
+    onProgressAction({
+      jobId: model.batch.jobId,
+      label: progressLabel,
+      onPress: () => {
+        if (!active || !handlers.current.isCurrent() || readingIntent) return;
+        if (!canContinue) {
+          void handlers.current.recover();
+          return;
+        }
+        readingIntent = true;
+        void readImportSubmission(model).then((intent) => {
+          if (active && handlers.current.isCurrent() && intent)
+            return handlers.current.continueUpload();
+        }).catch(() => undefined).finally(() => { readingIntent = false; });
+      },
+    });
+    return () => {
+      active = false;
+      onProgressAction(null);
+    };
+  }, [canContinue, model, onProgressAction, progressLabel]);
   const ready = state.localFirst?.state === "REVIEW_READY";
   useEffect(() => {
     onResultsReady?.(ready);
@@ -109,6 +156,7 @@ export function UniversalCaptureResults({
       .then((intent) => {
         if (!active || !isCurrent() || !intent || submittedStart.current) return;
         submittedStart.current = true;
+        setSubmitStarted(true);
         start();
       })
       .catch(() => undefined);
@@ -156,7 +204,7 @@ export function UniversalCaptureResults({
   }
   if (state.localFirstSelected === null) {
     if (!historical && isDevSyncTransport()) {
-      return <ImportProgressSteps completed={1} paused={state.unavailable} />;
+      return <ImportProgressSteps completed={1} paused={state.unavailable} waiting />;
     }
     return (
       <UiSection title={t("capture.activityStatus.activity")}>
@@ -185,7 +233,6 @@ export function UniversalCaptureResults({
           model={model}
           execution={state.localFirst}
           readOnly={state.localFirstReadOnly}
-          checkingStatus={state.busy}
           onDone={onDone}
           onHistoryChange={onHistoryChange}
           onOpenReview={onOpenReview}
@@ -229,7 +276,6 @@ export function UniversalV3Activity({
   model,
   execution,
   readOnly = false,
-  checkingStatus = false,
   unavailable,
   formatUnavailable,
   isCurrent,
@@ -247,7 +293,6 @@ export function UniversalV3Activity({
   model: CaptureJobReadModel;
   execution: UniversalV3ExecutionStatus | null;
   readOnly?: boolean;
-  checkingStatus?: boolean;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   unavailable: boolean;
   formatUnavailable: boolean;
@@ -404,7 +449,6 @@ export function UniversalV3Activity({
       resultReady={!!result}
       steps={!readOnly}
       state={progressState}
-      checkingStatus={checkingStatus}
       statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}

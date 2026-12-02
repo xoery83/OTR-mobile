@@ -8,7 +8,7 @@ import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { ImportDocumentsPanel } from "@/features/documents/ImportDocumentsPanel";
 import type { ImportDocumentScope } from "@/data/repositories/importDocumentsRepository";
 import { universalQaFixture } from "@/data/operations/universalQaFixture";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -25,6 +25,7 @@ import type {
 } from "@/data/operations/defaultCaptureSubmission";
 import { CaptureActivity, captureJobTitle } from "./CaptureActivity";
 import { CaptureProgress } from "./CaptureProgress";
+import type { ImportProgressAction } from "./UniversalCaptureResults";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { CaptureComposer } from "./CaptureComposer";
 import { createCaptureStaging, type CaptureStagingSnapshot } from "./captureStaging";
@@ -118,6 +119,7 @@ export function CaptureContent({
   >(null);
   const [duplicate, setDuplicate] = useState(false);
   const [model, setModel] = useState<CaptureJobReadModel | null>(null);
+  const [progressAction, setProgressAction] = useState<ImportProgressAction | null>(null);
   const modelRef = useRef<CaptureJobReadModel | null>(null);
   useEffect(() => {
     modelRef.current = model;
@@ -168,11 +170,12 @@ export function CaptureContent({
   const historyScope = historyTripId && model
     ? JSON.stringify([accountId, generation, historyTripId, model.batch.jobId, model.batch.batchId])
     : null;
-  const historyView = useRef<{ scope: string; denied: boolean } | undefined>(undefined);
+  const historyVisit = useMemo(() => historyScope ? Symbol(historyScope) : undefined, [historyScope]);
+  const historyView = useRef<{ visit: symbol; denied: boolean } | undefined>(undefined);
   const [historyAccess, setHistoryAccess] = useState<{ view: NonNullable<typeof historyView.current>; denied: boolean }>();
-  useEffect(() => {
-    if (!historyScope || !accountId || !historyTripId) return;
-    const view = { scope: historyScope, denied: false };
+  useLayoutEffect(() => {
+    if (!historyVisit || !accountId || !historyTripId) return;
+    const view = { visit: historyVisit, denied: false };
     historyView.current = view;
     const currentView = () => historyView.current === view && !view.denied &&
       generation === getAccountGeneration();
@@ -202,15 +205,14 @@ export function CaptureContent({
       historyView.current = undefined;
       stop();
     };
-  }, [accountId, generation, historyScope, historyTripId]);
-  const owningHistoryView = historyView.current;
-  const historyQualified = historyAccess !== undefined && historyAccess.view === owningHistoryView &&
-    owningHistoryView.scope === historyScope;
+  }, [accountId, generation, historyVisit, historyTripId]);
+  const owningHistoryView = historyAccess?.view;
+  const historyQualified = historyAccess !== undefined && historyAccess.view.visit === historyVisit;
   const historyDenied = historyQualified && historyAccess.denied;
   const historyBlocked = !!historyScope && (!historyQualified || historyDenied);
   const historyEpoch = readEpoch.current;
   const historyAuthorized = () => !historyScope ||
-    (!historyBlocked && owningHistoryView?.scope === historyScope && !owningHistoryView.denied &&
+    (!historyBlocked && owningHistoryView !== undefined && !owningHistoryView.denied &&
       historyView.current === owningHistoryView && historyEpoch === readEpoch.current &&
       generation === getAccountGeneration());
   const historyCurrent = () => current() && historyAuthorized();
@@ -314,6 +316,9 @@ export function CaptureContent({
     // The hosted reader requalifies when the same screen regains focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staging, activityScope]);
+  const retryAcceptedSubmission = submitError && !!submittedSelections &&
+    !!model?.allInputsAccepted && !localScope && isDevSyncTransport() &&
+    !!(model.batch.context.tripPrior?.id ?? model.assignedTripId);
   const submit = async () => {
     if (!current() || running.current || snapshot.selecting) return;
     const roster =
@@ -348,9 +353,17 @@ export function CaptureContent({
         submittedTripPrior.current = submitPrior;
         setSubmittedSelections(selected);
       }
-      const retained = submitPrior
-        ? await owner.submit(selected, progress, submitPrior)
-        : await owner.submit(selected, progress);
+      const retained = retryAcceptedSubmission
+        ? await owner.recover()
+        : submitPrior
+          ? await owner.submit(selected, progress, submitPrior)
+          : await owner.submit(selected, progress);
+      if (retryAcceptedSubmission && !current()) return;
+      if (!retained || (retryAcceptedSubmission && (
+        !retained.allInputsAccepted ||
+        retained.batch.jobId !== model?.batch.jobId ||
+        retained.batch.batchId !== model.batch.batchId
+      ))) throw Error("CAPTURE_SUBMISSION_NOT_RECOVERED");
       if (
         !localScope && retained.allInputsAccepted &&
         (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
@@ -433,6 +446,7 @@ export function CaptureContent({
     }
   };
   const canRetryRetained =
+    retryAcceptedSubmission ||
     !!submittedSelections &&
     (!model ||
       model.inputs.some((input, index) => {
@@ -469,6 +483,7 @@ export function CaptureContent({
         localOnly={Boolean(localScope)}
         historical={reopening && !attempted}
         hosted={hostedComposer}
+        onProgressAction={setProgressAction}
         onOpenRelatedUpdates={onOpenRelatedUpdates ? activity => {
           const live = modelRef.current;
           if (!historyCurrent() || materialReadEpoch !== readEpoch.current || !live ||
@@ -605,6 +620,10 @@ export function CaptureContent({
         hosted={hostedComposer}
         onParentBack={hostedChild ? hide : undefined}
         compactProgress={attempted && !activity && !documents && !resultDocument}
+        progressAction={
+          attempted && !activity && !documents && !resultDocument && !historyBlocked &&
+          progressAction?.jobId === model?.batch.jobId ? progressAction ?? undefined : undefined
+        }
         fixedHeight={reopening && !attempted && !activity && !documents && !resultDocument}
         visible={!reviewJob || historyBlocked}
         onDismiss={() => {

@@ -2,6 +2,7 @@ import { getAccountGeneration } from "../auth/accountGeneration";
 import {
   assertAccountRequestContext,
   assertAccountRequestGeneration,
+  type AccountScope,
 } from "../auth/accountRequestContext";
 import { requireActiveUserId } from "@/data/auth/authRepository";
 import { readInitializedDatabase } from "@/data/db/database";
@@ -20,6 +21,7 @@ export function createNativeTripCreateSyncRunner(
   target?: TripCreateTarget,
   portEnabled: () => boolean = () => false,
   lastAttemptAt?: string | null,
+  prepareCreate?: (scope: AccountScope) => Promise<void>,
 ) {
   const selected = target && Object.freeze({ ...target });
   const dispatchGuard = () => {
@@ -55,6 +57,7 @@ export function createNativeTripCreateSyncRunner(
         createTripCreateTransport(requireActiveUserId, {}, undefined, dispatchGuard),
         requireActiveUserId,
         dispatchGuard,
+        prepareCreate,
       ),
       repository,
       portEnabled,

@@ -1,5 +1,6 @@
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
 import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
+import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
 import {
   readTripPreparationSetupRepository,
   type TripPreparationSetup,
@@ -65,7 +66,9 @@ export function GlobalMenu({
     getAccountGeneration,
   );
   const { quickActions, workingTrip } = useTripView();
-  const [membersRead, setMembersRead] = useState<TripPreparationSetup | null>(null);
+  const [membersRead, setMembersRead] = useState<
+    (TripPreparationSetup & { addGuestTraveler?: (input: AddTravelerInput) => Promise<void> }) | null
+  >(null);
   const [membersVisible, setMembersVisible] = useState<{
     tripId: string;
     generation: number;
@@ -190,10 +193,11 @@ export function GlobalMenu({
     membersRead.context.generation === generation;
   const rosterVisible = !!ownerTripId && membersVisible?.tripId === ownerTripId &&
     membersVisible?.generation === generation && (membersRead === null || membersCurrent);
+  const guestTraveler = membersCurrent ? membersRead.addGuestTraveler : undefined;
   const { onAddTraveler } = useServerParentTripPeople({
     tripId: ownerTripId ?? "",
     generation,
-    setup: rosterVisible && membersCurrent && !guestLedger ? membersRead : null,
+    setup: rosterVisible && membersCurrent && !guestLedger && !guestTraveler ? membersRead : null,
     onSetup: setMembersRead,
   });
   const isMembersOwner = () =>
@@ -216,7 +220,22 @@ export function GlobalMenu({
         result.context.generation !== generation
       )
         return;
-      setMembersRead(result);
+      const { addGuestTraveler } = repository;
+      if (addGuestTraveler && result.members.state === "AVAILABLE") {
+        // The hosted roster changes the route. The owning Trip and request must still match.
+        const rosterCurrent = () => isMembersOwner() && request === membersRequest.current;
+        const saveGuest = async (input: AddTravelerInput) => {
+          if (!rosterCurrent()) throw Error("PEOPLE_CONTEXT_CHANGED");
+          await addGuestTraveler(result.context, input);
+          if (!rosterCurrent()) return;
+          const latest = await repository.read(result.context.tripId);
+          if (rosterCurrent() && latest.context.accountId === result.context.accountId &&
+              latest.context.tripId === result.context.tripId && latest.context.generation === generation) {
+            setMembersRead({ ...latest, addGuestTraveler: saveGuest });
+          }
+        };
+        setMembersRead({ ...result, addGuestTraveler: saveGuest });
+      } else setMembersRead(result);
       setMembersVisible({ tripId: tripContextId, generation });
     } catch {
       if (current()) {
@@ -412,11 +431,11 @@ export function GlobalMenu({
         tripId={ownerTripId ?? undefined}
         visible={rosterVisible}
         members={membersCurrent ? membersRead.members : null}
-        accountId={membersCurrent && !guestLedger ? membersRead.context.accountId : undefined}
+        accountId={membersCurrent && !guestLedger && !guestTraveler ? membersRead.context.accountId : undefined}
         onSetup={setMembersRead}
-        onAddTraveler={onAddTraveler}
+        onAddTraveler={guestTraveler ?? onAddTraveler}
         onInvitePerson={
-          membersCurrent
+          membersCurrent && !guestTraveler
             ? (personId) => {
                 if (isMembersOwner())
                   router.push({

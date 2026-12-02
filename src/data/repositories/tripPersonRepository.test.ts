@@ -483,6 +483,30 @@ describe("canonical Trip Person read boundary", () => {
     expect(await read(tripB)).toEqual([]);
   });
 
+  it("distinguishes terminal Person dependencies from work that can still sync", async () => {
+    await hydrate(bootstrap(tripA, [
+      { id: memberA, displayName: "First traveler" },
+      { id: memberB, displayName: "Second traveler" },
+    ]));
+    sqlite.prepare("UPDATE ledger_members SET status='local' WHERE journey_id=?").run(tripA);
+    const insert = sqlite.prepare(`INSERT INTO sync_operations(id,owner_user_id,trip_id,entity_type,
+      entity_id,operation_type,idempotency_key,payload_json,status,created_at,updated_at,dependency_operation_id)
+      VALUES (?,?,?,'TRIP_PERSON',?,'TRIP_PERSON_CLOUD_CREATE',?,'{}',?,?,?,?)`);
+    insert.run("first", userA, tripA, memberA, "first", "RETRYABLE", now, now, null);
+    insert.run("second", userA, tripA, memberB, "second", "DEPENDENCY_BLOCKED", now, now, "first");
+    expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_PENDING", "LOCAL_PENDING"]);
+
+    sqlite.prepare("UPDATE sync_operations SET status='CONFLICT' WHERE id='first'").run();
+    sqlite.close();
+    sqlite = new DatabaseSync(path);
+    expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_SYNC_BLOCKED", "LOCAL_SYNC_BLOCKED"]);
+    expect(await createTripPersonRepository(database, activeUser).listLocalPendingPersonIds(tripA))
+      .toEqual([memberA, memberB]);
+
+    sqlite.prepare("UPDATE sync_operations SET owner_user_id=? WHERE id='first'").run(userB);
+    expect((await read(tripA)).map(p => p.localState)).toEqual([undefined, "LOCAL_PENDING"]);
+  });
+
   it("accepts legacy DTO omission and old non-strict parsers strip additive fields", () => {
     const legacy = bootstrap(tripA, [{ id: memberA, displayName: "Tina" }]).members[0]!;
     expect(ledgerMemberSchema.parse(legacy)).toEqual(legacy);

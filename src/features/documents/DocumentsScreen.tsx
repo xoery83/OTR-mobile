@@ -34,7 +34,7 @@ import {
   subscribeAccountGeneration,
 } from "@/data/auth/accountGeneration";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
-import { readCommittedLocalSession, requireActiveUserId } from "@/data/auth/authRepository";
+import { readCommittedLocalPrincipal, requireActiveUserId } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import {
   readCaptureTripPrior,
@@ -154,8 +154,12 @@ function DocumentsWorkspace({
   useLayoutEffect(() => {
     visible.current = focused;
   }, [focused]);
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [checked, setChecked] = useState(false);
+  const [principal, setPrincipal] = useState<Awaited<ReturnType<typeof readCommittedLocalPrincipal>>>();
+  const accountId = principal?.kind === "ACCOUNT" ? principal.accountId : null;
+  const localScope = useMemo(
+    () => principal?.kind === "GUEST" ? { accountId: principal.localId, generation } : undefined,
+    [principal, generation],
+  );
   const [tab, setTab] = useState<Tab>(
     params.scope === "ACTIVITY"
       ? "ACTIVITY"
@@ -193,12 +197,11 @@ function DocumentsWorkspace({
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      void readCommittedLocalSession()
-        .then(async (session) => {
+      void readCommittedLocalPrincipal()
+        .then(async (current) => {
           if (!alive || !active()) return;
-          const id = session?.identity?.userId ?? null;
-          setAccountId(id);
-          setChecked(true);
+          const id = current?.kind === "ACCOUNT" ? current.accountId : null;
+          setPrincipal(current);
           if (id) {
             const priors = await listCaptureTripPriors(
               { accountId: id, generation },
@@ -219,14 +222,14 @@ function DocumentsWorkspace({
         })
         .catch(() => {
           if (alive && active()) {
-            setChecked(true);
+            setPrincipal((previous) => previous ?? null);
             setTripName(null);
           }
         });
       return () => {
         alive = false;
       };
-    }, [active, generation, tripId, setAccountId, setChecked, setTripName]),
+    }, [active, generation, tripId]),
   );
   const [addingFile, setAddingFile] = useState(false);
   const [addedFileVersion, setAddedFileVersion] = useState(0);
@@ -353,6 +356,12 @@ function DocumentsWorkspace({
       });
     },
   } : undefined;
+  const signIn = (
+    <View style={styles.content}>
+      <UiText style={styles.title}>{t("documents.signIn")}</UiText>
+      <UiButton label={t("navigation.signIn")} onPress={() => router.push("/account")} />
+    </View>
+  );
   const content = (
     <View style={styles.body}>
       {showImportActivitySourceFilter && !searchOnly && tab === "ACTIVITY" && collapsed ? (
@@ -398,27 +407,23 @@ function DocumentsWorkspace({
           ))}
         </View>
       ) : null}
-      {!checked ? (
+      {principal === undefined ? (
         <UiText style={styles.message}>{t("common.loading")}</UiText>
-      ) : !accountId ? (
-        <View style={styles.content}>
-          <UiText style={styles.title}>{t("documents.signIn")}</UiText>
-          <UiButton
-            label={t("navigation.signIn")}
-            onPress={() => router.push("/account")}
-          />
-        </View>
+      ) : !accountId && !localScope ? (
+        signIn
       ) : searchOnly ? (
-        <DocumentDirectory
-          accountId={accountId}
-          tripId={tripId}
-          generation={generation}
-          scope={tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP"}
-          visible={focused}
-          isCurrent={active}
-          searchOnly
-          onScrollOffset={() => {}}
-        />
+        accountId ? (
+          <DocumentDirectory
+            accountId={accountId}
+            tripId={tripId}
+            generation={generation}
+            scope={tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP"}
+            visible={focused}
+            isCurrent={active}
+            searchOnly
+            onScrollOffset={() => {}}
+          />
+        ) : signIn
       ) : (
         <PagerView
           ref={pager}
@@ -456,7 +461,8 @@ function DocumentsWorkspace({
                         if (tab === "ACTIVITY") setCollapsed(offset > 6);
                       },
                     }}
-                    expectedAccountId={accountId}
+                    expectedAccountId={localScope?.accountId ?? accountId ?? undefined}
+                    localScope={localScope}
                     isCurrent={active}
                     onOpenJob={(jobId) => {
                       if (active())
@@ -469,7 +475,7 @@ function DocumentsWorkspace({
                     }}
                   />
                 ) : null
-              ) : (
+              ) : !accountId ? signIn : (
                 <>
                   {name === "TRIP" && !collapsed ? (
                     <Pressable

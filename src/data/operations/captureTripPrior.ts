@@ -9,6 +9,7 @@ import {
   type AccountScope,
 } from "@/data/auth/accountRequestContext";
 import { readLocalTripRepository } from "@/data/repositories/tripRepository";
+import { isGeneralAccountCloudSyncEnabled } from "./transportMode";
 
 // Readonly prior context is never a Trip association, admission or business-write grant.
 export async function readCaptureTripPrior(tripId: string, scope: AccountScope) {
@@ -27,27 +28,24 @@ export async function listCaptureTripPriors(
   options: { refresh?: boolean } = {},
 ) {
   await assertAccountRequestContext(scope, requireActiveUserId);
-  const trips = await (await readLocalTripRepository()).listTrips();
-  await assertAccountRequestContext(scope, requireActiveUserId);
   if (
     options.refresh !== false &&
-    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED === "true"
+    (isGeneralAccountCloudSyncEnabled() ||
+      process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED === "true")
   ) {
     try {
       await refreshTripDiscoveryCache();
     } catch (error) {
       await assertAccountRequestContext(scope, requireActiveUserId);
-      if (!(error instanceof ApiClientError && error.kind === "network")) throw error;
+      if (!(error instanceof ApiClientError &&
+        (error.kind === "network" || error.kind === "timeout" || error.status === 503)))
+        throw error;
     }
   }
+  // The shared catalog already merges local edits and excludes known revoked Trips.
   const cached = await (await readLocalTripDiscoveryRepository()).readMerged();
   await assertAccountRequestContext(scope, requireActiveUserId);
-  // Local edits win. Discovery supplies display metadata only; Source still qualifies authority.
-  return [
-    ...new Map(
-      [...cached.trips, ...trips].map(({ id, name, startDate, endDate, createdAt }) =>
-        [id, { id, name, startDate, endDate, createdAt }],
-      ),
-    ).values(),
-  ];
+  return cached.trips.map(({ id, name, startDate, endDate, createdAt }) =>
+    ({ id, name, startDate, endDate, createdAt }),
+  );
 }

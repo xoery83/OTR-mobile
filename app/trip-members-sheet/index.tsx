@@ -60,12 +60,12 @@ export default function TripMembersSheetIndex() {
         const latest = read();
         const person = latest?.members?.state === "AVAILABLE"
           ? latest.members.people.find(member => member.personId === personId) : undefined;
-        if (!latest?.onInvitePerson || !person || person.isCurrentActor || person.localState === "LOCAL_PENDING" || person.connection !== "NOT_CONNECTED") return;
+        if (!latest?.onInvitePerson || !person || person.isCurrentActor || person.localState || person.connection !== "NOT_CONNECTED") return;
         requestCloseWithAction(() => {
           const active = read();
           const activeMember = active?.members?.state === "AVAILABLE"
             ? active.members.people.find(member => member.personId === personId) : undefined;
-          if (!active?.onInvitePerson || !activeMember || activeMember.isCurrentActor || activeMember.localState === "LOCAL_PENDING" || activeMember.connection !== "NOT_CONNECTED") return;
+          if (!active?.onInvitePerson || !activeMember || activeMember.isCurrentActor || activeMember.localState || activeMember.connection !== "NOT_CONNECTED") return;
           tripMembersInvocations.release(invocation);
           active.onClose();
           active.onInvitePerson?.(personId);

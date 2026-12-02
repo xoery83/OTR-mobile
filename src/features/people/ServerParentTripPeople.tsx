@@ -10,7 +10,7 @@ import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSe
 import {
   readServerParentPeopleContext,
   saveServerParentTripTraveler,
-  savePendingTripTraveler,
+  saveLocalCreatorTripTraveler,
 } from "@/data/repositories/tripPersonCloudCreateRepository";
 import type { AddTravelerInput } from "./AddTravelerSheet";
 
@@ -33,10 +33,10 @@ export function useServerParentTripPeople({
     setup?.context.tripId === tripId && setup.context.generation === generation
       ? setup
       : null;
-  const pendingParent = current?.members.state === "AVAILABLE" &&
+  const localCreator = current?.members.state === "AVAILABLE" &&
     current.members.canAddTravelersOffline === true;
   const actors =
-    current?.members.state === "AVAILABLE" && (pendingParent || current.members.canManageTravelers)
+    current?.members.state === "AVAILABLE" && (localCreator || current.members.canManageTravelers)
       ? current.members.people.filter((person) => person.isCurrentActor)
       : [];
   const actorId = actors.length === 1 ? actors[0].personId : null;
@@ -45,8 +45,8 @@ export function useServerParentTripPeople({
     scopeTripId = scope?.tripId,
     scopeGeneration = scope?.generation;
   const qualificationKey = useMemo(
-    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId, pendingParent }),
-    [accountId, scopeTripId, scopeGeneration, actorId, pendingParent],
+    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId, localCreator }),
+    [accountId, scopeTripId, scopeGeneration, actorId, localCreator],
   );
   const alive = useRef(false);
   const latest = useRef({ current, actorId, onSetup, qualificationKey });
@@ -74,8 +74,8 @@ export function useServerParentTripPeople({
           throw Error("PEOPLE_CONTEXT_CHANGED");
         const origin = scope;
         const owner = actorId;
-        const result = pendingParent
-          ? await savePendingTripTraveler(origin, input)
+        const result = localCreator
+          ? await saveLocalCreatorTripTraveler(origin, input)
           : await saveServerParentTripTraveler(origin, input, async () => {
             if (!isCurrent(origin, owner, qualificationKey))
               throw Error("PEOPLE_CONTEXT_CHANGED");

@@ -194,7 +194,7 @@ export function TripMembersRoster({
             const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) ||
               person.displayName.trim();
             const name = displayName || t("ui.you");
-            const pending = person.localState === "LOCAL_PENDING";
+            const pending = Boolean(person.localState);
             const canInvite = !person.isCurrentActor && !pending &&
               person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson);
             return (
@@ -210,7 +210,8 @@ export function TripMembersRoster({
                     <UiText style={styles.meta}>{t("ui.you")}</UiText>
                   ) : null}
                   {!person.isCurrentActor && (pending || person.connection) ? (
-                    <UiText style={styles.meta}>{t(pending ? "tripMembers.waitingToSync" :
+                    <UiText style={styles.meta}>{t(person.localState === "LOCAL_SYNC_BLOCKED" ? "tripMembers.syncNeedsAttention" :
+                      pending ? "tripMembers.waitingToSync" :
                       person.connection === "CONNECTED" ? "tripMembers.connected" : "tripMembers.notConnected")}</UiText>
                   ) : null}
                 </View>

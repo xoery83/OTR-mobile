@@ -68,6 +68,144 @@ it("retains supported facts and N:M review associations with their own evidence"
   expect(supported.tickets).toHaveLength(1);
 });
 
+it.each([
+  ["NZD 12.34", "NZD 12.34", 1234, "NZD", true],
+  ["NZD 12.34", "NZD 12.34", 9999, "NZD", false],
+  ["NZD -12.34", "NZD -12.34", 1234, "NZD", false],
+  ["-NZD 12.34", "NZD 12.34", 1234, "NZD", false],
+  ["- NZD 12.34", "NZD 12.34", 1234, "NZD", false],
+  ["-12.34 NZD", "12.34 NZD", 1234, "NZD", false],
+  ["NZD 12.34", "NZD 12", 1200, "NZD", false],
+  ["(NZD 12.34)", "NZD 12.34", 1234, "NZD", false],
+  ["( NZD 12.34 )", "NZD 12.34", 1234, "NZD", false],
+  ["Total: NZD 12.34.", "NZD 12.34", 1234, "NZD", true],
+  ["NZD 12.34 USD 57.00", "NZD 12.34 USD 57.00", 9999, "NZD", false],
+  ["EUR 12,34", "EUR 12,34", 1234, "EUR", true],
+  ["EUR 12,34", "EUR 12,34", 9999, "EUR", false],
+  ["12,34 EUR", "12,34 EUR", 1234, "EUR", true],
+  ["EUR 12,345", "EUR 12,345", 1234500, "EUR", false],
+  ["EUR 12.345", "EUR 12.345", 1234, "EUR", false],
+  ["EUR 12", "EUR 12", 1200, "EUR", true],
+  ["NZD 12.34", "NZD 12.34", 1234, "EUR", false],
+  ["EUR 1 234,56", "EUR 1 234,56", 123456, "EUR", true],
+  ["EUR 1 234,56", "EUR 1", 100, "EUR", false],
+  ["1 234,56 EUR", "234,56 EUR", 23456, "EUR", false],
+  ["1.234,56 EUR", "1.234,56 EUR", 123456, "EUR", true],
+  ["NZD 1,234.56", "NZD 1,234.56", 123456, "NZD", true],
+  ["NZD 1,234.56", "NZD 1,234.56", 1234, "NZD", false],
+  ["EUR 12\n34", "EUR 12\n34", 1234, "EUR", false],
+] as const)("checks the booking amount in %j with quoted evidence %j", (sourceText, quote, minor, currency, accepted) => {
+  const bytes = Buffer.from(`Harbor Hotel\nHarbor Desk\nREF321\n${sourceText}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "hotel", kind: "P3", subtype: "ACCOMMODATION", fields: [
+      fact("property.name", "Harbor Hotel", "Harbor Hotel"),
+    ] }],
+    bookings: [{ items: ["hotel"], fields: [
+      fact("booking.supplier", "Harbor Desk", "Harbor Desk"),
+      fact("booking.reference", "REF321", "REF321"),
+      fact("booking.amount", { minor, currency, scale: 2 }, quote),
+    ] }],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items).toHaveLength(1);
+  expect(publication.bookings).toHaveLength(1);
+  expect(publication.bookings[0].evidence.map(({ path }) => path)).toEqual([
+    "booking.supplier", "booking.reference", ...(accepted ? ["booking.amount"] : []),
+  ]);
+});
+
+it.each([
+  ["2 adults", "2 adults", 2, true],
+  ["2 adults", "2 adults", 9, false],
+  ["٢ adults", "٢ adults", 2, false],
+  ["２名", "２名", 2, true],
+  ["１２名", "１２名", 12, true],
+  ["１２ tickets", "２", 2, false],
+  ["１２ tickets", "１", 1, false],
+  ["２名", "２名", 8, false],
+  ["2 billets", "2 billets", 2, true],
+  ["two tickets", "two tickets", 2, false],
+  ["2 adults + 1 child", "2 adults + 1 child", 3, false],
+  ["Section A2", "Section A2", 2, false],
+  ["-2 tickets", "-2 tickets", 2, false],
+  ["-2 tickets", "2 tickets", 2, false],
+  ["－２名", "２名", 2, false],
+  ["2.5 tickets", "5 tickets", 5, false],
+  ["2.5 tickets", "2", 2, false],
+  ["２．５枚", "５枚", 5, false],
+] as const)("checks the ticket count in %j with quoted evidence %j", (sourceText, quote, quantity, accepted) => {
+  const bytes = Buffer.from(`Museum visit\nAdmission\n${sourceText}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+    ] }],
+    bookings: [],
+    tickets: [{ items: ["museum"], fields: [
+      fact("ticket.label", "Admission", "Admission"),
+      fact("ticket.quantity", quantity, quote),
+    ] }],
+  }, inline, [source]);
+  expect(publication.items).toHaveLength(1);
+  expect(publication.tickets).toHaveLength(1);
+  expect(publication.tickets[0].evidence).toEqual([
+    fact("ticket.label", "Admission", "Admission"),
+    ...(accepted ? [fact("ticket.quantity", quantity, quote)] : []),
+  ]);
+});
+
+it("keeps two English activities on their own sides of midnight across a year boundary", () => {
+  const bytes = Buffer.from(
+    "On December 31, 2026 at 11:30 PM, visit the synthetic QA observatory. " +
+    "On January 1, 2027 at 12:30 AM, visit the synthetic QA museum.\n",
+  );
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest,
+    files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const items = [
+    { token: "observatory", name: "visit the synthetic QA observatory",
+      date: "2026-12-31", dateQuote: "December 31, 2026", time: "23:30", timeQuote: "11:30 PM" },
+    { token: "museum", name: "visit the synthetic QA museum",
+      date: "2027-01-01", dateQuote: "January 1, 2027", time: "00:30", timeQuote: "12:30 AM" },
+  ];
+  const publication = projectUniversalV3Structured({
+    items: items.map(({ token, name, date, dateQuote, time, timeQuote }) => ({
+      token, kind: "P1", subtype: "ACTIVITY", fields: [
+        fact("activity.name", name, name),
+        fact("activity.date", date, dateQuote),
+        fact("activity.time", time, timeQuote),
+      ],
+    })),
+    bookings: [],
+    tickets: [],
+  }, inline, [source], { startDate: "2026-12-30", endDate: "2027-01-02" });
+  expect(publication.items).toHaveLength(2);
+  for (const [index, input] of items.entries()) {
+    expect(publication.items[index]).toMatchObject({
+      token: input.token,
+      fields: {
+        "activity.name": input.name,
+        "activity.date": input.date,
+        "activity.time": input.time,
+      },
+      documentIds: [inline.files[0].documentId],
+      evidence: expect.arrayContaining([
+        fact("activity.date", input.date, input.dateQuote),
+        fact("activity.time", input.time, input.timeQuote),
+      ]),
+    });
+  }
+});
+
 it("requires a proved reference for relative dates and never substitutes the server/device default", () => {
   const scoped = { ...manifest, mode: "TYPE_SCOPED" as const, family: "P1" as const };
   const document = { items: [{ token: "date", kind: "P1", subtype: "ACTIVITY", fields: [
@@ -126,6 +264,84 @@ it.each(["2025年12月3日", "２０２５年12月3日", "二〇二五年12月3�
     }
   },
 );
+
+it.each([
+  ["2026-12-03", "2026-12-03", true],
+  ["2026/12/3", "2026-12-03", true],
+  ["2026/12/3", "2026-12-30", false],
+  ["2026.12.3", "2026-12-03", true],
+  ["2026.12.3", "2026-03-12", false],
+  ["２０２６／１２／０３", "2026-12-03", true],
+  ["２０２６／１２／０３", "2026-12-04", false],
+  ["2026/02/29", "2026-02-28", false],
+  ["2028-2-29", "2028-02-29", true],
+  ["2026/12/03", "2026-12-03", false, "TRIP_YEAR"],
+  ["3 décembre 2026", "2026-12-03", true],
+] as const)("checks explicit year-first numeric date %j against %j", (quote, date, accepted, dateBasis?) => {
+  const bytes = Buffer.from(`Museum visit\n${quote}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      { ...fact("activity.date", date, quote), ...(dateBasis && { dateBasis }) },
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source], { startDate: "2026-12-01", endDate: "2026-12-05" });
+  expect(publication.items.map(({ fields }) => fields)).toEqual([
+    { "activity.name": "Museum visit", ...(accepted ? { "activity.date": date } : {}) },
+  ]);
+});
+
+it.each([
+  ["16:00", "16:00", true],
+  ["16:00", "07:00", false],
+  ["１６：００", "16:00", true],
+  ["１６：００", "07:00", false],
+  ["２４：００", "00:00", false],
+  ["午後4時", "16:00", true],
+  ["9:05 PM", "21:05", true],
+] as const)("checks explicit 24-hour time %j against %j", (quote, time, accepted) => {
+  const bytes = Buffer.from(`Museum visit\n${quote}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      fact("activity.time", time, quote),
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items.map(({ fields }) => fields)).toEqual([
+    { "activity.name": "Museum visit", ...(accepted ? { "activity.time": time } : {}) },
+  ]);
+});
+
+it.each([
+  ["２０２６／１２／３０", "２０２６／１２／３", "activity.date", "2026-12-03"],
+  ["１１６：００", "１６：００", "activity.time", "16:00"],
+] as const)("rejects a partial numeric quotation %j from %j", (sourceValue, quote, path, value) => {
+  const bytes = Buffer.from(`Museum visit\n${sourceValue}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      fact(path, value, quote),
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items.map(({ fields }) => fields)).toEqual([{ "activity.name": "Museum visit" }]);
+});
 
 it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {
   const bytes = Buffer.from("接闺女，12月3日，下午4点。\n12月3日午後5時\n4 janvier à 18 heures\n");

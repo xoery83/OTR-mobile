@@ -54,6 +54,7 @@ export function ImportActivityList({
   v3,
   tasks,
   directory,
+  localOnly = false,
   loading,
   error,
   hasMore,
@@ -65,6 +66,7 @@ export function ImportActivityList({
   v3: Readonly<Record<string, V3ActivityProgress>>;
   tasks: Readonly<Record<string, UniversalTaskActivity>>;
   directory: ActivityDirectory;
+  localOnly?: boolean;
   loading: boolean;
   error: boolean;
   hasMore: boolean;
@@ -227,11 +229,10 @@ export function ImportActivityList({
                     ? "arrow.trianglehead.2.clockwise"
                     : "clock";
           const recordedAt = new Date(fact.at);
-          const state = t(
-            fact.phase === "failed"
-              ? "activity.failed"
-              : `capture.activityStatus.${fact.phase}`,
-          );
+          const phase = localOnly && job.allInputsAccepted && fact.phase === "uncertain"
+            ? "local"
+            : fact.phase;
+          const state = t(phase === "failed" ? "activity.failed" : `capture.activityStatus.${phase}`);
           return (
             <Pressable
               key={fact.batchId}

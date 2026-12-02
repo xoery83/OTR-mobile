@@ -28,13 +28,13 @@ export function p1SharedParticipantsReady(
   if (!persons.length || persons.some((person) => person.tripId !== command.tripId))
     return false;
   if (selected.mode === "WHOLE_GROUP")
-    return persons.every((person) => person.localState !== "LOCAL_PENDING");
+    return persons.every((person) => !person.localState);
   const ids = selected.mode === "SELF" ? [selected.selfPersonId] : selected.people;
   return ids.every(
     (id) =>
       !!id &&
       persons.some(
-        (person) => person.personId === id && person.localState !== "LOCAL_PENDING",
+        (person) => person.personId === id && !person.localState,
       ),
   );
 }

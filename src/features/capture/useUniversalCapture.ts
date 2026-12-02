@@ -1,5 +1,6 @@
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import type {
   UniversalTaskActivity,
@@ -29,7 +30,8 @@ export function useUniversalCapture(
 ) {
   const localFirstEnabled = isDevSyncTransport();
   const [localFirst, setLocalFirst] = useState<UniversalV3ExecutionStatus | null>(null);
-  const [localFirstSelected, setLocalFirstSelected] = useState<boolean | null>(null);
+  const [analysisPath, setAnalysisPath] =
+    useState<"LOCAL_FIRST" | "LEGACY_START" | "LEGACY_READ" | null>(null);
   const [activity, setActivity] = useState<UniversalTaskActivity | null>(null);
   const [result, setResult] = useState<UniversalImportResult | null>(null);
   const [busy, setBusy] = useState(false),
@@ -121,21 +123,23 @@ export function useUniversalCapture(
     setReading(!execute);
     running.current = true;
     setBusy(true);
-    setUnavailable(false);
     if (execute) setPhotoReviewRequired(false);
     setAttempted(true);
     try {
       const trip = model.batch.context?.tripPrior?.id ?? model.assignedTripId;
+      let legacyMode: "start" | "resumeExisting" | "recover" = "start";
       if (
         trip &&
         (localFirstEnabled || !execute) &&
-        localFirstTransport.current !== false
+        localFirstTransport.current !== false &&
+        (execute || !consumer.current?.taskObserved)
       ) {
         const analysis = model.batch.batchId;
         if (!localFirstTransport.current) {
           const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
           if (!baseUrl) throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
-          controller.current = new AbortController();
+          if (!controller.current || controller.current.signal.aborted)
+            controller.current = new AbortController();
           const accountId = async () => {
             const id = (await readLocalSession())?.identity?.userId;
             if (!id) throw Error("UNIVERSAL_ACCOUNT_UNAVAILABLE");
@@ -152,11 +156,23 @@ export function useUniversalCapture(
           });
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
-          const selected = Boolean(capability.existing) || (localFirstEnabled && capability.localFirst);
-          localFirstTransport.current = selected
-            ? { context, transport, accountId }
-            : false;
-          setLocalFirstSelected(selected);
+          const legacyTaskObserved = consumer.current?.taskObserved === true;
+          const selected = !legacyTaskObserved &&
+            (Boolean(capability.existing) || (localFirstEnabled && capability.localFirst));
+          // A modern server's closed admission is not legacy preparation authority.
+          // Recheck the same Batch on a later action, while still reading existing legacy history.
+          // If both routes now have retained state, keep the first bound Task read-only.
+          if (legacyTaskObserved && capability.existing)
+            legacyMode = "recover";
+          else if (!selected && !("legacyEndpointMissing" in capability))
+            legacyMode = "resumeExisting";
+          if (legacyMode === "start")
+            localFirstTransport.current = selected
+              ? { context, transport, accountId }
+              : false;
+          setAnalysisPath(
+            selected ? "LOCAL_FIRST" : legacyMode === "start" ? "LEGACY_START" : "LEGACY_READ",
+          );
           if (selected) {
             localFirstState.current = capability.existing;
             setLocalFirst(capability.existing);
@@ -178,6 +194,7 @@ export function useUniversalCapture(
             try {
               await stageLocalFirstCapture(v3.context, model, {
                 ...v3,
+                resumeRetained: stage === "WAITING_INPUT",
                 assertCurrent: () => {
                   if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
                 },
@@ -207,13 +224,18 @@ export function useUniversalCapture(
             (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")
           )
             throw stageFailure;
+          if (current()) {
+            setUnavailable(false);
+            setFormatUnavailable(false);
+          }
           return;
         }
       }
       if (!consumer.current) {
         const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
         if (!baseUrl) throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
-        controller.current = new AbortController();
+        if (!controller.current || controller.current.signal.aborted)
+          controller.current = new AbortController();
         const getAccountId = async () => {
           const id = (await readLocalSession())?.identity?.userId;
           if (!id) throw Error("UNIVERSAL_ACCOUNT_UNAVAILABLE");
@@ -369,7 +391,9 @@ export function useUniversalCapture(
           },
         });
       }
-      const next = await consumer.current[execute ? "start" : "recover"](model);
+      const next = await consumer.current[
+        execute ? legacyMode : "recover"
+      ](model);
       if (current()) {
         setResult(next);
         if (next !== null) setPhotoReviewRequired(false);
@@ -463,6 +487,7 @@ export function useUniversalCapture(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.assignedTripId]);
   useEffect(() => {
+    if (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId)) return;
     const pending = () => {
       if (localFirstTransport.current)
         return localFirstState.current?.state === "PROCESSING";
@@ -471,32 +496,50 @@ export function useUniversalCapture(
       // A QUEUED prepare receipt may bind the Task before activity is projected.
       return current() ? consumer.current?.queued : queued;
     };
-    // A sealed Result can arrive before the owning Task publishes its terminal activity.
-    if (!pending()) return;
+    const foreground = () => AppState.currentState !== "background" && AppState.currentState !== "inactive";
     let canceled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (canceled || !scopeCurrent()) return;
-      if (current()) await run(false);
-      if (!canceled && scopeCurrent() && pending()) timer = setTimeout(poll, 5000);
+    let polling = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!canceled && scopeCurrent() && foreground() && pending())
+        timer = setTimeout(poll, 5000);
     };
-    timer = setTimeout(poll, 5000);
+    const poll = async () => {
+      if (canceled || polling || !scopeCurrent() || !foreground()) return;
+      polling = true;
+      try {
+        if (current()) await run(false);
+      } finally {
+        polling = false;
+        schedule();
+      }
+    };
+    schedule();
+    const subscription = AppState.addEventListener("change", (state) => {
+      clearTimeout(timer);
+      if (state === "active" && (pending() || unavailable ||
+        (localFirstTransport.current && localFirstState.current?.state !== "REVIEW_READY")))
+        void poll();
+    });
     return () => {
       canceled = true;
       clearTimeout(timer);
+      subscription.remove();
     };
     // This timer only schedules an owning GET; it never invents progress or retries a paid call.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, activity?.state, queued, localFirst?.state]);
+  }, [result, activity?.state, queued, localFirst?.state, unavailable, model.allInputsAccepted,
+    model.batch.context.tripPrior?.id, model.assignedTripId]);
   return {
     formatUnavailable,
     localFirst,
     localFirstReadOnly: !localFirstEnabled,
-    localFirstSelected: localFirstSelected ??
-      (!localFirstEnabled &&
-      (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId))
-        ? false
-        : null),
+    localFirstSelected: analysisPath !== null
+      ? analysisPath === "LOCAL_FIRST"
+      : (!localFirstEnabled &&
+        (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId))
+          ? false
+          : null),
     activity,
     result,
     busy,
@@ -504,12 +547,16 @@ export function useUniversalCapture(
     photoReviewRequired,
     attempted,
     canStart: canStart && !!model.batch.context?.tripPrior?.id &&
-      (localFirstEnabled || localFirstSelected === false),
+      (localFirstEnabled || analysisPath === "LEGACY_START"),
     canStartDuringRead:
       !!model.batch.context?.tripPrior?.id && busy && reading && !startPending &&
-      (localFirstEnabled || localFirstSelected === false),
+      (localFirstEnabled || analysisPath === "LEGACY_START"),
     queued,
     start: () => run(true),
+    continueUpload: () => {
+      if (!running.current && localFirstState.current?.state === "WAITING_INPUT")
+        return run(true);
+    },
     recover: () => run(false),
   };
 }

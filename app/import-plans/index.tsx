@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useSheetMotion } from "@/components/SheetHost";
 import CaptureRoute from "../(tabs)/capture";
 
@@ -6,6 +7,7 @@ export default function ImportPlansRoute() {
 }
 
 function HostedImportEntry() {
-  const { requestClose } = useSheetMotion();
-  return <CaptureRoute overlay hosted onHostedClose={requestClose} />;
+  const { requestClose, isExitPending } = useSheetMotion();
+  const canUseHostedSource = useCallback(() => !isExitPending(), [isExitPending]);
+  return <CaptureRoute overlay hosted onHostedClose={requestClose} canUseHostedSource={canUseHostedSource} />;
 }

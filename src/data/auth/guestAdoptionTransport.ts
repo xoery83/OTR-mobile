@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { createApiClient, type ApiClientOptions } from "@/data/api/client";
+import { ApiClientError, createApiClient, type ApiClientOptions } from "@/data/api/client";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import {
@@ -160,6 +160,7 @@ export function createGuestAdoptionTransport(
       accessTokenProvider,
       fetchImplementation: async (input, init) => {
         await assertGuest();
+        if (init?.signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
         assertGeneration();
         return wire(input, init);
       },
@@ -171,8 +172,14 @@ export function createGuestAdoptionTransport(
     if (forceRefresh) throw Error("GUEST_CAPTURE_CANCELLATION_OUTCOME_UNKNOWN");
     return token(false);
   });
-  // Wait for the Backend's bounded 60s publication before treating the result as UNKNOWN.
-  const publicationClient = clientFor(1048576, options.timeoutMs ?? 65000);
+  // Wait for the bounded publish; only an original status read can refresh a rejected credential.
+  const publicationClient = clientFor(1048576, options.timeoutMs ?? 65000, async forceRefresh => {
+    if (forceRefresh) {
+      const code = "GUEST_ADOPTION_PUBLICATION_OUTCOME_UNKNOWN";
+      throw new ApiClientError(code, "http", 401, code);
+    }
+    return token(false);
+  });
   function assertBinding(input: z.infer<typeof bindingSchema>) {
     if (
       input.adoptionId !== binding.adoptionId ||

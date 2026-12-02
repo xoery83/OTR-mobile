@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
-import { UniversalCaptureResults } from "./UniversalCaptureResults";
+import { UniversalCaptureResults, type ImportProgressAction } from "./UniversalCaptureResults";
 
 const h = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
@@ -8,6 +8,11 @@ const h = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   read: vi.fn(),
   start: vi.fn(),
+  recover: vi.fn(),
+  continueUpload: vi.fn(),
+  onProgressAction: vi.fn<(action: ImportProgressAction | null) => void>(),
+  submitStarted: false,
+  current: true,
   state: {} as Record<string, unknown>,
 }));
 // Reuse the existing Capture lifecycle hook harness; no renderer or transport replacement.
@@ -18,6 +23,12 @@ vi.mock("react", async (original) => ({
   },
   useEffect(effect: () => void | (() => void)) {
     h.effects.push(effect);
+  },
+  useLayoutEffect(effect: () => void | (() => void)) {
+    h.effects.push(effect);
+  },
+  useState() {
+    return [h.submitStarted, (value: boolean) => { h.submitStarted = value; }];
   },
 }));
 vi.mock("react-native", () => ({
@@ -48,18 +59,20 @@ vi.mock("@/ui/controls", () => ({
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "i" }));
 const model = {
   allInputsAccepted: true,
-  batch: { batchId: "original", context: { tripPrior: { id: "trip" } } },
+  batch: { batchId: "original", jobId: "job", context: { tripPrior: { id: "trip" } } },
 } as CaptureJobReadModel;
-const current = () => true;
+const current = () => h.current;
 function draw(historical = false) {
   h.cursor = 0;
   h.effects = [];
-  UniversalCaptureResults({ model, isCurrent: current, historical });
+  UniversalCaptureResults({ model, isCurrent: current, historical, onProgressAction: h.onProgressAction });
   return h.effects.map((effect) => effect());
 }
 beforeEach(() => {
   vi.clearAllMocks();
   h.refs = [];
+  h.submitStarted = false;
+  h.current = true;
   h.read.mockResolvedValue({ batchId: "original", confirmed: false });
   h.state = {
     localFirstSelected: true,
@@ -68,6 +81,8 @@ beforeEach(() => {
     canStart: true,
     unavailable: false,
     start: h.start,
+    recover: h.recover,
+    continueUpload: h.continueUpload,
   };
 });
 it.each(["NEEDS_ACTION", "WAITING_INPUT"])(
@@ -118,3 +133,71 @@ it("discards a retained-intent read when its Form scope closes", async () => {
   await Promise.resolve();
   expect(h.start).not.toHaveBeenCalled();
 });
+
+
+it("offers read-only status in the top bar when progress cannot confirm a batch state", () => {
+  h.state.unavailable = true;
+  h.state.localFirst = { state: "WAITING_INPUT" };
+  draw();
+  const action = h.onProgressAction.mock.lastCall?.[0];
+  expect(action).toMatchObject({ label: "Check processing status", jobId: "job" });
+  action?.onPress();
+  expect(h.recover).toHaveBeenCalledOnce();
+  expect(h.read).not.toHaveBeenCalled();
+  expect(h.continueUpload).not.toHaveBeenCalled();
+});
+
+it("continues a confirmed partial upload from the top bar only after rechecking the original Submit", async () => {
+  h.state.localFirst = { state: "WAITING_INPUT" };
+  draw();
+  await Promise.resolve();
+  expect(h.start).toHaveBeenCalledOnce();
+
+  const cleanup = draw();
+  const action = h.onProgressAction.mock.lastCall?.[0];
+  expect(action).toMatchObject({ label: "Continue upload", jobId: "job" });
+  action?.onPress();
+  action?.onPress();
+  await Promise.resolve();
+  expect(h.read).toHaveBeenCalledTimes(2);
+  expect(h.continueUpload).toHaveBeenCalledOnce();
+
+  cleanup.forEach((stop) => stop?.());
+  action?.onPress();
+  expect(h.onProgressAction).toHaveBeenLastCalledWith(null);
+  expect(h.continueUpload).toHaveBeenCalledOnce();
+});
+
+it.each(["missing intent", "closed view", "exit pending"] as const)(
+  "keeps an explicit continue read-only if its check finds %s",
+  async (failure) => {
+    h.submitStarted = true;
+    h.state.localFirst = { state: "WAITING_INPUT" };
+    // Isolate the toolbar from the automatic foreground Submit.
+    h.state.unavailable = true;
+    let settle!: (value: unknown) => void;
+    h.read.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    const cleanup = draw();
+    h.onProgressAction.mock.lastCall?.[0]?.onPress();
+    expect(h.read).toHaveBeenCalledOnce();
+    if (failure === "closed view") cleanup.forEach((stop) => stop?.());
+    if (failure === "exit pending") h.current = false;
+    settle(failure === "missing intent" ? null : { batchId: "original" });
+    await Promise.resolve();
+    expect(h.continueUpload).not.toHaveBeenCalled();
+    expect(h.start).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["PROCESSING", "OUTCOME_UNKNOWN", "REVIEW_READY"])(
+  "does not offer a new upload for %s or on historical Activity",
+  (state) => {
+    h.submitStarted = true;
+    h.state.localFirst = { state };
+    draw();
+    h.state.localFirst = { state: "WAITING_INPUT" };
+    draw(true);
+    expect(h.onProgressAction).not.toHaveBeenCalled();
+    expect(h.continueUpload).not.toHaveBeenCalled();
+  },
+);

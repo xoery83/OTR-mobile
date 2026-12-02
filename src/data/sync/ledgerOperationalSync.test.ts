@@ -98,7 +98,7 @@ describe("Ledger mutation sync kick", () => {
     mocks.qaConfigured = false;
     mocks.generalEnabled = false;
     mocks.qaRun.mockResolvedValue(null);
-    mocks.qaActivity.mockResolvedValue({ actionableNow: 0, nextActionableAt: null });
+    mocks.qaActivity.mockReset().mockResolvedValue({ actionableNow: 0, nextActionableAt: null });
     mocks.metadataEnabled.mockResolvedValue(false);
     mocks.metadataRun.mockResolvedValue({ status: "closed", processedCount: 0 });
     mocks.getMetadataActivity.mockResolvedValue({
@@ -114,7 +114,7 @@ describe("Ledger mutation sync kick", () => {
     mocks.openDatabase.mockResolvedValue({ getAllAsync: mocks.getAllAsync });
     mocks.requireActiveUserId.mockResolvedValue("user-a");
     mocks.getAllAsync.mockResolvedValue([]);
-    mocks.getQueueActivity.mockResolvedValue({
+    mocks.getQueueActivity.mockReset().mockResolvedValue({
       unresolvedCount: 0,
       actionableNow: 0,
       nextActionableAt: null,
@@ -246,6 +246,114 @@ describe("Ledger mutation sync kick", () => {
       mocks.generation += 2;
       await vi.advanceTimersByTimeAsync(4000);
       expect(mocks.qaRun).toHaveBeenCalledOnce();
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Ledger", "Trip"])("still schedules the other normal queue when the %s queue read fails", async (failed) => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      const due = { actionableNow: 0, nextActionableAt: Date.now() + 4_000 };
+      const broken = failed === "Ledger" ? mocks.getQueueActivity : mocks.qaActivity;
+      const ready = failed === "Ledger" ? mocks.qaActivity : mocks.getQueueActivity;
+      broken.mockRejectedValueOnce(Error("Queue read unavailable"));
+      ready.mockResolvedValueOnce(due);
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(3_999);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(1);
+      expect(runLedgerExpenseSync).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      expect(runLedgerExpenseSync).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Ledger", "Trip"])("keeps the known %s deadline after a transient queue read failure", async (queue) => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      const read = queue === "Ledger" ? mocks.getQueueActivity : mocks.qaActivity;
+      read.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: Date.now() + 4_000 });
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(100);
+      read.mockRejectedValueOnce(Error("Queue read unavailable"));
+      scheduleOperationalReadRetry(null);
+      await vi.advanceTimersByTimeAsync(3_899);
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Ledger", "Trip"])("keeps a later %s deadline when the other queue wakes first", async (queue) => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      const later = queue === "Ledger" ? mocks.getQueueActivity : mocks.qaActivity;
+      const earlier = queue === "Ledger" ? mocks.qaActivity : mocks.getQueueActivity;
+      const start = Date.now();
+      later.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: start + 4_000 });
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(100);
+      later.mockRejectedValue(Error("Queue read unavailable"));
+      earlier.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: start + 2_000 });
+      scheduleOperationalReadRetry(null);
+      await vi.advanceTimersByTimeAsync(1_900);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the scheduled deadline through an early sync cycle without spinning at expiry", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      mocks.qaActivity.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: Date.now() + 4_000 });
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(100);
+      mocks.qaActivity.mockRejectedValue(Error("Queue read unavailable"));
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(3_899);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retain another Account generation's deadline on a partial read", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      mocks.qaActivity.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: Date.now() + 4_000 });
+      await runLedgerOperationalSync();
+      mocks.generation += 2;
+      mocks.qaActivity.mockRejectedValueOnce(Error("Queue read unavailable"));
+      scheduleOperationalReadRetry(null);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       await pauseLedgerOperationalSync();
       vi.useRealTimers();

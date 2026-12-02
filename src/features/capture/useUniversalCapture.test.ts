@@ -8,9 +8,12 @@ const h = vi.hoisted(() => ({
   cursor: 0,
   layout: [] as (() => void)[],
   effects: [] as (() => void)[],
+  appState: "active",
+  appStateListener: undefined as ((state: string) => void) | undefined,
   generation: 1,
   recover: vi.fn(),
   start: vi.fn(),
+  resumeExisting: vi.fn(),
   transport: vi.fn(),
   stageV3: vi.fn(),
   consent: vi.fn(),
@@ -19,7 +22,16 @@ const h = vi.hoisted(() => ({
   pngTransport: vi.fn(),
   hash: vi.fn(),
   options: null as any,
-  consumer: { activity: null as unknown, queued: true, canDispatch: true },
+  consumer: { activity: null as unknown, queued: true, canDispatch: true, taskObserved: false },
+}));
+vi.mock("react-native", () => ({
+  AppState: {
+    get currentState() { return h.appState; },
+    addEventListener(_event: string, listener: (state: string) => void) {
+      h.appStateListener = listener;
+      return { remove() { h.appStateListener = undefined; } };
+    },
+  },
 }));
 vi.mock("react", () => ({
   useState(initial: unknown) {
@@ -58,7 +70,9 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/auth/authRepository", () => ({ readLocalSession: vi.fn() }));
 vi.mock("@/data/api/universalImportTransport", () => ({
   createUniversalImportTransport: (...args: unknown[]) => ({
-    localFirstCapability: async () => ({ localFirst: false, existing: null }),
+    localFirstCapability: async () => ({
+      localFirst: false, existing: null, legacyEndpointMissing: true,
+    }),
     ...h.transport(...args),
   }),
 }));
@@ -77,8 +91,12 @@ vi.mock("@/data/operations/universalCaptureConsumer", async (original) => ({
         return h.consumer.queued;
       },
       canDispatch: true,
+      get taskObserved() {
+        return h.consumer.taskObserved;
+      },
       recover: h.recover,
       start: h.start,
+      resumeExisting: h.resumeExisting,
     };
   },
 }));
@@ -118,16 +136,24 @@ function Harness(batchId = "batch-a", current = () => true, assignedTripId?: str
   h.effects.forEach((effect) => effect());
   return output;
 }
+function setAppState(state: string) {
+  h.appState = state;
+  h.appStateListener?.(state);
+}
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   h.slots = [];
+  h.appState = "active";
+  h.appStateListener = undefined;
   h.transport.mockReset();
   vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   h.generation = 1;
   h.consent.mockReset();
   h.consumer.activity = { state: "PROCESSING" };
   h.consumer.queued = true;
+  h.consumer.taskObserved = false;
+  h.resumeExisting.mockResolvedValue(null);
   h.recover.mockResolvedValue(null);
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.invalid");
 });
@@ -270,6 +296,62 @@ it("never starts the legacy consumer after a denied V3 capability read", async (
     h.transport.mockReset();
   }
 });
+
+it("a modern server with closed V3 can recover history and later open V3 on the original Batch", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const unavailable = { localFirst: false, existing: null };
+  const capability = vi.fn().mockResolvedValue(unavailable);
+  const read = vi.fn().mockResolvedValue({ state: "NEEDS_ACTION" });
+  h.transport.mockReturnValue({ localFirstCapability: capability, readLocalFirstExecution: read });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.recover).toHaveBeenCalledOnce();
+  await Harness("original-batch").start();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).toHaveBeenCalledOnce();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  capability.mockResolvedValue({ localFirst: true, existing: null });
+  await Harness("original-batch").recover();
+  expect(Harness("original-batch").localFirstSelected).toBe(true);
+  expect(capability.mock.calls.map(([, batchId]) => batchId)).toEqual(Array(3).fill("original-batch"));
+  await Harness("original-batch").start();
+  expect(h.stageV3).toHaveBeenCalledOnce();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
+it("keeps a modern closed server read-only even with the V3 transport disabled", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: false, existing: null }),
+  });
+  Harness();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.recover).toHaveBeenCalledOnce();
+  expect(Harness().canStart).toBe(false);
+  await Harness().start();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
+});
+
+it.each([null, { state: "NEEDS_ACTION" }, { state: "PROCESSING", taskId: "v3-task" }])(
+  "keeps a verified legacy Task available when V3 reopens with %j",
+  async (existing) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+    const capability = vi.fn().mockResolvedValue({ localFirst: false, existing: null });
+    h.transport.mockReturnValue({ localFirstCapability: capability, readLocalFirstExecution: vi.fn() });
+    Harness();
+    await vi.advanceTimersByTimeAsync(0);
+    h.consumer.taskObserved = true;
+    capability.mockResolvedValue({ localFirst: true, existing });
+    await Harness().start();
+    expect(Harness().localFirstSelected).toBe(false);
+    expect(h.resumeExisting).toHaveBeenCalledTimes(existing ? 0 : 1);
+    expect(h.recover).toHaveBeenCalledTimes(existing ? 2 : 1);
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.stageV3).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   ["UNIVERSAL_SOURCE_PREPARATION_BLOCKED", "UNIVERSAL_SOURCE_PREPARATION_BLOCKED", false],
@@ -495,6 +577,102 @@ it.each([false, true])(
     expect(h.pngPrepare).toHaveBeenCalledOnce();
   },
 );
+
+it("keeps the failed status visible until a successful GET confirms the original Task is still processing", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const processing = { state: "PROCESSING", taskId: "original-task" } as const;
+  let finishRead!: () => void;
+  const read = vi.fn()
+    .mockResolvedValueOnce(processing)
+    .mockRejectedValueOnce(new ApiClientError("offline", "network"))
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      finishRead = () => resolve(processing);
+    }));
+  h.transport.mockReturnValueOnce({
+    localFirstCapability: async () => ({ localFirst: true, existing: processing }),
+    readLocalFirstExecution: read,
+  });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(processing);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(Harness("original-batch").unavailable).toBe(true);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(Harness("original-batch")).toMatchObject({
+    busy: true, unavailable: true, localFirst: processing,
+  });
+  finishRead();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch")).toMatchObject({
+    busy: false, unavailable: false, localFirst: processing,
+  });
+  expect(read.mock.calls.map(([, batchId]) => batchId)).toEqual(Array(3).fill("original-batch"));
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
+it("checks the original waiting Batch on foreground and does not poll or stage it in the background", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const processing = { state: "PROCESSING", taskId: "original-task" };
+  const waiting = { state: "WAITING_INPUT", missingFiles: ["original-file"] };
+  const ready = { state: "REVIEW_READY", taskId: "original-task", candidates: [] };
+  const read = vi.fn().mockResolvedValueOnce(processing).mockResolvedValueOnce(waiting).mockResolvedValue(ready);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: read,
+  });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(processing);
+  setAppState("background");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(waiting);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  setAppState("inactive");
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(ready);
+  setAppState("background");
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read.mock.calls.map(([, id]) => id)).toEqual(Array(3).fill("original-batch"));
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).not.toHaveBeenCalled();
+});
+
+it("only an explicit continuation hands retained V3 intake back to the upload path", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const waiting = { state: "WAITING_INPUT", missingFiles: ["existing-file"] };
+  const read = vi.fn().mockResolvedValue(waiting);
+  const transport = {
+    localFirstCapability: vi.fn().mockResolvedValue({ localFirst: true, existing: waiting }),
+    readLocalFirstExecution: read,
+  };
+  h.transport.mockReturnValue(transport);
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  await Harness("original-batch").recover();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  await Harness("original-batch").continueUpload();
+  expect(h.stageV3).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ batch: expect.objectContaining({ batchId: "original-batch" }) }),
+    expect.objectContaining({ resumeRetained: true }),
+  );
+  expect(read.mock.calls.map(([, id]) => id)).toEqual(Array(3).fill("original-batch"));
+  expect(h.start).not.toHaveBeenCalled();
+  read.mockResolvedValue({ state: "NEEDS_ACTION" });
+  await Harness("original-batch").recover();
+  await Harness("original-batch").continueUpload();
+  expect(h.stageV3).toHaveBeenCalledOnce();
+});
 
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");

@@ -58,6 +58,27 @@ function flushEffects() {
     effect.dirty = false;
   }
 }
+function scheduleEffect(setup: () => (() => void) | void, deps?: unknown[]) {
+  const index = ui.cursor++;
+  const previous = ui.pendingEffects.get(index);
+  if (!previous || !deps || deps.length !== previous.deps?.length ||
+      deps.some((dep, position) => !Object.is(dep, previous.deps?.[position]))) {
+    ui.pendingEffects.set(index, { setup, deps, cleanup: previous?.cleanup, dirty: true });
+  }
+  ui.effect = () => {
+    ui.mounted = true;
+    flushEffects();
+    return () => {
+      ui.mounted = false;
+      for (const effect of ui.pendingEffects.values()) {
+        effect.cleanup?.();
+        effect.cleanup = undefined;
+        effect.dirty = true;
+      }
+    };
+  };
+  if (ui.mounted) queueMicrotask(() => { if (ui.mounted) flushEffects(); });
+}
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useRef(initial: unknown) {
@@ -76,29 +97,18 @@ vi.mock("react", async (original) => ({
       },
     ];
   },
-  useEffect(setup: () => (() => void) | void, deps?: unknown[]) {
-    const index = ui.cursor++;
-    const previous = ui.pendingEffects.get(index);
-    if (!previous || !deps || deps.length !== previous.deps?.length ||
-        deps.some((dep, position) => !Object.is(dep, previous.deps?.[position]))) {
-      ui.pendingEffects.set(index, { setup, deps, cleanup: previous?.cleanup, dirty: true });
-    }
-    ui.effect = () => {
-      ui.mounted = true;
-      flushEffects();
-      return () => {
-        ui.mounted = false;
-        for (const effect of ui.pendingEffects.values()) {
-          effect.cleanup?.();
-          effect.cleanup = undefined;
-          effect.dirty = true;
-        }
-      };
-    };
-    if (ui.mounted) queueMicrotask(() => { if (ui.mounted) flushEffects(); });
-  },
+  useEffect: scheduleEffect,
+  useLayoutEffect: scheduleEffect,
   useSyncExternalStore(_subscribe: unknown, snapshot: () => unknown) {
     return snapshot();
+  },
+  useMemo(factory: () => unknown, deps: unknown[]) {
+    const index = ui.cursor++;
+    const prior = ui.slots[index] as { value: unknown; deps: unknown[] } | undefined;
+    if (prior && deps.every((dep, i) => Object.is(dep, prior.deps[i]))) return prior.value;
+    const value = factory();
+    ui.slots[index] = { value, deps };
+    return value;
   },
   useCallback(callback: unknown, deps: unknown[]) {
     const index = ui.cursor++;

@@ -3154,7 +3154,7 @@ it("does not open or migrate Guest SQLite for an absent original v2 publication 
   expect(f.open).not.toHaveBeenCalled();
 });
 
-it("seals current SQLite Trip/P1 and verified Capture originals into the existing v2 preparation", async () => {
+it("seals current SQLite Trip, People, P1 and accepted text into the existing v2 preparation", async () => {
   await useRegisteredGuestSchema(83);
   const f = fixture();
   const checkFiles = vi.fn(async (id: string) => { expect(id).toBe(f.guestId); });
@@ -3173,7 +3173,30 @@ it("seals current SQLite Trip/P1 and verified Capture originals into the existin
   await workspace.trips.createTrip(trip);
   const p1 = await workspace.plan.createDraft(trip.tripId);
   await workspace.plan.save(p1, { ...p1.fields, title: "Frozen local walk", startDate: trip.startDate });
-  const original = await captureFixture(f);
+  const person = { operationId: randomUUID(), personId: randomUUID(), displayName: "Guest Traveller" };
+  const setup = await workspace.currency.readSetup(trip.tripId);
+  await workspace.currency.addTraveler(setup.context, person);
+  const dependencies = {
+    sha256: tripCoreSha256Hex,
+    now: () => "2026-10-30T00:00:00.000Z",
+    newId: randomUUID,
+  };
+  const session = createCaptureSubmissionSession({
+    ...workspace.capture(dependencies),
+    ...dependencies,
+    context: { accountId: f.guestId, generation: workspace.scope.generation, tripId: "" },
+    open: async () => { throw Error("UNEXPECTED_EXTERNAL_FILE"); },
+  });
+  const originalText = "12月3日，下午4点接旅客";
+  const originalBytes = new TextEncoder().encode(originalText);
+  const saved = await session.submit(
+    [{ source: "magic_input", text: originalText, stagingId: 1 }],
+    () => undefined,
+    trip.tripId,
+  );
+  expect(saved.allInputsAccepted).toBe(true);
+  expect(saved.processing.capability).toBe("NOT_INSTALLED");
+  const [original] = saved.inputs;
   const before = f.opened[0].sql.prepare("SELECT * FROM local_capture_payloads").all();
   const pending = f.opened[0].sql.prepare("SELECT id,entity_id FROM sync_operations ORDER BY id").all();
   const target = { adoptionId: randomUUID(), targetAccountId: randomUUID() };
@@ -3188,9 +3211,13 @@ it("seals current SQLite Trip/P1 and verified Capture originals into the existin
     const prepared = await readGuestCapturePreparation(preparation);
     expect(preflight).toMatchObject({ ...target, sourceGuestLocalId: f.guestId,
       contractVersion: 2, inventorySha256: preparation.inventorySha256,
-      resources: { trips: 1, people: 1, items: 1, files: 1, fileBytes: original.bytes.length, liveDrafts: 0 } });
+      resources: { trips: 1, people: 2, items: 1, files: 1, fileBytes: originalBytes.length, liveDrafts: 0 } });
     expect(prepared.projection).toMatchObject({ sqliteVersion: 83, coverage: "SERVER_TRIP_PERSON_P1_ONLY",
-      trips: [{ create: { tripId: trip.tripId }, coreIntents: [{ command: { target: { id: p1.itemId } } }] }] });
+      trips: [{
+        create: { tripId: trip.tripId },
+        people: [{ ...person, tripId: trip.tripId, tripCreateOperationId: trip.operationId }],
+        coreIntents: [{ command: { target: { id: p1.itemId } } }],
+      }] });
     const { qualifyPartition, qualifyRegistry } = handoff.prepublishQualification;
     await expect(qualifyPartition(prepared)).resolves.toEqual(prepared.expected);
     await expect(qualifyPartition({
@@ -3202,7 +3229,19 @@ it("seals current SQLite Trip/P1 and verified Capture originals into the existin
       .rejects.toThrow("SCHEMA_UNSUPPORTED");
     expect(prepared.manifest).toMatchObject({ sourceGuestLocalId: f.guestId,
       registryQualificationSha256: (prepared.projection as { registrySha256: string }).registrySha256,
-      payloads: [{ sourcePayloadId: original.payloadId, destinationPayloadId: original.payloadId, sha256: original.sha256 }] });
+      payloads: [{
+        sourcePayloadId: original.payloadId, destinationPayloadId: original.payloadId,
+        sha256: await tripCoreSha256Hex(originalBytes), byteCount: originalBytes.length,
+      }],
+      batches: [{
+        source: { jobId: saved.batch.jobId, batchId: saved.batch.batchId, accountId: f.guestId },
+        destination: { jobId: saved.batch.jobId, batchId: saved.batch.batchId, accountId: target.targetAccountId },
+      }],
+      inputs: [{
+        source: { id: original.id, state: "ACCEPTED", captureId: original.captureId },
+        destinationCaptureId: original.captureId,
+      }],
+    });
     await handoff.resumeGuestBeforePublication();
     const duplicate = await renew.prepareInertCapture(target);
     expect(duplicate.preparation).toEqual(preparation);

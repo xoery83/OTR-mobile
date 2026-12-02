@@ -439,16 +439,18 @@ it("offers the organizer a direct invite only for a confirmed unconnected travel
       { personId: connected, displayName: "A", isCurrentActor: false, connection: "CONNECTED" },
       { personId: unconnected, displayName: "B", isCurrentActor: false, connection: "NOT_CONNECTED" },
       { personId: pending, displayName: "C", isCurrentActor: false, localState: "LOCAL_PENDING" },
+      { personId: randomUUID(), displayName: "D", isCurrentActor: false, localState: "LOCAL_SYNC_BLOCKED" },
     ] },
     onInvitePerson: invite,
   }));
   const buttons = roster.filter(node => node.props.label === "tripMembers.invite");
-  expect(buttons.map(button => button.props.disabled)).toEqual([false, true]);
+  expect(buttons.map(button => button.props.disabled)).toEqual([false, true, true]);
   buttons[0].props.onPress();
   buttons[1].props.onPress();
+  buttons[2].props.onPress();
   expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
   expect(roster.filter(node => node.type === UiText).map(node => node.props.children))
-    .toEqual(expect.arrayContaining(["tripMembers.connected", "tripMembers.notConnected", "tripMembers.waitingToSync"]));
+    .toEqual(expect.arrayContaining(["tripMembers.connected", "tripMembers.notConnected", "tripMembers.waitingToSync", "tripMembers.syncNeedsAttention"]));
 });
 
 it.each([true, undefined] as const)("uses the cached management permission for the Invite affordance: %s", (canManageTravelers) => {

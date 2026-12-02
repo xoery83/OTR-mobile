@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   alerts: vi.fn(),
   readMembers: vi.fn(),
+  guestSave: undefined as undefined | ReturnType<typeof vi.fn>,
   peopleAuthoring: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
@@ -92,7 +93,10 @@ vi.mock("@/features/people/ServerParentTripPeople", () => ({
   useServerParentTripPeople: state.peopleAuthoring,
 }));
 vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
-  readTripPreparationSetupRepository: async () => ({ read: state.readMembers }),
+  readTripPreparationSetupRepository: async () => ({
+    read: state.readMembers,
+    addGuestTraveler: state.guestSave,
+  }),
 }));
 vi.mock("@/features/updates/useUpdatesSignal", () => ({ useUpdatesSignal: () => null }));
 vi.mock("./AppNavigationMenu", () => ({ AppNavigationMenu: "Menu" }));
@@ -125,6 +129,7 @@ beforeEach(() => {
   state.navigate.mockReset();
   state.alerts.mockReset();
   state.readMembers.mockReset();
+  state.guestSave = undefined;
   state.peopleAuthoring.mockReset().mockReturnValue({});
   state.readMembers.mockResolvedValue({
     context: { tripId: "a", generation: 1 },
@@ -362,6 +367,33 @@ it("makes Documents discoverable outside the selected Trip without borrowing ano
     .find((row) => row.label === "tripHome.documents");
   item.onPress();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/documents", params: {} });
+});
+
+it("uses the Guest local save for the menu roster without exposing Account invite or refresh", async () => {
+  const localSave = vi.fn().mockResolvedValue(undefined);
+  state.guestSave = localSave;
+  const context = { accountId: "guest", tripId: "a", generation: 1 };
+  const before = { context, members: { state: "AVAILABLE", people: [] } };
+  const after = { ...before, members: { ...before.members, people: [{ personId: "traveler" }] } };
+  state.readMembers.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+  const children = renderTree();
+  children[0].props.sections.flat().find((item: any) => item.label === "people.title").onPress();
+  await vi.waitFor(() => expect(state.setters[1]).toHaveBeenLastCalledWith({ tripId: "a", generation: 1 }));
+  state.mountedRoster = [state.setters[0].mock.lastCall[0], state.setters[1].mock.lastCall[0]];
+  state.ownerParams = state.params;
+  state.params = { tripId: "", view: "" };
+  state.path = "/trip-members-sheet";
+  const roster = renderTree()[1].props;
+  expect(roster.accountId).toBeUndefined();
+  expect(roster.onInvitePerson).toBeUndefined();
+  expect(state.peopleAuthoring).toHaveBeenLastCalledWith(expect.objectContaining({ setup: null }));
+  const input = { operationId: "op", personId: "traveler", displayName: "QA Bee" };
+  await roster.onAddTraveler(input);
+  expect(localSave).toHaveBeenCalledExactlyOnceWith(context, input);
+  expect(state.setters[0]).toHaveBeenLastCalledWith(expect.objectContaining({ members: after.members }));
+  state.generation = 2;
+  await expect(roster.onAddTraveler(input)).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
+  expect(localSave).toHaveBeenCalledOnce();
 });
 
 it("keeps the already-read roster mounted when its hosted route takes focus", async () => {

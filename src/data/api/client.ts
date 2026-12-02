@@ -282,6 +282,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
           ].includes(error.data.error.code)
         )
           diagnosticHttpCode = error.data.error.code;
+        // The first Form execution GET has no intake yet. Its caller still
+        // checks the scoped capability before sending materials.
+        const missingFormExecution = response.status === 404 && method === "GET" &&
+          /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\?/.test(path) &&
+          /[?&]execution=1(?:&|$)/.test(path) && /[?&]form=[^&]+/.test(path);
         const code =
           error.success &&
           ([
@@ -302,6 +307,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
             "TASK_NOT_FOUND",
             "UNIVERSAL_ORIGINAL_BYTES_REQUIRED",
           ].includes(error.data.error.code) ||
+            (error.data.error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" && missingFormExecution) ||
             (error.data.error.code === "NOT_FOUND" && method === "GET" &&
               /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\/capability(?:\?|$)/.test(path)))
             ? error.data.error.code

@@ -20,7 +20,7 @@ import {
   createSyncOperationRepository,
   type SyncOperation,
 } from "../sync/syncOperationRepository";
-import { coreClosedCapabilities } from "../../domain/trip/tripCoreV2Commands";
+import { coreClosedCapabilities, type CoreCapabilities } from "../../domain/trip/tripCoreV2Commands";
 import { ApiClientError } from "../api/client";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -50,6 +50,10 @@ import { coreDateBoundary } from "../../domain/trip/tripCoreV2Temporal";
 import { coreDefaults, corePlaceSchema } from "../../domain/trip/tripCoreV2";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
+import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
+import { planUniversalV3Review, universalV3MissingFields } from "../operations/universalV3Review";
+import { universalV3Candidate, universalV3Manifest } from "../api/universalV3Contracts";
+import { projectUniversalV3Structured } from "../../../backend/src/universalV3Structured";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const account = randomUUID(),
@@ -1888,6 +1892,52 @@ it("recovers accepted P1 through readonly same-operation receipt and verified co
     }),
   ).toEqual({ recovered: 0 });
 });
+it.each(["manual document", "imported document", "stay instruction"] as const)(
+  "recovers the original P1 without touching a queued %s",
+  async (other) => {
+    const f = await lostP1RecoveryFixture();
+    const digest = "a".repeat(64);
+    const document = localImportDocumentId(account, trip, digest);
+    const command = other === "stay instruction" ? p3InstructionCommands().append : {
+      ...sparse(),
+      command: "CREATE_DOCUMENT_METADATA",
+      target: { kind: "DOCUMENT", id: document },
+      baseVector: [{ kind: "DOCUMENT", id: document, revision: null }],
+      admission: {
+        mode: other === "imported document" ? "IMPORT" : "MANUAL",
+        sourceIntentId: null,
+        policyVersion: null,
+      },
+      payload: { title: "Original.pdf", media_type: "application/pdf", sha256: digest, byte_size: 16 },
+    };
+    await f.repo.enqueue(f.ctx, command);
+    f.sql.prepare("UPDATE trip_core_pending_intents SET created_at=? WHERE operation_id=?")
+      .run("2026-10-11T00:00:00Z", command.operationId);
+    f.sql.prepare(
+      "UPDATE sync_operations SET status='RETRYABLE',attempt_count=1,next_attempt_at=?,failure_category='UNKNOWN' WHERE id=?",
+    ).run(f.due, command.operationId);
+    const readOtherQueueRow = () => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?")
+      .get(command.operationId);
+    const readOtherIntent = () => f.sql.prepare("SELECT * FROM trip_core_pending_intents WHERE operation_id=?")
+      .get(command.operationId);
+    const originalQueueRow = readOtherQueueRow(), originalIntent = readOtherIntent();
+    const transport = {
+      receipt: vi.fn(f.transport.receipt),
+      collection: vi.fn(f.transport.collection),
+    };
+    expect(await f.repo.recoverP1Receipts(f.ctx, transport)).toEqual({ recovered: 1 });
+    expect(transport.receipt).toHaveBeenCalledExactlyOnceWith(f.ctx, f.command.operationId);
+    expect(transport.collection).toHaveBeenCalledOnce();
+    const p1Queue = f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
+      .get(f.command.operationId);
+    expect(p1Queue).toEqual({ status: "COMPLETED" });
+    expect((await f.repo.readGraph(f.ctx)).itinerary_events)
+      .toContainEqual(expect.objectContaining({ id: item, experience_family: "P1" }));
+    expect(readOtherQueueRow()).toEqual(originalQueueRow);
+    expect(readOtherIntent()).toEqual(originalIntent);
+  },
+);
+
 it("missing or status-only P1 receipt never changes future business retry or submits", async () => {
   for (const projection of [
     null,
@@ -4159,6 +4209,145 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
       .map((e) => e.item_id),
   ).toEqual([otherItem]);
   expect(read.graph.trip_operational_documents).toHaveLength(2);
+});
+
+it.each([
+  {
+    kind: "P3", subtype: "ACCOMMODATION",
+    originalText: "Harbor Hotel. Arrivée le 31 décembre 2026 à 15 h. Départ le 2 janvier 2027 à 10 h.",
+    facts: [
+      ["property.name", "Harbor Hotel", "Harbor Hotel"],
+      ["check_in.date", "2026-12-31", "31 décembre 2026"],
+      ["check_in.time", "15:00", "15 h"],
+      ["check_out.date", "2027-01-02", "2 janvier 2027"],
+      ["check_out.time", "10:00", "10 h"],
+    ],
+  },
+  {
+    kind: "P5", subtype: "TRAIN",
+    originalText: "サンプル鉄道\n列車名 夜行急行\n列車番号 0032\n出発 東京駅 2026/12/31 23:30\n到着 京都駅 2027/01/01 00:25",
+    facts: [
+      ["operator.name", "サンプル鉄道", "サンプル鉄道"],
+      ["service", "夜行急行", "夜行急行"],
+      ["service.number", "0032", "0032"],
+      ["origin.place_label", "東京駅", "東京駅"],
+      ["origin.local_date", "2026-12-31", "2026/12/31"],
+      ["origin.local_time", "23:30", "23:30"],
+      ["destination.place_label", "京都駅", "京都駅"],
+      ["destination.local_date", "2027-01-01", "2027/01/01"],
+      ["destination.local_time", "00:25", "00:25"],
+    ],
+  },
+] as const)("retains a reviewed cross-year $kind and its source through the Native queue and cold readback", async ({
+  kind, subtype, originalText, facts,
+}) => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-import-cross-year-"));
+  folders.push(folder);
+  const path = join(folder, "core.db");
+  let local = fixture(path);
+  let context = await local.repo.captureContext(trip);
+  let graph = emptyCoreGraph();
+  const epoch = randomUUID();
+  const install = async (revision: number) => {
+    const bundle = await collection(true, graph, true, { epoch, revision, accessRevision: 1, generatedAt: stamp });
+    await local.repo.install(await local.repo.beginRefresh(context, 1), bundle.manifest, bundle.pages);
+  };
+  await install(1);
+  const original = Buffer.from(originalText);
+  const digest = await hash(original);
+  const document = localImportDocumentId(account, trip, digest);
+  const manifest = universalV3Manifest.parse({
+    version: "otr.import.local-first/1", mode: "UNIVERSAL", tripId: trip,
+    files: [{ fileId: randomUUID(), documentId: document, mediaType: "text/plain", length: original.length, sha256: digest }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{
+      token: "booking-item", kind, subtype,
+      fields: facts.map(([path, value, quote]) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } })),
+    }], bookings: [], tickets: [],
+  }, manifest, [{ index: 0, sourceId: "S0", sha256: digest, bytes: original, mime: "text/plain", modality: "TEXT" }]);
+  expect(publication.items).toHaveLength(1);
+  const item = publication.items[0];
+  const candidate = universalV3Candidate.parse({ candidateId: randomUUID(), kind: item.kind,
+    subtype: item.subtype, fields: item.fields, documentIds: item.documentIds });
+  const model = {
+    batch: { accountId: account, batchId: randomUUID(), context: { tripPrior: { id: trip } } },
+    inputs: [{ kind: "TEXT", state: "ACCEPTED", contentSha256: digest, contentByteCount: original.length }],
+  } as unknown as CaptureJobReadModel;
+  expect(universalV3MissingFields(candidate)).toEqual([]);
+  const snapshot = await local.repo.acceptedSnapshot(context);
+  if (!snapshot) throw Error("Missing accepted Trip");
+  const capabilities: CoreCapabilities = {
+    ...coreClosedCapabilities, activationState: "ENABLED", enabledFamilies: [kind],
+    enabledCommands: ["CREATE_ITEM", "CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"],
+    enabledAdmissionModes: ["IMPORT"],
+  };
+  const plan = planUniversalV3Review({
+    model, candidate, snapshot, capabilities, decision: { action: "NEW" }, admissionMode: "IMPORT",
+  });
+  await local.repo.enqueueConfirmedItemDocuments(context, plan.commands);
+  local.sql.close();
+
+  local = fixture(path, false);
+  context = await local.repo.captureContext(trip);
+  expect(new Map((await local.repo.pending(context)).map(({ command }) => [command.operationId, command])))
+    .toEqual(new Map(plan.commands.map(command => [command.operationId, command])));
+  const receipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+  const storage: CoreCommandStorage = {
+    withLockedCommand: async (scope, work) => work({
+      actor,
+      readReceipt: async () => receipts.get(scope.operationId) ?? null,
+      hasLegacyOperation: async () => false,
+      canReadReceipt: async () => true,
+      enabledCommands: async () => [...capabilities.enabledCommands],
+      readLockedGraph: async () => graph,
+      verifyAdmission: async () => undefined,
+      lifecycleGraphHash: async () => undefined,
+      async commit(mutation, receipt) {
+        if (mutation) graph = mutation.graph;
+        const domainReceiptId = randomUUID();
+        receipts.set(scope.operationId, { domainReceiptId, receiptText: JSON.stringify(receipt) });
+        return domainReceiptId;
+      },
+    }),
+  };
+  for (const command of plan.commands) {
+    const applied = await executeCoreCommandV2(storage, account, trip, command, hash, () => stamp);
+    if (applied.projection !== "FULL") throw Error("Expected full Import receipt");
+    expect(applied.receipt.outcome).toBe("APPLIED");
+    await local.repo.applyReceipt(context, applied.receipt);
+  }
+  await install(2);
+  local.sql.close();
+
+  local = fixture(path, false);
+  context = await local.repo.captureContext(trip);
+  const cold = await local.repo.acceptedSnapshot(context);
+  if (kind === "P3") {
+    expect(cold?.graph.itinerary_events).toMatchObject([{
+      id: plan.targetId, title: "Harbor Hotel",
+      start_local_date: "2026-12-31", start_local_time: "15:00:00",
+      end_local_date: "2027-01-02", end_local_time: "10:00:00",
+    }]);
+  } else {
+    expect(cold?.graph.itinerary_events).toMatchObject([{ id: plan.targetId, title: "0032", experience_family: "P5" }]);
+    expect(cold?.graph.itinerary_transport_endpoints).toHaveLength(2);
+    expect(cold?.graph.itinerary_transport_endpoints).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event_id: plan.targetId, role: "ORIGIN",
+        authored_label: "東京駅", local_date: "2026-12-31", local_time: "23:30:00", zone_id: null }),
+      expect.objectContaining({ event_id: plan.targetId, role: "DESTINATION",
+        authored_label: "京都駅", local_date: "2027-01-01", local_time: "00:25:00", zone_id: null }),
+    ]));
+    expect(cold?.graph.itinerary_transport_services).toMatchObject([{
+      event_id: plan.targetId, transport_subtype: "TRAIN",
+      operator_literal: "サンプル鉄道", service_number: "0032", service_literal: "夜行急行",
+    }]);
+  }
+  expect(cold?.graph.trip_operational_documents).toMatchObject([{ id: document, sha256: digest, byte_size: original.length }]);
+  expect(cold?.graph.trip_item_document_links).toMatchObject([{ item_id: plan.targetId, document_id: document, active: true }]);
+  expect(await local.repo.pending(context)).toEqual([]);
+  for (const command of plan.commands)
+    expect(await local.repo.retainedReceipt(context, command)).toEqual(JSON.parse(receipts.get(command.operationId)!.receiptText));
 });
 
 it("renames an accepted Trip Document through the durable Manual queue and cold Reader", async () => {

@@ -87,26 +87,46 @@ function supportsValue(
   reference?: UniversalV3Reference,
 ) {
   const { quote } = evidence;
-  if (typeof value === "number")
-    return !dateBasis && format === "quantity" && (!/^\d+$/.test(quote) || Number(quote) === value);
+  if (typeof value === "number") {
+    if (dateBasis || format !== "quantity") return false;
+    const normalized = quote.normalize("NFKC");
+    const numbers = [...normalized.matchAll(/\p{N}+/gu)];
+    const number = numbers[0];
+    if (numbers.length !== 1 || !/^\d+$/.test(number[0]) || Number(number[0]) !== value)
+      return false;
+    const before = normalized.slice(0, number.index);
+    const after = normalized.slice(number.index + number[0].length);
+    return !/(?:[+\-−][\p{Zs}\t]*|[\p{Script=Latin}_])$/u.test(before) &&
+      !/^[\p{Script=Latin}_]/u.test(after);
+  }
   if (typeof value !== "string") {
     if (dateBasis || format !== "money") return false;
-    const parts = quote.split(/\s+/);
-    if (!parts.includes(value.currency)) return false;
-    // Always check simple decimals mechanically. Localized quotes remain a
-    // suggestion and still require an explicit unambiguous currency code.
-    const amount = parts.find((part) => part !== value.currency);
-    const decimal = parts.length === 2 && /^(\d{1,16})(?:\.(\d{1,4}))?$/.exec(amount ?? "");
-    if (!decimal) return /\d/.test(quote);
-    const fraction = decimal[2] ?? "";
+    const amount = quote.replace(/[\p{Zs}\t]+/gu, " ");
+    const prefix = value.currency + " ";
+    const suffix = " " + value.currency;
+    const numericText = amount.startsWith(prefix) ? amount.slice(prefix.length)
+      : amount.endsWith(suffix) ? amount.slice(0, -suffix.length) : "";
+    // A lone separator followed by three digits could denote grouping.
+    const simple = /^(\d{1,16})(?:[.,](\d{1,4}))?$/.exec(numericText);
+    const commaGrouped = /^(\d{1,3}(?:,\d{3})+)\.(\d{1,4})$/.exec(numericText);
+    const dotGrouped = /^(\d{1,3}(?:\.\d{3})+),(\d{1,4})$/.exec(numericText);
+    const spaceGrouped = /^(\d{1,3}(?: \d{3})+)(?:[.,](\d{1,4}))?$/.exec(numericText);
+    const grouped = commaGrouped ?? dotGrouped ?? spaceGrouped;
+    const whole = grouped?.[1].replace(/[., ]/g, "") ?? simple?.[1];
+    const fraction = grouped?.[2] ?? simple?.[2] ?? "";
+    if (!whole || whole.length > 16 || (!grouped && fraction.length === 3 && whole.length <= 3)) return false;
     return fraction.length <= value.scale &&
-      BigInt(decimal[1] + fraction.padEnd(value.scale, "0")) === BigInt(value.minor);
+      BigInt(whole + fraction.padEnd(value.scale, "0")) === BigInt(value.minor);
   }
   if (format === "money") return false;
   if (format === "date") {
     if (!civilDate.safeParse(value).success) return false;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(quote)) return !dateBasis && quote === value;
     const normalizedQuote = quote.normalize("NFKC");
+    const numericDate = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(normalizedQuote);
+    if (numericDate) {
+      const [, year, , month, day] = numericDate;
+      return !dateBasis && value === `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+    }
     // A contextual date is only safe when the quotation has no year-shaped
     // sequence. This checks evidence shape without interpreting its words.
     if (dateBasis && /\p{Nd}{4}|[\p{Ideographic}\u3007]{4}/u.test(normalizedQuote)) return false;
@@ -130,7 +150,8 @@ function supportsValue(
   if (dateBasis) return false;
   if (format === "time") {
     if (!canonicalClock.test(value)) return false;
-    return !/^\d{2}:\d{2}$/.test(quote) || quote === value;
+    const normalizedQuote = quote.normalize("NFKC");
+    return !/^\d{2}:\d{2}$/.test(normalizedQuote) || normalizedQuote === value;
   }
   if (format === "airport") return /^[A-Z]{3}$/.test(value) && quote.toUpperCase() === value;
   if (format === "flight") return quote.replace(/\s/g, "").toUpperCase() === value;
@@ -190,6 +211,19 @@ export function projectUniversalV3Structured(
         const end = pos + evidence.quote.length;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
+        if ((/^\p{Nd}/u.test(evidence.quote) && /\p{Nd}$/u.test(text.slice(Math.max(0, pos - 2), pos))) ||
+            (/\p{Nd}$/u.test(evidence.quote) && /^\p{Nd}/u.test(text.slice(end, end + 2))))
+          return false;
+        if (format === "money" || format === "quantity") {
+          const before = text.slice(0, pos);
+          const after = text.slice(end);
+          const signed = /[+\-−＋－][\p{Zs}\t]*$/u.test(before);
+          const parenthesized = /[(（][\p{Zs}\t]*$/u.test(before) && /^[\p{Zs}\t]*[)）]/u.test(after);
+          const cutStart = /^\p{Nd}/u.test(evidence.quote) && /(?:[.,．，]|\p{Nd}[\p{Zs}\t])$/u.test(before);
+          const cutEnd = /\p{Nd}$/u.test(evidence.quote) &&
+            /^(?:[.,．，]\p{Nd}|[\p{Zs}\t]\p{Nd}{3}(?!\p{Nd}))/u.test(after);
+          if (signed || parenthesized || cutStart || cutEnd) return false;
+        }
       }
       const inlineReference = manifest.relativeDateInputId === manifest.files[evidence.input].fileId &&
         source.mime === "text/plain" ? relativeIntentReference : undefined;

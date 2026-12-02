@@ -288,6 +288,36 @@ it("V3 reads two independent batches, never uses V2 context or dispatch, and pre
   expect(saves).not.toHaveBeenCalled();
   expect(f.context).not.toHaveBeenCalled();
 });
+it("publishes later V3 Task states before checking an earlier batch's saves", async () => {
+  const { readV3Activities } = await import("./universalActivityReader");
+  const f = fixture();
+  const [earlier, later] = f.jobs;
+  const trace: string[] = [];
+
+  await readV3Activities(f.jobs, {
+    ...f,
+    execution: async (_context, batchId) => batchId === earlier.batch.batchId
+      ? {
+          state: "REVIEW_READY",
+          taskId: randomUUID(),
+          candidates: [{ candidateId: "original" }],
+        } as never
+      : { state: "PROCESSING", taskId: randomUUID() } as never,
+    saves: async (job) => {
+      trace.push(`saves:${job.batch.batchId}`);
+      return { original: "UNCONFIRMED" };
+    },
+    onObservation: (batchId, progress) => trace.push(`${batchId}:${progress.state}`),
+  });
+
+  expect(trace).toEqual([
+    `${earlier.batch.batchId}:checking`,
+    `${later.batch.batchId}:analyzing`,
+    `saves:${earlier.batch.batchId}`,
+    `${earlier.batch.batchId}:confirmation`,
+  ]);
+});
+
 it("V3 completed requires all original receipts; late observations are discarded", async () => {
   const { readV3Activities } = await import("./universalActivityReader");
   const f = fixture();
@@ -298,7 +328,7 @@ it("V3 completed requires all original receipts; late observations are discarded
     candidates: [{ candidateId: "one" }],
   } as const;
   let current = true;
-  await readV3Activities(f.jobs, {
+  await readV3Activities([f.jobs[0]], {
     ...f,
     isCurrent: () => current,
     execution: async () => state as any,
@@ -516,7 +546,7 @@ it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AU
     if (code === "NOT_FOUND") {
       await expect(
         real.localFirstCapability(context, f.jobs[0].batch.batchId),
-      ).resolves.toEqual({ localFirst: false, existing: null });
+      ).resolves.toEqual({ localFirst: false, existing: null, legacyEndpointMissing: true });
       fetcher.mockClear();
     }
     adapter.create.mockReturnValueOnce(real);

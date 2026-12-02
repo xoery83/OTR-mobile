@@ -1,3 +1,176 @@
+## Native sync validation · 3 December 2026 NZDT
+
+- Import Activity reads the original V3 Task state for each visible batch
+  before checking individual Core save receipts. A slow receipt no longer
+  delays visibility of another batch’s recognized plans. Missing receipts
+  still leave the corresponding save unconfirmed.
+- The R23 Backend checks each advisory booking amount against one explicit
+  currency and a supported numeric literal. It accepts unambiguous decimal
+  and grouped values, and omits ambiguous or contradictory amounts without
+  dropping the booking reference or the associated itinerary item. Text
+  citations cannot omit an adjacent sign or part of a grouped amount. The
+  Provider request profile, current approved Capture and stored publications
+  keep their original identities. The candidate needs routine deployment
+  and real Shared DEV verification.
+- R23 ticket quantities require one matching unsigned whole-number token
+  in the cited source. English and French labels and full-width digits
+  remain supported. Conflicting, signed, split or unverifiable quantities
+  are omitted while the ticket label and linked item are retained.
+- R23 requires a normalized date to match the exact year, month and day
+  when its citation is an explicit year-first numeric date. Matching
+  hyphen, slash, dot and full-width spellings retain the ISO value.
+  A contradictory date is omitted without dropping independently cited
+  fields. Natural-language evidence and contextual year handling still
+  use the existing structured contract.
+  Explicit ASCII and full-width 24-hour times must also match the
+  cited clock. An unsupported or conflicting clock leaves only that
+  field unset.
+  Numeric evidence cannot omit an adjacent decimal digit, including full-width digits.
+- R22 P5 Form Assist keeps suggested route fields together when the
+  proposed transport type or departure date conflicts with the current
+  draft. Existing replace/undo controls handle the whole suggestion. A
+  compatible suggestion still fills blanks, including an untouched
+  Create transport-type default.
+
+- R08: the original Shared DEV revocation is independently verified at
+  access revision 7. The same Native recipient retained that marker through
+  simulator cold restart. My Trips hid the affected Trip, and the existing
+  Home and Day routes withheld its cached content. An HTTP 503 on a cached
+  collection now also checks the existing authenticated access-loss endpoint.
+  Only a confirmed scoped observation changes access.
+- The People candidate keeps Add Traveler available on locally created Trips
+  before and after acceptance. The signed-in offline Save and reconnect
+  regression passed with one original Person operation and one matching
+  receipt. Physical iPad Save and Shared DEV readback are still open.
+- The managed existing-Trip Person v2 path can produce two original commands
+  with the same access revision when saving travelers before the first
+  sync. The server increments access exactly once per accepted Person
+  v2 command. The candidate orders newly authored commands on the same
+  Trip using the existing queue dependency and immutable Person receipt.
+  Each successor keeps its own scope, original command and CAS. Operations
+  already stored retain their original payloads, meaning and recovery path.
+  People distinguishes a confirmed terminal queue conflict and its blocked
+  local dependents from retryable work. This read-only projection does not
+  confer eligibility for invitations, claims or shared plan participants.
+  When reconnecting, a matching original receipt from the owning read
+  completes the Person operation even if a redundant read would fail.
+  A fresh submission still needs an independent matching receipt.
+- On ordinary Shared DEV builds, an unavailable Ledger queue read no longer
+  drops the existing timer for a valid Trip retry. A failed Trip queue read
+  likewise leaves the Ledger deadline available to the same scheduler.
+  During a partial read, each queue keeps its own prior deadline in the same
+  Account generation. An earlier wake for another queue does not consume it.
+- Ordinary Trip Create now reads its original receipt before performing the
+  account-profile preflight. An accepted Create can recover during a profile
+  outage. A submission after authoritative receipt absence still requires
+  the same profile and account-generation checks and uses the original request.
+  A cold SQLite regression covers both Create wire versions using the normal
+  HTTP client. After a lost response it reads the original receipt once,
+  releases the original Expense operation and keeps the P1 intent at zero
+  dispatch attempts until its own Core path qualifies.
+- A manual P1 create with a recorded attempt and an unknown result can
+  read its original Core receipt even when the participant roster is
+  unavailable. A transient receipt read failure preserves the unknown result,
+  and an authentication pause retains it for the next authenticated run.
+  SQLite tests cover both Trip origins, exact original receipt keys and zero
+  new submits. The reported iPhone operations still need exact binding.
+  This P1 recovery selects its own commands before validating their queue
+  bindings. Attempted document and instruction commands in the same Trip
+  stay in their owning queues while the original P1 receipt is verified.
+- An already-attempted UNKNOWN manual Item edit can reach its original
+  receipt when the accepted Item is temporarily unavailable to the local
+  Trip wake. A failed fresh Trip readback after its original Create completed
+  also permits this receipt read. A P6 location edit exercised the existing
+  Core receipt and queue completion under both Trip origins. Fresh edits still require
+  the normal accepted Item and command checks.
+- Guest People and locally saved text reopen in their regular screen paths
+  after a simulator cold launch. The v2 adoption preflight regression retains
+  the added Person, original Capture IDs and text digest in their respective
+  partitions. The earlier mixed-adoption receipt and the separate original
+  UNKNOWN adoption retain their existing outcomes.
+  Both Guest publication transports now leave a rejected credential on the
+  original publication attempt. Only the subsequent status or receipt read
+  may refresh it. Tests exercise one wire publication and same-ID status
+  recovery after HTTP 401 on v1 and v2. The open legacy adoption panel also
+  reads only the original status and receipt after its first publish attempt.
+  The transport checks for cancellation again after its final asynchronous
+  Guest scope read, before handing a request to the network.
+- The dedicated iOS simulator saved a second Guest text through the normal
+  Import entry and reopened it after a cold start. Both accepted originals and
+  their byte hashes were verified independently. The full app built with
+  Xcode's normal simulator signing also reopened the same second original.
+  The Guest four-step progress presentation uses local submission state in
+  every transport configuration. Progress uses native scrolling.
+- Import progress keeps the last known waiting or unavailable state during
+  a status read. It animates recognition only when an owning result confirms
+  processing. Regression coverage keeps repeat reads on the original Batch
+  and confirms they never stage or start analysis.
+  Status polling pauses in the background. On foreground return, a
+  still-open waiting or processing view checks the same Batch once.
+  The V3 path continues timed polling only for confirmed processing.
+- Shared DEV Import targets refresh through the ordinary Trip catalog.
+  That catalog filters known revocations before choices are shown. The
+  structured P4 Form Assist adapter keeps validated supplier and reserved
+  category in Edit suggestions and preserves existing user-input conflicts.
+- Import commits the first local Submit intent only after its record has
+  been written. A foreground retry after accepted intake rereads the original
+  Job and Batch before retaining intent. Historical reads still cannot arm
+  a new Analyze, and older corrupt records stay on their original identity.
+- Universal Import Review preserves the validated P1 activity category and
+  P4 reserved category in existing Core create commands. P4 retains a known
+  category with an unknown supplier. P2 shows and saves the same recognized
+  number, falling back to the operating number when the primary and
+  marketing numbers are absent. A matching operating-only flight tuple sends
+  the candidate to Review. Existing match keys and queued commands retain
+  their original recovery path.
+- A new Form Assist execution read preserves the backend's empty-intake
+  response so the app can run the existing capability check before staging.
+  Form Assist reads its original bound analysis after an ambiguous intake or
+  upload response. Explicit recovery uploads only the files the original
+  intake still needs. The editor reports processing only when the execution
+  read confirms it and keeps the existing read-only recovery for UNKNOWN.
+  Changing the Form Assist target closes the outgoing editor request and
+  resets its transient inputs and suggestions before the new target opens.
+  In the open editor, a confirmed processing or unknown analysis offers a
+  status-only check of the retained request and draft. An unavailable
+  status check cannot stage or upload, and a response cannot fill edited fields.
+- An installed V3 capability that reports closed admission keeps registered
+  imports on their original Batch. The legacy reader can reopen an
+  already-bound Task or use its owning resume endpoint. It cannot prepare
+  a replacement or run the synchronous legacy execute. Competing retained
+  state keeps the previously bound Task read-only. Only an explicit
+  older-router response retains the full legacy start path.
+- Continuing a partially uploaded Universal Import reads the original intake
+  and sends only the files it still lacks. Already-uploaded materials do not
+  block continuation if their local handles are temporarily unavailable.
+  The original manifest, timezone, and acceptance time stay pinned.
+  The active Import progress toolbar can check an unconfirmed status, then
+  continue a verified partial upload after rereading the original Submit.
+  The root sheet stops continuation when closing begins. The history view
+  keeps read-only status recovery.
+- Import history actions qualify the current visit after a view change.
+  Returning to the same Batch and Trip does not reactivate a callback from
+  the earlier visit. A pending dictation language chooser also closes with
+  its listening session.
+- The structured Import contract, original Task recovery and progress UI
+  have isolated coverage. The ordinary HTTP path validates a synthetic
+  DeepSeek response for a Chinese date without a year and an English
+  relative date with 12-hour time. The Task SQLite cold read produces the
+  same Review candidate and Save plan, and the Core mutation keeps the
+  date, clock and original Document relationship. A French cross-year P3
+  fixture also passes the structured validation, Review, Native SQLite
+  queue restart, Core receipt application and cold accepted collection
+  readback. The structured mixed-media Task test retains separate text, PDF
+  text and image-region evidence for one P5 suggestion and rejects a wrong
+  source, wrong image digest and out-of-bounds region. A second Wake of the
+  same Task reuses its result with one Provider dispatch in the fixture.
+  A Japanese cross-year P5 fixture also exercises the real Review and
+  SQLite queue with the Core receipt contract. The cold collection retains
+  both stations, exact civil clocks, operator, the leading-zero service
+  number, the original Document and its one active relationship.
+  The approved Shared DEV rollout and a normal signed-in
+  pure-text Analyze, Review, Save and cold read remain pending.
+
 ## AI Owner decision · 2 December 2026 NZDT
 
 Normal registered Shared DEV accounts use the existing approved AI features by
@@ -22,11 +195,14 @@ The ordinary Shared DEV build also uses capability-selected local-first
 Import, Form Assist and confirmation before save without separate build
 flags. Historical recovery retains its original identifiers and contracts.
 
-- R03 Organizer Add Traveler receipt-first failure isolated at the installed
-  Person result function. The scoped candidate uses the same Person v2
-  authority for an empty original receipt lookup and preserves the existing
-  v1 branch. Isolated HTTP 404 → 201 → original 200 verified. Shared DEV
-  installation and Build758 original-operation continuation are pending.
+- R03 Organizer Add Traveler receipt-first lookup was fixed in PR #85 and
+  installed in Shared DEV. The existing Person v2 authority now covers an
+  empty original lookup. The v1 receipt path is unchanged. Build758 recovered
+  the original queued operation and cold-read its single accepted v2 receipt.
+  Independent Shared DEV readback matched the same request, receipt and Person,
+  with the roster increasing from two to three. Organizer Add Traveler is
+  CLOUD_E2E_PASS for this fixture. Demotion, the denied Traveler write and
+  revocation remain a separate acceptance sequence.
   See [R03 receipt-first handoff](ops/r03-person-first-receipt-20261202/HANDOFF.md).
 
 ## People on a pending local Trip · 2 December 2026 NZDT
@@ -218,7 +394,7 @@ transition through the current integration. Beta and TestFlight remain **NO GO**
 
 - **Legacy Trip Core reads.** An authorized Trip can appear in discovery while People and Capabilities both lack Core read state. The one-time candidate scans all eligible legacy Trips and rechecks a read-only plan under Trip locks. It preserves existing epochs, receipts, lifecycle and access. Isolated PostgreSQL and independent review passed. Source review and environment execution are separate. Root2 owns live catalog qualification, exact plan approval and independent endpoint readback. [Maintenance runbook](ops/legacy-trip-core-read-state-20261130/RUNBOOK.md).
 
-- **R08 confirmed access loss.** Normal local and discovery Trip views use the existing account-scoped Core denial. A confirmed loss refreshes My Trips and the affected Trip while keeping raw retained rows. A missing discovery entry alone provides no denial. My Trips also checks the same persisted, account-scoped denial before showing retained list rows after a failed local read. Confirmed revoked rows disappear without dropping other eligible cached trips. A confirmed local denial also retires the open Trip detail, header and cached editors for that Trip and Account generation. The existing P1–P6 detail editor handoff stays subscribed while its source is blurred and is invalidated using the same persisted denial. SQLite reopen, same-Trip other-account coverage, local list failure and scoped sync notification passed. Formal dual-account revocation remains pending.
+- **R08 confirmed access loss.** Normal local and discovery Trip views use the existing account-scoped Core denial. A confirmed loss refreshes My Trips and the affected Trip while keeping raw retained rows. A missing discovery entry alone provides no denial. My Trips also checks the same persisted, account-scoped denial before showing retained list rows after a failed local read. Confirmed revoked rows disappear without dropping other eligible cached trips. A confirmed local denial also retires the open Trip detail, header and cached editors for that Trip and Account generation. The existing P1–P6 detail editor handoff stays subscribed while its source is blurred and is invalidated using the same persisted denial. SQLite reopen, same-Trip other-account coverage, local list failure and scoped sync notification passed. The original dual-account receipt and Native revoked cold readback are recorded in the 3 December validation above.
 - **Remote MCP interoperability.** Local source accepts issuer-registered clients on the persistent DEV path when the prior per-client configuration pair is omitted. The browser uses the issuer-validated callback. Consent and operation approvals use the actual client, account and session, with the existing policy and Trip permissions. Browser bundle, MCP module, consent adapter, and config must be updated together. The issuer must advertise registration before testing a new client. Main integration, Shared DEV configuration and deployment, and both live client flows remain open.
 - **MCP R11/BETA15.** Main `1b5a8aa2` distinguishes issuer and JWKS outages (503) from credential or grant rejection on the configured MCP and Consent routes. Configured Host, Consent POST, independent review, Node 24 builds and full MCP typing (`e8ff7d1d`) passed. The authorized 30 November Shared DEV R1 software switch was rolled back independently after the single Guide returned `McpServerError`. The original module, health and Writer release were confirmed. Consumer recovery and exact request correlation remain unverified. The existing HTTP event now distinguishes fixed MCP/OAuth routes and bounded methods, with dynamic approval IDs redacted and the original request ID unchanged. The authorized dual-bind retry passed the same-image smoke and briefly ran with both assets. The single existing Primary Guide returned `OTR_CONSENT_REQUIRED`. No fresh OAuth or approval occurred. Independent readback at 10:25:58 NZDT confirmed the original CID and both original assets, inactive rollback timer, released Writer and no success seal. The connector returned no shared request ID, so exact Guide correlation and functional acceptance remain open. See [handoff](ops/mcp-r11-beta15-20261129/HANDOFF.md).
 - **R10/N25 CLOSED / FORMAL PASS 4/4 (BETA05).** The accepted Build634 iPad run completed reorder and single-leg removal. Independent readback confirmed the original four flights and nine receipts, plus two APPLIED receipts. The same private Journey contains QA9623 → QA9622, with QA9624 readable as a standalone flight. Journey writes were closed and authorized reads and iPad process cold recovery passed. The existing Beta Continuous Delivery Queue holds the independent readback and prior window evidence. Only the unified Beta smoke check remains.

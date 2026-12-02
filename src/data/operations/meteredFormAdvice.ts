@@ -4,12 +4,14 @@ import {
   AI_FORM_FIELD_CONTRACT,
   adviceResponse,
   outputFields,
+  rentalDetailFields,
   formRequest,
   type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
+import { ApiClientError } from "../api/client";
 import type { createUniversalImportTransport } from "../api/universalImportTransport";
 import { universalV3Manifest, universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
 
@@ -63,6 +65,7 @@ export async function readMeteredFormAdvice(
   draft: object,
   transport: V3Transport,
   assertCurrent: () => void,
+  options: { readOnly?: boolean } = {},
 ) {
   const originalMaterials = input.materials;
   input = formRequest.parse(input);
@@ -99,31 +102,50 @@ export async function readMeteredFormAdvice(
   if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
     return { state: status.state } as const;
   if (status?.state !== "REVIEW_READY") {
+    if (options.readOnly) return { state: "UNAVAILABLE" } as const;
     const capability = await transport.localFirstFormCapability(context, analysis, form);
     assertCurrent();
     if (!capability.available) return { state: "UNAVAILABLE" } as const;
-  }
-  if (!status || status.state === "WAITING_INPUT" || status.state === "NEEDS_ACTION") {
-    const accepted = await transport.startLocalFirst(context, analysis, {
-      version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
-      purpose: "FORM_ASSIST", family: input.family, form,
-      requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ).data,
-      files: Array.from(files.values(), ({ pin }) => pin),
-    });
-    for (const id of accepted.missingFiles) {
+    let stageFailure: ApiClientError | undefined;
+    try {
+      const { missingFiles } = status?.state === "WAITING_INPUT"
+        ? status
+        : await transport.startLocalFirst(context, analysis, {
+            version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
+            purpose: "FORM_ASSIST", family: input.family, form,
+            requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
+              Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ).data,
+            files: Array.from(files.values(), ({ pin }) => pin),
+          });
+      for (const id of missingFiles) {
+        assertCurrent();
+        const file = files.get(id);
+        if (!file) throw Error("AI_ADVICE_BINDING_MISMATCH");
+        await transport.uploadLocalFirst(context, analysis, id, file.bytes);
+      }
+    } catch (error) {
       assertCurrent();
-      const file = files.get(id);
-      if (!file) throw Error("AI_ADVICE_BINDING_MISMATCH");
-      await transport.uploadLocalFirst(context, analysis, id, file.bytes);
+      if (!(error instanceof ApiClientError) ||
+          (error.kind === "http" && (error.status ?? 0) < 500))
+        throw error;
+      // The original execution read can reconcile an ambiguous write response.
+      stageFailure = error;
     }
     assertCurrent();
-    status = await transport.readLocalFirstExecution(context, analysis, form);
+    status = await transport.readLocalFirstExecution(context, analysis, form)
+      .catch((error: unknown) => {
+        assertCurrent();
+        throw stageFailure ?? error;
+      });
+    assertCurrent();
+    if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
+      return { state: status.state } as const;
+    if (status?.state !== "REVIEW_READY") {
+      if (stageFailure) throw stageFailure;
+      return { state: "UNAVAILABLE" } as const;
+    }
   }
-  assertCurrent();
-  if (status?.state !== "REVIEW_READY")
-    return { state: status?.state === "OUTCOME_UNKNOWN" ? "OUTCOME_UNKNOWN" : "PROCESSING" } as const;
   const schema = outputFields(input.family, input.binding.mode);
   const seen = new Set<string>();
   const sourceIds = new Set<string>();
@@ -145,6 +167,16 @@ export async function readMeteredFormAdvice(
           break;
         }
       }
+    }
+    if (input.family === "P4" && input.binding.mode === "EDIT") {
+      const { supplier, reservedCategory } = rentalDetailFields;
+      const company = supplier.safeParse(candidate.fields["rental.company"]).data ??
+        supplier.safeParse(candidate.fields["agency.name"]).data;
+      const category = reservedCategory.safeParse(candidate.fields["rental.category"]).data;
+      if (company || category) values.rentalDetails = {
+        ...(company ? { supplier: company } : {}),
+        ...(category ? { reservedCategory: category } : {}),
+      };
     }
     if (input.family === "P5" && values.transportType === undefined)
       values.transportType = schema.safeParse({ transportType: candidate.subtype }).success
@@ -169,6 +201,7 @@ export async function readMeteredFormAdvice(
 
 export async function requestMeteredFormAdvice(
   tripId: string, input: FormRequest, draft: object, signal: AbortSignal, assertCurrent: () => void,
+  options: { readOnly?: boolean } = {},
 ) {
   const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
   if (!baseUrl) return { state: "UNAVAILABLE" } as const;
@@ -179,5 +212,5 @@ export async function requestMeteredFormAdvice(
   const context = await captureAccountRequestContext(tripId, requireActiveUserId);
   return readMeteredFormAdvice(context, input, draft, createUniversalImportTransport(
     requireActiveUserId, { baseUrl, signal, assertCurrent },
-  ), assertCurrent);
+  ), assertCurrent, options);
 }
