@@ -8,7 +8,7 @@ import {
   persistenceDigest,
 } from "./externalIntegrationPersistence";
 import type { UniversalResult } from "./universalImport";
-import { bindUniversalV3ModelTask, universalV3Profile } from "./universalV3Profile";
+import { bindUniversalV3ModelTask, universalV3Profile, universalV3StructuredProfile } from "./universalV3Profile";
 import {
   registeredUniversalModelProfile,
   bindUniversalModelTask,
@@ -42,8 +42,13 @@ export function createUniversalTaskReceiptChecks(connection: CorePgConnection) {
       t.consumer_version === 3 &&
       t.schema_id === universalV3Profile.execution_scope &&
       t.run_id === null;
-    const bind = localFirst ? bindUniversalV3ModelTask : bindUniversalModelTask;
-    const profile = localFirst ? universalV3Profile : registeredUniversalModelProfile;
+    const structured = localFirst && t.schema_version === 2;
+    const profile = localFirst
+      ? structured ? universalV3StructuredProfile : universalV3Profile
+      : registeredUniversalModelProfile;
+    const bind = localFirst
+      ? (request: Parameters<typeof bindUniversalV3ModelTask>[0]) => bindUniversalV3ModelTask(request, structured)
+      : bindUniversalModelTask;
     const raw = await universalPgTransaction(
       connection,
       async (lease) => {
@@ -79,6 +84,7 @@ export function createUniversalTaskReceiptChecks(connection: CorePgConnection) {
       r.call.publication_fence !== t.publication_fence ||
       r.call.input_sha256 !== t.input_sha256 ||
       r.call.schema_sha256 !== profile.output_schema_sha256 ||
+      (localFirst && (t.schema_version !== (structured ? 2 : 1) || t.schema_sha256 !== r.call.schema_sha256)) ||
       r.admission.request_sha256 !== binding.request_sha256 ||
       r.admission.profile_sha256 !== persistenceDigest(profile) ||
       persistenceDigest(r.admission.profile_snapshot) !== binding.profile_sha256 ||

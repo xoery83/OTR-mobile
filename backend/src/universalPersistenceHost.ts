@@ -13,7 +13,7 @@ import {
   bindUniversalModelTask,
   registeredUniversalModelProfile,
 } from "./universalModelProfile";
-import { bindUniversalV3ModelTask, universalV3Profile } from "./universalV3Profile";
+import { bindUniversalV3ModelTask, universalV3Profile, universalV3StructuredProfile } from "./universalV3Profile";
 import { createUniversalTaskReceiptChecks } from "./universalTaskReceipt";
 import type {
   UniversalProviderCustody,
@@ -119,8 +119,6 @@ export function createUniversalPersistenceHost(deps: {
   if (deps.localFirst && !deps.continuous)
     throw Error("UNIVERSAL_V3_CONTINUOUS_SCOPE_REQUIRED");
   const a = structuredClone(deps.attempt);
-  const bind = deps.localFirst ? bindUniversalV3ModelTask : bindUniversalModelTask;
-  const profile = deps.localFirst ? universalV3Profile : registeredUniversalModelProfile;
   const schemaId = deps.localFirst ? universalV3Profile.execution_scope : UNIVERSAL_IMPORT_SCHEMA_ID;
   const costGuardEnabled = deps.costGuardEnabled !== false;
   const pricedContinuous = costGuardEnabled && deps.continuous;
@@ -142,6 +140,16 @@ export function createUniversalPersistenceHost(deps: {
             [a.account_id, a.task_id, a.attempt_id, a.usage_correlation_id],
           ),
         );
+    const structured = deps.localFirst === true && task.schema_version === 2;
+    const profile = deps.localFirst
+      ? structured ? universalV3StructuredProfile : universalV3Profile
+      : registeredUniversalModelProfile;
+    const bind = deps.localFirst
+      ? (request: Parameters<typeof bindUniversalV3ModelTask>[0]) => bindUniversalV3ModelTask(request, structured)
+      : bindUniversalModelTask;
+    if (deps.localFirst &&
+        (task.schema_version !== (structured ? 2 : 1) || task.schema_sha256 !== profile.output_schema_sha256))
+      throw Error("UNIVERSAL_V3_MODEL_TASK_BINDING_INVALID");
     const binding = bind({
       contract_version: "otr-model-task-v1",
       task_id: task.task_id,
@@ -156,7 +164,7 @@ export function createUniversalPersistenceHost(deps: {
       },
       schema: {
         id: schemaId,
-        version: 1,
+        version: structured ? 2 : 1,
         dialect: "OTR_TYPED_V1",
         sha256: profile.output_schema_sha256,
       },
@@ -284,7 +292,7 @@ export function createUniversalPersistenceHost(deps: {
         idempotency_key: a.idempotency_key,
         request_sha256: a.request_sha256,
         input_sha256: task.input_sha256,
-        schema_sha256: profile.output_schema_sha256,
+        schema_sha256: binding.profile.output_schema_sha256,
         capability: "EXTRACT",
         task_class: "UNIVERSAL_IMPORT_V1",
         call_kind: "OUTBOUND_MODEL",

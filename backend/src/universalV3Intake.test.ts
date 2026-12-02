@@ -39,8 +39,11 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     };
     let db = initializeUniversalTaskDatabase(sql);
     let intake = createUniversalV3Intake(db, spool);
+    let calendarReads = 0;
+    const firstCalendar = { startDate: "2026-12-01", endDate: "2026-12-10" };
     const call = (request: Request, who = actor) =>
-      universalV3IntakeBoundary(request, who, async () => true, intake);
+      universalV3IntakeBoundary(request, who, async () => true, intake, undefined, undefined, undefined,
+        async () => { calendarReads++; return firstCalendar; });
     const start = (value: unknown) =>
       new Request(url, {
         method: "POST",
@@ -56,8 +59,16 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
           "content-length": String(manifest.files[0].length),
         },
       });
+    expect((await call(start({ ...manifest, requestTimeZone: "Mars/Olympus" }))).status).toBe(400);
+    expect((await call(start({ ...manifest, interpretationCalendar: firstCalendar }))).status).toBe(400);
+    expect((await call(start({ ...manifest, requestTimeZone: "Pacific/Auckland" }))).status).toBe(202);
+    const scope = { accountId: actor, tripId, analysisId: analysis };
+    const first = await intake.load(scope);
+    if (!first) throw Error("FIXTURE_INTAKE_MISSING");
+    expect((await call(start({ ...manifest, requestTimeZone: "America/Los_Angeles" }))).status).toBe(202);
     expect((await call(start(manifest))).status).toBe(202);
-    expect((await call(start(manifest))).status).toBe(202);
+    const repeated = await intake.load(scope);
+    expect(repeated && repeated.manifest.requestTimeZone).toBe("Pacific/Auckland");
     expect(
       (await call(start({ ...manifest, mode: "TYPE_SCOPED", family: "P1" }))).status,
     ).toBe(409);
@@ -86,10 +97,16 @@ it("accepts files under one immutable scoped identity, survives reopen, and expi
     sql = new DatabaseSync(path);
     db = initializeUniversalTaskDatabase(sql);
     intake = createUniversalV3Intake(db, spool);
+    expect((await intake.load(scope))).toMatchObject({
+      acceptedAt: first.acceptedAt,
+      manifestSha256: first.manifestSha256,
+      manifest: { requestTimeZone: "Pacific/Auckland", interpretationCalendar: firstCalendar },
+    });
     expect(await (await call(new Request(url))).json()).toEqual({
       analysisId: analysis,
       missingFiles: [],
     });
+    expect(calendarReads).toBe(1);
     const expired = new Date(Date.now() - 61 * 60_000);
     await utimes(join(spool, files[0]), expired, expired);
     expect(await (await call(new Request(url))).json()).toEqual({
@@ -122,6 +139,7 @@ it("filters a marked result that appears during an unbound original Task read", 
     const execution = {
       ordinary: false,
       accountMetered: false,
+      structuredIntake: false,
       acceptsIntake: () => false,
       available: async () => false,
       formAvailable: async () => false,

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { DEEPSEEK_FLIGHT_DESTINATION, mapDeepSeekFlightUsage } from "./deepSeekFlight";
 import { createFlightHttpsSend } from "./flightHttpsTransport";
 import { calculateScheduledCost } from "./externalIntegrationPersistence";
-import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
+import { buildUniversalDeepSeekRequest, type UniversalRequestProfile, type UniversalStructuredContext } from "./universalProviderRequest";
 import type { UniversalProvider } from "./universalImport";
 
 type Input = Parameters<UniversalProvider["interpret"]>[0];
@@ -63,11 +63,18 @@ const completion = z.object({
   usage: z.unknown(),
 });
 const ordinaryCompletion = completion.partial({ usage: true });
+const structuredCompletion = completion.extend({
+  choices: z.array(z.object({
+    finish_reason: z.string().min(1).max(64),
+    message: z.object({ content: z.string().max(131072).nullable().optional() }),
+  })).length(1),
+});
 
 export function decodeUniversalDeepSeekResponse(
   bytes: Uint8Array,
   priceSchedule?: UniversalPriceSchedule,
   allowMissingUsage = false,
+  structured = false,
 ) {
   const buffer = Buffer.from(bytes);
   if (buffer.byteLength > 131072) throw Error("UNIVERSAL_RESPONSE_BOUND");
@@ -77,7 +84,9 @@ export function decodeUniversalDeepSeekResponse(
   } catch {
     throw new Error("UNIVERSAL_PROVIDER_JSON_INVALID");
   }
-  const parsed = (allowMissingUsage ? ordinaryCompletion : completion).safeParse(raw);
+  const codec = structured ? (allowMissingUsage ? structuredCompletion.partial({ usage: true }) : structuredCompletion)
+    : allowMissingUsage ? ordinaryCompletion : completion;
+  const parsed = codec.safeParse(raw);
   if (!parsed.success) throw new Error("UNIVERSAL_PROVIDER_COMPLETION_INVALID");
   // Official alias version revalidated 2026-11-04: api-docs.deepseek.com/quick_start/pricing/.
   if (
@@ -89,10 +98,12 @@ export function decodeUniversalDeepSeekResponse(
     throw new Error("UNIVERSAL_PROVIDER_MODEL_UNRESOLVED");
   const usage = mapDeepSeekFlightUsage(parsed.data.usage);
   let output: unknown;
+  const candidate = parsed.data.choices[0];
   try {
-    output = JSON.parse(parsed.data.choices[0].message.content);
+    if (candidate.finish_reason === "stop") output = JSON.parse(candidate.message.content ?? "");
   } catch {
-    throw new Error("UNIVERSAL_PROVIDER_OUTPUT_INVALID");
+    if (!structured) throw new Error("UNIVERSAL_PROVIDER_OUTPUT_INVALID");
+    // Usage can be settled even when JSON mode returns empty or invalid content.
   }
   const schedule = priceSchedule;
   const n = (value: string) => (/^\d+$/.test(value) ? value : null);
@@ -138,7 +149,8 @@ export function createUniversalDeepSeekExecution(deps: {
   priceSchedule?: UniversalPriceSchedule;
   costGuardDisabled?: boolean;
   allowMissingUsage?: boolean;
-  requestProfile?: "local-first";
+  requestProfile?: UniversalRequestProfile;
+  structuredContext?: UniversalStructuredContext;
   beforeRemoteSend?(): Promise<{ readCurrentClaim(): Promise<() => void> }>;
 }) {
   return {
@@ -164,7 +176,7 @@ export function createUniversalDeepSeekExecution(deps: {
         }
       }
       try {
-        const request = buildUniversalDeepSeekRequest(input, deps.requestProfile);
+        const request = buildUniversalDeepSeekRequest(input, deps.requestProfile, deps.structuredContext);
         const credential = await deps.custody.acquire({
           actorId: input.actorId,
           accountId: input.accountId,
@@ -240,6 +252,7 @@ export function createUniversalDeepSeekExecution(deps: {
             bytes,
             deps.priceSchedule,
             deps.allowMissingUsage,
+            deps.requestProfile === "local-first-structured",
           );
         await credential.assertCurrent();
         phase = "SETTLE";

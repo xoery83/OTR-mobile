@@ -1,3 +1,13 @@
+## Universal Import V3 interpretation profile
+
+Optional `requestTimeZone` freezes the request's IANA zone. Universal Capture may
+also identify one explicit inline text note by its existing `relativeDateInputId`.
+The first accepted intake freezes both context and the server-owned profile.
+Existing Tasks and waiting intakes retain their recorded profile and original
+request identity. Structured advice stays on the existing V3 candidate DTO,
+Review, and Manual Save paths. See the [structured profile
+handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
+
 ## Auth Task02 simplification — local repository changes, 29 November 2026
 
 No new network route, version or service. Capture recovery/4 now uses the existing

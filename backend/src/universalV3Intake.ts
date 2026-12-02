@@ -13,6 +13,15 @@ import type { AuthorizeV3Form, UniversalV3Execution } from "./universalV3Executi
 import type { Task } from "../../src/domain/intelligence/persistence";
 import type { universalTaskDatabase } from "./universalTaskBootstrap";
 import { universalBatchIdentity } from "./universalBatchSource";
+import { civilDate } from "../../src/domain/intelligence/flightEnrichmentContracts";
+
+const calendarSchema = z.strictObject({ startDate: civilDate, endDate: civilDate })
+  .refine(({ startDate, endDate }) => startDate <= endDate);
+const storedManifest = universalV3Manifest.safeExtend({
+  interpretationCalendar: calendarSchema.optional(),
+  interpretationProfile: z.literal(2).optional(),
+});
+export type UniversalV3StoredManifest = z.infer<typeof storedManifest>;
 
 export const universalV3IntakePath =
   /^\/v2\/import-batches\/([^/]+)\/interpretations\/intake(?:\/files\/([^/]+)|(\/capability))?$/;
@@ -117,7 +126,7 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
     if (digest(found.v3_manifest_json) !== found.manifest_sha256)
       throw Error("UNIVERSAL_V3_MANIFEST_INTEGRITY");
     return {
-      input: universalV3Manifest.parse(JSON.parse(found.v3_manifest_json)),
+      input: storedManifest.parse(JSON.parse(found.v3_manifest_json)),
       acceptedAt,
       manifestSha256: found.manifest_sha256,
     };
@@ -226,8 +235,18 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
       )
         throw Error("UNIVERSAL_V3_TASK_SCOPE");
     },
-    async start(scope: Scope, input: UniversalV3Manifest) {
-      const encoded = canonicalEventJson(input as Json);
+    async start(
+      scope: Scope,
+      input: UniversalV3Manifest,
+      readCalendar?: (scope: Scope) => Promise<unknown>,
+      useStructuredProfile = false,
+    ) {
+      const calendar = readCalendar && !(await row(scope)) &&
+        calendarSchema.safeParse(await readCalendar(scope).catch(() => null));
+      const encoded = canonicalEventJson({ ...input,
+        ...(calendar && calendar.success && { interpretationCalendar: calendar.data }),
+        ...(useStructuredProfile && { interpretationProfile: 2 }),
+      } as Json);
       const sha = digest(encoded);
       let accepted: UniversalV3Manifest | undefined;
       await db.withImmediateTransactionAsync(async () => {
@@ -247,8 +266,8 @@ export function createUniversalV3Intake(db: Db, root: string, { readOnly = false
         if (!current) return;
         // The first accepted timezone is contextual metadata. Material and form
         // identity stay exact and an old intake never gains a new timezone.
-        const { requestTimeZone: _incoming, ...intent } = input;
-        const { requestTimeZone: _original, ...retainedIntent } = current.input;
+        const { requestTimeZone: _incoming, relativeDateInputId: _incomingInlineNote, ...intent } = input;
+        const { requestTimeZone: _original, relativeDateInputId: _originalInlineNote, interpretationCalendar: _calendar, interpretationProfile: _profile, ...retainedIntent } = current.input;
         if (canonicalEventJson(intent as Json) === canonicalEventJson(retainedIntent as Json))
           accepted = current.input;
       });
@@ -359,6 +378,7 @@ export async function universalV3IntakeBoundary(
   execution?: UniversalV3Execution,
   canWriteTrip?: typeof canReadTrip,
   authorizeForm?: AuthorizeV3Form,
+  readCalendar?: Parameters<UniversalV3Intake["start"]>[2],
 ) {
   const headers = { "Cache-Control": "private, no-store", Vary: "Authorization" };
   const reply = (status: number) =>
@@ -485,7 +505,7 @@ export async function universalV3IntakeBoundary(
   if (!parsed.success || parsed.data.tripId !== scope.tripId) return reply(400);
   if (parsed.data.form && !(await checkForm(parsed.data.form))) return reply(503);
   if (execution?.accountMetered && !parsed.data.form && !(await checkMeteredIntake())) return reply(503);
-  const accepted = await intake.start(scope, parsed.data);
+  const accepted = await intake.start(scope, parsed.data, readCalendar, execution?.structuredIntake);
   if (accepted && !accepted.missingFiles.length) await advance(Boolean(parsed.data.form));
   return accepted ? Response.json(accepted, { status: 202, headers }) : reply(409);
 }

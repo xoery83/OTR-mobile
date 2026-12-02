@@ -81,15 +81,18 @@ export const universalV3Manifest = z
     mode: z.enum(["UNIVERSAL", "TYPE_SCOPED"]),
     purpose: z.literal("FORM_ASSIST").optional(),
     requestTimeZone: requestTimeZone.optional(),
+    relativeDateInputId: z.uuid().optional(),
     form: universalV3Form.optional(),
     family: z.enum(universalV3Families).optional(),
     files: z.array(file).min(1).max(5),
   })
   .refine(
-    ({ mode, purpose, form, family, files }) =>
+    ({ mode, purpose, form, family, files, relativeDateInputId, requestTimeZone }) =>
       (mode === "TYPE_SCOPED") === (family !== undefined) &&
       (purpose === "FORM_ASSIST") === (form !== undefined) &&
       (!form || (mode === "TYPE_SCOPED" && family === form.family)) &&
+      (!relativeDateInputId || (mode === "UNIVERSAL" && requestTimeZone !== undefined &&
+        files.length === 1 && files[0].fileId === relativeDateInputId && files[0].mediaType === "text/plain")) &&
       new Set(files.map(({ fileId }) => fileId)).size === files.length &&
       new Set(files.map(({ documentId }) => documentId)).size === files.length &&
       files.reduce((count, entry) => count + entry.length, 0) <= 48 * MiB,

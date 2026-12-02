@@ -11,6 +11,15 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
+## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
+
+An isolated Root1 candidate shares the DeepSeek prompt and typed field rules,
+keeps localized evidence, and freezes version, Trip dates and eligible
+inline-note context at intake. Existing material uploads, in-flight Tasks and
+original receipt identities remain recoverable. Native integration and real DEV
+provider validation are pending the paired SQL/runtime release. See the
+[handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
+
 ## Import single-plan review · 2 December 2026 NZDT
 
 - PR #78 merged at Main `88d829c`. QA iPhone is on Build 734.

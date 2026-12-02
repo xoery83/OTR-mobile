@@ -9,6 +9,7 @@ import type { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 import { createUniversalDeepSeekExecution } from "./universalDeepSeekProvider";
 import { universalBatchIdentity } from "./universalBatchSource";
 import { projectUniversalV3Candidates } from "./universalV3Materials";
+import { projectUniversalV3Structured } from "./universalV3Structured";
 
 type Draft = Awaited<ReturnType<typeof buildUniversalV3TaskDraft>>;
 type ProviderPorts = Parameters<typeof createUniversalDeepSeekExecution>[0];
@@ -19,6 +20,7 @@ type Publication = {
   candidates: (ReturnType<typeof projectUniversalV3Candidates>[number] & {
     candidateId: string;
   })[];
+  structured?: ReturnType<typeof projectUniversalV3Structured>;
   providerReceipt: ProviderResult["providerReceipt"] & { outcome?: "SETTLED" };
 };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -29,7 +31,7 @@ export async function runUniversalV3Wake(input: {
   wake: SyncOperation;
   manifest: UniversalV3Manifest;
   draft: Draft;
-  provider: Omit<ProviderPorts, "requestProfile" | "send">;
+  provider: Omit<ProviderPorts, "requestProfile" | "structuredContext" | "send">;
   send: ProviderPorts["send"];
   assertCurrent(): Promise<void>;
   assertDurableStart(attempt: Attempt, task: Task): Promise<void>;
@@ -68,7 +70,8 @@ export async function runUniversalV3Wake(input: {
 
   const provider = createUniversalDeepSeekExecution({
     ...input.provider,
-    requestProfile: "local-first",
+    requestProfile: draft.requestProfile,
+    structuredContext: draft.structuredContext,
     async send(request) {
       if (sha(Buffer.from(request.body)) !== draft.requestSha256)
         throw Error("UNIVERSAL_V3_CHANGED_REQUEST");
@@ -113,8 +116,15 @@ export async function runUniversalV3Wake(input: {
   }
 
   let candidates: Publication["candidates"];
+  let structured: Publication["structured"];
   try {
-    candidates = projectUniversalV3Candidates(settled.output, manifest).map(
+    if (draft.requestProfile === "local-first-structured")
+      structured = projectUniversalV3Structured(settled.output, manifest, draft.providerInput.sources,
+        draft.structuredContext?.tripCalendar, draft.structuredContext?.reference);
+    const projected = structured
+      ? structured.items.map(({ kind, subtype, fields, documentIds }) => ({ kind, subtype, fields, documentIds }))
+      : projectUniversalV3Candidates(settled.output, manifest);
+    candidates = projected.map(
       (candidate, index) => ({
         ...candidate,
         candidateId: universalBatchIdentity(
@@ -131,6 +141,7 @@ export async function runUniversalV3Wake(input: {
   }
   const publication: Publication = {
     candidates,
+    ...(structured && { structured }),
     providerReceipt: {
       ...settled.providerReceipt,
       ...(input.assertCompletion ? { outcome: "SETTLED" } : {}),
