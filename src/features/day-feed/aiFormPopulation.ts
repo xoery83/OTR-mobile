@@ -46,6 +46,12 @@ export function planFormPopulation<T extends object>(
   const transportAnchorConflict =
     "transportType" in current &&
     (differs("departureDate") || (!untouchedTransportDefault && differs("transportType")));
+  const stayOrRentalDates = ["startDate", "endDate"];
+  const stayOrRentalDateConflict =
+    stayOrRentalDates.every((path) => Object.hasOwn(current, path)) &&
+    stayOrRentalDates.some((path) =>
+      !object.uncertainFields.includes(path) && differs(path),
+    );
   const origin = new Set([
     "originCode",
     "originName",
@@ -99,6 +105,8 @@ export function planFormPopulation<T extends object>(
       touched.has(path) ||
       flightAnchorConflict ||
       transportAnchorConflict ||
+      (stayOrRentalDateConflict &&
+        (key === "startDate" || key === "endDate" || key === "startTime" || key === "endTime")) ||
       (originConflict && origin.has(path)) ||
       (destinationConflict && destination.has(path));
     const target = (replace ? replacement : blank) as Record<string, unknown>;

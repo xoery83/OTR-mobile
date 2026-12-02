@@ -175,3 +175,39 @@ it("fills the route for a matching P5 or an untouched Create transport type", ()
   const { transportType, ...route } = fields;
   expect(planFormPopulation({ ...current, transportType }, suggestion, new Set()).blank).toEqual(route);
 });
+
+it.each(["stay", "rental"] as const)(
+  "holds the whole %s date range when the proposed start date conflicts",
+  (kind) => {
+    const draft = {
+      title: "",
+      startDate: "2026-12-20",
+      startTime: "",
+      endDate: "",
+      endTime: "",
+      ...(kind === "stay" ? { location: "" } : { pickupLocation: "" }),
+    };
+    const times = {
+      startDate: "2026-12-21",
+      startTime: "15:00",
+      endDate: "2026-12-23",
+      endTime: "10:00",
+    };
+    const result = planFormPopulation(draft, object({ title: "Reservation", ...times }), new Set());
+    expect(result.blank).toEqual({ title: "Reservation" });
+    expect(result.replacement).toEqual(times);
+  },
+);
+
+it("fills a matching stay range and ignores an uncertain conflicting date", () => {
+  const draft = { startDate: "2026-12-20", startTime: "", endDate: "", endTime: "" };
+  const checkout = { endDate: "2026-12-23", endTime: "10:00" };
+  expect(planFormPopulation(
+    draft, object({ startDate: draft.startDate, ...checkout }), new Set(),
+  ).blank).toEqual(checkout);
+  const result = planFormPopulation(
+    draft, object({ startDate: "2026-12-21", ...checkout }, ["startDate"]), new Set(),
+  );
+  expect(result.blank).toEqual(checkout);
+  expect(result.references).toEqual(["2026-12-21"]);
+});

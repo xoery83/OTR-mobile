@@ -26,6 +26,12 @@
   cited clock. An unsupported or conflicting clock leaves only that
   field unset.
   Numeric evidence cannot omit an adjacent decimal digit, including full-width digits.
+- R22 Stay and Rental use the existing replacement confirmation for suggested
+  date and time fields when a reliable start or end date conflicts with the
+  current draft. Additional AI suggestions start with their own dates, even
+  when the form was opened from a selected Day. Manually added drafts still
+  inherit that Day. Local regression passed. Shared DEV and device acceptance
+  remain pending.
 - R22 P5 Form Assist keeps suggested route fields together when the
   proposed transport type or departure date conflicts with the current
   draft. Existing replace/undo controls handle the whole suggestion. A
