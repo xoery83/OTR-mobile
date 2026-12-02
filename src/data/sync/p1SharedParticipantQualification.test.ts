@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { p1SharedParticipantsReady } from "./p1SharedParticipantQualification";
+import { manualP1ParticipantsReady, p1SharedParticipantsReady } from "./p1SharedParticipantQualification";
 import type { CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import type { TripPerson } from "@/domain/trip/person";
+import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 const trip = randomUUID(),
   formal = randomUUID(),
   local = randomUUID();
@@ -47,4 +48,28 @@ it("requires every selected identity already shared and exact Trip scoped", () =
       persons.map((p) => ({ ...p, tripId: randomUUID() })),
     ),
   ).toBe(false);
+});
+
+it("holds explicit pending local people outside the certificate and rejects cross-scope snapshots", async () => {
+  const accountId = randomUUID();
+  const c = command({ mode: "WHOLE_GROUP", people: [], selfPersonId: null });
+  c.command = "CREATE_ITEM";
+  c.payload = { ...c.payload as object, family: "P1" };
+  const accepted = {
+    actor: { active: true, accountId, tripId: trip, personId: formal },
+    participatingPersonIds: [formal],
+  } as CoreAcceptedSnapshot;
+  const check = (snapshot: CoreAcceptedSnapshot, roster: TripPerson[]) =>
+    manualP1ParticipantsReady(c, accountId, async () => roster, async () => snapshot);
+  await expect(check(accepted, [])).resolves.toBe(true);
+  await expect(check(accepted, persons)).resolves.toBe(false);
+  await expect(check({ ...accepted, participatingPersonIds: [formal, local] }, persons))
+    .resolves.toBe(true);
+  await expect(check({ ...accepted, actor: { ...accepted.actor, tripId: randomUUID() } }, []))
+    .resolves.toBe(false);
+  await expect(manualP1ParticipantsReady(c, randomUUID(), async () => persons, async () => accepted))
+    .resolves.toBe(false);
+
+  c.payload = { ...c.payload as object, participation: { mode: "SELECTED_MEMBERS", people: [local], selfPersonId: null } };
+  await expect(check(accepted, persons)).resolves.toBe(false);
 });

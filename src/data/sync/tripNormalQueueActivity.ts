@@ -1,4 +1,3 @@
-import type * as SQLite from "expo-sqlite";
 import {
   normalTripReadbackTrigger,
   serverParentQueueSql,
@@ -25,9 +24,10 @@ import {
 } from "@/domain/trip/tripCoreV2Commands";
 import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
-import { p1SharedParticipantsReady } from "./p1SharedParticipantQualification";
+import { manualP1ParticipantsReady } from "./p1SharedParticipantQualification";
+import { createTripCoreV2Repository, type CoreDatabase } from "../repositories/tripCoreV2Repository";
+import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
-type Database = Pick<SQLite.SQLiteDatabase, "getAllAsync" | "getFirstAsync" | "runAsync">;
 type Row = {
   id: string;
   trip_id: string;
@@ -46,7 +46,7 @@ type Row = {
 const json = (v: unknown) => canonicalCoreJson(v as Json);
 // Pure owning selection. The existing operational scheduler remains the only timer/retry owner.
 export async function getNormalTripQueueActivity(
-  database: Database,
+  database: CoreDatabase,
   input: NormalTripSyncScope,
   now = Date.now(),
 ) {
@@ -58,7 +58,16 @@ export async function getNormalTripQueueActivity(
     scope.accountId,
     scope.newTripsFrom,
   );
-  const roster = createTripPersonRepository(database, async () => scope.accountId);
+  const account = async () => scope.accountId;
+  const roster = createTripPersonRepository(database, account);
+  const core = createTripCoreV2Repository(database, account, tripCoreSha256Hex);
+  const participantsReady = (command: ReturnType<typeof validateCoreCommand>) =>
+    manualP1ParticipantsReady(
+      command,
+      scope.accountId,
+      () => roster.listTripPersons(command.tripId),
+      async () => core.acceptedSnapshot(await core.captureContext(command.tripId)),
+    );
   for (const create of creates) {
     try {
       const original = structuredTripCreateRequestSchema.parse({
@@ -177,10 +186,7 @@ export async function getNormalTripQueueActivity(
             eligible =
               !!manual &&
               (!!cloudManualCreatePerson(c) ||
-                p1SharedParticipantsReady(
-                  c,
-                  await roster.listTripPersons(create.trip_id),
-                ));
+                (await participantsReady(c)));
           }
           if (!eligible) continue;
           if (op.dependency_operation_id) {
@@ -299,11 +305,13 @@ export async function getNormalTripQueueActivity(
       ].includes(op.last_error_code)
     )
       continue;
-    if (
-      !cloudManualCreatePerson(command) &&
-      !p1SharedParticipantsReady(command, await roster.listTripPersons(op.trip_id))
-    )
+    try {
+      if (!cloudManualCreatePerson(command) && !(await participantsReady(command)))
+        continue;
+    } catch {
+      // A stale or revoked scoped roster must not hide other Trips' queue activity.
       continue;
+    }
     if (op.dependency_operation_id) {
       const parent = await database.getFirstAsync<{ status: string }>(
         "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",

@@ -51,7 +51,7 @@ import { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository
 import { acceptedEditableCoreItem } from "@/domain/trip/tripCoreV2Views";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
-import { p1SharedParticipantsReady } from "./p1SharedParticipantQualification";
+import { manualP1ParticipantsReady } from "./p1SharedParticipantQualification";
 import {
   captureAccountScope,
   assertAccountRequestContext,
@@ -565,9 +565,11 @@ export function createNativeNormalTripSyncRunner(
             return false;
           // The private SELF create is bound to the accepted Person at submit.
           if (cloudManualCreatePerson(command) || isManualDocumentTitleEdit(command)) return true;
-          return p1SharedParticipantsReady(
+          return manualP1ParticipantsReady(
             command,
-            await persons.listTripPersons(tripId),
+            context.accountId,
+            () => persons.listTripPersons(tripId),
+            () => core.acceptedSnapshot(context),
           );
         },
       },

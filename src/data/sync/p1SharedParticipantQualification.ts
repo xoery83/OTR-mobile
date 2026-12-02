@@ -2,6 +2,7 @@ import { isReviewedSourceCreate } from "@/domain/trip/tripCoreV2Commands";
 import type { TripPerson } from "@/domain/trip/person";
 import type { CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { coreParticipationSchema } from "@/domain/trip/tripCoreV2";
+import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 
 // A negative dependency check only; this never grants Core/Person permission.
 export function p1SharedParticipantsReady(
@@ -35,4 +36,39 @@ export function p1SharedParticipantsReady(
         (person) => person.personId === id && person.localState !== "LOCAL_PENDING",
       ),
   );
+}
+
+export async function manualP1ParticipantsReady(
+  command: CoreCommand,
+  accountId: string,
+  readLocal: () => Promise<readonly TripPerson[]>,
+  readAccepted: () => Promise<CoreAcceptedSnapshot | null>,
+) {
+  const payload = command.payload as Record<string, unknown>;
+  if (!Object.hasOwn(payload, "participation")) return true;
+  const create = command.command === "CREATE_ITEM" && payload.family === "P1";
+  if (command.admission.mode === "MANUAL" &&
+      (create || command.command === "SET_ITEM_PARTICIPATION")) {
+    const accepted = await readAccepted();
+    if (accepted && (create || accepted.graph.itinerary_events.some(
+      (row) => row.id === command.target.id && row.experience_family === "P1",
+    ))) {
+      const { actor, participatingPersonIds } = accepted;
+      if (!actor.active || !actor.personId || actor.accountId !== accountId ||
+          actor.tripId !== command.tripId || !participatingPersonIds.length)
+        return false;
+      const participation = coreParticipationSchema.parse(payload.participation);
+      const roster = new Set(participatingPersonIds);
+      if (participation.mode === "WHOLE_GROUP") {
+        // An explicitly pending local Person still has to reach the accepted roster.
+        return !(await readLocal()).some(
+          (person) => person.localState === "LOCAL_PENDING" && !roster.has(person.personId),
+        );
+      }
+      if (participation.mode === "SELF")
+        return participation.selfPersonId === actor.personId && roster.has(actor.personId);
+      return participation.people.every((id) => roster.has(id));
+    }
+  }
+  return p1SharedParticipantsReady(command, await readLocal());
 }
