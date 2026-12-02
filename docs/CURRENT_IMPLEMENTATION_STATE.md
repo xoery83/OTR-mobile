@@ -21,6 +21,12 @@ Beta/TestFlight remains NO GO.
   contract and old-task compatibility. Import and Root2 are tracing the
   original text batch and provider custody without a new provider call.
   Native V3 owns the client, acceptance, and integration.
+- For the original 16:14:22 text batch, the provider returned one P1
+  activity with both date aliases as `12月3日` and both clock aliases
+  as `下午4点`. The published fields matched those raw values. Native ISO
+  date admission rejected the first value and Core clock validation
+  rejected the latter. Existing raw and publication hashes were verified
+  without dispatch. The original itinerary save has no verified result.
 - The local UX candidate retains the compact four-stage progress,
   explicit Add and popup calendar independently of interpretation.
   Device and saved itinerary readback are still pending.
