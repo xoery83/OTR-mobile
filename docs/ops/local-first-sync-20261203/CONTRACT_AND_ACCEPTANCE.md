@@ -70,7 +70,8 @@ during an unknown outcome retains the original request and dependency.
 ### Core dispatch interrupted before settlement
 
 The owning worker records the original Core intent as in flight in the same
-Account scope as its active SQLite claim immediately before POST. A restarted
+Account scope as its unexpired SQLite claim after authentication and immediately
+before POST. A restarted
 worker with this evidence queries the original operation and never infers
 nonexecution from an absent receipt. A crash during receipt or capability
 read keeps the original pre-dispatch state and can continue the same request.

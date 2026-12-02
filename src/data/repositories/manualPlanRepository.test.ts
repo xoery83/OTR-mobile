@@ -2294,7 +2294,12 @@ it.each(["BEFORE_POST", "AFTER_POST"] as const)(
     await expect(f.core.recordCoreDispatch(context, original, "0".repeat(64)))
       .rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
     const receipt = vi.fn(async () => null);
-    const submit = vi.fn(async () => { throw Error("Interrupted after request started"); });
+    const submit = vi.fn<import("../sync/tripCoreV2SyncWorker").CoreSyncTransport["submit"]>(
+      async (_context, _command, beforeFirstFetch) => {
+        await beforeFirstFetch?.(() => {});
+        throw Error("Interrupted after request started");
+      },
+    );
     const capabilities = vi.fn(async () => ({
       ...coreClosedCapabilities,
       activationState: "ENABLED",
@@ -2412,5 +2417,59 @@ it.each([
       tripId: f.tripId,
       operationId: saved.operationIds[0],
     });
+  },
+);
+
+it.each(["token failure before fetch", "expired un-reclaimed lease"] as const)(
+  "keeps the original Core operation unsent on %s",
+  async (failure) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, { ...draft.fields, title: "Original unsent title" });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { createCoreV2Transport } = await import("../api/tripCoreV2Transport");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) => createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [original] = await queue.listPending();
+    expect(await queue.claim(id, original)).toBe(true);
+    const intent = () => f.sql.prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?").get(id)?.state;
+    if (failure === "expired un-reclaimed lease") {
+      f.sql.prepare("UPDATE sync_operations SET lease_expires_at=? WHERE id=?").run("2000-01-01T00:00:00.000Z", id);
+      const digest = String(f.sql.prepare("SELECT intent_sha256 FROM trip_core_pending_intents WHERE operation_id=?").get(id)?.intent_sha256);
+      await expect(f.core.recordCoreDispatch(context, original, digest)).rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+      expect(intent()).toBe("BLOCKED");
+      return;
+    }
+    const fetchImplementation = vi.fn<typeof fetch>().mockRejectedValue(Error("Synthetic interruption after fetch"));
+    const tokenProvider = vi.fn(async () => ({ token: "synthetic", userId: f.originalAccount }));
+    tokenProvider.mockRejectedValueOnce(Error("Synthetic session refresh failed before fetch"));
+    const transport = createCoreV2Transport(f.identity, hash, { baseUrl: "https://unit.invalid", fetchImplementation }, tokenProvider);
+    const receipt = vi.fn(async () => null);
+    const capabilities = vi.fn(async () => ({
+      ...coreClosedCapabilities, activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"], enabledFamilies: ["P1"], enabledAdmissionModes: ["MANUAL"],
+    }));
+    const makeWorker = () => createCoreV2SyncWorker(f.core, { ...transport, receipt, capabilities }, f.identity, hash);
+    await expect(makeWorker().push(original)).rejects.toThrow();
+    expect(tokenProvider).toHaveBeenCalledOnce();
+    expect(fetchImplementation).not.toHaveBeenCalled();
+    expect(intent()).toBe("BLOCKED");
+    f.reopenDatabase();
+    const recovered = makeQueue("2026-10-20T00:06:00.000Z");
+    await recovered.recoverInterrupted();
+    const [same] = await recovered.listPending();
+    expect(await recovered.claim(id, same)).toBe(true);
+    await expect(makeWorker().push(same)).rejects.toThrow();
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+    expect(intent()).toBe("IN_FLIGHT");
+    expect(same.payloadJson).toBe(original.payloadJson);
+    expect(receipt.mock.calls).toEqual([[context, id], [context, id]]);
   },
 );

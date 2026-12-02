@@ -43,6 +43,7 @@ export type CoreSyncTransport = {
   submit(
     context: AccountRequestContext,
     command: CoreCommand,
+    beforeFirstFetch?: (assertCurrent: () => void) => Promise<void>,
   ): Promise<CoreReceiptProjection>;
 };
 type Repository = ReturnType<typeof createTripCoreV2Repository>;
@@ -403,10 +404,12 @@ export function createCoreV2SyncWorker(
             throw new SyncDependencyError("CORE_INSTRUCTION_SYNC_CLOSED");
         }
         await transport.validateSubmit?.(context, command);
-        await repository.recordCoreDispatch(context, operation, intentSha256);
-        await assertAccountRequestContext(context, getAccountId);
-        outcomeUnknown = true;
-        result = await corePhase("CORE_SUBMIT", () => transport.submit(context, command));
+        result = await corePhase("CORE_SUBMIT", () =>
+          transport.submit(context, command, async (assertCurrent) => {
+            await repository.recordCoreDispatch(context, operation, intentSha256, assertCurrent);
+            outcomeUnknown = true;
+          }),
+        );
         await assertAccountRequestContext(context, getAccountId);
       }
       if (result.projection !== "FULL") {

@@ -7,6 +7,7 @@ import { createAuthenticatedApiClient } from "./authenticatedClient";
 import { ApiClientError, type ApiClientOptions } from "./client";
 import {
   assertAccountRequestContext,
+  assertAccountRequestGeneration,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
 import {
@@ -104,10 +105,11 @@ export function createCoreV2Transport(
   CoreCandidatePublicationTransport &
   CoreSourcePlanTransport &
   CoreSourcePlanReadTransport {
-  const api = (ctx: AccountRequestContext, maximum = 1048576) =>
+  const api = (ctx: AccountRequestContext, maximum = 1048576, fetchImplementation = options.fetchImplementation) =>
     createAuthenticatedApiClient(
       {
         ...options,
+        fetchImplementation,
         maxResponseBytes: maximum,
         parseBoundedResponseText: (text) => parseCoreJson(text, maximum),
       },
@@ -380,13 +382,30 @@ export function createCoreV2Transport(
         throw error;
       }
     },
-    async submit(ctx, input: CoreCommand) {
+    async submit(ctx, input: CoreCommand, beforeFirstFetch) {
       await assertAccountRequestContext(ctx, getAccountId);
       const command = validateCoreCommand(input);
       if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
+      // The authenticated client resolves the token and checks its bounded request before fetch.
+      let prepareDispatch = beforeFirstFetch;
+      const fetchCommand: typeof fetch = async (input, init) => {
+        const assertCurrent = () => {
+          assertAccountRequestGeneration(ctx);
+          if (init?.signal?.aborted) throw Error("CORE_REQUEST_CANCELED");
+        };
+        assertCurrent();
+        if (prepareDispatch) {
+          const prepare = prepareDispatch;
+          prepareDispatch = undefined;
+          await prepare(assertCurrent);
+          assertCurrent();
+        }
+        return (options.fetchImplementation ?? fetch)(input, init);
+      };
       return validate(
         ctx,
-        await api(ctx).post(path(ctx) + "/commands", command, z.unknown(), headers),
+        await api(ctx, undefined, beforeFirstFetch ? fetchCommand : undefined)
+          .post(path(ctx) + "/commands", command, z.unknown(), headers),
         command.operationId,
       );
     },

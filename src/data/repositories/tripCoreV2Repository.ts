@@ -2455,6 +2455,7 @@ export function createTripCoreV2Repository(
     ctx: AccountRequestContext,
     operation: SyncOperation,
     intentSha256: string,
+    assertCurrent: () => void = () => {},
   ) {
     await withAccountApplyGate(async () => {
       await assertContext(ctx);
@@ -2462,6 +2463,7 @@ export function createTripCoreV2Repository(
       if (!claimOwner) throw Error("CORE_DISPATCH_CLAIM_REQUIRED");
       await database.withTransactionAsync(async () => {
         await scope(ctx);
+        assertCurrent();
         const result = await database.runAsync(
           `UPDATE trip_core_pending_intents AS intent SET state='IN_FLIGHT'
            WHERE intent.account_id=? AND intent.trip_id=? AND intent.operation_id=?
@@ -2473,12 +2475,13 @@ export function createTripCoreV2Repository(
              AND q.entity_type='TRIP_CORE_V2' AND q.operation_type='CORE_V2_COMMAND'
              AND q.entity_id=? AND q.idempotency_key=q.id AND q.payload_json=intent.canonical_intent_text
              AND q.dependency_operation_id IS ?
-             AND q.status='PROCESSING' AND q.claim_owner=?)`,
+             AND q.status='PROCESSING' AND q.claim_owner=? AND q.lease_expires_at>?)`,
           ctx.accountId, ctx.tripId, operation.id, operation.payloadJson, intentSha256,
-          operation.entityId, operation.dependencyOperationId ?? null, claimOwner,
+          operation.entityId, operation.dependencyOperationId ?? null, claimOwner, clock(),
         );
         if (result.changes !== 1) throw Error("CORE_DISPATCH_CLAIM_CHANGED");
         await assertContext(ctx);
+        assertCurrent();
       });
       await assertContext(ctx);
     });
