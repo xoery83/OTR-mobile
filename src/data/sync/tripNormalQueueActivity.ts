@@ -88,7 +88,12 @@ export async function getNormalTripQueueActivity(
       )
         continue;
       const ops = await database.getAllAsync<Row>(
-        "SELECT * FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING') ORDER BY created_at,rowid",
+        `SELECT op.*,intent.state AS intent_state FROM sync_operations op
+         LEFT JOIN trip_core_pending_intents intent ON intent.queue_operation_id=op.id
+           AND intent.account_id=op.owner_user_id AND intent.trip_id=op.trip_id
+         WHERE op.owner_user_id=? AND op.trip_id=?
+           AND op.status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING')
+         ORDER BY op.created_at,op.rowid`,
         scope.accountId,
         create.trip_id,
       );

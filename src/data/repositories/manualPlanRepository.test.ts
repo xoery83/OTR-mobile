@@ -2265,6 +2265,70 @@ it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN 
   expect((await f.repo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
 });
 
+it.each(["BEFORE_POST", "AFTER_POST"] as const)(
+  "cold Core recovery preserves the original operation after interruption %s",
+  async (phase) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, {
+      ...draft.fields, title: "Retained during interruption",
+    });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) =>
+      createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [original] = await queue.listPending();
+    expect(await queue.claim(id, original)).toBe(true);
+    const digest = String(f.sql.prepare(
+      "SELECT intent_sha256 FROM trip_core_pending_intents WHERE operation_id=?",
+    ).get(id)?.intent_sha256);
+    await expect(f.core.recordCoreDispatch(context, { ...original, claimOwner: "stale-claim" }, digest))
+      .rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+    await expect(f.core.recordCoreDispatch(context, original, "0".repeat(64)))
+      .rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+    const receipt = vi.fn(async () => null);
+    const submit = vi.fn(async () => { throw Error("Interrupted after request started"); });
+    const capabilities = vi.fn(async () => ({
+      ...coreClosedCapabilities,
+      activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"],
+      enabledFamilies: ["P1"],
+      enabledAdmissionModes: ["MANUAL"],
+    }));
+    if (phase === "BEFORE_POST")
+      capabilities.mockRejectedValueOnce(Error("Interrupted at capability read"));
+    const makeWorker = () => createCoreV2SyncWorker(
+      f.core, { receipt, submit, capabilities }, f.identity, hash,
+    );
+    await expect(makeWorker().push(original)).rejects.toThrow(
+      phase === "AFTER_POST" ? "Interrupted after request started" : "Interrupted at capability read",
+    );
+    expect(submit).toHaveBeenCalledTimes(phase === "AFTER_POST" ? 1 : 0);
+    const [intent] = await f.core.pending(context, id);
+    expect(intent.state).toBe(phase === "AFTER_POST" ? "IN_FLIGHT" : "BLOCKED");
+    // The process never settled its lease or observed a response.
+    f.reopenDatabase();
+    const resumedQueue = makeQueue("2026-10-20T00:06:00.000Z");
+    await resumedQueue.recoverInterrupted();
+    const [retained] = await resumedQueue.listPending();
+    expect(retained).toMatchObject({ id, payloadJson: original.payloadJson });
+    expect(await resumedQueue.claim(id, retained)).toBe(true);
+    await expect(makeWorker().push(retained)).rejects.toThrow(
+      phase === "AFTER_POST" ? "CORE_OUTCOME_UNKNOWN" : "Interrupted after request started",
+    );
+    expect(submit).toHaveBeenCalledOnce();
+    expect(capabilities).toHaveBeenCalledTimes(phase === "AFTER_POST" ? 1 : 2);
+    expect(receipt.mock.calls).toEqual([[context, id], [context, id]]);
+  },
+);
+
 it.each([
   ["WHOLE_GROUP", false],
   ["SELECTED_MEMBERS", false],

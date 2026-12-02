@@ -15,6 +15,7 @@ const f = vi.hoisted(() => ({
   submit: vi.fn(),
   refresh: vi.fn(),
   apply: vi.fn(),
+  recordCoreDispatch: vi.fn(),
   accepted: vi.fn(),
   first: vi.fn(),
   trip: vi.fn(),
@@ -25,7 +26,7 @@ const f = vi.hoisted(() => ({
   pendingRows: null as null | any[],
   command: {} as any,
   operation: {} as any,
-  state: "IN_FLIGHT",
+  state: "PENDING",
   choose: null as
     null | ((trip: string, item: string, family: string) => Promise<boolean>),
 }));
@@ -55,6 +56,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
     readGraph: f.graph,
     acceptedSnapshot: f.accepted,
     refresh: f.refresh,
+    recordCoreDispatch: f.recordCoreDispatch,
     applyReceipt: async (...args: unknown[]) => {
       f.apply(...args);
       f.state = "APPLIED";
@@ -103,7 +105,7 @@ function snapshot(family = "P6", owner = accountId, revision = 3) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  f.state = "IN_FLIGHT";
+  f.state = "PENDING";
   f.pendingRows = null;
   f.eligibility.mockResolvedValue({ status: "UNPROVEN" });
   f.command = {
@@ -179,6 +181,7 @@ it.each([
     await expect(run()).rejects.toThrow(kind === "other-family" ? "CORE_FAMILY_CLOSED" : "CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
     expect(f.submit).not.toHaveBeenCalled();
     expect(f.apply).not.toHaveBeenCalled();
+    expect(f.recordCoreDispatch).not.toHaveBeenCalled();
   },
 );
 it("removed current target does not swallow original lost-response receipt recovery", async () => {
@@ -196,6 +199,7 @@ it("removed current target does not swallow original lost-response receipt recov
   expect(f.refresh).toHaveBeenCalledOnce();
 });
 it("receipt 503 remains UNKNOWN; neither capability fallback nor replacement POST", async () => {
+  f.state = "IN_FLIGHT";
   f.receipt.mockRejectedValue(
     Object.assign(new Error("STATUS_UNAVAILABLE"), { status: 503, kind: "http" }),
   );

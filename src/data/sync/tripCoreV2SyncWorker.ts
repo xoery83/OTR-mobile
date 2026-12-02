@@ -39,6 +39,7 @@ export type CoreSyncTransport = {
     context: AccountRequestContext,
     operationId: string,
   ): Promise<CoreReceiptProjection | null>;
+  validateSubmit?(context: AccountRequestContext, command: CoreCommand): Promise<void>;
   submit(
     context: AccountRequestContext,
     command: CoreCommand,
@@ -158,10 +159,10 @@ export function createCoreV2SyncWorker(
       const intent = (await repository.pending(context, operation.id)).find(
         (i) => i.command.operationId === operation.id,
       );
+      const intentSha256 = await coreHashValue("otr-trip-core-intent-v2", command, hash);
       if (
         !intent ||
-        (await coreHashValue("otr-trip-core-intent-v2", intent.command, hash)) !==
-          (await coreHashValue("otr-trip-core-intent-v2", command, hash))
+        (await coreHashValue("otr-trip-core-intent-v2", intent.command, hash)) !== intentSha256
       )
         throw new Error("CORE_QUEUE_BINDING_MISMATCH");
       const sourceItem =
@@ -175,18 +176,17 @@ export function createCoreV2SyncWorker(
         transport.receipt(context, operation.id),
       );
       await assertAccountRequestContext(context, getAccountId);
+      const correction = command.command === "CORRECT_INSTRUCTION" &&
+        command.target.kind === "INSTRUCTION" && command.admission.mode === "MANUAL";
+      let outcomeUnknown = operation.failureCategory === "UNKNOWN" ||
+        (!correction && intent.state === "IN_FLIGHT");
       if (!result && operation.dependencyOperationId) {
-        if (operation.failureCategory === "UNKNOWN") throw Error("CORE_OUTCOME_UNKNOWN");
+        if (outcomeUnknown) throw Error("CORE_OUTCOME_UNKNOWN");
         if (!(await repository.hasAcceptedQueueDependency(context, command, operation.dependencyOperationId)))
           throw new SyncDependencyError("CORE_PREDECESSOR_UNCONFIRMED", operation.dependencyOperationId);
         await assertAccountRequestContext(context, getAccountId);
       }
-      if (
-        !result &&
-        command.command === "CORRECT_INSTRUCTION" &&
-        command.target.kind === "INSTRUCTION" &&
-        command.admission.mode === "MANUAL"
-      ) {
+      if (!result && correction) {
         const claimed = operation as CoreCorrectionSyncOperation;
         if (
           !instructionSubmissionEnabled() ||
@@ -209,6 +209,7 @@ export function createCoreV2SyncWorker(
                   getAccountId,
                   instructionSubmissionEnabled,
                 );
+                await transport.validateSubmit?.(ctx, canonical);
                 // The owning port has committed original IN_FLIGHT before this
                 // callback. Only now may a real POST attempt change queue metadata.
                 await noteCorrectionSubmit(claimed);
@@ -224,7 +225,7 @@ export function createCoreV2SyncWorker(
       }
       if (!result && sourceItem && intent.state === "APPLIED")
         throw new SyncDependencyError("CORE_ACCEPTED_RECEIPT_UNAVAILABLE");
-      if (!result && operation.failureCategory === "UNKNOWN")
+      if (!result && outcomeUnknown)
         throw new Error("CORE_OUTCOME_UNKNOWN");
       if (!result) {
         const capabilities = coreCapabilitiesSchema.parse(
@@ -401,11 +402,15 @@ export function createCoreV2SyncWorker(
           if (!instructionSubmissionEnabled())
             throw new SyncDependencyError("CORE_INSTRUCTION_SYNC_CLOSED");
         }
+        await transport.validateSubmit?.(context, command);
+        await repository.recordCoreDispatch(context, operation, intentSha256);
+        await assertAccountRequestContext(context, getAccountId);
+        outcomeUnknown = true;
         result = await corePhase("CORE_SUBMIT", () => transport.submit(context, command));
         await assertAccountRequestContext(context, getAccountId);
       }
       if (result.projection !== "FULL") {
-        if (operation.failureCategory === "UNKNOWN") throw new Error("CORE_OUTCOME_UNKNOWN");
+        if (outcomeUnknown) throw new Error("CORE_OUTCOME_UNKNOWN");
         throw new SyncDependencyError("CORE_CURRENT_AUTHORIZATION_REQUIRED");
       }
       await repository.applyReceipt(context, result.receipt);

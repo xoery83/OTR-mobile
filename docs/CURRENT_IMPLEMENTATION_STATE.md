@@ -27,6 +27,10 @@
   item can reopen for editing when its pending commands replay locally.
   This retains the original request through an unknown outcome. Real devices
   and Shared DEV still require acceptance.
+- The normal Core worker binds its active queue claim and exact intent before
+  POST. Cold restart resumes an interrupted dispatch through the original
+  receipt. Interruption during the preflight can continue with the original
+  request. Device and Shared DEV acceptance remain open.
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. Missing receipts

@@ -205,11 +205,14 @@ export function isManualItemReceiptRecovery(
 ) {
   return command.admission.mode === "MANUAL" &&
     command.target.kind === "ITEM" &&
-    (operation.failure_category === "UNKNOWN" || operation.last_error_code === "CORE_OUTCOME_UNKNOWN") &&
-    hasRecordedCoreAttempt(operation) &&
-    ((command.command === "CREATE_ITEM" &&
-      (command.payload as { family?: string }).family === "P1") ||
-      isManualAcceptedEditCommand(command));
+    (operation.intent_state === "IN_FLIGHT"
+      ? isNormalManualCoreCommand(command)
+      : (operation.failure_category === "UNKNOWN" ||
+        operation.last_error_code === "CORE_OUTCOME_UNKNOWN") &&
+        hasRecordedCoreAttempt(operation) &&
+        ((command.command === "CREATE_ITEM" &&
+          (command.payload as { family?: string }).family === "P1") ||
+          isManualAcceptedEditCommand(command)));
 }
 
 // Positive prior-claim evidence only selects original receipt recovery. Its
@@ -459,7 +462,12 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         }
         await guard();
         const pending = await deps.database.getAllAsync<Row>(
-          "SELECT * FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND status NOT IN ('COMPLETED','FAILED','CONFLICT') AND operation_type IN ('UPDATE_TRIP_METADATA','TRIP_PERSON_CLOUD_CREATE','CORE_V2_COMMAND') ORDER BY created_at,rowid",
+          `SELECT op.*,intent.state AS intent_state FROM sync_operations op
+           LEFT JOIN trip_core_pending_intents intent ON intent.queue_operation_id=op.id
+             AND intent.account_id=op.owner_user_id AND intent.trip_id=op.trip_id
+           WHERE op.owner_user_id=? AND op.trip_id=? AND op.status NOT IN ('COMPLETED','FAILED','CONFLICT')
+             AND op.operation_type IN ('UPDATE_TRIP_METADATA','TRIP_PERSON_CLOUD_CREATE','CORE_V2_COMMAND')
+           ORDER BY op.created_at,op.rowid`,
           scope.accountId,
           row.trip_id,
         );

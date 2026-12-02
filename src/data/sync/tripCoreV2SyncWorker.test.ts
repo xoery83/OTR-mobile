@@ -40,6 +40,7 @@ async function fixture() {
     captureContext: async () => ctx,
     pending: async () => [{ command }],
     applyReceipt,
+    recordCoreDispatch: vi.fn(),
   } as unknown as ReturnType<typeof createTripCoreV2Repository>;
   const transport = {
     capabilities: vi.fn(async () => coreClosedCapabilities),
