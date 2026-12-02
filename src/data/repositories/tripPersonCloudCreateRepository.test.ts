@@ -1948,3 +1948,27 @@ it("receives two confirmations for the same original traveler but commits a sing
   expect(f.sql.prepare("SELECT count(*) n FROM sync_operations WHERE entity_id=?").get(f.original.personId)?.n).toBe(2);
   expect(f.post).not.toHaveBeenCalled();
 });
+
+it("rolls back the successor if People closes during the SQLite write", async () => {
+  const f = await staleTravelerFixture();
+  const before = f.row();
+  const operationId = randomUUID();
+  let live = true;
+  const run = f.db.runAsync.bind(f.db);
+  const spy = vi.spyOn(f.db, "runAsync").mockImplementation(async (query, ...parameters) => {
+    const result = await run(query, ...parameters);
+    if (query.startsWith("INSERT INTO sync_operations") && parameters.includes(operationId))
+      live = false;
+    return result;
+  });
+  try {
+    await expect(f.repo.recoverStaleForExistingTrip(
+      f.scope, f.original.personId, operationId, () => live,
+    )).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
+    expect(f.row()).toEqual(before);
+    expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(operationId)).toBeUndefined();
+    expect(f.post).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
+  }
+});

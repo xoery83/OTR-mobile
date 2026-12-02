@@ -627,6 +627,7 @@ export function createTripPersonCloudCreateRepository(
           if (!recovery.isCurrent()) throw Error("PEOPLE_CONTEXT_CHANGED");
           await enqueueCloudTraveler(database, scope, ordered, dependency, clock());
           await assertAccountRequestContext(scope, account);
+          if (!recovery.isCurrent()) throw Error("PEOPLE_CONTEXT_CHANGED");
           result = ordered;
         } else {
           result = await retainCloudTraveler(database, scope, account, ordered, authority.personId, clock, dependency);
