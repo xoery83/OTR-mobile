@@ -16,6 +16,11 @@ const { repository, transport } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: vi.fn(),
+}));
+
 vi.mock("@/data/db/database", () => ({ openDatabase: vi.fn(async () => ({})) }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireActiveUserId: vi.fn(async () => "user-a"),

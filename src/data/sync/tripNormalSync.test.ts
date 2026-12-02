@@ -1468,6 +1468,7 @@ it("selects accepted relation work on an older Trip without admitting other old 
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(`
+      CREATE TABLE trip_core_scopes(account_id,trip_id,revoked);
       CREATE TABLE local_trip_containers(account_id, id, create_operation_id);
       CREATE TABLE sync_operations(id, owner_user_id, trip_id, created_at, entity_type, operation_type, status);
       CREATE TABLE trip_core_pending_intents(queue_operation_id, account_id, trip_id, state, reconciled_revision, canonical_intent_text);
@@ -1501,6 +1502,7 @@ it("selects only exact document Rename operations on an older Trip and recovers 
   try {
     sql.exec(`
       CREATE TABLE sync_operations(id,owner_user_id,trip_id,created_at,entity_id,entity_type,operation_type,idempotency_key,payload_json,status,attempt_count);
+      CREATE TABLE trip_core_scopes(account_id,trip_id,revoked);
       CREATE TABLE local_trip_containers(account_id,id,create_operation_id);
       CREATE TABLE trip_core_pending_intents(queue_operation_id,account_id,trip_id,state,reconciled_revision,canonical_intent_text);
     `);
@@ -1601,3 +1603,30 @@ it.each(["ordinary failure", "access revoked", "account changed"] as const)(
       .toEqual(failure === "ordinary failure" ? [first.id, independent.id] : [first.id]);
   },
 );
+
+it("still reads back an earlier accepted Metadata operation after a later write for the same Trip throws", async () => {
+  const f = fixture();
+  const values = { name: "Original", destination: null, startDate: null, endDate: null, destinations: [] };
+  const row = (status: "COMPLETED" | "PENDING", expectedMetadataRevision: number) => {
+    const operationId = randomUUID();
+    return {
+      ...f.create, id: operationId, idempotency_key: operationId, status,
+      operation_type: "UPDATE_TRIP_METADATA",
+      payload_json: JSON.stringify({
+        formatVersion: 3, operationId, tripId: f.tripId, expectedMetadataRevision,
+        before: { ...values, name: expectedMetadataRevision ? "Accepted" : "Original" },
+        after: { ...values, name: expectedMetadataRevision ? "Later edit" : "Accepted" },
+      }),
+    };
+  };
+  const prior = row("COMPLETED", 0), later = row("PENDING", 1);
+  f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string) =>
+    query.includes("op.operation_type='UPDATE_TRIP_METADATA'") ? [later, prior] : [],
+  );
+  f.deps.runMetadata.mockRejectedValueOnce(Error("TRIP_METADATA_CONFIRMED_BASE_CONFLICT"));
+  await f.run();
+  expect(f.deps.runMetadata).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.accountId, tripId: f.tripId, operationId: later.id,
+  });
+  expect(f.deps.recoverTripReadback).toHaveBeenCalledExactlyOnceWith(f.tripId, prior.id);
+});

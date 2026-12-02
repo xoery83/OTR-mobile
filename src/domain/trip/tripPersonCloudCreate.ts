@@ -2,6 +2,7 @@ import { localPersonNameSlotSchema } from "./localTripPerson";
 import { z } from "zod";
 import { coreUuid, coreText, coreRevision, coreHash } from "./tripCoreV2";
 export const personCloudCreateKind = "TRIP_PERSON_CLOUD_CREATE";
+export const personAdditiveReceiptMissing = "PERSON_CREATE_V3_NOT_FOUND";
 export const personCloudCreateSchema = z.strictObject({
   version: z.literal(1),
   operationId: coreUuid,
@@ -75,6 +76,39 @@ export type PersonCloudCreateCommandReceipt = z.infer<
   typeof personCloudCreateCommandReceiptSchema
 >;
 
+// Opt-in additive create. The Trip epoch still binds the authority incarnation.
+export const personCloudCreateAdditiveSchema = personCloudCreateV2Schema
+  .omit({ expectedAccessRevision: true })
+  .extend({ version: z.literal(3) });
+export type PersonCloudCreateAdditive = z.infer<typeof personCloudCreateAdditiveSchema>;
+export const personCloudCreateAdditiveReceiptSchema = z
+  .strictObject({
+    ...personCloudCreateReceiptSchema.shape,
+    receiptVersion: z.literal(3),
+    request: personCloudCreateAdditiveSchema,
+  })
+  .refine((receipt) =>
+    receipt.person.personId === receipt.request.personId &&
+    receipt.person.tripId === receipt.request.tripId &&
+    receipt.person.displayName === receipt.request.displayName,
+    "PERSON_RECEIPT_BINDING",
+  );
+export type PersonCloudCreateAdditiveReceipt = z.infer<typeof personCloudCreateAdditiveReceiptSchema>;
+export const personCloudCreateVersionHeader = "OTR-Person-Create-Version";
+
+// The owning sync queue consumes all retained wire versions. Claim/Invite
+// contracts can continue to require their original v1/v2 result types.
+export const personCloudCreateWireSchema = z.union([
+  personCloudCreateCommandSchema,
+  personCloudCreateAdditiveSchema,
+]);
+export const personCloudCreateWireReceiptSchema = z.union([
+  personCloudCreateCommandReceiptSchema,
+  personCloudCreateAdditiveReceiptSchema,
+]);
+export type PersonCloudCreateWire = z.infer<typeof personCloudCreateWireSchema>;
+export type PersonCloudCreateWireReceipt = z.infer<typeof personCloudCreateWireReceiptSchema>;
+
 export const authoredCloudTravelersSchema = z.strictObject({
   dataOwnership: z.literal("CLOUD_SHARED_AUTHORED"),
   slots: z.array(localPersonNameSlotSchema).max(256),
@@ -113,3 +147,7 @@ export const rosterSnapshotSchema = z
       r.memberMappingsComplete ===
       r.people.every((p) => p.memberMappingStatus === "VERIFIED"),
   );
+
+export const personCloudCreateAdditiveRosterSchema = rosterSnapshotSchema.safeExtend({
+  additivePersonV3: z.literal(true).optional(),
+});

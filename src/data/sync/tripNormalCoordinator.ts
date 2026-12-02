@@ -12,10 +12,11 @@ import {
   isNormalManualCreate,
   isNormalImportCoreCommand,
 } from "@/domain/trip/tripCoreV2Commands";
-import { createTripPersonCloudCreateRepository } from "../repositories/tripPersonCloudCreateRepository";
+import { createTripPersonCloudCreateRepository, readExistingTravelerAuthority } from "../repositories/tripPersonCloudCreateRepository";
 import {
   createPersonCloudSyncWorker,
   createPersonCloudTransport,
+  reconcileRejectedPersonCreate,
 } from "./tripPersonCloudCreateSync";
 import { createSyncEngine } from "./syncEngine";
 import { personCloudCreateKind } from "@/domain/trip/tripPersonCloudCreate";
@@ -223,24 +224,35 @@ export function createNativeNormalTripSyncRunner(
             database,
             requireActiveUserId,
           );
-          if (!(await people.resume(context, target.operationId))) return;
           await assertAccountRequestContext(account, requireActiveUserId);
           if (!enabled()) throw Error("PERSON_PORT_CLOSED");
+          const transport = createPersonCloudTransport(requireActiveUserId, enabled, people.assertDispatchScope);
+          const operationId = target.reconcileRejected
+            ? await reconcileRejectedPersonCreate(people, transport, context, target.operationId, async (personId) => {
+              await core.refresh(context, createCoreV2Transport(requireActiveUserId, tripCoreSha256Hex, {
+                timeoutMs: 60_000,
+              }));
+              return readExistingTravelerAuthority(database, context, requireActiveUserId, {
+                refreshMissing: false, reuseReceipt: false, excludePersonId: personId, preferAdditive: true,
+              });
+            })
+            : target.operationId;
+          if (!operationId || !(await people.resume(context, operationId))) return;
           const result = await createSyncEngine(
             createSyncOperationRepository(
               database,
               requireActiveUserId,
               undefined,
-              target,
+              { accountId: target.accountId, tripId: target.tripId, operationId },
             ),
             createPersonCloudSyncWorker(
               people,
-              createPersonCloudTransport(requireActiveUserId, enabled),
+              transport,
               requireActiveUserId,
             ),
             undefined,
             (op) =>
-              op.id === target.operationId &&
+              op.id === operationId &&
               op.entityType === "TRIP_PERSON" &&
               op.operationType === personCloudCreateKind,
           ).run("AUTHENTICATED_ONLINE");

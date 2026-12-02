@@ -19,13 +19,18 @@ import { createTripPersonRepository } from "./tripPersonRepository";
 import {
   personCloudCreateKind,
   personCloudCreateSchema,
-  personCloudCreateCommandSchema,
+  personCloudCreateWireSchema,
+  personCloudCreateWireReceiptSchema,
   personCloudCreateCommandReceiptSchema,
+  personCloudCreateAdditiveSchema,
+  personCloudCreateAdditiveRosterSchema,
+  personCloudCreateVersionHeader,
   personCloudCreateV2Schema,
   rosterSnapshotSchema,
   type PersonCloudCreate,
   type PersonCloudCreateCommand,
-  type PersonCloudCreateCommandReceipt,
+  type PersonCloudCreateWire,
+  type PersonCloudCreateWireReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { announceLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
@@ -86,7 +91,9 @@ export async function readExistingTravelerAuthority(
   database: LedgerReadDatabase,
   scope: AccountRequestContext,
   account: () => Promise<string>,
-  { allowOfflineLegacy = false, refreshMissing = true, reuseReceipt = true, localOnly = false } = {},
+  { allowOfflineLegacy = false, refreshMissing = true, reuseReceipt = true, localOnly = false,
+    excludePersonId, preferAdditive = false }: { allowOfflineLegacy?: boolean; refreshMissing?: boolean;
+    reuseReceipt?: boolean; localOnly?: boolean; excludePersonId?: string; preferAdditive?: boolean } = {},
 ) {
   await assertAccountRequestContext(scope, account);
   const repository = createTripCoreV2Repository(database, account, tripCoreSha256Hex);
@@ -101,7 +108,7 @@ export async function readExistingTravelerAuthority(
     accepted = await repository.readAcceptedPeopleConnections(scope);
   }
   const currentActor = accepted?.people.find((person) => person.isCurrentActor && person.connected);
-  if (reuseReceipt && accepted && currentActor) {
+  if (!excludePersonId && reuseReceipt && accepted && currentActor) {
     // Keep the established offline Owner path. A prior v2 receipt is usable for other local
     // saves only if it proves the same access revision. Online delegated checks use the roster.
     const local = await database.getFirstAsync<{ role: 'owner' | 'organizer' }>(
@@ -125,6 +132,7 @@ export async function readExistingTravelerAuthority(
       personId: currentActor.personId,
       certificate: accepted.certificate,
       retainedRole: local.role,
+      additive: false,
     };
   }
   if (localOnly) return null;
@@ -132,11 +140,14 @@ export async function readExistingTravelerAuthority(
   let roster;
   try {
     const options = allowOfflineLegacy ? {} : { timeoutMs: 30_000 };
-    roster = await createAuthenticatedApiClient(options, undefined, scope).get(
-      `/v2/trips/${scope.tripId}/people`,
-      rosterSnapshotSchema,
-      { "OTR-Person-Create-Version": "2" },
-    );
+    const path = `/v2/trips/${scope.tripId}/people`;
+    const client = createAuthenticatedApiClient(options, undefined, scope);
+    const additive = preferAdditive ? await client.get(path, personCloudCreateAdditiveRosterSchema, {
+      [personCloudCreateVersionHeader]: "3",
+    }) : null;
+    roster = additive?.existingPersonV2 === true
+      ? additive
+      : await client.get(path, rosterSnapshotSchema, { [personCloudCreateVersionHeader]: "2" });
   } catch (error) {
     await assertAccountRequestContext(scope, account);
     if (
@@ -151,6 +162,7 @@ export async function readExistingTravelerAuthority(
   if (roster.existingPersonV2 !== true) return null;
   if (roster.actorAccountId !== scope.accountId || roster.tripId !== scope.tripId || !roster.complete)
     throw Error("PERSON_CREATE_FORBIDDEN");
+  if (excludePersonId && roster.people.some((person) => person.personId === excludePersonId)) return null;
   if (!accepted || !currentActor) throw Error("PERSON_CREATE_CONTEXT_CHANGED");
   const actor = roster.people.find((person) => person.personId === currentActor.personId);
   if (
@@ -167,7 +179,10 @@ export async function readExistingTravelerAuthority(
       !current.people.some(person => person.isCurrentActor && person.connected && person.personId === currentActor.personId)
   )
     throw Error("PERSON_CREATE_CONTEXT_CHANGED");
-  return { personId: currentActor.personId, certificate: current.certificate, retainedRole: null };
+  return {
+    personId: currentActor.personId, certificate: current.certificate, retainedRole: null,
+    additive: "additivePersonV3" in roster && roster.additivePersonV3 === true,
+  };
 }
 
 // UI authoring stays bound to the opening Account/Trip across asynchronous DB access.
@@ -185,7 +200,7 @@ export async function saveLocalCreatorTripTraveler(
   return saveTripTraveler(origin, input, undefined, true);
 }
 
-export async function readServerParentPeopleContext(origin: AccountRequestContext) {
+export async function readServerParentPeopleContext(origin: AccountRequestContext, preferAdditive = false) {
   const scope = Object.freeze({ ...origin });
   const { requireAdoptedUserId } = await import("../auth/authRepository");
   const account = async () => {
@@ -195,7 +210,9 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
   await account();
   const { readInitializedDatabase } = await import("../db/database");
   const database = await readInitializedDatabase();
-  const existing = await readExistingTravelerAuthority(database, scope, account);
+  const existing = await readExistingTravelerAuthority(database, scope, account, {
+    preferAdditive, reuseReceipt: !preferAdditive,
+  });
   if (existing) return {
     context: scope, ownerPersonId: existing.personId, authority: existing,
   } as const;
@@ -216,14 +233,40 @@ export async function readServerParentPeopleContext(origin: AccountRequestContex
   return { context: scope, ownerPersonId: creator.personId, parent } as const;
 }
 
+export type ExistingTravelerAuthority = NonNullable<
+  Awaited<ReturnType<typeof readExistingTravelerAuthority>>
+>;
+
 type ServerParentPeopleProof = Awaited<ReturnType<typeof readServerParentPeopleContext>>;
+
+export async function saveExistingTripTravelerLocally(
+  origin: AccountRequestContext,
+  input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
+  authority?: ExistingTravelerAuthority,
+) {
+  const { requireAdoptedUserId } = await import("../auth/authRepository");
+  await assertAccountRequestContext(origin, requireAdoptedUserId);
+  const { readInitializedDatabase } = await import("../db/database");
+  const database = await readInitializedDatabase();
+  const repository = createTripPersonCloudCreateRepository(database, requireAdoptedUserId);
+  const request = await repository.createLocallyForExistingTrip(origin, {
+    ...input,
+    tripId: origin.tripId,
+    dataOwnership: "CLOUD_SHARED_AUTHORED",
+  }, authority);
+  if (!request) return null;
+  const people = await createTripPersonRepository(database, requireAdoptedUserId).listTripPersons(origin.tripId);
+  await assertAccountRequestContext(origin, requireAdoptedUserId);
+  return { request, people };
+}
 
 export async function saveServerParentTripTraveler(
   origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
   qualify: () => Promise<ServerParentPeopleProof>,
+  additive = false,
 ) {
-  return saveTripTraveler(origin, input, qualify);
+  return saveTripTraveler(origin, input, qualify, false, additive);
 }
 
 async function saveTripTraveler(
@@ -231,6 +274,7 @@ async function saveTripTraveler(
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
   qualify?: () => Promise<ServerParentPeopleProof>,
   localCreatorOnly = false,
+  additive = false,
 ) {
   const scope = Object.freeze({ ...origin });
   const draft = Object.freeze({ ...input });
@@ -265,7 +309,10 @@ async function saveTripTraveler(
           serverProof.context.generation !== scope.generation))
       throw Error("PERSON_CREATE_CONTEXT_CHANGED");
     if (serverProof?.authority) {
-      result = await repository.createForExistingTrip(scope, request, serverProof.authority);
+      result = additive
+        ? await repository.createLocallyForExistingTrip(scope, request, serverProof.authority)
+        : null;
+      result ??= await repository.createForExistingTrip(scope, request, serverProof.authority);
     } else if (serverProof?.parent) {
       result = await repository.createAuthoredFromParentReceipt(request, serverProof.parent);
     } else {
@@ -338,7 +385,7 @@ async function readRetainedTraveler(
     idempotency_key: string;
   }>("SELECT * FROM sync_operations WHERE id=?", input.operationId);
   if (prior) {
-    const request = personCloudCreateCommandSchema.parse(JSON.parse(prior.payload_json));
+    const request = personCloudCreateWireSchema.parse(JSON.parse(prior.payload_json));
     if (
       prior.entity_id !== input.personId ||
       prior.trip_id !== input.tripId ||
@@ -369,7 +416,7 @@ async function readRetainedTraveler(
   return null;
 }
 
-async function retainCloudTraveler<T extends PersonCloudCreateCommand>(
+async function retainCloudTraveler<T extends PersonCloudCreateWire>(
   database: LedgerReadDatabase,
   scope: AccountRequestContext,
   account: () => Promise<string>,
@@ -399,6 +446,18 @@ async function retainCloudTraveler<T extends PersonCloudCreateCommand>(
     request.displayName,
     now,
   );
+  await enqueueCloudTraveler(database, scope, request, dependency, now);
+  await assertAccountRequestContext(scope, account);
+  return request;
+}
+
+async function enqueueCloudTraveler(
+  database: LedgerReadDatabase,
+  scope: AccountRequestContext,
+  request: PersonCloudCreateWire,
+  dependency: string | null,
+  now: string,
+) {
   await database.runAsync(
     "INSERT INTO sync_operations(id,trip_id,entity_type,entity_id,operation_type,idempotency_key,payload_json,owner_user_id,status,attempt_count,dependency_operation_id,last_error_code,created_at,updated_at) VALUES(?,?,'TRIP_PERSON',?,?,?,?,?,?,0,?,?,?,?)",
     request.operationId,
@@ -414,8 +473,6 @@ async function retainCloudTraveler<T extends PersonCloudCreateCommand>(
     now,
     now,
   );
-  await assertAccountRequestContext(scope, account);
-  return request;
 }
 
 type ExistingPersonQueueRow = {
@@ -479,6 +536,32 @@ async function readExistingPersonQueue(
   });
 }
 
+async function nextExistingPersonVersion(
+  database: Pick<LedgerReadDatabase, "getAllAsync">,
+  scope: AccountRequestContext,
+  epoch: string,
+  accessRevision: number,
+) {
+  // A verified v2 Person create advances access exactly once. Reserve the
+  // next revision for the new request and wait for its original predecessor.
+  let dependency: string | null = null;
+  let expectedAccessRevision = accessRevision;
+  const queue = await readExistingPersonQueue(database, scope, epoch, 1);
+  const reachable = new Map<string, number>();
+  for (const queued of queue) {
+    const revision = queued.request.expectedAccessRevision;
+    if (revision > expectedAccessRevision) break;
+    if (!queued.completed && queued.dependencyOperationId &&
+        reachable.get(queued.dependencyOperationId) !== revision - 1) continue;
+    reachable.set(queued.request.operationId, revision);
+    if (revision === expectedAccessRevision) {
+      dependency = queued.request.operationId;
+      expectedAccessRevision++;
+    }
+  }
+  return { dependency, expectedAccessRevision };
+}
+
 export async function hasAcceptedPersonQueueDependency(
   database: Pick<LedgerReadDatabase, "getAllAsync">,
   scope: Pick<AccountRequestContext, "accountId" | "tripId">,
@@ -499,8 +582,165 @@ export function createTripPersonCloudCreateRepository(
   clock = () => new Date().toISOString(),
   draftStorage?: TripPersonDraftStorage,
 ) {
+  async function assertDispatchScope(scope: AccountRequestContext) {
+    await assertAccountRequestContext(scope, account);
+    if (await database.getFirstAsync(
+      "SELECT 1 FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
+      scope.accountId, scope.tripId,
+    )) throw Error("CORE_ACCESS_REVOKED");
+    await assertAccountRequestContext(scope, account);
+  }
+  async function readRejectedTraveler(scope: AccountRequestContext, operationId: string) {
+    const row = await database.getFirstAsync<{ personId: string; payload: string }>(
+      `SELECT entity_id AS personId,payload_json AS payload FROM sync_operations
+       WHERE id=? AND owner_user_id=? AND trip_id=? AND entity_type='TRIP_PERSON'
+         AND operation_type=? AND idempotency_key=id AND status='CONFLICT'
+         AND last_error_code='PERSON_CREATE_STALE' AND last_attempt_at IS NOT NULL
+         AND claim_owner IS NULL AND lease_expires_at IS NULL`,
+      operationId, scope.accountId, scope.tripId, personCloudCreateKind,
+    );
+    if (!row) return null;
+    const request = personCloudCreateV2Schema.parse(JSON.parse(row.payload));
+    if (request.operationId !== operationId || request.tripId !== scope.tripId ||
+        request.personId !== row.personId || json(request) !== row.payload)
+      throw Error("PERSON_QUEUE_BINDING");
+    return request;
+  }
+
   return {
+    assertDispatchScope,
+    async readRejectedTraveler(scope: AccountRequestContext, operationId: string) {
+      await assertDispatchScope(scope);
+      const request = await readRejectedTraveler(scope, operationId);
+      await assertDispatchScope(scope);
+      return request;
+    },
+    async requeueRejectedTraveler(
+      scope: AccountRequestContext,
+      original: Extract<PersonCloudCreateCommand, { version: 2 }>,
+      authority: ExistingTravelerAuthority,
+    ) {
+      const { certificate } = authority;
+      if (authority.retainedRole || !authority.additive || certificate.epoch !== original.expectedEpoch ||
+          certificate.access_revision <= original.expectedAccessRevision ||
+          original.personId === authority.personId) return null;
+      const digest = await tripCoreSha256Hex(new TextEncoder().encode(json([
+        "otr.person-create-replacement/1", scope.accountId, scope.tripId, original.personId, original.operationId,
+      ])));
+      const operationId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+      const request = personCloudCreateAdditiveSchema.parse({
+        version: 3, operationId, tripId: original.tripId, personId: original.personId,
+        dataOwnership: original.dataOwnership, displayName: original.displayName, expectedEpoch: original.expectedEpoch,
+      });
+      let retained = false;
+      await withAccountApplyGate(() => database.withTransactionAsync(async () => {
+        await assertDispatchScope(scope);
+        const current = await readRejectedTraveler(scope, original.operationId);
+        if (!current || json(current) !== json(original)) return;
+        const successor = await readRetainedTraveler(database, scope, account, request);
+        if (successor) {
+          if (json(successor) !== json(request)) throw Error("PERSON_OPERATION_COLLISION");
+          retained = true;
+          return;
+        }
+        const eligible = await database.getFirstAsync(
+          `SELECT 1 FROM trip_core_read_certificates c
+           JOIN trip_core_scopes s ON s.account_id=c.account_id AND s.trip_id=c.trip_id
+           JOIN trip_core_person_bindings p ON p.account_id=c.account_id AND p.trip_id=c.trip_id
+           JOIN ledger_members m ON m.journey_id=c.trip_id
+           WHERE c.account_id=? AND c.trip_id=? AND c.complete=1 AND c.epoch=?
+             AND c.access_revision=? AND c.manifest_sha256=? AND c.applied_generation=?
+             AND s.revoked=0 AND s.access_revision=c.access_revision
+             AND p.person_id=? AND p.linked_account_id=c.account_id AND p.active=1 AND p.participating=1
+             AND m.id=? AND m.display_name=? AND m.status='local' AND m.role IS NULL
+             AND m.participation_revision IS NULL
+             AND NOT EXISTS(SELECT 1 FROM trip_core_person_bindings target
+               WHERE target.account_id=c.account_id AND target.trip_id=c.trip_id AND target.person_id=m.id)
+             AND NOT EXISTS(SELECT 1 FROM trip_person_cloud_create_receipts r
+               WHERE r.account_id=c.account_id AND r.trip_id=c.trip_id AND r.person_id=m.id)
+             AND NOT EXISTS(SELECT 1 FROM sync_operations op WHERE op.owner_user_id=c.account_id
+               AND op.trip_id=c.trip_id AND op.entity_type='TRIP_PERSON' AND op.entity_id=m.id
+               AND op.operation_type=? AND op.id<>?)`,
+          scope.accountId, scope.tripId, certificate.epoch, certificate.access_revision,
+          certificate.manifest_sha256, certificate.applied_generation, authority.personId,
+          original.personId, original.displayName, personCloudCreateKind, original.operationId,
+        );
+        if (!eligible) return;
+        await enqueueCloudTraveler(database, scope, request, null, clock());
+        await assertDispatchScope(scope);
+        retained = true;
+      }));
+      if (!retained) return null;
+      announceLedgerQueueWorkAvailable();
+      return request;
+    },
     drafts: draftStorage ? createTripPersonEditorDraft(draftStorage, account) : undefined,
+    async createLocallyForExistingTrip(
+      scope: AccountRequestContext,
+      input: Omit<PersonCloudCreate, "version" | "tripCreateOperationId">,
+      authority?: ExistingTravelerAuthority,
+    ) {
+      coreUuid.parse(scope.tripId);
+      if (input.tripId !== scope.tripId) throw Error("PERSON_QUEUE_BINDING");
+      const result = await withAccountApplyGate<PersonCloudCreateWire | null>(async () => {
+        let retained: PersonCloudCreateWire | null = null;
+        await database.withTransactionAsync(async () => {
+          await assertAccountRequestContext(scope, account);
+          const existing = await readRetainedTraveler(database, scope, account, input);
+          if (existing) {
+            retained = existing;
+            return;
+          }
+          const cached = await database.getFirstAsync<{
+            epoch: string; personId: string; accessRevision: number; additive: number; manifestSha: string;
+          }>(
+            `SELECT c.epoch,c.access_revision AS accessRevision,p.person_id AS personId,c.manifest_sha256 AS manifestSha,
+               EXISTS(SELECT 1 FROM trip_person_cloud_create_receipts r
+                 WHERE r.account_id=c.account_id AND r.trip_id=c.trip_id
+                   AND json_valid(r.request_json) AND json_valid(r.receipt_json)
+                   AND json_extract(r.request_json,'$.expectedEpoch')=c.epoch
+                   AND json_extract(r.receipt_json,'$.receiptVersion')=3) AS additive
+             FROM trip_core_read_certificates c
+             JOIN trip_core_scopes s ON s.account_id=c.account_id AND s.trip_id=c.trip_id
+             JOIN trip_core_person_bindings p ON p.account_id=c.account_id AND p.trip_id=c.trip_id
+             WHERE c.account_id=? AND c.trip_id=? AND c.complete=1
+               AND s.revoked=0 AND s.access_revision=c.access_revision
+               AND p.linked_account_id=c.account_id AND p.active=1 AND p.participating=1
+               AND ((? IS NOT NULL AND p.person_id=? AND c.epoch=?
+                 AND c.access_revision=? AND c.manifest_sha256=? AND c.applied_generation=?)
+                 OR EXISTS (
+                   SELECT 1 FROM ledger_actor_context actor
+                   JOIN ledger_members member ON member.id=actor.member_id AND member.journey_id=actor.journey_id
+                   WHERE actor.user_id=c.account_id AND actor.journey_id=c.trip_id AND actor.member_id=p.person_id
+                   AND actor.role IN ('owner','organizer') AND member.status='linked'
+                   AND COALESCE(member.participation_active,1)=1))`,
+            scope.accountId, scope.tripId,
+            authority?.personId ?? null, authority?.personId ?? null,
+            authority?.certificate.epoch ?? null, authority?.certificate.access_revision ?? null,
+            authority?.certificate.manifest_sha256 ?? null,
+            authority?.certificate.applied_generation ?? null,
+          );
+          if (!cached) return;
+          if (cached.additive || (authority?.additive && authority.personId === cached.personId &&
+              authority.certificate.manifest_sha256 === cached.manifestSha)) {
+            const request = personCloudCreateAdditiveSchema.parse({ ...input, version: 3, expectedEpoch: cached.epoch });
+            retained = await retainCloudTraveler(database, scope, account, request, cached.personId, clock, null);
+            return;
+          }
+          const { dependency, expectedAccessRevision } = await nextExistingPersonVersion(
+            database, scope, cached.epoch, cached.accessRevision,
+          );
+          const request = personCloudCreateV2Schema.parse({
+            ...input, version: 2, expectedEpoch: cached.epoch,
+            expectedAccessRevision,
+          });
+          retained = await retainCloudTraveler(database, scope, account, request, cached.personId, clock, dependency);
+        });
+        return retained;
+      });
+      if (result) announceLedgerQueueWorkAvailable();
+      return result;
+    },
     async createForExistingTrip(
       scope: AccountRequestContext,
       input: Omit<PersonCloudCreate, "version" | "tripCreateOperationId">,
@@ -550,23 +790,9 @@ export function createTripPersonCloudCreateRepository(
             return;
           }
 
-          // A verified v2 Person create advances access exactly once. Reserve the
-          // next revision for the new request and wait for its original predecessor.
-          let dependency: string | null = null;
-          let expectedAccessRevision = request.expectedAccessRevision;
-          const queue = await readExistingPersonQueue(database, scope, request.expectedEpoch, 1);
-          const reachable = new Map<string, number>();
-          for (const queued of queue) {
-            const revision = queued.request.expectedAccessRevision;
-            if (revision > expectedAccessRevision) break;
-            if (!queued.completed && queued.dependencyOperationId &&
-                reachable.get(queued.dependencyOperationId) !== revision - 1) continue;
-            reachable.set(queued.request.operationId, revision);
-            if (revision === expectedAccessRevision) {
-              dependency = queued.request.operationId;
-              expectedAccessRevision++;
-            }
-          }
+          const { dependency, expectedAccessRevision } = await nextExistingPersonVersion(
+            database, scope, request.expectedEpoch, request.expectedAccessRevision,
+          );
           result = await retainCloudTraveler(
             database, scope, account,
             personCloudCreateV2Schema.parse({ ...request, expectedAccessRevision }),
@@ -827,7 +1053,7 @@ export function createTripPersonCloudCreateRepository(
       return withAccountApplyGate(async () => {
         let ready = false;
         await database.withTransactionAsync(async () => {
-          await assertAccountRequestContext(context, account);
+          await assertDispatchScope(context);
           const row = await database.getFirstAsync<{
             payload_json: string;
             entity_id: string;
@@ -841,7 +1067,7 @@ export function createTripPersonCloudCreateRepository(
             personCloudCreateKind,
           );
           if (!row) throw Error("PERSON_QUEUE_BINDING");
-          const request = personCloudCreateCommandSchema.parse(JSON.parse(row.payload_json));
+          const request = personCloudCreateWireSchema.parse(JSON.parse(row.payload_json));
           if (
             request.operationId !== operationId ||
             row.idempotency_key !== operationId ||
@@ -849,6 +1075,11 @@ export function createTripPersonCloudCreateRepository(
             request.tripId !== context.tripId
           )
             throw Error("PERSON_QUEUE_BINDING");
+          if (request.version === 3) {
+            if (row.dependency_operation_id !== null) throw Error("PERSON_QUEUE_BINDING");
+            ready = true;
+            return;
+          }
           if (request.version === 2) {
             if (row.dependency_operation_id === null) {
               ready = true;
@@ -887,8 +1118,8 @@ export function createTripPersonCloudCreateRepository(
         return ready;
       });
     },
-    async accept(receiptInput: PersonCloudCreateCommandReceipt, scope: AccountRequestContext) {
-      const receipt = personCloudCreateCommandReceiptSchema.parse(receiptInput);
+    async accept(receiptInput: PersonCloudCreateWireReceipt, scope: AccountRequestContext) {
+      const receipt = personCloudCreateWireReceiptSchema.parse(receiptInput);
       if (
         receipt.actorAccountId !== scope.accountId ||
         receipt.request.tripId !== scope.tripId
@@ -896,7 +1127,7 @@ export function createTripPersonCloudCreateRepository(
         throw Error("PERSON_RECEIPT_CONTEXT");
       await withAccountApplyGate(() =>
         database.withTransactionAsync(async () => {
-          await assertAccountRequestContext(scope, account);
+          await assertDispatchScope(scope);
           const row = await database.getFirstAsync<{
             payload_json: string;
             entity_type: string;
@@ -960,7 +1191,13 @@ export function createTripPersonCloudCreateRepository(
             scope.tripId,
             receipt.person.displayName,
           );
-          await assertAccountRequestContext(scope, account);
+          if (receipt.receiptVersion === 2) await database.runAsync(
+            `UPDATE sync_operations SET status='COMPLETED',failure_category=NULL,last_error_code=NULL,updated_at=?
+             WHERE id=? AND owner_user_id=? AND trip_id=? AND status='CONFLICT'
+               AND last_error_code='PERSON_CREATE_STALE' AND payload_json=?`,
+            clock(), receipt.request.operationId, scope.accountId, scope.tripId, row.payload_json,
+          );
+          await assertDispatchScope(scope);
         }),
       );
     },

@@ -9,6 +9,11 @@ import {
   expenseTypedConflictResponseSchema,
 } from "../../src/data/api/ledgerMutationContracts";
 import { ledgerExpenseSchema } from "../../src/data/api/ledgerReadContracts";
+import {
+  personalSettlementPaymentMutationResponseSchema,
+  personalSettlementPaymentOperationResultSchema,
+  type PersonalSettlementPaymentDto,
+} from "../../src/data/api/ledgerSettlementContracts";
 import { journeyCurrencyCommitSchema } from "../../src/data/api/ledgerCurrencyContracts";
 import type { DevBackendGateway } from "./app";
 export const ledgerOperationQuerySchema = z.strictObject({
@@ -18,9 +23,10 @@ export const ledgerOperationQuerySchema = z.strictObject({
     "EXPENSE_PAYMENT_RECORD",
     "CURRENCY",
     "EXPENSE_RESOLUTION",
+    "PERSONAL_PAYMENT",
   ]),
   targetId: coreUuid.optional(),
-});
+}).refine((query) => query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined);
 export type LedgerOperationQuery = z.infer<typeof ledgerOperationQuerySchema>;
 const commands = {
   EXPENSE: [
@@ -32,6 +38,11 @@ const commands = {
   ],
   VALUATION: ["EXPENSE_COMMAND_V2", "APPLY_VALUATION"],
   EXPENSE_PAYMENT_RECORD: ["ADD_PAYMENT_RECORD"],
+  PERSONAL_PAYMENT: [
+    "CREATE_PERSONAL_SETTLEMENT_PAYMENT",
+    "UPDATE_PERSONAL_SETTLEMENT_PAYMENT",
+    "DELETE_PERSONAL_SETTLEMENT_PAYMENT",
+  ],
   CURRENCY: ["CHANGE_JOURNEY_CURRENCY"],
   EXPENSE_RESOLUTION: ["RESOLVE_EXPENSE_CHAIN_V2", "RESOLVE_EXPENSE_CONFLICT"],
 } as const;
@@ -161,6 +172,7 @@ const receiptSchemas = {
   EXPENSE_PAYMENT_RECORD: ledgerPaymentRecordMutationResponseSchema,
   CURRENCY: journeyCurrencyCommitSchema,
   EXPENSE_RESOLUTION: expenseConflictChainResolutionResponseSchema,
+  PERSONAL_PAYMENT: personalSettlementPaymentMutationResponseSchema,
 };
 export const rejectedLedgerReceiptSchema = z.strictObject({
   responseStatus: z.literal(409),
@@ -195,6 +207,7 @@ export const ledgerOperationStatusSchema = z.union([
       ledgerPaymentRecordMutationResponseSchema,
       journeyCurrencyCommitSchema,
       expenseConflictChainResolutionResponseSchema,
+      personalSettlementPaymentMutationResponseSchema,
     ]),
   }),
   z.strictObject({
@@ -219,9 +232,13 @@ export function projectLedgerOperation(
     const body = (row.resolved_receipt ?? row.response_body) as {
       entity?: { id?: string };
       canonical?: { id?: string };
+      record?: { id?: string };
       changeId?: string;
       error?: { expenseId?: string };
     } | null;
+    if (query.kind === "PERSONAL_PAYMENT")
+      return row.idempotency_key === operation &&
+        (row.response_status === null || body?.record?.id === query.targetId);
     return (
       !query.targetId ||
       query.kind === "EXPENSE_PAYMENT_RECORD" ||
@@ -273,9 +290,29 @@ export function projectLedgerOperation(
       receipt,
     });
   }
-  const receipt = receiptSchemas[query.kind].parse(
-    row.resolved_receipt ?? row.response_body,
-  );
+  let body = row.resolved_receipt ?? row.response_body;
+  if (query.kind === "PERSONAL_PAYMENT") {
+    const stored = z.strictObject({
+      record: z.record(z.string(), z.unknown()),
+      idempotentReplay: z.literal(false),
+    }).parse(body);
+    const record = personalPaymentRowToDto(stored.record);
+    const creation = row.command_type === "CREATE_PERSONAL_SETTLEMENT_PAYMENT";
+    const deletion = row.command_type === "DELETE_PERSONAL_SETTLEMENT_PAYMENT";
+    if (
+      !commands.PERSONAL_PAYMENT.some((command) => command === row.command_type) ||
+      row.response_status !== (creation ? 201 : 200) ||
+      record.id !== query.targetId ||
+      record.journeyId !== trip ||
+      record.ownerUserId !== actor ||
+      record.revision < (creation ? 1 : 2) ||
+      (creation && record.revision !== 1) ||
+      deletion !== (record.deletedAt !== null)
+    )
+      throw new Error("RESULT_MISMATCH");
+    body = { record, idempotentReplay: false };
+  }
+  const receipt = receiptSchemas[query.kind].parse(body);
   return ledgerOperationStatusSchema.parse({
     ...common,
     requestDigest: row.payload_hash,
@@ -322,7 +359,8 @@ export async function ledgerOperationReadBoundary(
     operation.trim() !== operation ||
     request.body !== null ||
     new Set(url.searchParams.keys()).size !== [...url.searchParams.keys()].length ||
-    !query.success
+    !query.success ||
+    (query.data.kind === "PERSONAL_PAYMENT" && !coreUuid.safeParse(operation).success)
   )
     return fail(400, "INVALID_PAYLOAD");
   try {
@@ -344,7 +382,9 @@ export async function ledgerOperationReadBoundary(
       result.operationId !== operation
     )
       throw new Error("RESULT_MISMATCH");
-    return reply(200, result);
+    return reply(200, query.data.kind === "PERSONAL_PAYMENT"
+      ? personalSettlementPaymentOperationResultSchema.parse(result)
+      : result);
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     return code === "OPERATION_LOOKUP_AMBIGUOUS"
@@ -353,4 +393,54 @@ export async function ledgerOperationReadBoundary(
         ? fail(404, code)
         : fail(503, "CAPABILITY_UNAVAILABLE");
   }
+}
+
+export function personalPaymentRowToDto(
+  row: Record<string, unknown>,
+): PersonalSettlementPaymentDto {
+  return {
+    id: String(row.id),
+    journeyId: String(row.journey_id),
+    ownerUserId: String(row.owner_user_id),
+    ownerMemberId: String(row.owner_member_id),
+    counterpartyMemberId: String(row.counterparty_member_id),
+    direction: row.direction as PersonalSettlementPaymentDto["direction"],
+    amountMinor: Number(row.amount_minor),
+    currency: String(row.currency),
+    scale: Number(row.scale),
+    occurredAt: String(row.occurred_at),
+    economicDate: String(row.economic_date ?? String(row.occurred_at).slice(0, 10)),
+    economicDateSource:
+      row.economic_date_source == null
+        ? null
+        : (String(
+            row.economic_date_source,
+          ) as PersonalSettlementPaymentDto["economicDateSource"]),
+    note: row.note == null ? null : String(row.note),
+    recordedEquivalentMinor:
+      row.recorded_equivalent_minor == null
+        ? null
+        : Number(row.recorded_equivalent_minor),
+    recordedEquivalentCurrency:
+      row.recorded_equivalent_currency == null
+        ? null
+        : String(row.recorded_equivalent_currency),
+    recordedEquivalentScale:
+      row.recorded_equivalent_scale == null
+        ? null
+        : Number(row.recorded_equivalent_scale),
+    referenceRateDecimal:
+      row.reference_rate_decimal == null ? null : String(row.reference_rate_decimal),
+    referenceRateDate:
+      row.reference_rate_date == null ? null : String(row.reference_rate_date),
+    referenceSource: row.reference_source == null ? null : String(row.reference_source),
+    referenceProvenance:
+      row.reference_provenance == null
+        ? null
+        : (row.reference_provenance as Record<string, unknown>),
+    revision: Number(row.revision),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    deletedAt: row.deleted_at == null ? null : String(row.deleted_at),
+  };
 }

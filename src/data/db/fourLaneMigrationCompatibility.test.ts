@@ -44,12 +44,14 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
       db = new DatabaseSync(path);
       db.exec("PRAGMA foreign_keys=ON");
       await runMigrations(adapter());
-      expect(db.prepare("SELECT * FROM sync_operations").all()).toEqual(before);
+      expect(db.prepare("SELECT * FROM sync_operations").all()).toEqual(
+        before.map((row) => ({ personal_payment_wire_json: null, ...row })),
+      );
       expect(db.prepare("SELECT * FROM local_trip_metadata_confirmations").all()).toEqual(
         proof,
       );
       expect(db.prepare("SELECT MAX(id) AS id FROM schema_migrations").get()).toEqual({
-        id: 83,
+        id: 84,
       });
       expect(
         db
@@ -71,8 +73,9 @@ it.each(["fresh", "import78", "auth76", "native81", "manual82"] as const)("prese
       );
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       expect(await isKnownGuestSqliteSchema(adapter(), 83)).toBe(true);
+      expect(await isKnownGuestSqliteSchema(adapter(), 84)).toBe(true);
       db.exec("UPDATE schema_migrations SET name='unknown' WHERE id=76");
-      expect(await isKnownGuestSqliteSchema(adapter(), 83)).toBe(false);
+      expect(await isKnownGuestSqliteSchema(adapter(), 84)).toBe(false);
       expect(() => db.exec("UPDATE local_trip_containers SET id='other'")).toThrow(
         "TRIP_METADATA_PARENT_IDENTITY_IMMUTABLE",
       );

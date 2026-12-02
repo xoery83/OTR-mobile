@@ -1,5 +1,9 @@
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
-import { readLedgerOperationJournal, projectLedgerOperation } from "./ledgerOperationRead";
+import {
+  readLedgerOperationJournal,
+  projectLedgerOperation,
+  personalPaymentRowToDto,
+} from "./ledgerOperationRead";
 import { classifySupabaseAuthAccount } from "./authAccountQualification";
 import {
   readPublicationCatalog,
@@ -102,7 +106,6 @@ import type {
   DeletePersonalSettlementPaymentRequest,
   FinalizedSettlementDto,
   PersonalSettlementCheckpointDto,
-  PersonalSettlementPaymentDto,
   PersonalSettlementPaymentFxProjectionDto,
   PersonalSettlementPaymentMutationResponse,
   RecordSettlementPaymentRequest,
@@ -187,6 +190,8 @@ import {
   extractReceiptSuggestion,
   type ReceiptOcrProvider,
 } from "./receiptOcrProvider";
+
+export { personalPaymentRowToDto };
 
 const approvedDevProjectRef = "tuqigdxrvrerfewsxqgm";
 
@@ -355,56 +360,6 @@ function stableReviewId(value: string) {
 
 function hashPayload(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
-
-export function personalPaymentRowToDto(
-  row: Record<string, unknown>,
-): PersonalSettlementPaymentDto {
-  return {
-    id: String(row.id),
-    journeyId: String(row.journey_id),
-    ownerUserId: String(row.owner_user_id),
-    ownerMemberId: String(row.owner_member_id),
-    counterpartyMemberId: String(row.counterparty_member_id),
-    direction: row.direction as PersonalSettlementPaymentDto["direction"],
-    amountMinor: Number(row.amount_minor),
-    currency: String(row.currency),
-    scale: Number(row.scale),
-    occurredAt: String(row.occurred_at),
-    economicDate: String(row.economic_date ?? String(row.occurred_at).slice(0, 10)),
-    economicDateSource:
-      row.economic_date_source == null
-        ? null
-        : (String(
-            row.economic_date_source,
-          ) as PersonalSettlementPaymentDto["economicDateSource"]),
-    note: row.note == null ? null : String(row.note),
-    recordedEquivalentMinor:
-      row.recorded_equivalent_minor == null
-        ? null
-        : Number(row.recorded_equivalent_minor),
-    recordedEquivalentCurrency:
-      row.recorded_equivalent_currency == null
-        ? null
-        : String(row.recorded_equivalent_currency),
-    recordedEquivalentScale:
-      row.recorded_equivalent_scale == null
-        ? null
-        : Number(row.recorded_equivalent_scale),
-    referenceRateDecimal:
-      row.reference_rate_decimal == null ? null : String(row.reference_rate_decimal),
-    referenceRateDate:
-      row.reference_rate_date == null ? null : String(row.reference_rate_date),
-    referenceSource: row.reference_source == null ? null : String(row.reference_source),
-    referenceProvenance:
-      row.reference_provenance == null
-        ? null
-        : (row.reference_provenance as Record<string, unknown>),
-    revision: Number(row.revision),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-    deletedAt: row.deleted_at == null ? null : String(row.deleted_at),
-  };
 }
 
 export function personalPaymentFxProjectionRowToDto(

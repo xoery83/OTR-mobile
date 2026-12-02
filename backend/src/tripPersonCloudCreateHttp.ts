@@ -6,6 +6,12 @@ import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import {
   personCloudCreateCommandSchema,
+  personCloudCreateAdditiveSchema,
+  personCloudCreateAdditiveReceiptSchema,
+  personCloudCreateVersionHeader,
+  personAdditiveReceiptMissing,
+  type PersonCloudCreateAdditive,
+  type PersonCloudCreateAdditiveReceipt,
   personCloudCreateCommandReceiptSchema,
   type PersonCloudCreateCommand,
   type PersonCloudCreateCommandReceipt,
@@ -13,6 +19,11 @@ import {
 
 export type TripPersonCloudCreatePort = {
   existingOwnerV2?: true;
+  additive?: {
+    available(): Promise<boolean>;
+    create(actor: string, request: PersonCloudCreateAdditive): Promise<PersonCloudCreateAdditiveReceipt>;
+    receipt(actor: string, trip: string, operation: string): Promise<PersonCloudCreateAdditiveReceipt | null>;
+  };
   create(
     actor: string,
     request: PersonCloudCreateCommand,
@@ -62,6 +73,8 @@ export async function tripPersonCloudCreateBoundary(
     if (!(await canReadTrip(actor, trip.data)))
       return failure(403, "PERSON_CREATE_FORBIDDEN");
     if (!port) return failure(503, "PERSON_CREATE_CLOSED");
+    const additive = request.headers.get(personCloudCreateVersionHeader) === "3";
+    if (additive && !port.additive) return failure(503, "PERSON_CREATE_V3_CLOSED");
     if (target[2] === "people" && request.method === "POST") {
       const boundary = createRequestBoundary(15000, request.signal);
       let raw: unknown;
@@ -72,7 +85,8 @@ export async function tripPersonCloudCreateBoundary(
       } finally {
         boundary.close();
       }
-      const parsed = personCloudCreateCommandSchema.safeParse(raw);
+      const parsed = (additive ? personCloudCreateAdditiveSchema : personCloudCreateCommandSchema)
+        .safeParse(raw);
       if (
         !parsed.success ||
         parsed.data.tripId !== trip.data ||
@@ -81,9 +95,9 @@ export async function tripPersonCloudCreateBoundary(
         return failure(400, "PERSON_CREATE_INVALID");
       if (parsed.data.version === 2 && port.existingOwnerV2 !== true)
         return failure(503, "PERSON_CREATE_V2_CLOSED");
-      const result = personCloudCreateCommandReceiptSchema.parse(
-        await port.create(actor, parsed.data),
-      );
+      const result = parsed.data.version === 3
+        ? personCloudCreateAdditiveReceiptSchema.parse(await port.additive!.create(actor, parsed.data))
+        : personCloudCreateCommandReceiptSchema.parse(await port.create(actor, parsed.data));
       if (
         result.actorAccountId !== actor ||
         canonicalCoreJson(result.request as unknown as Json) !==
@@ -98,11 +112,14 @@ export async function tripPersonCloudCreateBoundary(
       const operation = coreUuid.safeParse(target[3]);
       if (!operation.success || request.body !== null)
         return failure(400, "PERSON_CREATE_INVALID");
-      const found = await port.receipt(actor, trip.data, operation.data);
+      const found = additive
+        ? await port.additive!.receipt(actor, trip.data, operation.data)
+        : await port.receipt(actor, trip.data, operation.data);
       if (!(await canReadTrip(actor, trip.data)))
         return failure(403, "PERSON_CREATE_FORBIDDEN");
-      if (!found) return failure(404, "PERSON_CREATE_NOT_FOUND");
-      const result = personCloudCreateCommandReceiptSchema.parse(found);
+      if (!found) return failure(404, additive ? personAdditiveReceiptMissing : "PERSON_CREATE_NOT_FOUND");
+      const result = (additive ? personCloudCreateAdditiveReceiptSchema : personCloudCreateCommandReceiptSchema)
+        .parse(found);
       if (
         result.actorAccountId !== actor ||
         result.request.tripId !== trip.data ||

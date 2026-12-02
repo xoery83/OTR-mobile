@@ -364,3 +364,31 @@ it("UX-C2 authored completion survives reopen in the original scoped decision re
   });
   expect(restored?.confirmed).toBe(false);
 });
+
+it("does not persist a confirmation after losing its original Account generation", async () => {
+  const { advanceAccountGeneration } = await import("../auth/accountGeneration");
+  const fixture = model();
+  await retainImportSubmission(fixture);
+  const before = Array.from(storage.files);
+  storage.onRead = () => {
+    storage.onRead = undefined;
+    advanceAccountGeneration();
+    advanceAccountGeneration();
+  };
+  await expect(updateImportSubmission(fixture, (prior) => ({ ...prior, confirmed: true }))).rejects.toThrow();
+  expect(Array.from(storage.files)).toEqual(before);
+});
+
+
+it("retains a fresh first-path pin across reopen and never adds it to an old submission", async () => {
+  const fresh = model(), historical = model();
+  await retainImportSubmission(fresh, "LOCAL_FIRST");
+  await retainImportSubmission(historical);
+  await expect(retainImportSubmission(historical, "LOCAL_FIRST")).resolves.not.toHaveProperty("analysisOwner");
+  await expect(readImportSubmission(structuredClone(fresh))).resolves.toMatchObject({ analysisOwner: "LOCAL_FIRST" });
+  await expect(readImportSubmission(structuredClone(historical))).resolves.not.toHaveProperty("analysisOwner");
+  await expect(updateImportSubmission(fresh, (prior) => ({ ...prior, analysisOwner: undefined })))
+    .rejects.toThrow("SCOPE");
+  await expect(updateImportSubmission(historical, (prior) => ({ ...prior, analysisOwner: "LOCAL_FIRST" })))
+    .rejects.toThrow("SCOPE");
+});

@@ -1,5 +1,7 @@
 import {
   personCloudCreateCommandSchema,
+  personCloudCreateAdditiveSchema,
+  personCloudCreateAdditiveReceiptSchema,
   personCloudCreateCommandReceiptSchema,
   type PersonCloudCreateCommand,
 } from "../../src/domain/trip/tripPersonCloudCreate";
@@ -72,11 +74,77 @@ function personStorage(
     },
   };
 }
+const additiveCommand = "public.trip_person_cloud_create_additive";
+const additiveResult = "public.trip_person_cloud_create_additive_result";
+
+function createAdditivePersonPort(connection: CorePgConnection): NonNullable<TripPersonCloudCreatePort["additive"]> {
+  const run = async (actor: string, trip: string, operation: string, input?: unknown) => {
+    const request = input === undefined ? undefined : personCloudCreateAdditiveSchema.parse(input);
+    try {
+      return await connection.withLease(async (lease) => {
+        await lease.query("BEGIN");
+        try {
+          const raw = (await lease.query(
+            request
+              ? `SELECT ${additiveCommand}($1::uuid,$2::uuid,$3::uuid,$4::jsonb) AS result`
+              : `SELECT ${additiveResult}($1::uuid,$2::uuid,$3::uuid) AS result`,
+            request ? [actor, trip, operation, JSON.stringify(request)] : [actor, trip, operation],
+          )).rows[0]?.result;
+          const result = raw === null ? null : personCloudCreateAdditiveReceiptSchema.parse(raw);
+          if ((request && !result) || (result &&
+            (result.actorAccountId !== actor || result.request.tripId !== trip ||
+              result.request.operationId !== operation || (request &&
+              canonicalCoreJson(result.request as Json) !== canonicalCoreJson(request as Json)))))
+            throw new PersonCloudCreateError(503, "PERSON_RECEIPT_BINDING");
+          await lease.query("COMMIT");
+          return result;
+        } catch (error) {
+          try {
+            await lease.query("ROLLBACK");
+          } catch {
+            lease.retire();
+            throw new PersonCloudCreateError(503, "PERSON_CREATE_UNAVAILABLE");
+          }
+          throw error;
+        }
+      });
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === "PCA01") throw new PersonCloudCreateError(409, "PERSON_CREATE_EPOCH_CHANGED");
+      if (code === "PCA02") throw new PersonCloudCreateError(409, "PERSON_CREATE_OPERATION_REUSED");
+      if (code === "PCA03") throw new PersonCloudCreateError(409, "PERSON_CREATE_IDENTITY_EXISTS");
+      if (code === "55P03") throw new PersonCloudCreateError(503, "PERSON_CREATE_BUSY");
+      if (code === "42883") throw new PersonCloudCreateError(503, "PERSON_CREATE_V3_CLOSED");
+      classify(error);
+    }
+  };
+  return {
+    async available() {
+      try {
+        return await connection.withLease(async (lease) => {
+          const result = await lease.query(
+            `SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE
+                 AND has_function_privilege(to_regprocedure($2), 'EXECUTE') IS TRUE AS available`,
+            [`${additiveCommand}(uuid,uuid,uuid,jsonb)`, `${additiveResult}(uuid,uuid,uuid)`],
+          );
+          return result.rows[0]?.available === true;
+        });
+      } catch {
+        return false;
+      }
+    },
+    async create(actor, request) {
+      return (await run(actor, request.tripId, request.operationId, request))!;
+    },
+    receipt: run,
+  };
+}
+
 export function createTripPersonCloudCreatePgPort(
   connection: CorePgConnection,
   options: { existingOwnerV2?: true } = {},
 ): TripPersonCloudCreatePort {
-  return personStorage(async (...args) => {
+  const port = personStorage(async (...args) => {
     try {
       return await connection.withLease(async (lease) => {
         await lease.query("BEGIN");
@@ -93,6 +161,8 @@ export function createTripPersonCloudCreatePgPort(
       classify(error, args[3]?.version === 2);
     }
   }, options.existingOwnerV2 === true);
+  if (options.existingOwnerV2) port.additive = createAdditivePersonPort(connection);
+  return port;
 }
 
 // Internal composition only: the caller owns the transaction and SQL authorization.

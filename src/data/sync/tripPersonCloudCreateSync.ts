@@ -7,34 +7,39 @@ import {
 } from "../auth/accountRequestContext";
 import {
   personCloudCreateKind,
-  personCloudCreateCommandSchema,
-  personCloudCreateCommandReceiptSchema,
-  type PersonCloudCreateCommand,
-  type PersonCloudCreateCommandReceipt,
+  personCloudCreateWireSchema,
+  personCloudCreateWireReceiptSchema,
+  personCloudCreateVersionHeader,
+  personAdditiveReceiptMissing,
+  type PersonCloudCreateWire,
+  type PersonCloudCreateWireReceipt,
 } from "@/domain/trip/tripPersonCloudCreate";
-import type { createTripPersonCloudCreateRepository } from "../repositories/tripPersonCloudCreateRepository";
+import type { createTripPersonCloudCreateRepository, ExistingTravelerAuthority } from "../repositories/tripPersonCloudCreateRepository";
 import type { SyncWorker } from "./syncEngine";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 export type PersonCloudTransport = {
   receipt(
     scope: AccountRequestContext,
     operationId: string,
-  ): Promise<PersonCloudCreateCommandReceipt | null>;
+    version?: 3,
+  ): Promise<PersonCloudCreateWireReceipt | null>;
   create(
     scope: AccountRequestContext,
-    request: PersonCloudCreateCommand,
-  ): Promise<PersonCloudCreateCommandReceipt>;
+    request: PersonCloudCreateWire,
+  ): Promise<PersonCloudCreateWireReceipt>;
 };
 export function createPersonCloudTransport(
   account: () => Promise<string>,
   enabled: () => boolean,
+  checkTrip?: (scope: AccountRequestContext) => Promise<void>,
 ): PersonCloudTransport {
   const guard = async (scope: AccountRequestContext) => {
     await assertAccountRequestContext(scope, account);
     if (!enabled()) throw Error("PERSON_PORT_CLOSED");
+    await checkTrip?.(scope);
   };
   return {
-    async receipt(scope, operation) {
+    async receipt(scope, operation, version) {
       await guard(scope);
       try {
         const result = await createAuthenticatedApiClient(
@@ -48,20 +53,24 @@ export function createPersonCloudTransport(
           },
           undefined,
           scope,
-        ).get(
-          `/v2/trips/${scope.tripId}/person-create-operations/${operation}`,
-          personCloudCreateCommandReceiptSchema,
         );
+        const path = `/v2/trips/${scope.tripId}/person-create-operations/${operation}`;
+        const receipt = version === 3
+          ? await result.get(path, personCloudCreateWireReceiptSchema, { [personCloudCreateVersionHeader]: "3" })
+          : await result.get(path, personCloudCreateWireReceiptSchema);
+        if ((receipt.receiptVersion === 3) !== (version === 3))
+          throw Error("PERSON_RECEIPT_WIRE_MISMATCH");
         await guard(scope);
-        return result;
+        return receipt;
       } catch (e) {
         await guard(scope);
-        if (
-          e instanceof ApiClientError &&
-          e.status === 404 &&
-          e.code === "PERSON_CREATE_NOT_FOUND"
-        )
-          return null;
+        if (e instanceof ApiClientError && e.status === 404) {
+          const missing = version === 3 ? personAdditiveReceiptMissing : "PERSON_CREATE_NOT_FOUND";
+          if (e.code === missing) return null;
+          if (version === 3 && e.code === "PERSON_CREATE_NOT_FOUND") {
+            throw new ApiClientError("Additive Person endpoint unavailable", "http", 503, "PERSON_CREATE_V3_CLOSED");
+          }
+        }
         throw e;
       }
     },
@@ -81,8 +90,11 @@ export function createPersonCloudTransport(
       ).post(
         `/v2/trips/${scope.tripId}/people`,
         request,
-        personCloudCreateCommandReceiptSchema,
-        { "Idempotency-Key": request.operationId },
+        personCloudCreateWireReceiptSchema,
+        {
+          "Idempotency-Key": request.operationId,
+          ...(request.version === 3 ? { [personCloudCreateVersionHeader]: "3" } : {}),
+        },
       );
       await guard(scope);
       return result;
@@ -105,20 +117,23 @@ export function createPersonCloudSyncWorker(
         throw Error("PERSON_QUEUE_BINDING");
       const scope = await captureAccountRequestContext(op.tripId, account);
       if (scope.accountId !== op.ownerUserId) throw Error("PERSON_ACCOUNT_CHANGED");
-      const request = personCloudCreateCommandSchema.parse(JSON.parse(op.payloadJson));
+      const request = personCloudCreateWireSchema.parse(JSON.parse(op.payloadJson));
       if (
         request.personId !== op.entityId ||
         request.operationId !== op.id ||
         request.tripId !== op.tripId
       )
         throw Error("PERSON_QUEUE_BINDING");
-      let readback = await transport.receipt(scope, op.id);
+      const readOriginal = () => request.version === 3
+        ? transport.receipt(scope, op.id, 3)
+        : transport.receipt(scope, op.id);
+      let readback = await readOriginal();
       await assertAccountRequestContext(scope, account);
       if (!readback) {
         const submitted = await transport.create(scope, request);
         await assertAccountRequestContext(scope, account);
         // A new submission still needs independent confirmation by the owning read endpoint.
-        readback = await transport.receipt(scope, op.id);
+        readback = await readOriginal();
         await assertAccountRequestContext(scope, account);
         if (!readback ||
             canonicalCoreJson(submitted as unknown as Json) !==
@@ -126,6 +141,7 @@ export function createPersonCloudSyncWorker(
           throw Error("PERSON_READBACK_MISMATCH");
       }
       if (
+        readback.receiptVersion !== request.version ||
         readback.actorAccountId !== scope.accountId ||
         canonicalCoreJson(readback.request as unknown as Json) !==
           canonicalCoreJson(request as unknown as Json)
@@ -134,4 +150,34 @@ export function createPersonCloudSyncWorker(
       await repository.accept(readback, scope);
     },
   };
+}
+
+// Search the old result even when the rejection cannot be safely superseded.
+export async function reconcileRejectedPersonCreate(
+  repository: Pick<ReturnType<typeof createTripPersonCloudCreateRepository>,
+    "readRejectedTraveler" | "requeueRejectedTraveler" | "accept">,
+  transport: Pick<PersonCloudTransport, "receipt">,
+  scope: AccountRequestContext,
+  operationId: string,
+  refreshAuthority: (personId: string) => Promise<ExistingTravelerAuthority | null>,
+) {
+  const original = await repository.readRejectedTraveler(scope, operationId);
+  if (!original) return null;
+  const authority = await refreshAuthority(original.personId).then(
+    (value) => ({ value, refreshed: true as const }),
+    (error: unknown) => ({ error, refreshed: false as const }),
+  );
+  // This query follows the authority snapshot: if the old CAS became obsolete,
+  // the owning Trip lock on receipt lookup drains any earlier attempt first.
+  const receipt = await transport.receipt(scope, operationId);
+  if (receipt) {
+    if (receipt.receiptVersion !== 2 || receipt.actorAccountId !== scope.accountId ||
+        canonicalCoreJson(receipt.request as unknown as Json) !== canonicalCoreJson(original as unknown as Json))
+      throw Error("PERSON_READBACK_MISMATCH");
+    await repository.accept(receipt, scope);
+    return null;
+  }
+  if (!authority.refreshed) throw authority.error;
+  if (!authority.value) return null;
+  return (await repository.requeueRejectedTraveler(scope, original, authority.value))?.operationId ?? null;
 }

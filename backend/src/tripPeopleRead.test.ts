@@ -124,3 +124,17 @@ it("negotiates one member command input only on the existing scoped People route
   expect(await (await get(targetPersonId, true)).json()).toEqual({ ...roster, memberAccess: input });
   expect((await get(randomUUID(), true)).status).toBe(503);
 });
+
+it("advertises the additive contract only to a v3 reader when both owning ports are available", async () => {
+  const snapshot = await projectTripRoster([row], actor, trip, hash);
+  const available = vi.fn(async () => true);
+  const read = (version: string) => tripPeopleBoundary(
+    new Request(`https://fixture.invalid/v2/trips/${trip}/people`, { headers: { "OTR-Person-Create-Version": version } }),
+    actor, async () => true, { people: async () => snapshot }, true, undefined, available,
+  );
+  expect(await (await read("2")).json()).toEqual({ ...snapshot, existingPersonV2: true });
+  expect(available).not.toHaveBeenCalled();
+  expect(await (await read("3")).json()).toEqual({ ...snapshot, additivePersonV3: true, existingPersonV2: true });
+  available.mockResolvedValue(false);
+  expect(await (await read("3")).json()).toEqual({ ...snapshot, existingPersonV2: true });
+});

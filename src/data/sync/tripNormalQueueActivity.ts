@@ -13,7 +13,7 @@ import {
 import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { tripMetadataWireUpdateSchema } from "@/domain/trip/tripMetadataV2Contract";
 import {
-  personCloudCreateCommandSchema,
+  personCloudCreateWireSchema,
   personCloudCreateKind,
   personCloudCreateSchema,
 } from "@/domain/trip/tripPersonCloudCreate";
@@ -229,7 +229,7 @@ export async function getNormalTripQueueActivity(
   const consideredReadbacks = new Set<string>();
   for (const selected of parentRows) {
     const kind = serverParentQueueKind(selected);
-    if (selected.failure_category === "AUTH" || !kind) continue;
+    if (selected.failure_category === "AUTH" || selected.status === "CONFLICT" || !kind) continue;
     let op = selected;
     if (kind === "readback" || (kind === "metadata" && selected.status === "COMPLETED")) {
       if (consideredReadbacks.has(selected.trip_id)) continue;
@@ -268,7 +268,7 @@ export async function getNormalTripQueueActivity(
     }
     if (op.dependency_operation_id) {
       const person = kind === "person"
-        ? personCloudCreateCommandSchema.parse(JSON.parse(op.payload_json))
+        ? personCloudCreateWireSchema.parse(JSON.parse(op.payload_json))
         : null;
       if (person?.version === 2) {
         if (!(await hasAcceptedPersonQueueDependency(

@@ -254,3 +254,23 @@ it("held port retains the receipt binding guard", async () => {
   ).rejects.toMatchObject({ code: "PERSON_RECEIPT_MISSING" });
   expect(f.lease.retire).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["PCA01", 409, "PERSON_CREATE_EPOCH_CHANGED"],
+  ["PCA02", 409, "PERSON_CREATE_OPERATION_REUSED"],
+  ["PCA03", 409, "PERSON_CREATE_IDENTITY_EXISTS"],
+  ["55P03", 503, "PERSON_CREATE_BUSY"],
+  ["40001", 503, "PERSON_CREATE_UNAVAILABLE"],
+  ["42883", 503, "PERSON_CREATE_V3_CLOSED"],
+] as const)("classifies v3 SQLSTATE %s independently of v2 stale", async (code, status, publicCode) => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = { ...common, version: 3 as const, expectedEpoch: randomUUID() };
+  const port = createTripPersonCloudCreatePgPort({
+    withLease: async (work) => work(f.lease),
+  }, { existingOwnerV2: true });
+  f.fail(code);
+  await expect(port.additive!.create(f.actor, request)).rejects.toMatchObject({ status, code: publicCode });
+  expect(f.query).toHaveBeenCalledWith("ROLLBACK");
+  expect(f.query).not.toHaveBeenCalledWith("COMMIT");
+});

@@ -18,6 +18,9 @@ const qa = vi.hoisted(() => {
     revoked: new Set<string>(),
     listen: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
     createRecovery: vi.fn(),
+    createSubmission: vi.fn(),
+    createLocalSubmission: vi.fn(),
+    retainImport: vi.fn(),
   };
 });
 function scheduleEffect(callback: () => (() => void) | undefined, values?: unknown[]) {
@@ -74,7 +77,15 @@ vi.mock("@/native/capturePicker", () => ({ pickCaptureMaterial: vi.fn() }));
 vi.mock("./CaptureActivity", () => ({ CaptureActivity: "Activity", captureJobTitle: vi.fn() }));
 vi.mock("./CaptureComposer", () => ({ CaptureComposer: "Composer" }));
 vi.mock("./CaptureProgress", () => ({ CaptureProgress: "Progress" }));
-vi.mock("@/data/operations/defaultCaptureSubmission", () => ({ reopenDefaultCaptureJob: qa.reopen, createDefaultCaptureRecoveryAction: qa.createRecovery }));
+vi.mock("@/data/operations/defaultCaptureSubmission", () => ({
+  reopenDefaultCaptureJob: qa.reopen,
+  createDefaultCaptureRecoveryAction: qa.createRecovery,
+  createDefaultCaptureSubmissionSession: qa.createSubmission,
+  createLocalCaptureSubmissionSession: qa.createLocalSubmission,
+}));
+vi.mock("@/data/repositories/importSubmissionRepository", () => ({
+  retainImportSubmission: qa.retainImport,
+}));
 
 function render(props: Parameters<typeof CaptureContent>[0]) {
   qa.indexes = { ref: 0, state: 0, effect: 0, memo: 0 };
@@ -90,6 +101,10 @@ afterEach(() => {
   qa.memos.length = 0;
   qa.reopen.mockReset();
   qa.createRecovery.mockReset();
+  qa.createSubmission.mockReset();
+  qa.createLocalSubmission.mockReset();
+  qa.retainImport.mockReset();
+  vi.unstubAllEnvs();
   qa.revoked.clear();
 });
 
@@ -253,4 +268,43 @@ it("keeps a cold-reopened denied Trip history closed from its first qualified re
   await vi.waitFor(() => expect(render(props).props.content.props.accessibilityRole).toBe("alert"));
   expect(qa.reopen).toHaveBeenCalledExactlyOnceWith(jobId);
   expect(qa.createRecovery).not.toHaveBeenCalled();
+});
+
+
+it.each([false, true])("only ordinary fresh Capture waits for a durable owner pin (localOnly %s)", async (localOnly) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const accountId = "account-a", tripId = "trip-a";
+  const staging = createCaptureStaging(vi.fn(), () => true, { accountId, tripPrior: tripId });
+  const model = {
+    batch: { accountId, jobId: "fresh-job", batchId: "fresh-batch", context: { tripPrior: { id: tripId } } },
+    allInputsAccepted: true,
+    inputs: [],
+  };
+  const submit = vi.fn(async (_roster: unknown, progress: (value: typeof model) => void) => {
+    progress(model);
+    return model;
+  });
+  qa.createSubmission.mockResolvedValue({ submit });
+  qa.createLocalSubmission.mockResolvedValue({ submit });
+  let retained!: () => void;
+  qa.retainImport.mockImplementation(() => new Promise<void>((resolve) => { retained = resolve; }));
+  const props = {
+    accountId, tripPrior: tripId, draftStaging: staging, isCurrent: () => true,
+    onCancel: vi.fn(), hostedComposer: true, validateTripPrior: async () => true,
+    ...(localOnly && { localScope: { accountId, generation: getAccountGeneration() } }),
+  };
+  render(props).props.onText("source");
+  render(props).props.onSubmit();
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  if (localOnly) {
+    expect(qa.createSubmission).not.toHaveBeenCalled();
+    expect(qa.createLocalSubmission).toHaveBeenCalledOnce();
+    expect(qa.retainImport).not.toHaveBeenCalled();
+  } else {
+    expect(qa.createLocalSubmission).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(qa.retainImport).toHaveBeenCalledExactlyOnceWith(model, "LOCAL_FIRST"));
+    expect(render(props).props.content.props.model).toBeNull();
+    retained();
+  }
+  await vi.waitFor(() => expect(render(props).props.content.props.model).toEqual(model));
 });

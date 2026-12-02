@@ -664,6 +664,13 @@ plain, and unknown failures remain retryable. Only current allow-listed validati
 permission codes are terminal/actionable; 401 pauses auth and 409 enters conflict.
 Retrying an attempted CREATE reuses its original body and idempotency key.
 
+The authenticated Ledger operation read supports
+`GET /v2/trips/:tripId/ledger/operations/:idempotencyKey?kind=PERSONAL_PAYMENT&targetId=:paymentId`.
+It requires current Trip/Ledger read access and reads an exact Account, Trip,
+key and payment target. A confirmed immutable snapshot includes the original
+request digest and payment revision. The response omits current FX projections.
+An absent or incomplete journal returns `UNKNOWN`.
+
 Personal Payment create/update requests carry `economicDate`; Backend responses
 also expose nullable `economicDateSource = EXPLICIT | LEGACY_DERIVED_UTC`.
 Deprecated

@@ -1,3 +1,5 @@
+import { withAccountApplyGate } from "@/data/auth/accountRequestContext";
+import { sameExpenseValue } from "@/domain/ledger/expenseIntent";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type {
   LedgerExpense,
@@ -30,6 +32,9 @@ import {
 import type { SyncOperation } from "./syncOperationRepository";
 
 export type LedgerExpenseCreateTransport = {
+  readTypedOperation?: ReturnType<
+    typeof import("./ledgerExpenseMutationTransport").createLedgerExpenseMutationTransport
+  >["readTypedOperation"];
   executeCommand?: ReturnType<
     typeof import("./ledgerExpenseMutationTransport").createLedgerExpenseMutationTransport
   >["executeCommand"];
@@ -184,6 +189,7 @@ export function createLedgerExpenseSyncWorker(
         throw new Error("Ledger Expense worker received an unsupported operation.");
       }
 
+      const generation = getAccountGeneration();
       const expense = await repository.getExpense(operation.entityId);
       if (!expense) throw new Error("Ledger expense is missing from local storage.");
       if (
@@ -193,7 +199,6 @@ export function createLedgerExpenseSyncWorker(
         throw new Error("Ledger expense has an unresolved conflict.");
       }
 
-      const generation = getAccountGeneration();
       const assertAccount = () => {
         if (generation !== getAccountGeneration())
           throw new ApiClientError(
@@ -203,12 +208,17 @@ export function createLedgerExpenseSyncWorker(
             "AUTH_REQUIRED",
           );
       };
-      operation = await repository.bindOperation(operation, !!transport.executeCommand);
+      const apply = <T>(task: () => Promise<T>) => withAccountApplyGate(async () => {
+        assertAccount();
+        return task();
+      });
+      const bound = await apply(() => repository.bindOperation(operation, !!transport.executeCommand));
+      operation = bound;
       assertAccount();
       const typedResolution =
         operation.operationType === "LEDGER_RESOLVE_EXPENSE_CONFLICT" &&
         JSON.parse(operation.payloadJson).contractVersion === 2;
-      if (!typedResolution) await repository.markExpenseSyncing(expense.id);
+      if (!typedResolution) await apply(() => repository.markExpenseSyncing(expense.id));
       try {
         if (operation.operationType === "LEDGER_RESOLVE_EXPENSE_CONFLICT") {
           if (!collaboration)
@@ -247,20 +257,69 @@ export function createLedgerExpenseSyncWorker(
           );
           if (command.envelope.patchOrIntent.type !== "CREATE" && !expense.serverId)
             throw new SyncDependencyError("Expense CREATE must be confirmed first.");
-          const response = await transport.executeCommand({
-            journeyId: expense.journeyId,
-            serverId: expense.serverId,
-            command,
-          });
-          assertAccount();
-          if (!response.receipt)
-            throw new Error("Typed Expense response has no server receipt.");
-          await repository.confirmExpenseOperation(
-            operation.id,
-            response.entity,
-            response.receipt.disposition,
-            response.receipt,
-          );
+          const expected = command.envelope;
+          if (
+            operation.tripId !== expense.journeyId ||
+            expected.commandId !== operation.id ||
+            expected.idempotencyKey !== operation.idempotencyKey
+          ) throw new Error("Expense envelope does not match the original operation.");
+          const scope = { accountId: operation.ownerUserId, tripId: expense.journeyId, generation };
+          let response;
+          if (bound.readOriginalReceipt || operation.attemptCount > 0) {
+            if (!transport.readTypedOperation)
+              throw new Error("Original Expense receipt reader is unavailable.");
+            const result = await transport.readTypedOperation({
+              scope,
+              idempotencyKey: operation.idempotencyKey,
+              targetId: expense.serverId,
+              valuation: expected.patchOrIntent.type === "APPLY_VALUATION",
+            });
+            assertAccount();
+            if (
+              result.actorAccountId !== scope.accountId ||
+              result.tripId !== scope.tripId ||
+              result.operationId !== operation.idempotencyKey
+            ) throw new Error("Expense receipt query does not match the original operation.");
+            if (result.state === "UNKNOWN")
+              throw new Error("Original Expense result is unknown.");
+            if (result.state === "REJECTED") {
+              const rejection = result.receipt.responseBody;
+              if (
+                !sameExpenseValue(rejection.error.envelope, expected) ||
+                rejection.error.current.journeyId !== scope.tripId ||
+                rejection.error.expenseId !== rejection.error.current.id ||
+                (expense.serverId && rejection.error.expenseId !== expense.serverId)
+              ) throw new Error("Expense rejection does not match the original operation.");
+              throw new ApiClientError(
+                "The original Expense remains conflicted.", "http", 409, "REVISION_CONFLICT",
+                rejection,
+              );
+            }
+            response = result.receipt;
+          } else {
+            response = await transport.executeCommand({
+              journeyId: scope.tripId,
+              serverId: expense.serverId,
+              command,
+              scope,
+            });
+          }
+          const receipt = response.receipt;
+          if (
+            !receipt ||
+            receipt.operationId !== operation.id ||
+            receipt.commandId !== expected.commandId ||
+            receipt.idempotencyKey !== expected.idempotencyKey ||
+            receipt.intentSequence !== expected.intentSequence ||
+            receipt.commandType !== expected.patchOrIntent.type ||
+            receipt.expenseId !== response.entity.id ||
+            response.entity.journeyId !== scope.tripId ||
+            response.entity.revision !== receipt.canonicalRevision ||
+            (expense.serverId && receipt.expenseId !== expense.serverId)
+          ) throw new Error("Typed Expense response does not match the original operation.");
+          await apply(() => repository.confirmExpenseOperation(
+            operation.id, response.entity, receipt.disposition, receipt,
+          ));
         } else if (operation.operationType === "LEDGER_APPLY_VALUATION") {
           if (!transport.applyValuation)
             throw new Error("Valuation transport is missing.");
@@ -332,7 +391,7 @@ export function createLedgerExpenseSyncWorker(
             await repository.markExpenseConflict(expense.id);
             throw new SyncConflictError("Ledger conflict response was incomplete.");
           }
-          await collaboration.recordConflict(expense.id, operation, parsed.data);
+          await apply(() => collaboration.recordConflict(expense.id, operation, parsed.data));
           throw new SyncConflictError("Ledger expense has an unresolved conflict.");
         }
         if (error instanceof LedgerRevisionConflictError) {
@@ -343,9 +402,9 @@ export function createLedgerExpenseSyncWorker(
         if (typedResolution) throw normalized;
         const failure = syncFailureClass(normalized);
         if (failure === "retryable" || failure === "auth" || failure === "dependency") {
-          await repository.markExpensePending?.(expense.id, operation.operationType);
+          await apply(async () => repository.markExpensePending?.(expense.id, operation.operationType));
         } else {
-          await repository.markExpenseFailed(expense.id);
+          await apply(() => repository.markExpenseFailed(expense.id));
         }
         throw normalized;
       }

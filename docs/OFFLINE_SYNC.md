@@ -282,6 +282,15 @@ RESTORE, and evidence that require that identity remain dependency-blocked meanw
 
 Use server versions or revisions for syncable objects. Each mutation includes the base version known at edit time. Backend returns accepted version or conflict payload.
 
+A Personal Payment write retains its observed base revision. A queued follow-up
+to an unsynced edit of the same payment can take its base from that predecessor's
+exact accepted receipt. The worker binds the first outbound payload in the
+existing queue row before sending it. On restart or loss of acknowledgment, it
+queries that operation's original key and checks the returned request digest.
+Legacy attempted rows use lookup only when their original intent can be matched.
+An unavailable receipt leaves the original operation unresolved while independent
+payments continue.
+
 ## App Restart
 
 On app launch:

@@ -11,6 +11,7 @@ import {
   economicDateEvidenceResponseSchema,
   resolveLedgerExpenseConflictRequestSchema,
   expenseCommandRequestSchema,
+  expenseTypedOperationReadSchema,
   expenseConflictChainResponseSchema,
   expenseConflictChainResolutionRequestSchema,
   expenseConflictChainResolutionResponseSchema,
@@ -25,6 +26,7 @@ import {
   type LedgerCorrectionActionRequest,
   type ResolveLedgerExpenseConflictRequest,
 } from "@/data/api/ledgerMutationContracts";
+import { assertAccountRequestContext, type AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { readLocalSession } from "@/data/auth/authRepository";
 
 type Dependencies = {
@@ -46,9 +48,9 @@ function configuredResponseLoss() {
   return true;
 }
 
-async function client(dependencies: Dependencies) {
+async function client(dependencies: Dependencies, context?: AccountRequestContext) {
   if (!dependencies.readSession && !dependencies.createClient)
-    return createAuthenticatedApiClient();
+    return createAuthenticatedApiClient({}, undefined, context);
   const session = await (dependencies.readSession ?? readLocalSession)();
   if (!session?.accessToken)
     throw new ApiClientError(
@@ -57,6 +59,8 @@ async function client(dependencies: Dependencies) {
       401,
       "AUTH_REQUIRED",
     );
+  if (context)
+    await assertAccountRequestContext(context, async () => session.identity?.userId ?? "");
   return (
     dependencies.createClient ?? ((token) => createApiClient({ accessToken: token }))
   )(session.accessToken);
@@ -70,12 +74,35 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
         expenseConflictChainResponseSchema,
       );
     },
+    async readTypedOperation(input: {
+      scope: AccountRequestContext;
+      idempotencyKey: string;
+      targetId: string | null;
+      valuation: boolean;
+    }) {
+      const key = encodeURIComponent(input.idempotencyKey);
+      const kind = input.valuation ? "VALUATION" : "EXPENSE";
+      const target = input.targetId ? `&targetId=${encodeURIComponent(input.targetId)}` : "";
+      try {
+        return await (await client(dependencies, input.scope)).get(
+          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=${kind}${target}`,
+          expenseTypedOperationReadSchema,
+        );
+      } catch (error) {
+        if (error instanceof ApiClientError && error.status === 403)
+          throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
+        throw error;
+      }
+    },
     async executeCommand(input: {
       journeyId: string;
       serverId: string | null;
       command: ExpenseCommandRequest;
+      scope?: AccountRequestContext;
     }) {
-      const api = await client(dependencies);
+      if (input.scope && input.scope.tripId !== input.journeyId)
+        throw new Error("Expense command does not match the captured Trip.");
+      const api = await client(dependencies, input.scope);
       const body = expenseCommandRequestSchema.parse(input.command);
       const type = body.envelope.patchOrIntent.type;
       const path = `/v2/trips/${input.journeyId}/expenses${type === "CREATE" ? "" : `/${input.serverId}`}${type === "RESTORE" ? "/restore" : type === "APPLY_VALUATION" ? "/valuations" : ""}`;

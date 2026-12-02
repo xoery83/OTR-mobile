@@ -312,6 +312,26 @@ export async function loadDevTripCreateRuntime(
     };
     const tripPersonCloudCreatePort: TripPersonCloudCreatePort = {
       ...(person.existingOwnerV2 === true ? { existingOwnerV2: true } : {}),
+      ...(person.additive ? { additive: {
+        async available() {
+          guard();
+          const available = await person.additive!.available();
+          guard();
+          return available;
+        },
+        async create(actor, request) {
+          guard();
+          const result = await person.additive!.create(actor, request);
+          guard();
+          return result;
+        },
+        async receipt(actor, trip, operation) {
+          guard();
+          const result = await person.additive!.receipt(actor, trip, operation);
+          guard();
+          return result;
+        },
+      } } : {}),
       async create(actor, request) {
         guard();
         const result = await person.create(actor, request);

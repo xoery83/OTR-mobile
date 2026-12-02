@@ -2,7 +2,7 @@ import type { CoreInstructionParentScope } from "@/domain/trip/tripCoreInstructi
 import {
   personCloudCreateKind,
   personCloudCreateSchema,
-  personCloudCreateCommandSchema,
+  personCloudCreateWireSchema,
 } from "@/domain/trip/tripPersonCloudCreate";
 import type * as SQLite from "expo-sqlite";
 import { z } from "zod";
@@ -55,13 +55,22 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
  WHERE op.owner_user_id=? AND (
    (op.created_at>=? AND trip.id IS NULL)
    OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE'
-     AND CASE WHEN json_valid(op.payload_json) THEN json_extract(op.payload_json,'$.version')=2 ELSE 0 END)
+     AND CASE WHEN json_valid(op.payload_json) THEN json_extract(op.payload_json,'$.version') IN (2,3) ELSE 0 END)
  )
+ AND NOT EXISTS(SELECT 1 FROM trip_core_scopes authority
+   WHERE authority.account_id=op.owner_user_id AND authority.trip_id=op.trip_id AND authority.revoked=1)
  AND ((op.entity_type='TRIP' AND op.operation_type='UPDATE_TRIP_METADATA')
  OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE')
  OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK'))
  AND (op.status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING')
- OR (op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED'))
+ OR (op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED')
+ OR (op.operation_type='TRIP_PERSON_CLOUD_CREATE' AND op.status='CONFLICT'
+   AND op.last_error_code='PERSON_CREATE_STALE' AND op.last_attempt_at IS NOT NULL
+   AND CASE WHEN json_valid(op.payload_json) THEN json_extract(op.payload_json,'$.version')=2 ELSE 0 END
+   AND NOT EXISTS(SELECT 1 FROM sync_operations successor WHERE successor.owner_user_id=op.owner_user_id
+     AND successor.trip_id=op.trip_id AND successor.entity_type=op.entity_type
+     AND successor.entity_id=op.entity_id AND successor.operation_type=op.operation_type
+     AND CASE WHEN json_valid(successor.payload_json) THEN json_extract(successor.payload_json,'$.version')=3 ELSE 0 END)))
  ORDER BY CASE WHEN op.status='COMPLETED' OR op.operation_type='TRIP_NORMAL_READBACK' THEN 1 ELSE 0 END,
    op.created_at,op.id`;
 export function serverParentQueueKind(
@@ -99,7 +108,7 @@ export function serverParentQueueKind(
       operation.entity_type === "TRIP_PERSON" &&
       operation.operation_type === personCloudCreateKind
     ) {
-      const person = personCloudCreateCommandSchema.parse(raw);
+      const person = personCloudCreateWireSchema.parse(raw);
       return person.operationId === operation.id &&
         person.tripId === operation.trip_id &&
         person.personId === operation.entity_id
@@ -138,6 +147,8 @@ export const cloudSourceP1QueueSql = `SELECT op.*,intent.state AS intent_state F
                AND json_extract(intent.canonical_intent_text,'$.target.kind')='DOCUMENT')
            ELSE 0 END
        )
+       AND NOT EXISTS(SELECT 1 FROM trip_core_scopes authority
+         WHERE authority.account_id=op.owner_user_id AND authority.trip_id=op.trip_id AND authority.revoked=1)
        AND op.entity_type='TRIP_CORE_V2' AND op.operation_type='CORE_V2_COMMAND'
        AND op.status NOT IN ('FAILED','CONFLICT') AND (op.status<>'COMPLETED' OR (intent.state='APPLIED' AND intent.reconciled_revision IS NULL))
        ORDER BY op.created_at,op.id`;
@@ -305,7 +316,7 @@ type Deps = {
   runMetadata(target: TripCreateTarget): Promise<unknown>;
   /** Existing Core worker must still enforce capabilities, Actor, Person and receipt contracts. */
   runP1(target: TripCreateTarget): Promise<unknown>;
-  runPerson(target: TripCreateTarget): Promise<unknown>;
+  runPerson(target: TripCreateTarget & { reconcileRejected?: true }): Promise<unknown>;
   isManualItem(
     tripId: string,
     itemId: string,
@@ -337,6 +348,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       `SELECT op.* FROM local_trip_containers trip JOIN sync_operations op
        ON op.id=trip.create_operation_id AND op.owner_user_id=trip.account_id AND op.trip_id=trip.id
        WHERE trip.account_id=? AND trip.created_at>=? AND op.entity_type='TRIP' AND op.operation_type='CREATE_TRIP'
+       AND NOT EXISTS(SELECT 1 FROM trip_core_scopes authority
+         WHERE authority.account_id=trip.account_id AND authority.trip_id=trip.id AND authority.revoked=1)
        ORDER BY trip.created_at,trip.id`,
       scope.accountId,
       adopted.newTripsFrom,
@@ -576,14 +589,18 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
     const recoveredParents = new Set<string>();
     for (const operation of parentRows) {
       const kind = serverParentQueueKind(operation);
-      if (!kind || !operationCanRun(operation)) continue;
+      if (!kind || revokedTrips.has(operation.trip_id)) continue;
+      // Readback can restore an earlier accepted base after a later write fails.
+      const readOnly = kind === "readback" || (kind === "metadata" && operation.status === "COMPLETED");
+      if (!readOnly && !operationCanRun(operation)) continue;
       try {
         const target = {
           accountId: scope.accountId,
           tripId: operation.trip_id,
           operationId: operation.id,
         };
-        if (kind === "person") await deps.runPerson(target);
+        if (kind === "person") await deps.runPerson(operation.status === "CONFLICT"
+          ? { ...target, reconcileRejected: true } : target);
         else if (kind === "metadata" && operation.status !== "COMPLETED")
           await deps.runMetadata(target);
         await guard();

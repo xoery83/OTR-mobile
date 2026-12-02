@@ -227,7 +227,16 @@ async function main() {
   async function sync() {
     return createSyncEngine(
       createSyncOperationRepository(api, activeUser),
-      createLedgerPersonalPaymentSyncWorker(repository, transport as never),
+      createLedgerPersonalPaymentSyncWorker(
+        repository,
+        (scope) => {
+          assert.equal(scope.tripId, tripId);
+          assert.equal(scope.accountId, users[active.role]);
+          return transport as never;
+        },
+        activeUser,
+        api,
+      ),
       undefined,
       (operation) => operation.entityType === "ledger_personal_payment",
     ).run("AUTHENTICATED_ONLINE");

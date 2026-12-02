@@ -3094,6 +3094,7 @@ export function createDevBackendHandler({
             coreConnection?.read,
             tripPersonCloudCreatePort?.existingOwnerV2,
             coreConnection?.memberAccess ? true : undefined,
+            tripPersonCloudCreatePort?.additive?.available,
           );
         });
       } else if (/^\/v2\/trips\/[^/]+\/items(?:\/[^/]+(?:\/lifecycle)?)?$/.test(url.pathname)) {

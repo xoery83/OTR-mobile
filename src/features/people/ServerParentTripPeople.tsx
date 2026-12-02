@@ -9,6 +9,7 @@ import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import {
   readServerParentPeopleContext,
+  saveExistingTripTravelerLocally,
   saveServerParentTripTraveler,
   saveLocalCreatorTripTraveler,
 } from "@/data/repositories/tripPersonCloudCreateRepository";
@@ -74,17 +75,22 @@ export function useServerParentTripPeople({
           throw Error("PEOPLE_CONTEXT_CHANGED");
         const origin = scope;
         const owner = actorId;
-        const result = localCreator
+        const members = latest.current.current?.members;
+        const authored = await saveExistingTripTravelerLocally(origin, input,
+          members?.state === "AVAILABLE" ? members.existingTravelerAuthority : undefined);
+        if (!authored && !isCurrent(origin, owner, qualificationKey))
+          throw Error("PEOPLE_CONTEXT_CHANGED");
+        const result = authored ?? (localCreator
           ? await saveLocalCreatorTripTraveler(origin, input)
           : await saveServerParentTripTraveler(origin, input, async () => {
             if (!isCurrent(origin, owner, qualificationKey))
               throw Error("PEOPLE_CONTEXT_CHANGED");
-            const proof = await readServerParentPeopleContext(origin);
+            const proof = await readServerParentPeopleContext(origin, true);
             if (!isCurrent(origin, owner, qualificationKey) ||
                 !sameContext(proof.context, origin) || proof.ownerPersonId !== owner)
               throw Error("PEOPLE_CONTEXT_CHANGED");
             return proof;
-          });
+          }, true));
         if (!isCurrent(origin, owner))
           throw Error("PEOPLE_CONTEXT_CHANGED");
         if (latest.current.actorId !== owner) return;

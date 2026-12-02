@@ -296,6 +296,22 @@ export async function bootstrapUniversalTask(input: {
       return input.db.withImmediateTransactionAsync(async () => {
         if (await readProtectedMixedBReservation(input.db, t.import_id, t.task_id))
           throw Error("MIXED_B_TASK_OUTCOME_UNQUALIFIED");
+        // A prior V3 intake owns this batch. An already recorded Legacy Task can
+        // still be read or recovered through its original ID.
+        if (
+          t.stage === "INTERPRETATION" &&
+          t.consumer_id === "import" &&
+          t.schema_id === "UNIVERSAL_IMPORT_V1" &&
+          await input.db.getFirstAsync(
+            `SELECT 1 FROM universal_material_intake
+             WHERE account_id=? AND trip_id=? AND batch_id=?
+               AND v3_manifest_json IS NOT NULL AND v3_accepted_at IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM intelligence_continuations WHERE account_id=? AND task_id=?
+               )`,
+            t.account_id, t.trip_id, t.import_id, t.account_id, t.task_id,
+          )
+        ) throw Error("UNIVERSAL_BATCH_OWNER_BOUND");
         await work();
       });
     },

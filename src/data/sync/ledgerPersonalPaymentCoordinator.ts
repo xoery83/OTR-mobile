@@ -24,7 +24,9 @@ export async function runLedgerPersonalPaymentSync(
     createSyncOperationRepository(database, requireActiveUserId),
     createLedgerPersonalPaymentSyncWorker(
       createLedgerPersonalPaymentRepository(database, requireActiveUserId),
-      createLedgerPersonalPaymentTransport(),
+      (scope) => createLedgerPersonalPaymentTransport({}, scope),
+      requireActiveUserId,
+      database,
     ),
     undefined,
     (operation) =>

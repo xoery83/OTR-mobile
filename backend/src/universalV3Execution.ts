@@ -134,6 +134,8 @@ export function createUniversalV3Execution(deps: {
     const owner = await current(scope, request);
     const value = await snapshot(owner);
     if (!value) {
+      // An old V3 intake cannot shadow an exact retained Legacy Task.
+      if (await deps.intake.hasLegacyTask(scope)) return null;
       const intake = await deps.intake.read(scope);
       if (!intake) return null;
       return intake.missingFiles.length
@@ -214,6 +216,8 @@ export function createUniversalV3Execution(deps: {
       const previous = await snapshot(owner);
       if (previous?.attempts.length || previous?.task.work_disposition === "PUBLISHED")
         return;
+      // A batch retained before the intake fence may already have a Legacy Task.
+      if (await deps.intake.hasLegacyTask(scope)) return;
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;

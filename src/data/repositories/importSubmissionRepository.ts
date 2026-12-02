@@ -3,6 +3,13 @@ import { Directory, File, Paths } from "expo-file-system";
 import { z } from "zod";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
 import { requireAdoptedUserId } from "../auth/authRepository";
+import { getAccountGeneration } from "../auth/accountGeneration";
+import {
+  assertAccountRequestContext,
+  assertAccountRequestGeneration,
+  withAccountApplyGate,
+  type AccountScope,
+} from "../auth/accountRequestContext";
 import { universalV3Candidate } from "../api/universalV3Contracts";
 
 const decision = z.discriminatedUnion("action", [
@@ -19,6 +26,7 @@ const submissionFields = {
   batchId: z.uuid(),
   confirmBeforeSave: z.boolean(),
   confirmed: z.boolean(),
+  analysisOwner: z.literal("LOCAL_FIRST").optional(),
   resolutions: z
     .record(
       z.uuid(),
@@ -157,8 +165,13 @@ export function createScopedImportSubmissionReader(
     },
   };
 }
-async function createImportSubmission(model: CaptureJobReadModel) {
+async function createImportSubmission(
+  model: CaptureJobReadModel,
+  account: AccountScope,
+  analysisOwner?: ImportSubmission["analysisOwner"],
+) {
   const prior = await readImportSubmission(model);
+  assertAccountRequestGeneration(account);
   if (prior) return prior;
   const { scope, directory, file } = await location(model);
   const confirmBeforeSave = importConfirmBeforeSave();
@@ -166,8 +179,10 @@ async function createImportSubmission(model: CaptureJobReadModel) {
     ...scope,
     version: 2,
     confirmBeforeSave,
+    analysisOwner,
     confirmed: !confirmBeforeSave,
   });
+  assertAccountRequestGeneration(account);
   directory.create({ idempotent: true, intermediates: true });
   const pending = new File(directory, `${scope.batchId}.pending`);
   try {
@@ -189,6 +204,7 @@ async function createImportSubmission(model: CaptureJobReadModel) {
 async function editImportSubmission(
   model: CaptureJobReadModel,
   edit: (prior: ImportSubmission) => ImportSubmission,
+  account: AccountScope,
 ) {
   const { file, directory } = await location(model);
   const prior = await readImportSubmission(model);
@@ -200,10 +216,12 @@ async function editImportSubmission(
     next.batchId !== prior.batchId ||
     next.confirmBeforeSave !== prior.confirmBeforeSave ||
     next.version !== prior.version ||
+    next.analysisOwner !== prior.analysisOwner ||
     (prior.confirmed && !next.confirmed)
   )
     throw Error("IMPORT_SUBMISSION_SCOPE");
-  // Synchronous native replacement has no await between read and write; serialize edits in this JS instance.
+  assertAccountRequestGeneration(account);
+  // Synchronous native replacement has no await after the generation check.
   const pending = new File(directory, `${prior.batchId}.pending`);
   pending.create({ overwrite: true });
   pending.write(JSON.stringify(next));
@@ -214,8 +232,18 @@ async function editImportSubmission(
 }
 
 let mutation = Promise.resolve();
-function queueImportSubmissionMutation(change: () => Promise<ImportSubmission>) {
-  const result = mutation.then(change);
+function queueImportSubmissionMutation(
+  model: CaptureJobReadModel,
+  change: (account: AccountScope) => Promise<ImportSubmission>,
+) {
+  const account = Object.freeze({
+    accountId: model.batch.accountId,
+    generation: getAccountGeneration(),
+  });
+  const result = mutation.then(() => withAccountApplyGate(async () => {
+    await assertAccountRequestContext(account, requireAdoptedUserId);
+    return change(account);
+  }));
   mutation = result.then(
     () => undefined,
     () => undefined,
@@ -223,13 +251,16 @@ function queueImportSubmissionMutation(change: () => Promise<ImportSubmission>) 
   return result;
 }
 
-export function retainImportSubmission(model: CaptureJobReadModel) {
-  return queueImportSubmissionMutation(() => createImportSubmission(model));
+export function retainImportSubmission(
+  model: CaptureJobReadModel,
+  analysisOwner?: ImportSubmission["analysisOwner"],
+) {
+  return queueImportSubmissionMutation(model, (account) => createImportSubmission(model, account, analysisOwner));
 }
 
 export function updateImportSubmission(
   model: CaptureJobReadModel,
   edit: (prior: ImportSubmission) => ImportSubmission,
 ) {
-  return queueImportSubmissionMutation(() => editImportSubmission(model, edit));
+  return queueImportSubmissionMutation(model, (account) => editImportSubmission(model, edit, account));
 }
