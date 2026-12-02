@@ -151,7 +151,10 @@ vi.mock("@/ui/locale", () => ({
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/data/repositories/localManualFlightRepository", () => ({
-  readLocalManualFlightRepository: () => state.factory(),
+  readLocalManualFlightRepository: async () => ({
+    acceptedParticipantOptions: async () => null,
+    ...await state.factory(),
+  }),
 }));
 const props = {
   tripId: "trip-a",
@@ -433,13 +436,29 @@ it("does not submit old dates while a picker has an unconfirmed selection", asyn
   expect(node("tripCreate.saveItem").disabled).toBe(false);
 });
 
-it("keeps existing named-only participant choices when People retains an unnamed Actor", async () => {
+it("keeps the unnamed Actor in the legacy People roster", async () => {
   await ready(vi.fn());
   render();
   expect(node("SEGMENT_FIELDS").participantOptions).toEqual([
     { personId: "person-a", displayName: "Case A" },
+    { personId: "unnamed-actor", displayName: "  ", isCurrentActor: true },
   ]);
 });
+
+it.each([[[]], [[{ personId: "certified", displayName: "", isCurrentActor: true }]]])(
+  "uses the certified roster without supplementing it with cached People (%j)",
+  async (options) => {
+    state.factory.mockResolvedValue({
+      createDraft: vi.fn(async () => ({ itemId: "item-a" })),
+      acceptedParticipantOptions: vi.fn(async () => options),
+      save: vi.fn(),
+    });
+    render();
+    await flush();
+    render();
+    expect(node("SEGMENT_FIELDS").participantOptions).toEqual(options);
+  },
+);
 
 it("saves an explicit journey only after both original segments commit and retries only the failed leg", async () => {
   props.journeyMode = "CREATE";

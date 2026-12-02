@@ -29,6 +29,46 @@ type Core = Pick<
   ReturnType<typeof createTripCoreV2Repository>,
   "captureContext" | "acceptedSnapshot" | "manualReadSnapshot"
 >;
+export type ManualParticipantOption = {
+  personId: string;
+  displayName: string;
+  isCurrentActor?: boolean;
+};
+
+// Eligibility comes from the accepted Core roster or the proved local creator snapshot.
+export async function readManualParticipantOptionsWithinTransaction(
+  database: Pick<CoreDatabase, "getAllAsync">,
+  scope: Pick<AccountRequestContext, "accountId" | "tripId">,
+  snapshot: { actor: CoreActor; participatingPersonIds: readonly string[] },
+  certified: boolean,
+  provedUnlinkedLocalIds: readonly string[] = [],
+): Promise<ManualParticipantOption[]> {
+  const { actor } = snapshot;
+  if (!actor.active || actor.accountId !== scope.accountId || actor.tripId !== scope.tripId)
+    return [];
+  const rows = await database.getAllAsync<{
+    id: string;
+    display_name: string;
+    status: string;
+    participation_active: number | null;
+  }>(
+    "SELECT id,display_name,status,participation_active FROM ledger_members WHERE journey_id=? ORDER BY id",
+    actor.tripId,
+  );
+  const names = new Map(rows.map((row) => [row.id, row.display_name]));
+  const ids = certified
+    ? snapshot.participatingPersonIds
+    : rows.filter((row) => actor.personIds.includes(row.id) &&
+      (row.status === "local" || row.status === "linked" ||
+        (row.status === "unlinked" && row.participation_active === 1 &&
+          provedUnlinkedLocalIds.includes(row.id)))).map((row) => row.id);
+  return ids.map((personId) => ({
+    personId,
+    displayName: names.get(personId) ?? "",
+    ...(personId === actor.personId ? { isCurrentActor: true } : {}),
+  }));
+}
+
 // Internal owning seam: caller holds the Account gate and transaction; never UI authority.
 export async function readLocalManualSnapshotWithinTransaction(
   database: CoreDatabase,

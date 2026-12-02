@@ -699,6 +699,7 @@ async function acceptedPlanFixture(
   family: "P1" | "P3" | "P4" | "P6" = "P1",
   fileBacked = false,
   sourceTemporalProof: boolean | "named-civil" = false,
+  personParticipating = true,
 ) {
   const f = await fixture(true, fileBacked);
   const repo =
@@ -855,7 +856,7 @@ async function acceptedPlanFixture(
               person_id: personId,
               account_id: null,
               active: true,
-              participating: true,
+              participating: personParticipating,
               revision: 0,
             },
           ]
@@ -1097,30 +1098,52 @@ it("accepted P1 picker includes exact receipted unlinked Person without claiming
       .get(f.originalAccount, f.tripId, f.personId!),
   ).toEqual({ linked_account_id: null });
 });
-it("does not expose an inactive receipted Person as a P1 participant", async () => {
-  const f = await acceptedPlanFixture(false, true);
-  f.sql
-    .prepare("UPDATE ledger_members SET participation_active=0 WHERE id=?")
-    .run(f.personId!);
-  expect(
-    (await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions.some(
-      (p) => p.personId === f.personId,
-    ),
-  ).toBe(false);
+it("does not expose a non-participating Person even when the name cache says active", async () => {
+  const f = await acceptedPlanFixture(false, true, "P1", false, false, false);
+  expect(f.sql.prepare("SELECT participation_active FROM ledger_members WHERE id=?").get(f.personId!))
+    .toEqual({ participation_active: 1 });
+  expect((await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions)
+    .toEqual([expect.objectContaining({ isCurrentActor: true })]);
 });
 
-it("does not use an unlinked name without its completed owning Person receipt operation", async () => {
+it.each(["P1", "P3", "P6"] as const)(
+  "restores the accepted %s roster after a cold read without a completed local Person operation",
+  async (family) => {
+    const f = await acceptedPlanFixture(false, true, family, true);
+    f.sql.prepare("UPDATE sync_operations SET status='RETRYABLE' WHERE entity_type='TRIP_PERSON'").run();
+    f.reopenDatabase();
+    const repo = family === "P1" ? f.repo() : family === "P3"
+      ? createManualStayRepository(f.coreDatabase, f.identity, f.core)
+      : createManualItemRepository("P6", f.coreDatabase, f.identity, f.core);
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    expect(draft.fields.participation.mode).toBe("WHOLE_GROUP");
+    expect(draft.participantOptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ isCurrentActor: true }),
+      { personId: f.personId, displayName: "Accepted traveller" },
+    ]));
+    expect(draft.participantOptions).toHaveLength(2);
+    await repo.save(draft as never, {
+      ...draft.fields,
+      participation: { mode: "SELECTED_MEMBERS", people: [f.personId!], selfPersonId: null },
+    } as never);
+    expect((await f.core.pending(await f.core.captureContext(f.tripId)))[0].command)
+      .toMatchObject({ command: "SET_ITEM_PARTICIPATION", payload: { participation: { people: [f.personId] } } });
+  },
+);
+
+it("uses the same certified roster for the P2 editor when a certified traveller has no cached name", async () => {
   const f = await acceptedPlanFixture(false, true);
-  f.sql
-    .prepare(
-      "UPDATE sync_operations SET status='RETRYABLE' WHERE entity_type='TRIP_PERSON'",
-    )
-    .run();
-  expect(
-    (await f.repo().read(f.tripId, f.itemId, f.revision)).participantOptions.some(
-      (p) => p.personId === f.personId,
-    ),
-  ).toBe(false);
+  const { createLocalManualFlightRepository } = await import("./localManualFlightRepository");
+  const flights = createLocalManualFlightRepository(f.core, f.identity, undefined, {
+    database: f.coreDatabase, scope: () => null,
+  });
+  f.sql.prepare("DELETE FROM ledger_members WHERE id=?").run(f.personId!);
+  expect(await flights.acceptedParticipantOptions(f.tripId)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ isCurrentActor: true }),
+    { personId: f.personId, displayName: "" },
+  ]));
+  f.switchAccount();
+  expect(await flights.acceptedParticipantOptions(f.tripId)).toBeNull();
 });
 
 it("real civil move persists the same local P1 and a cancelled frozen attempt can re-read a fresh draft", async () => {

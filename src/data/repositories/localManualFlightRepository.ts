@@ -21,10 +21,15 @@ import type {
 import {
   captureAccountRequestContext,
   assertAccountRequestContext,
+  withAccountApplyGate,
 } from "../auth/accountRequestContext";
 import { requireActiveUserId } from "../auth/authRepository";
 import { readInitializedDatabase } from "../db/database";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
+import {
+  readManualParticipantOptionsWithinTransaction,
+  type ManualParticipantOption,
+} from "./tripLocalManualReadRepository";
 export type ManualFlightDraft = Readonly<{
   accountId: string;
   tripId: string;
@@ -148,6 +153,23 @@ export function createLocalManualFlightRepository(
     return { status: "LOCAL_COMMITTED", itemId: draft.itemId, receipt };
   }
   return {
+    async acceptedParticipantOptions(tripId: string): Promise<ManualParticipantOption[] | null> {
+      if (!formalOptions) return null;
+      const ctx = await core.captureContext(tripId);
+      return withAccountApplyGate(async () => {
+        let options: ManualParticipantOption[] | null = null;
+        await formalOptions.database.withTransactionAsync(async () => {
+          const accepted = await core.readAcceptedSnapshotWithinTransaction(ctx);
+          if (accepted)
+            options = await readManualParticipantOptionsWithinTransaction(
+              formalOptions.database, ctx, accepted, true,
+            );
+          await assertAccountRequestContext(ctx, account);
+        });
+        await assertAccountRequestContext(ctx, account);
+        return options;
+      });
+    },
     async journeyDraft(tripId: string, itemId?: string) {
       try {
         return (await formal?.journeyDraft(tripId, itemId)) ?? null;
