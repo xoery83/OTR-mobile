@@ -40,35 +40,36 @@ provider activation remain outside this acceptance. See
 
 ## Mission Control GitHub authentication
 
-Use the OTR SSH remote for delivery from fresh clones and worktrees. Worktrees
-of the canonical clone share its remote. A temporary clone must set its own
-remote before pushing.
+Use the existing SSH identity and OTR SSH endpoint for Git source operations.
+Keep existing Git identities and correctly configured remotes. A temporary
+checkout with no GitHub remote can use the explicit SSH URL. The expected SSH
+endpoint is `git@github.com:xoery83/OTR-mobile.git`. Check the effective push
+URL before sending a named development branch.
+
+Use Homebrew's `gh` for OTR pull requests, Ready status, reviews, CI and normal
+merges. For initial setup on this Mac, run:
 
 ```sh
-git remote get-url --push origin
-git remote set-url origin git@github.com:xoery83/OTR-mobile.git
-git remote get-url --push origin
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes git@github.com
-git push --set-upstream origin HEAD
+brew install gh
+gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+gh auth status --hostname github.com
 ```
 
-Set the URL only when the checkout's `origin` is meant to track OTR on GitHub.
-Keep an intentional local mirror remote until its purpose is complete. An
-explicit push URL overrides the ordinary remote URL. Confirm that the final
-push URL names the intended OTR repository before pushing. Reuse the existing
-Mac SSH identity under the authorized account. GitHub's authenticated
-greeting confirms identity even though the shell test exits with status 1.
-Use a named development branch for push and the normal GitHub pull request flow
-for integration with `main`.
+Use the repository owner's existing GitHub account and complete GitHub's
+one-time browser authorization. Confirm that `gh` uses macOS Keychain. Do
+not use plaintext credential storage, run `gh auth setup-git`, or pass
+tokens via environment variables, files or chat. Worktrees and agents under
+the same macOS login reuse the same credential. If Codex restricts GitHub
+network or Keychain access, use its normal shell permission path and verify
+the actual command again.
 
-If a push fails, check the actual transport and error. An HTTPS username error
-on a public clone can coexist with successful fetch and means the terminal
-could not supply HTTPS credentials. An SSH agent or network error inside a
-restricted runtime can require its normal approval path. GitHub authentication
-confirms identity only. Verify repository write access with a development
-branch push and check branch rules on GitHub. On a machine with GitHub CLI
-installed, `gh auth status` can check API access for PR operations. GitHub
-browser file uploads are outside the routine code delivery workflow.
+Use `--repo xoery83/OTR-mobile` to pin the target, including in temporary
+checkouts. Use `gh pr create`, `gh pr ready`, `gh pr review`, `gh pr checks`
+and `gh pr merge` for their corresponding operations. Check the exact head
+and required reviews and CI before a normal merge. Verify the resulting PR
+state and remote Main SHA. Browser automation and GitHub connectors are
+outside the routine workflow. Follow existing branch protection, review, CI
+and release authorization for all work.
 
 ## Installed And Verified
 
