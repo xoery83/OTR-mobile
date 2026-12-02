@@ -16,7 +16,7 @@ export type TripPerson = {
   personId: TripPersonId;
   displayName: string;
   /** Explicit local Person intent observation, never Account linkage or access. */
-  localState?: "LOCAL_PENDING" | "LOCAL_SYNC_BLOCKED";
+  localState?: "LOCAL_PENDING" | "LOCAL_SYNC_BLOCKED" | "LOCAL_SYNC_STALE";
   /** Last observed roster state, without exposing the linked Account. */
   connection?: "CONNECTED" | "NOT_CONNECTED";
   /** null describes unavailable lifecycle observation, not a business state. */

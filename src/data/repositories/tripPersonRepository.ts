@@ -60,9 +60,16 @@ export function createTripPersonRepository(
            m.participation_active AS participationActive,
            m.participation_revision AS participationRevision,
            m.status AS connection,
-           (SELECT CASE WHEN blocked.id IS NOT NULL THEN 'LOCAL_SYNC_BLOCKED' ELSE 'LOCAL_PENDING' END
+           (SELECT CASE
+              WHEN op.status='CONFLICT' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE'
+                AND op.last_error_code='PERSON_CREATE_STALE'
+                THEN 'LOCAL_SYNC_STALE'
+              WHEN blocked.id IS NOT NULL THEN 'LOCAL_SYNC_BLOCKED'
+              ELSE 'LOCAL_PENDING' END
             FROM sync_operations op LEFT JOIN blocked_operations blocked ON blocked.id=op.id
-            WHERE ${localPersonIntent} ORDER BY blocked.id IS NOT NULL DESC LIMIT 1) AS localState
+            WHERE ${localPersonIntent}
+            ORDER BY (blocked.id IS NULL AND op.status IN ('PENDING','PROCESSING','RETRYABLE','DEPENDENCY_BLOCKED')) DESC,
+              blocked.id IS NOT NULL DESC, op.created_at DESC, op.id DESC LIMIT 1) AS localState
          FROM ledger_members m
          WHERE m.journey_id = ?
            AND EXISTS (SELECT 1 FROM ledger_actor_context actor

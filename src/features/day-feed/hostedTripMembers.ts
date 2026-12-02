@@ -10,6 +10,7 @@ export type TripMembersProps = {
   onClose(): void;
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
   onInvitePerson?(personId: string): void;
+  onRecoverPerson?(personId: string, operationId: string, isCurrent: () => boolean): Promise<void>;
   memberManagement?: boolean;
 };
 

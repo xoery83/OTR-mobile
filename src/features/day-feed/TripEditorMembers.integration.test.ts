@@ -18,7 +18,7 @@ import {
 import type { Trip } from "@/domain/trip/types";
 import { UiText } from "@/ui/controls";
 import { UiFormRow } from "@/ui/forms";
-import { Modal } from "react-native";
+import { Alert, Modal } from "react-native";
 import { SheetHeader } from "@/components/SheetHeader";
 import { TripBasicEditor } from "./TripBasicEditor";
 import { TripMetadataFields } from "./TripMetadataFields";
@@ -529,4 +529,31 @@ it("updates open People actions from current Core management authority without g
   sync.callback?.({ accountId, journeyIds: [tripId], generation });
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledTimes(2));
   expect(onSetup.mock.calls[1][0].members).not.toHaveProperty("canManageTravelers");
+});
+
+
+it("asks for confirmation before recovering only the stale Person in People", async () => {
+  const personId = randomUUID();
+  const recover = vi.fn(async () => undefined);
+  vi.mocked(Alert.alert).mockClear();
+  const roster = nodes(TripMembersRoster({
+    members: { state: "AVAILABLE", people: [
+      { personId, displayName: "Hh", isCurrentActor: false, localState: "LOCAL_SYNC_STALE" },
+      { personId: randomUUID(), displayName: "Pending", isCurrentActor: false, localState: "LOCAL_PENDING" },
+      { personId: randomUUID(), displayName: "Blocked", isCurrentActor: false, localState: "LOCAL_SYNC_BLOCKED" },
+    ] },
+    onRecoverPerson: recover,
+  }));
+  const buttons = roster.filter(node => node.props.label === "tripMembers.recover");
+  expect(buttons).toHaveLength(1);
+  buttons[0].props.onPress();
+  expect(recover).not.toHaveBeenCalled();
+  const actions = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  expect(actions?.[0]?.style).toBe("cancel");
+  actions?.[1]?.onPress?.();
+  actions?.[1]?.onPress?.();
+  expect(recover).toHaveBeenCalledExactlyOnceWith(
+    personId, expect.stringMatching(/^[0-9a-f-]{36}$/), expect.any(Function),
+  );
+  await Promise.resolve();
 });

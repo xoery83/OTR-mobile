@@ -51,6 +51,7 @@ import {
 const rosterRead = vi.hoisted(() => vi.fn());
 const createClient = vi.hoisted(() => vi.fn());
 const refreshTrip = vi.hoisted(() => vi.fn());
+const coreCollection = vi.hoisted(() => vi.fn());
 const parentRead = vi.hoisted(() => vi.fn());
 const ensureActor = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../sync/ledgerReportingCoordinator", () => ({
@@ -58,6 +59,9 @@ vi.mock("../sync/ledgerReportingCoordinator", () => ({
 }));
 vi.mock("../api/authenticatedClient", () => ({
   createAuthenticatedApiClient: createClient,
+}));
+vi.mock("../api/tripCoreV2Transport", () => ({
+  createCoreV2Transport: () => ({ collection: coreCollection }),
 }));
 vi.mock("../sync/tripDownstreamCoordinator", () => ({ refreshTripFromCloud: refreshTrip }));
 vi.mock("../sync/tripCreateTransport", () => ({
@@ -79,6 +83,7 @@ afterEach(() => {
   rosterRead.mockReset().mockResolvedValue({});
   createClient.mockReset().mockReturnValue({ get: rosterRead });
   refreshTrip.mockReset();
+  coreCollection.mockReset();
   ensureActor.mockReset().mockResolvedValue(undefined);
   handles.splice(0).forEach((db) => db.close());
   folders.splice(0).forEach((p) => rmSync(p, { recursive: true }));
@@ -1833,4 +1838,113 @@ it("freezes the original server-parent Metadata operation before the asynchronou
   expect(JSON.parse(stored[0].payload_json as string).after.name).toBe(
     "Original submitted edit",
   );
+});
+
+async function staleTravelerFixture() {
+  const f = await serverParentFixture();
+  const input = f.authored("Existing local traveler");
+  const authority = (await f.core.acceptedSnapshot(f.scope))!;
+  const original = await f.repo.createForExistingTrip(f.scope, input, {
+    personId: f.parent.ownerPersonId,
+    certificate: authority.certificate,
+    retainedRole: null,
+    rosterPersonIds: [f.parent.ownerPersonId],
+  });
+  f.sql.prepare("UPDATE sync_operations SET status='CONFLICT',last_error_code='PERSON_CREATE_STALE',failure_category='CONFLICT' WHERE id=?")
+    .run(original.operationId);
+  const roster = {
+    actorAccountId: f.account,
+    tripId: f.trip,
+    complete: true,
+    existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "OWNER", participationActive: true }],
+  };
+  const next = await f.buildCollection(2);
+  coreCollection.mockResolvedValue(next);
+  const post = vi.fn();
+  createClient.mockReturnValue({ get: rosterRead, post });
+  rosterRead.mockImplementation(async (path: string) => {
+    if (path.endsWith(original.operationId))
+      throw new ApiClientError("Absent", "http", 404, "PERSON_CREATE_NOT_FOUND");
+    return roster;
+  });
+  const row = () => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(original.operationId);
+  return Object.assign(f, { original, roster, post, row });
+}
+
+it("recovers a stale v2 Create with one successor, retaining every original row and Person ID", async () => {
+  const f = await staleTravelerFixture();
+  const before = f.row();
+  const personBefore = f.sql.prepare("SELECT * FROM ledger_members WHERE id=?").get(f.original.personId);
+  const operationId = randomUUID();
+  const recover = () => f.repo.recoverStaleForExistingTrip(
+    f.scope, f.original.personId, operationId, () => true,
+  );
+  const successor = await recover();
+  expect(successor).toEqual({
+    ...f.original, operationId, expectedAccessRevision: 2,
+  });
+  expect(f.row()).toEqual(before);
+  expect(f.sql.prepare("SELECT * FROM ledger_members WHERE id=?").get(f.original.personId)).toEqual(personBefore);
+  expect(f.sql.prepare("SELECT status,dependency_operation_id FROM sync_operations WHERE id=?").get(operationId))
+    .toEqual({ status: "PENDING", dependency_operation_id: null });
+  const people = createTripPersonRepository(f.db, f.readAccount);
+  expect(await people.listTripPersons(f.trip)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ personId: f.original.personId, localState: "LOCAL_PENDING" }),
+  ]));
+  f.reopen();
+  expect(await recover()).toEqual(successor);
+  expect(f.row()).toEqual(before);
+  expect(rosterRead.mock.calls.map(([path]) => path)).toEqual([
+    `/v2/trips/${f.trip}/person-create-operations/${f.original.operationId}`,
+    `/v2/trips/${f.trip}/people`,
+  ]);
+  expect(f.post).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT count(*) n FROM sync_operations WHERE entity_id=?").get(f.original.personId)?.n).toBe(2);
+});
+
+it.each(["receipt present", "unknown lookup", "named in roster", "member", "closed sheet"] as const)(
+  "keeps a stale traveler unchanged when recovery sees %s",
+  async (kind) => {
+    const f = await staleTravelerFixture();
+    const operationId = randomUUID();
+    let live = true;
+    const notFound = new ApiClientError("Absent", "http", 404, "PERSON_CREATE_NOT_FOUND");
+    rosterRead.mockImplementation(async (path: string) => {
+      if (path.endsWith(f.original.operationId)) {
+        if (kind === "receipt present") return { request: f.original };
+        if (kind === "unknown lookup") throw new ApiClientError("Absent", "http", 404, "OTHER_CODE");
+        throw notFound;
+      }
+      if (kind === "closed sheet") live = false;
+      if (kind === "member") return { ...f.roster, people: [
+        { ...f.roster.people[0], role: "MEMBER" },
+      ] };
+      if (kind === "named in roster") return { ...f.roster, people: [
+        ...f.roster.people, { personId: f.original.personId },
+      ] };
+      return f.roster;
+    });
+    const before = f.row();
+    await expect(f.repo.recoverStaleForExistingTrip(
+      f.scope, f.original.personId, operationId, () => live,
+    )).rejects.toThrow();
+    expect(f.row()).toEqual(before);
+    expect(f.post).not.toHaveBeenCalled();
+    expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(operationId)).toBeUndefined();
+  },
+);
+
+
+it("receives two confirmations for the same original traveler but commits a single successor", async () => {
+  const f = await staleTravelerFixture();
+  const before = f.row();
+  const outcomes = await Promise.allSettled([
+    f.repo.recoverStaleForExistingTrip(f.scope, f.original.personId, randomUUID(), () => true),
+    f.repo.recoverStaleForExistingTrip(f.scope, f.original.personId, randomUUID(), () => true),
+  ]);
+  expect(outcomes.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect(f.row()).toEqual(before);
+  expect(f.sql.prepare("SELECT count(*) n FROM sync_operations WHERE entity_id=?").get(f.original.personId)?.n).toBe(2);
+  expect(f.post).not.toHaveBeenCalled();
 });

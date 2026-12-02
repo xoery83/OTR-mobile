@@ -1,4 +1,4 @@
-import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Modal, ScrollView, StyleSheet, View } from "react-native";
 import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
@@ -18,6 +18,8 @@ import {
   tripMembersInvocations,
   type TripMembersProps,
 } from "./hostedTripMembers";
+import { createUuid } from "@/domain/localId";
+import { recoverStaleTripTraveler } from "@/data/repositories/tripPersonCloudCreateRepository";
 import { AddTravelerSheet } from "@/features/people/AddTravelerSheet";
 
 export function TripMembersSheet({
@@ -58,6 +60,20 @@ export function TripMembersSheet({
   const entry = {
     ...props,
     memberManagement: Boolean(props.onInvitePerson),
+    onRecoverPerson: accountId && tripId && onSetup &&
+      props.members?.state === "AVAILABLE" && props.members.canManageTravelers
+      ? async (personId: string, operationId: string, isCurrent: () => boolean) => {
+          const origin = { accountId, tripId, generation };
+          const current = () => isCurrent() && generation === getAccountGeneration();
+          await recoverStaleTripTraveler(origin, personId, operationId, current);
+          if (!current()) return;
+          const repository = await readTripPreparationSetupRepository();
+          const updated = await repository.read(tripId);
+          if (current() && updated.context.accountId === accountId &&
+              updated.context.tripId === tripId && updated.context.generation === generation)
+            onSetup(updated);
+        }
+      : undefined,
     onInvitePerson: props.members?.state === "AVAILABLE" && props.members.canManageTravelers
       ? props.onInvitePerson
       : undefined,
@@ -111,6 +127,7 @@ function VisiblePeopleSheet({
   onClose,
   onAddTraveler,
   onInvitePerson,
+  onRecoverPerson,
 }: TripMembersProps) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -139,6 +156,7 @@ function VisiblePeopleSheet({
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheet}>
           <TripMembersRoster
             members={roster}
+            onRecoverPerson={onRecoverPerson}
             onInvitePerson={
               onInvitePerson
                 ? (personId) => {
@@ -164,14 +182,17 @@ export function TripMembersRoster({
   members,
   onInvitePerson,
   onManagePerson,
-}: Pick<TripMembersProps, "members" | "onInvitePerson"> & {
+  onRecoverPerson,
+}: Pick<TripMembersProps, "members" | "onInvitePerson" | "onRecoverPerson"> & {
   onManagePerson?(person: { personId: string; displayName: string }): void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const roster = members?.state === "AVAILABLE" ? members : null;
-  const frame = { roster, onInvitePerson };
+  const frame = { roster, onInvitePerson, onRecoverPerson };
+  const recovery = useRef<{ personId: string; operationId: string } | null>(null);
+  const [recovering, setRecovering] = useState<string>();
   const latest = useRef<typeof frame | null>(frame);
   useLayoutEffect(() => {
     latest.current = frame;
@@ -195,6 +216,32 @@ export function TripMembersRoster({
               person.displayName.trim();
             const name = displayName || t("ui.you");
             const pending = Boolean(person.localState);
+            const stale = person.localState === "LOCAL_SYNC_STALE";
+            const canRecover = !person.isCurrentActor && stale && Boolean(onRecoverPerson);
+            const confirmRecovery = () => {
+              if (!canRecover || recovery.current) return;
+              Alert.alert(t("tripMembers.recover"), t("tripMembers.recoverConfirm", { name }), [
+                { text: t("common.cancel"), style: "cancel" },
+                { text: t("tripMembers.recover"), onPress: () => {
+                  const current = () => Boolean(latest.current?.onRecoverPerson &&
+                    latest.current.roster?.people.some(row =>
+                      row.personId === person.personId && row.localState === "LOCAL_SYNC_STALE"));
+                  const action = latest.current?.onRecoverPerson;
+                  if (!action || !current() || recovery.current) return;
+                  const attempt = { personId: person.personId, operationId: createUuid() };
+                  recovery.current = attempt;
+                  setRecovering(attempt.personId);
+                  void action(attempt.personId, attempt.operationId, current)
+                    .catch(() => {
+                      if (current()) Alert.alert(t("tripMembers.recoverFailed"));
+                    })
+                    .finally(() => {
+                      if (recovery.current === attempt) recovery.current = null;
+                      if (latest.current) setRecovering(undefined);
+                    });
+                } },
+              ]);
+            };
             const canInvite = !person.isCurrentActor && !pending &&
               person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson);
             return (
@@ -210,12 +257,16 @@ export function TripMembersRoster({
                     <UiText style={styles.meta}>{t("ui.you")}</UiText>
                   ) : null}
                   {!person.isCurrentActor && (pending || person.connection) ? (
-                    <UiText style={styles.meta}>{t(person.localState === "LOCAL_SYNC_BLOCKED" ? "tripMembers.syncNeedsAttention" :
+                    <UiText style={styles.meta}>{t(stale || person.localState === "LOCAL_SYNC_BLOCKED" ? "tripMembers.syncNeedsAttention" :
                       pending ? "tripMembers.waitingToSync" :
                       person.connection === "CONNECTED" ? "tripMembers.connected" : "tripMembers.notConnected")}</UiText>
                   ) : null}
                 </View>
-                {!person.isCurrentActor && onInvitePerson && (pending || canInvite) ? (
+                {canRecover ? (
+                  <UiButton variant="text" label={t("tripMembers.recover")}
+                    disabled={recovering !== undefined} onPress={confirmRecovery} />
+                ) : null}
+                {!canRecover && !person.isCurrentActor && onInvitePerson && (pending || canInvite) ? (
                   <UiButton variant="text" label={t("tripMembers.invite")} disabled={!canInvite}
                     onPress={() => {
                       if (latest.current === frame && canInvite) onInvitePerson(person.personId);

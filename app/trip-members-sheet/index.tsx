@@ -49,6 +49,12 @@ export default function TripMembersSheetIndex() {
         }} />
       ) : null}
       <TripMembersRoster members={entry?.members ?? null}
+        onRecoverPerson={entry?.onRecoverPerson ? async (personId, operationId, rosterCurrent) => {
+          const active = () => current() && rosterCurrent();
+          const latest = read();
+          if (!latest?.onRecoverPerson || !active()) return;
+          await latest.onRecoverPerson(personId, operationId, active);
+        } : undefined}
         onManagePerson={managementEnabled ? person => {
           const members = read()?.members;
           if (current() && members?.state === "AVAILABLE" && members.canManageLinkedMembers &&
