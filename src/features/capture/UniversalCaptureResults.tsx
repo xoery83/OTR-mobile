@@ -507,6 +507,7 @@ export function UniversalV3Activity({
         (row) => row.decision || intent.resolutions[row.candidate.candidateId],
       ) ? (
         <UiButton
+          variant={reviewCount > 0 ? "secondary" : "primary"}
           label={t("capture.admission.confirmBatch")}
           disabled={confirming || !review}
           onPress={() => {

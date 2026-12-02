@@ -13,7 +13,16 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
 vi.mock("./ImportActivityList", () => ({ ImportActivityList: () => null }));
 const state = vi.hoisted(() => ({
   buttons: [] as { label: string; disabled?: boolean; onPress(): void }[],
+  showHistory: false,
 }));
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  return {
+    ...react,
+    useState: (initial: unknown) =>
+      react.useState(state.showHistory && initial === false ? true : initial),
+  };
+});
 vi.mock("./useUniversalCapture", () => ({ useUniversalCapture: vi.fn() }));
 vi.mock("./useUniversalP1Admission", () => ({ useUniversalP1Admission: () => ({}) }));
 vi.mock("react-native", () => ({
@@ -41,6 +50,7 @@ vi.mock("@/ui/controls", () => ({
 }));
 beforeEach(() => {
   state.buttons = [];
+  state.showHistory = false;
   setUiLocale("en");
 });
 it("offers only a status read on a historical import with unconfirmed results", () => {
@@ -90,6 +100,7 @@ it("opens related Updates through its hosted Results owner with the exact Batch 
   } as never);
   let current = true;
   const open = vi.fn();
+  state.showHistory = true;
   renderToStaticMarkup(createElement(UniversalCaptureResults, {
     model, isCurrent: () => current, onOpenRelatedUpdates: open,
   }));
@@ -449,6 +460,7 @@ it("offers the explicit P2 literal/date review only under its own opt-in, withou
   );
   expect(state.buttons.some((b) => b.label === t("capture.ai.p2Confirm"))).toBe(false);
   state.buttons = [];
+  state.showHistory = false;
   const html = renderToStaticMarkup(
     createElement(UniversalResultView, {
       ...f.props,

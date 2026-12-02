@@ -111,8 +111,8 @@ it("keeps saved results visible beside review and explicit unknown outcomes", ()
   expect(result).toContain("Existing tour");
   expect(result).toContain("Needs Review · 1");
   expect(result).toContain("Some save outcomes are still unknown");
-  expect([...mock.buttons.keys()]).toEqual(["Retry", "Continue review"]);
-  mock.buttons.get("Continue review")?.();
+  expect([...mock.buttons.keys()]).toEqual(["Retry", "Review plans"]);
+  mock.buttons.get("Review plans")?.();
   expect(props.onReview).toHaveBeenCalledExactlyOnceWith("original-job");
 });
 

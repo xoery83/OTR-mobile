@@ -11,6 +11,20 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
+## Import single-plan review · 2 December 2026 NZDT
+
+- The iPhone text example “接闺女” reached recognition and Needed Review, with
+  no verified saved item. The screenshots do not identify the missing
+  review condition. Preserve the original batch and its outcomes.
+- Candidate: make Review the main action for unsaved plans, use neutral
+  Close, defer processing detail, and keep the original text import label
+  and submitted time as Updates receives the Task state. Preserve the
+  original Review, save, receipt, history and recovery paths. Device and
+  original P1 save/readback acceptance remain pending.
+- BETA09 PR74 preflight: Root2 independently matched the authorized CP14
+  negative GET to the formal 404 response. The original account positive
+  GET remains the other pre-deployment evidence requirement.
+
 ## Import live speech language and text selection · 2 December 2026 NZDT
 
 The Import editor retains the native caret and text-selection fix. The
