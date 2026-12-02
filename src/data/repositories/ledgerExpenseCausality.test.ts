@@ -1,6 +1,7 @@
 import { createLedgerReadRepository } from "./ledgerReadRepository";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { DatabaseSync } from "node:sqlite";
+import { projectLedgerOperation } from "../../../backend/src/ledgerOperationRead";
 import { describe, expect, it, vi } from "vitest";
 
 import { migrations } from "@/data/db/migrations";
@@ -1502,7 +1503,7 @@ describe("Formal review cache and durable decision", () => {
   });
 });
 
-it("replays a lost resolution response unchanged and a prior rejected review does not override the confirmed deletion", async () => {
+it("recovers a lost resolution response by its exact receipt without a second POST", async () => {
   const { sqlite, api } = database();
   const expenses = createLedgerExpenseRepository(api, async () => userId);
   const local = await expenses.createExpense(command("current"));
@@ -1582,7 +1583,28 @@ it("replays a lost resolution response unchanged and a prior rejected review doe
   });
   const queue = createSyncOperationRepository(api, async () => userId);
   const collaboration = createLedgerCollaborationRepository(api, async () => userId);
-  const transport = { resolveConflictChain } as unknown as Parameters<
+  const exact = { kind: "EXPENSE_RESOLUTION", targetId: canonical.id, exactKey: "1" } as const;
+  const originalKey = "same-resolution-key";
+  const journalRow = {
+    id: conflictId,
+    actor_user_id: userId,
+    journey_id: journeyId,
+    command_type: "RESOLVE_EXPENSE_CHAIN_V2",
+    idempotency_key: originalKey,
+    payload_hash: "a".repeat(64),
+    response_status: 200,
+    response_body: response,
+    completed_at: "2026-09-29T10:10:00Z",
+  };
+  const pendingRow = { ...journalRow, response_body: null, completed_at: null, response_status: null };
+  const reader = (rows: (typeof journalRow | typeof pendingRow)[]) =>
+    projectLedgerOperation(rows, userId, journeyId, originalKey, exact);
+  const readResolutionOperation = vi.fn()
+    .mockResolvedValueOnce(reader([]))
+    .mockResolvedValueOnce(reader([pendingRow]))
+    .mockResolvedValueOnce({ ...reader([journalRow]), actorAccountId: conflictId })
+    .mockResolvedValue(reader([journalRow]));
+  const transport = { resolveConflictChain, readResolutionOperation } as unknown as Parameters<
     typeof createLedgerExpenseSyncWorker
   >[1];
   const worker = createLedgerExpenseSyncWorker(expenses, transport, collaboration);
@@ -1591,10 +1613,20 @@ it("replays a lost resolution response unchanged and a prior rejected review doe
   expect(
     sqlite.prepare("SELECT * FROM ledger_expense_resolution_receipts").all(),
   ).toHaveLength(0);
-  await createLedgerExpenseSyncWorker(expenses, transport, collaboration).push(op!);
-  await createLedgerExpenseSyncWorker(expenses, transport, collaboration).push(op!);
-  expect(requests[1]).toEqual(requests[0]);
-  expect(requests[2]).toEqual(requests[0]);
+  const reopenedWorker = createLedgerExpenseSyncWorker(expenses, transport, collaboration);
+  await expect(reopenedWorker.push(op!)).rejects.toThrow("Original Expense resolution is unknown");
+  await expect(reopenedWorker.push(op!)).rejects.toThrow("does not match the original operation");
+  expect(requests).toHaveLength(1);
+  expect(sqlite.prepare("SELECT * FROM ledger_expense_resolution_receipts").all()).toHaveLength(0);
+  await reopenedWorker.push(op!);
+  await reopenedWorker.push(op!);
+  expect(requests).toHaveLength(1);
+  expect(readResolutionOperation).toHaveBeenCalledTimes(5);
+  expect(readResolutionOperation).toHaveBeenLastCalledWith({
+    scope: expect.objectContaining({ accountId: userId, tripId: journeyId }),
+    idempotencyKey: "same-resolution-key",
+    targetId: canonical.id,
+  });
   expect(
     sqlite.prepare("SELECT * FROM ledger_expense_resolution_receipts").all(),
   ).toHaveLength(1);

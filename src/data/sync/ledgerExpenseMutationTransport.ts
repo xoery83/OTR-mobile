@@ -12,6 +12,7 @@ import {
   resolveLedgerExpenseConflictRequestSchema,
   expenseCommandRequestSchema,
   expenseTypedOperationReadSchema,
+  expenseResolutionOperationReadSchema,
   expenseConflictChainResponseSchema,
   expenseConflictChainResolutionRequestSchema,
   expenseConflictChainResolutionResponseSchema,
@@ -97,6 +98,26 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
         throw error;
       }
     },
+    async readResolutionOperation(input: {
+      scope: AccountRequestContext;
+      idempotencyKey: string;
+      targetId: string;
+    }) {
+      const key = encodeURIComponent(input.idempotencyKey);
+      const target = encodeURIComponent(input.targetId);
+      try {
+        return await (await client(dependencies, input.scope)).get(
+          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=EXPENSE_RESOLUTION&targetId=${target}&exactKey=1`,
+          expenseResolutionOperationReadSchema,
+        );
+      } catch (error) {
+        if (error instanceof ApiClientError && error.status === 403)
+          throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
+        if (error instanceof ApiClientError && error.status === 400 && error.code === "INVALID_PAYLOAD")
+          throw new Error("Exact Expense resolution receipt lookup is unavailable.", { cause: error });
+        throw error;
+      }
+    },
     async executeCommand(input: {
       journeyId: string;
       serverId: string | null;
@@ -122,9 +143,12 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
       serverId: string;
       idempotencyKey: string;
       resolution: ExpenseConflictChainResolutionRequest;
+      scope: AccountRequestContext;
     }) {
+      if (input.scope.tripId !== input.journeyId)
+        throw new Error("Expense resolution does not match the captured Trip.");
       const response = await (
-        await client(dependencies)
+        await client(dependencies, input.scope)
       ).post(
         `/v2/trips/${input.journeyId}/expenses/${input.serverId}/conflict-resolution`,
         expenseConflictChainResolutionRequestSchema.parse(input.resolution),
