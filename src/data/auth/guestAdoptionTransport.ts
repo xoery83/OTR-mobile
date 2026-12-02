@@ -160,6 +160,7 @@ export function createGuestAdoptionTransport(
       accessTokenProvider,
       fetchImplementation: async (input, init) => {
         await assertGuest();
+        if (init?.signal?.aborted) throw Error("AUTH_ACTIVATION_CANCELED");
         assertGeneration();
         return wire(input, init);
       },
