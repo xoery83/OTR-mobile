@@ -55,7 +55,7 @@ public final class LocalDictationModule: Module {
   private static let selectedKey = "otr.speechRecognition.language"
 
   private static var supported: [String] {
-    SFSpeechRecognizer.supportedLocales().map(\.identifier).sorted()
+    importSpeechLocales(SFSpeechRecognizer.supportedLocales().map(\.identifier)).sorted()
   }
 
   private static func onDevice(_ identifier: String) -> SFSpeechRecognizer? {

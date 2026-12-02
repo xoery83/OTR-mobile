@@ -127,6 +127,13 @@ struct DictationTranscript {
   }
 }
 
+func importSpeechLocales(_ identifiers: [String]) -> [String] {
+  identifiers.filter { identifier in
+    let language = Locale.Language(identifier: identifier)
+    return language.languageCode?.identifier != "en" || language.region?.identifier == "US"
+  }
+}
+
 func dictationLocaleCandidates(preferred: [String], supported: [String]) -> [String] {
   let locales = supported.map { ($0, Locale.Language(identifier: $0)) }
   var seen: Set<String> = []

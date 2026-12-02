@@ -533,6 +533,8 @@ it("clears only the editable text in one action and does not clear existing mate
   const items = [{ source: "magic_input" as const, text: "Already added", stagingId: 1 }];
   const { props } = render({ ...empty, editorText: "Replace this", items }, 1);
   expect(button("capture.composer.clearText").disabled).toBe(false);
+  expect(button("capture.composer.clearText").style[1]).toMatchObject({ position: "absolute", end: 0 });
+  expect(state.nodes.find(node => node.multiline).style[1].paddingEnd).toBeGreaterThan(44);
   button("capture.composer.clearText").onPress();
   expect(props.onText).toHaveBeenCalledExactlyOnceWith("");
   expect(props.onClear).not.toHaveBeenCalled();

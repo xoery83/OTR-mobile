@@ -232,8 +232,10 @@ export function CaptureComposer({
   const placeholderLines = enlargedEditor && !snapshot.editorText ? 2 : 1;
   const idleMinHeight = hosted ? Math.max(44, lineHeight * placeholderLines + 20) : 44;
   // Leave space for the sheet header, editor controls and safe area.
+  const canClearText = snapshot.editorText.length > 0;
+  const showAddText = snapshot.editorText.trim().length > 0 && !voice.busy;
   const maxInputHeight = editing
-    ? Math.max(idleMinHeight, Math.min(height * 0.68, height - insets.top - insets.bottom - keyboardHeight - 156))
+    ? Math.max(idleMinHeight, Math.min(height * 0.68, height - insets.top - insets.bottom - keyboardHeight - (showAddText ? 200 : 156)))
     : lineHeight * 6 + 20;
   const minInputHeight = editing ? Math.min(maxInputHeight, lineHeight * 3 + 20) : idleMinHeight;
   const overLimit = maxAttachments !== undefined && count > maxAttachments;
@@ -317,6 +319,7 @@ export function CaptureComposer({
             ? Math.min(maxInputHeight, Math.max(minInputHeight, inputHeight))
             : minInputHeight,
           maxHeight: maxInputHeight,
+          ...(canClearText ? { paddingEnd: visual.space.card + 44 } : {}),
         },
       ]}
     />
@@ -387,16 +390,22 @@ export function CaptureComposer({
   const editorControls = (
     <View key="editor" style={[styles.composerShadow, keyboardVisible && styles.keyboardEditor]}>
       <UiGlassSurface style={styles.composer}>
-        {renderImagePaste ? renderImagePaste(!locked, editor) : editor}
-        <View style={styles.footer}>
-          {snapshot.editorText.trim() ? (
-            <UiButton
-              variant="text"
-              label={t("capture.composer.add")}
-              disabled={locked || overLimit}
-              onPress={onAddText}
-            />
+        <View>
+          {renderImagePaste ? renderImagePaste(!locked, editor) : editor}
+          {canClearText ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("capture.composer.clearText")}
+              accessibilityState={{ disabled: locked }}
+              disabled={locked}
+              onPress={() => onText("")}
+              style={[styles.target, styles.clearText]}
+            >
+              <AppIcon name="xmark.circle" size={20} color={locked ? colors.disabled : colors.textSecondary} />
+            </Pressable>
           ) : null}
+        </View>
+        <View style={styles.footer}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("capture.composer.addAttachments")}
@@ -407,18 +416,6 @@ export function CaptureComposer({
           >
             <AppIcon name="plus" size={25} color={colors.textPrimary} />
           </Pressable>
-          {snapshot.editorText.length ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("capture.composer.clearText")}
-              accessibilityState={{ disabled: locked }}
-              disabled={locked}
-              onPress={() => onText("")}
-              style={styles.target}
-            >
-              <AppIcon name="xmark.circle" size={20} color={locked ? colors.disabled : colors.textSecondary} />
-            </Pressable>
-          ) : null}
           <View style={styles.spacer} />
           <View style={styles.voiceControls}>
             <Pressable
@@ -475,6 +472,16 @@ export function CaptureComposer({
           </View>
         </View>
       </UiGlassSurface>
+      {showAddText ? (
+        <View style={styles.addText}>
+          <UiButton
+            variant="text"
+            label={t("capture.composer.add")}
+            disabled={locked || overLimit}
+            onPress={onAddText}
+          />
+        </View>
+      ) : null}
       {hosted ? attachmentMenu : null}
     </View>
   );
@@ -1042,6 +1049,8 @@ const createStyles = (c: UiColors) =>
     countFooter: { paddingHorizontal: visual.space.page },
     countFooterLarge: { flexDirection: "column", alignItems: "flex-start" },
     target: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+    clearText: { position: "absolute", top: 0, end: 0 },
+    addText: { alignSelf: "flex-end" },
     voiceControls: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
     languageControl: {
       minHeight: 44,
