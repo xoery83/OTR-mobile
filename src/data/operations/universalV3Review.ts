@@ -43,8 +43,8 @@ const text = (candidate: Candidate, ...keys: string[]) =>
     .find((value): value is string => typeof value === "string" && !!value.trim())
     ?.trim();
 const date = (value?: string) => value ? normalizeImportCivilDate(value) : undefined;
-const comparableClock = (value: string) =>
-  normalizeImportCivilTime(value).replace(/^(\d{2}:\d{2})$/, "$1:00").replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1");
+const comparableClock = (value: unknown) =>
+  typeof value === "string" ? normalizeImportCivilTime(value).replace(/^(\d{2}:\d{2})$/, "$1:00").replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1") : undefined;
 export function universalV3ReviewFields(candidate: Candidate) {
   const title = text(
     candidate,
@@ -699,7 +699,8 @@ export function planUniversalV3Batch(input: {
         (facts.startTime &&
           item.start_local_time &&
           comparableClock(facts.startTime) !== comparableClock(item.start_local_time)) ||
-        (facts.endTime && item.end_local_time && facts.endTime !== item.end_local_time)
+        (facts.endTime && item.end_local_time &&
+          comparableClock(facts.endTime) !== comparableClock(item.end_local_time))
       )
         return { ...row, disposition: "REVIEW", reason: "conflict" };
     }

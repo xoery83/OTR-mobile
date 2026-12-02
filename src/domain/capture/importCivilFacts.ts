@@ -27,6 +27,8 @@ export function suggestChineseActivityDate(text: string, start: string, end: str
   if (/(?:[0-9０-９]{2,4}|[〇零一二三四五六七八九]{2,4}|[去今明前后後下本])\s*年/.test(text))
     return;
   const after = text.slice(hints[0].index + literal.length);
+  if (/^\s*(?:之前|之后|以[前后後]|之後|前|后|後|为止|為止|截止|起)/.test(after))
+    return;
   if (!literal.includes("月") &&
       !/^\s*[，,、]?\s*(?:凌晨|早上|上午|中午|下午|傍晚|晚上)\s*(?:\d{1,2}|[一二三四五六七八九十两兩]{1,3})\s*[点點时時]/.test(after))
     return;
