@@ -341,87 +341,22 @@ it("a Source link lookup failure leaves the retained original reader usable", as
   expect(detail.props.error).toBe(false);
 });
 
-it("QA preview diagnostics identify the failing port without original or error details", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", "true");
+it("shows an unavailable original without logging the underlying error", async () => {
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   try {
-    const pdf = { ...doc, kind: "FILE", declaredContentType: "application/pdf" };
-    h.read.mockResolvedValue(pdf);
-    h.original.mockRejectedValue(
-      new Error("private original or token must never be logged"),
-    );
-    Harness(doc.captureId);
-    await settle();
-    (Harness(doc.captureId).props.onOpenOriginal as (id: string) => void)(doc.captureId);
-    await settle();
-    expect(info).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: "import_original_preview_failure",
-        phase: "REPOSITORY_READ",
-        code: "UNCLASSIFIED",
-        kind: "ERROR",
-      }),
-    );
-    expect(info.mock.calls.flat().join()).not.toContain("private original");
-  } finally {
-    info.mockRestore();
-    vi.unstubAllEnvs();
-  }
-});
-
-it("failed QA diagnostics never suppress original-unavailable recovery", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", "true");
-  const info = vi.spyOn(console, "info").mockImplementation(() => {
-    throw Error("LOG_SINK_FAILED");
-  });
-  try {
-    h.original.mockRejectedValue(Error("DOCUMENTS_ORIGINAL_CHANGED"));
+    h.original.mockRejectedValue(Error("PRIVATE_ORIGINAL_NAME"));
     Harness(doc.captureId);
     await settle();
     (Harness(doc.captureId).props.onOpenOriginal as (id: string) => void)(doc.captureId);
     await settle();
     expect(Harness(doc.captureId).props.error).toBe(true);
     expect(Harness(doc.captureId).props.opening).toBe(false);
+    expect(info).not.toHaveBeenCalled();
   } finally {
     info.mockRestore();
-    vi.unstubAllEnvs();
   }
 });
 
-it.each([
-  new Error("PASSPORTAB12345"),
-  Object.assign(new Error("unclassified"), { code: "PRIVATE_ORIGINAL_NAME" }),
-])(
-  "QA diagnostics never log arbitrary uppercase messages or custom codes",
-  async (error) => {
-    vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", "true");
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    try {
-      h.original.mockRejectedValue(error);
-      Harness(doc.captureId);
-      await settle();
-      (Harness(doc.captureId).props.onOpenOriginal as (id: string) => void)(
-        doc.captureId,
-      );
-      await settle();
-      expect(info).toHaveBeenCalledWith(
-        JSON.stringify({
-          event: "import_original_preview_failure",
-          phase: "REPOSITORY_READ",
-          code: "UNCLASSIFIED",
-          kind: "ERROR",
-        }),
-      );
-      expect(Harness(doc.captureId).props.error).toBe(true);
-      expect(info.mock.calls.flat().join()).not.toMatch(
-        /PASSPORTAB12345|PRIVATE_ORIGINAL_NAME/,
-      );
-    } finally {
-      info.mockRestore();
-      vi.unstubAllEnvs();
-    }
-  },
-);
 
 it("carries the scoped original filename to native display, never a temporary ID", async () => {
   const pdf = {

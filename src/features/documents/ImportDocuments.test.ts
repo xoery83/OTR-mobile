@@ -167,7 +167,6 @@ it("preserves verified text and local/cloud distinction in both supported locale
 });
 
 it("keeps binary original opening disabled without explicit qualified Native configuration", () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", undefined);
   try {
     const f = fixture(),
       onOpenOriginal = vi.fn();
