@@ -1972,3 +1972,47 @@ it("rolls back the successor if People closes during the SQLite write", async ()
     spy.mockRestore();
   }
 });
+
+it("keeps a second stale traveler recoverable while the first successor is pending", async () => {
+  const f = await staleTravelerFixture();
+  const authority = await f.core.acceptedSnapshot(f.scope);
+  const other = await f.repo.createForExistingTrip(f.scope, f.authored("Second traveler"), {
+    personId: f.parent.ownerPersonId, certificate: authority!.certificate, retainedRole: null,
+  });
+  const row = (id: string) => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(id);
+  f.sql.prepare("UPDATE sync_operations SET status='CONFLICT',last_error_code='PERSON_CREATE_STALE',failure_category='CONFLICT' WHERE id=?").run(other.operationId);
+  rosterRead.mockImplementation(async (path: string) => {
+    if (path.includes("person-create-operations/"))
+      throw new ApiClientError("Absent", "http", 404, "PERSON_CREATE_NOT_FOUND");
+    return f.roster;
+  });
+  const before = row(other.operationId);
+  const first = await f.repo.recoverStaleForExistingTrip(f.scope, f.original.personId, randomUUID(), () => true);
+  const otherSuccessor = randomUUID();
+  const recoverOther = () => f.repo.recoverStaleForExistingTrip(f.scope, other.personId, otherSuccessor, () => true);
+  await expect(recoverOther()).rejects.toThrow("PERSON_RECOVERY_WAITING");
+  expect(row(otherSuccessor)).toBeUndefined();
+  expect(row(other.operationId)).toEqual(before);
+  const people = createTripPersonRepository(f.db, f.readAccount);
+  expect(await people.listTripPersons(f.trip)).toContainEqual(expect.objectContaining({
+    personId: other.personId, localState: "LOCAL_SYNC_STALE",
+  }));
+
+  const transport = {
+    receipt: vi.fn().mockResolvedValue(null),
+    create: vi.fn().mockRejectedValue(new ApiClientError("Stale", "http", 409, "PERSON_CREATE_STALE")),
+  };
+  await createSyncEngine(
+    createSyncOperationRepository(f.db, f.readAccount, undefined, {
+      accountId: f.account, tripId: f.trip, operationId: first.operationId,
+    }),
+    createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
+    undefined, (op) => op.operationType === personCloudCreateKind,
+  ).run("AUTHENTICATED_ONLINE");
+  expect(row(first.operationId)).toMatchObject({ status: "CONFLICT" });
+  await expect(recoverOther()).resolves.toMatchObject({
+    operationId: otherSuccessor, personId: other.personId, expectedAccessRevision: 2,
+  });
+  expect(row(otherSuccessor)).toMatchObject({ status: "PENDING", dependency_operation_id: null });
+  expect(row(other.operationId)).toEqual(before);
+});

@@ -557,3 +557,26 @@ it("asks for confirmation before recovering only the stale Person in People", as
   );
   await Promise.resolve();
 });
+
+it.each(["account", "sheet"] as const)("does not apply a stale People alert after its %s changes", (changed) => {
+  const personId = randomUUID();
+  const recoverOld = vi.fn(async () => undefined);
+  const recoverNew = vi.fn(async () => undefined);
+  const members = { state: "AVAILABLE" as const, people: [
+    { personId, displayName: "Person", isCurrentActor: false, localState: "LOCAL_SYNC_STALE" as const },
+  ] };
+  const draw = (onRecoverPerson: typeof recoverOld, recoveryScopeKey: string) => {
+    hooks.cursor = 0;
+    hooks.refCursor = 0;
+    return nodes(TripMembersRoster({ members, onRecoverPerson, recoveryScopeKey }));
+  };
+  const action = draw(recoverOld, "original-sheet").find(node => node.props.label === "tripMembers.recover")!;
+  action.props.onPress();
+  const confirmation = vi.mocked(Alert.alert).mock.lastCall?.[2]?.[1]?.onPress;
+  expect(confirmation).toBeTypeOf("function");
+  if (changed === "account") advanceAccountGeneration();
+  draw(recoverNew, changed === "sheet" ? "replacement-sheet" : "original-sheet");
+  confirmation?.();
+  expect(recoverOld).not.toHaveBeenCalled();
+  expect(recoverNew).not.toHaveBeenCalled();
+});

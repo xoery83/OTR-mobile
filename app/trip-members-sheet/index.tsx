@@ -48,7 +48,7 @@ export default function TripMembersSheetIndex() {
             router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
         }} />
       ) : null}
-      <TripMembersRoster members={entry?.members ?? null}
+      <TripMembersRoster members={entry?.members ?? null} recoveryScopeKey={invocation}
         onRecoverPerson={entry?.onRecoverPerson ? async (personId, operationId, rosterCurrent) => {
           const active = () => current() && rosterCurrent();
           const latest = read();

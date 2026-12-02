@@ -4,8 +4,10 @@
   action reads the exact original receipt, refreshes the existing Core and
   People authority, and retains a new operation for the same Person under
   the current revision. The old conflict and its payload remain available.
-  People shows the active successor while it is pending. The original
-  Person references, normal queue and owning receipt path are reused.
+  People shows the active successor while it is pending. If another Person
+  request is unsettled, recovery waits for its outcome without changing this
+  traveller's request. An old confirmation expires when the sheet or Account
+  changes. The original Person references, normal queue and receipt path are reused.
   Shared DEV and physical readback remain open.
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer

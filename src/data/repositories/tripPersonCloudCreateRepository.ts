@@ -610,6 +610,8 @@ export function createTripPersonCloudCreateRepository(
         let dependency: string | null = null;
         let expectedAccessRevision = request.expectedAccessRevision;
         const queue = await readExistingPersonQueue(database, scope, request.expectedEpoch, 1);
+        if (recovery && queue.some((operation) => !operation.completed))
+          throw Error("PERSON_RECOVERY_WAITING");
         const reachable = new Map<string, number>();
         for (const queued of queue) {
           const revision = queued.request.expectedAccessRevision;

@@ -123,6 +123,7 @@ function HostedPeopleLauncher(props: TripMembersProps) {
 
 function VisiblePeopleSheet({
   visible,
+  tripId,
   members,
   onClose,
   onAddTraveler,
@@ -156,6 +157,7 @@ function VisiblePeopleSheet({
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheet}>
           <TripMembersRoster
             members={roster}
+            recoveryScopeKey={tripId}
             onRecoverPerson={onRecoverPerson}
             onInvitePerson={
               onInvitePerson
@@ -183,14 +185,16 @@ export function TripMembersRoster({
   onInvitePerson,
   onManagePerson,
   onRecoverPerson,
+  recoveryScopeKey,
 }: Pick<TripMembersProps, "members" | "onInvitePerson" | "onRecoverPerson"> & {
+  recoveryScopeKey?: string;
   onManagePerson?(person: { personId: string; displayName: string }): void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const roster = members?.state === "AVAILABLE" ? members : null;
-  const frame = { roster, onInvitePerson, onRecoverPerson };
+  const frame = { roster, onInvitePerson, onRecoverPerson, recoveryScopeKey };
   const recovery = useRef<{ personId: string; operationId: string } | null>(null);
   const [recovering, setRecovering] = useState<string>();
   const latest = useRef<typeof frame | null>(frame);
@@ -220,10 +224,13 @@ export function TripMembersRoster({
             const canRecover = !person.isCurrentActor && stale && Boolean(onRecoverPerson);
             const confirmRecovery = () => {
               if (!canRecover || recovery.current) return;
+              const confirmationGeneration = getAccountGeneration();
               Alert.alert(t("tripMembers.recover"), t("tripMembers.recoverConfirm", { name }), [
                 { text: t("common.cancel"), style: "cancel" },
                 { text: t("tripMembers.recover"), onPress: () => {
-                  const current = () => Boolean(latest.current?.onRecoverPerson &&
+                  const current = () => confirmationGeneration === getAccountGeneration() &&
+                    latest.current?.recoveryScopeKey === recoveryScopeKey &&
+                    Boolean(latest.current?.onRecoverPerson &&
                     latest.current.roster?.people.some(row =>
                       row.personId === person.personId && row.localState === "LOCAL_SYNC_STALE"));
                   const action = latest.current?.onRecoverPerson;
@@ -232,8 +239,11 @@ export function TripMembersRoster({
                   recovery.current = attempt;
                   setRecovering(attempt.personId);
                   void action(attempt.personId, attempt.operationId, current)
-                    .catch(() => {
-                      if (current()) Alert.alert(t("tripMembers.recoverFailed"));
+                    .catch((error: unknown) => {
+                      if (current()) Alert.alert(t(
+                        error instanceof Error && error.message === "PERSON_RECOVERY_WAITING"
+                          ? "tripMembers.recoverWaiting" : "tripMembers.recoverFailed",
+                      ));
                     })
                     .finally(() => {
                       if (recovery.current === attempt) recovery.current = null;
