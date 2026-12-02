@@ -325,15 +325,17 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   const f = await serverParentFixture();
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
-  rosterRead.mockResolvedValue({
+  const roster = {
     actorAccountId: f.account,
     tripId: f.trip,
     complete: true,
     existingPersonV2: true,
     people: [{ personId: f.parent.ownerPersonId, role, participationActive: true }],
-  });
+  };
+  rosterRead.mockResolvedValue(roster);
   if (role === "ORGANIZER") {
-    f.sql.prepare("UPDATE ledger_actor_context SET role='organizer' WHERE user_id=? AND journey_id=?")
+    // The legacy Ledger role is not the Core Organizer grant.
+    f.sql.prepare("UPDATE ledger_actor_context SET role='group_member' WHERE user_id=? AND journey_id=?")
       .run(f.account, f.trip);
   }
   const input = f.authored("New traveler");
@@ -382,6 +384,11 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
     .get(input.operationId)).toEqual({ status: "COMPLETED" });
 
+  if (role === "ORGANIZER") {
+    // Historical offline saves retain their existing locally cached role check.
+    f.sql.prepare("UPDATE ledger_actor_context SET role='organizer' WHERE user_id=? AND journey_id=?")
+      .run(f.account, f.trip);
+  }
   f.reopen();
   const reads = rosterRead.mock.calls.length;
   const second = f.authored("Another traveler");
@@ -396,7 +403,9 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   expect(next.people.find((person) => person.personId === second.personId)?.localState).toBe("LOCAL_PENDING");
   expect(rosterRead).toHaveBeenCalledTimes(reads);
 
+  if (role === "ORGANIZER") rosterRead.mockResolvedValueOnce(roster);
   const cached = await readServerParentPeopleContext(f.scope);
+  const qualifiedReads = rosterRead.mock.calls.length;
   f.sql.prepare("UPDATE trip_core_person_bindings SET participating=0 WHERE account_id=? AND trip_id=?")
     .run(f.account, f.trip);
   const inactive = f.authored("Inactive actor");
@@ -405,14 +414,38 @@ it.each(["OWNER", "ORGANIZER"] as const)("uses the existing Trip and retains the
   expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(inactive.operationId)).toBeUndefined();
   f.sql.prepare("UPDATE trip_core_person_bindings SET participating=1 WHERE account_id=? AND trip_id=?")
     .run(f.account, f.trip);
-  f.sql.prepare("UPDATE ledger_actor_context SET role='group_member' WHERE user_id=? AND journey_id=?")
+  f.sql.prepare("UPDATE trip_core_scopes SET access_revision=2 WHERE account_id=? AND trip_id=?")
     .run(f.account, f.trip);
   const denied = f.authored("No longer a manager");
   await expect(saveServerParentTripTraveler(f.scope, denied, async () => cached))
     .rejects.toThrow("PERSON_CREATE_CONTEXT_CHANGED");
   expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(denied.operationId)).toBeUndefined();
-  expect(rosterRead).toHaveBeenCalledTimes(reads);
+  expect(rosterRead).toHaveBeenCalledTimes(qualifiedReads);
 });
+
+it.each(["certificate", "account"] as const)(
+  "does not authorize a delegated Person save after the %s changes during the roster read",
+  async (changed) => {
+    const f = await serverParentFixture();
+    vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+    vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+    rosterRead.mockImplementationOnce(async () => {
+      if (changed === "account") f.switchAccount();
+      else f.sql.prepare("UPDATE trip_core_read_certificates SET applied_generation=applied_generation+1").run();
+      return {
+        actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+        people: [{ personId: f.parent.ownerPersonId, role: "ORGANIZER", participationActive: true }],
+      };
+    });
+    const request = f.authored("Stale delegated save");
+    await expect(saveServerParentTripTraveler(f.scope, request, () => readServerParentPeopleContext(f.scope)))
+      .rejects.toThrow(changed === "certificate" ? "PERSON_CREATE_CONTEXT_CHANGED" : "Account changed during Ledger request.");
+    expect(rosterRead).toHaveBeenCalledOnce();
+    expect(parentRead).not.toHaveBeenCalled();
+    expect(f.sql.prepare("SELECT 1 FROM sync_operations WHERE id=?").get(request.operationId)).toBeUndefined();
+    expect(f.sql.prepare("SELECT 1 FROM ledger_members WHERE id=?").get(request.personId)).toBeUndefined();
+  },
+);
 
 it("rejects a locally observed access loss after the editor opened without trying the network", async () => {
   const f = await serverParentFixture();

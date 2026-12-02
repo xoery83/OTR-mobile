@@ -138,14 +138,14 @@ transition through the current integration. Beta and TestFlight remain **NO GO**
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
-  read. Recover by original operation ID. The later isolated Build721 fixture
-  read its original verified Origin and Traveler on the B simulator. The 14:02
-  independent check confirmed zero Claim, receipt and linked member. Automatic
-  approval review stopped the handoff before the new Claim. Its exact submission
-  still requires direct authorization. The claimant Profile fix is on Main
-  ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
-  verified the software-only Capture `0ed983bc8747` update and ordinary Trip
-  reads. Normal member read and revocation with two accounts still need verification.
+  read. Recover by original operation ID. The separate Build721 fixture has
+  independent Claim and Owner Confirm receipts, a positive B member read and
+  cold start, and the Owner's Organizer appointment for B. The existing
+  People screen hid Add Traveler when Ledger still labeled B a member.
+  The isolated Auth fix uses current People v2 roster authority and the
+  accepted Core scope for the affordance and enqueue. It is pending Native
+  review and runtime verification. Delegated Add Traveler, demotion and
+  Owner-only revocation remain unverified in this fixture.
   An open Trip document and File Information now retire when the existing
   Account-scoped local reader confirms revocation, including the blurred detail
   backdrop. Trip-linked Import Activity now checks the same persisted denial

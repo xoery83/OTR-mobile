@@ -7,6 +7,8 @@ import { createTripPreparationSetupRepository } from "./tripPreparationSetupRepo
 
 vi.mock("@/data/auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("@/data/db/database", () => ({ readInitializedDatabase: vi.fn() }));
+const travelerAuthority = vi.hoisted(() => vi.fn());
+vi.mock("./tripPersonCloudCreateRepository", () => ({ readExistingTravelerAuthority: travelerAuthority }));
 const tripId = "10000000-0000-4000-8000-000000000001";
 const missingTrip = "10000000-0000-4000-8000-000000000002";
 const connections: DatabaseSync[] = [];
@@ -56,8 +58,8 @@ function fixture() {
   };
   return {
     sql,
-    read: (id = tripId) =>
-      createTripPreparationSetupRepository(database, async () => account).read(id),
+    read: (id = tripId, refreshTravelerAuthority?: true) =>
+      createTripPreparationSetupRepository(database, async () => account).read(id, { refreshTravelerAuthority }),
     user: (value: string) => {
       account = value;
     },
@@ -308,3 +310,30 @@ it("hides People actions after a cached access denial even if the retained roste
   expect((await f.read()).members).toMatchObject({ state: "AVAILABLE" });
   expect((await f.read()).members).not.toHaveProperty("canManageTravelers");
 });
+
+it.each(["organizer", "traveler", "wrong Person", "account changed"] as const)(
+  "projects a scoped Add Traveler action without changing Owner permissions: %s",
+  async kind => {
+    const f = fixture();
+    f.sql.exec("UPDATE ledger_actor_context SET role='group_member'; UPDATE ledger_members SET status='linked' WHERE id='owner';");
+    travelerAuthority.mockReset().mockImplementation(async () => {
+      if (kind === "account changed") advanceAccountGeneration();
+      return kind === "traveler" ? null : { personId: kind === "wrong Person" ? "named" : "owner" };
+    });
+    const local = await f.read();
+    expect(local.members).not.toHaveProperty("canManageTravelers");
+    if (kind === "account changed") {
+      await expect(f.read(tripId, true)).rejects.toThrow();
+    } else {
+      const setup = await f.read(tripId, true);
+      if (kind === "organizer") expect(setup.members).toHaveProperty("canManageTravelers", true);
+      else expect(setup.members).not.toHaveProperty("canManageTravelers");
+      expect(setup.members).not.toHaveProperty("canManageLinkedMembers");
+      expect(setup.currency).toMatchObject({ permission: "READ_ONLY" });
+    }
+    expect(travelerAuthority).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(), expect.objectContaining({ accountId: "actor", tripId }), expect.any(Function),
+      { refreshMissing: false, reuseReceipt: false },
+    );
+  },
+);
