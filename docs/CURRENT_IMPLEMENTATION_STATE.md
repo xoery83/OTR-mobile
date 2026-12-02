@@ -22,6 +22,13 @@ The ordinary Shared DEV build also uses capability-selected local-first
 Import, Form Assist and confirmation before save without separate build
 flags. Historical recovery retains its original identifiers and contracts.
 
+- R03 Organizer Add Traveler receipt-first failure isolated at the installed
+  Person result function. The scoped candidate uses the same Person v2
+  authority for an empty original receipt lookup and preserves the existing
+  v1 branch. Isolated HTTP 404 → 201 → original 200 verified. Shared DEV
+  installation and Build758 original-operation continuation are pending.
+  See [R03 receipt-first handoff](ops/r03-person-first-receipt-20261202/HANDOFF.md).
+
 ## People on a pending local Trip · 2 December 2026 NZDT
 
 The local creator of a structured Trip can add travelers while the original

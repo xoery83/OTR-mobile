@@ -18,10 +18,12 @@ import { coreMemberRevokeCommandSchema } from "../../src/domain/trip/tripCoreMem
 import type { ClaimResolutionCommand } from "../../src/data/api/claimResolutionContracts";
 const modulePath = process.env.OTR_R03_PGLITE_MODULE, parentPath = process.env.OTR_R03_MEMBER_SQL;
 const ownerDir = process.env.OTR_R03_PERSON_OWNER_SQL_DIR;
+const installedPersonEvidence = process.env.OTR_R03_INSTALLED_PERSON_EVIDENCE;
 const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DIRECTED", "STANDING_ALTERNATE", "STANDING_CREATE_NEW", "STANDING_REJECT", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE", "DELEGATED_PERSON_HTTP"] as const)(
+it.skipIf(!modulePath || !parentPath || !ownerDir).each((["CONFIRM", "STANDING_DIRECTED", "STANDING_ALTERNATE", "STANDING_CREATE_NEW", "STANDING_REJECT", "CHOOSE_ANOTHER", "CREATE_NEW", "REJECT", "CREATE_NEW_ROLLBACK", "CREATE_NEW_LOST_ROLE", "DELEGATED_PERSON_HTTP", "DELEGATED_PERSON_FIRST_RECEIPT"] as const).filter(scenario => scenario !== "DELEGATED_PERSON_FIRST_RECEIPT" || !!installedPersonEvidence))(
   "closes normal invitation→%s→membership/read→role/demotion→Owner removal on the existing owning pipeline", async scenario => {
+  const firstReceipt = scenario === "DELEGATED_PERSON_FIRST_RECEIPT";
   const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, trip, owner, traveler: organizer, elsewhere, admin, connection } = f;
   const [b, outsider, initialPerson, anotherPerson] = Array.from({ length: 4 }, randomUUID);
@@ -82,10 +84,29 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
     };
     const member = createCoreMemberAccessPort(connection, hash);
     await member.execute(owner, trip, f.makeCommand(true, await currentAccess()));
-    if (scenario === "DELEGATED_PERSON_HTTP") {
+    if (scenario === "DELEGATED_PERSON_HTTP" || firstReceipt) {
+      if (firstReceipt) {
+        await admin();
+        const { installedDefinitions } = JSON.parse(await readFile(installedPersonEvidence!, "utf8")) as
+          { installedDefinitions: Record<string, string> };
+        for (const definition of Object.values(installedDefinitions)) await db.exec(definition);
+        await db.exec(`ALTER TABLE public.trip_create_receipts ADD COLUMN actor_account_id uuid,
+          ADD COLUMN trip_id uuid, ADD COLUMN request_payload jsonb;
+          CREATE TABLE public.itinerary_events(id uuid,trip_id uuid,owner_account_id uuid,experience_family text);
+          CREATE TABLE public.trip_flight_intents(event_id uuid,trip_id uuid,qualification text);
+          CREATE TABLE public.trip_booking_item_links(item_id uuid,trip_id uuid,active boolean);
+          CREATE TABLE public.itinerary_transport_services(event_id uuid,trip_id uuid);`);
+        const candidate = await file("backend/sql/r03-person-first-receipt/candidate.sql");
+        await db.exec(candidate);
+        const { rows } = await db.query<{ digest: string }>(`SELECT
+          encode(sha256(convert_to(pg_get_functiondef(
+            'public.trip_person_cloud_create_result(uuid,uuid,uuid)'::regprocedure),'UTF8')),'hex') AS digest`);
+        expect(rows[0].digest).toBe("9db01ff786e4d9731c2712d3e9ffbdb12e3f93ca2a96cd6c7f133f93fd8d708e");
+        await expect(db.exec(candidate)).rejects.toThrow("R03_PERSON_RECEIPT_PREIMAGE_DRIFT");
+      }
       stage = "delegated-person-http";
       const accessRevision = await currentAccess();
-      await db.query("INSERT INTO public.trip_sustained_dev_policy VALUES($1,true,NULL),($2,true,NULL)", [owner, organizer]);
+      if (!firstReceipt) await db.query("INSERT INTO public.trip_sustained_dev_policy VALUES($1,true,NULL),($2,true,NULL)", [owner, organizer]);
       await db.exec(`GRANT EXECUTE ON FUNCTION
         public.trip_person_cloud_create_command(uuid,uuid,uuid,jsonb),
         public.trip_person_cloud_create_result(uuid,uuid,uuid)
@@ -129,21 +150,73 @@ it.skipIf(!modulePath || !parentPath || !ownerDir).each(["CONFIRM", "STANDING_DI
       const post = (actor: string, p = port, body = command) => tripPersonCloudCreateBoundary(new Request(`${endpoint}/people`, {
         method: "POST", headers: { "Idempotency-Key": body.operationId }, body: JSON.stringify(body),
       }), actor, canReadTrip, p);
-      const recover = (actor: string) => tripPersonCloudCreateBoundary(new Request(
-        `${endpoint}/person-create-operations/${command.operationId}`,
+      const recover = (actor: string, operation = command.operationId, base = endpoint) => tripPersonCloudCreateBoundary(new Request(
+        `${base}/person-create-operations/${operation}`,
       ), actor, canReadTrip, port);
+      if (firstReceipt) {
+        const missing = await recover(organizer);
+        expect(missing.status, personError).toBe(404);
+        expect(await missing.json()).toMatchObject({ error: { code: "PERSON_CREATE_NOT_FOUND" } });
+        await admin();
+        expect((await db.query("SELECT operation_id FROM public.trip_person_create_receipts")).rows).toEqual([]);
+        expect((await db.query("SELECT id FROM public.journey_members WHERE id=$1", [command.personId])).rows).toEqual([]);
+      }
       expect((await post(organizer, defaultPort)).status).toBe(503);
       const saved = await post(organizer);
       expect(saved.status, personError || await saved.clone().text()).toBe(201);
       const receipt = await saved.json();
       expect(receipt).toMatchObject({ receiptVersion: 2, actorAccountId: organizer, request: command });
-      expect(await (await recover(organizer)).json()).toEqual(receipt);
+      const recovered = await recover(organizer);
+      expect(recovered.status).toBe(200);
+      expect(await recovered.json()).toEqual(receipt);
       expect((await recover(b)).status).toBe(403);
+      if (firstReceipt) {
+        // Another legitimate manager cannot discover or recover the organizer's receipt.
+        expect((await recover(owner)).status).toBe(404);
+        expect((await recover(organizer, command.operationId, `https://fixture.invalid/v2/trips/${elsewhere}`)).status).toBe(403);
+      }
       await member.execute(owner, trip, f.makeCommand(false, await currentAccess()));
       expect((await post(organizer, port, { ...command, expectedAccessRevision: await currentAccess(),
         personId: randomUUID(), operationId: randomUUID() })).status).toBe(403);
+      if (firstReceipt) {
+        expect((await recover(organizer, randomUUID())).status).toBe(403);
+        expect((await recover(organizer)).status).toBe(403);
+        const removal = coreMemberRevokeCommandSchema.parse({
+          ...f.makeCommand(false, await currentAccess()), command: "REVOKE_LINKED_MEMBER_ACCESS",
+          payload: { personId: f.travelerPerson, targetAccountId: organizer, coreEpoch: f.epoch },
+        });
+        await admin();
+        await db.exec("UPDATE public.trip_core_activation_gate SET member_revoke_enabled=true");
+        await member.execute(owner, trip, removal);
+        expect((await recover(organizer, randomUUID())).status).toBe(403);
+        expect((await recover(organizer)).status).toBe(403);
+
+        // A retained legacy receipt still needs the legacy parent proof and exact Person readback.
+        await admin();
+        const legacy = {version:1,tripId:elsewhere,personId:randomUUID(),operationId:randomUUID(),
+          tripCreateOperationId:randomUUID(),dataOwnership:"CLOUD_SHARED_AUTHORED",displayName:"Legacy traveler"};
+        const oldReceipt = {receiptVersion:1,actorAccountId:f.other,request:legacy,
+          person:{personId:legacy.personId,tripId:elsewhere,displayName:legacy.displayName,
+            status:"unlinked",userId:null,participationActive:true,participationRevision:0},
+          acceptedAt:new Date().toISOString()};
+        await db.query("INSERT INTO public.trip_create_receipts VALUES($1,$2,$3,$4)",
+          [legacy.tripCreateOperationId,f.other,elsewhere,{formatVersion:2}]);
+        await db.query(`INSERT INTO public.journey_members(id,trip_id,display_name,role,status)
+          VALUES($1,$2,$3,'group_member','unlinked')`,[legacy.personId,elsewhere,legacy.displayName]);
+        await db.exec("ALTER TABLE public.trip_person_create_receipts DISABLE TRIGGER person_receipt_guard");
+        await db.query(`INSERT INTO public.trip_person_create_receipts
+          (operation_id,actor_account_id,trip_id,person_id,request_payload,result_payload)
+          VALUES($1,$2,$3,$4,$5,$6)`,[legacy.operationId,f.other,elsewhere,legacy.personId,legacy,oldReceipt]);
+        await db.exec("ALTER TABLE public.trip_person_create_receipts ENABLE TRIGGER person_receipt_guard");
+        const retained = await recover(f.other, legacy.operationId, `https://fixture.invalid/v2/trips/${elsewhere}`);
+        expect(retained.status).toBe(200);
+        expect(await retained.json()).toEqual(oldReceipt);
+        await admin();
+        await db.query("DELETE FROM public.trip_create_receipts WHERE operation_id=$1", [legacy.tripCreateOperationId]);
+        expect((await recover(f.other, legacy.operationId, `https://fixture.invalid/v2/trips/${elsewhere}`)).status).toBe(403);
+      }
       await admin();
-      expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts")).rows[0].n).toBe(1);
+      expect((await db.query<{ n: number }>("SELECT count(*)::integer n FROM public.trip_person_create_receipts WHERE trip_id=$1", [trip])).rows[0].n).toBe(1);
       return;
     }
     const standing = scenario.startsWith("STANDING_");
