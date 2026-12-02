@@ -45,35 +45,48 @@ export async function readV3Activities(
 ) {
   const generation = getAccountGeneration();
   const current = () => dependencies.isCurrent() && generation === getAccountGeneration();
+  const ready: {
+    job: CaptureJobReadModel;
+    context: Awaited<ReturnType<typeof captureAccountRequestContext>>;
+    state: Extract<UniversalV3ExecutionStatus, { state: "REVIEW_READY" }>;
+  }[] = [];
   for (const job of jobs) {
     if (!current()) break;
     const trip = job.batch.context.tripPrior?.id ?? job.assignedTripId;
     if (!trip || !job.allInputsAccepted) continue;
-    let execution: UniversalV3ExecutionStatus | null = null;
     try {
       const context = await captureAccountRequestContext(trip, dependencies.getAccountId);
       if (!current()) break;
       if (context.accountId !== job.batch.accountId) continue;
       const state = await dependencies.execution(context, job.batch.batchId);
-      if (state === undefined) continue;
-      execution = state;
       if (!current()) break;
+      if (state === undefined) continue;
       dependencies.onObservation(job.batch.batchId, projectUniversalV3Activity(state));
-      if (state?.state === "REVIEW_READY" && state.candidates.length) {
-        const saves = await dependencies.saves(job, state);
-        if (!current()) break;
-        dependencies.onObservation(
-          job.batch.batchId,
-          projectUniversalV3Activity(state, saves),
-        );
-      }
+      if (state?.state === "REVIEW_READY" && state.candidates.length)
+        ready.push({ job, context, state });
     } catch {
-      if (current() && execution)
+      // No observation is safer than calling an unreachable task failed or complete.
+    }
+  }
+  // Slow Core receipt reads must not hold back another Batch's Task status.
+  for (const { job, context, state } of ready) {
+    if (!current()) break;
+    try {
+      await assertAccountRequestContext(context, dependencies.getAccountId);
+    } catch {
+      break;
+    }
+    if (!current()) break;
+    try {
+      const saves = await dependencies.saves(job, state);
+      if (current())
+        dependencies.onObservation(job.batch.batchId, projectUniversalV3Activity(state, saves));
+    } catch {
+      if (current())
         dependencies.onObservation(job.batch.batchId, {
-          ...projectUniversalV3Activity(execution, {}, true),
+          ...projectUniversalV3Activity(state, {}, true),
           unavailable: true,
         });
-      // No observation is safer than calling an unreachable task failed or complete.
     }
   }
 }
