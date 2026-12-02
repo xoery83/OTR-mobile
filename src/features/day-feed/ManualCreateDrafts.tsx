@@ -264,6 +264,7 @@ export function ManualCreateDrafts({
                 )}
                 {renderDraft({
                   ...props,
+                  initialDate: slot.suggestion ? null : props.initialDate,
                   embedded: true,
                   onSaved: ignoreSaved,
                   draftSlot: slot,

@@ -144,3 +144,45 @@ it("keeps separate drafts mounted, skips invalid drafts and retries only failed 
   expect(invalid).not.toHaveBeenCalled();
   expect(onSaved).toHaveBeenCalledWith("item-one");
 });
+
+it("keeps the selected Day on manual drafts but does not seed sourced sibling drafts", () => {
+  runtime.state.length = 0;
+  runtime.refs.length = 0;
+  const ready = new Map<ManualDraftSlot, string | null>();
+  const render = () => {
+    runtime.stateIndex = 0;
+    runtime.refIndex = 0;
+    runtime.buttons.clear();
+    renderToStaticMarkup(
+      createElement(ManualCreateDrafts, {
+        title: "manual fixture",
+        tripId: "trip",
+        initialDate: "2026-12-20",
+        tripStartDate: null,
+        tripEndDate: null,
+        embedded: true,
+        generation: getAccountGeneration(),
+        onSaved: vi.fn(),
+        onClose: vi.fn(),
+        renderDraft: ({ draftSlot, initialDate }) => {
+          ready.set(draftSlot!, initialDate);
+          return null;
+        },
+      }),
+    );
+  };
+  render();
+  const [first] = ready.keys();
+  first.addSuggestions!([{
+    object: {
+      ref: "second-booking",
+      fields: { startDate: "2026-12-21", endDate: "2026-12-23" },
+      sourceIds: ["fixture"],
+      uncertainFields: [],
+      observations: [],
+    },
+    originals: [],
+  }]);
+  render();
+  expect([...ready.values()]).toEqual(["2026-12-20", null]);
+});
