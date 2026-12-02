@@ -2,12 +2,15 @@ import { z } from "zod";
 import { readLocalSession, requireActiveUserId } from "../auth/authRepository";
 import { ApiClientError } from "../api/client";
 import { sessionAccessToken } from "../auth/sessionAccessToken";
+import { hasNativeTripQaScope, isGeneralAccountCloudSyncEnabled } from "../operations/transportMode";
 import { stateFromSessionAndNetwork } from "@/domain/auth/localSession";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   captureAccountScope,
   assertAccountRequestContext,
 } from "../auth/accountRequestContext";
+
+export { hasNativeTripQaScope, isGeneralAccountCloudSyncEnabled };
 
 const target = z.strictObject({
   tripId: coreUuid,
@@ -76,21 +79,6 @@ const sustainedConfiguration = z
       1 + (scope.additionalAccounts?.length ?? 0),
   );
 const configuration = z.union([finiteConfiguration, sustainedConfiguration]);
-
-// Presence keeps historical queues quarantined even after expiry or malformed config.
-export function hasNativeTripQaScope() {
-  return Boolean(process.env.EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE);
-}
-
-// Ordinary Shared DEV builds enable normal sync. Explicit replay scopes keep
-// their original selection and isolation rules, even if the scope is invalid.
-export function isGeneralAccountCloudSyncEnabled() {
-  return (
-    !hasNativeTripQaScope() &&
-    process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
-    process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art"
-  );
-}
 
 function readConfiguration(accountId?: string | null) {
   if (isGeneralAccountCloudSyncEnabled() && coreUuid.safeParse(accountId).success)

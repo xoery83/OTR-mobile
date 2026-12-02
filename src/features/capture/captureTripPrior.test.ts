@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ApiClientError } from "@/data/api/client";
 import { fixture, sha256 } from "@/data/repositories/__fixtures__/captureBatchAssessment";
 import {
   createTripRepository,
@@ -24,6 +25,9 @@ vi.mock("@/data/repositories/tripDiscoveryRepository", async (original) => ({
   readLocalTripDiscoveryRepository: vi.fn(),
   refreshTripDiscoveryCache: vi.fn(),
 }));
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllEnvs());
+
 it("normal actor-owned local Trip supplies only readonly prior; foreign/missing and stale/ABA scopes cannot bind it", async () => {
   const f = fixture(false, Number.MAX_SAFE_INTEGER),
     actor = await f.getAccount();
@@ -78,4 +82,60 @@ it("Activity scope labels can use the authorized local catalog without an extra 
       delete process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED;
     else process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED = before;
   }
+});
+
+it.each(["false", "true"])("normal discovery excludes a Trip revoked during refresh, with legacy flag %s", async (flag) => {
+  const f = fixture(false, Number.MAX_SAFE_INTEGER);
+  vi.mocked(requireActiveUserId).mockImplementation(f.getAccount);
+  const core = createTripCoreV2Repository(f.db, f.getAccount, sha256);
+  const local = createTripRepository(f.db, f.getAccount, core);
+  const catalog = createTripDiscoveryRepository(f.db, f.getAccount);
+  vi.mocked(readLocalTripRepository).mockResolvedValue(local);
+  vi.mocked(readLocalTripDiscoveryRepository).mockResolvedValue(catalog);
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED", flag);
+
+  const revokedId = randomUUID();
+  const remoteId = randomUUID();
+  await local.createTrip({ tripId: revokedId, operationId: randomUUID(), name: "Revoked Cabin" });
+  const scope = await captureAccountScope(f.getAccount);
+  vi.mocked(refreshTripDiscoveryCache).mockImplementationOnce(async () => {
+    await catalog.replaceSnapshot(scope, [
+      { id: remoteId, name: "Current Trip", destination: null, startDate: null, endDate: null, createdAt: null },
+    ]);
+    await f.db.runAsync(
+      "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,1,1)",
+      scope.accountId, revokedId,
+    );
+    return 1;
+  });
+  expect(await listCaptureTripPriors(scope)).toEqual([
+    { id: remoteId, name: "Current Trip", startDate: null, endDate: null, createdAt: null },
+  ]);
+  expect(refreshTripDiscoveryCache).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [new ApiClientError("Backend unavailable", "http", 503), true],
+  [new ApiClientError("Timed out", "timeout"), true],
+  [new ApiClientError("Access denied", "http", 403), false],
+] as const)("keeps the current catalog on transient read failure only (%s)", async (error, transient) => {
+  const f = fixture(false, Number.MAX_SAFE_INTEGER);
+  vi.mocked(requireActiveUserId).mockImplementation(f.getAccount);
+  const catalog = createTripDiscoveryRepository(f.db, f.getAccount);
+  vi.mocked(readLocalTripDiscoveryRepository).mockResolvedValue(catalog);
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED", "true");
+  const scope = await captureAccountScope(f.getAccount);
+  const prior = {
+    id: randomUUID(), name: "Cached Trip", destination: null,
+    startDate: null, endDate: null, createdAt: null,
+  };
+  await catalog.replaceSnapshot(scope, [prior]);
+  vi.mocked(refreshTripDiscoveryCache).mockRejectedValueOnce(error);
+  const result = listCaptureTripPriors(scope);
+  if (transient)
+    await expect(result).resolves.toEqual([expect.objectContaining({ id: prior.id, name: prior.name })]);
+  else await expect(result).rejects.toBe(error);
 });
