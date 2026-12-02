@@ -297,7 +297,7 @@ export function createNativeNormalTripSyncRunner(
           );
           const guardedTransport = {
             ...transport,
-            submit: async (
+            validateSubmit: async (
               context: AccountRequestContext,
               command: Parameters<typeof transport.submit>[1],
             ) => {
@@ -389,7 +389,6 @@ export function createNativeNormalTripSyncRunner(
                 )
                   throw Error("CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
               }
-              return transport.submit(context, command);
             },
           };
           const claimContext = instructionSubmissionEnabled()

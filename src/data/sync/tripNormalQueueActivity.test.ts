@@ -688,11 +688,11 @@ it.each([
     if (family === "P1")
       expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
 
-    if (origin === "server-origin") {
-      f.sql.prepare("UPDATE trip_core_pending_intents SET state='IN_FLIGHT' WHERE operation_id=?").run(operationId);
-      expect(await activity()).toEqual({ actionableNow: 1, nextActionableAt: null });
-      f.sql.prepare("UPDATE trip_core_pending_intents SET state='PENDING' WHERE operation_id=?").run(operationId);
-    }
+    f.sql.prepare("UPDATE sync_operations SET failure_category=NULL WHERE id=?").run(operationId);
+    f.sql.prepare("UPDATE trip_core_pending_intents SET state='IN_FLIGHT' WHERE operation_id=?").run(operationId);
+    expect(await activity()).toEqual({ actionableNow: 1, nextActionableAt: null });
+    f.sql.prepare("UPDATE trip_core_pending_intents SET state='PENDING' WHERE operation_id=?").run(operationId);
+    f.sql.prepare("UPDATE sync_operations SET failure_category='UNKNOWN' WHERE id=?").run(operationId);
 
     f.sql.prepare("UPDATE sync_operations SET attempt_count=1,next_attempt_at=? WHERE id=?")
       .run(new Date(f.now + 1000).toISOString(), operationId);

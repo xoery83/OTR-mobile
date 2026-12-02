@@ -995,7 +995,12 @@ it.each(["P1", "P6"] as const)(
     expect(await queue.claim(child, selected)).toBe(true);
     const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
     const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
-    const submit = vi.fn(async (_context, command: typeof c.command) => execute(command));
+    const submit = vi.fn<import("../sync/tripCoreV2SyncWorker").CoreSyncTransport["submit"]>(
+      async (_context, command, beforeFirstFetch) => {
+        await beforeFirstFetch?.(() => {});
+        return execute(command);
+      },
+    );
     await createCoreV2SyncWorker(
       f.core,
       {
@@ -1012,7 +1017,7 @@ it.each(["P1", "P6"] as const)(
       f.identity,
       hash,
     ).push(selected);
-    expect(submit).toHaveBeenCalledExactlyOnceWith(context, c.command);
+    expect(submit).toHaveBeenCalledExactlyOnceWith(context, c.command, expect.any(Function), expect.any(Function));
     expect(serverGraph.itinerary_events[0]).toMatchObject({
       semantic_revision: 2,
       title: "Local successor",

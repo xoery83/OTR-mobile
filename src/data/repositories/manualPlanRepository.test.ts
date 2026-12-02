@@ -2265,6 +2265,75 @@ it("fresh accepted P1 keeps successive same-item edits and the original UNKNOWN 
   expect((await f.repo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
 });
 
+it.each(["BEFORE_POST", "AFTER_POST"] as const)(
+  "cold Core recovery preserves the original operation after interruption %s",
+  async (phase) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, {
+      ...draft.fields, title: "Retained during interruption",
+    });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) =>
+      createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [original] = await queue.listPending();
+    expect(await queue.claim(id, original)).toBe(true);
+    const digest = String(f.sql.prepare(
+      "SELECT intent_sha256 FROM trip_core_pending_intents WHERE operation_id=?",
+    ).get(id)?.intent_sha256);
+    await expect(f.core.recordCoreDispatch(context, { ...original, claimOwner: "stale-claim" }, digest))
+      .rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+    await expect(f.core.recordCoreDispatch(context, original, "0".repeat(64)))
+      .rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+    const receipt = vi.fn(async () => null);
+    const submit = vi.fn<import("../sync/tripCoreV2SyncWorker").CoreSyncTransport["submit"]>(
+      async (_context, _command, beforeFirstFetch) => {
+        await beforeFirstFetch?.(() => {});
+        throw Error("Interrupted after request started");
+      },
+    );
+    const capabilities = vi.fn(async () => ({
+      ...coreClosedCapabilities,
+      activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"],
+      enabledFamilies: ["P1"],
+      enabledAdmissionModes: ["MANUAL"],
+    }));
+    if (phase === "BEFORE_POST")
+      capabilities.mockRejectedValueOnce(Error("Interrupted at capability read"));
+    const makeWorker = () => createCoreV2SyncWorker(
+      f.core, { receipt, submit, capabilities }, f.identity, hash,
+    );
+    await expect(makeWorker().push(original)).rejects.toThrow(
+      phase === "AFTER_POST" ? "Interrupted after request started" : "Interrupted at capability read",
+    );
+    expect(submit).toHaveBeenCalledTimes(phase === "AFTER_POST" ? 1 : 0);
+    const [intent] = await f.core.pending(context, id);
+    expect(intent.state).toBe(phase === "AFTER_POST" ? "IN_FLIGHT" : "BLOCKED");
+    // The process never settled its lease or observed a response.
+    f.reopenDatabase();
+    const resumedQueue = makeQueue("2026-10-20T00:06:00.000Z");
+    await resumedQueue.recoverInterrupted();
+    const [retained] = await resumedQueue.listPending();
+    expect(retained).toMatchObject({ id, payloadJson: original.payloadJson });
+    expect(await resumedQueue.claim(id, retained)).toBe(true);
+    await expect(makeWorker().push(retained)).rejects.toThrow(
+      phase === "AFTER_POST" ? "CORE_OUTCOME_UNKNOWN" : "Interrupted after request started",
+    );
+    expect(submit).toHaveBeenCalledOnce();
+    expect(capabilities).toHaveBeenCalledTimes(phase === "AFTER_POST" ? 1 : 2);
+    expect(receipt.mock.calls).toEqual([[context, id], [context, id]]);
+  },
+);
+
 it.each([
   ["WHOLE_GROUP", false],
   ["SELECTED_MEMBERS", false],
@@ -2348,5 +2417,167 @@ it.each([
       tripId: f.tripId,
       operationId: saved.operationIds[0],
     });
+  },
+);
+
+it.each(["token failure before fetch", "expired un-reclaimed lease"] as const)(
+  "keeps the original Core operation unsent on %s",
+  async (failure) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, { ...draft.fields, title: "Original unsent title" });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { createCoreV2Transport } = await import("../api/tripCoreV2Transport");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) => createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [original] = await queue.listPending();
+    expect(await queue.claim(id, original)).toBe(true);
+    const intent = () => f.sql.prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?").get(id)?.state;
+    if (failure === "expired un-reclaimed lease") {
+      f.sql.prepare("UPDATE sync_operations SET lease_expires_at=? WHERE id=?").run("2000-01-01T00:00:00.000Z", id);
+      const digest = String(f.sql.prepare("SELECT intent_sha256 FROM trip_core_pending_intents WHERE operation_id=?").get(id)?.intent_sha256);
+      await expect(f.core.recordCoreDispatch(context, original, digest)).rejects.toThrow("CORE_DISPATCH_CLAIM_CHANGED");
+      expect(intent()).toBe("BLOCKED");
+      return;
+    }
+    const fetchImplementation = vi.fn<typeof fetch>().mockRejectedValue(Error("Synthetic interruption after fetch"));
+    const tokenProvider = vi.fn(async () => ({ token: "synthetic", userId: f.originalAccount }));
+    tokenProvider.mockRejectedValueOnce(Error("Synthetic session refresh failed before fetch"));
+    const transport = createCoreV2Transport(f.identity, hash, { baseUrl: "https://unit.invalid", fetchImplementation }, tokenProvider);
+    const receipt = vi.fn(async () => null);
+    const capabilities = vi.fn(async () => ({
+      ...coreClosedCapabilities, activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"], enabledFamilies: ["P1"], enabledAdmissionModes: ["MANUAL"],
+    }));
+    const makeWorker = () => createCoreV2SyncWorker(f.core, { ...transport, receipt, capabilities }, f.identity, hash);
+    await expect(makeWorker().push(original)).rejects.toThrow();
+    expect(tokenProvider).toHaveBeenCalledOnce();
+    expect(fetchImplementation).not.toHaveBeenCalled();
+    expect(intent()).toBe("BLOCKED");
+    f.reopenDatabase();
+    const recovered = makeQueue("2026-10-20T00:06:00.000Z");
+    await recovered.recoverInterrupted();
+    const [same] = await recovered.listPending();
+    expect(await recovered.claim(id, same)).toBe(true);
+    await expect(makeWorker().push(same)).rejects.toThrow();
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+    expect(intent()).toBe("IN_FLIGHT");
+    expect(same.payloadJson).toBe(original.payloadJson);
+    expect(receipt.mock.calls).toEqual([[context, id], [context, id]]);
+  },
+);
+
+it.each(["TYPED_BOTH", "GENERIC_FIRST", "GENERIC_SECOND"] as const)(
+  "Core admits an original retry only for definitive auth rejections: %s",
+  async (scenario) => {
+    const f = await acceptedPlanFixture(false, false, "P1", true);
+    const repo = f.repo();
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [id] } = await repo.save(draft, { ...draft.fields, title: "Original rejected title" });
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("../sync/syncOperationRepository");
+    const { createCoreV2Transport } = await import("../api/tripCoreV2Transport");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const { createDevBackendHandler } = await import("../../../backend/src/app");
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const context = await f.core.captureContext(f.tripId);
+    const target = { accountId: f.originalAccount, tripId: f.tripId, operationId: id };
+    const makeQueue = (now: string) => createSyncOperationRepository(f.coreDatabase, f.identity, () => now, target);
+    const queue = makeQueue("2026-10-20T00:00:00.000Z");
+    await f.core.resume(context, id);
+    const [operation] = await queue.listPending();
+    expect(await queue.claim(id, operation)).toBe(true);
+
+    const enteredCore = vi.fn();
+    const commit = vi.fn(async () => randomUUID());
+    const readOperation = vi.fn(async () => null);
+    const gate = vi.fn(async (token: string) =>
+      token === "valid" ? { id: f.originalAccount, accountClass: "NORMAL_ACCOUNT" } : null);
+    const handler = createDevBackendHandler({
+      gateway: { validateAccessToken: gate, canReadTrip: async () => true } as never,
+      coreConnection: {
+        hash,
+        commands: {
+          async withLockedCommand(scope, work) {
+            enteredCore(scope);
+            return work({
+              actor: f.acceptedActor,
+              readReceipt: readOperation,
+              hasLegacyOperation: async () => false,
+              canReadReceipt: async () => true,
+              enabledCommands: async () => ["SET_ITEM_TEXT"],
+              readLockedGraph: async () => f.acceptedGraph,
+              verifyAdmission: async () => {},
+              lifecycleGraphHash: async () => undefined,
+              commit,
+            });
+          },
+        },
+        readOperation,
+      },
+    });
+    const responses: { method: string; status: number; code?: string }[] = [];
+    const posts: string[] = [];
+    const fetchImplementation = vi.fn<typeof fetch>(async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") posts.push(await request.clone().text());
+      const generic = request.method === "POST" &&
+        ((scenario === "GENERIC_FIRST" && posts.length === 1) ||
+          (scenario === "GENERIC_SECOND" && posts.length === 2));
+      const response = generic
+        ? Response.json(scenario === "GENERIC_SECOND" ? { error: { code: "INVALID_SESSION" } } : {}, { status: 401 })
+        : await handler(request);
+      responses.push({ method: request.method, status: response.status, code: (await response.clone().json()).error?.code });
+      return response;
+    });
+    const tokenProvider = vi.fn(async () => ({ token: "valid", userId: f.originalAccount }))
+      .mockResolvedValueOnce({ token: "valid", userId: f.originalAccount })
+      .mockResolvedValueOnce({ token: "expired-original", userId: f.originalAccount })
+      .mockResolvedValueOnce({ token: "expired-refresh", userId: f.originalAccount });
+    const transport = createCoreV2Transport(f.identity, hash, { baseUrl: "https://unit.invalid", fetchImplementation }, tokenProvider);
+    const capabilities = async () => ({
+      ...coreClosedCapabilities, activationState: "ENABLED",
+      enabledCommands: ["SET_ITEM_TEXT"], enabledFamilies: ["P1"], enabledAdmissionModes: ["MANUAL"],
+    });
+    const makeWorker = () => createCoreV2SyncWorker(f.core, { ...transport, capabilities }, f.identity, hash);
+    await expect(makeWorker().push(operation)).rejects.toMatchObject({ status: 401 });
+    expect(responses.map(({ method, status, code }) => [method, status, code])).toEqual([
+      ["GET", 404, "NOT_VISIBLE"],
+      ["POST", 401, scenario === "GENERIC_FIRST" ? undefined : "INVALID_SESSION"],
+      ...(scenario === "GENERIC_FIRST"
+        ? []
+        : [["POST", 401, "INVALID_SESSION"]]),
+    ]);
+    expect(enteredCore).not.toHaveBeenCalled();
+    expect(f.sql.prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?").get(id))
+      .toEqual({ state: scenario === "TYPED_BOTH" ? "BLOCKED" : "IN_FLIGHT" });
+    f.reopenDatabase();
+    const resumedQueue = makeQueue("2026-10-20T00:06:00.000Z");
+    await resumedQueue.recoverInterrupted();
+    const [retained] = await resumedQueue.listPending();
+    expect(retained).toMatchObject({ id, payloadJson: operation.payloadJson });
+    expect(await resumedQueue.claim(id, retained)).toBe(true);
+    // Restore only the original authorized test session.
+    tokenProvider.mockReset().mockResolvedValue({ token: "valid", userId: f.originalAccount });
+    if (scenario === "TYPED_BOTH") {
+      await makeWorker().push(retained);
+      expect(enteredCore).toHaveBeenCalledOnce();
+      expect(commit).toHaveBeenCalledOnce();
+      const [accepted] = await f.core.pending(context, id);
+      expect(accepted.state).toBe("APPLIED");
+      expect(posts).toHaveLength(3);
+    } else {
+      await expect(makeWorker().push(retained)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
+      expect(enteredCore).not.toHaveBeenCalled();
+      expect(posts).toHaveLength(scenario === "GENERIC_FIRST" ? 1 : 2);
+    }
+    expect(posts.every((body) => body === posts[0])).toBe(true);
   },
 );

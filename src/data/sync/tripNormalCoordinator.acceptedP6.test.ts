@@ -15,6 +15,7 @@ const f = vi.hoisted(() => ({
   submit: vi.fn(),
   refresh: vi.fn(),
   apply: vi.fn(),
+  recordCoreDispatch: vi.fn(),
   accepted: vi.fn(),
   first: vi.fn(),
   trip: vi.fn(),
@@ -25,7 +26,7 @@ const f = vi.hoisted(() => ({
   pendingRows: null as null | any[],
   command: {} as any,
   operation: {} as any,
-  state: "IN_FLIGHT",
+  state: "PENDING",
   choose: null as
     null | ((trip: string, item: string, family: string) => Promise<boolean>),
 }));
@@ -55,6 +56,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
     readGraph: f.graph,
     acceptedSnapshot: f.accepted,
     refresh: f.refresh,
+    recordCoreDispatch: f.recordCoreDispatch,
     applyReceipt: async (...args: unknown[]) => {
       f.apply(...args);
       f.state = "APPLIED";
@@ -103,7 +105,7 @@ function snapshot(family = "P6", owner = accountId, revision = 3) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  f.state = "IN_FLIGHT";
+  f.state = "PENDING";
   f.pendingRows = null;
   f.eligibility.mockResolvedValue({ status: "UNPROVEN" });
   f.command = {
@@ -150,8 +152,7 @@ it("fresh own P6 uses normal capabilities, original operation and authorized Acc
   expect(f.capabilities).toHaveBeenCalledBefore(f.submit);
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ accountId, tripId }),
-    f.command,
-  );
+    f.command, expect.any(Function), expect.any(Function));
   expect(f.refresh).toHaveBeenCalledOnce();
   expect(await f.choose!(tripId, itemId, "P6")).toBe(true);
 });
@@ -179,6 +180,7 @@ it.each([
     await expect(run()).rejects.toThrow(kind === "other-family" ? "CORE_FAMILY_CLOSED" : "CORE_FRESH_ACCEPTED_EDIT_UNAVAILABLE");
     expect(f.submit).not.toHaveBeenCalled();
     expect(f.apply).not.toHaveBeenCalled();
+    expect(f.recordCoreDispatch).not.toHaveBeenCalled();
   },
 );
 it("removed current target does not swallow original lost-response receipt recovery", async () => {
@@ -196,6 +198,7 @@ it("removed current target does not swallow original lost-response receipt recov
   expect(f.refresh).toHaveBeenCalledOnce();
 });
 it("receipt 503 remains UNKNOWN; neither capability fallback nor replacement POST", async () => {
+  f.state = "IN_FLIGHT";
   f.receipt.mockRejectedValue(
     Object.assign(new Error("STATUS_UNAVAILABLE"), { status: 503, kind: "http" }),
   );
@@ -234,8 +237,7 @@ it.each(["P3", "P4"])(
     expect(f.receipt).toHaveBeenCalledBefore(f.capabilities);
     expect(f.submit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ accountId, tripId }),
-      f.command,
-    );
+      f.command, expect.any(Function), expect.any(Function));
     expect(f.refresh).toHaveBeenCalledOnce();
     expect(await f.choose!(tripId, itemId, family)).toBe(true);
   },
@@ -359,8 +361,7 @@ it("normal Coordinator resolves the actual P3 parent for guarded submit without 
   });
   expect(f.submit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ accountId, tripId }),
-    f.command,
-  );
+    f.command, expect.any(Function), expect.any(Function));
   expect(f.command.target.kind).toBe("INSTRUCTION");
   expect(f.command.target.id).not.toBe(itemId);
 });
@@ -451,7 +452,7 @@ it.each(["fresh", "lost-response", "wrong-person", "inactive", "uncertified"])(
       expect(f.receipt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), operationId);
       if (variant === "fresh") {
         expect(f.receipt).toHaveBeenCalledBefore(f.submit);
-        expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command);
+        expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
       } else {
         expect(f.submit).not.toHaveBeenCalled();
       }
@@ -498,7 +499,7 @@ it.each([false, true])("uses the original P3 document link once the accepted par
     return;
   }
   await run();
-  expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command);
+  expect(f.submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
   expect(f.refresh).toHaveBeenCalledOnce();
 });
 
@@ -540,8 +541,7 @@ it.each([false, true])(
     } else {
       await run();
       expect(f.submit).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ accountId, tripId }), f.command,
-      );
+        expect.objectContaining({ accountId, tripId }), f.command, expect.any(Function), expect.any(Function));
     }
     expect(f.receipt).toHaveBeenCalledBefore(f.capabilities);
   },

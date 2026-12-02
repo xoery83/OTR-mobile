@@ -5,8 +5,10 @@ import {
 import { z } from "zod";
 import { createAuthenticatedApiClient } from "./authenticatedClient";
 import { ApiClientError, type ApiClientOptions } from "./client";
+import { createRequestBoundary, readBoundedJson } from "./requestBoundary";
 import {
   assertAccountRequestContext,
+  assertAccountRequestGeneration,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
 import {
@@ -104,10 +106,11 @@ export function createCoreV2Transport(
   CoreCandidatePublicationTransport &
   CoreSourcePlanTransport &
   CoreSourcePlanReadTransport {
-  const api = (ctx: AccountRequestContext, maximum = 1048576) =>
+  const api = (ctx: AccountRequestContext, maximum = 1048576, fetchImplementation = options.fetchImplementation) =>
     createAuthenticatedApiClient(
       {
         ...options,
+        fetchImplementation,
         maxResponseBytes: maximum,
         parseBoundedResponseText: (text) => parseCoreJson(text, maximum),
       },
@@ -380,13 +383,46 @@ export function createCoreV2Transport(
         throw error;
       }
     },
-    async submit(ctx, input: CoreCommand) {
+    async submit(ctx, input: CoreCommand, beforeFetch, afterAuthRejection) {
       await assertAccountRequestContext(ctx, getAccountId);
       const command = validateCoreCommand(input);
       if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
+      // The authenticated client resolves the token and checks its bounded request before fetch.
+      const fetchCommand: typeof fetch = async (input, init) => {
+        const assertCurrent = () => {
+          assertAccountRequestGeneration(ctx);
+          if (init?.signal?.aborted) throw Error("CORE_REQUEST_CANCELED");
+        };
+        assertCurrent();
+        await beforeFetch?.(assertCurrent);
+        assertCurrent();
+        const response = await (options.fetchImplementation ?? fetch)(input, init);
+        if (response.status === 401 && afterAuthRejection) {
+          const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined, assertCurrent);
+          try {
+            const proof = z.object({
+              error: z.object({
+                code: z.enum(["AUTH_REQUIRED", "INVALID_SESSION"]),
+                requestId: coreUuid,
+              }),
+            }).safeParse(await readBoundedJson(response.clone(), 8192, boundary));
+            if (!proof.success || proof.data.error.requestId !== response.headers.get("x-request-id"))
+              throw new ApiClientError("Core authentication outcome is unknown.", "http", 401);
+            // Only the owning authentication rejection proves that this fetch never reached Core.
+            await afterAuthRejection(boundary.assertCurrent);
+          } catch (error) {
+            void response.body?.cancel().catch(() => undefined);
+            throw error;
+          } finally {
+            boundary.close();
+          }
+        }
+        return response;
+      };
       return validate(
         ctx,
-        await api(ctx).post(path(ctx) + "/commands", command, z.unknown(), headers),
+        await api(ctx, undefined, beforeFetch ? fetchCommand : undefined)
+          .post(path(ctx) + "/commands", command, z.unknown(), headers),
         command.operationId,
       );
     },
