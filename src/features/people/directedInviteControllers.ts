@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type {
   directedInviteRecipientsSchema,
   directedInvitationDetailSchema,
-} from "@/data/api/directedInviteReadContracts";
+} from "@/domain/auth/directedInviteReadContracts";
 import type { createDirectedInviteReadRepository } from "@/data/repositories/directedInviteReadRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import type { CoreAcceptedPeopleConnections } from "@/data/repositories/tripCoreV2Repository";

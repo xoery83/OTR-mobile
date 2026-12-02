@@ -4,7 +4,6 @@ import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
-import { invalidateTripFromCloud } from "@/data/sync/tripDownstreamCoordinator";
 import { createUuid } from "@/domain/localId";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -83,7 +82,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
         return;
       }
       const accepted = receipt.outcome === "APPLIED" || receipt.outcome === "NO_CHANGE";
-      if (accepted) await invalidateTripFromCloud(context);
+      if (accepted) await memberAccess.invalidateTrip(context);
       await memberAccess.archive(context, receipt.operationId);
       if (!current()) return;
       setPending(false);

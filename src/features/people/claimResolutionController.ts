@@ -3,7 +3,7 @@ import { createPeopleFlowView, type DirectedClaimPeopleReadback } from "./direct
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import type { createClaimResolutionRepository } from "@/data/repositories/claimResolutionRepository";
-import { claimResolutionCommandSchema, claimResolutionRequestViewSchema, type ClaimResolutionCommand } from "@/data/api/claimResolutionContracts";
+import { claimResolutionCommandSchema, claimResolutionRequestViewSchema, type ClaimResolutionCommand } from "@/domain/auth/claimResolutionContracts";
 import { personCloudCreateSchema, personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
