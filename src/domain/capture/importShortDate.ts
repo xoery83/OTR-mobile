@@ -9,6 +9,8 @@ export function suggestChineseActivityDate(text: string, start: string, end: str
   const hints = [...text.matchAll(/(?<![\d./-])([0-9]{1,2})(?:[.．]|\s*月\s*)([0-9]{1,2})(?:\s*[日号號])?(?![\d./-])/g)];
   if (hints.length !== 1) return;
   const [literal, month, day] = hints[0];
+  if (/(?:[0-9０-９]{2,4}|[〇零一二三四五六七八九]{2,4}|[去今明前后後下本])\s*年/.test(text))
+    return;
   const after = text.slice(hints[0].index + literal.length);
   if (!/^\s*(?:凌晨|早上|上午|中午|下午|傍晚|晚上)\s*(?:\d{1,2}|[一二三四五六七八九十两兩]{1,3})\s*[点點时時]/.test(after))
     return;

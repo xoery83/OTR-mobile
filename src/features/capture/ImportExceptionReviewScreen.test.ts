@@ -333,10 +333,13 @@ it("keeps ambiguous, invalid, out-of-trip and non-date decimal text unfilled", (
   for (const text of [
     "12.3 或 12.2下午5点接人", "12.32下午5点接人", "12.4下午5点接人",
     "金额12.3美元", "2026.12.3下午5点接人", "12.3.1下午5点接人",
+    "2025年12月3日下午5点接人", "2027 年的 12月3日下午5点接人",
+    "明年，12.3下午5点接人", "二〇二五年安排12月3日下午5点接人",
   ]) {
     expect(suggestChineseActivityDate(text, "2026-11-26", "2026-12-03")).toBeUndefined();
   }
   expect(suggestChineseActivityDate("12月3日下午五点接人", "2025-12-03", "2026-12-03")).toBeUndefined();
+  expect(suggestChineseActivityDate("12月3日下午五点接人", "2026-11-26", "2026-12-03")).toBe("2026-12-03");
 });
 
 it("shows real recognized details while checking review without reporting zero remaining", () => {
