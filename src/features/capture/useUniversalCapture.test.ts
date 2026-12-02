@@ -1001,3 +1001,43 @@ it("uses the original existing V3 Task without reading local pins or Legacy", as
   expect(h.recover).not.toHaveBeenCalled();
   expect(h.stageV3).not.toHaveBeenCalled();
 });
+
+it("does not fall back to Legacy when a pinned V3 Batch reopens on an old host with dispatch disabled", async () => {
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST" });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  const reopened = Harness("pinned-original");
+  expect(reopened.unavailable).toBe(true);
+  expect(reopened.canStart).toBe(false);
+  await reopened.start();
+  expect(h.recover).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
+});
+
+it.each([
+  null,
+  { state: "NEEDS_ACTION" },
+  { state: "REVIEW_READY", taskId: "wrong-v3-task", candidates: [] },
+])("retains a known V3 Task when the next read is missing or contradicts its identity (%j)", async (unbound) => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const state = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  const read = vi.fn().mockResolvedValue(unbound);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: state }),
+    readLocalFirstExecution: read,
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  const reopened = Harness("pinned-original");
+  expect(reopened.localFirst).toEqual(state);
+  expect(reopened.unavailable).toBe(true);
+  await reopened.start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValue(state);
+  await Harness("pinned-original").recover();
+  expect(Harness("pinned-original").unavailable).toBe(false);
+  expect(h.stageV3).not.toHaveBeenCalled();
+});

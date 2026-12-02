@@ -160,15 +160,17 @@ export function useUniversalCapture(
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
-          if (!legacyTaskObserved && !capability.existing && localFirstEnabled) {
+          if (!legacyTaskObserved && !capability.existing) {
             const { readImportSubmission } =
               await import("@/data/repositories/importSubmissionRepository");
             const pinned = await readImportSubmission(model);
             if (!current()) return;
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
-              if (!capability.localFirst)
+              if (!localFirstEnabled || !capability.localFirst) {
+                setAnalysisPath("LOCAL_FIRST");
                 throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
-            } else if (capability.localFirst) {
+              }
+            } else if (localFirstEnabled && capability.localFirst) {
               try {
                 await transport.context(context, analysis);
                 if (!current()) return;
@@ -244,10 +246,15 @@ export function useUniversalCapture(
             .catch((error: unknown) => {
               throw stageFailure ?? error;
             });
-          if (current()) {
-            localFirstState.current = state;
-            setLocalFirst(state);
-          }
+          if (!current()) return;
+          const original = localFirstState.current;
+          if (original && "taskId" in original && (
+            !state ||
+            ("taskId" in state ? state.taskId !== original.taskId : original.state !== "PROCESSING")
+          ))
+            throw stageFailure ?? Error("UNIVERSAL_BACKEND_UNAVAILABLE");
+          localFirstState.current = state;
+          setLocalFirst(state);
           if (
             stageFailure &&
             (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")

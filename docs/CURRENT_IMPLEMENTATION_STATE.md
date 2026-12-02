@@ -45,8 +45,10 @@
   request. Device and Shared DEV acceptance remain open.
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
-  delays visibility of another batch’s recognized plans. Missing receipts
-  still leave the corresponding save unconfirmed.
+  delays visibility of another batch’s recognized plans. A local V3 owner
+  pin also protects Progress and Activity when an older runtime does not
+  expose the V3 capability. A missing or mismatched execution observation
+  cannot replace a known V3 operation or enable a fresh dispatch.
 - The R23 Backend checks each advisory booking amount against one explicit
   currency and a supported numeric literal. It accepts unambiguous decimal
   and grouped values, and omits ambiguous or contradictory amounts without
