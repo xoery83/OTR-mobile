@@ -102,9 +102,11 @@
   DeepSeek response for a Chinese date without a year and an English
   relative date with 12-hour time. The Task SQLite cold read produces the
   same Review candidate and Save plan, and the Core mutation keeps the
-  date, clock and original Document relationship. The approved Shared DEV
-  rollout and a normal signed-in pure-text Analyze, Review, Save and cold
-  read remain pending.
+  date, clock and original Document relationship. A French cross-year P3
+  fixture also passes the structured validation, Review, Native SQLite
+  queue restart, Core receipt application and cold accepted collection
+  readback. The approved Shared DEV rollout and a normal signed-in
+  pure-text Analyze, Review, Save and cold read remain pending.
 
 ## AI Owner decision · 2 December 2026 NZDT
 
