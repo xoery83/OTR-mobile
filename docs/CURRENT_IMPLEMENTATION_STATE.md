@@ -62,6 +62,11 @@ The sheet header owns dismissal.
 Dedicated simulator Build 744 verified Guest Chinese and English intake and local
 recovery. The current runtime has no Guest recognition transport or entitled
 provider dispatch, although the product flow allows permitted Guest recognition.
+Build763 on the Text Import QA simulator reopened the exact Guest
+pure-text batch after cold launch through Documents → Import Activity. The
+original local Job, Batch, input and bytes matched the earlier acceptance
+record, with no Guest sync operations. Private document directories keep
+the registered-account guard.
 Signed-in recognition, Review, Add and verified Cloud readback
 remain pending after the paired Shared DEV runtime release. The 18:40 iPhone
 batch has one published analysis; the 18:41 batch has no recorded server task.
