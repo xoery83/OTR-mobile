@@ -26,6 +26,12 @@
   and an authentication pause retains it for the next authenticated run.
   SQLite tests cover both Trip origins, exact original receipt keys and zero
   new submits. The reported iPhone operations still need exact binding.
+- An already-attempted UNKNOWN manual Item edit can reach its original
+  receipt when the accepted Item is temporarily unavailable to the local
+  Trip wake. A failed fresh Trip readback after its original Create completed
+  also permits this receipt read. A P6 location edit exercised the existing
+  Core receipt and queue completion under both Trip origins. Fresh edits still require
+  the normal accepted Item and command checks.
 - Guest People and locally saved text reopen in their regular screen paths
   after a simulator cold launch. The v2 adoption preflight regression retains
   the added Person, original Capture IDs and text digest in their respective

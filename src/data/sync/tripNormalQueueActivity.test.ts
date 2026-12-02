@@ -640,9 +640,14 @@ it.each(["P6", "P4", "P5"])(
   },
 );
 
-it.each(["server-origin", "local-origin"])(
-  "wakes a %s P1 for its original UNKNOWN receipt when the roster is unavailable",
-  async (origin) => {
+it.each([
+  ["server-origin", "P1"],
+  ["local-origin", "P1"],
+  ["server-origin", "P6"],
+  ["local-origin", "P6"],
+] as const)(
+  "wakes %s %s for its original UNKNOWN receipt when current item or roster context is unavailable",
+  async (origin, family) => {
     const { createTripCoreV2Repository } = await import("../repositories/tripCoreV2Repository");
     const { createHash } = await import("node:crypto");
     const { createCoreV2SyncCoordinator, createCoreV2SyncWorker } = await import("./tripCoreV2SyncWorker");
@@ -657,23 +662,31 @@ it.each(["server-origin", "local-origin"])(
     const repo = createTripCoreV2Repository(f.db, account, hash);
     await repo.enqueue(await repo.captureContext(f.tripId), {
       contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
-      command: "CREATE_ITEM", target: { kind: "ITEM", id: itemId },
-      baseVector: [{ kind: "ITEM", id: itemId, revision: null }],
+      command: family === "P1" ? "CREATE_ITEM" : "SET_ITEM_PLACE",
+      target: { kind: "ITEM", id: itemId },
+      baseVector: [{ kind: "ITEM", id: itemId, revision: family === "P1" ? null : 1 }],
       admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
-      payload: {
-        family: "P1", core: { title: "Synthetic activity" },
+      payload: family === "P1" ? {
+        family, core: { title: "Synthetic activity" },
         schedule: { start: coreDateBoundary("2026-11-02") },
         ...coreDefaults("organizer"),
+      } : {
+        place: {
+          ...Object.fromEntries(Object.keys(corePlaceSchema.shape).map((key) => [key, null])),
+          authored_label: "Synthetic activity location",
+        },
       },
     });
     f.sql.prepare("UPDATE sync_operations SET created_at=? WHERE id=?")
       .run(new Date(f.now).toISOString(), operationId);
     const activity = () => getNormalTripQueueActivity(f.db, f.scope, f.now);
-    expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+    if (family === "P1")
+      expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
 
     f.sql.prepare("UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN' WHERE id=?")
       .run(operationId);
-    expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+    if (family === "P1")
+      expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
 
     if (origin === "server-origin") {
       f.sql.prepare("UPDATE trip_core_pending_intents SET state='IN_FLIGHT' WHERE operation_id=?").run(operationId);
@@ -688,7 +701,11 @@ it.each(["server-origin", "local-origin"])(
     expect(await activity()).toEqual({ actionableNow: 1, nextActionableAt: null });
 
     const original = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?").get(operationId);
-    const transport = { receipt: vi.fn(async () => null), submit: vi.fn(), capabilities: vi.fn() };
+    const transport = {
+      receipt: vi.fn<import("./tripCoreV2SyncWorker").CoreSyncTransport["receipt"]>()
+        .mockResolvedValue(null),
+      submit: vi.fn(), capabilities: vi.fn(),
+    };
     const queue = createSyncOperationRepository(f.db, account, undefined, {
       accountId: f.scope.accountId, tripId: f.tripId, operationId,
     });
@@ -697,13 +714,31 @@ it.each(["server-origin", "local-origin"])(
     );
     const { createNormalTripSyncWake } = await import("./tripNormalSync");
     const readOriginal = vi.fn(async () => run.run("AUTHENTICATED_ONLINE"));
+    const recoverTripReadback = vi.fn(async () => {});
     const wake = createNormalTripSyncWake({
       database: f.db, account, enabled: () => true,
       deferred: { materializeDeferredMetadata: async () => 0 },
-      recoverP1Readback: async () => {}, recoverTripReadback: async () => {},
+      recoverP1Readback: async () => {}, recoverTripReadback,
       runCreate: async () => {}, runMetadata: async () => {}, runPerson: async () => {},
       runP1: readOriginal, isManualItem: async () => false, participantsReady: async () => false,
     }, f.scope);
+    if (family === "P6" && origin === "local-origin") {
+      const setAttempt = f.sql.prepare(
+        "UPDATE sync_operations SET failure_category=?,attempt_count=? WHERE id=?",
+      );
+      for (const [category, attempts] of [[null, 1], ["UNKNOWN", 0]] as const) {
+        setAttempt.run(category, attempts, operationId);
+        await wake("AUTHENTICATED_ONLINE");
+        expect(readOriginal).not.toHaveBeenCalled();
+      }
+      setAttempt.run("UNKNOWN", 1, operationId);
+      const setParent = f.sql.prepare("UPDATE sync_operations SET status=? WHERE id=?");
+      setParent.run("RETRYABLE", f.createId);
+      recoverTripReadback.mockRejectedValueOnce(new ApiClientError("Readback unavailable", "http", 503));
+      await wake("AUTHENTICATED_ONLINE");
+      expect(readOriginal).not.toHaveBeenCalled();
+      setParent.run("COMPLETED", f.createId);
+    }
     await wake("AUTHENTICATED_ONLINE");
     expect(readOriginal).toHaveBeenCalledExactlyOnceWith({
       accountId: f.scope.accountId, tripId: f.tripId, operationId,
@@ -739,7 +774,50 @@ it.each(["server-origin", "local-origin"])(
 
     f.sql.prepare("UPDATE sync_operations SET failure_category='NETWORK',last_error_code=NULL,next_attempt_at=NULL WHERE id=?")
       .run(operationId);
-    expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+    if (family === "P1")
+      expect(await activity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+
+    if (family === "P6") {
+      const { applyCoreCommand, emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
+      const { executeCoreCommandV2 } = await import("../../../backend/src/tripCoreV2Commands");
+      const person = randomUUID();
+      const actor = {
+        accountId: f.scope.accountId, tripId: f.tripId, personId: person, personIds: [person],
+        active: true, canManageShared: true,
+      };
+      const stamp = new Date(f.now).toISOString();
+      const graph = applyCoreCommand(emptyCoreGraph(), {
+        contractVersion: 2, intentVersion: 2, operationId: randomUUID(), tripId: f.tripId,
+        command: "CREATE_ITEM", target: { kind: "ITEM", id: itemId },
+        baseVector: [{ kind: "ITEM", id: itemId, revision: null }],
+        admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+        payload: {
+          family, core: { title: "Synthetic activity" },
+          schedule: { start: coreDateBoundary("2026-11-02") },
+          ...coreDefaults("organizer"),
+        },
+      }, actor, stamp).graph;
+      const receipt = await executeCoreCommandV2({
+        withLockedCommand: async (_scope, work) => work({
+          actor, readReceipt: async () => null, canReadReceipt: async () => true,
+          hasLegacyOperation: async () => false, enabledCommands: async () => ["SET_ITEM_PLACE"],
+          readLockedGraph: async () => graph, verifyAdmission: async () => undefined,
+          lifecycleGraphHash: async () => undefined, commit: async () => randomUUID(),
+        }),
+      }, actor.accountId, f.tripId, JSON.parse(String(original?.payload_json)), hash, () => stamp);
+      if (receipt.projection !== "FULL") throw Error("TEST_EXPECTED_FULL");
+      expect(receipt.receipt.outcome).toBe("APPLIED");
+      f.sql.prepare("UPDATE sync_operations SET failure_category='UNKNOWN' WHERE id=?").run(operationId);
+      transport.receipt.mockResolvedValueOnce(receipt);
+      if (origin === "local-origin")
+        recoverTripReadback.mockRejectedValueOnce(new ApiClientError("Readback unavailable", "http", 503));
+      await wake("AUTHENTICATED_ONLINE");
+      expect(f.sql.prepare("SELECT status,payload_json FROM sync_operations WHERE id=?").get(operationId))
+        .toEqual({ status: "COMPLETED", ...original });
+      expect((await repo.pending(await repo.captureContext(f.tripId), operationId))[0].state).toBe("APPLIED");
+      expect(transport.submit).not.toHaveBeenCalled();
+      expect(transport.capabilities).not.toHaveBeenCalled();
+    }
   },
 );
 

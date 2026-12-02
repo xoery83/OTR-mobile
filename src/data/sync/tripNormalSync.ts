@@ -154,14 +154,17 @@ function hasRecordedCoreAttempt(operation: Pick<Row, "attempt_count" | "intent_s
   return (operation.attempt_count ?? 0) > 0 || operation.intent_state === "IN_FLIGHT";
 }
 
-export function isP1CreateReceiptRecovery(
+export function isManualItemReceiptRecovery(
   command: CoreCommand,
   operation: Pick<Row, "attempt_count" | "intent_state" | "failure_category" | "last_error_code">,
 ) {
-  return command.admission.mode === "MANUAL" && command.command === "CREATE_ITEM" &&
-    (command.payload as { family?: string }).family === "P1" &&
+  return command.admission.mode === "MANUAL" &&
+    command.target.kind === "ITEM" &&
     (operation.failure_category === "UNKNOWN" || operation.last_error_code === "CORE_OUTCOME_UNKNOWN") &&
-    hasRecordedCoreAttempt(operation);
+    hasRecordedCoreAttempt(operation) &&
+    ((command.command === "CREATE_ITEM" &&
+      (command.payload as { family?: string }).family === "P1") ||
+      isManualAcceptedEditCommand(command));
 }
 
 // Positive prior-claim evidence only selects original receipt recovery. Its
@@ -369,6 +372,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await deps.runCreate(target);
         await guard();
         runnerCalls++;
+        let parentReadbackReady = true;
         try {
           await deps.recoverTripReadback(row.trip_id, row.id);
           await guard();
@@ -377,7 +381,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         } catch {
           await guard();
           blockedTripIds.push(row.trip_id);
-          continue;
+          if (row.status !== "COMPLETED") continue;
+          parentReadbackReady = false;
         }
         await guard();
         const pending = await deps.database.getAllAsync<Row>(
@@ -388,7 +393,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await guard();
         for (const operation of pending) {
           const selected = { ...target, operationId: operation.id };
-          if (operation.idempotency_key !== operation.id) continue;
+          if (operation.idempotency_key !== operation.id ||
+              (!parentReadbackReady && operation.operation_type !== "CORE_V2_COMMAND")) continue;
           if (operation.operation_type === "UPDATE_TRIP_METADATA") {
             let wire;
             try {
@@ -463,6 +469,10 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
                 !["MANUAL", "IMPORT"].includes(command.admission.mode))
             )
               continue;
+            // An attempted UNKNOWN edit needs its original receipt even when
+            // the accepted item no longer appears in the current projection.
+            const recoveringItem = isManualItemReceiptRecovery(command, operation);
+            if (!parentReadbackReady && !recoveringItem) continue;
             const instructionScope =
               instruction &&
               !recoveringInstruction &&
@@ -472,6 +482,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             const recoveringFlight =
               isManualP2DetailsPatch(command) && hasOriginalQueueAttempt(operation);
             const manual =
+              recoveringItem ||
               recoveringFlight ||
               (instruction &&
                 (recoveringInstruction ||
@@ -505,7 +516,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             if (manual) {
               const ready =
                 recoveringInstruction || recoveringFlight ||
-                isP1CreateReceiptRecovery(command, operation) ||
+                recoveringItem ||
                 (await deps.participantsReady(row.trip_id, command));
               await guard();
               if (ready) {

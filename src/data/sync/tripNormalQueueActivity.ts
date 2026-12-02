@@ -5,7 +5,7 @@ import {
   cloudSourceP1QueueSql,
   cloudSourceP1Command,
   normalManualQueueCommand,
-  isP1CreateReceiptRecovery,
+  isManualItemReceiptRecovery,
   cloudManualCreatePerson,
   normalTripSyncScopeSchema,
   type NormalTripSyncScope,
@@ -177,7 +177,8 @@ export async function getNormalTripQueueActivity(
               (c.admission.mode !== "MANUAL" && !isNormalImportCoreCommand(c) && !isReviewedSourceCreate(c))
             )
               continue;
-            const item = await database.getFirstAsync<{
+            const receiptRecovery = isManualItemReceiptRecovery(c, op);
+            const item = receiptRecovery ? null : await database.getFirstAsync<{
               experience_family: string;
             }>(
               "SELECT experience_family FROM trip_core_itinerary_events WHERE cache_account_id=? AND trip_id=? AND id=?",
@@ -188,10 +189,8 @@ export async function getNormalTripQueueActivity(
             const manual =
               isReviewedSourceCreate(c) || isNormalImportCoreCommand(c) ||
               isNormalManualCoreCommand(c, item?.experience_family);
-            eligible =
-              !!manual &&
-              (!!cloudManualCreatePerson(c) || isP1CreateReceiptRecovery(c, op) ||
-                (await participantsReady(c)));
+            eligible = receiptRecovery ||
+              (manual && (!!cloudManualCreatePerson(c) || (await participantsReady(c))));
           }
           if (!eligible) continue;
           if (op.dependency_operation_id) {
@@ -320,7 +319,7 @@ export async function getNormalTripQueueActivity(
     )
       continue;
     // The worker reads the original receipt and cannot submit an UNKNOWN command.
-    const receiptRecovery = manual && isP1CreateReceiptRecovery(manual, op);
+    const receiptRecovery = manual && isManualItemReceiptRecovery(manual, op);
     try {
       if (!receiptRecovery && !cloudManualCreatePerson(command) && !(await participantsReady(command)))
         continue;
