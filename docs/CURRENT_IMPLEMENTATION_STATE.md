@@ -98,8 +98,13 @@
   the earlier visit. A pending dictation language chooser also closes with
   its listening session.
 - The structured Import contract, original Task recovery and progress UI
-  have isolated coverage. The approved Shared DEV rollout and a normal
-  signed-in pure-text Analyze, Review, Save and cold read remain pending.
+  have isolated coverage. The ordinary HTTP path validates a synthetic
+  DeepSeek response for a Chinese date without a year and an English
+  relative date with 12-hour time. The Task SQLite cold read produces the
+  same Review candidate and Save plan, and the Core mutation keeps the
+  date, clock and original Document relationship. The approved Shared DEV
+  rollout and a normal signed-in pure-text Analyze, Review, Save and cold
+  read remain pending.
 
 ## AI Owner decision · 2 December 2026 NZDT
 

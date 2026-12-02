@@ -20,7 +20,13 @@ import { assertCustodyPayload } from "./externalIntegrationPersistence";
 import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 import { createIntelligenceContinuationRepository } from "../../src/data/repositories/intelligenceContinuationRepository";
 import { captureAccountRequestContext } from "../../src/data/auth/accountRequestContext";
-import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { universalV3ExecutionStatus, universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { planUniversalV3Review, universalV3MissingFields } from "../../src/data/operations/universalV3Review";
+import type { CaptureJobReadModel } from "../../src/domain/capture/captureSubmission";
+import type { CoreAcceptedSnapshot } from "../../src/data/repositories/tripCoreV2Repository";
+import { coreClosedCapabilities } from "../../src/domain/trip/tripCoreV2Commands";
+import { applyCoreCommand, emptyCoreGraph, type CoreActor } from "../../src/domain/trip/tripCoreV2Mutation";
+import { localImportDocumentId } from "../../src/domain/trip/universalImportIdentity";
 
 type Stores = Parameters<typeof createUniversalV3Execution>[0]["stores"];
 type Pin = { reference: string; sha256: string; byteCount: number };
@@ -28,7 +34,7 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 
 it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
   "form without cost guard", "form without price", "form without write access", "stale form edit",
-  "metered form", "metered form unknown", "metered universal", "legacy waiting at structured rollout", "structured form", "structured universal", "structured inline relative", "structured budget closed before upload", "structured empty form"] as const)(
+  "metered form", "metered form unknown", "metered universal", "legacy waiting at structured rollout", "structured form", "structured universal", "structured inline relative", "structured Chinese activity", "structured budget closed before upload", "structured empty form"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -40,17 +46,26 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         reader = randomUUID(),
         trip = randomUUID();
       const analysis = randomUUID(),
-        fileId = randomUUID(),
-        documentId = randomUUID();
+        fileId = randomUUID();
       const inline = outcome === "structured inline relative";
-      const original = Buffer.from(inline ? "Rail museum tomorrow; Hotel" : "Rail museum on 2026-12-14; Hotel");
+      const chinese = outcome === "structured Chinese activity";
+      const reviewedActivity = inline
+        ? { title: "Rail museum", date: "2026-12-04", dateQuote: "tomorrow", time: "21:05", timeQuote: "9:05 PM" }
+        : chinese
+          ? { title: "接闺女", date: "2026-12-03", dateQuote: "12月3日", time: "16:00", timeQuote: "下午4点" }
+          : null;
+      const original = Buffer.from(chinese ? "12月3日，下午4点接闺女"
+        : inline ? "Rail museum tomorrow at 9:05 PM; Hotel" : "Rail museum on 2026-12-14; Hotel");
+      const documentId = reviewedActivity
+        ? localImportDocumentId(actor, trip, sha(original))
+        : randomUUID();
       const structured = outcome.startsWith("structured");
       const legacyCutover = outcome === "legacy waiting at structured rollout";
       let structuredProfileEnabled = structured;
       const budgetClosed = outcome === "structured budget closed before upload";
       let meterAvailable = true;
       const form = outcome.includes("form");
-      const meteredUniversal = outcome === "metered universal" || outcome === "structured universal" || inline || legacyCutover || budgetClosed;
+      const meteredUniversal = outcome === "metered universal" || outcome === "structured universal" || !!reviewedActivity || legacyCutover || budgetClosed;
       const formMaySend = outcome === "metered form" || outcome === "metered form unknown" || (structured && form);
       const targetItemId = randomUUID();
       const formBinding = {
@@ -85,6 +100,9 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         async canWriteTrip(account: string, id: string) {
           return id === trip && account === actor;
         },
+        ...(chinese && {
+          readImportTripCalendar: async () => ({ startDate: "2026-12-01", endDate: "2026-12-05" }),
+        }),
       } as DevBackendGateway;
       const bytes = new Map<string, Uint8Array>();
       const raw = new Map<string, { pin: Pin; binding: unknown }>();
@@ -150,13 +168,19 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
                     message: {
                       content: outcome === "structured empty form" ? " " : structured
                         ? JSON.stringify({ items: [
-                          { token: "hotel", kind: "P3", subtype: "ACCOMMODATION", fields: [
+                          ...(!chinese ? [{ token: "hotel", kind: "P3", subtype: "ACCOMMODATION", fields: [
                             { path: "property.name", value: "Hotel", evidence: { kind: "TEXT", input: 0, quote: "Hotel" } },
-                          ] },
+                          ] }] : []),
                           { token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
-                            { path: "activity.name", value: "Rail museum", evidence: { kind: "TEXT", input: 0, quote: "Rail museum" } },
-                            ...(inline ? [{path: "activity.date", value: "2026-12-04", dateBasis: {relativeDays: 1},
-                              evidence: {kind: "TEXT", input: 0, quote: "tomorrow"}}] : []),
+                            { path: "activity.name", value: reviewedActivity?.title ?? "Rail museum",
+                              evidence: { kind: "TEXT", input: 0, quote: reviewedActivity?.title ?? "Rail museum" } },
+                            ...(reviewedActivity ? [
+                              { path: "activity.date", value: reviewedActivity.date,
+                                dateBasis: inline ? { relativeDays: 1 } : "TRIP_YEAR",
+                                evidence: { kind: "TEXT", input: 0, quote: reviewedActivity.dateQuote } },
+                              { path: "activity.time", value: reviewedActivity.time,
+                                evidence: { kind: "TEXT", input: 0, quote: reviewedActivity.timeQuote } },
+                            ] : []),
                           ] },
                         ], bookings: [], tickets: [] })
                         : JSON.stringify({
@@ -402,12 +426,49 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         const task = sql.prepare("SELECT schema_version FROM intelligence_continuations").get();
         expect(task?.schema_version).toBe(structured ? 2 : 1);
         const execution = await (await get("", "editor", "&execution=1")).json();
-        expect(execution).toMatchObject({ state: "REVIEW_READY", candidates: structured
+        expect(execution).toMatchObject({ state: "REVIEW_READY", candidates: structured && !chinese
           ? [{ kind: "P3" }, { kind: "P1" }] : [{ kind: "P1" }] });
-        if (inline) {
-          expect(execution.candidates[1].fields["activity.date"]).toBe("2026-12-04");
+        if (reviewedActivity) {
+          const ready = universalV3ExecutionStatus.parse(execution);
+          if (ready.state !== "REVIEW_READY") throw Error("Fixture did not reach Review");
+          const activityIndex = ready.candidates.findIndex(candidate => candidate.kind === "P1");
+          const candidate = ready.candidates[activityIndex];
+          expect(candidate.fields).toEqual({
+            "activity.name": reviewedActivity.title,
+            "activity.date": reviewedActivity.date,
+            "activity.time": reviewedActivity.time,
+          });
           sql.close(); sql = new DatabaseSync(database); handle = make();
-          expect(await (await get("", "editor", "&execution=1")).json()).toEqual(execution);
+          const cold = universalV3ExecutionStatus.parse(await (await get("", "editor", "&execution=1")).json());
+          expect(cold).toEqual(ready);
+          if (cold.state !== "REVIEW_READY") throw Error("Fixture did not recover Review");
+          const personId = randomUUID();
+          const coreActor: CoreActor = { accountId: actor, tripId: trip, personId, personIds: [personId],
+            active: true, canManageShared: false };
+          const model = {
+            batch: { accountId: actor, batchId: analysis, context: { tripPrior: { id: trip } } },
+            inputs: [{ kind: "TEXT", state: "ACCEPTED", contentSha256: sha(original),
+              contentByteCount: original.length }],
+          } as unknown as CaptureJobReadModel;
+          const plan = (published: typeof candidate) => planUniversalV3Review({
+            model, candidate: published, decision: { action: "NEW" }, admissionMode: "IMPORT",
+            snapshot: { actor: coreActor, graph: emptyCoreGraph() } as CoreAcceptedSnapshot,
+            capabilities: { ...coreClosedCapabilities, activationState: "ENABLED", enabledFamilies: ["P1"],
+              enabledCommands: ["CREATE_ITEM"], enabledAdmissionModes: ["IMPORT"] },
+          });
+          expect(universalV3MissingFields(candidate)).toEqual([]);
+          const saved = plan(candidate);
+          expect(plan(cold.candidates[activityIndex])).toEqual(saved);
+          expect(saved.commands.every(command => command.admission.mode === "IMPORT")).toBe(true);
+          // Apply the authorized command as the existing Core mutation would.
+          const graph = saved.commands.reduce((current, command) =>
+            applyCoreCommand(current, command, coreActor, "2026-12-02T23:30:00Z", true).graph, emptyCoreGraph());
+          expect(graph.itinerary_events).toMatchObject([{
+            id: saved.targetId, title: reviewedActivity.title,
+            start_local_date: reviewedActivity.date, start_local_time: reviewedActivity.time + ":00",
+            field_state: { "itinerary_events.title": { origin: "PROVIDER", protected: false } },
+          }]);
+          expect(graph.trip_item_document_links).toMatchObject([{ item_id: saved.targetId, document_id: documentId }]);
         }
         expect(reserve).toHaveBeenCalledOnce();
         expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
