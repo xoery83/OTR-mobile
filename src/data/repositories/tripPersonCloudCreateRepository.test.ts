@@ -34,7 +34,8 @@ import {
   createLocalTripPersonRepository,
   readLocalTripPersonRosterWithinTransaction,
 } from "./localTripPersonRepository";
-import { createPersonCloudSyncWorker } from "../sync/tripPersonCloudCreateSync";
+import { ApiClientError } from "../api/client";
+import { createPersonCloudSyncWorker, createPersonCloudTransport } from "../sync/tripPersonCloudCreateSync";
 import { createSyncOperationRepository } from "../sync/syncOperationRepository";
 import { createSyncEngine } from "../sync/syncEngine";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
@@ -953,6 +954,41 @@ it("waits Create then accepts only independent matching readback, restoring dura
   );
   expect(roster.some((p) => p.personId === request.personId)).toBe(true);
 });
+it("does not dispatch an Organizer Person create when its original receipt GET is forbidden", async () => {
+  const f = await serverParentFixture();
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  rosterRead.mockResolvedValueOnce({
+    actorAccountId: f.account, tripId: f.trip, complete: true, existingPersonV2: true,
+    people: [{ personId: f.parent.ownerPersonId, role: "ORGANIZER", participationActive: true }],
+  });
+  const saved = await saveServerParentTripTraveler(
+    f.scope, f.authored(), () => readServerParentPeopleContext(f.scope),
+  );
+  expect(saved.request.version).toBe(2);
+  const operationId = saved.request.operationId;
+  const get = vi.fn().mockRejectedValue(
+    new ApiClientError("Forbidden", "http", 403, "PERSON_CREATE_FORBIDDEN"),
+  );
+  const post = vi.fn();
+  createClient.mockReturnValue({ get, post });
+  const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
+    accountId: f.account, tripId: f.trip, operationId,
+  });
+  const transport = createPersonCloudTransport(f.readAccount, () => true);
+  await createSyncEngine(queue, createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
+    undefined, (op) => op.operationType === personCloudCreateKind).run("AUTHENTICATED_ONLINE");
+  expect(get).toHaveBeenCalledExactlyOnceWith(
+    `/v2/trips/${f.trip}/person-create-operations/${operationId}`, expect.anything(),
+  );
+  expect(post).not.toHaveBeenCalled();
+  expect(f.sql.prepare("SELECT 1 FROM trip_person_cloud_create_receipts WHERE operation_id=?")
+    .get(operationId)).toBeUndefined();
+  const retained = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+    .get(operationId) as { payload_json: string };
+  expect(JSON.parse(retained.payload_json)).toEqual(saved.request);
+});
+
 it("UNKNOWN POST is reconciled first on retry, without duplicate create or fabricated success", async () => {
   const f = await fixture(),
     request = await f.repo.createAuthored(f.authored()),
