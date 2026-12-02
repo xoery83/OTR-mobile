@@ -30,9 +30,11 @@ const state = vi.hoisted(() => ({
   principalKind: "ACCOUNT",
   session: vi.fn(),
   token: vi.fn(),
+  network: vi.fn(),
   activity: vi.fn(),
   database: { getAllAsync: vi.fn() },
 }));
+vi.mock("expo-network", () => ({ getNetworkStateAsync: state.network }));
 vi.mock("./ledgerOperationalSync", () => ({
   isLedgerOperationalSyncPaused: () => false,
 }));
@@ -93,6 +95,7 @@ beforeEach(() => {
     nextActionableAt: null,
   });
   state.token.mockResolvedValue({ token: "synthetic", userId: a });
+  state.network.mockResolvedValue({ isConnected: true, isInternetReachable: true });
   state.session.mockResolvedValue({
     accessToken: "synthetic",
     identity: { userId: a },
@@ -928,4 +931,44 @@ it("general DEV sync rejects Guest, other transports and hosts, and quarantines 
   expect(isGeneralAccountCloudSyncEnabled()).toBe(false);
   expect(await runNativeTripQaSync()).toBeNull();
   expect(state.normalFactory).not.toHaveBeenCalled();
+});
+
+it("keeps a bounded wake for ordinary pending Trip work during a temporary session refresh failure", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
+  state.session.mockResolvedValue({
+    accessToken: "expired",
+    identity: { userId: a },
+    expiresAt: "2026-10-23T03:00:00Z",
+  });
+  state.token.mockRejectedValue(new ApiClientError(
+    "Refresh temporarily unavailable", "network", undefined, "AUTH_REFRESH_UNAVAILABLE",
+  ));
+  state.activity.mockResolvedValue({ actionableNow: 1, nextActionableAt: Date.now() + 3_600_000 });
+
+  expect(await runNativeTripQaSync()).toBeNull();
+  expect(await getNativeTripQaQueueActivity()).toEqual({
+    actionableNow: 0, nextActionableAt: Date.now() + 60_000,
+  });
+  expect(state.normal).not.toHaveBeenCalled();
+
+  state.network.mockResolvedValueOnce({ isConnected: false, isInternetReachable: false });
+  expect(await getNativeTripQaQueueActivity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+  state.activity.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: null });
+  expect(await getNativeTripQaQueueActivity()).toEqual({ actionableNow: 0, nextActionableAt: null });
+  const existingDeadline = Date.now() + 3_600_000;
+  state.activity.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: existingDeadline });
+  expect(await getNativeTripQaQueueActivity()).toEqual({ actionableNow: 0, nextActionableAt: existingDeadline });
+
+  state.token.mockRejectedValueOnce(new ApiClientError("Rejected", "http", 401, "AUTH_REQUIRED"));
+  await expect(getNativeTripQaQueueActivity()).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
+  vi.setSystemTime(Date.now() + 60_000);
+  state.session.mockResolvedValue({
+    accessToken: "refreshed",
+    identity: { userId: a },
+    expiresAt: "2026-10-23T04:00:00Z",
+  });
+  state.token.mockResolvedValue({ token: "refreshed", userId: a });
+  await runNativeTripQaSync();
+  expect(state.normal).toHaveBeenCalledExactlyOnceWith("AUTHENTICATED_ONLINE");
 });

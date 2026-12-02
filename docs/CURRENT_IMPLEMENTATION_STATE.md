@@ -1,5 +1,12 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- After a temporary Auth refresh failure, ordinary Shared DEV Trip work
+  keeps its existing queue wake while the device is online. Dispatch still
+  requires a current session. The read-side wake is limited to already
+  eligible local work and respects future queue deadlines. A registered
+  simulator creates and cold reopens a new Trip while its cached session is
+  offline. That operation remains unsent and awaits formal DEV acceptance.
+
 - Typed Ledger Expense conflict resolution reads the scoped exact-key
   journal before POST. A confirmed original result installs the immutable
   receipt without another write. An incomplete or inaccessible journal
