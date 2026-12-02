@@ -82,6 +82,8 @@
   upload response. Explicit recovery uploads only the files the original
   intake still needs. The editor reports processing only when the execution
   read confirms it and keeps the existing read-only recovery for UNKNOWN.
+  Changing the Form Assist target closes the outgoing editor request and
+  resets its transient inputs and suggestions before the new target opens.
 - An installed V3 capability that reports closed admission keeps registered
   imports on their original Batch. The legacy reader can reopen an
   already-bound Task or use its owning resume endpoint. It cannot prepare

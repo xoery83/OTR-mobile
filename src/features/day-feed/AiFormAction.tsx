@@ -69,19 +69,7 @@ export function AiDraftReferences({
   ) : null;
 }
 
-export function AiFormAction<T extends object>({
-  tripId,
-  family,
-  binding,
-  disabled,
-  fields,
-  apply,
-  isCurrent,
-  touched,
-  flight,
-  untouchedTransportDefault,
-  additional,
-}: {
+type AiFormActionProps<T extends object> = {
   tripId: string;
   family: AiFamily;
   binding: AiBinding;
@@ -93,7 +81,27 @@ export function AiFormAction<T extends object>({
   flight?: { flightNumber: string; departureDate: string };
   untouchedTransportDefault?: boolean;
   additional?(suggestions: FormSuggestion[]): void;
-}) {
+};
+
+export function AiFormAction<T extends object>(props: AiFormActionProps<T>) {
+  const { tripId, family, binding, flight } = props;
+  const key = JSON.stringify([getAccountGeneration(), tripId, family, binding, flight]);
+  return <AiFormDraftAction key={key} {...props} />;
+}
+
+function AiFormDraftAction<T extends object>({
+  tripId,
+  family,
+  binding,
+  disabled,
+  fields,
+  apply,
+  isCurrent,
+  touched,
+  flight,
+  untouchedTransportDefault,
+  additional,
+}: AiFormActionProps<T>) {
   useUiLocale();
   const [formId] = useState(createUuid);
   const [text, setText] = useState("");
@@ -118,20 +126,16 @@ export function AiFormAction<T extends object>({
   const request = useRef<AbortController | null>(null);
   const generation = useRef(getAccountGeneration());
   const live = useRef(false);
-  const identity = JSON.stringify([tripId, family, binding, flight]);
-  const bindingRef = useRef(identity);
   useLayoutEffect(() => {
-    bindingRef.current = identity;
     live.current = true;
     return () => {
       live.current = false;
       request.current?.abort();
       request.current = null;
     };
-  }, [identity]);
+  }, []);
   const current = () =>
     live.current &&
-    bindingRef.current === identity &&
     generation.current === getAccountGeneration() &&
     isCurrent();
 
