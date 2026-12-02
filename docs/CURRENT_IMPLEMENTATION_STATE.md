@@ -11,6 +11,14 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
+## Shared DEV account synchronization · 2 December 2026 NZDT
+
+Ordinary registered accounts use normal sync when the app is configured for
+the Shared DEV transport and host. It no longer depends on a build-time
+rollout flag. Explicit historical QA scopes keep their narrow replay rules.
+The normal worker still requires the current authenticated Account, owning
+permissions and original receipts.
+
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 
 PR #79 is integrated at Main `48afcdca`. It shares the DeepSeek prompt and typed field rules,

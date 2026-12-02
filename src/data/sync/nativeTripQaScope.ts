@@ -82,10 +82,11 @@ export function hasNativeTripQaScope() {
   return Boolean(process.env.EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE);
 }
 
-// Normal Manual rollout is an environment gate, never an Account allowlist or Backend grant.
+// Ordinary Shared DEV builds enable normal sync. Explicit replay scopes keep
+// their original selection and isolation rules, even if the scope is invalid.
 export function isGeneralAccountCloudSyncEnabled() {
   return (
-    process.env.EXPO_PUBLIC_OTR_NORMAL_CLOUD_SYNC_ENABLED === "true" &&
+    !hasNativeTripQaScope() &&
     process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
     process.env.EXPO_PUBLIC_OTR_API_BASE_URL === "https://api-dev.xoery.art"
   );
