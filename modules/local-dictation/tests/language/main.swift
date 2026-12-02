@@ -31,3 +31,8 @@ precondition(drain([(1.1, .final)]) == .advance, "the first text may arrive only
 precondition(drain([(0.1, .partial), (3.1, .final)]) == .abort, "a late final cannot silently promote incomplete text")
 precondition(drain([(0.2, .failure)]) == .abort, "a recognizer error is not a completed segment")
 print("Dictation drain accepts late finals inside the bound and fails explicitly without one")
+
+
+let importChoices = importSpeechLocales(["en_GB", "en_US", "en-AU", "zh_CN", "zh_TW", "fr_FR"])
+precondition(importChoices == ["en_US", "zh_CN", "zh_TW", "fr_FR"], "only US English remains")
+precondition(dictationLocaleCandidates(preferred: ["en-GB", "zh-CN"], supported: importChoices).first == "en_US", "old English preference resolves to US English")
