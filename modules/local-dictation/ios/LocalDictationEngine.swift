@@ -16,6 +16,7 @@ private final class DictationAudioInput {
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var buffered: [AVAudioPCMBuffer] = []
   private var bufferedBytes = 0
+  private var droppedAudio = false
 
   init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
 
@@ -25,15 +26,17 @@ private final class DictationAudioInput {
     if let request { request.append(buffer); return }
     let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
     let bytes = source.reduce(0) { $0 + Int($1.mDataByteSize) }
-    // The tap owns its buffer. Copy only during the handoff, up to 1 MiB in memory.
-    guard bytes > 0, bytes <= 1_048_576 - bufferedBytes,
+    // The tap owns its buffer. Copy only during the handoff, up to 2 MiB in memory.
+    guard bytes > 0 else { return }
+    guard bytes <= 2_097_152 - bufferedBytes,
       let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
-    else { return }
+    else { droppedAudio = true; return }
     copy.frameLength = buffer.frameLength
     let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-    guard source.count == destination.count else { return }
+    guard source.count == destination.count else { droppedAudio = true; return }
     for (from, to) in zip(source, destination) {
-      guard let src = from.mData, let dst = to.mData, to.mDataByteSize >= from.mDataByteSize else { return }
+      guard let src = from.mData, let dst = to.mData, to.mDataByteSize >= from.mDataByteSize
+      else { droppedAudio = true; return }
       dst.copyMemory(from: src, byteCount: Int(from.mDataByteSize))
     }
     buffered.append(copy)
@@ -46,12 +49,14 @@ private final class DictationAudioInput {
     request = nil
   }
 
-  func activate(_ next: SFSpeechAudioBufferRecognitionRequest) {
+  func activate(_ next: SFSpeechAudioBufferRecognitionRequest) -> Bool {
     lock.lock(); defer { lock.unlock() }
+    guard !droppedAudio else { next.endAudio(); return false }
     for buffer in buffered { next.append(buffer) }
     buffered.removeAll()
     bufferedBytes = 0
     if capturing { request = next } else { next.endAudio() }
+    return true
   }
 
   func finish(discard: Bool) {
@@ -254,8 +259,8 @@ private final class DictationAudioInput {
           current.emit("transcript", ["sessionId": lease.sessionId, "text": text,
             "isFinal": result.isFinal && current.pendingSegment == nil])
         }
-        if let next = current.pendingSegment, result?.isFinal == true || error != nil {
-          self.completeHandoff(current, next: next)
+        if let next = current.pendingSegment {
+          self.resolveHandoff(current, next: next, event: result?.isFinal == true ? .final : error == nil ? .partial : .failure)
         } else if result?.isFinal == true {
           self.finish(lease)
         } else if let error {
@@ -281,11 +286,11 @@ private final class DictationAudioInput {
     input.beginHandoff()
     old.task?.finish()
     state(session, "listening")
-    let deadline = Timer(timeInterval: 0.75, repeats: false) { [weak self] _ in
+    let deadline = Timer(timeInterval: DictationHandoffEvent.drainLimit, repeats: false) { [weak self] _ in
       Task { @MainActor in
         guard let self, self.fence.current(lease), let current = self.active,
           current.pendingSegment?.id == next.id else { return }
-        self.completeHandoff(current, next: next)
+        self.resolveHandoff(current, next: next, event: .deadline)
       }
     }
     session.handoffDeadline = deadline
@@ -293,7 +298,16 @@ private final class DictationAudioInput {
     return true
   }
 
-  private func completeHandoff(_ session: Session, next: Segment) {
+  private func resolveHandoff(_ session: Session, next: Segment, event: DictationHandoffEvent) {
+    switch event.resolution {
+    case .wait:
+      return
+    case .abort:
+      finish(session.lease, error: .handoff, diagnostic: DictationDiagnostic(.recognition))
+      return
+    case .advance:
+      break
+    }
     session.handoffDeadline?.invalidate()
     session.handoffDeadline = nil
     let old = session.segment
@@ -302,8 +316,11 @@ private final class DictationAudioInput {
     session.pendingSegment = nil
     old?.task?.cancel()
     startSegment(next, in: session)
-    session.input?.activate(next.request)
-    if session.phase == .finishing { next.task?.finish() }
+    guard session.input?.activate(next.request) == true else {
+      finish(session.lease, error: .handoff, diagnostic: DictationDiagnostic(.recognition))
+      return
+    }
+    if session.phase == .finishing { finishSegment(session) }
     else { state(session, "listening") }
   }
 
@@ -317,7 +334,12 @@ private final class DictationAudioInput {
     session.phase = .finishing
     state(session, "finishing")
     stopAudio(session, discard: false)
-    if session.pendingSegment == nil { session.segment?.task?.finish() }
+    if session.pendingSegment == nil { finishSegment(session) }
+  }
+
+  private func finishSegment(_ session: Session) {
+    let lease = session.lease
+    session.segment?.task?.finish()
     session.finishDeadline = Timer(timeInterval: 3, repeats: false) { [weak self] _ in
       Task { @MainActor in self?.finish(lease, error: .timeout, diagnostic: DictationDiagnostic(.finishDeadline)) }
     }

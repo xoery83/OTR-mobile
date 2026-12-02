@@ -19,7 +19,9 @@ switch keeps the same microphone capture and session, drains the old task,
 buffers brief transition audio in capped memory, and appends the new segment.
 The last explicit language is device-local. First use follows the keyboard and
 iOS language preferences, independent of the app interface language.
-Build727 replaces Build726 as the next iPhone candidate. The Owner requested
+Build728 replaces Build727 as the next iPhone candidate. The older task must
+return its final result before switch-through. A failed or timed-out handoff
+keeps the latest draft text and displays an explicit error. The Owner requested
 holding installation until they return. Real English–Chinese–English
 handoff accuracy, text selection and the cold preference still require device
 verification.

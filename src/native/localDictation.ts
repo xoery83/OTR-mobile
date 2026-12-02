@@ -103,6 +103,7 @@ export function readLocalDictation(
     "interrupted",
     "failed",
     "timeout",
+    "handoff",
   ]);
   const ownSessions = new Map<string, { diagnosed: boolean }>();
   const publish = (id: string, diagnostic: LocalDictationDiagnostic | null) => {

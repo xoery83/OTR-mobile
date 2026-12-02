@@ -143,3 +143,16 @@ it("changes locale under the original session and ignores obsolete menu selectio
   expect(await f.owner.changeLanguage(original, "zh-CN")).toBe(false);
   expect(f.native.changeLanguage).toHaveBeenCalledTimes(2);
 });
+
+
+it("reports a failed language handoff while retaining the last transcript and draft", async () => {
+  const f = fixture();
+  await f.owner.start("Existing plan", "en");
+  f.emit("transcript", { text: "Fly to" });
+  expect(await f.owner.changeLanguage(f.id(), "zh-CN")).toBe(true);
+  f.emit("state", { status: "error", error: "handoff" });
+  expect(f.onState).toHaveBeenLastCalledWith({ status: "error", error: "handoff" });
+  expect(f.onText).toHaveBeenLastCalledWith("Existing plan Fly to");
+  f.emit("transcript", { text: "Stale text" });
+  expect(f.onText).toHaveBeenCalledTimes(1);
+});

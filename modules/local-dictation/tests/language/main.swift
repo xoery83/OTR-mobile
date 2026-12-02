@@ -20,3 +20,14 @@ precondition(joinDictationSegments(committed, "from March 20") == "Fly to Auckla
 precondition(joinDictationSegments(committed, "") == committed, "empty handoff keeps words already committed")
 precondition(joinDictationSegments(committed, "。") == committed + "。", "punctuation does not introduce extra space")
 print("Dictation preserves committed text over English → Chinese → English handoffs")
+
+
+func drain(_ events: [(TimeInterval, DictationHandoffEvent)]) -> DictationHandoffEvent.Resolution {
+  let scheduled = (events + [(DictationHandoffEvent.drainLimit, .deadline)]).sorted { $0.0 < $1.0 }
+  return scheduled.lazy.map { $0.1.resolution }.first { $0 != .wait }!
+}
+precondition(drain([(0.1, .partial), (0.9, .final)]) == .advance, "a final past the old deadline completes the drain")
+precondition(drain([(1.1, .final)]) == .advance, "the first text may arrive only with the final")
+precondition(drain([(0.1, .partial), (3.1, .final)]) == .abort, "a late final cannot silently promote incomplete text")
+precondition(drain([(0.2, .failure)]) == .abort, "a recognizer error is not a completed segment")
+print("Dictation drain accepts late finals inside the bound and fails explicitly without one")

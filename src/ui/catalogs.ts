@@ -1142,6 +1142,7 @@ export const en = {
     "Voice input stopped after an interruption. Your draft is retained.",
   "capture.voice.error.failed":
     "Voice input could not finish. Your draft is retained; you can try again.",
+  "capture.voice.error.handoff": "Couldn’t finish switching languages. Transcribed text was kept. Check the draft before continuing.",
   "capture.voice.error.timeout":
     "Voice input reached its one-minute limit. Your draft is retained.",
   "capture.composer.addAttachments": "Add attachments",
@@ -4885,6 +4886,7 @@ export const zhHans: Record<MessageKey, string> = {
     "当前语言或设备暂不可用本机语音识别。你可以继续手工输入。",
   "capture.voice.error.interrupted": "语音输入因中断而停止，草稿已保留。",
   "capture.voice.error.failed": "语音输入未能完成，草稿已保留。你可以重试。",
+  "capture.voice.error.handoff": "语音语言切换未完成。已转写的文字已保留，请检查草稿后继续。",
   "capture.voice.error.timeout": "语音输入已达到一分钟上限，草稿已保留。",
   "capture.composer.addAttachments": "添加附件",
   "capture.composer.messagePlaceholder": "添加说明（可选）…",

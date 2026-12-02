@@ -63,7 +63,7 @@ final class DictationSessionFence {
   }
 }
 enum DictationFailure: String, Error, LocalizedError {
-  case permission, unavailable, interrupted, failed, timeout
+  case permission, unavailable, interrupted, failed, timeout, handoff
   var errorDescription: String? { rawValue }
 }
 func checkedDictationTranscript(_ text: String) throws -> String {
@@ -149,6 +149,20 @@ func dictationLocaleCandidates(preferred: [String], supported: [String]) -> [Str
   return result
 }
 
+
+enum DictationHandoffEvent {
+  static let drainLimit: TimeInterval = 3
+  case partial, final, failure, deadline
+
+  enum Resolution { case wait, advance, abort }
+  var resolution: Resolution {
+    switch self {
+    case .partial: return .wait
+    case .final: return .advance
+    case .failure, .deadline: return .abort
+    }
+  }
+}
 
 func joinDictationSegments(_ previous: String, _ next: String) -> String {
   guard !previous.isEmpty else { return next }

@@ -1,5 +1,5 @@
 export type DictationError =
-  "permission" | "unavailable" | "interrupted" | "failed" | "timeout";
+  "permission" | "unavailable" | "interrupted" | "failed" | "timeout" | "handoff";
 export type SpeechLanguageOption = { id: string; label: string };
 export type DictationState = {
   status: "idle" | "starting" | "listening" | "finishing" | "error";
@@ -24,6 +24,7 @@ const errors = new Set<DictationError>([
   "interrupted",
   "failed",
   "timeout",
+  "handoff",
 ]);
 let nextSession = 0;
 
