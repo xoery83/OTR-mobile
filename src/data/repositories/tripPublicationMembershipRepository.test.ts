@@ -701,6 +701,7 @@ describe("dormant complete publication ownership", () => {
   it("preserves historical catalogs and denies SQLite52 installation before any catalog write", async () => {
     const f = fixture(false),
       value = snapshot();
+    const schemaBeforeInstall = f.sql.prepare("PRAGMA schema_version").get();
     await digest(value);
     const context = await f.owning.captureContext(trip),
       handle = await f.reader(value).boundary.read(context);
@@ -711,7 +712,7 @@ describe("dormant complete publication ownership", () => {
       await f.owning.readClosureEvidence(context, value.trip_source_candidates[0].id),
     ).toBeDefined();
     await expect(f.repo.read(context, runId)).rejects.toThrow("SCHEMA_UNAVAILABLE");
-    expect(migrations.at(-1)?.id).toBe(79);
+    expect(f.sql.prepare("PRAGMA schema_version").get()).toEqual(schemaBeforeInstall);
   });
   it("historical NULL remains unavailable, not a certified empty publication", async () => {
     const f = fixture(),

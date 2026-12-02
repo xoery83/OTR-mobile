@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   captured: 5,
   current: 5,
   switchTrip: vi.fn(),
-  navigate: vi.fn(),
+  push: vi.fn(),
   back: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
@@ -22,7 +22,7 @@ vi.mock("./TripViewContext", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: "Screen" },
-  router: { navigate: state.navigate, back: state.back },
+  router: { push: state.push, back: state.back },
 }));
 vi.mock("./LocalTripWorkspace", () => ({ LocalTripWorkspace: "Workspace" }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
@@ -50,12 +50,12 @@ it("selects the opened Past Trip for shared Home/Ledger before navigating and cl
   const [, workspace] = children();
   workspace.props.onOpen("past-B");
   expect(state.switchTrip).toHaveBeenCalledWith("past-B", 5);
-  expect(state.navigate).toHaveBeenCalledWith({
-    pathname: "/trip",
-    params: { tripId: "past-B", date: "", zone: "", view: "home" },
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-home",
+    params: { tripId: "past-B", view: "home" },
   });
   expect(state.switchTrip.mock.invocationCallOrder[0]).toBeLessThan(
-    state.navigate.mock.invocationCallOrder[0],
+    state.push.mock.invocationCallOrder[0],
   );
 });
 it("ignores a stale Past selection after account generation changes", () => {
@@ -63,5 +63,5 @@ it("ignores a stale Past selection after account generation changes", () => {
   state.current = 6;
   workspace.props.onOpen("past-B");
   expect(state.switchTrip).not.toHaveBeenCalled();
-  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
 });

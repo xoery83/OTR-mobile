@@ -245,7 +245,7 @@ describe("canonical Event local mirror", () => {
       let sqlite = new DatabaseSync(path);
       await runMigrations(adapter(sqlite));
       await runMigrations(adapter(sqlite));
-      expect(await getSchemaVersion(adapter(sqlite))).toBe(79);
+      expect(await getSchemaVersion(adapter(sqlite))).toBe(migrations.at(-1)!.id);
       expect(
         sqlite.prepare("SELECT COUNT(*) n FROM schema_migrations WHERE id=44").get(),
       ).toEqual({ n: 1 });

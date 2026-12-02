@@ -1008,7 +1008,7 @@ function DocumentDirectory({
             title={t("documents.searchFilters")}
             onLeft={() => setFiltering(false)}
           />
-          <ScrollView contentContainerStyle={styles.content}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             <DocumentSearchFilterFields facets={facets} setFacets={setFacets} />
             <UiButton label={t("common.done")} onPress={() => setFiltering(false)} />
           </ScrollView>

@@ -42,7 +42,7 @@ export function AuthSettingsSection({ kind }: { kind: "language" | "appearance" 
     }
   }
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={styles.screen} contentContainerStyle={styles.content}>
       {kind === "language" ? (
         <View style={styles.choices}>
           {busy ? (
