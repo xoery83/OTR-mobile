@@ -1,3 +1,4 @@
+import { hasAcceptedCoreQueueDependency } from "../repositories/tripCoreQueueDependency";
 import {
   normalTripReadbackTrigger,
   serverParentQueueSql,
@@ -195,13 +196,20 @@ export async function getNormalTripQueueActivity(
           }
           if (!eligible) continue;
           if (op.dependency_operation_id) {
-            const parent = await database.getFirstAsync<{ status: string }>(
-              "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
-              op.dependency_operation_id,
-              scope.accountId,
-              create.trip_id,
-            );
-            if (parent?.status !== "COMPLETED") continue;
+            if (op.operation_type === "CORE_V2_COMMAND") {
+              const command = validateCoreCommand(JSON.parse(op.payload_json));
+              if (!isManualItemReceiptRecovery(command, op) &&
+                  !(await hasAcceptedCoreQueueDependency(
+                    database, { accountId: scope.accountId, tripId: op.trip_id },
+                    command, op.dependency_operation_id,
+                  ))) continue;
+            } else {
+              const parent = await database.getFirstAsync<{ status: string }>(
+                "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
+                op.dependency_operation_id, scope.accountId, create.trip_id,
+              );
+              if (parent?.status !== "COMPLETED") continue;
+            }
           }
           const due =
             op.status === "PROCESSING"
@@ -336,15 +344,11 @@ export async function getNormalTripQueueActivity(
       // A stale or revoked scoped roster must not hide other Trips' queue activity.
       continue;
     }
-    if (op.dependency_operation_id) {
-      const parent = await database.getFirstAsync<{ status: string }>(
-        "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
-        op.dependency_operation_id,
-        scope.accountId,
-        op.trip_id,
-      );
-      if (parent?.status !== "COMPLETED") continue;
-    }
+    if (op.dependency_operation_id && !receiptRecovery &&
+        !(await hasAcceptedCoreQueueDependency(
+          database, { accountId: scope.accountId, tripId: op.trip_id },
+          command, op.dependency_operation_id,
+        ))) continue;
     const due =
       op.status === "PROCESSING"
         ? op.lease_expires_at

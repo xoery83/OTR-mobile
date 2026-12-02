@@ -429,7 +429,7 @@ it("a new on-disk SQLite handle restores the P6 edit and durable queue without t
   const f = await fixture(),
     repo = f.repo(),
     draft = await repo.createDraft(f.tripId);
-  await repo.save(draft, values(draft.fields));
+  const created = await repo.save(draft, values(draft.fields));
   const edit = await repo.read(f.tripId, draft.itemId);
   const changed = {
     ...edit.fields,
@@ -437,10 +437,14 @@ it("a new on-disk SQLite handle restores the P6 edit and durable queue without t
     startTime: "14:15",
     activityDetails: { ...edit.fields.activityDetails, entryLocation: "East gate" },
   };
-  await repo.save(edit, changed);
+  const edited = await repo.save(edit, changed);
+  expect(edited.operationIds).toHaveLength(3);
+  for (const [index, id] of edited.operationIds.entries())
+    expect(f.sql.prepare("SELECT dependency_operation_id FROM sync_operations WHERE id=?").get(id))
+      .toEqual({ dependency_operation_id: index ? edited.operationIds[index - 1] : created.operationIds[0] });
   const originalQueue = f.sql
     .prepare(
-      "SELECT id,payload_json FROM sync_operations WHERE operation_type='CORE_V2_COMMAND' ORDER BY id",
+      "SELECT id,payload_json,dependency_operation_id FROM sync_operations WHERE operation_type='CORE_V2_COMMAND' ORDER BY id",
     )
     .all();
   const dir = mkdtempSync(join(tmpdir(), "otr-p6-cold-")),
@@ -485,7 +489,7 @@ it("a new on-disk SQLite handle restores the P6 edit and durable queue without t
     expect(
       coldSql
         .prepare(
-          "SELECT id,payload_json FROM sync_operations WHERE operation_type='CORE_V2_COMMAND' ORDER BY id",
+          "SELECT id,payload_json,dependency_operation_id FROM sync_operations WHERE operation_type='CORE_V2_COMMAND' ORDER BY id",
         )
         .all(),
     ).toEqual(originalQueue);
@@ -873,3 +877,300 @@ it.each(["other-account", "other-trip"])(
     });
   },
 );
+
+it.each(["P1", "P6"] as const)(
+  "normal %s save holds a local successor until its exact receipt",
+  async (family) => {
+    const f = await fixture();
+    const { createManualPlanRepository } = await import("./manualPlanRepository");
+    const repo =
+      family === "P1"
+        ? createManualPlanRepository(f.coreDatabase, f.identity, f.core)
+        : f.repo();
+    const draft = await repo.createDraft(f.tripId);
+    const created = await repo.save(draft as never, {
+      ...draft.fields,
+      title: "Undetermined original",
+      startDate: "2026-12-30",
+    });
+    const [parent] = created.operationIds;
+    f.sql
+      .prepare(
+        "UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?",
+      )
+      .run(parent);
+    const edit = await repo.read(f.tripId, created.itemId);
+    const edited = await repo.save(edit as never, {
+      ...edit.fields,
+      title: "Local successor",
+    });
+    const [child] = edited.operationIds;
+    expect(f.sql.prepare("SELECT dependency_operation_id FROM sync_operations WHERE id=?")
+      .get(child)).toEqual({ dependency_operation_id: parent });
+    const oldWire = f.sql
+      .prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+      .get(parent);
+    const context = await f.core.captureContext(f.tripId);
+    await f.core.resume(context, child);
+    const { createSyncOperationRepository } =
+      await import("../sync/syncOperationRepository");
+    const queue = createSyncOperationRepository(f.coreDatabase, f.identity, undefined, {
+      accountId: f.originalAccount,
+      tripId: f.tripId,
+      operationId: child,
+    });
+    expect(await queue.listPending()).toEqual([]);
+    expect(
+      f.sql
+        .prepare(
+          "SELECT count(*) AS n FROM trip_core_trip_core_command_receipts WHERE operation_id=?",
+        )
+        .get(parent),
+    ).toEqual({ n: 0 });
+    const hash = async (bytes: Uint8Array) =>
+      createHash("sha256").update(bytes).digest("hex");
+    const { readLocalManualSnapshotWithinTransaction } =
+      await import("./tripLocalManualReadRepository");
+    const { actor } = (await readLocalManualSnapshotWithinTransaction(
+      f.coreDatabase,
+      f.identity,
+      f.core,
+      context,
+      null,
+    ))!;
+    const { emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
+    const { executeCoreCommandV2 } =
+      await import("../../../backend/src/tripCoreV2Commands");
+    const [p, c] = await f.core.pending(context);
+    let serverGraph = emptyCoreGraph();
+    const execute = (command: typeof p.command) =>
+      executeCoreCommandV2(
+        {
+          withLockedCommand: async (_scope, work) =>
+            work({
+              actor,
+              readReceipt: async () => null,
+              hasLegacyOperation: async () => false,
+              canReadReceipt: async () => true,
+              enabledCommands: async () => ["CREATE_ITEM", "SET_ITEM_TEXT"],
+              readLockedGraph: async () => serverGraph,
+              lifecycleGraphHash: async () => undefined,
+              verifyAdmission: async () => {},
+              commit: async (mutation) => {
+                if (mutation) serverGraph = mutation.graph;
+                return randomUUID();
+              },
+            }),
+        },
+        f.originalAccount,
+        f.tripId,
+        command,
+        hash,
+        () => "2026-10-20T00:00:02Z",
+      );
+    const result = await execute(p.command);
+    if (result.projection !== "FULL") throw Error("TEST_EXPECTED_FULL");
+    expect(result.receipt.outcome).toBe("APPLIED");
+    await f.core.applyReceipt(context, result.receipt);
+    await createSyncOperationRepository(f.coreDatabase, f.identity).markCompleted(parent);
+    expect(await queue.listPending()).toEqual([]);
+    await f.core.resume(context, child);
+    const [selected] = await queue.listPending();
+    expect(selected).toMatchObject({
+      id: child,
+      dependencyOperationId: parent,
+      baseVersion: 1,
+    });
+    expect(await queue.claim(child, selected)).toBe(true);
+    const { createCoreV2SyncWorker } = await import("../sync/tripCoreV2SyncWorker");
+    const { coreClosedCapabilities } = await import("@/domain/trip/tripCoreV2Commands");
+    const submit = vi.fn(async (_context, command: typeof c.command) => execute(command));
+    await createCoreV2SyncWorker(
+      f.core,
+      {
+        receipt: async () => null,
+        submit,
+        capabilities: async () => ({
+          ...coreClosedCapabilities,
+          activationState: "ENABLED",
+          enabledFamilies: [family],
+          enabledCommands: ["SET_ITEM_TEXT"],
+          enabledAdmissionModes: ["MANUAL"],
+        }),
+      },
+      f.identity,
+      hash,
+    ).push(selected);
+    expect(submit).toHaveBeenCalledExactlyOnceWith(context, c.command);
+    expect(serverGraph.itinerary_events[0]).toMatchObject({
+      semantic_revision: 2,
+      title: "Local successor",
+    });
+    expect(
+      f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?").get(parent),
+    ).toEqual(oldWire);
+  },
+);
+
+it("an original Core CONFLICT receipt completes its queue without releasing a dependent P6 edit", async () => {
+  const f = await freshAcceptedActivityFixture(),
+    repo = f.repo();
+  const first = await repo.read(f.tripId, f.itemId, 1);
+  const [parent] = (
+    await repo.save(first, { ...first.fields, location: "Uncertain place" })
+  ).operationIds;
+  const next = await repo.read(f.tripId, f.itemId, 2);
+  const [child] = (await repo.save(next, { ...next.fields, title: "Retained proposal" }))
+    .operationIds;
+  expect(f.sql.prepare("SELECT dependency_operation_id FROM sync_operations WHERE id=?")
+      .get(child)).toEqual({ dependency_operation_id: parent });
+  f.sql
+    .prepare(
+      "UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?",
+    )
+    .run(parent);
+  const { executeCoreCommandV2 } =
+    await import("../../../backend/src/tripCoreV2Commands");
+  const { applyCoreCommand } = await import("@/domain/trip/tripCoreV2Mutation");
+  const { readLocalManualSnapshotWithinTransaction } =
+    await import("./tripLocalManualReadRepository");
+  const { createSyncOperationRepository } =
+    await import("../sync/syncOperationRepository");
+  const { createCoreV2SyncCoordinator, createCoreV2SyncWorker } =
+    await import("../sync/tripCoreV2SyncWorker");
+  const context = await f.core.captureContext(f.tripId);
+  const accepted = (await f.core.acceptedSnapshot(context))!;
+  const { actor } = (await readLocalManualSnapshotWithinTransaction(
+    f.coreDatabase,
+    f.identity,
+    f.core,
+    context,
+    accepted,
+  ))!;
+  const [p, c] = await f.core.pending(context);
+  const serverGraph = applyCoreCommand(
+    accepted.graph,
+    {
+      ...c.command,
+      operationId: randomUUID(),
+      baseVector: p.command.baseVector,
+      payload: { title: "Independent edit" },
+    },
+    actor,
+    "2026-10-20T00:00:01Z",
+  ).graph;
+  const hash = async (bytes: Uint8Array) =>
+    createHash("sha256").update(bytes).digest("hex");
+  const result = await executeCoreCommandV2(
+    {
+      withLockedCommand: async (_scope, work) =>
+        work({
+          actor,
+          readReceipt: async () => null,
+          hasLegacyOperation: async () => false,
+          canReadReceipt: async () => true,
+          enabledCommands: async () => ["SET_ITEM_PLACE"],
+          readLockedGraph: async () => serverGraph,
+          verifyAdmission: async () => {},
+          lifecycleGraphHash: async () => undefined,
+          commit: async () => randomUUID(),
+        }),
+    },
+    f.originalAccount,
+    f.tripId,
+    p.command,
+    hash,
+    () => "2026-10-20T00:00:02Z",
+  );
+  if (result.projection !== "FULL") throw Error("TEST_EXPECTED_FULL");
+  expect(result.receipt.outcome).toBe("CONFLICT");
+  const ports = {
+    receipt: vi.fn(async () => result),
+    submit: vi.fn(),
+    capabilities: vi.fn(),
+  };
+  const queue = createSyncOperationRepository(f.coreDatabase, f.identity, undefined, {
+    accountId: f.originalAccount,
+    tripId: f.tripId,
+    operationId: parent,
+  });
+  await createCoreV2SyncCoordinator(
+    queue,
+    createCoreV2SyncWorker(f.core, ports, f.identity, hash),
+    f.core,
+    f.tripId,
+    parent,
+  ).run("AUTHENTICATED_ONLINE");
+  expect(ports.submit).not.toHaveBeenCalled();
+  expect(
+    f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(parent),
+  ).toEqual({ status: "COMPLETED" });
+  expect(
+    f.sql
+      .prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?")
+      .get(parent),
+  ).toEqual({ state: "CONFLICT" });
+  const { buildCoreActorCollection } =
+    await import("../../../backend/src/tripCoreV2Collection");
+  const collection = await buildCoreActorCollection(
+    serverGraph,
+    actor,
+    {
+      epoch: accepted.certificate.epoch,
+      revision: Number(accepted.certificate.revision) + 1,
+      accessRevision: accepted.certificate.access_revision,
+      generatedAt: "2026-10-20T00:00:03Z",
+    },
+    accepted.participatingPersonIds.map((id) => ({
+      person_id: id,
+      account_id: f.originalAccount,
+      active: true,
+      participating: true,
+      revision: 1,
+    })),
+    hash,
+  );
+  await f.core.refresh(context, { collection: async () => collection });
+  const refreshed = await f.core.acceptedSnapshot(context);
+  const projected = await readLocalManualSnapshotWithinTransaction(
+    f.coreDatabase, f.identity, f.core, context, refreshed,
+  );
+  expect(projected?.graph.itinerary_events[0]).toMatchObject({
+    title: "Independent edit",
+    semantic_revision: 2,
+  });
+  expect(f.sql.prepare(
+    "SELECT payload_json,dependency_operation_id,status FROM sync_operations WHERE id=?",
+  ).get(child)).toMatchObject({
+    payload_json: expect.stringContaining("Retained proposal"),
+    dependency_operation_id: parent,
+    status: "DEPENDENCY_BLOCKED",
+  });
+  const openQueue = createSyncOperationRepository(f.coreDatabase, f.identity);
+  await f.core.resume(context, child);
+  expect((await openQueue.listPending()).some(({ id }) => id === child)).toBe(false);
+  const childSubmit = vi.fn();
+  f.sql.prepare("UPDATE sync_operations SET status='PENDING' WHERE id=?").run(child);
+  const [premature] = (await openQueue.listPending()).filter(({ id }) => id === child);
+  await expect(
+    createCoreV2SyncWorker(
+      f.core,
+      {
+        receipt: async () => null,
+        submit: childSubmit,
+        capabilities: vi.fn(),
+      },
+      f.identity,
+      hash,
+    ).push(premature),
+  ).rejects.toThrow("CORE_PREDECESSOR_UNCONFIRMED");
+  expect(childSubmit).not.toHaveBeenCalled();
+  expect(serverGraph.itinerary_events[0]).toMatchObject({
+    semantic_revision: 2,
+    title: "Independent edit",
+  });
+  expect(
+    applyCoreCommand(serverGraph, c.command, actor, "2026-10-20T00:00:03Z").graph
+      .itinerary_events[0],
+  ).toMatchObject({ semantic_revision: 3, title: "Retained proposal" });
+});

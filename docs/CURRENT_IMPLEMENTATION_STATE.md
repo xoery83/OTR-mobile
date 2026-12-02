@@ -11,15 +11,19 @@
   from unrelated eligible work while retaining dependency, revocation and
   Account fences. Shared queue claim verifies the selected SQLite request
   bytes and version before dispatch, preserving concurrent offline edits.
-  The integration candidate adds an opt-in Person create contract that keeps
+  PR #89 adds an opt-in Person create contract that keeps
   the epoch and current manager check, supports receipt-first recovery of
   explicitly rejected old writes, and retains ordinary offline authoring.
   Same-store Legacy and V3 Import ownership is fenced. Personal Payment
   retains the original first-dispatch bytes and uses the existing Ledger
-  receipt endpoint. These changes are under integration review.
+  receipt endpoint. PR #89 is integrated in Main.
   Shared DEV device acceptance, the exact Hh/Kk outcomes and the standalone
   Legacy Import reader remain open. See
   [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
+- The Native P1/P6 Edit candidate keeps consecutive saves local and records
+  each exact predicted predecessor in the existing queue. A positive Core
+  receipt for the matching item revision releases the child. Independent
+  revisions cannot authorize it. The real device and Shared DEV proof is open.
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. Missing receipts

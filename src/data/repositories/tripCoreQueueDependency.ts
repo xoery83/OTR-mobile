@@ -1,0 +1,88 @@
+import { coreUuid } from "@/domain/trip/tripCoreV2";
+import {
+  isNormalManualCoreCommand,
+  validateCoreCommand,
+  type CoreCommand,
+} from "@/domain/trip/tripCoreV2Commands";
+import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
+import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
+import type { ImportHash } from "@/domain/trip/flightImportReview";
+import type { AccountRequestContext } from "../auth/accountRequestContext";
+import type { CoreDatabase } from "./tripCoreV2Repository";
+import { tripCoreSha256Hex } from "./tripCoreSha256";
+
+export async function hasAcceptedCoreQueueDependency(
+  database: Pick<CoreDatabase, "getFirstAsync">,
+  scope: Pick<AccountRequestContext, "accountId" | "tripId">,
+  command: CoreCommand,
+  dependencyOperationId: string,
+  hash: ImportHash = tripCoreSha256Hex,
+) {
+  const base = command.baseVector.find(
+    ({ kind, id }) => kind === "ITEM" && id === command.target.id,
+  );
+  if (
+    command.tripId !== scope.tripId ||
+    command.target.kind !== "ITEM" ||
+    !base?.revision ||
+    !isNormalManualCoreCommand(command) ||
+    !coreUuid.safeParse(dependencyOperationId).success ||
+    dependencyOperationId === command.operationId
+  )
+    return false;
+
+  const row = await database.getFirstAsync<{
+    canonical_intent_text: string;
+    intent_sha256: string;
+    receipt_sha256: string;
+    body_json: string;
+  }>(
+    `SELECT i.canonical_intent_text,i.intent_sha256,r.receipt_sha256,r.body_json
+       FROM trip_core_pending_intents i
+       JOIN sync_operations q ON q.id=i.queue_operation_id AND q.id=i.operation_id
+           AND q.owner_user_id=i.account_id AND q.trip_id=i.trip_id
+       JOIN trip_core_trip_core_command_receipts r ON r.operation_id=i.operation_id
+           AND r.account_id=i.account_id AND r.trip_id=i.trip_id AND r.intent_sha256=i.intent_sha256
+       WHERE i.account_id=? AND i.trip_id=? AND i.operation_id=? AND i.state='APPLIED'
+         AND q.entity_type='TRIP_CORE_V2' AND q.operation_type='CORE_V2_COMMAND'
+         AND q.status='COMPLETED' AND q.idempotency_key=q.id AND q.entity_id=?
+         AND q.payload_json=i.canonical_intent_text
+         AND NOT EXISTS(SELECT 1 FROM trip_core_scopes s WHERE s.account_id=i.account_id
+           AND s.trip_id=i.trip_id AND s.revoked=1)`,
+    scope.accountId,
+    scope.tripId,
+    dependencyOperationId,
+    command.target.id,
+  );
+  if (!row) return false;
+  try {
+    const prior = validateCoreCommand(JSON.parse(row.canonical_intent_text));
+    if (
+      prior.operationId !== dependencyOperationId ||
+      prior.tripId !== scope.tripId ||
+      prior.target.kind !== "ITEM" ||
+      prior.target.id !== command.target.id ||
+      !isNormalManualCoreCommand(prior) ||
+      (await coreHashValue("otr-trip-core-intent-v2", prior, hash)) !== row.intent_sha256
+    )
+      return false;
+    const receipt = await validateCoreReceipt(JSON.parse(row.body_json), hash);
+    return (
+      receipt.actorAccountId === scope.accountId &&
+      receipt.tripId === scope.tripId &&
+      receipt.operationId === dependencyOperationId &&
+      receipt.command === prior.command &&
+      receipt.intentSha256 === row.intent_sha256 &&
+      receipt.receiptSha256 === row.receipt_sha256 &&
+      (receipt.outcome === "APPLIED" || receipt.outcome === "NO_CHANGE") &&
+      receipt.targetVector.some(
+        (entry) =>
+          entry.kind === "ITEM" &&
+          entry.id === command.target.id &&
+          entry.committedRevision === base.revision,
+      )
+    );
+  } catch {
+    return false;
+  }
+}

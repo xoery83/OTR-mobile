@@ -215,8 +215,8 @@ export function createSyncOperationRepository(
         `INSERT INTO sync_operations (
           id, trip_id, entity_type, entity_id, operation_type, idempotency_key,
           base_version, payload_json, owner_user_id, status, attempt_count,
-          next_attempt_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          next_attempt_at, created_at, updated_at, dependency_operation_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         operation.id,
         operation.tripId,
         operation.entityType,
@@ -231,6 +231,7 @@ export function createSyncOperationRepository(
         operation.nextAttemptAt,
         now,
         now,
+        operation.dependencyOperationId ?? null,
       );
     },
 
@@ -455,6 +456,7 @@ async function wakeCompletedDependencies(
      WHERE owner_user_id = ? AND status = 'DEPENDENCY_BLOCKED'
        AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
        AND dependency_operation_id IS NOT NULL
+       AND NOT (entity_type='TRIP_CORE_V2' AND operation_type='CORE_V2_COMMAND')
        AND (? IS NULL OR dependency_operation_id = ?)
        AND EXISTS (SELECT 1 FROM sync_operations dependency
          WHERE dependency.id = sync_operations.dependency_operation_id

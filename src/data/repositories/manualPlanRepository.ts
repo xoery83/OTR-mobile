@@ -1116,6 +1116,10 @@ export function createManualItemRepository(
           })),
         );
         let graph = snapshot.graph;
+        let predecessor = family === "P1" || family === "P6"
+          ? snapshot.predictedManualItemOperationIds.get(draft.itemId)
+          : undefined;
+        const dependencies = new Map<string, string>();
         const commands = payloads.map((p, i) => {
           const revision =
             graph.itinerary_events.find((r) => r.id === draft.itemId)
@@ -1154,7 +1158,7 @@ export function createManualItemRepository(
             admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
             payload: p.payload,
           });
-          graph = applyCoreCommand(
+          const predicted = applyCoreCommand(
             graph,
             command,
             snapshot.actor,
@@ -1162,7 +1166,13 @@ export function createManualItemRepository(
             false,
             undefined,
             true,
-          ).graph;
+          );
+          graph = predicted.graph;
+          if (family === "P1" || family === "P6") {
+            if (predecessor) dependencies.set(command.operationId, predecessor);
+            if (predicted.changed.some(({ kind, id }) => kind === "ITEM" && id === draft.itemId))
+              predecessor = command.operationId;
+          }
           return command;
         });
         if (state.attempt && json(state.attempt.commands) !== json(commands))
@@ -1181,6 +1191,7 @@ export function createManualItemRepository(
         };
         return {
           commands,
+          dependencies,
           result: () =>
             guestResult(state, async () => {
               const projected = await current(state.context);
