@@ -1048,7 +1048,12 @@ it("opens and saves an accepted P2 after a clean device cold start without eithe
   };
   const created = await repo.save(create, createFields, () => true);
   expect(await repo.save(create, createFields, () => true)).toEqual(created);
+  if (!("operationIds" in created)) throw Error("FORMAL_SAVE_REQUIRED");
+  const [sparseId, detailsId] = created.operationIds;
   const ctx = await cold.core.captureContext(tripId);
+  await cold.core.resume(ctx, detailsId);
+  expect(cold.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?").get(detailsId))
+    .toEqual({ dependency_operation_id: sparseId, status: "DEPENDENCY_BLOCKED" });
   const queued = await cold.core.pending(ctx);
   const accepted = await cold.core.acceptedSnapshot(ctx);
   expect(queued.find(({ command }) => command.command === "CREATE_SPARSE_FLIGHT")?.command.payload).toMatchObject({
@@ -1065,6 +1070,75 @@ it("opens and saves an accepted P2 after a clean device cold start without eithe
   await expect(repo.save(edit, fields, () => true)).rejects.toThrow("CORE_ACCESS_REVOKED");
   cold.switchAccount();
   await expect(repo.save(edit, fields, () => true)).rejects.toThrow("LOCAL_MANUAL_ACCOUNT_CHANGED");
+});
+
+it("binds a second accepted P2 edit to the original UNKNOWN after file SQLite cold reopen", async () => {
+  const author = fixture();
+  const { tripId, itemId, bundle } = await acceptedFormalFlight(author);
+  const folder = mkdtempSync(join(tmpdir(), "otr-p2-successive-device-"));
+  directories.push(folder);
+  const path = join(folder, "local.sqlite");
+  const makeRepo = (device: ReturnType<typeof fixture>) =>
+    createLocalManualFlightRepository(device.core, device.account, randomUUID, {
+      database: device.db,
+      scope: (accountId) => ({
+        accountId, newTripsFrom: "1970-01-01T00:00:00.000Z",
+        acceptedCloudTrip: true, journeyEnabled: false,
+      }),
+    });
+  const local = fixture(path, true, author.accountId);
+  await local.core.refresh(await local.core.captureContext(tripId), {
+    collection: async () => bundle,
+  });
+  const repo = makeRepo(local);
+  const draft = await repo.createDraft(tripId, itemId, 2);
+  const fields = { ...formalFields(), flightNumberLiteral: "NZ127" };
+  const first = await repo.save(draft, fields, () => true);
+  if (!("operationIds" in first)) throw Error("FORMAL_SAVE_REQUIRED");
+  const firstId = first.operationIds[0];
+  local.sql.prepare("UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?")
+    .run(firstId);
+  const retained = local.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(firstId);
+  local.close();
+
+  const cold = fixture(path, false, author.accountId);
+  const coldRepo = makeRepo(cold);
+  expect(flightSegmentFromRead(await coldRepo.readForForm(tripId, itemId)).flightNumberLiteral).toBe("NZ127");
+  const next = await coldRepo.createDraft(tripId, itemId, 3);
+  const second = await coldRepo.save(next, { ...fields, flightNumberLiteral: "NZ128" }, () => true);
+  if (!("operationIds" in second)) throw Error("FORMAL_SAVE_REQUIRED");
+  expect(cold.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?").get(second.operationIds[0]))
+    .toEqual({ dependency_operation_id: firstId, status: "DEPENDENCY_BLOCKED" });
+  expect(cold.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(firstId)).toEqual(retained);
+  expect(flightSegmentFromRead(await coldRepo.readForForm(tripId, itemId)).flightNumberLiteral).toBe("NZ128");
+  const ctx = await cold.core.captureContext(tripId);
+  const secondId = second.operationIds[0];
+  const status = () => cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(secondId);
+  await cold.core.resume(ctx, secondId);
+  expect(status()).toEqual({ status: "DEPENDENCY_BLOCKED" });
+
+  const original = (await cold.core.pending(ctx, firstId))[0].command;
+  const accepted = (await cold.core.acceptedSnapshot(ctx))!;
+  const { executeCoreCommandV2 } = await import("../../../backend/src/tripCoreV2Commands");
+  const written = await executeCoreCommandV2({
+    withLockedCommand: async (_scope, work) => work({
+      actor: accepted.actor,
+      readReceipt: async () => null,
+      hasLegacyOperation: async () => false,
+      canReadReceipt: async () => true,
+      enabledCommands: async () => ["SET_AUTHORED_FLIGHT_DETAILS"],
+      readLockedGraph: async () => accepted.graph,
+      verifyAdmission: async () => {},
+      lifecycleGraphHash: async () => undefined,
+      commit: async () => randomUUID(),
+    }),
+  }, author.accountId, tripId, original, localTestHash, () => localTestStamp);
+  if (written.projection !== "FULL") throw Error("FULL_RECEIPT_REQUIRED");
+  expect(written.receipt.outcome).toBe("APPLIED");
+  await cold.core.applyReceipt(ctx, written.receipt);
+  cold.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?").run(firstId);
+  await cold.core.resume(ctx, secondId);
+  expect(status()).toEqual({ status: "PENDING" });
 });
 
 it("edits a synchronized sparse P2 that has only its original date and number", async () => {
