@@ -6,10 +6,15 @@
   Home and Day routes withheld its cached content. An HTTP 503 on a cached
   collection now also checks the existing authenticated access-loss endpoint.
   Only a confirmed scoped observation changes access.
-- The local-creator People update is separately reviewed and queued for
-  integration. It keeps Add Traveler available on locally created Trips before
-  and after Trip acceptance. Installed offline Save and Shared DEV readback
-  still require acceptance.
+- The People candidate keeps Add Traveler available on locally created Trips
+  before and after acceptance. The signed-in offline Save and reconnect
+  regression passed with one original Person operation and one matching
+  receipt. Physical iPad Save and Shared DEV readback are still open.
+- Guest People and locally saved text reopen in their regular screen paths
+  after a simulator cold launch. The v2 adoption preflight regression retains
+  the added Person, original Capture IDs and text digest in their respective
+  partitions. The earlier mixed-adoption receipt and the separate original
+  UNKNOWN adoption retain their existing outcomes.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

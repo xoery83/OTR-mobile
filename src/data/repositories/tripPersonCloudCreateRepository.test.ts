@@ -38,6 +38,7 @@ import { ApiClientError } from "../api/client";
 import { createPersonCloudSyncWorker, createPersonCloudTransport } from "../sync/tripPersonCloudCreateSync";
 import { createSyncOperationRepository } from "../sync/syncOperationRepository";
 import { createSyncEngine } from "../sync/syncEngine";
+import { createNormalTripSyncWake } from "../sync/tripNormalSync";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 import { emptyCoreGraph } from "@/domain/trip/tripCoreV2Mutation";
 import {
@@ -805,7 +806,7 @@ it("offers the new Trip creator local Add and keeps the dependent original opera
   expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
 });
 
-it("lets the locally bound Owner save the first traveler offline after Trip acceptance", async () => {
+it("syncs the locally bound Owner’s first offline traveler after Trip acceptance and cold reopen", async () => {
   const f = await fixture();
   await f.trips.acceptCreate({
     actorAccountId: f.account,
@@ -841,6 +842,63 @@ it("lets the locally bound Owner save the first traveler offline after Trip acce
   expect(refreshTrip).not.toHaveBeenCalled();
   expect(f.sql.prepare("SELECT dependency_operation_id,attempt_count FROM sync_operations WHERE id=?")
     .get(input.operationId)).toMatchObject({ dependency_operation_id: f.create, attempt_count: 0 });
+
+  const originalPayload = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+    .get(input.operationId)?.payload_json;
+  expect(JSON.parse(String(originalPayload))).toEqual(saved.request);
+  f.reopen();
+  if (saved.request.version !== 1) throw Error("EXPECTED_ORIGINAL_PERSON_V1_COMMAND");
+  const receipt = f.accept(saved.request);
+  const transport = {
+    receipt: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(receipt),
+    create: vi.fn().mockResolvedValue(receipt),
+  };
+  const runPerson = vi.fn(async (target: { accountId: string; tripId: string; operationId: string }) => {
+    const scope = await captureAccountRequestContext(target.tripId, f.readAccount);
+    await f.repo.resume(scope, target.operationId);
+    const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, target);
+    await createSyncEngine(
+      queue,
+      createPersonCloudSyncWorker(f.repo, transport, f.readAccount),
+      undefined,
+      (operation) => operation.id === target.operationId && operation.operationType === personCloudCreateKind,
+    ).run("AUTHENTICATED_ONLINE");
+  });
+  const runP1 = vi.fn();
+  const wake = createNormalTripSyncWake({
+    database: f.db,
+    account: f.readAccount,
+    enabled: () => true,
+    deferred: { materializeDeferredMetadata: vi.fn() },
+    recoverP1Readback: vi.fn(),
+    recoverTripReadback: vi.fn(),
+    runCreate: vi.fn(),
+    runMetadata: vi.fn(),
+    runP1,
+    runPerson,
+    isManualItem: async () => false,
+    participantsReady: async () => false,
+  }, { accountId: f.account, newTripsFrom: "1970-01-01T00:00:00.000Z", manualOnly: true });
+  expect(await wake("AUTHENTICATED_OFFLINE")).toMatchObject({ status: "closed", runnerCalls: 0 });
+  expect(transport.receipt).not.toHaveBeenCalled();
+  await wake("AUTHENTICATED_ONLINE");
+  await wake("AUTHENTICATED_ONLINE");
+  expect(runPerson).toHaveBeenCalledExactlyOnceWith({
+    accountId: f.account, tripId: f.trip, operationId: input.operationId,
+  });
+  expect(runP1).not.toHaveBeenCalled();
+  expect(transport.create).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ accountId: f.account, tripId: f.trip }), saved.request,
+  );
+  expect(transport.receipt).toHaveBeenCalledTimes(2);
+  f.reopen();
+  const operation = f.sql.prepare("SELECT status,payload_json FROM sync_operations WHERE id=?").get(input.operationId);
+  expect(operation).toMatchObject({ status: "COMPLETED", payload_json: originalPayload });
+  expect(f.sql.prepare("SELECT person_id FROM trip_person_cloud_create_receipts WHERE operation_id=?")
+    .all(input.operationId)).toEqual([{ person_id: input.personId }]);
+  expect(await f.personRepo.listTripPersons(f.trip)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ personId: input.personId, displayName: input.displayName, connection: "NOT_CONNECTED" }),
+  ]));
 });
 
 it("withdraws local Add when the pending creator's Trip access is revoked", async () => {
