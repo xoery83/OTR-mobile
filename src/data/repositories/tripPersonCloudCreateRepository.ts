@@ -82,11 +82,11 @@ async function requireServerParentCreator(
   return { operationId: receipt.operationId, personId: receipt.ownerPersonId };
 }
 
-async function readExistingTravelerAuthority(
+export async function readExistingTravelerAuthority(
   database: LedgerReadDatabase,
   scope: AccountRequestContext,
   account: () => Promise<string>,
-  allowOfflineLegacy = false,
+  { allowOfflineLegacy = false, refreshMissing = true, reuseReceipt = true } = {},
 ) {
   await assertAccountRequestContext(scope, account);
   const repository = createTripCoreV2Repository(database, account, tripCoreSha256Hex);
@@ -95,16 +95,17 @@ async function readExistingTravelerAuthority(
     throw error;
   });
   if (!accepted?.people.some((person) => person.isCurrentActor && person.connected)) {
-    if (allowOfflineLegacy) return null;
+    if (allowOfflineLegacy || !refreshMissing) return null;
     const { refreshTripFromCloud } = await import("../sync/tripDownstreamCoordinator");
     await refreshTripFromCloud(scope.tripId, scope);
     accepted = await repository.readAcceptedPeopleConnections(scope);
   }
   const currentActor = accepted?.people.find((person) => person.isCurrentActor && person.connected);
-  if (accepted && currentActor) {
-    // A verified receipt establishes protocol support. Current permission comes from the scoped roster.
-    const local = await database.getFirstAsync(
-      `SELECT 1 FROM trip_person_cloud_create_receipts r
+  if (reuseReceipt && accepted && currentActor) {
+    // Keep the established offline Owner path. A prior v2 receipt is usable for other local
+    // saves only if it proves the same access revision. Online delegated checks use the roster.
+    const local = await database.getFirstAsync<{ role: 'owner' | 'organizer' }>(
+      `SELECT a.role FROM trip_person_cloud_create_receipts r
        JOIN ledger_actor_context a ON a.user_id=r.account_id AND a.journey_id=r.trip_id
        JOIN ledger_members m ON m.id=a.member_id AND m.journey_id=a.journey_id
        JOIN trip_core_person_bindings p ON p.account_id=r.account_id AND p.trip_id=r.trip_id
@@ -112,13 +113,19 @@ async function readExistingTravelerAuthority(
        WHERE r.account_id=? AND r.trip_id=?
          AND json_extract(r.receipt_json,'$.receiptVersion')=2
          AND json_extract(r.request_json,'$.expectedEpoch')=?
-         AND a.member_id=? AND a.role IN ('owner','organizer')
+         AND a.member_id=? AND (a.role='owner' OR
+           (?=1 AND a.role='organizer' AND json_extract(r.request_json,'$.expectedAccessRevision')=?))
          AND m.status='linked' AND COALESCE(m.participation_active,1)=1
        LIMIT 1`,
       scope.accountId, scope.tripId, accepted.certificate.epoch, currentActor.personId,
+      allowOfflineLegacy ? 1 : 0, accepted.certificate.access_revision,
     );
     await assertAccountRequestContext(scope, account);
-    if (local) return { personId: currentActor.personId, certificate: accepted.certificate };
+    if (local) return {
+      personId: currentActor.personId,
+      certificate: accepted.certificate,
+      retainedRole: local.role,
+    };
   }
   let roster;
   try {
@@ -149,7 +156,16 @@ async function readExistingTravelerAuthority(
     !["OWNER", "ORGANIZER"].includes(actor.role ?? "")
   )
     throw Error("PERSON_CREATE_FORBIDDEN");
-  return { personId: currentActor.personId, certificate: accepted.certificate };
+  const current = await repository.readAcceptedPeopleConnections(scope);
+  if (
+      !current || current.certificate.epoch !== accepted.certificate.epoch ||
+      current.certificate.access_revision !== accepted.certificate.access_revision ||
+      current.certificate.manifest_sha256 !== accepted.certificate.manifest_sha256 ||
+      current.certificate.applied_generation !== accepted.certificate.applied_generation ||
+      !current.people.some(person => person.isCurrentActor && person.connected && person.personId === currentActor.personId)
+  )
+    throw Error("PERSON_CREATE_CONTEXT_CHANGED");
+  return { personId: currentActor.personId, certificate: current.certificate, retainedRole: null };
 }
 
 // UI authoring stays bound to the opening Account/Trip across asynchronous DB access.
@@ -232,20 +248,11 @@ async function saveTripTraveler(
           serverProof.context.generation !== scope.generation))
       throw Error("PERSON_CREATE_CONTEXT_CHANGED");
     if (serverProof?.authority) {
-      const { personId, certificate } = serverProof.authority;
-      const current = await createTripCoreV2Repository(database, account, tripCoreSha256Hex)
-        .readAcceptedPeopleConnections(scope);
-      if (current?.certificate.epoch !== certificate.epoch ||
-          current.certificate.access_revision !== certificate.access_revision ||
-          !current.people.some(person => person.personId === personId && person.isCurrentActor && person.connected))
-        throw Error("PERSON_CREATE_CONTEXT_CHANGED");
-      result = await repository.createForExistingTrip(scope, request, {
-        personId, certificate: current.certificate,
-      });
+      result = await repository.createForExistingTrip(scope, request, serverProof.authority);
     } else if (serverProof?.parent) {
       result = await repository.createAuthoredFromParentReceipt(request, serverProof.parent);
     } else {
-      const existing = await readExistingTravelerAuthority(database, scope, account, true);
+      const existing = await readExistingTravelerAuthority(database, scope, account, { allowOfflineLegacy: true });
       result = existing
         ? await repository.createForExistingTrip(scope, request, existing)
         : await repository.createAuthored(request);
@@ -421,20 +428,27 @@ export function createTripPersonCloudCreateRepository(
              JOIN trip_core_scopes s ON s.account_id=c.account_id AND s.trip_id=c.trip_id
              JOIN trip_core_person_bindings p ON p.account_id=c.account_id AND p.trip_id=c.trip_id
              WHERE c.account_id=? AND c.trip_id=? AND c.complete=1 AND c.epoch=?
-               AND c.access_revision=? AND c.manifest_sha256=?
+               AND c.access_revision=? AND c.manifest_sha256=? AND c.applied_generation=?
                AND s.revoked=0 AND s.access_revision=c.access_revision
                AND p.person_id=? AND p.linked_account_id=c.account_id AND p.active=1 AND p.participating=1
-               AND EXISTS (
+               AND (? IS NULL OR EXISTS (
                  SELECT 1 FROM ledger_actor_context a
                  JOIN ledger_members m ON m.id=a.member_id AND m.journey_id=a.journey_id
                  WHERE a.user_id=c.account_id AND a.journey_id=c.trip_id AND a.member_id=p.person_id
-                   AND a.role IN ('owner','organizer') AND m.status='linked'
+                   AND a.role=? AND m.status='linked'
                    AND COALESCE(m.participation_active,1)=1
-               )`,
+               ))`,
             scope.accountId, scope.tripId, request.expectedEpoch, request.expectedAccessRevision,
-            authority.certificate.manifest_sha256, authority.personId,
+            authority.certificate.manifest_sha256, authority.certificate.applied_generation, authority.personId,
+            authority.retainedRole, authority.retainedRole,
           );
-          if (!current) throw Error("PERSON_CREATE_CONTEXT_CHANGED");
+          if (!current) {
+            const revoked = await database.getFirstAsync(
+              "SELECT 1 FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
+              scope.accountId, scope.tripId,
+            );
+            throw Error(revoked ? "CORE_ACCESS_REVOKED" : "PERSON_CREATE_CONTEXT_CHANGED");
+          }
           await retainCloudTraveler(database, scope, account, request, authority.personId, clock, null);
         }),
       );

@@ -47,6 +47,8 @@ export type TripPreparationSetup = {
   connections: "UNKNOWN";
 };
 
+type ReadSetupOptions = { refreshTravelerAuthority?: true };
+
 export function createTripPreparationSetupRepository(
   database: LedgerReportingDatabase,
   account: () => Promise<string>,
@@ -55,10 +57,10 @@ export function createTripPreparationSetupRepository(
   const settlement = createLedgerSettlementRepository(database, account);
   const persons = createTripPersonRepository(database, account);
   return {
-    async read(tripId: string): Promise<TripPreparationSetup> {
+    async read(tripId: string, options?: ReadSetupOptions): Promise<TripPreparationSetup> {
       coreUuid.parse(tripId);
       const context = await captureAccountRequestContext(tripId, account);
-      return withAccountApplyGate(async () => {
+      const setup = await withAccountApplyGate(async () => {
         const result: TripPreparationSetup = {
           context,
           currency: { state: "UNKNOWN" },
@@ -134,6 +136,20 @@ export function createTripPreparationSetupRepository(
         });
         return result;
       });
+      if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE" ||
+          setup.members.canManageLinkedMembers) return setup;
+
+      const members = { ...setup.members };
+      delete members.canManageTravelers;
+      try {
+        const { readExistingTravelerAuthority } = await import("./tripPersonCloudCreateRepository");
+        const authority = await readExistingTravelerAuthority(database, context, account, { refreshMissing: false, reuseReceipt: false });
+        if (authority && members.people.some(person =>
+          person.isCurrentActor && person.personId === authority.personId))
+          members.canManageTravelers = true;
+      } catch { /* Keep the roster readable when current management authority is unavailable. */ }
+      await assertAccountRequestContext(context, account);
+      return { ...setup, members };
     },
   };
 }
@@ -148,8 +164,8 @@ export async function readTripPreparationSetupRepository() {
     requireActiveUserId,
   );
   return {
-    async read(tripId: string): Promise<TripPreparationSetup> {
-      const setup = await repository.read(tripId);
+    async read(tripId: string, options?: ReadSetupOptions): Promise<TripPreparationSetup> {
+      const setup = await repository.read(tripId, options);
       if (setup.members.state !== "AVAILABLE") return setup;
       const selfDisplayName = await readLocalAccountDisplayName(setup.context.accountId);
       await assertAccountRequestContext(setup.context, requireActiveUserId);

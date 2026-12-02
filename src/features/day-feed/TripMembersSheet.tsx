@@ -34,15 +34,20 @@ export function TripMembersSheet({
     if (!visible || !accountId || !tripId || !onSetup) return;
     let active = true;
     let request = 0;
-    const stop = subscribeLedgerOperationalSyncCompletion(event => {
-      if (event.accountId !== accountId || event.generation !== generation ||
-          generation !== getAccountGeneration() || !event.journeyIds.includes(tripId)) return;
+    const refresh = () => {
       const ticket = ++request;
-      void readTripPreparationSetupRepository().then(repository => repository.read(tripId)).then(setup => {
-        if (active && ticket === request && generation === getAccountGeneration() &&
-            setup.context.tripId === tripId && setup.context.accountId === accountId &&
-            setup.context.generation === generation) onSetup(setup);
-      }).catch(() => undefined);
+      void readTripPreparationSetupRepository()
+        .then(repository => repository.read(tripId, { refreshTravelerAuthority: true }))
+        .then(setup => {
+          if (active && ticket === request && generation === getAccountGeneration() &&
+              setup.context.tripId === tripId && setup.context.accountId === accountId &&
+              setup.context.generation === generation) onSetup(setup);
+        }).catch(() => undefined);
+    };
+    refresh();
+    const stop = subscribeLedgerOperationalSyncCompletion(event => {
+      if (event.accountId === accountId && event.generation === generation &&
+          generation === getAccountGeneration() && event.journeyIds.includes(tripId)) refresh();
     });
     return () => {
       active = false;
