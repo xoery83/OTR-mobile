@@ -98,54 +98,29 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each([
-  [true, undefined, false],
-  [false, undefined, false],
-  [false, "true", true],
-  [false, "false", false],
-  [true, "true", true],
-  [true, "false", false],
-] as const)(
-  "offers bounded paging for DEV=%s with QA opt-in %s",
-  (dev, optIn, enabled) => {
-    vi.stubGlobal("__DEV__", dev);
-    vi.stubEnv("EXPO_PUBLIC_OTR_CAPTURE_QA_PAGING", optIn);
-    renderToStaticMarkup(
-      createElement(CaptureProgress, {
-        model: null,
-        accountId: "qa",
-        busy: false,
-        reading: false,
-        error: false,
-        canRetry: false,
-        onRetry: vi.fn(),
-        onRecover: vi.fn(),
-        onOpenJob: vi.fn(),
-        onActivity: vi.fn(),
-        onNewImport: vi.fn(),
-      }),
-    );
-    const up = state.buttons.find((b) => b.label === t("capture.progress.pageUp"));
-    const down = state.buttons.find((b) => b.label === t("capture.progress.pageDown"));
-    expect(!!up).toBe(enabled);
-    expect(!!down).toBe(enabled);
-    if (!enabled) return;
-    state.scrollProps.onLayout({ nativeEvent: { layout: { height: 800 } } });
-    state.scrollProps.onContentSizeChange(400, 2200);
-    down.onPress();
-    down.onPress();
-    down.onPress();
-    expect(state.scrollTo.mock.calls.map(([p]) => p)).toEqual([
-      { y: 640, animated: false },
-      { y: 1280, animated: false },
-      { y: 1400, animated: false },
-    ]);
-    state.scrollProps.onScroll({ nativeEvent: { contentOffset: { y: 730 } } });
-    up.onPress();
-    up.onPress();
-    expect(state.scrollTo.mock.calls.slice(-2).map(([p]) => p.y)).toEqual([90, 0]);
-  },
-);
+it("keeps native scrolling when an old paging option is set", () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_CAPTURE_QA_PAGING", "true");
+  renderToStaticMarkup(
+    createElement(CaptureProgress, {
+      model: null,
+      accountId: "qa",
+      busy: false,
+      reading: false,
+      error: false,
+      canRetry: false,
+      onRetry: vi.fn(),
+      onRecover: vi.fn(),
+      onOpenJob: vi.fn(),
+      onActivity: vi.fn(),
+      onNewImport: vi.fn(),
+    }),
+  );
+
+  expect(state.buttons.map((button) => button.label)).not.toContain("Scroll up");
+  expect(state.buttons.map((button) => button.label)).not.toContain("Scroll down");
+  expect(state.scrollProps.onScroll).toBeTypeOf("function");
+  expect(state.scrollProps.onContentSizeChange).toBeTypeOf("function");
+});
 it("retains C3 validation history behind the processing-details disclosure", async () => {
   state.detailsOpen = true;
   const f = fixture();
@@ -185,68 +160,71 @@ it("retains C3 validation history behind the processing-details disclosure", asy
   expect(html).not.toContain(t("capture.progress.partialHistory"));
   expect(model.availableActions.canReviewNow).toBe(false);
 });
-it("opens locally saved photo and text originals without mounting a processing path", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
-  state.detailsOpen = true;
-  const f = fixture();
-  const request = f.request(2);
-  Object.assign(request.inputs[1], {
-    kind: "IMAGE", acquisitionSource: "photos",
-    originalFilename: "original.png", declaredContentType: "image/png",
-  });
-  const originalText = "Original itinerary text";
-  await f.submissions.submit(request, new Map([
-    [request.inputs[0].id, async () => ({ bytes: new TextEncoder().encode(originalText) })],
-    [request.inputs[1].id, async () => ({ bytes: Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10) })],
-  ]));
-  const model = await f.submissions.reopen(request.jobId);
-  const open = vi.fn(async (captureId: string) => captureId === model.inputs[0].captureId ? originalText : undefined);
-  const view = createElement(CaptureProgress, {
-    model, localOnly: true, hosted: true, accountId: model.batch.accountId,
-    busy: false, reading: false, error: false, canRetry: false,
-    isCurrent: () => true, onOpenHistoricalMaterial: open,
-    onRetry: vi.fn(), onRecover: vi.fn(), onOpenJob: vi.fn(),
-    onActivity: vi.fn(), onNewImport: vi.fn(),
-  });
-  const html = renderToStaticMarkup(view);
-  expect(html).toContain(t("capture.steps.receive"));
-  expect(html).toContain(t("capture.steps.done"));
-  expect(html).toContain(t("capture.steps.analyze"));
-  expect(html).toContain(t("capture.steps.unavailable"));
-  expect(html).toContain(t("capture.steps.review"));
-  expect(html).toContain(t("capture.steps.add"));
-  expect(html).not.toContain(t("capture.steps.current"));
-  expect(html).not.toContain("loading-spinner");
-  expect(html).toContain(t("capture.guest.localHint"));
-  expect(state.universalViews).toHaveLength(0);
-  expect(state.photoRows).toHaveLength(0);
-  const buttons = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
-  expect(buttons).toHaveLength(2);
-  await buttons[0].onPress();
-  expect(open).toHaveBeenCalledWith(model.inputs[0].captureId, undefined);
-  expect(renderToStaticMarkup(view)).toContain(originalText);
-  await buttons[1].onPress();
-  expect(open).toHaveBeenCalledWith(model.inputs[1].captureId, undefined);
+it.each(["dev", undefined])(
+  "opens Guest photo and text originals without a processing path (transport: %s)",
+  async (transport) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", transport);
+    state.detailsOpen = true;
+    const f = fixture();
+    const request = f.request(2);
+    Object.assign(request.inputs[1], {
+      kind: "IMAGE", acquisitionSource: "photos",
+      originalFilename: "original.png", declaredContentType: "image/png",
+    });
+    const originalText = "Original itinerary text";
+    await f.submissions.submit(request, new Map([
+      [request.inputs[0].id, async () => ({ bytes: new TextEncoder().encode(originalText) })],
+      [request.inputs[1].id, async () => ({ bytes: Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10) })],
+    ]));
+    const model = await f.submissions.reopen(request.jobId);
+    const open = vi.fn(async (captureId: string) => captureId === model.inputs[0].captureId ? originalText : undefined);
+    const view = createElement(CaptureProgress, {
+      model, localOnly: true, hosted: true, accountId: model.batch.accountId,
+      busy: false, reading: false, error: false, canRetry: false,
+      isCurrent: () => true, onOpenHistoricalMaterial: open,
+      onRetry: vi.fn(), onRecover: vi.fn(), onOpenJob: vi.fn(),
+      onActivity: vi.fn(), onNewImport: vi.fn(),
+    });
+    const html = renderToStaticMarkup(view);
+    expect(html).toContain(t("capture.steps.receive"));
+    expect(html).toContain(t("capture.steps.done"));
+    expect(html).toContain(t("capture.steps.analyze"));
+    expect(html).toContain(t("capture.steps.unavailable"));
+    expect(html).toContain(t("capture.steps.review"));
+    expect(html).toContain(t("capture.steps.add"));
+    expect(html).not.toContain(t("capture.steps.current"));
+    expect(html).not.toContain("loading-spinner");
+    expect(html).toContain(t("capture.guest.localHint"));
+    expect(state.universalViews).toHaveLength(0);
+    expect(state.photoRows).toHaveLength(0);
+    const buttons = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
+    expect(buttons).toHaveLength(2);
+    await buttons[0].onPress();
+    expect(open).toHaveBeenCalledWith(model.inputs[0].captureId, undefined);
+    expect(renderToStaticMarkup(view)).toContain(originalText);
+    await buttons[1].onPress();
+    expect(open).toHaveBeenCalledWith(model.inputs[1].captureId, undefined);
 
-  state.detailsOpen = false;
-  state.buttons = [];
-  const compact = renderToStaticMarkup(view);
-  expect(compact).toContain(t("capture.steps.unavailable"));
-  expect(compact).not.toContain(t("capture.guest.localHint"));
-  expect(state.buttons).toHaveLength(0);
+    state.detailsOpen = false;
+    state.buttons = [];
+    const compact = renderToStaticMarkup(view);
+    expect(compact).toContain(t("capture.steps.unavailable"));
+    expect(compact).not.toContain(t("capture.guest.localHint"));
+    expect(state.buttons).toHaveLength(0);
 
-  const tripId = randomUUID();
-  renderToStaticMarkup(createElement(CaptureProgress, {
-    ...view.props,
-    historical: true,
-    localOnly: false,
-    model: { ...model, assignedTripId: tripId },
-  }));
-  const history = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
-  expect(history).toHaveLength(2);
-  await history[1].onPress();
-  expect(open).toHaveBeenLastCalledWith(model.inputs[1].captureId, tripId);
-});
+    const tripId = randomUUID();
+    renderToStaticMarkup(createElement(CaptureProgress, {
+      ...view.props,
+      historical: true,
+      localOnly: false,
+      model: { ...model, assignedTripId: tripId },
+    }));
+    const history = state.buttons.filter((button) => button.label === t("importDocuments.openOriginal"));
+    expect(history).toHaveLength(2);
+    await history[1].onPress();
+    expect(open).toHaveBeenLastCalledWith(model.inputs[1].captureId, tripId);
+  },
+);
 it("shows a local partial result and C4 event without granting Review", async () => {
   state.detailsOpen = true;
   const f = fixture();

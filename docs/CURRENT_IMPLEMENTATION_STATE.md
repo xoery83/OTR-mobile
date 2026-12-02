@@ -15,6 +15,12 @@
   the added Person, original Capture IDs and text digest in their respective
   partitions. The earlier mixed-adoption receipt and the separate original
   UNKNOWN adoption retain their existing outcomes.
+- The dedicated iOS simulator saved a second Guest text through the normal
+  Import entry and reopened it after a cold start. Both accepted originals and
+  their byte hashes were verified independently. The full app built with
+  Xcode's normal simulator signing also reopened the same second original.
+  The Guest four-step progress presentation uses local submission state in
+  every transport configuration. Progress uses native scrolling.
 - Import progress keeps the last known waiting or unavailable state during
   a status read. It animates recognition only when an owning result confirms
   processing. Regression coverage keeps repeat reads on the original Batch

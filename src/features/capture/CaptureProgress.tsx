@@ -113,7 +113,7 @@ export function CaptureProgress({
   );
   const qaPreparing = useRef(false);
   const scroll = useRef<ScrollView>(null);
-  const position = useRef({ y: 0, height: 0, contentHeight: 0 });
+  const position = useRef({ y: 0, height: 0 });
   const restoring = useRef(false);
   const positionKey = model?.batch.jobId;
   useLayoutEffect(() => {
@@ -123,14 +123,6 @@ export function CaptureProgress({
         : 0;
     restoring.current = position.current.y > 0;
   }, [positionKey, activityPositionsRef]);
-  const page = (direction: number) => {
-    const p = position.current;
-    p.y = Math.max(
-      0,
-      Math.min(Math.max(0, p.contentHeight - p.height), p.y + direction * p.height * 0.8),
-    );
-    scroll.current?.scrollTo({ y: p.y, animated: false });
-  };
   let error = requestError;
   let activity: ReturnType<typeof projectCaptureActivity> | null = null;
   try {
@@ -156,18 +148,16 @@ export function CaptureProgress({
       !activity?.currentInputs.some((input) => input.continuesFromJobId || input.continuedIn.length)
     )
   );
-  const showSteps = !historical &&
-    isDevSyncTransport();
+  const showSteps = !historical && (localOnly || isDevSyncTransport());
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
-  const body = (
+  return (
     <ScrollView
       ref={scroll}
       onLayout={({ nativeEvent }) => {
         position.current.height = nativeEvent.layout.height;
       }}
       onContentSizeChange={(_width, height) => {
-        position.current.contentHeight = height;
         if (restoring.current) {
           scroll.current?.scrollTo({
             y: Math.min(
@@ -552,35 +542,10 @@ export function CaptureProgress({
       )}
     </ScrollView>
   );
-  return (
-    <>
-      {process.env.EXPO_PUBLIC_OTR_CAPTURE_QA_PAGING === "true" ? (
-        <View style={styles.paging}>
-          <UiButton
-            variant="secondary"
-            label={t("capture.progress.pageUp")}
-            onPress={() => page(-1)}
-          />
-          <UiButton
-            variant="secondary"
-            label={t("capture.progress.pageDown")}
-            onPress={() => page(1)}
-          />
-        </View>
-      ) : null}
-      {body}
-    </>
-  );
 }
 const createStyles = (c: UiColors) =>
   StyleSheet.create({
     body: { flexShrink: 1, flexGrow: 0, backgroundColor: c.surface },
-    paging: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      paddingHorizontal: visual.space.page,
-      gap: visual.space.row,
-    },
     content: { padding: visual.space.page, gap: visual.space.row },
     copy: { ...visual.type.row, color: c.textPrimary },
     secondary: { ...visual.type.meta, color: c.textSecondary },
