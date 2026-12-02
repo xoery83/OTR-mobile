@@ -211,6 +211,9 @@ export function projectUniversalV3Structured(
         const end = pos + evidence.quote.length;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
+        if ((/^\p{Nd}/u.test(evidence.quote) && /\p{Nd}$/u.test(text.slice(Math.max(0, pos - 2), pos))) ||
+            (/\p{Nd}$/u.test(evidence.quote) && /^\p{Nd}/u.test(text.slice(end, end + 2))))
+          return false;
         if (format === "money" || format === "quantity") {
           const before = text.slice(0, pos);
           const after = text.slice(end);

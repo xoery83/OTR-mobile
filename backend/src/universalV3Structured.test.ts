@@ -123,6 +123,9 @@ it.each([
   ["2 adults", "2 adults", 9, false],
   ["٢ adults", "٢ adults", 2, false],
   ["２名", "２名", 2, true],
+  ["１２名", "１２名", 12, true],
+  ["１２ tickets", "２", 2, false],
+  ["１２ tickets", "１", 1, false],
   ["２名", "２名", 8, false],
   ["2 billets", "2 billets", 2, true],
   ["two tickets", "two tickets", 2, false],
@@ -318,6 +321,26 @@ it.each([
   expect(publication.items.map(({ fields }) => fields)).toEqual([
     { "activity.name": "Museum visit", ...(accepted ? { "activity.time": time } : {}) },
   ]);
+});
+
+it.each([
+  ["２０２６／１２／３０", "２０２６／１２／３", "activity.date", "2026-12-03"],
+  ["１１６：００", "１６：００", "activity.time", "16:00"],
+] as const)("rejects a partial numeric quotation %j from %j", (sourceValue, quote, path, value) => {
+  const bytes = Buffer.from(`Museum visit\n${sourceValue}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      fact(path, value, quote),
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source]);
+  expect(publication.items.map(({ fields }) => fields)).toEqual([{ "activity.name": "Museum visit" }]);
 });
 
 it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {

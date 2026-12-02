@@ -25,6 +25,7 @@
   Explicit ASCII and full-width 24-hour times must also match the
   cited clock. An unsupported or conflicting clock leaves only that
   field unset.
+  Numeric evidence cannot omit an adjacent decimal digit, including full-width digits.
 - R22 P5 Form Assist keeps suggested route fields together when the
   proposed transport type or departure date conflicts with the current
   draft. Existing replace/undo controls handle the whole suggestion. A
