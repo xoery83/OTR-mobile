@@ -532,6 +532,32 @@ it("offers exact-session local retry only when its owning host retains a retryab
   }
 });
 
+it("offers the owning retry after intake was accepted but the local submission could not be retained", async () => {
+  const f = fixture();
+  const request = f.request();
+  await f.submissions.submit(request, new Map(request.inputs.map((input) =>
+    [input.id, async () => ({ bytes: new TextEncoder().encode("Synthetic note") })],
+  )));
+  const model = await f.submissions.reopen(request.jobId);
+  expect(model.allInputsAccepted).toBe(true);
+  const onRetry = vi.fn();
+  renderToStaticMarkup(createElement(CaptureProgress, {
+    model,
+    accountId: await f.getAccount(),
+    busy: false,
+    reading: false,
+    error: true,
+    canRetry: true,
+    onRetry,
+    onRecover: vi.fn(),
+    onOpenJob: vi.fn(),
+    onActivity: vi.fn(),
+    onNewImport: vi.fn(),
+  }));
+  state.buttons.find((button) => button.label === t("capture.progress.retryIntake"))?.onPress();
+  expect(onRetry).toHaveBeenCalledOnce();
+});
+
 it.each([
   ["IMAGE", "image/jpeg", "photos", "Retained photo.jpg"],
   ["FILE", "image/png", "files", "Retained photo.png"],

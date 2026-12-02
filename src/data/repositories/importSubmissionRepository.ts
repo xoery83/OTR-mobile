@@ -157,7 +157,7 @@ export function createScopedImportSubmissionReader(
     },
   };
 }
-export async function retainImportSubmission(model: CaptureJobReadModel) {
+async function createImportSubmission(model: CaptureJobReadModel) {
   const prior = await readImportSubmission(model);
   if (prior) return prior;
   const { scope, directory, file } = await location(model);
@@ -169,8 +169,21 @@ export async function retainImportSubmission(model: CaptureJobReadModel) {
     confirmed: !confirmBeforeSave,
   });
   directory.create({ idempotent: true, intermediates: true });
-  file.create({ overwrite: false });
-  file.write(JSON.stringify(record));
+  const pending = new File(directory, `${scope.batchId}.pending`);
+  try {
+    pending.create({ overwrite: true });
+    pending.write(JSON.stringify(record));
+    pending.move(file, { overwrite: false });
+  } catch (error) {
+    // A failed first write must not publish an unreadable intent.
+    const scratch = new File(directory, `${scope.batchId}.pending`);
+    try {
+      if (scratch.exists) scratch.delete();
+    } catch {
+      // Leave uncommitted evidence if storage cannot be accessed.
+    }
+    throw error;
+  }
   return record;
 }
 async function editImportSubmission(
@@ -201,14 +214,22 @@ async function editImportSubmission(
 }
 
 let mutation = Promise.resolve();
-export function updateImportSubmission(
-  model: CaptureJobReadModel,
-  edit: (prior: ImportSubmission) => ImportSubmission,
-) {
-  const result = mutation.then(() => editImportSubmission(model, edit));
+function queueImportSubmissionMutation(change: () => Promise<ImportSubmission>) {
+  const result = mutation.then(change);
   mutation = result.then(
     () => undefined,
     () => undefined,
   );
   return result;
+}
+
+export function retainImportSubmission(model: CaptureJobReadModel) {
+  return queueImportSubmissionMutation(() => createImportSubmission(model));
+}
+
+export function updateImportSubmission(
+  model: CaptureJobReadModel,
+  edit: (prior: ImportSubmission) => ImportSubmission,
+) {
+  return queueImportSubmissionMutation(() => editImportSubmission(model, edit));
 }

@@ -314,6 +314,9 @@ export function CaptureContent({
     // The hosted reader requalifies when the same screen regains focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staging, activityScope]);
+  const retryAcceptedSubmission = submitError && !!submittedSelections &&
+    !!model?.allInputsAccepted && !localScope && isDevSyncTransport() &&
+    !!(model.batch.context.tripPrior?.id ?? model.assignedTripId);
   const submit = async () => {
     if (!current() || running.current || snapshot.selecting) return;
     const roster =
@@ -348,9 +351,17 @@ export function CaptureContent({
         submittedTripPrior.current = submitPrior;
         setSubmittedSelections(selected);
       }
-      const retained = submitPrior
-        ? await owner.submit(selected, progress, submitPrior)
-        : await owner.submit(selected, progress);
+      const retained = retryAcceptedSubmission
+        ? await owner.recover()
+        : submitPrior
+          ? await owner.submit(selected, progress, submitPrior)
+          : await owner.submit(selected, progress);
+      if (retryAcceptedSubmission && !current()) return;
+      if (!retained || (retryAcceptedSubmission && (
+        !retained.allInputsAccepted ||
+        retained.batch.jobId !== model?.batch.jobId ||
+        retained.batch.batchId !== model.batch.batchId
+      ))) throw Error("CAPTURE_SUBMISSION_NOT_RECOVERED");
       if (
         !localScope && retained.allInputsAccepted &&
         (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
@@ -433,6 +444,7 @@ export function CaptureContent({
     }
   };
   const canRetryRetained =
+    retryAcceptedSubmission ||
     !!submittedSelections &&
     (!model ||
       model.inputs.some((input, index) => {

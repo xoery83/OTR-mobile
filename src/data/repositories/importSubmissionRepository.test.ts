@@ -16,6 +16,7 @@ const storage = vi.hoisted(() => ({
   root: "file:///app/Documents",
   unreadable: new Set<string>(),
   onRead: undefined as (() => void) | undefined,
+  failNextWrite: false,
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => randomUUID() }));
 vi.mock("expo-file-system", () => {
@@ -65,6 +66,10 @@ vi.mock("expo-file-system", () => {
       storage.files.set(this.uri, new Uint8Array());
     }
     write(value: string | Uint8Array) {
+      if (storage.failNextWrite) {
+        storage.failNextWrite = false;
+        throw Error("FIXTURE_DISK_WRITE");
+      }
       storage.files.set(
         this.uri,
         typeof value === "string" ? new TextEncoder().encode(value) : value.slice(),
@@ -119,6 +124,7 @@ beforeEach(() => {
   storage.files.clear();
   storage.unreadable.clear();
   storage.onRead = undefined;
+  storage.failNextWrite = false;
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
 });
 
@@ -263,6 +269,22 @@ it("historical Activity has no Submit authority; dev retains one batch confirmat
     updateImportSubmission(m, (p) => ({ ...p, confirmed: false })),
   ).rejects.toThrow("SCOPE");
 });
+it("keeps a failed first write unpublished and lets the same Batch retain intent on retry", async () => {
+  const m = model();
+  storage.failNextWrite = true;
+  await expect(retainImportSubmission(m)).rejects.toThrow("FIXTURE_DISK_WRITE");
+  expect(await readImportSubmission(m)).toBeNull();
+  expect(storage.files.size).toBe(0);
+  const [first, second] = await Promise.all([
+    retainImportSubmission(m),
+    retainImportSubmission(structuredClone(m)),
+  ]);
+  expect(first).toEqual(second);
+  expect(first).toMatchObject({ batchId: m.batch.batchId, confirmed: false });
+  expect(await readImportSubmission(m)).toEqual(first);
+  expect(storage.files.size).toBe(1);
+});
+
 it("production Submit is sufficient; reading another batch never grants intent", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "production");
   const m = model();

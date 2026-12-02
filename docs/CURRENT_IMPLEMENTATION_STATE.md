@@ -23,6 +23,10 @@
   That catalog filters known revocations before choices are shown. The
   structured P4 Form Assist adapter keeps validated supplier and reserved
   category in Edit suggestions and preserves existing user-input conflicts.
+- Import commits the first local Submit intent only after its record has
+  been written. A foreground retry after accepted intake rereads the original
+  Job and Batch before retaining intent. Historical reads still cannot arm
+  a new Analyze, and older corrupt records stay on their original identity.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

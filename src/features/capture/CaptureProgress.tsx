@@ -297,7 +297,7 @@ export function CaptureProgress({
           {hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
             <Suspense
               fallback={
-                showSteps ? <ImportProgressSteps completed={1} /> :
+                showSteps ? <ImportProgressSteps completed={1} waiting /> :
                   <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
               }
             >
