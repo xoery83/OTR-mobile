@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   cleanups: [] as (() => void)[],
   read: vi.fn(),
   save: vi.fn(),
+  savePending: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -36,6 +37,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
   readServerParentPeopleContext: state.read,
   saveServerParentTripTraveler: state.save,
+  savePendingTripTraveler: state.savePending,
 }));
 let props: Parameters<typeof useServerParentTripPeople>[0];
 const setup = (): TripPreparationSetup => ({
@@ -77,6 +79,7 @@ beforeEach(() => {
   state.memo = undefined;
   state.mounted = false;
   state.read.mockReset();
+  state.savePending.mockReset().mockResolvedValue({ people: [] });
   state.save.mockReset().mockImplementation(async (_scope, _input, qualify) => {
     await qualify();
     return { people: [] };
@@ -110,6 +113,20 @@ it("offers Add immediately from the scoped cache and reads the owning contract o
       { personId: request.personId, displayName: request.displayName, localState: "LOCAL_PENDING", isCurrentActor: false },
     ] },
   }));
+});
+
+it("opens Add from the pending local creator proof without consulting the server", async () => {
+  const current = props.setup!;
+  if (current.members.state !== "AVAILABLE") throw Error("Expected a roster");
+  current.members.canManageTravelers = undefined;
+  current.members.canAddTravelersOffline = true;
+  const request = input();
+  const add = render().onAddTraveler;
+  expect(add).toBeTypeOf("function");
+  await add!(request);
+  expect(state.savePending).toHaveBeenCalledExactlyOnceWith(current.context, request);
+  expect(state.read).not.toHaveBeenCalled();
+  expect(state.save).not.toHaveBeenCalled();
 });
 
 it.each(["closed", "owner", "account", "trip", "generation"])(

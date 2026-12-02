@@ -22,6 +22,14 @@ The ordinary Shared DEV build also uses capability-selected local-first
 Import, Form Assist and confirmation before save without separate build
 flags. Historical recovery retains its original identifiers and contracts.
 
+## People on a pending local Trip · 2 December 2026 NZDT
+
+The local creator of a structured Trip can add travelers while the original
+Trip creation is still pending. The existing Person command retains its
+Account, Trip and parent create operation identifiers. Sync dispatch waits
+for the original parent confirmation. The People menu and roster use the
+same authoring route. Revoked access and terminal parent failures close Add.
+
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 
 PR #79 is integrated at Main `48afcdca`. It shares the DeepSeek prompt and typed field rules,

@@ -14,7 +14,7 @@ import {
   withAccountApplyGate,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
-import { requireLocalTripPersonCreator } from "./localTripPersonRepository";
+import { requireLocalTripPersonCreator, requirePendingStructuredTripPersonCreator } from "./localTripPersonRepository";
 import { createTripPersonRepository } from "./tripPersonRepository";
 import {
   personCloudCreateKind,
@@ -160,6 +160,13 @@ export async function saveAuthoredTripTraveler(
   return saveTripTraveler(origin, input);
 }
 
+export async function savePendingTripTraveler(
+  origin: AccountRequestContext,
+  input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
+) {
+  return saveTripTraveler(origin, input, undefined, true);
+}
+
 export async function readServerParentPeopleContext(origin: AccountRequestContext) {
   const scope = Object.freeze({ ...origin });
   const { requireAdoptedUserId } = await import("../auth/authRepository");
@@ -205,6 +212,7 @@ async function saveTripTraveler(
   origin: AccountRequestContext,
   input: Readonly<Pick<PersonCloudCreate, "operationId" | "personId" | "displayName">>,
   qualify?: () => Promise<ServerParentPeopleProof>,
+  pendingParentOnly = false,
 ) {
   const scope = Object.freeze({ ...origin });
   const draft = Object.freeze({ ...input });
@@ -224,6 +232,7 @@ async function saveTripTraveler(
   };
   // If Save already queued this action, keep its original wire version and CAS.
   let result = await readRetainedTraveler(database, scope, account, request);
+  if (!result && pendingParentOnly) result = await repository.createAuthored(request, true);
   if (!result) {
     const serverProof = await qualify?.();
     await account();
@@ -265,6 +274,7 @@ export async function retainAuthoredCloudTravelerWithinTransaction(
   input: Omit<PersonCloudCreate, "version" | "tripCreateOperationId">,
   clock = () => new Date().toISOString(),
   parent?: ParentReadEvidence,
+  pendingParentOnly = false,
 ) {
   if (input.tripId !== scope.tripId || input.dataOwnership !== "CLOUD_SHARED_AUTHORED")
     throw Error("PERSON_EXPLICIT_AUTHORING_REQUIRED");
@@ -279,8 +289,8 @@ export async function retainAuthoredCloudTravelerWithinTransaction(
   if (parent) {
     creator = await requireServerParentCreator(database, scope, parent);
   } else {
-    const local = await requireLocalTripPersonCreator(database, scope, account);
-    structuredTripCreateRequestSchema.parse({
+    const local = await (pendingParentOnly ? requirePendingStructuredTripPersonCreator : requireLocalTripPersonCreator)(database, scope, account);
+    if (!pendingParentOnly) structuredTripCreateRequestSchema.parse({
       ...JSON.parse(local.payload),
       operationId: local.operationId,
     });
@@ -491,6 +501,7 @@ export function createTripPersonCloudCreateRepository(
     },
     async createAuthored(
       input: Omit<PersonCloudCreate, "version" | "tripCreateOperationId">,
+      pendingParentOnly = false,
     ) {
       // This explicit method is called only for the current Add Traveler action. Never scan/promote old local names.
       if (input.dataOwnership !== "CLOUD_SHARED_AUTHORED")
@@ -505,6 +516,8 @@ export function createTripPersonCloudCreateRepository(
             account,
             input,
             clock,
+            undefined,
+            pendingParentOnly,
           );
         }),
       );
