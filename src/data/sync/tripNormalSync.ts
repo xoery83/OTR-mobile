@@ -1,3 +1,6 @@
+import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
+import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
+import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import type { CoreInstructionParentScope } from "@/domain/trip/tripCoreInstructionParent";
 import {
   personCloudCreateKind,
@@ -61,7 +64,8 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
    WHERE authority.account_id=op.owner_user_id AND authority.trip_id=op.trip_id AND authority.revoked=1)
  AND ((op.entity_type='TRIP' AND op.operation_type='UPDATE_TRIP_METADATA')
  OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE')
- OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK'))
+ OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK')
+ OR (op.entity_type='TRIP_LOCAL_ACTION' AND op.operation_type='TRIP_METADATA_DEFERRED'))
  AND (op.status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING')
  OR (op.operation_type='UPDATE_TRIP_METADATA' AND op.status='COMPLETED')
  OR (op.operation_type='TRIP_PERSON_CLOUD_CREATE' AND op.status='CONFLICT'
@@ -75,7 +79,7 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
    op.created_at,op.id`;
 export function serverParentQueueKind(
   operation: Row,
-): "metadata" | "person" | "readback" | null {
+): "metadata" | "person" | "readback" | "deferred" | null {
   if (operation.id !== operation.idempotency_key) return null;
   try {
     const raw = JSON.parse(operation.payload_json);
@@ -91,6 +95,13 @@ export function serverParentQueueKind(
         operation.entity_id === operation.trip_id
         ? "metadata"
         : null;
+    }
+    if (operation.entity_type === "TRIP_LOCAL_ACTION" &&
+        operation.operation_type === "TRIP_METADATA_DEFERRED" &&
+        operation.status === "DEPENDENCY_BLOCKED") {
+      const action = retainedDeferredTripMetadataSchema.parse(raw);
+      return action.actionId === operation.id && action.tripId === operation.trip_id &&
+        operation.entity_id === operation.trip_id && !action.cover ? "deferred" : null;
     }
     if (
       operation.entity_type === "TRIP_READBACK" &&
@@ -120,6 +131,27 @@ export function serverParentQueueKind(
   }
   return null;
 }
+export async function readyServerParentDeferredMetadata(
+  database: Partial<Pick<SQLite.SQLiteDatabase, "getFirstAsync">>,
+  accountId: string,
+  row: Row,
+) {
+  if (!database.getFirstAsync) return null;
+  const action = retainedDeferredTripMetadataSchema.parse(JSON.parse(row.payload_json));
+  const parent = await database.getFirstAsync(
+    `SELECT 1 FROM sync_operations WHERE owner_user_id=? AND trip_id=? AND id=?
+       AND entity_type='TRIP' AND entity_id=trip_id AND operation_type='UPDATE_TRIP_METADATA'
+       AND idempotency_key=id AND status='COMPLETED'`,
+    accountId, row.trip_id, action.dependencyOperationId,
+  );
+  if (!parent) return null;
+  const confirmed = await readTripMetadataConfirmation(
+    { getFirstAsync: database.getFirstAsync.bind(database) }, accountId, row.trip_id,
+  );
+  return confirmed && canonicalCoreJson(confirmed.metadata as Json) === canonicalCoreJson(action.before as Json)
+    ? action.operationId : null;
+}
+
 export async function normalTripReadbackTrigger(
   database: Pick<SQLite.SQLiteDatabase, "getAllAsync">,
   accountId: string,
@@ -303,7 +335,7 @@ function cloudCommand(
 }
 
 type Deps = {
-  database: Pick<SQLite.SQLiteDatabase, "getAllAsync">;
+  database: Pick<SQLite.SQLiteDatabase, "getAllAsync"> & Partial<Pick<SQLite.SQLiteDatabase, "getFirstAsync">>;
   account(): Promise<string>;
   enabled(): boolean;
   deferred: Pick<
@@ -599,13 +631,18 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           tripId: operation.trip_id,
           operationId: operation.id,
         };
-        if (kind === "person") await deps.runPerson(operation.status === "CONFLICT"
+        const materialized = kind === "deferred"
+          ? await readyServerParentDeferredMetadata(deps.database, scope.accountId, operation) : null;
+        if (kind === "deferred" && !materialized) continue;
+        await guard();
+        if (materialized) await deps.runMetadata({ ...target, operationId: materialized });
+        else if (kind === "person") await deps.runPerson(operation.status === "CONFLICT"
           ? { ...target, reconcileRejected: true } : target);
         else if (kind === "metadata" && operation.status !== "COMPLETED")
           await deps.runMetadata(target);
         await guard();
         runnerCalls++;
-        if (kind === "metadata" || kind === "readback") {
+        if (kind === "metadata" || kind === "readback" || materialized) {
           if (
             operation.status !== "COMPLETED" ||
             !recoveredParents.has(operation.trip_id)
@@ -613,7 +650,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             const parentOperationId =
               kind === "readback"
                 ? JSON.parse(operation.payload_json).createOperationId
-                : operation.id;
+                : materialized ?? operation.id;
             await deps.recoverTripReadback(operation.trip_id, parentOperationId);
             recoveredParents.add(operation.trip_id);
           }

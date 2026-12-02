@@ -287,9 +287,12 @@ to an unsynced edit of the same payment can take its base from that predecessor'
 exact accepted receipt. The worker binds the first outbound payload in the
 existing queue row before sending it. On restart or loss of acknowledgment, it
 queries that operation's original key and checks the returned request digest.
-Legacy attempted rows use lookup only when their original intent can be matched.
-An unavailable receipt leaves the original operation unresolved while independent
-payments continue.
+The exact-key lookup of a bound Personal Payment or typed Expense distinguishes
+an empty journal from an incomplete one. An empty result allows one attempt with
+the same frozen request and key. The owning transaction serializes duplicate
+requests and checks the payload hash. Legacy attempted rows without a durable
+binding remain receipt-only. Incomplete or unavailable original results leave
+that operation unresolved while independent writes continue.
 
 ## App Restart
 

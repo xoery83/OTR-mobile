@@ -707,7 +707,7 @@ it("reconciles a cold lost PATCH through the original immutable receipt and disp
     repository = createLedgerPersonalPaymentRepository(current.api, account);
     const read = vi.spyOn(transport, "readOperation");
     await reconcile(current.api, repository, transport);
-    expect(read).toHaveBeenCalledWith(journeyA, original.id, firstEdit?.idempotency_key);
+    expect(read).toHaveBeenCalledWith(journeyA, original.id, firstEdit?.idempotency_key, true);
     expect(update.mock.calls.map((args) => [args[2].amountMinor, args[2].baseRevision])).toEqual([
       [200, 1], [300, 2],
     ]);
@@ -739,7 +739,7 @@ it("leaves an unresolved original request untouched while a different Payment co
     const { remote, transport } = fakeTransport();
     const read = vi.spyOn(transport, "readOperation");
     await reconcile(api, repository, transport);
-    expect(read).toHaveBeenCalledExactlyOnceWith(journeyA, original.id, op.idempotencyKey);
+    expect(read).toHaveBeenCalledExactlyOnceWith(journeyA, original.id, op.idempotencyKey, true);
     expect(remote.has(original.id)).toBe(false);
     expect(remote.get(independent.id)).toMatchObject({ amountMinor: 300 });
     expect(sqlite.prepare("SELECT status FROM sync_operations WHERE id = ?").get(op.id))
@@ -770,6 +770,64 @@ it("observes the accepted revision inside the same SQLite transaction as a new l
     expect(sqlite.prepare(
       "SELECT base_version FROM sync_operations WHERE operation_type='UPDATE_PERSONAL_PAYMENT' AND entity_id=?",
     ).get(original.id)).toEqual({ base_version: 2 });
+  } finally {
+    sqlite.close();
+  }
+});
+
+
+it("retries only the original frozen wire after a verified empty journal", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-payment-exact-key-"));
+  const path = join(folder, "ledger.sqlite");
+  let current = database(path);
+  const account = async () => userA;
+  try {
+    let repository = createLedgerPersonalPaymentRepository(current.api, account);
+    const original = await repository.create(command(journeyA, 100, "PAID"));
+    const server = fakeTransport();
+    const calls = vi.spyOn(server.transport, "create")
+      .mockRejectedValueOnce(new ApiClientError("offline before dispatch", "network"));
+    await reconcile(current.api, repository, server.transport);
+    expect(server.remote.size).toBe(0);
+    current.sqlite.exec("UPDATE sync_operations SET next_attempt_at = NULL");
+    current.sqlite.close();
+    current = database(path, false);
+    repository = createLedgerPersonalPaymentRepository(current.api, account);
+    const key = calls.mock.calls[0][2];
+    const read = vi.spyOn(server.transport, "readOperation").mockResolvedValueOnce({
+      state: "NO_COMMITTED_RESULT", operationId: key, actorAccountId: userA, tripId: journeyA,
+      requestDigest: null, receipt: null,
+    });
+    await reconcile(current.api, repository, server.transport);
+    expect(read).toHaveBeenCalledExactlyOnceWith(journeyA, original.id, key, true);
+    expect(read.mock.invocationCallOrder[0]).toBeLessThan(calls.mock.invocationCallOrder[1]);
+    expect(calls.mock.calls).toHaveLength(2);
+    expect(calls.mock.calls[1]).toEqual(calls.mock.calls[0]);
+    expect([...server.remote.keys()]).toEqual([original.id]);
+    expect(await repository.get(original.id)).toMatchObject({ revision: 1, syncStatus: "SYNCED" });
+  } finally {
+    current.sqlite.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+it("never sends a historical unbound Payment if exact receipt lookup cannot confirm its result", async () => {
+  const { sqlite, api } = database();
+  try {
+    const account = async () => userA;
+    const repository = createLedgerPersonalPaymentRepository(api, account);
+    const original = await repository.create(command(journeyA, 100, "PAID"));
+    sqlite.exec("UPDATE sync_operations SET personal_payment_wire_json = NULL");
+    const server = fakeTransport();
+    const [op] = await createSyncOperationRepository(api, account).listPending();
+    const read = vi.spyOn(server.transport, "readOperation").mockResolvedValueOnce({
+      state: "NO_COMMITTED_RESULT", operationId: op.idempotencyKey, actorAccountId: userA,
+      tripId: journeyA, requestDigest: null, receipt: null,
+    });
+    await reconcile(api, repository, server.transport);
+    expect(read).toHaveBeenCalledExactlyOnceWith(journeyA, original.id, op.idempotencyKey, false);
+    expect(server.remote.size).toBe(0);
+    expect(await repository.get(original.id)).toMatchObject({ revision: 0, syncStatus: "PENDING_CREATE" });
   } finally {
     sqlite.close();
   }

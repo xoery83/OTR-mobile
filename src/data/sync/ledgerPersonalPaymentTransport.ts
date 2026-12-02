@@ -87,11 +87,11 @@ export function createLedgerPersonalPaymentTransport(
         { "Idempotency-Key": idempotencyKey },
       );
     },
-    async readOperation(journeyId: string, id: string, idempotencyKey: string) {
+    async readOperation(journeyId: string, id: string, idempotencyKey: string, exactKey = false) {
       const path = `/v2/trips/${journeyId}/ledger/operations/${encodeURIComponent(idempotencyKey)}`;
       try {
         return await (await client(dependencies, context)).get(
-          `${path}?kind=PERSONAL_PAYMENT&targetId=${encodeURIComponent(id)}`,
+          `${path}?kind=PERSONAL_PAYMENT&targetId=${encodeURIComponent(id)}${exactKey ? "&exactKey=1" : ""}`,
           personalSettlementPaymentOperationResultSchema,
         );
       } catch (error) {

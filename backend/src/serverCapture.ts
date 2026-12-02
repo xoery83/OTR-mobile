@@ -190,7 +190,15 @@ async function main() {
               };
             },
           }
-        : {}),
+        : v3
+          ? {
+              async universalRuntimeForRequest(request, actor, requestId, normalActor) {
+                return {
+                  universalImportPort: normalActor ? v3.legacyReadPort(request, actor, requestId) : undefined,
+                };
+              },
+            }
+          : {}),
       tripMetadataV2Port: metadata?.tripMetadataV2Port,
       tripLifecyclePort: trip && "tripLifecyclePort" in trip ? trip.tripLifecyclePort : undefined,
       managedTripLifecycleForGrant:

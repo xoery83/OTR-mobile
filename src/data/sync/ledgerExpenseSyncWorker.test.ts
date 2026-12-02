@@ -502,6 +502,7 @@ describe("typed Expense receipt-first recovery", () => {
       idempotencyKey: operation.idempotencyKey,
       targetId,
       valuation: false,
+      exactKey: true,
     });
     expect(transport.executeCommand).not.toHaveBeenCalled();
     expect(repo.confirmExpenseOperation).toHaveBeenCalledExactlyOnceWith(
@@ -608,6 +609,30 @@ describe("typed Expense receipt-first recovery", () => {
         error: expect.objectContaining({ conflictId: rejection.error.conflictId }),
       }),
     );
+  });
+
+  it("resubmits the identical bound request only after receiving strict exact-key absence", async () => {
+    const { repo, transport } = setup();
+    transport.readTypedOperation.mockResolvedValueOnce({
+      ...identity, state: "NO_COMMITTED_RESULT", requestDigest: null, receipt: null,
+    } as never);
+    await createLedgerExpenseSyncWorker(repo, transport).push(bound);
+    expect(transport.readTypedOperation.mock.invocationCallOrder[0])
+      .toBeLessThan(transport.executeCommand.mock.invocationCallOrder[0]);
+    expect(transport.executeCommand).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ command: JSON.parse(bound.payloadJson) }),
+    );
+  });
+
+  it("never resubmits an earlier attempt without durable binding, even with a missing journal", async () => {
+    const { repo, transport } = setup();
+    vi.mocked(repo.bindOperation).mockResolvedValue({ ...bound, attemptCount: 1 });
+    transport.readTypedOperation.mockResolvedValueOnce({
+      ...identity, state: "NO_COMMITTED_RESULT", requestDigest: null, receipt: null,
+    } as never);
+    await expect(createLedgerExpenseSyncWorker(repo, transport).push(bound)).rejects.toThrow();
+    expect(transport.executeCommand).not.toHaveBeenCalled();
+    expect(repo.confirmExpenseOperation).not.toHaveBeenCalled();
   });
 
   it.each(["unknown", "wrong key", "account switched"] as const)(

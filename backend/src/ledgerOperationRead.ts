@@ -26,7 +26,11 @@ export const ledgerOperationQuerySchema = z.strictObject({
     "PERSONAL_PAYMENT",
   ]),
   targetId: coreUuid.optional(),
-}).refine((query) => query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined);
+  exactKey: z.literal("1").optional(),
+}).refine((query) =>
+  (query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined) &&
+  (!query.exactKey || ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind)),
+);
 export type LedgerOperationQuery = z.infer<typeof ledgerOperationQuerySchema>;
 const commands = {
   EXPENSE: [
@@ -68,12 +72,17 @@ export async function readLedgerOperationJournal(
 ) {
   const fields = [
     "idempotency_key",
-    ...(query.kind === "EXPENSE_RESOLUTION"
-      ? ["response_body->resolutionReceipt->>operationId"]
-      : query.kind === "EXPENSE" || query.kind === "VALUATION"
-        ? ["response_body->receipt->>operationId", "response_body->error->>commandId"]
-        : []),
+    ...(query.exactKey
+      ? []
+      : query.kind === "EXPENSE_RESOLUTION"
+        ? ["response_body->resolutionReceipt->>operationId"]
+        : query.kind === "EXPENSE" || query.kind === "VALUATION"
+          ? ["response_body->receipt->>operationId", "response_body->error->>commandId"]
+          : []),
   ];
+  const commandTypes = query.exactKey && ["EXPENSE", "VALUATION"].includes(query.kind)
+    ? [...commands.EXPENSE, "APPLY_VALUATION"]
+    : [...commands[query.kind]];
   const rows = new Map<string, LedgerOperationRow>();
   for (const field of fields) {
     const result = await service
@@ -83,7 +92,7 @@ export async function readLedgerOperationJournal(
       )
       .eq("actor_user_id", actor)
       .eq("journey_id", trip)
-      .in("command_type", [...commands[query.kind]])
+      .in("command_type", commandTypes)
       .eq(field, operation)
       .limit(101);
     if (result.error || !result.data)
@@ -154,6 +163,7 @@ export async function readLedgerOperationJournal(
   // Typed valuation shares its original Expense journal but has a distinct intent kind.
   return [...rows.values()].filter(
     (row) =>
+      query.exactKey ||
       row.command_type !== "EXPENSE_COMMAND_V2" ||
       query.kind !== "VALUATION" ||
       (
@@ -215,7 +225,7 @@ export const ledgerOperationStatusSchema = z.union([
     actorAccountId: coreUuid,
     tripId: coreUuid,
     requestDigest: z.null(),
-    state: z.literal("UNKNOWN"),
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
     receipt: z.null(),
   }),
 ]);
@@ -226,8 +236,19 @@ export function projectLedgerOperation(
   operation: string,
   query: LedgerOperationQuery,
 ) {
-  if (rows.some((row) => row.actor_user_id !== actor || row.journey_id !== trip))
+  if (rows.some((row) => row.actor_user_id !== actor || row.journey_id !== trip ||
+    (query.exactKey && row.idempotency_key !== operation)))
     throw new Error("RESULT_MISMATCH");
+  const common = { operationId: operation, actorAccountId: actor, tripId: trip };
+  const incomplete = (row: LedgerOperationRow) =>
+    row.completed_at === null || row.response_status === null || row.response_body === null;
+  if (query.exactKey && (!rows.length || rows.some(incomplete)))
+    return ledgerOperationStatusSchema.parse({
+      ...common,
+      requestDigest: null,
+      state: rows.length ? "UNKNOWN" : "NO_COMMITTED_RESULT",
+      receipt: null,
+    });
   const candidates = rows.filter((row) => {
     const body = (row.resolved_receipt ?? row.response_body) as {
       entity?: { id?: string };
@@ -250,14 +271,8 @@ export function projectLedgerOperation(
   });
   if (rows.length && !candidates.length) throw new Error("OPERATION_TARGET_MISMATCH");
   if (candidates.length > 1) throw new Error("OPERATION_LOOKUP_AMBIGUOUS");
-  const row = candidates[0],
-    common = { operationId: operation, actorAccountId: actor, tripId: trip };
-  if (
-    !row ||
-    row.completed_at === null ||
-    row.response_status === null ||
-    row.response_body === null
-  )
+  const row = candidates[0];
+  if (!row || row.response_status === null || incomplete(row))
     return ledgerOperationStatusSchema.parse({
       ...common,
       requestDigest: null,
@@ -379,7 +394,8 @@ export async function ledgerOperationReadBoundary(
     if (
       result.actorAccountId !== actor ||
       result.tripId !== match[1] ||
-      result.operationId !== operation
+      result.operationId !== operation ||
+      (result.state === "NO_COMMITTED_RESULT" && !query.data.exactKey)
     )
       throw new Error("RESULT_MISMATCH");
     return reply(200, query.data.kind === "PERSONAL_PAYMENT"

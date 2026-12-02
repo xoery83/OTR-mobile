@@ -83,7 +83,7 @@ export async function retainTripMetadataConfirmation(
   );
 }
 export async function readTripMetadataConfirmation(
-  database: Database,
+  database: Pick<Database, "getFirstAsync">,
   accountId: string,
   tripId: string,
 ) {

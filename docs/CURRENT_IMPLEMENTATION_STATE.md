@@ -1,5 +1,11 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- Existing server-created Trip metadata can keep editing its retained local
+  draft while the previous edit is awaiting confirmation. A later edit uses
+  the existing deferred action and forms its original reserved wire request
+  only after the predecessor's verified metadata matches the draft base.
+  The earlier request bytes and current authorization remain required.
+
 - The system-wide Local-first investigation supersedes the People-only recovery
   branch. Shared Trip and Ledger scheduling now isolates ordinary failures
   from unrelated eligible work while retaining dependency, revocation and

@@ -1658,7 +1658,9 @@ it("reopens the authorized server parent offline and queues the original Metadat
   f.sql.prepare("UPDATE sync_operations SET status='CONFLICT' WHERE id=?").run(request.operationId);
   expect((await discovery.readMerged(f.trip)).trips[0]?.destinations).toEqual([]);
   f.sql.prepare("UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE id=?").run(request.operationId);
-  await expect(readServerParentMetadataEditBase(f.scope, true)).rejects.toThrow("TRIP_METADATA_CONFIRMED_BASE_REQUIRED");
+  expect(await readServerParentMetadataEditBase(f.scope, true)).toMatchObject({
+    snapshot: { metadataRevision: 0, metadata }, editMetadata: request.after, pendingOperationIds: [request.operationId],
+  });
   await repo.acceptMetadataUpdate({
     ...request,
     actorAccountId: f.account,
@@ -2006,4 +2008,61 @@ it("requires an owning v3 missing receipt before dispatch can proceed", async ()
   get.mockRejectedValueOnce(new ApiClientError("v3 missing", "http", 404, "PERSON_CREATE_V3_NOT_FOUND"));
   await expect(transport.receipt(f.scope, operationId, 3)).resolves.toBeNull();
   expect(post).not.toHaveBeenCalled();
+});
+
+it("retains multiple server-parent Metadata edits without rewriting an earlier wire request", async () => {
+  const f = await serverParentFixture();
+  const repo = createTripMetadataRepository(f.db, f.readAccount, () => "2026-11-14T00:00:00Z");
+  const metadata = { name: f.parent.name, destination: null, destinations: [], startDate: null, endDate: null };
+  await repo.retainMetadataSnapshot({
+    formatVersion: 3, actorAccountId: f.account, tripId: f.trip, metadataRevision: 0, metadata,
+  }, randomUUID(), f.parent);
+  const first = {
+    formatVersion: 3 as const, operationId: randomUUID(), tripId: f.trip,
+    expectedMetadataRevision: 0, before: metadata, after: { ...metadata, name: "First authoring" },
+  };
+  const second = {
+    ...first, operationId: randomUUID(), before: first.after, after: { ...first.after, name: "Second authoring" },
+  };
+  const third = {
+    ...second, operationId: randomUUID(), before: second.after, after: { ...second.after, name: "Third authoring" },
+  };
+  const queue = (operationId: string) => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(operationId);
+  const deferred = () => f.sql.prepare("SELECT * FROM sync_operations WHERE operation_type='TRIP_METADATA_DEFERRED' ORDER BY rowid").all();
+  await repo.updateMetadata(first, undefined, undefined, f.parent);
+  const firstBytes = queue(first.operationId)!.payload_json;
+  await repo.updateMetadata(second, undefined, undefined, f.parent);
+  await repo.updateMetadata(second, undefined, undefined, f.parent);
+  await repo.updateMetadata(third, undefined, undefined, f.parent);
+  expect(deferred()).toHaveLength(2);
+  expect(queue(second.operationId)).toBeUndefined();
+  expect(queue(third.operationId)).toBeUndefined();
+  expect(await repo.readRetainedServerParentEditBase(f.trip)).toMatchObject({
+    snapshot: { metadataRevision: 0, metadata }, editMetadata: third.after,
+  });
+  f.reopen();
+  expect(await repo.materializeDeferredMetadata(f.trip)).toBe(0);
+  const { serverParentQueueSql, readyServerParentDeferredMetadata } = await import("../sync/tripNormalSync");
+  const rawRows = async () => f.db.getAllAsync<Parameters<typeof readyServerParentDeferredMetadata>[2]>(
+    serverParentQueueSql, f.account, "1970-01-01T00:00:00Z",
+  );
+  const actions = async () => (await rawRows()).filter(({ operation_type }) => operation_type === "TRIP_METADATA_DEFERRED");
+  expect((await actions())).toHaveLength(2);
+  for (const row of await actions()) expect(await readyServerParentDeferredMetadata(f.db, f.account, row)).toBeNull();
+  await repo.acceptMetadataUpdate({ ...first, actorAccountId: f.account, resultMetadataRevision: 1 });
+  const ready = await Promise.all((await actions()).map(row => readyServerParentDeferredMetadata(f.db, f.account, row)));
+  expect(ready.filter(Boolean)).toEqual([second.operationId]);
+  await repo.resumeMetadataUpdates({ accountId: f.account, tripId: f.trip, operationId: second.operationId });
+  const secondWire = { ...second, expectedMetadataRevision: 1 };
+  expect(JSON.parse(String(queue(second.operationId)!.payload_json))).toEqual(secondWire);
+  expect(queue(second.operationId)).toMatchObject({ status: "PENDING", dependency_operation_id: first.operationId });
+  expect(queue(first.operationId)!.payload_json).toBe(firstBytes);
+  expect((await repo.readRetainedServerParentEditBase(f.trip))?.editMetadata).toEqual(third.after);
+  await repo.updateMetadata(second, undefined, undefined, f.parent);
+  expect(deferred()).toHaveLength(2);
+  await repo.acceptMetadataUpdate({ ...secondWire, actorAccountId: f.account, resultMetadataRevision: 2 });
+  await repo.resumeMetadataUpdates({ accountId: f.account, tripId: f.trip, operationId: third.operationId });
+  expect(JSON.parse(String(queue(third.operationId)!.payload_json))).toEqual({ ...third, expectedMetadataRevision: 2 });
+  expect(queue(third.operationId)).toMatchObject({ dependency_operation_id: second.operationId });
+  expect(f.sql.prepare("SELECT COUNT(*) AS n FROM local_trip_containers").get()!.n).toBe(0);
 });

@@ -76,8 +76,8 @@ export function createLedgerPersonalPaymentSyncWorker(
         const originalInput = JSON.parse(operation.payloadJson) as Record<string, unknown>;
         const inputAt = (baseRevision: number | null) =>
           parseInput(creating ? originalInput : { ...originalInput, baseRevision });
-        const read = async (key: string) => {
-          const result = await transport.readOperation(scope.tripId, record.id, key);
+        const read = async (key: string, exactKey = false) => {
+          const result = await transport.readOperation(scope.tripId, record.id, key, exactKey);
           await assertCurrent();
           if (
             result.operationId !== key ||
@@ -91,21 +91,50 @@ export function createLedgerPersonalPaymentSyncWorker(
           ) throw new Error("Personal Payment receipt does not match the original operation.");
           return result;
         };
+        const sendOriginal = async (input: unknown) => {
+          await assertCurrent();
+          return creating
+            ? transport.create(
+                scope.tripId,
+                createPersonalSettlementPaymentRequestSchema.parse(input),
+                operation.idempotencyKey,
+              )
+            : updating
+              ? transport.update(
+                  scope.tripId,
+                  record.id,
+                  updatePersonalSettlementPaymentRequestSchema.parse(input),
+                  operation.idempotencyKey,
+                )
+              : transport.remove(
+                  scope.tripId,
+                  record.id,
+                  deletePersonalSettlementPaymentRequestSchema.parse(input),
+                  operation.idempotencyKey,
+                );
+        };
         let response: Awaited<ReturnType<Transport["create"]>>;
         if (dispatch.wire !== "null") {
-          const result = await read(operation.idempotencyKey);
-          if (result.state === "UNKNOWN")
+          const result = await read(operation.idempotencyKey, dispatch.wire !== null);
+          if (result.state === "CONFIRMED") {
+            const input = dispatch.wire
+              ? JSON.parse(dispatch.wire)
+              : inputAt(result.receipt.record.revision - 1);
+            const digest = await digestStringAsync(
+              CryptoDigestAlgorithm.SHA256,
+              JSON.stringify({ paymentId: record.id, input }),
+            );
+            if (digest !== result.requestDigest)
+              throw new Error("Personal Payment receipt request digest does not match.");
+            response = result.receipt;
+          } else if (result.state === "NO_COMMITTED_RESULT" && dispatch.wire) {
+            const input = parseInput(JSON.parse(dispatch.wire));
+            if (JSON.stringify(input) !== dispatch.wire)
+              throw new Error("Frozen Personal Payment request no longer matches the contract.");
+            response = await sendOriginal(input);
+          } else {
             throw new Error("Original Personal Payment result is unknown.");
-          const input = dispatch.wire
-            ? JSON.parse(dispatch.wire)
-            : inputAt(result.receipt.record.revision - 1);
-          const digest = await digestStringAsync(
-            CryptoDigestAlgorithm.SHA256,
-            JSON.stringify({ paymentId: record.id, input }),
-          );
-          if (digest !== result.requestDigest)
-            throw new Error("Personal Payment receipt request digest does not match.");
-          response = result.receipt;
+          }
         } else {
           let baseRevision = operation.baseVersion;
           if (operation.dependencyOperationId) {
@@ -115,7 +144,7 @@ export function createLedgerPersonalPaymentSyncWorker(
                 operation.dependencyOperationId,
               );
             const predecessor = await read(dispatch.predecessorKey);
-            if (predecessor.state === "UNKNOWN")
+            if (predecessor.state !== "CONFIRMED")
               throw new Error("Personal Payment predecessor receipt is unavailable.");
             baseRevision = predecessor.receipt.record.revision;
           }
@@ -126,26 +155,7 @@ export function createLedgerPersonalPaymentSyncWorker(
             );
           const input = inputAt(baseRevision);
           await apply(() => repository.bindDispatch(operation, JSON.stringify(input)));
-          await assertCurrent();
-          response = creating
-            ? await transport.create(
-                scope.tripId,
-                createPersonalSettlementPaymentRequestSchema.parse(input),
-                operation.idempotencyKey,
-              )
-            : updating
-              ? await transport.update(
-                  scope.tripId,
-                  record.id,
-                  updatePersonalSettlementPaymentRequestSchema.parse(input),
-                  operation.idempotencyKey,
-                )
-              : await transport.remove(
-                  scope.tripId,
-                  record.id,
-                  deletePersonalSettlementPaymentRequestSchema.parse(input),
-                  operation.idempotencyKey,
-                );
+          response = await sendOriginal(input);
         }
         if (
           response.record.id !== record.id ||

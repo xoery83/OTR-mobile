@@ -10,6 +10,11 @@ import {
   deriveTransferPaymentState,
   type RepaymentProposition,
 } from "@/domain/ledger/paymentLifecycle";
+import {
+  assertAccountRequestContext,
+  withAccountApplyGate,
+  type AccountRequestContext,
+} from "@/data/auth/accountRequestContext";
 import { createLocalId } from "@/domain/localId";
 
 import { assertReplayFixtureWritable } from "./replayFixtureGuard";
@@ -342,10 +347,14 @@ export function createLedgerSettlementRepository(
       return replacement;
     },
 
-    async applyPaymentMutation(settlement: FinalizedSettlementDto) {
-      await database.withTransactionAsync(() =>
-        applyFinalizedSettlement(database, settlement),
-      );
+    async applyPaymentMutation(settlement: FinalizedSettlementDto, context: AccountRequestContext) {
+      if (settlement.journeyId !== context.tripId)
+        throw new Error("Settlement response does not match the captured Trip.");
+      await withAccountApplyGate(() => database.withTransactionAsync(async () => {
+        await assertAccountRequestContext(context, getActiveUserId);
+        await applyFinalizedSettlement(database, settlement);
+        await assertAccountRequestContext(context, getActiveUserId);
+      }));
     },
 
     async queueAdjustment(

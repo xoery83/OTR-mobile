@@ -226,17 +226,20 @@ export async function readUniversalV3StoreConfig(
       structuredProfileSha256: z.literal(persistenceDigest(universalV3StructuredProfile)).optional(),
     }),
   }).safeParse(mounted?.value);
+  const authority = z.object({
+    environment: z.literal("DEV"),
+    project: z.literal("tuqigdxrvrerfewsxqgm"),
+    sourcePg: universalFiniteConfigSchema.shape.sourcePg,
+  }).safeParse(mounted?.value);
   if (
-    !mounted || !billing.success ||
-    env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" ||
+    !mounted || env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" ||
     env.OTR_DEV_SUPABASE_URL !== "https://tuqigdxrvrerfewsxqgm.supabase.co"
   ) return { ...store, accountBilling: undefined };
+  const assertCurrent = () => assertPinnedMount(env, mounted.stat, mounted.sha256);
   return {
     ...store,
-    accountBilling: {
-      ...billing.data.accountBilling,
-      assertCurrent() { assertPinnedMount(env, mounted.stat, mounted.sha256); },
-    },
+    ...(authority.success && { legacySource: { sourcePg: authority.data.sourcePg, assertCurrent } }),
+    accountBilling: billing.success ? { ...billing.data.accountBilling, assertCurrent } : undefined,
   };
 }
 

@@ -98,7 +98,7 @@ export type UniversalPublishedResult = {
 };
 // Per verified normal Auth/Trip context. All work remains in existing Backend Task
 // SQLite/WakeQueue and protected Source/Provider authorities. No timer or parallel queue.
-export function createUniversalContinuousHost(deps: {
+type ContinuousHost = {
   enabled?: boolean;
   finiteBatch?: ReturnType<typeof universalProviderBatchContext>;
   finiteDeadline?: string;
@@ -143,7 +143,15 @@ export function createUniversalContinuousHost(deps: {
     ): Promise<T>;
   };
   readAdmittedPrice(task: Task, attempt: Attempt): Promise<UniversalPriceSchedule | undefined>;
-}) {
+};
+type ReadOnlyHost = Omit<ContinuousHost, "catalogConnection" | "bootstrapLedger" | "selectProvider" | "readAdmittedPrice" | "runtime"> & {
+  runtime: Pick<ContinuousHost["runtime"], "stores" | "sourceConnection" | "readBinary">;
+};
+export function createUniversalContinuousHost(deps: ContinuousHost | ReadOnlyHost) {
+  function writer() {
+    if (!("catalogConnection" in deps)) throw Error("UNIVERSAL_READ_ONLY");
+    return deps;
+  }
   const context = Object.freeze({ ...deps.context }),
     actor = context.accountId,
     trip = context.tripId;
@@ -181,7 +189,7 @@ export function createUniversalContinuousHost(deps: {
   };
   const assertNewExecutionCurrent = () => {
     if (deps.enabled !== true) throw Error("UNIVERSAL_CONTINUOUS_CLOSED");
-    deps.assertNewExecutionAllowed?.();
+    writer().assertNewExecutionAllowed?.();
   };
   const executionCurrent = async () => {
     await current();
@@ -503,7 +511,7 @@ export function createUniversalContinuousHost(deps: {
     const draft = await buildUniversalRegisteredTaskDraft(
       state.binding,
       await readManifest(state.task),
-      await deps.selectProvider(universalProviderOwningContext(state.binding)),
+      await writer().selectProvider(universalProviderOwningContext(state.binding)),
       deps.finiteDeadline,
     );
     if (
@@ -565,7 +573,7 @@ export function createUniversalContinuousHost(deps: {
       throw Error("UNIVERSAL_WAKE_RECOVERY_UNQUALIFIED");
     await executionCurrent();
     const selected =
-      selection ?? (await deps.selectProvider(universalProviderOwningContext(binding)));
+      selection ?? (await writer().selectProvider(universalProviderOwningContext(binding)));
     const draft = await buildUniversalRegisteredTaskDraft(
       binding,
       await manifestForRun(binding),
@@ -666,7 +674,7 @@ export function createUniversalContinuousHost(deps: {
         const draft = await buildUniversalRegisteredTaskDraft(
           binding,
           await manifestForRun(binding),
-          await deps.selectProvider(universalProviderOwningContext(binding)),
+          await writer().selectProvider(universalProviderOwningContext(binding)),
           deps.finiteDeadline,
         );
         if (priorTask) {
@@ -676,8 +684,8 @@ export function createUniversalContinuousHost(deps: {
           return { status: "EXISTING" as const, context: bindingContext };
         }
         const reservation = { initial: mixedB, finalRun: binding };
-        const catalog = await readUniversalCatalog(deps.catalogConnection, draft.task, AbortSignal.timeout(5000));
-        const ledger = ledgerBootstrapResponseSchema.parse(await deps.bootstrapLedger());
+        const catalog = await readUniversalCatalog(writer().catalogConnection, draft.task, AbortSignal.timeout(5000));
+        const ledger = ledgerBootstrapResponseSchema.parse(await writer().bootstrapLedger());
         await bootstrapUniversalTask({
           db: deps.db,
           task: draft.task,
@@ -702,7 +710,7 @@ export function createUniversalContinuousHost(deps: {
         });
         return { status: "QUEUED" as const, context: bindingContext };
       }
-      const selection = await deps.selectProvider(batchContext);
+      const selection = await writer().selectProvider(batchContext);
       await executionCurrent();
       const binding = await source.prepare(actor, trip, raw, completeRetainedOriginals),
         prior = await existing(binding);
@@ -726,11 +734,11 @@ export function createUniversalContinuousHost(deps: {
       if (Date.parse(draft.task.policy_snapshot.deadline!) <= Date.now())
         throw Error("UNIVERSAL_TASK_EXPIRED");
       const catalog = await readUniversalCatalog(
-        deps.catalogConnection,
+        writer().catalogConnection,
         draft.task,
         AbortSignal.timeout(5000),
       );
-      const ledger = ledgerBootstrapResponseSchema.parse(await deps.bootstrapLedger());
+      const ledger = ledgerBootstrapResponseSchema.parse(await writer().bootstrapLedger());
       await executionCurrent();
       await bootstrapUniversalTask({
         db: deps.db,
@@ -772,6 +780,7 @@ export function createUniversalContinuousHost(deps: {
     },
     // Normal authorized POST only. Passive Context/Results never bind or create a wake.
     async resume(batch: string, taskId: string) {
+      writer();
       const mixedB = await isProtectedMixedB(batch, taskId);
       if (mixedB) assertMixedBForwardCurrent();
       const state = await readBoundTask(batch, taskId);
@@ -793,6 +802,7 @@ export function createUniversalContinuousHost(deps: {
       return executionContext(task, batch, state.attempts.length);
     },
     async claimTargetedMixedBWake(batch: string, taskId: string, owner: string) {
+      writer();
       if (!(await isProtectedMixedB(batch, taskId))) return undefined;
       assertMixedBForwardCurrent();
       const state = await readBoundTask(batch, taskId);
@@ -857,6 +867,7 @@ export function createUniversalContinuousHost(deps: {
       taskId: string,
       claim: { operationId: string; owner: string; baseVersion: number },
     ) {
+      writer();
       let phase = "SOURCE_READ";
       try {
         const mixedB = await isProtectedMixedB(batch, taskId);
@@ -926,9 +937,9 @@ export function createUniversalContinuousHost(deps: {
               repository: repository(state.task, a),
               stores: deps.runtime.stores,
               checks: createUniversalTaskReceiptChecks(
-                deps.runtime.taskReceiptConnection,
+                writer().runtime.taskReceiptConnection,
               ),
-              priceSchedule: await deps.readAdmittedPrice(state.task, a),
+              priceSchedule: await writer().readAdmittedPrice(state.task, a),
               assertCurrentAuth: current,
               readSourceManifest: readManifest,
             });
@@ -938,7 +949,7 @@ export function createUniversalContinuousHost(deps: {
         phase = "MANIFEST_READ";
         const manifest = await readManifest(state.task);
         phase = "PROVIDER_SELECTION";
-        const selection = await deps.selectProvider(
+        const selection = await writer().selectProvider(
           universalProviderOwningContext(state.binding),
         );
         phase = "TASK_DRAFT";
@@ -982,7 +993,7 @@ export function createUniversalContinuousHost(deps: {
           admitted = { ...draft.attempt, created_at: stamp, updated_at: stamp };
         const taskRepository = repository(state.task, admitted);
         let executionRepository = taskRepository;
-        let gateway = deps.runtime.gateway;
+        let gateway = writer().runtime.gateway;
         let beforeRemoteSend: UniversalRuntimeProvisioning["beforeRemoteSend"];
         if (mixedB) {
           const fresh = () => freshMixedBWake(state.binding, draft);
@@ -1071,7 +1082,7 @@ export function createUniversalContinuousHost(deps: {
           attempt: admitted,
           repository: executionRepository,
           requestMaterialByteCount: draft.marker.length,
-          ...deps.runtime,
+          ...writer().runtime,
           gateway,
           beforeRemoteSend,
           continuousSource: !deps.finiteBatch,

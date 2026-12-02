@@ -79,18 +79,21 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
       idempotencyKey: string;
       targetId: string | null;
       valuation: boolean;
+      exactKey?: boolean;
     }) {
       const key = encodeURIComponent(input.idempotencyKey);
       const kind = input.valuation ? "VALUATION" : "EXPENSE";
       const target = input.targetId ? `&targetId=${encodeURIComponent(input.targetId)}` : "";
       try {
         return await (await client(dependencies, input.scope)).get(
-          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=${kind}${target}`,
+          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=${kind}${target}${input.exactKey ? "&exactKey=1" : ""}`,
           expenseTypedOperationReadSchema,
         );
       } catch (error) {
         if (error instanceof ApiClientError && error.status === 403)
           throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
+        if (input.exactKey && error instanceof ApiClientError && error.status === 400 && error.code === "INVALID_PAYLOAD")
+          throw new Error("Exact Expense receipt lookup is unavailable.", { cause: error });
         throw error;
       }
     },

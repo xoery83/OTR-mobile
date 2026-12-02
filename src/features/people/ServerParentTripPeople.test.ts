@@ -56,8 +56,10 @@ const setup = (): TripPreparationSetup => ({
     people: [{ personId: randomUUID(), displayName: "", isCurrentActor: true }],
   },
 });
-function RenderFixture() {
+function render() {
   state.refCursor = 0;
+  // The React hooks are mocked here so the same fixture can drive account-generation changes.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
   const result = useServerParentTripPeople(props);
   state.mounted = true;
   return result;
@@ -96,7 +98,7 @@ beforeEach(() => {
 });
 
 it("offers Add immediately from the scoped cache and reads the owning contract only on Save", async () => {
-  const save = RenderFixture().onAddTraveler;
+  const save = render().onAddTraveler;
   expect(save).toBeTypeOf("function");
   expect(state.read).not.toHaveBeenCalled();
   const request = input();
@@ -122,7 +124,7 @@ it("opens Add from the pending local creator proof without consulting the server
   current.members.canManageTravelers = undefined;
   current.members.canAddTravelersOffline = true;
   const request = input();
-  const add = RenderFixture().onAddTraveler;
+  const add = render().onAddTraveler;
   expect(add).toBeTypeOf("function");
   await add!(request);
   expect(state.savePending).toHaveBeenCalledExactlyOnceWith(current.context, request);
@@ -142,7 +144,7 @@ it.each(["closed", "owner", "account", "trip", "generation"])(
       if (kind === "closed") throw Error("CLOSED");
       return p;
     });
-    const { onAddTraveler } = RenderFixture();
+    const { onAddTraveler } = render();
     expect(state.read).not.toHaveBeenCalled();
     await expect(onAddTraveler!(input())).rejects.toThrow(
       kind === "closed" ? "CLOSED" : "PEOPLE_CONTEXT_CHANGED",
@@ -152,8 +154,8 @@ it.each(["closed", "owner", "account", "trip", "generation"])(
 );
 
 it("rejects an old Add callback after an Account change", async () => {
-  RenderFixture();
-  const old = RenderFixture().onAddTraveler!;
+  render();
+  const old = render().onAddTraveler!;
   state.generation += 1;
   const next = setup();
   props = {
@@ -162,7 +164,7 @@ it("rejects an old Add callback after an Account change", async () => {
     tripId: next.context.tripId,
     setup: next,
   };
-  RenderFixture();
+  render();
   await expect(old(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.save).not.toHaveBeenCalled();
 });
@@ -170,37 +172,37 @@ it("rejects an old Add callback after an Account change", async () => {
 it("updates Add when normal synchronization supplies or clears the cached role", async () => {
   const authorized = props.setup!;
   props = { ...props, setup: { ...authorized, members: { state: "UNKNOWN" } } };
-  expect(RenderFixture().onAddTraveler).toBeUndefined();
+  expect(render().onAddTraveler).toBeUndefined();
   props = { ...props, setup: authorized };
-  const add = RenderFixture().onAddTraveler!;
+  const add = render().onAddTraveler!;
   expect(add).toBeTypeOf("function");
   if (authorized.members.state !== "AVAILABLE") throw Error("Expected a roster");
   props = { ...props, setup: { ...authorized, members: { ...authorized.members, canManageTravelers: undefined } } };
-  expect(RenderFixture().onAddTraveler).toBeUndefined();
+  expect(render().onAddTraveler).toBeUndefined();
   await expect(add(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.read).not.toHaveBeenCalled();
 });
 
 it("rejects a retained callback after unmount", async () => {
-  RenderFixture();
-  const old = RenderFixture().onAddTraveler!;
+  render();
+  const old = render().onAddTraveler!;
   state.cleanups.splice(0).forEach((cleanup) => cleanup());
   await expect(old(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.save).not.toHaveBeenCalled();
 });
 
 it("keeps Add mounted across a fresh setup/context object for the same identity", async () => {
-  RenderFixture();
-  expect(RenderFixture().onAddTraveler).toBeTypeOf("function");
+  render();
+  expect(render().onAddTraveler).toBeTypeOf("function");
   props = { ...props, setup: { ...props.setup!, context: { ...props.setup!.context } } };
-  expect(RenderFixture().onAddTraveler).toBeTypeOf("function");
-  expect(RenderFixture().onAddTraveler).toBeTypeOf("function");
+  expect(render().onAddTraveler).toBeTypeOf("function");
+  expect(render().onAddTraveler).toBeTypeOf("function");
   expect(state.read).not.toHaveBeenCalled();
 });
 
 it("finishes the same save across an ordinary setup refresh and preserves its latest currency context", async () => {
-  RenderFixture();
-  const save = RenderFixture().onAddTraveler!;
+  render();
+  const save = render().onAddTraveler!;
   let done!: (value: unknown) => void;
   state.save.mockImplementation(
     () =>
@@ -221,7 +223,7 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
     ...props,
     setup: { ...props.setup!, context: { ...props.setup!.context }, currency },
   };
-  expect(RenderFixture().onAddTraveler).toBeTypeOf("function");
+  expect(render().onAddTraveler).toBeTypeOf("function");
   done({ people: [{ personId: owner(), displayName: "" }] });
   await saving;
   expect(props.onSetup).toHaveBeenCalledWith(
@@ -231,8 +233,8 @@ it("finishes the same save across an ordinary setup refresh and preserves its la
 });
 
 it("does not reactivate old qualification after Actor changes away and back while the reader is closed", async () => {
-  RenderFixture();
-  const old = RenderFixture().onAddTraveler!;
+  render();
+  const old = render().onAddTraveler!;
   const original = props.setup!;
   state.read.mockRejectedValue(Error("CLOSED"));
   props = {
@@ -245,18 +247,18 @@ it("does not reactivate old qualification after Actor changes away and back whil
       },
     },
   };
-  RenderFixture();
-  RenderFixture();
+  render();
+  render();
   props = { ...props, setup: original };
-  RenderFixture();
-  expect(RenderFixture().onAddTraveler).toBeTypeOf("function");
+  render();
+  expect(render().onAddTraveler).toBeTypeOf("function");
   await expect(old(input())).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(state.save).not.toHaveBeenCalled();
 });
 
 it("withholds a late saved roster after Trip change and never reports it into the new Trip", async () => {
-  RenderFixture();
-  const old = RenderFixture().onAddTraveler!;
+  render();
+  const old = render().onAddTraveler!;
   let done!: (value: unknown) => void;
   state.save.mockImplementation(
     () =>
@@ -269,15 +271,15 @@ it("withholds a late saved roster after Trip change and never reports it into th
   const next = setup();
   next.context = { ...next.context, accountId: props.setup!.context.accountId };
   props = { ...props, tripId: next.context.tripId, setup: next };
-  RenderFixture();
+  render();
   done({ people: [] });
   await expect(saving).rejects.toThrow("PEOPLE_CONTEXT_CHANGED");
   expect(props.onSetup).not.toHaveBeenCalled();
 });
 
 it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a same-Trip %s refresh", async (stateAfterRefresh) => {
-  RenderFixture();
-  const add = RenderFixture().onAddTraveler!;
+  render();
+  const add = render().onAddTraveler!;
   let complete!: (value: unknown) => void;
   state.save.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
   const request = input();
@@ -289,7 +291,7 @@ it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a sa
       ...props.setup!, members: { state: "UNKNOWN" },
     },
   };
-  RenderFixture();
+  render();
   complete({ people: [{ personId: request.personId, displayName: request.displayName }] });
   await expect(saving).resolves.toBeUndefined();
   if (stateAfterRefresh === "AVAILABLE")
@@ -298,8 +300,8 @@ it.each(["AVAILABLE", "UNKNOWN"] as const)("preserves local Save success on a sa
 });
 
 it("propagates save failure and keeps the current roster without confirmed local success", async () => {
-  RenderFixture();
-  const ui = RenderFixture();
+  render();
+  const ui = render();
   state.save.mockRejectedValue(Error("PERSON_PARENT_CONTEXT_CHANGED"));
   await expect(ui.onAddTraveler!(input())).rejects.toThrow(
     "PERSON_PARENT_CONTEXT_CHANGED",

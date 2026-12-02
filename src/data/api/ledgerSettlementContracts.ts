@@ -690,7 +690,7 @@ export const personalSettlementPaymentOperationResultSchema = z.discriminatedUni
     receipt: personalSettlementPaymentMutationResponseSchema,
   }),
   z.strictObject({
-    state: z.literal("UNKNOWN"),
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
     actorAccountId: uuid,
     tripId: uuid,
     operationId: uuid,

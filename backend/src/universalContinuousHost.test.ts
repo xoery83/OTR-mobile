@@ -728,12 +728,28 @@ it.each(hostCases)("fences recovery %j", async ({ expired, pdf, orphanWake, v3Fi
         task_id: taskId, execution_observation: "UNKNOWN", metering_disposition: "UNKNOWN",
       })]);
       const coldHost = createUniversalContinuousHost(hostDeps);
-      expect(await coldHost.readContext(batch)).toMatchObject({
+      const reader = createUniversalContinuousHost({
+        enabled: true,
+        context,
+        db,
+        assertCurrentAuth: hostDeps.assertCurrentAuth,
+        runtime: {
+          sourceConnection,
+          stores: hostDeps.runtime.stores,
+          readBinary: hostDeps.runtime.readBinary,
+        },
+      });
+      expect(await reader.readContext(batch)).toMatchObject({
         taskId, activity: { state: "UNKNOWN", attemptCount: 1 },
       });
-      expect(await coldHost.readResult(batch, taskId)).toMatchObject({
+      expect(await reader.readResult(batch, taskId)).toMatchObject({
         taskId, status: "EXECUTION_OUTCOME_UNKNOWN",
       });
+      await expect(reader.prepare(prepare)).rejects.toThrow("UNIVERSAL_READ_ONLY");
+      await expect(reader.resume(batch, taskId)).rejects.toThrow("UNIVERSAL_READ_ONLY");
+      await expect(reader.executeQueued(batch, taskId, {
+        operationId: first.id, owner: first.claimOwner!, baseVersion: first.baseVersion!,
+      })).rejects.toThrow("UNIVERSAL_READ_ONLY");
       expect(await v3Intake.start(v3Scope, v3Manifest)).toBeNull();
       await expect(coldHost.executeQueued(batch, taskId, {
         operationId: first.id,

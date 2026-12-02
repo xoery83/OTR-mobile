@@ -264,6 +264,12 @@ export function createLedgerExpenseSyncWorker(
             expected.idempotencyKey !== operation.idempotencyKey
           ) throw new Error("Expense envelope does not match the original operation.");
           const scope = { accountId: operation.ownerUserId, tripId: expense.journeyId, generation };
+          const sendOriginal = () => transport.executeCommand!({
+            journeyId: scope.tripId,
+            serverId: expense.serverId,
+            command,
+            scope,
+          });
           let response;
           if (bound.readOriginalReceipt || operation.attemptCount > 0) {
             if (!transport.readTypedOperation)
@@ -273,6 +279,7 @@ export function createLedgerExpenseSyncWorker(
               idempotencyKey: operation.idempotencyKey,
               targetId: expense.serverId,
               valuation: expected.patchOrIntent.type === "APPLY_VALUATION",
+              exactKey: true,
             });
             assertAccount();
             if (
@@ -280,8 +287,6 @@ export function createLedgerExpenseSyncWorker(
               result.tripId !== scope.tripId ||
               result.operationId !== operation.idempotencyKey
             ) throw new Error("Expense receipt query does not match the original operation.");
-            if (result.state === "UNKNOWN")
-              throw new Error("Original Expense result is unknown.");
             if (result.state === "REJECTED") {
               const rejection = result.receipt.responseBody;
               if (
@@ -295,14 +300,19 @@ export function createLedgerExpenseSyncWorker(
                 rejection,
               );
             }
-            response = result.receipt;
+            if (result.state === "CONFIRMED") {
+              response = result.receipt;
+            } else if (
+              result.state === "NO_COMMITTED_RESULT" &&
+              bound.readOriginalReceipt &&
+              sameExpenseValue(JSON.parse(operation.payloadJson), command)
+            ) {
+              response = await sendOriginal();
+            } else {
+              throw new Error("Original Expense result is unknown.");
+            }
           } else {
-            response = await transport.executeCommand({
-              journeyId: scope.tripId,
-              serverId: expense.serverId,
-              command,
-              scope,
-            });
+            response = await sendOriginal();
           }
           const receipt = response.receipt;
           if (

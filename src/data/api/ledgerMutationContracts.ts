@@ -549,7 +549,7 @@ export const expenseTypedOperationReadSchema = z.discriminatedUnion("state", [
   }),
   z.strictObject({
     ...expenseOperationReadIdentity,
-    state: z.literal("UNKNOWN"),
+    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
     requestDigest: z.null(),
     receipt: z.null(),
   }),

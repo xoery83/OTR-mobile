@@ -2,6 +2,7 @@ import {
   normalTripReadbackTrigger,
   serverParentQueueSql,
   serverParentQueueKind,
+  readyServerParentDeferredMetadata,
   cloudSourceP1QueueSql,
   cloudSourceP1Command,
   normalManualQueueCommand,
@@ -230,6 +231,14 @@ export async function getNormalTripQueueActivity(
   for (const selected of parentRows) {
     const kind = serverParentQueueKind(selected);
     if (selected.failure_category === "AUTH" || selected.status === "CONFLICT" || !kind) continue;
+    if (kind === "deferred") {
+      try {
+        if (await readyServerParentDeferredMetadata(database, scope.accountId, selected)) actionableNow++;
+      } catch {
+        // A damaged confirmation cannot wake cloud-only deferred metadata.
+      }
+      continue;
+    }
     let op = selected;
     if (kind === "readback" || (kind === "metadata" && selected.status === "COMPLETED")) {
       if (consideredReadbacks.has(selected.trip_id)) continue;
