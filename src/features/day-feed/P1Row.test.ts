@@ -221,7 +221,7 @@ it("native long press forwards the pickup point and suppresses its following nor
   expect(start).toHaveBeenCalledWith({ x: 200, y: 450 });
   expect(onDepth).not.toHaveBeenCalled();
 });
-it("Immersive keeps four common actions, disables missing capabilities and hides empty association cards", () => {
+it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
   const addExpense = vi.fn();
   const html = renderToStaticMarkup(
     createElement(P1Row, {
@@ -237,11 +237,27 @@ it("Immersive keeps four common actions, disables missing capabilities and hides
   expect(html).not.toContain("Photos</span>");
   expect(html).not.toContain("Attachments</span>");
   expect(html).not.toContain("Expenses</span>");
-  for (const label of ["Add photo", "Add attachment", "Link existing expense"])
+  for (const label of ["Add photo", "Add attachment"])
     expect(node(label)?.disabled).toBe(true);
+  expect(node("Link existing expense")).toBeUndefined();
   expect(node("Add expense")?.disabled).toBe(false);
   node("Add expense").onPress();
   expect(addExpense).toHaveBeenCalledOnce();
+});
+
+it("Immersive exposes link expense when its callback is available", () => {
+  const linkExpense = vi.fn();
+  renderToStaticMarkup(createElement(P1Row, {
+    event: event(),
+    depth: "I",
+    context: "TODAY",
+    onDepth: vi.fn(),
+    facts: facts(),
+    actions: { linkExpense },
+  }));
+  expect(node("Link existing expense")?.disabled).toBe(false);
+  node("Link existing expense").onPress();
+  expect(linkExpense).toHaveBeenCalledOnce();
 });
 
 it.each(["TODAY", "FUTURE"] as const)(
