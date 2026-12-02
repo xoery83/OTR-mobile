@@ -17,6 +17,9 @@
   Trip using the existing queue dependency and immutable Person receipt.
   Each successor keeps its own scope, original command and CAS. Operations
   already stored retain their original payloads, meaning and recovery path.
+  People distinguishes a confirmed terminal queue conflict and its blocked
+  local dependents from retryable work. This read-only projection does not
+  confer eligibility for invitations, claims or shared plan participants.
 - Guest People and locally saved text reopen in their regular screen paths
   after a simulator cold launch. The v2 adoption preflight regression retains
   the added Person, original Capture IDs and text digest in their respective

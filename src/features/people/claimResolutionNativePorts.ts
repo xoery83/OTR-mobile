@@ -45,7 +45,7 @@ export async function createClaimResolutionNativePorts(
       const labels = setup.members.people
         .filter(
           (person) =>
-            person.localState !== "LOCAL_PENDING" && acceptedIds.has(person.personId),
+            !person.localState && acceptedIds.has(person.personId),
         )
         .map(({ personId, displayName }) => ({ personId, displayName }));
       return { ...read, labels };

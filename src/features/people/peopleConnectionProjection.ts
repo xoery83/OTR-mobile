@@ -84,7 +84,7 @@ export async function readPeopleConnectionProjection(
     people: Object.freeze(
       people.map((person) => {
         const binding =
-          person.localState === "LOCAL_PENDING"
+          person.localState
             ? undefined
             : bindings.get(person.personId);
         const connection: Connection = binding

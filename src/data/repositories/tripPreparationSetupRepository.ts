@@ -39,7 +39,7 @@ export type TripPreparationSetup = {
         people: {
           personId: string;
           displayName: string;
-          localState?: "LOCAL_PENDING";
+          localState?: TripPerson["localState"];
           isCurrentActor: boolean;
           connection?: TripPerson["connection"];
         }[];
