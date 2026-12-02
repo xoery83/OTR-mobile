@@ -1,4 +1,3 @@
-import { normalizeImportCivilDate, normalizeImportCivilTime } from "@/domain/capture/importCivilFacts";
 import { z } from "zod";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
 import { coreDefaults, corePlaceSchema } from "../../domain/trip/tripCoreV2";
@@ -42,9 +41,10 @@ const text = (candidate: Candidate, ...keys: string[]) =>
     .map((key) => candidate.fields[key])
     .find((value): value is string => typeof value === "string" && !!value.trim())
     ?.trim();
-const date = (value?: string) => value ? normalizeImportCivilDate(value) : undefined;
-const comparableClock = (value: unknown) =>
-  typeof value === "string" ? normalizeImportCivilTime(value).replace(/^(\d{2}:\d{2})$/, "$1:00").replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1") : undefined;
+const date = (value?: string) => {
+  const parsed = z.iso.date().safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+};
 export function universalV3ReviewFields(candidate: Candidate) {
   const title = text(
     candidate,
@@ -112,12 +112,7 @@ export function universalV3ReviewFields(candidate: Candidate) {
     "destination.place_label",
     "destination.airport_code",
   );
-  return {
-    title, start, end,
-    startTime: startTime ? normalizeImportCivilTime(startTime) : startTime,
-    endTime: endTime ? normalizeImportCivilTime(endTime) : endTime,
-    place, endPlace,
-  };
+  return { title, start, end, startTime, endTime, place, endPlace };
 }
 
 // Only genuinely missing CREATE facts are editable here; existing facts are not overwritten.
@@ -187,7 +182,7 @@ export function completeUniversalV3RequiredFields(
     const value = values[field.key]?.trim();
     if (value)
       fields[field.key] = field.kind === "date" ? z.iso.date().parse(value) :
-        field.kind === "time" ? z.iso.time().parse(normalizeImportCivilTime(value)) : value;
+        field.kind === "time" ? z.iso.time().parse(value) : value;
   }
   return { ...candidate, fields };
 }
@@ -211,7 +206,6 @@ export function universalV3ReviewStatus(
 function boundary(day: string, clock?: string) {
   const value = coreDateBoundary(day);
   if (!clock) return value;
-  clock = normalizeImportCivilTime(clock);
   const precision = /^\d{2}:\d{2}$/.test(clock)
     ? -1
     : (clock.match(/\.(\d{1,6})$/)?.[1].length ?? 0);
@@ -703,9 +697,8 @@ export function planUniversalV3Batch(input: {
         (facts.end && item.end_local_date && facts.end !== item.end_local_date) ||
         (facts.startTime &&
           item.start_local_time &&
-          comparableClock(facts.startTime) !== comparableClock(item.start_local_time)) ||
-        (facts.endTime && item.end_local_time &&
-          comparableClock(facts.endTime) !== comparableClock(item.end_local_time))
+          facts.startTime !== item.start_local_time) ||
+        (facts.endTime && item.end_local_time && facts.endTime !== item.end_local_time)
       )
         return { ...row, disposition: "REVIEW", reason: "conflict" };
     }

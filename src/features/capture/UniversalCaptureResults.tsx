@@ -1,4 +1,3 @@
-import { confirmedReviewRows, prepareUniversalV3ReviewCandidates } from "@/data/operations/prepareUniversalV3ReviewCandidates";
 import { isUnsupportedUniversalInputMetadata } from "@/domain/capture/universalInputSupport";
 import { UniversalP1SourceReviewForm } from "./UniversalP1SourceReviewForm";
 import {
@@ -310,11 +309,7 @@ export function UniversalV3Activity({
         owner ??= await openUniversalV3Review(model, submitted ? "IMPORT" : "MANUAL");
         if (!current()) return;
         setReview(owner);
-        const candidates = submitted && !submitted.confirmed
-          ? await prepareUniversalV3ReviewCandidates(model, result.candidates, current)
-          : result.candidates;
-        if (!current()) return;
-        const plan = owner.batch(candidates, submitted?.version === 2 ? "CANDIDATE" : undefined);
+        const plan = owner.batch(result.candidates, submitted?.version === 2 ? "CANDIDATE" : undefined);
         if (!current()) return;
         setRows(plan);
         const next = await applyUniversalV3Batch(model, owner, plan, submitted, unknown, { readOnly });
@@ -519,7 +514,10 @@ export function UniversalV3Activity({
           onPress={() => {
             if (confirming || !isCurrent()) return;
             setConfirming(true);
-            void updateImportSubmission(model, (record) => confirmedReviewRows(record, rows))
+            void updateImportSubmission(model, (record) => ({
+              ...record,
+              confirmed: true,
+            }))
               .then((record) => {
                 if (isCurrent()) {
                   setIntent(record);

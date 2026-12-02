@@ -48,7 +48,6 @@ import {
   updateImportSubmission,
   type ImportSubmission,
 } from "@/data/repositories/importSubmissionRepository";
-import { confirmedReviewRows, prepareUniversalV3ReviewCandidates } from "@/data/operations/prepareUniversalV3ReviewCandidates";
 import { verifyUtf8TextFile } from "@/domain/capture/utf8TextFile";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
@@ -115,17 +114,12 @@ export function ImportExceptionReviewScreen({
         setModel(batch);
         setRecognized(state.candidates);
         setUnavailable(false);
-        const candidates = submission && !submission.confirmed
-          ? await prepareUniversalV3ReviewCandidates(batch, state.candidates, () => active && current())
-          : state.candidates;
-        if (!active || !current()) return;
-        setRecognized(candidates);
 
         const review = await openUniversalV3Review(
           batch,
           submission ? "IMPORT" : "MANUAL",
         );
-        const plan = review.batch(candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
+        const plan = review.batch(state.candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
         const unknown = await readV3UnknownCandidates(
           batch,
           plan.flatMap((row) => row.members),
@@ -244,7 +238,7 @@ export function ImportExceptionReviewScreen({
       if (!current()) return;
       const record = await updateImportSubmission(model, (prior) => {
         if (!current()) throw Error("IMPORT_REVIEW_CONTEXT");
-        return confirmedReviewRows(prior, rows);
+        return { ...prior, confirmed: true };
       });
       confirmed = true;
       if (!current()) return;

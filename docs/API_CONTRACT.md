@@ -78,6 +78,22 @@ and model-task ledger. Recovery reads original Tasks and receipts even after
 closing admission. After a default hold exists, restore compatible readers
 and keep the additive CP15 compatibility change; never delete ledger history.
 
+## Unified Import structured output — Owner-approved implementation target
+
+Universal and FORM_ASSIST share their provider output and backend validation.
+Use the existing field definitions and source bindings across the P1–P6
+families and supported Booking, Ticket and Document relationships. Proposed
+values are civil dates in YYYY-MM-DD, civil times in HH:mm, numeric amounts
+and standard currency identifiers. Unknown or conflicting fields are omitted
+or null. A document association is grounded in the submitted material. A
+provider proposal never establishes Save, authority, usage or a receipt.
+
+Freeze the interpretation reference date, timezone and qualified Trip
+context before dispatch. Keep original provider evidence distinct from the
+validated projection. The existing candidate consumer and owning admission
+validate the business change. Older registered and in-flight requests retain
+their manifest, profile, request digest, publication and recovery identity.
+
 ## R22 metered form interpretation candidate — 1 December 2026
 
 The DEV default Account candidate above supersedes the PR64/66 per-Account and

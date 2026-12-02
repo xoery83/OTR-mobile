@@ -138,7 +138,7 @@ export async function readMeteredFormAdvice(
       for (const path of paths) {
         const one = schema.safeParse({ [key]: candidate.fields[path] });
         if (one.success && Object.hasOwn(one.data, key) && candidate.fields[path] !== undefined) {
-          values[key] = candidate.fields[path];
+          values[key] = (one.data as Record<string, unknown>)[key];
           break;
         }
       }

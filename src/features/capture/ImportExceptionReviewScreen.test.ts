@@ -6,7 +6,6 @@ import { reopenDefaultCaptureJob } from "@/data/operations/defaultCaptureSubmiss
 import { ImportExceptionReviewScreen, ImportExceptionReviewContent } from "./ImportExceptionReviewScreen";
 import { ImportReviewDraftContext, type ImportReviewDraft } from "./importReviewDraft";
 import { setUiLocale, t } from "@/ui/locale";
-import { suggestChineseActivityDate } from "@/domain/capture/importCivilFacts";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import {
   completeUniversalV3RequiredFields,
@@ -313,7 +312,7 @@ it("keeps calendar changes in the popup until confirmed and offers one explicit 
   const p = fixture();
   p.rows = [p.rows[0]];
   p.intent.confirmed = false;
-  p.rows[0].candidate.fields = { ...p.rows[0].candidate.fields, "activity.time": "下午 4 点" } as typeof p.rows[0]["candidate"]["fields"];
+  p.rows[0].candidate.fields = { ...p.rows[0].candidate.fields, "activity.time": "16:00" } as typeof p.rows[0]["candidate"]["fields"];
   h.overlays = [];
   h.calendars = [];
   render(p);
@@ -336,20 +335,6 @@ it("keeps calendar changes in the popup until confirmed and offers one explicit 
     expect.objectContaining({ fields: expect.objectContaining({ "schedule.start.local_date": "2026-12-03" }) }),
     { action: "NEW" }, true, expect.any(Function), true,
   ));
-});
-
-it("keeps ambiguous, invalid, out-of-trip and non-date decimal text unfilled", () => {
-  for (const text of [
-    "12.3 或 12.2下午5点接人", "12.32下午5点接人", "12.4下午5点接人",
-    "金额12.3美元", "2026.12.3下午5点接人", "12.3.1下午5点接人",
-    "2025年12月3日下午5点接人", "2027 年的 12月3日下午5点接人",
-    "12月3日以后安排接人", "明年，12.3下午5点接人", "二〇二五年安排12月3日下午5点接人",
-  ]) {
-    expect(suggestChineseActivityDate(text, "2026-11-26", "2026-12-03")).toBeUndefined();
-  }
-  expect(suggestChineseActivityDate("12月3日下午五点接人", "2025-12-03", "2026-12-03")).toBeUndefined();
-  expect(suggestChineseActivityDate("12月3日下午五点接人", "2026-11-26", "2026-12-03")).toBe("2026-12-03");
-  expect(suggestChineseActivityDate("帮我添加一个日程，12月3日，下午4点接人", "2026-11-26", "2026-12-03")).toBe("2026-12-03");
 });
 
 it("shows real recognized details while checking review without reporting zero remaining", () => {
