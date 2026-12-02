@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   jobs: [] as CaptureJobReadModel[],
   retained: vi.fn(),
   task: vi.fn(),
+  submission: vi.fn(),
+  retainTask: vi.fn(),
   pending: vi.fn(),
   coreCapabilities: vi.fn(),
   originalName: vi.fn(),
@@ -57,7 +59,8 @@ vi.mock("../api/tripCoreV2Transport", () => ({
   createCoreV2Transport: () => ({ capabilities: h.coreCapabilities }),
 }));
 vi.mock("../repositories/importSubmissionRepository", () => ({
-  readImportSubmission: async () => undefined,
+  readImportSubmission: h.submission,
+  retainImportTaskObservation: h.retainTask,
 }));
 vi.mock("./universalV3Activity", async (original) => ({
   ...(await original<typeof import("./universalV3Activity")>()),
@@ -146,6 +149,8 @@ const path = "app-private/import-originals/" + account + "/" + digest;
 const reader = () => localItemImportOriginals(trip, item, 4);
 
 beforeEach(() => {
+  h.submission.mockReset().mockResolvedValue(null);
+  h.retainTask.mockReset();
   h.accountId = account;
   h.generation = 4;
   h.files.clear();
@@ -632,4 +637,18 @@ it("starts Review qualification while retained receipts are still being read", a
     hasSuggestions: true,
     planned: undefined,
   });
+});
+
+it("retains the first Task on an existing submission before showing document batch results", async () => {
+  const jobId = randomUUID(), batchId = randomUUID();
+  const job = {
+    batch: { jobId, batchId, accountId: account, context: { tripPrior: { id: trip } } },
+  } as CaptureJobReadModel;
+  h.jobs = [job];
+  const original = { state: "OUTCOME_UNKNOWN", taskId: randomUUID() };
+  h.task.mockResolvedValue({ localFirst: true, existing: original });
+  h.submission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST" });
+  const scoped = await localItemImportOriginals(trip, undefined, 4);
+  expect(await scoped.batchResults(jobId, batchId)).toMatchObject({ state: "OUTCOME_UNKNOWN" });
+  expect(h.retainTask).toHaveBeenCalledExactlyOnceWith(job, original, expect.any(Function));
 });
