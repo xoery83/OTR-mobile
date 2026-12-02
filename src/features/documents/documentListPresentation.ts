@@ -19,6 +19,16 @@ export type DocumentListEntry = {
   localAvailable: boolean;
   visibility: "PRIVATE" | "GROUP" | "SELECTED_PERSONS";
 };
+// Keep the previous qualified list as the backdrop only while its access is current.
+export function showDocumentDirectoryRows(
+  visible: boolean,
+  rowsQualified: boolean,
+  acceptedAccessScope: symbol | undefined,
+  accessScope: symbol,
+) {
+  return visible ? rowsQualified : acceptedAccessScope === accessScope;
+}
+
 export type DocumentFormat = "ALL" | "PDF" | "IMAGE" | "TEXT" | "PRIVATE" | "OFFLINE";
 export function coreDocumentDisplayTitle(
   entry: Pick<DocumentListEntry, "title" | "mediaType">,

@@ -5,6 +5,7 @@ import {
   documentReadFailure,
   documentChromeAfterScroll,
   searchDocumentRows,
+  showDocumentDirectoryRows,
   mergeDocumentRows,
   filterDocumentSearch,
   filterDocumentRows,
@@ -20,6 +21,16 @@ const row = (id: string, mediaType: string | null): DocumentListEntry => ({
   visibility: "PRIVATE",
   localAvailable: false,
 });
+it("uses only the still-current authorized directory to show rows behind a sheet", () => {
+  const accepted = Symbol("accepted directory");
+  const changed = Symbol("updated directory");
+  expect(showDocumentDirectoryRows(false, false, accepted, accepted)).toBe(true);
+  expect(showDocumentDirectoryRows(false, false, accepted, changed)).toBe(false);
+  expect(showDocumentDirectoryRows(false, false, undefined, changed)).toBe(false);
+  expect(showDocumentDirectoryRows(true, false, changed, changed)).toBe(false);
+  expect(showDocumentDirectoryRows(true, true, changed, changed)).toBe(true);
+});
+
 it("uses actual MIME for all six supported formats, never filename or inferred Item type", () => {
   const rows = [
     row("fake.png", "text/plain"),

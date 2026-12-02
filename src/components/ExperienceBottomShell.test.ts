@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
     generation: number;
   },
   navigate: vi.fn(),
+  dismissTo: vi.fn(),
+  replace: vi.fn(),
   setParams: vi.fn(),
   fontScale: 1,
   reduced: false,
@@ -184,6 +186,8 @@ beforeEach(() => {
   state.dayShellChrome = null;
   state.quickActions = null;
   state.navigate.mockReset();
+  state.dismissTo.mockReset();
+  state.replace.mockReset();
   state.setParams.mockReset();
   state.fontScale = 1;
   state.reduced = false;
@@ -245,14 +249,13 @@ it("keeps Home, Day and Ledger available for the generation-scoped accepted Day"
     "updates.title",
   ]);
   buttons[0].props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith("/trip");
-  expect(state.push).toHaveBeenCalledWith({
+  expect(state.dismissTo).toHaveBeenCalledWith({
     pathname: "/trip-home",
     params: { tripId: "accepted-trip", view: "home" },
   });
   buttons[1].props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith({
-    pathname: "/trip-home",
+  expect(state.replace).toHaveBeenCalledWith({
+    pathname: "/trip-day",
     params: {
       tripId: "accepted-trip",
       view: "day",
@@ -286,8 +289,9 @@ it.each(["/trip-home", "/trip", "/expenses", "/updates"])(
     )!;
     day.props.onPress?.();
     expect(state.resume).toHaveBeenCalledOnce();
-    expect(state.navigate).toHaveBeenCalledExactlyOnceWith({
-      pathname: "/trip-home",
+    const openDay = pathname === "/expenses" || pathname === "/updates" ? state.replace : state.push;
+    expect(openDay).toHaveBeenCalledExactlyOnceWith({
+      pathname: "/trip-day",
       params: {
         tripId: "a",
         view: "day",
@@ -314,7 +318,6 @@ it("uses the explicit working Trip for Home and Ledger while Day resumes its own
     "updates.title",
   ]);
   buttons[0].props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith("/trip");
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-home",
     params: { tripId: "a", view: "home" },
@@ -322,7 +325,7 @@ it("uses the explicit working Trip for Home and Ledger while Day resumes its own
   buttons[1].props.onPress?.();
   expect(state.resume).toHaveBeenCalledOnce();
   buttons[2].props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith({
+  expect(state.push).toHaveBeenCalledWith({
     pathname: "/expenses",
     params: { journeyId: "a" },
   });
@@ -469,7 +472,7 @@ it("explicit normal Trip Day context selects Day rather than Trip Home", () => {
   ).toBe(false);
 });
 
-it("the qualified Updates fourth destination opens its actual route without changing Day reading", () => {
+it("reselecting Updates preserves the current route and Day bookmark", () => {
   state.workingTrip = { tripId: "a", generation: 1 };
   state.view = { tripId: "a", date: "2027-02-02", zone: "Asia/Tokyo", generation: 1 };
   const node = pressables(
@@ -477,7 +480,8 @@ it("the qualified Updates fourth destination opens its actual route without chan
   ).find((button) => button.props.accessibilityLabel === "updates.title")!;
   expect(node.props.accessibilityState?.selected).toBe(true);
   node.props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith("/updates");
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.replace).not.toHaveBeenCalled();
   expect(state.resume).not.toHaveBeenCalled();
   expect(state.setParams).not.toHaveBeenCalled();
 });
@@ -508,7 +512,7 @@ it("Updates badge describes unread actionable aggregate cards without changing t
   ).find((node) => node.props.accessibilityLabel === "updates.title")!;
   expect(button.props.accessibilityHint).toBe("updates.unreadActionableBadge: 3");
   button.props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith("/updates");
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/updates", params: { tripId: "a" } });
   expect(state.resume).not.toHaveBeenCalled();
   for (const count of [0, null]) {
     state.signal = count;
@@ -550,7 +554,7 @@ it("all four destinations remain reachable for large text without altering Day r
     ]),
   );
   updates.props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith("/updates");
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/updates", params: { tripId: "a" } });
   expect(state.resume).not.toHaveBeenCalled();
 });
 
@@ -639,8 +643,8 @@ it("an authorized empty Trip keeps Home Day Ledger without accepted data or a bo
     "updates.title",
   ]);
   buttons[1].props.onPress?.();
-  expect(state.navigate).toHaveBeenCalledWith({
-    pathname: "/trip-home",
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
     params: { tripId: "a", view: "day" },
   });
 });
@@ -678,14 +682,14 @@ it.each([0, 1])(
     ).find((button) => button.props.accessibilityLabel === "navigation.ledger")!;
     expect(ledger.props.onPress).toBeTypeOf("function");
     ledger.props.onPress!();
-    expect(state.navigate).toHaveBeenCalledWith({
+    expect(state.push).toHaveBeenCalledWith({
       pathname: "/expenses",
       params: { journeyId: "current" },
     });
-    state.navigate.mockClear();
+    state.push.mockClear();
     state.generation = 2;
     ledger.props.onPress!();
-    expect(state.navigate).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
   },
 );
 

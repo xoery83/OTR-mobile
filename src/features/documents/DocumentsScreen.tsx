@@ -28,7 +28,7 @@ import {
   useLocalSearchParams,
   useNavigation,
 } from "expo-router";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -46,9 +46,8 @@ import {
   type ActivityView,
 } from "@/features/capture/ImportActivityList";
 import { CaptureActivity } from "@/features/capture/CaptureActivity";
-import { NavigationContextTitle } from "@/components/navigationChrome";
 import { AppIcon } from "@/components/AppIcon";
-import { GlobalMenu } from "@/components/GlobalMenu";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetHeader } from "@/components/SheetHeader";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { UiButton, UiEmptyMessage, UiText } from "@/ui/controls";
@@ -68,6 +67,7 @@ import {
   documentChromeAfterScroll,
   documentReadFailure,
   searchDocumentRows,
+  showDocumentDirectoryRows,
   mergeDocumentRows,
   filterDocumentSearch,
   type DocumentSearchFilters,
@@ -109,9 +109,11 @@ const icons = {
   FILE: "doc",
 } as const;
 
-export default function DocumentsScreen({
-  searchOnly = false,
-}: { searchOnly?: boolean } = {}) {
+type DocumentsScreenProps =
+  | { searchOnly: true; onBack?: () => void; onClose?: never }
+  | { searchOnly?: false; onBack?: never; onClose: () => void };
+
+export default function DocumentsScreen(props: DocumentsScreenProps) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -120,21 +122,19 @@ export default function DocumentsScreen({
     <DocumentsWorkspace
       key={generation}
       generation={generation}
-      searchOnly={searchOnly}
+      {...props}
     />
   );
 }
 function DocumentsWorkspace({
   generation,
   searchOnly,
-}: {
-  generation: number;
-  searchOnly: boolean;
-}) {
+  onBack,
+  onClose,
+}: DocumentsScreenProps & { generation: number }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles),
     colors = useUiTheme();
-  const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const stackTabs = width / fontScale < 310;
   const params = useLocalSearchParams<{
@@ -144,7 +144,6 @@ function DocumentsWorkspace({
   }>();
   const navigation = useNavigation<{ setParams(params: { tripId: string }): void }>();
   const fromTripHome = params.fromTripHome === "1";
-  const showBack = searchOnly || fromTripHome;
   const { workingTrip, switchTrip } = useTripView();
   const tripId =
     typeof params.tripId === "string" && params.tripId
@@ -340,32 +339,22 @@ function DocumentsWorkspace({
       if (active()) setChooseError(true);
     }
   };
-  return (
-    <SafeAreaView
-      edges={collapsed && !showBack && tab !== "ACTIVITY" ? ["top"] : []}
-      style={styles.body}
-    >
-      <Stack.Screen
-        options={{
-          headerShown: showBack || !collapsed || tab === "ACTIVITY",
-          headerBackVisible: showBack,
-          title: t(searchOnly ? "documents.searchTitle" : "tripHome.documents"),
-          headerTitle: () => (
-            <NavigationContextTitle
-              title={t(
-                searchOnly
-                  ? "documents.searchTitle"
-                  : tab === "ACTIVITY" && collapsed
-                    ? "documents.activityTab"
-                    : "tripHome.documents",
-              )}
-            />
-          ),
-        }}
-      />
-      {!showBack && (!collapsed || tab === "ACTIVITY") ? (
-        <GlobalMenu module="TRIP" journeyId={tripId} nativeToolbar />
-      ) : null}
+  const searchAction = !collapsed && tab !== "ACTIVITY" ? {
+    icon: "magnifyingglass" as const,
+    label: t("documents.searchTitle"),
+    onPress: () => {
+      if (!active()) return;
+      router.push({
+        pathname: "/documents/search",
+        params: {
+          ...(tripId ? { tripId } : {}),
+          scope: tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP",
+        },
+      });
+    },
+  } : undefined;
+  const content = (
+    <View style={styles.body}>
       {showImportActivitySourceFilter && !searchOnly && tab === "ACTIVITY" && collapsed ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -374,26 +363,6 @@ function DocumentsWorkspace({
           >
             {t(`activity.source.${activitySource}`)}
           </Stack.Toolbar.Button>
-        </Stack.Toolbar>
-      ) : null}
-      {!searchOnly && !collapsed && tab !== "ACTIVITY" ? (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="magnifyingglass"
-            tintColor={colors.accent}
-            separateBackground
-            accessibilityLabel={t("documents.searchTitle")}
-            onPress={() => {
-              if (active())
-                router.push({
-                  pathname: "/document-search",
-                  params: {
-                    ...(tripId ? { tripId } : {}),
-                    scope: tab === "PERSONAL_INBOX" ? "PERSONAL_INBOX" : "TRIP",
-                  },
-                });
-            }}
-          />
         </Stack.Toolbar>
       ) : null}
       {!searchOnly && !collapsed ? (
@@ -493,7 +462,7 @@ function DocumentsWorkspace({
                       if (active())
                         router.push({ pathname: "/import-plans", params: { jobId } });
                     }}
-                    onHide={() => router.back()}
+                    onHide={onClose}
                     onReturn={() => {
                       setTab("TRIP");
                       pager.current?.setPage(0);
@@ -531,7 +500,7 @@ function DocumentsWorkspace({
                       addedFileVersion={addedFileVersion}
                       bottomPadding={
                         tab === name && canAddFiles
-                          ? insets.bottom + visual.bottomShell.height + visual.space.heading
+                          ? visual.bottomShell.height + visual.space.heading
                           : 0
                       }
                       visible={focused && tab === name}
@@ -556,8 +525,8 @@ function DocumentsWorkspace({
           style={[
             styles.addFiles,
             {
-              bottom: insets.bottom + visual.space.heading,
-              right: Math.max(insets.right, visual.space.page),
+              bottom: visual.space.heading,
+              right: visual.space.page,
             },
           ]}
         >
@@ -613,7 +582,39 @@ function DocumentsWorkspace({
           </ScrollView>
         </SafeAreaView>
       </Modal>
-    </SafeAreaView>
+    </View>
+  );
+
+  if (searchOnly) {
+    if (onBack) {
+      return (
+        <SheetRoutePanel title={t("documents.searchTitle")} onBack={onBack} ownsScroll>
+          {content}
+        </SheetRoutePanel>
+      );
+    }
+    return (
+      <>
+        <Stack.Screen
+          options={{
+            title: t("documents.searchTitle"),
+            headerShown: true,
+            headerBackVisible: true,
+          }}
+        />
+        {content}
+      </>
+    );
+  }
+
+  return (
+    <SheetRoutePanel
+      title={t(tab === "ACTIVITY" && collapsed ? "documents.activityTab" : "tripHome.documents")}
+      action={searchAction}
+      ownsScroll
+    >
+      {content}
+    </SheetRoutePanel>
   );
 }
 function DocumentDirectory({
@@ -696,24 +697,32 @@ function DocumentDirectory({
   );
   const [accessVersion, setAccessVersion] = useState(0);
   const accessRevision = useRef(0);
-  const readScope = useMemo(
-    () => Symbol(JSON.stringify([visible, generation, accountId, tripId, scope, searchScope, accessVersion])),
-    [visible, generation, accountId, tripId, scope, searchScope, accessVersion],
+  const directory = searching ? searchScope : scope;
+  const accessScope = useMemo(
+    () => Symbol(),
+    [generation, accountId, tripId, directory, accessVersion],
   );
+  const readScope = useMemo(() => Symbol(), [visible, accessScope]);
   const currentReadScope = useRef(readScope);
   useLayoutEffect(() => {
     currentReadScope.current = readScope;
   }, [readScope]);
-  const [qualifiedScope, setQualifiedScope] = useState<symbol>();
-  const rowsQualified = qualifiedScope === readScope;
+  const [qualifiedRead, setQualifiedRead] = useState<{ readScope: symbol; accessScope: symbol }>();
+  const rowsQualified = qualifiedRead?.readScope === readScope;
+  const showRows = showDocumentDirectoryRows(
+    visible, rowsQualified, qualifiedRead?.accessScope, accessScope,
+  );
   useLayoutEffect(
     () => subscribeLedgerOperationalSyncCompletion((event) => {
-      if (event.generation !== generation || event.accountId !== accountId ||
-          !(searching && searchScope === "ALL" ? event.journeyIds.length : tripId && event.journeyIds.includes(tripId))) return;
+      if (event.generation !== generation || event.accountId !== accountId) return;
+      const affectsDirectory = directory === "ALL"
+        ? event.journeyIds.length > 0
+        : directory === "TRIP" && tripId !== null && event.journeyIds.includes(tripId);
+      if (!affectsDirectory) return;
       accessRevision.current++;
       setAccessVersion(accessRevision.current);
     }),
-    [accountId, generation, searchScope, searching, tripId],
+    [accountId, generation, directory, tripId],
   );
   useEffect(() => {
     alive.current = true;
@@ -810,7 +819,6 @@ function DocumentDirectory({
           cached.rows.map((doc) => captureDocumentRow(doc, t("capture.ai.submittedText"))),
         ).map((row) => ({ ...row, tripId: directoryTrip, tripTitle: title }));
       };
-      const directory = searching ? searchScope : scope;
       let result: DocumentListEntry[];
       if (directory === "ALL") {
         result = await readDirectory(null);
@@ -821,7 +829,7 @@ function DocumentDirectory({
         }
       } else result = await readDirectory(directory === "TRIP" ? tripId : null);
       if (valid()) {
-        setQualifiedScope(readScope);
+        setQualifiedRead({ readScope, accessScope });
         setHasMore([...pages.current.values()].some((entry) => !entry.done));
         setRows(
           result.sort(
@@ -847,7 +855,9 @@ function DocumentDirectory({
     generation,
     scope,
     visible,
+    directory,
     readScope,
+    accessScope,
     accessVersion,
     refresh,
     addedFileVersion,
@@ -1056,7 +1066,7 @@ function DocumentDirectory({
         }}
         scrollEventThrottle={32}
       >
-        {loading && !rows.length ? (
+        {!visible && !showRows ? null : loading && !rows.length ? (
           <UiText style={styles.message}>{t("importDocuments.loading")}</UiText>
         ) : error ? (
           <View style={styles.content}>
@@ -1075,6 +1085,8 @@ function DocumentDirectory({
               onPress={() => setRefresh(refresh + 1)}
             />
           </View>
+        ) : !showRows ? (
+          <UiText style={styles.message}>{t("importDocuments.loading")}</UiText>
         ) : centerEmpty ? (
           <UiEmptyMessage>{t("importDocuments.empty")}</UiEmptyMessage>
         ) : !filtered.length ? (
@@ -1085,7 +1097,7 @@ function DocumentDirectory({
           filtered.slice(0, limit).map((entry) => (
             <View
               key={`${entry.origin}:${entry.id}`}
-              style={[styles.row, visible && !rowsQualified && styles.unqualified]}
+              style={styles.row}
               pointerEvents={rowsQualified ? "auto" : "none"}
               accessibilityElementsHidden={!rowsQualified}
               importantForAccessibility={rowsQualified ? "auto" : "no-hide-descendants"}
@@ -1175,7 +1187,7 @@ function DocumentDirectory({
             </View>
           ))
         )}
-        {!error && (filtered.length > limit || hasMore) ? (
+        {rowsQualified && !error && (filtered.length > limit || hasMore) ? (
           <UiButton label={t("capture.activityMore")} variant="text" onPress={more} />
         ) : null}
       </ScrollView>
@@ -1185,7 +1197,6 @@ function DocumentDirectory({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
-    unqualified: { opacity: 0 },
     addFiles: {
       position: "absolute",
       borderRadius: visual.radius.pill,

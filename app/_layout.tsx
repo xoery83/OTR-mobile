@@ -16,7 +16,9 @@ import { hostedDocumentsTripPickerEnabled } from "@/features/documents/documents
 import { hostedP1DocumentLinkEnabled } from "@/features/day-feed/p1DocumentLinkSheet";
 import { TripViewProvider } from "@/features/day-feed/TripViewContext";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack, ThemeProvider, DarkTheme, DefaultTheme } from "expo-router";
+import { Stack, ThemeProvider, DarkTheme, DefaultTheme, useNavigationContainerRef } from "expo-router";
+import { CommonActions, type NavigationState, type PartialState } from "expo-router/react-navigation";
+import { findTripShellNavigator, tripShellBackStack } from "@/components/tripShellNavigation";
 import { useColorScheme } from "react-native";
 import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -38,6 +40,53 @@ import {
 
 export const unstable_settings = { initialRouteName: "(tabs)" };
 const receiptStackEvents = { onFinishTransitioning: finishLedgerReceiptNativeTransition };
+
+const tripSectionOptions = {
+  animation: "fade" as const,
+  animationDuration: 220,
+  animationTypeForReplace: "push" as const,
+  gestureEnabled: true,
+  // Keep the shell fade on taps and use the native horizontal transition on swipes.
+  fullScreenGestureEnabled: true,
+  gestureResponseDistance: { end: 32 },
+  animationMatchesGesture: false,
+};
+
+function TripShellBackStack() {
+  const navigation = useNavigationContainerRef();
+  useEffect(() => {
+    let mounted = true;
+    let queued = false;
+    const restoreParents = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (!mounted || !navigation.isReady()) return;
+        const state = findTripShellNavigator(navigation.getRootState());
+        if (!state?.key) return;
+        const routes = tripShellBackStack(state);
+        if (!routes) return;
+        navigation.dispatch({
+          ...CommonActions.reset({
+            ...state,
+            index: routes.length - 1,
+            stale: true,
+            routes: routes as PartialState<NavigationState>["routes"],
+          }),
+          target: state.key,
+        });
+      });
+    };
+    const unsubscribe = navigation.addListener("state", restoreParents);
+    restoreParents();
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, [navigation]);
+  return null;
+}
 
 export default function RootLayout() {
   useEffect(() => {
@@ -133,6 +182,7 @@ export default function RootLayout() {
         }}
       >
         <TripViewProvider persistReading={readingOwner === generation}>
+          <TripShellBackStack />
           <Stack
             unstable_nativeProps={hostedLedgerReceiptReviewEnabled ? receiptStackEvents : undefined}
             screenOptions={{
@@ -148,6 +198,22 @@ export default function RootLayout() {
             }}
           >
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="trip-day"
+              options={{ ...tripSectionOptions, headerBackVisible: false }}
+            />
+            <Stack.Screen name="expenses" options={tripSectionOptions} />
+            <Stack.Screen name="updates" options={tripSectionOptions} />
+            <Stack.Screen
+              name="documents"
+              options={{
+                presentation: "transparentModal",
+                animation: "none",
+                contentStyle: { backgroundColor: colors.transparent },
+                gestureEnabled: false,
+                orientation: "all",
+              }}
+            />
             <Stack.Protected guard={hostedTripCreateEnabled}>
               <Stack.Screen
                 name="trip-create"

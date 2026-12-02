@@ -1,6 +1,7 @@
 import { ExpenseSharingSheet, type ExpenseSharingInputs } from "./ExpenseSharingSheet";
 import { ExpenseCategoryPicker } from "./ExpenseCategoryPicker";
 import { hostedExpenseFieldsEnabled, useLedgerCurrencySheet, type LedgerCurrencyChoice } from "./ledgerCurrencySheet";
+import { hasTripQuickAddParent } from "@/components/tripShellNavigation";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { useTripView } from "@/features/day-feed/TripViewContext";
 import { systemMessage, categoryLabel, domainLabel } from "@/ui/domainLabels";
@@ -1115,10 +1116,14 @@ export function LedgerExpenseEntryScreen() {
         if (saveGeneration !== getAccountGeneration()) return;
         if (params.returnTo === "home") {
           reportLocalOutcome(saved.journeyId, saveGeneration, saved.id);
-          router.dismissTo({
-            pathname: "/trip",
-            params: { tripId: saved.journeyId, view: "home" },
-          });
+          if (navigation.isFocused()) {
+            if (hasTripQuickAddParent(navigation.getState(), saved.journeyId)) router.back();
+            else
+              router.replace({
+                pathname: "/trip-home",
+                params: { tripId: saved.journeyId, view: "home" },
+              });
+          }
         } else router.back();
       } else if (existing) router.back();
       else

@@ -132,7 +132,7 @@ describe("foundation architecture boundaries", () => {
 
   it("routes validated persisted ids into the focused Transfer detail", () => {
     const route = readFileSync(
-      join(projectRoot, "app/(tabs)/expenses/transfer/[id].tsx"),
+      join(projectRoot, "app/expenses/transfer/[id].tsx"),
       "utf8",
     );
     const detail = readFileSync(

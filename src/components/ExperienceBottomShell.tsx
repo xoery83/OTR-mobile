@@ -3,6 +3,7 @@ import { openHostedTripCreate } from "@/features/day-feed/hostedTripCreate";
 import { releaseStartTrip, stageStartTrip } from "@/features/sheet-navigation/startTripHandoff";
 import { releaseStaleHostedQuickAdd } from "@/features/sheet-navigation/quickAddHandoff";
 import { openTripHome } from "./openTripHome";
+import { openTripSection } from "./openTripSection";
 import { isTripWorkspacePath } from "./tripShellNavigation";
 import { shellShowsUpdates } from "./bottomBarVisibility";
 import { useUpdatesSignal } from "@/features/updates/useUpdatesSignal";
@@ -70,14 +71,18 @@ function installedGlassView(): ComponentType<GlassViewProps> | null {
 }
 const Glass = installedGlassView();
 const Material = Glass ?? View;
+type ShellParams = { journeyId?: string; view?: string; tripId?: string };
+
 export function ExperienceBottomShell({
   visible,
   pathname,
   updatesAction,
+  routeParams,
 }: {
   visible: boolean;
   pathname: string;
   updatesAction?: UpdatesAction | null;
+  routeParams?: ShellParams;
 }) {
   useUiLocale();
   const colors = useUiTheme();
@@ -117,17 +122,15 @@ export function ExperienceBottomShell({
     dayShellChrome,
     reportManualOutcome,
   } = useTripView();
-  const params = useGlobalSearchParams<{
-    journeyId?: string;
-    view?: string;
-    tripId?: string;
-  }>();
+  const activeParams = useGlobalSearchParams<ShellParams>();
+  const params = routeParams ?? activeParams;
   const journeyId =
     typeof params.journeyId === "string"
       ? params.journeyId
       : (workingTrip?.tripId ?? null);
   const isDay =
-    pathname === "/" || (isTripWorkspacePath(pathname) && params.view === "day");
+    pathname === "/" || pathname === "/trip-day" ||
+    (isTripWorkspacePath(pathname) && params.view === "day");
   const contextualTripId = isDay
     ? (view?.tripId ??
       (workingTrip?.generation === getAccountGeneration() ? workingTrip.tripId : null))
@@ -310,7 +313,7 @@ export function ExperienceBottomShell({
           key="home"
           accessibilityRole="button"
           accessibilityLabel={t(shellTripId ? "shell.home" : "dayFeed.myTrips")}
-          accessibilityHint={t("shell.openMyTrips")}
+          accessibilityHint={shellTripId ? undefined : t("shell.openMyTrips")}
           accessibilityState={{ selected: isTripWorkspacePath(pathname) && !isDay }}
           onPress={openMyTrips}
           style={[
@@ -355,9 +358,8 @@ export function ExperienceBottomShell({
                 savedDay.generation === generation
               ) {
                 resume();
-                // The legacy root Tab has JS header actions; resume in the native Trip Stack.
-                router.navigate({
-                  pathname: "/trip-home",
+                openTripSection(pathname, {
+                  pathname: "/trip-day",
                   params: {
                     tripId: savedDay.tripId,
                     view: "day",
@@ -369,8 +371,8 @@ export function ExperienceBottomShell({
               } else if (activeQuickActions?.chooseDay) {
                 activeQuickActions.chooseDay();
               } else {
-                router.navigate({
-                  pathname: "/trip-home",
+                openTripSection(pathname, {
+                  pathname: "/trip-day",
                   params: { tripId: shellTripId, view: "day" },
                 });
               }
@@ -406,7 +408,7 @@ export function ExperienceBottomShell({
                 renderedTarget !== currentTarget.current
               )
                 return;
-              router.navigate({
+              openTripSection(pathname, {
                 pathname: "/expenses",
                 params: { journeyId: shellTripId },
               });
@@ -448,7 +450,14 @@ export function ExperienceBottomShell({
                 : undefined
             }
             accessibilityState={{ selected: pathname === "/updates" }}
-            onPress={() => router.navigate("/updates")}
+            onPress={() => {
+              if (!shellTripId || generation !== getAccountGeneration() ||
+                  renderedTarget !== currentTarget.current) return;
+              openTripSection(pathname, {
+                pathname: "/updates",
+                params: { tripId: shellTripId },
+              });
+            }}
             style={[
               styles.destination,
               largeText && styles.largeDestination,

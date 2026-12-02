@@ -238,7 +238,7 @@ it("Home and Day open scoped Documents while Photos keeps its existing future bo
     documents.onPress();
     expect(state.push).toHaveBeenLastCalledWith({
       pathname: "/documents",
-      params: { tripId: "a" },
+      params: { tripId: "a", scope: "TRIP", fromTripHome: "1" },
     });
     const photos = items.find((entry) => entry.label === "tripHome.photos");
     expect(photos.disabled).toBe(true);

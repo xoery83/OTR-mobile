@@ -9,7 +9,7 @@ import { TripScreen } from "@/features/day-feed/TripScreen";
 import { GlobalMenu } from "@/components/GlobalMenu";
 import { TripSearchEntry } from "@/features/trip-search/TripSearchEntry";
 import { NavigationContentFrame } from "@/components/navigationChrome";
-export default function TripRoute() {
+export default function TripRoute({ sectionDay = false }: { sectionDay?: boolean } = {}) {
   const params = useLocalSearchParams<{
     tripId?: string;
     view?: string;
@@ -17,8 +17,8 @@ export default function TripRoute() {
   }>();
   const selectedTrip =
     !!params.tripId && !["trips", "create"].includes(params.view ?? "");
-  const home = selectedTrip && params.view !== "day";
-  const day = selectedTrip && params.view === "day";
+  const day = selectedTrip && (sectionDay || params.view === "day");
+  const home = selectedTrip && !day;
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -44,7 +44,7 @@ export default function TripRoute() {
         />
       ) : null}
       <NavigationContentFrame underlapHeader={home || day}>
-        <TripScreen contentFrameManaged={!home && !day} hasBottomShell />
+        <TripScreen contentFrameManaged={!home && !day} hasBottomShell sectionDay={sectionDay} />
       </NavigationContentFrame>
     </>
   );

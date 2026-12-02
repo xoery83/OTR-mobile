@@ -34,11 +34,11 @@ export default function TodayRoute() {
   const matching = [view, resumeView].find(
     (day) => day?.generation === generation && day.tripId === tripId,
   );
-  // Legacy Day links replace the JS Tab with the existing native Trip Stack.
+  // Legacy Day links reach the same native Day entry as the bottom shell.
   return (
     <Redirect
       href={{
-        pathname: "/trip-home",
+        pathname: "/trip-day",
         params: {
           ...params,
           tripId,

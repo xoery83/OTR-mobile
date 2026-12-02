@@ -84,7 +84,6 @@ import {
   StyleSheet,
   Text,
   View,
-  type ViewProps,
 } from "react-native";
 import {
   router,
@@ -93,7 +92,7 @@ import {
   usePathname,
   useFocusEffect,
 } from "expo-router";
-import { useHeaderHeight, usePreventRemove, useRoute } from "expo-router/react-navigation";
+import { useHeaderHeight, useRoute } from "expo-router/react-navigation";
 import {
   getAccountGeneration,
   subscribeAccountGeneration,
@@ -154,10 +153,12 @@ function savedTripZone(
 
 export function TripScreen({
   today = false,
+  sectionDay = false,
   contentFrameManaged = false,
   hasBottomShell = false,
 }: {
   today?: boolean;
+  sectionDay?: boolean;
   contentFrameManaged?: boolean;
   hasBottomShell?: boolean;
 }) {
@@ -175,6 +176,7 @@ export function TripScreen({
         params.view === "create",
       ])}
       today={today}
+      sectionDay={sectionDay}
       contentFrameManaged={contentFrameManaged}
       hasBottomShell={hasBottomShell}
     />
@@ -182,10 +184,12 @@ export function TripScreen({
 }
 function TripContent({
   today = false,
+  sectionDay = false,
   contentFrameManaged = false,
   hasBottomShell = false,
 }: {
   today?: boolean;
+  sectionDay?: boolean;
   contentFrameManaged?: boolean;
   hasBottomShell?: boolean;
 }) {
@@ -302,7 +306,7 @@ function TripContent({
   } | null>(null);
   const [homeSnapshot, setHomeSnapshot] = useState<SnapshotRead | null>(null);
   const [accessLoss, setAccessLoss] = useState<{ tripId: string; generation: number } | null>(null);
-  const home = params.view !== "day";
+  const home = !sectionDay && params.view !== "day";
   const request = useRef(0);
   const requested = today
     ? (view?.tripId ?? "")
@@ -334,20 +338,7 @@ function TripContent({
         });
       })()
     : null;
-  const dayActive = !!requested && (today || params.view === "day");
-  const leavingTrip = useRef(false);
-  usePreventRemove(!accessRevoked && !today && pathname === "/trip-home" && dayActive, ({ data }) => {
-    if (
-      leavingTrip.current ||
-      generation !== getAccountGeneration() ||
-      !["POP", "GO_BACK"].includes(data.action.type)
-    ) {
-      leavingTrip.current = false;
-      navigation.dispatch(data.action);
-      return;
-    }
-    router.setParams({ view: "home" });
-  });
+  const dayActive = !!requested && (today || sectionDay || params.view === "day");
   const dayTitle =
     dayPastIntroduction && dayShell.visibleDates
       ? formatDayFeedVisibleDates(dayShell.visibleDates)
@@ -613,12 +604,12 @@ function TripContent({
   };
   const backToTrips = useCallback(() => {
     if (generation !== getAccountGeneration()) return;
-    leavingTrip.current = true;
     select(null);
     // Create is an in-place sheet; replacing its route would animate My Trips again.
     if (pathname === "/trip" && params.view === "create")
       router.setParams({ view: "trips", tripId: "", date: "", zone: "" });
-    else if (pathname === "/trip-home" && router.canGoBack()) router.back();
+    else if (pathname === "/trip-home" || pathname === "/trip-day")
+      router.dismissTo({ pathname: "/trip", params: { view: "trips" } });
     else
       router.replace({
         pathname: "/trip",
@@ -641,8 +632,8 @@ function TripContent({
       context.zone || { zone: null, viewMode: "FLOATING" },
     );
     enterHeader({ tripId: id, ...display, generation }, "EXPLICIT_TODAY_HEADER");
-    router.navigate({
-      pathname: "/trip-home",
+    router.push({
+      pathname: "/trip-day",
       params: {
         view: "day",
         tripId: id,
@@ -683,7 +674,7 @@ function TripContent({
         }
         setTrip(result);
         if (context) select({ tripId: requested, ...context, generation });
-        router.setParams({
+        const dayParams = {
           tripId: requested,
           date: dateValue,
           zone: context?.zone ?? "",
@@ -691,12 +682,14 @@ function TripContent({
             ? { viewMode: "FLOATING" }
             : { viewMode: "NAMED_ZONE" }),
           view: "day",
-        });
+        };
+        if (sectionDay) router.setParams(dayParams);
+        else router.push({ pathname: "/trip-day", params: dayParams });
       } catch {
         // Keep the current Trip if its scoped Day read fails.
       }
     },
-    [generation, canChooseDay, visibleTrip, params.date, zone, requested, select],
+    [generation, canChooseDay, visibleTrip, params.date, zone, requested, select, sectionDay],
   );
   const freshLocalRead = async (expected: Pick<LocalManualRead, "scope" | "source">) => {
     if (
@@ -952,7 +945,10 @@ function TripContent({
         setTrip(result);
         const context = viewContext(date, reviewZone || { zone: null, viewMode: "FLOATING" });
         enterHeader({ tripId: requested, ...context, generation }, "FIRST_VALID_PAST_DAY_HEADER");
-        router.setParams({ tripId: requested, date, zone: context.zone ?? "", viewMode: context.viewMode, view: "day" });
+        router.push({
+          pathname: "/trip-day",
+          params: { tripId: requested, date, zone: context.zone ?? "", viewMode: context.viewMode, view: "day" },
+        });
       }
     : reviewZone
     ? async ({
@@ -979,11 +975,9 @@ function TripContent({
           { tripId: requested, date: resolved.date, zone: resolved.zone, generation },
           "FIRST_VALID_PAST_DAY_HEADER",
         );
-        router.setParams({
-          tripId: requested,
-          date: resolved.date,
-          zone: resolved.zone,
-          view: "day",
+        router.push({
+          pathname: "/trip-day",
+          params: { tripId: requested, date: resolved.date, zone: resolved.zone, view: "day" },
         });
       }
     : undefined;
@@ -1621,9 +1615,8 @@ function TripContent({
       title: moveActive ? "" : headerTitle,
       headerTransparent: true,
       headerShown: !!params.importJobId || !dayActive || (!readingOnly && !moveActive),
-      // Day is a view inside Trip Home. A native pop previews My Trips underneath it.
-      ...(pathname === "/trip-home" ? { gestureEnabled: !dayActive } : {}),
-      fullScreenGestureEnabled: immersiveHome,
+      gestureEnabled: !moveActive,
+      fullScreenGestureEnabled: !moveActive && (immersiveHome || pathname === "/trip-day"),
       headerStyle: {
         backgroundColor:
           dayActive && !dayPastIntroduction && !moveActive
@@ -1689,13 +1682,13 @@ function TripContent({
     navigation,
     appearance,
     params.importJobId,
-    pathname,
     today,
     headerTitle,
     styles.navTitle,
     styles.dateIsland,
     readingOnly,
     immersiveHome,
+    pathname,
     colors,
     heroBehindStatus,
     dayActive,
@@ -1710,53 +1703,6 @@ function TripContent({
     start: move.handlers.start,
     wrapRow: move.wrapRow,
     wrapClock: move.wrapClock,
-  };
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const daySwipeHandlers: ViewProps = {
-    ...move.touchHandlers,
-    onStartShouldSetResponderCapture: (event) => {
-      swipeStart.current =
-        !dayActive || move.active || event.nativeEvent.touches.length !== 1
-          ? null
-          : { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-      return false;
-    },
-    onMoveShouldSetResponderCapture: (event) => {
-      if (move.touchHandlers.onMoveShouldSetResponderCapture?.()) {
-        swipeStart.current = null;
-        return true;
-      }
-      if (event.nativeEvent.touches.length !== 1) swipeStart.current = null;
-      const start = swipeStart.current;
-      return (
-        !!start &&
-        dayActive &&
-        !move.active &&
-        event.nativeEvent.pageX - start.x > 30 &&
-        Math.abs(event.nativeEvent.pageY - start.y) < 20
-      );
-    },
-    onTouchCancel: () => {
-      swipeStart.current = null;
-      move.touchHandlers.onTouchCancel?.();
-    },
-    onResponderTerminate: () => {
-      swipeStart.current = null;
-      move.touchHandlers.onResponderTerminate?.();
-    },
-    onResponderRelease: (event) => {
-      if (move.active) return move.touchHandlers.onResponderRelease();
-      const start = swipeStart.current;
-      swipeStart.current = null;
-      if (
-        start &&
-        dayActive &&
-        generation === getAccountGeneration() &&
-        event.nativeEvent.pageX - start.x > 80 &&
-        Math.abs(event.nativeEvent.pageY - start.y) < 40
-      )
-        router.setParams({ view: "home" });
-    },
   };
   const homeContent = (
     <ScrollView
@@ -1866,7 +1812,7 @@ function TripContent({
   const dayContent =
     visibleTrip && dayContext && (visibleTrip.localManual || visibleTrip.observed) ? (
       <>
-        <View style={styles.root} {...daySwipeHandlers}>
+        <View style={styles.root} {...move.touchHandlers}>
           <DayFeed
             bottomInset={bottomBarHeight}
             presentation={{
@@ -2249,7 +2195,7 @@ function TripContent({
   // A confirmed denial also retires retained Home and editor UI for this scope.
   if (accessRevoked || (dayActive && !visibleTrip))
     return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]} {...(accessRevoked ? {} : daySwipeHandlers)}>
+      <View style={[styles.root, { paddingTop: dayTopInset }]} {...(accessRevoked ? {} : move.touchHandlers)}>
         <ThemedText
           accessibilityRole={accessRevoked || status === "UNAVAILABLE" ? "alert" : undefined}
           style={styles.meta}
@@ -2260,7 +2206,7 @@ function TripContent({
     );
   if (dayActive && !dayContent)
     return (
-      <View style={[styles.root, { paddingTop: dayTopInset }]} {...daySwipeHandlers}>
+      <View style={[styles.root, { paddingTop: dayTopInset }]} {...move.touchHandlers}>
         <ThemedText accessibilityRole="alert" style={styles.meta}>
           {t("dayFeed.unavailable")}
         </ThemedText>

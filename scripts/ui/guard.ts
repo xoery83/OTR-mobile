@@ -284,14 +284,16 @@ export function newUiDebt(
 // Owner-approved representative UI roots. Relative/component imports expand coverage
 // automatically, so adding a child cannot silently restore baseline debt.
 export const representativeRoots = [
-  "app/documents.tsx",
+  "app/documents/_layout.tsx",
+  "app/documents/index.tsx",
+  "app/documents/search.tsx",
   "app/document-search.tsx",
   "app/document-detail.tsx",
   "src/features/documents/ImportDocuments.tsx",
   "app/(tabs)/capture.tsx",
   "app/search.tsx",
-  "app/(tabs)/updates/_layout.tsx",
-  "app/(tabs)/updates/index.tsx",
+  "app/updates/_layout.tsx",
+  "app/updates/index.tsx",
   "src/features/ledger/LedgerReviewScreen.tsx",
   "src/features/ledger/LedgerReviewFindingScreen.tsx",
   "src/features/ledger/PersonalSettlementReviewScreen.tsx",
@@ -304,8 +306,8 @@ export const representativeRoots = [
   "app/ui-foundation-check.tsx",
   "app/account.tsx",
   "app/data-sync.tsx",
-  "app/(tabs)/expenses/currency.tsx",
-  "app/(tabs)/expenses/settings.tsx",
+  "app/expenses/currency.tsx",
+  "app/expenses/settings.tsx",
   "src/features/ledger/LedgerStage6Screen.tsx",
   "src/features/ledger/SettlementReadinessScreen.tsx",
   "src/features/ledger/LedgerSearchScreen.tsx",
@@ -321,13 +323,13 @@ export const representativeRoots = [
   "src/features/day-feed-lab/DayFeedLabScreen.tsx",
   "app/_layout.tsx",
   "app/(tabs)/_layout.tsx",
-  "app/(tabs)/expenses/_layout.tsx",
+  "app/expenses/_layout.tsx",
 ];
 export function representativeFiles(root: string, roots = representativeRoots): string[] {
   const visited = new Set<string>();
   const pending = [...roots];
   if (roots === representativeRoots) {
-    const ledgerRoutes = resolve(root, "app/(tabs)/expenses");
+    const ledgerRoutes = resolve(root, "app/expenses");
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const file = resolve(dir, name);

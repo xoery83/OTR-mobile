@@ -4,6 +4,7 @@ export function bottomBarVisible(pathname: string) {
     pathname === "/" ||
     pathname === "/trip" ||
     pathname === "/trip-home" ||
+    pathname === "/trip-day" ||
     pathname === "/capture" ||
     pathname === "/updates" ||
     pathname === "/expenses" ||

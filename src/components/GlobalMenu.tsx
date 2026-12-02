@@ -242,7 +242,10 @@ export function GlobalMenu({
               currentReturn.current === returnLease &&
               generation === getAccountGeneration()
             )
-              router.push({ pathname: "/documents", params: { tripId: tripContextId! } });
+              router.push({
+                pathname: "/documents",
+                params: { tripId: tripContextId!, scope: "TRIP", fromTripHome: "1" },
+              });
           },
         },
         { icon: "photo", label: t("tripHome.photos"), disabled: true, onPress: () => {} },

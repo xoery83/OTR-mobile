@@ -6,8 +6,10 @@ import {
   StackRouter,
   StackActions,
 } from "expo-router/build/react-navigation/routers/StackRouter";
+import { getStateFromPath } from "expo-router/build/react-navigation/core/getStateFromPath";
+import type { NavigatorScreenParams } from "expo-router/react-navigation";
 import RootLayout from "../../../app/_layout";
-import LedgerLayout from "../../../app/(tabs)/expenses/_layout";
+import LedgerLayout, { unstable_settings as ledgerSettings } from "../../../app/expenses/_layout";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(node: ReactNode): string;
@@ -43,8 +45,16 @@ vi.mock("expo-router", async () => {
     ThemeProvider: content,
     DarkTheme: { colors: {} },
     DefaultTheme: { colors: {} },
+    useNavigationContainerRef: () => ({}),
+    usePathname: () => "/expenses",
   };
 });
+vi.mock("@/components/TripSectionFrame", () => ({
+  TripSectionFrame: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("expo-router/react-navigation", () => ({
+  CommonActions: { reset: vi.fn() },
+}));
 vi.mock("react-native", () => ({ useColorScheme: () => "light" }));
 vi.mock("@tanstack/react-query", () => ({
   QueryClient: class {},
@@ -125,6 +135,43 @@ it("reproduces a settings-only nested Ledger stack having no native Back target"
   );
   expect(nested.index).toBe(0);
   expect(router.getStateForAction(nested, { type: "GO_BACK" }, options)).toBeNull();
+});
+
+it.each([
+  ["/expenses/expense/expense-1", "expense/[id]", { id: "expense-1" }],
+  ["/expenses/new?expenseId=expense-1", "new", { expenseId: "expense-1" }],
+])("gives the cold Ledger link %s a native Back target", (path, name, params) => {
+  renderToStaticMarkup(createElement(LedgerLayout));
+  const state = getStateFromPath<{
+    expenses: NavigatorScreenParams<{
+      index: undefined;
+      "expense/[id]": { id: string };
+      new: { expenseId: string };
+    }>;
+  }>(path, {
+    screens: {
+      expenses: {
+        path: "expenses",
+        ...ledgerSettings,
+        screens: { index: "", "expense/[id]": "expense/:id", new: "new" },
+      },
+    },
+  });
+  const nested = state?.routes[0]?.state;
+  if (!nested) throw new Error("Expected a nested Ledger link");
+  const options = {
+    routeNames: screens.map(({ name }) => name),
+    routeParamList: {},
+    routeGetIdList: {},
+  };
+  const router = StackRouter({});
+  const hydrated = router.getRehydratedState(
+    { stale: true, routes: nested.routes, index: nested.index },
+    options,
+  );
+  expect(hydrated.routes[hydrated.index]).toMatchObject({ name, params });
+  const previous = router.getStateForAction(hydrated, { type: "GO_BACK" }, options);
+  expect(previous?.routes.map(({ name }) => name)).toEqual(["index"]);
 });
 
 it("does not mount Trip consumers before principal and database startup completes", () => {
