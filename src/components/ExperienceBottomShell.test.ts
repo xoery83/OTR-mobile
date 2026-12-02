@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   effectCleanup: null as null | (() => void),
   reportHeight: vi.fn(),
   signal: null as number | null,
+  isTripRetired: vi.fn(() => false),
   quickActions: null as null | {
     tripId: string;
     generation: number;
@@ -140,6 +141,7 @@ vi.mock("@/features/day-feed/TripViewContext", () => ({
     workingTrip: state.workingTrip,
     resume: state.resume,
     quickActions: state.quickActions,
+    isTripRetired: state.isTripRetired,
     dayShellChrome: state.dayShellChrome,
   }),
 }));
@@ -936,4 +938,32 @@ it("stages a hosted start chooser and launches Create only from the exact restor
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("explicit Day route switch cannot use previous Trip's quick actions", () => {
+  state.params = { tripId: "b", view: "day" };
+  state.view = { tripId: "a", generation: 1, date: "2026-10-26", zone: null };
+  state.workingTrip = { tripId: "b", generation: 1 };
+  state.quickActions = { tripId: "a", generation: 1, chooseDay: vi.fn() };
+  expect(JSON.stringify(ExperienceBottomShell({ visible: true, pathname: "/trip-day" })))
+    .not.toContain("TripQuickAddMenu");
+});
+
+it("an explicit route change revokes old Quick Add even before working Trip changes", () => {
+  const findQuickAdd = (node: ReactNode): ReactElement<any> | null => {
+    if (!isValidElement(node)) return null;
+    const element = node as ReactElement<any>;
+    return element.type === "TripQuickAddMenu"
+      ? element
+      : Children.toArray(element.props.children).map(findQuickAdd).find(Boolean) ?? null;
+  };
+  state.params = { tripId: "a", view: "home" };
+  state.workingTrip = { tripId: "a", generation: 1 };
+  state.activePath = "/trip-home";
+  const launch = findQuickAdd(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }))!;
+  expect(launch.props.canOpenCapture()).toBe(true);
+  state.activePath = "/import-plans/quick-add";
+  state.params = { tripId: "b", view: "home" };
+  ExperienceBottomShell({ visible: true, pathname: "/trip-home" });
+  expect(launch.props.canOpenCapture()).toBe(false);
 });

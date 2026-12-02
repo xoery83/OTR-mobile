@@ -78,6 +78,8 @@
   A direct, revoked Home link formerly left Add to this trip visible.
   Quick Add now requires the matching scoped navigation context, and
   confirmed local denial retires that Trip's active navigation actions.
+  A retained Day bookmark cannot reopen a retired Trip. A different explicit
+  Trip route invalidates any Quick Add callback for the previous Trip.
 - The People candidate keeps Add Traveler available on locally created Trips
   before and after acceptance. The signed-in offline Save and reconnect
   regression passed with one original Person operation and one matching

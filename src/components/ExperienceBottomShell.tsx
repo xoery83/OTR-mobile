@@ -121,6 +121,7 @@ export function ExperienceBottomShell({
     quickActions,
     dayShellChrome,
     reportManualOutcome,
+    isTripRetired,
   } = useTripView();
   const activeParams = useGlobalSearchParams<ShellParams>();
   const params = routeParams ?? activeParams;
@@ -131,25 +132,24 @@ export function ExperienceBottomShell({
   const isDay =
     pathname === "/" || pathname === "/trip-day" ||
     (isTripWorkspacePath(pathname) && params.view === "day");
-  const contextualTripId = isDay
-    ? (view?.tripId ??
-      (workingTrip?.generation === getAccountGeneration() ? workingTrip.tripId : null))
-    : isTripWorkspacePath(pathname) &&
-        !["trips", "create"].includes(params.view ?? "") &&
-        typeof params.tripId === "string"
-      ? params.tripId
-      : null;
-  const activeQuickActions =
-    quickActions?.tripId === contextualTripId &&
-    quickActions.generation === getAccountGeneration()
-      ? quickActions
-      : null;
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
   );
+  const routeTripId = isTripWorkspacePath(pathname) && typeof params.tripId === "string"
+    ? params.tripId : null;
+  const dayTripId = view?.tripId ??
+    (workingTrip?.generation === generation ? workingTrip.tripId : null);
+  const contextualTripId = isDay
+    ? !routeTripId || routeTripId === dayTripId ? dayTripId : null
+    : routeTripId && !["trips", "create"].includes(params.view ?? "") ? routeTripId : null;
   const matchesRoute = (tripId: string) =>
-    !isTripWorkspacePath(pathname) || !params.tripId || params.tripId === tripId;
+    (!routeTripId || tripId === routeTripId) && !isTripRetired(tripId, generation);
+  const activeQuickActions =
+    quickActions?.tripId === contextualTripId &&
+    quickActions.generation === generation && matchesRoute(quickActions.tripId)
+      ? quickActions
+      : null;
   const shellTripId =
     activeQuickActions?.tripId ??
     (workingTrip?.generation === generation && matchesRoute(workingTrip.tripId)
@@ -199,20 +199,22 @@ export function ExperienceBottomShell({
     releaseStartTrip(hostedStartTrip.current);
     pendingManualCreate.current = null;
   }, []);
-  const quickAddOwner = useRef<{ key: string; scope: string } | null>(null);
+  const quickAddOwner = useRef<{ key: string; scope: string; tripId: string } | null>(null);
   const quickAddScope = JSON.stringify([generation, workingTrip?.tripId, view?.tripId]);
   const sheetActive = activePath === "/import-plans" || activePath.startsWith("/import-plans/");
   useLayoutEffect(() => {
     if (!sheetActive) {
-      quickAddOwner.current = quickAddTripId ? { key: targetKey, scope: quickAddScope } : null;
-    } else if (quickAddOwner.current?.scope !== quickAddScope) {
+      quickAddOwner.current = quickAddTripId ? { key: targetKey, scope: quickAddScope, tripId: quickAddTripId } : null;
+    } else if (quickAddOwner.current?.scope !== quickAddScope ||
+        (routeTripId && quickAddOwner.current?.tripId !== routeTripId)) {
       quickAddOwner.current = null;
     }
-  }, [quickAddTripId, quickAddScope, sheetActive, targetKey]);
+  }, [quickAddTripId, quickAddScope, routeTripId, sheetActive, targetKey]);
   useLayoutEffect(() => () => { quickAddOwner.current = null; }, []);
   const isQuickAddOwnerCurrent = () =>
     quickAddTripId !== null &&
     generation === getAccountGeneration() &&
+    !isTripRetired(quickAddTripId, generation) &&
     (renderedTarget === currentTarget.current || quickAddOwner.current?.key === targetKey);
   useLayoutEffect(() => {
     currentTarget.current = renderedTarget;

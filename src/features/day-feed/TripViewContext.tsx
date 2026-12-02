@@ -234,6 +234,8 @@ const Context = createContext<{
   workingTrip: { tripId: string; generation: number } | null;
   switchTrip: (tripId: string, generation: number) => void;
   retireTrip: (tripId: string, generation: number) => void;
+  confirmTripAccess: (tripId: string, generation: number) => void;
+  isTripRetired: (tripId: string, generation: number) => boolean;
   view: TripView | null;
   resumeView: TripView | null;
   entry: DayEntry;
@@ -253,6 +255,8 @@ const Context = createContext<{
   workingTrip: null,
   switchTrip: () => {},
   retireTrip: () => {},
+  confirmTripAccess: () => {},
+  isTripRetired: () => false,
   view: null,
   resumeView: null,
   entry: emptyTripNavigation.entry,
@@ -273,6 +277,9 @@ export function TripViewProvider({
     getAccountGeneration,
   );
   const [state, setState] = useState(emptyTripNavigation);
+  const retired = useRef({ generation, tripIds: new Set<string>() });
+  const isTripRetired = useCallback((tripId: string, captured: number) =>
+    retired.current.generation === captured && retired.current.tripIds.has(tripId), []);
   const lastPersisted = useRef("");
   useEffect(() => {
     let cancelled = false;
@@ -387,27 +394,24 @@ export function TripViewProvider({
     ) => {
       if (captured !== getAccountGeneration()) return;
       setQuickActions(
-        (previous) =>
-          actions ??
-          (previous?.tripId === owner && previous.owner === token ? null : previous),
+        (previous) => {
+          if (actions) return isTripRetired(actions.tripId, captured) ? previous : actions;
+          return previous?.tripId === owner && previous.owner === token ? null : previous;
+        },
       );
     },
-    [],
+    [isTripRetired],
   );
   const select = useCallback((view: TripView | null) => {
     if (view && view.generation !== getAccountGeneration()) return;
-    setState((previous) =>
-      enterTripDay(
-        view
-          ? {
-              ...previous,
-              workingTrip: { tripId: view.tripId, generation: view.generation },
-            }
-          : previous,
+    setState((previous) => {
+      if (view && isTripRetired(view.tripId, view.generation)) return previous;
+      return enterTripDay(
+        view ? { ...previous, workingTrip: { tripId: view.tripId, generation: view.generation } } : previous,
         view,
-      ),
-    );
-  }, []);
+      );
+    });
+  }, [isTripRetired]);
   const current = state.view?.generation === generation ? state.view : null;
   const workingTrip =
     state.workingTrip?.generation === generation ? state.workingTrip : null;
@@ -416,13 +420,23 @@ export function TripViewProvider({
     : state.lastTrip
       ? state.bookmarks[state.lastTrip]?.view
       : null;
-  const resumeView = saved?.generation === generation ? saved : null;
+  const resumeView = saved?.generation === generation && !isTripRetired(saved.tripId, generation)
+    ? saved : null;
   const switchTrip = useCallback((tripId: string, captured: number) => {
     if (captured !== getAccountGeneration() || !tripId) return;
-    setState((previous) => switchWorkingTrip(previous, tripId, captured));
-  }, []);
+    setState((previous) => isTripRetired(tripId, captured)
+      ? previous : switchWorkingTrip(previous, tripId, captured));
+  }, [isTripRetired]);
+  const confirmTripAccess = useCallback((tripId: string, captured: number) => {
+    if (captured !== getAccountGeneration() || !isTripRetired(tripId, captured)) return;
+    retired.current.tripIds.delete(tripId);
+    switchTrip(tripId, captured);
+  }, [isTripRetired, switchTrip]);
   const retireTrip = useCallback((tripId: string, captured: number) => {
     if (captured !== getAccountGeneration()) return;
+    if (retired.current.generation !== captured)
+      retired.current = { generation: captured, tripIds: new Set() };
+    retired.current.tripIds.add(tripId);
     const matches = (value: { tripId: string; generation: number } | null | undefined) =>
       value?.tripId === tripId && value.generation === captured;
     setState((previous) => {
@@ -452,17 +466,22 @@ export function TripViewProvider({
         workingTrip,
         switchTrip,
         retireTrip,
+        confirmTripAccess,
+        isTripRetired,
         view: current,
         resumeView,
         entry: state.entry,
         select,
         enterHeader: (view, kind) => {
           if (view.generation !== getAccountGeneration()) return;
-          setState((previous) => enterTripDay(previous, view, kind));
+          setState((previous) => isTripRetired(view.tripId, view.generation)
+            ? previous : enterTripDay(previous, view, kind));
         },
         resume: () => {
           const target = resumeView ?? current;
-          if (target) setState((previous) => enterTripDay(previous, target));
+          if (target && target.generation === getAccountGeneration())
+            setState((previous) => isTripRetired(target.tripId, target.generation)
+              ? previous : enterTripDay(previous, target));
         },
         saveReading: (view, reading) => {
           if (view.generation !== getAccountGeneration()) return;

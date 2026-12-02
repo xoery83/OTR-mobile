@@ -552,3 +552,27 @@ it("Guest keeps navigation in memory without any Account bookmark list or record
   expect(dayNavigationBookmarkRepository.list).not.toHaveBeenCalled();
   expect(dayNavigationBookmarkRepository.record).not.toHaveBeenCalled();
 });
+
+it("retired trip cannot return via the persisted Day bookmark", async () => {
+  await bootProvider();
+  provider.select(a);
+  renderProvider();
+  expect(provider.resumeView?.tripId).toBe(a.tripId);
+  provider.retireTrip(a.tripId, 1);
+  renderProvider();
+  expect(provider.workingTrip).toBeNull();
+  expect(provider.view).toBeNull();
+  provider.resume();
+  provider.select(a);
+  provider.switchTrip(a.tripId, 1);
+  provider.enterHeader(a, "EXPLICIT_TODAY_HEADER");
+  renderProvider();
+  expect(provider.view).toBeNull();
+  expect(provider.workingTrip).toBeNull();
+  expect(provider.resumeView).toBeNull();
+
+  provider.confirmTripAccess(a.tripId, 1);
+  renderProvider();
+  expect(provider.workingTrip?.tripId).toBe(a.tripId);
+  expect(provider.view?.tripId).toBe(a.tripId);
+});
