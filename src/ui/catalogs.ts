@@ -3397,8 +3397,8 @@ export const en = {
   "ledger.reviewCount": "{count} items need review",
   "ledger.attentionCount": "{count} things may affect the final amount",
   "ledger.categoryAmount": "{category}, {amount}, {percentage} percent",
-  "ledger.amountDescription": "{scope} {approximate}{amount}",
-  "ledger.approximately": "approximately ",
+  "ledger.amountDescription": "{scope} {estimate}{amount}",
+  "ledger.estimatePrefix": "Estimated ",
   "ledger.unavailable": "unavailable",
   "ledger.estimatedCount": " · {count} estimated",
   "ledger.expenseDescription":
@@ -7032,8 +7032,8 @@ export const zhHans: Record<MessageKey, string> = {
   "ledger.reviewCount": "{count} 项需要审核",
   "ledger.attentionCount": "{count} 项可能影响最终金额",
   "ledger.categoryAmount": "{category}，{amount}，百分之 {percentage}",
-  "ledger.amountDescription": "{scope}{approximate}{amount}",
-  "ledger.approximately": "约",
+  "ledger.amountDescription": "{scope}{estimate}{amount}",
+  "ledger.estimatePrefix": "估算 ",
   "ledger.unavailable": "不可用",
   "ledger.estimatedCount": " · {count} 笔估算",
   "ledger.expenseDescription":

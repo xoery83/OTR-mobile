@@ -280,7 +280,7 @@ export function MyLedgerScreen() {
             <MoneyText
               variant="hero"
               style={styles.amount}
-              prefix="≈ "
+              prefix={t("ledger.estimatePrefix")}
               minor={spending.totalMinor}
               currency={spending.currency}
               scale={spending.scale}

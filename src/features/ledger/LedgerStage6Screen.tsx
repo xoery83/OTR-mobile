@@ -1004,8 +1004,8 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                               scope === "MINE"
                                 ? t("ledger.youSpent")
                                 : t("ledger.groupSpent"),
-                            approximate: projection?.estimatedCount
-                              ? t("ledger.approximately")
+                            estimate: projection?.estimatedCount
+                              ? t("ledger.estimatePrefix")
                               : "",
                             amount: summary
                               ? formatLedgerMoney(
@@ -1023,7 +1023,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                           }
                           currency={journey.settlementCurrency}
                           scale={journey.settlementScale}
-                          prefix={projection?.estimatedCount ? "≈ " : ""}
+                          prefix={projection?.estimatedCount ? t("ledger.estimatePrefix") : ""}
                         />
                         <Text maxFontSizeMultiplier={2} style={styles.meta}>
                           {summary?.expenseCount ?? 0} {t("ledger.valuedExpenses")}
@@ -1394,7 +1394,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                                       ? expense.componentMinor
                                       : expense.settlementMinor) === null &&
                                     projection?.estimateComponents.has(expense.id)
-                                      ? "≈ "
+                                      ? t("ledger.estimatePrefix")
                                       : ""
                                   }
                                 />
