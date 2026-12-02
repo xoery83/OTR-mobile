@@ -18,6 +18,7 @@ import { localImportDocumentId } from "../../domain/trip/universalImportIdentity
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import {
   openUniversalV3Review,
+  readUniversalV3ReviewExecution,
   applyUniversalV3Batch,
   planUniversalV3Review,
   planUniversalV3Batch,
@@ -27,6 +28,9 @@ import {
 
 const native = vi.hoisted(() => ({
   account: vi.fn(),
+  submission: vi.fn(),
+  retainTask: vi.fn(),
+  execution: vi.fn(),
   getTrip: vi.fn(),
   snapshot: vi.fn(),
   capabilities: vi.fn(),
@@ -35,6 +39,13 @@ const native = vi.hoisted(() => ({
   pending: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
   receipt: vi.fn(),
   retainedReceipt: vi.fn(),
+}));
+vi.mock("../repositories/importSubmissionRepository", () => ({
+  readImportSubmission: native.submission,
+  retainImportTaskObservation: native.retainTask,
+}));
+vi.mock("./universalCaptureConsumer", () => ({
+  openUniversalCaptureBackend: () => ({ readLocalFirstExecution: native.execution }),
 }));
 vi.mock("../auth/authRepository", () => ({ requireAdoptedUserId: native.account }));
 vi.mock("../auth/localTripAccess", () => ({
@@ -1471,4 +1482,31 @@ it("admits canonical date and time from the provider without asking for them aga
     title: "Pick-up", start_local_date: "2026-12-03", start_local_time: "16:00:00",
   });
   expect(plan(structuredClone(normalized)).commands[0].operationId).toBe(save.operationId);
+});
+
+it("rejects a wrong Results response if the original Task is bound mid-GET", async () => {
+  const f = fixture();
+  const a = { taskId: randomUUID(), state: "OUTCOME_UNKNOWN" };
+  const b = { taskId: randomUUID(), state: "REVIEW_READY", candidates: [] };
+  let submission: unknown = { analysisOwner: "LOCAL_FIRST" };
+  native.account.mockResolvedValue(f.model.batch.accountId);
+  native.submission.mockImplementation(async () => submission);
+  native.execution.mockImplementation(async () => {
+    submission = { analysisOwner: "LOCAL_FIRST", analysisTask: a };
+    return b;
+  });
+  await expect(readUniversalV3ReviewExecution(f.model)).rejects.toThrow("TASK_MISMATCH");
+});
+
+it("retains the first original Results Task only for an existing local submission", async () => {
+  const f = fixture();
+  const original = { taskId: randomUUID(), state: "REVIEW_READY", candidates: [] };
+  native.account.mockResolvedValue(f.model.batch.accountId);
+  native.execution.mockResolvedValue(original);
+  native.submission.mockResolvedValueOnce(null).mockResolvedValueOnce({ analysisOwner: "LOCAL_FIRST" });
+  native.retainTask.mockClear();
+  await expect(readUniversalV3ReviewExecution(f.model)).resolves.toEqual(original);
+  expect(native.retainTask).not.toHaveBeenCalled();
+  await expect(readUniversalV3ReviewExecution(f.model)).resolves.toEqual(original);
+  expect(native.retainTask).toHaveBeenCalledExactlyOnceWith(f.model, original, expect.any(Function));
 });

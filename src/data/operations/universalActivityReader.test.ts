@@ -14,12 +14,14 @@ const adapter = vi.hoisted(() => ({
   capability: vi.fn(),
   create: vi.fn(),
   readSubmission: vi.fn().mockResolvedValue(null),
+  retainTask: vi.fn(),
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: adapter.account }));
 vi.mock("../repositories/importSubmissionRepository", () => ({
   readImportSubmission: adapter.readSubmission,
+  retainImportTaskObservation: adapter.retainTask,
 }));
 vi.mock("../api/universalImportTransport", () => ({
   createUniversalImportTransport: () =>
@@ -582,26 +584,55 @@ it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AU
   },
 );
 
-it("keeps a pinned V3 history entry off the old reader and still reads the neighboring Legacy entry", async () => {
+it.each([false, true])("keeps the pinned V3 history separate from Legacy when the result is missing or mismatched (%s)", async (mismatch) => {
   const { readDefaultUniversalActivities } = await import("./universalActivityReader");
   const f = fixture();
   const [pinned, legacy] = f.jobs;
   adapter.account.mockResolvedValue(pinned.batch.accountId);
   adapter.context.mockReset().mockImplementation(f.context);
-  adapter.capability.mockReset().mockResolvedValue({
-    localFirst: false, existing: null, legacyEndpointMissing: true,
-  });
+  const taskId = randomUUID();
+  adapter.capability.mockReset().mockImplementation(async (_context, batchId) =>
+    mismatch && batchId === pinned.batch.batchId
+      ? { localFirst: true, existing: { state: "REVIEW_READY", taskId: randomUUID(), candidates: [] } }
+      : { localFirst: false, existing: null, legacyEndpointMissing: true });
   adapter.readSubmission.mockImplementation(async (job) =>
-    job === pinned ? { analysisOwner: "LOCAL_FIRST" } : null);
+    job === pinned ? { analysisOwner: "LOCAL_FIRST", analysisTask: { taskId, state: "OUTCOME_UNKNOWN" } } : null);
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
   try {
-    const observed = await readDefaultUniversalActivities(f.jobs, () => true, undefined, undefined, vi.fn());
+    const observeV3 = vi.fn();
+    const observed = await readDefaultUniversalActivities(f.jobs, () => true, undefined, undefined, observeV3);
+    expect(observeV3).not.toHaveBeenCalled();
     expect(Object.keys(observed)).toEqual([legacy.batch.batchId]);
     expect(adapter.context).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ accountId: legacy.batch.accountId }), legacy.batch.batchId,
     );
   } finally {
     adapter.readSubmission.mockReset().mockResolvedValue(null);
+    vi.unstubAllEnvs();
+  }
+});
+
+it("binds the first trusted Activity observation before it is exposed", async () => {
+  const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+  const [job] = fixture().jobs;
+  const observed = { state: "OUTCOME_UNKNOWN", taskId: randomUUID() };
+  let submission: Record<string, unknown> = { analysisOwner: "LOCAL_FIRST" };
+  adapter.account.mockResolvedValue(job.batch.accountId);
+  adapter.capability.mockResolvedValue({ localFirst: true, existing: observed });
+  adapter.readSubmission.mockImplementation(async () => submission);
+  adapter.retainTask.mockImplementation(async (_job, state) => {
+    submission = { ...submission, analysisTask: state };
+    return submission;
+  });
+  const observe = vi.fn();
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+  try {
+    await readDefaultUniversalActivities([job], () => true, undefined, undefined, observe);
+    expect(observe).toHaveBeenCalledOnce();
+    expect(submission.analysisTask).toEqual(observed);
+  } finally {
+    adapter.readSubmission.mockReset().mockResolvedValue(null);
+    adapter.retainTask.mockReset();
     vi.unstubAllEnvs();
   }
 });

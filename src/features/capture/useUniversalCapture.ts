@@ -8,7 +8,12 @@ import type {
 } from "@/data/api/universalImportContracts";
 
 import type { ApiClientError } from "@/data/api/client";
-import type { UniversalV3ExecutionStatus } from "@/data/api/universalV3Contracts";
+import {
+  matchesRetainedUniversalV3Task,
+  retainableUniversalV3Task,
+  type UniversalV3ExecutionStatus,
+  type UniversalV3RetainedTask,
+} from "@/data/api/universalV3Contracts";
 import {
   captureAccountRequestContext,
   type AccountRequestContext,
@@ -80,11 +85,14 @@ export function useUniversalCapture(
         context: AccountRequestContext;
         transport: UniversalCaptureBackend;
         accountId(): Promise<string>;
+        hasSubmission: boolean;
       }
     | false
     | null
   >(null);
   const localFirstState = useRef<UniversalV3ExecutionStatus | null>(null);
+  const originalTask = useRef<UniversalV3RetainedTask | undefined>(undefined);
+  const taskWriteUnconfirmed = useRef(false);
   const retainedLegacy = useRef(false);
   const consumer = useRef<ReturnType<typeof createUniversalCaptureConsumer> | null>(null);
   const scopeCurrent = () =>
@@ -103,6 +111,30 @@ export function useUniversalCapture(
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED === "true" &&
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_PDF_ENABLED === "true" &&
     process.env.EXPO_PUBLIC_OTR_UNIVERSAL_PNG_ENABLED === "true";
+  async function rememberOriginalTask(state: UniversalV3ExecutionStatus | null, hasSubmission: boolean) {
+    const observed = retainableUniversalV3Task(state);
+    if (!observed || !state) return;
+    if (hasSubmission) {
+      const { retainImportTaskObservation } =
+        await import("@/data/repositories/importSubmissionRepository");
+      try {
+        await retainImportTaskObservation(model, state, () => {
+          if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
+        });
+      } catch (error) {
+        if (current()) {
+          taskWriteUnconfirmed.current = true;
+          localFirstTransport.current = null;
+        }
+        throw error;
+      }
+    }
+    if (current()) {
+      originalTask.current = observed;
+      taskWriteUnconfirmed.current = false;
+    }
+  }
+
   async function run(execute: boolean) {
     if (!current() || (execute && !model.batch.context?.tripPrior?.id)) return;
     if (execute && (retainedLegacy.current ||
@@ -159,12 +191,13 @@ export function useUniversalCapture(
           });
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
+          const { readImportSubmission } =
+            await import("@/data/repositories/importSubmissionRepository");
+          const pinned = await readImportSubmission(model);
+          if (!current()) return;
+          originalTask.current ??= pinned?.analysisTask;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
-          if (!legacyTaskObserved && !capability.existing) {
-            const { readImportSubmission } =
-              await import("@/data/repositories/importSubmissionRepository");
-            const pinned = await readImportSubmission(model);
-            if (!current()) return;
+          if (!legacyTaskObserved && !capability.existing && !originalTask.current && !taskWriteUnconfirmed.current) {
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
               if (!localFirstEnabled || !capability.localFirst) {
                 setAnalysisPath("LOCAL_FIRST");
@@ -187,7 +220,7 @@ export function useUniversalCapture(
             }
           }
           const selected = !legacyTaskObserved &&
-            (Boolean(capability.existing) || (localFirstEnabled && capability.localFirst));
+            (Boolean(originalTask.current || taskWriteUnconfirmed.current || capability.existing) || (localFirstEnabled && capability.localFirst));
           // A modern server's closed admission is not legacy preparation authority.
           // Recheck the same Batch on a later action, while still reading existing legacy history.
           // If both routes now have retained state, keep the first bound Task read-only.
@@ -197,14 +230,16 @@ export function useUniversalCapture(
             legacyMode = "resumeExisting";
           if (legacyMode === "start")
             localFirstTransport.current = selected
-              ? { context, transport, accountId }
+              ? { context, transport, accountId, hasSubmission: !!pinned }
               : false;
           setAnalysisPath(
             selected ? "LOCAL_FIRST"
               : retainedLegacy.current ? "LEGACY_ORIGINAL"
               : legacyMode === "start" ? "LEGACY_START" : "LEGACY_READ",
           );
-          if (selected) {
+          if (selected && matchesRetainedUniversalV3Task(originalTask.current, capability.existing)) {
+            await rememberOriginalTask(capability.existing, !!pinned);
+            if (!current()) return;
             localFirstState.current = capability.existing;
             setLocalFirst(capability.existing);
           }
@@ -213,22 +248,19 @@ export function useUniversalCapture(
         if (v3) {
           const readOriginal = async () => {
             const state = await v3.transport.readLocalFirstExecution(v3.context, analysis);
-            const original = localFirstState.current;
-            if (original?.taskId && (
-              state?.taskId !== original.taskId ||
-              (original.state === "REVIEW_READY" && state.state !== "REVIEW_READY") ||
-              (original.state === "OUTCOME_UNKNOWN" &&
-                state.state !== "OUTCOME_UNKNOWN" && state.state !== "REVIEW_READY")
-            ))
+            if (!current()) return null;
+            if (!matchesRetainedUniversalV3Task(originalTask.current, state))
               throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
+            await rememberOriginalTask(state, v3.hasSubmission);
             return state;
           };
           let stageFailure: ApiClientError | undefined;
           let stage = localFirstState.current?.state;
-          if (execute && localFirstState.current?.taskId &&
-              (stage === "WAITING_INPUT" || stage === "NEEDS_ACTION")) {
+          if (execute && (originalTask.current || taskWriteUnconfirmed.current) &&
+              (!stage || stage === "WAITING_INPUT" || stage === "NEEDS_ACTION")) {
             const proof = await readOriginal();
             if (!current()) return;
+            if (taskWriteUnconfirmed.current) throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
             localFirstState.current = proof;
             setLocalFirst(proof);
             stage = proof?.state;

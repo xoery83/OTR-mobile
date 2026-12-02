@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   resumeExisting: vi.fn(),
   transport: vi.fn(),
   readSubmission: vi.fn(),
+  retainTask: vi.fn(),
   legacyContext: vi.fn(),
   stageV3: vi.fn(),
   consent: vi.fn(),
@@ -79,7 +80,10 @@ vi.mock("@/data/api/universalImportTransport", () => ({
     ...h.transport(...args),
   }),
 }));
-vi.mock("@/data/repositories/importSubmissionRepository", () => ({ readImportSubmission: h.readSubmission }));
+vi.mock("@/data/repositories/importSubmissionRepository", () => ({
+  readImportSubmission: h.readSubmission,
+  retainImportTaskObservation: h.retainTask,
+}));
 vi.mock("@/data/operations/universalV3Capture", () => ({
   stageLocalFirstCapture: h.stageV3,
 }));
@@ -152,6 +156,7 @@ beforeEach(() => {
   h.appStateListener = undefined;
   h.transport.mockReset();
   h.readSubmission.mockReset().mockResolvedValue(null);
+  h.retainTask.mockReset().mockResolvedValue(undefined);
   h.legacyContext.mockReset().mockRejectedValue(
     new ApiClientError("missing", "http", 404, "TASK_NOT_FOUND"),
   );
@@ -985,7 +990,7 @@ it("an exact fresh durable pin works on a V3-only deployment without probing clo
   expect(h.recover).not.toHaveBeenCalled();
 });
 
-it("uses the original existing V3 Task without reading local pins or Legacy", async () => {
+it("uses the original existing V3 Task without reading Legacy", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const state = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
   h.transport.mockReturnValue({
@@ -996,7 +1001,7 @@ it("uses the original existing V3 Task without reading local pins or Legacy", as
   await vi.advanceTimersByTimeAsync(0);
   expect(Harness().localFirst).toEqual(state);
   await Harness().start();
-  expect(h.readSubmission).not.toHaveBeenCalled();
+  expect(h.readSubmission).toHaveBeenCalledOnce();
   expect(h.legacyContext).not.toHaveBeenCalled();
   expect(h.recover).not.toHaveBeenCalled();
   expect(h.stageV3).not.toHaveBeenCalled();
@@ -1082,4 +1087,74 @@ it("only restages a known PROCESSING Task after its exact pre-attempt proof", as
   await Harness("pinned-original").recover();
   expect(Harness("pinned-original").localFirst).toEqual(result);
   expect(Harness("pinned-original").unavailable).toBe(true);
+});
+
+it("keeps an original UNKNOWN Task bound after cold remount and refuses a taskless compatibility response", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const analysisTask = { taskId: "original-v3-task", state: "OUTCOME_UNKNOWN" };
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", analysisTask });
+  const run = vi.fn().mockResolvedValue({ state: "NEEDS_ACTION" });
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: run,
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  const reopened = Harness("pinned-original");
+  expect(reopened.unavailable).toBe(true);
+  await reopened.start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(run.mock.calls.map(([, id]) => id)).toEqual(["pinned-original", "pinned-original"]);
+  const verified = { state: "REVIEW_READY", taskId: analysisTask.taskId, candidates: [] };
+  run.mockResolvedValue(verified);
+  await Harness("pinned-original").recover();
+  expect(Harness("pinned-original").localFirst).toEqual(verified);
+  expect(h.retainTask).toHaveBeenCalledWith(
+    expect.objectContaining({ batch: expect.objectContaining({ batchId: "pinned-original" }) }),
+    verified,
+    expect.any(Function),
+  );
+});
+
+it("rechecks the durable pin after another reader wins before local persistence", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const original = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  const other = { state: "PROCESSING", taskId: "other-v3-task" };
+  h.readSubmission.mockResolvedValueOnce({ analysisOwner: "LOCAL_FIRST" })
+    .mockResolvedValue({ analysisOwner: "LOCAL_FIRST", analysisTask: original });
+  h.retainTask.mockRejectedValueOnce(Error("IMPORT_SUBMISSION_TASK_MISMATCH"));
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: other }),
+    readLocalFirstExecution: vi.fn().mockResolvedValue(original),
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("pinned-original").unavailable).toBe(true);
+  await Harness("pinned-original").start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.readSubmission).toHaveBeenCalledTimes(2);
+  expect(Harness("pinned-original").localFirst).toEqual(original);
+});
+
+it("does not stage a taskless response when the first observation could not be written", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const original = { state: "OUTCOME_UNKNOWN", taskId: "original-v3-task" };
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST" });
+  h.retainTask.mockRejectedValueOnce(Error("IMPORT_SUBMISSION_WRITE"));
+  h.transport.mockReturnValue({
+    localFirstCapability: vi.fn()
+      .mockResolvedValueOnce({ localFirst: true, existing: original })
+      .mockResolvedValue({ localFirst: true, existing: null }),
+    readLocalFirstExecution: vi.fn()
+      .mockResolvedValueOnce({ state: "NEEDS_ACTION" })
+      .mockResolvedValue(original),
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  await Harness("pinned-original").start();
+  expect(Harness("pinned-original").unavailable).toBe(true);
+  await Harness("pinned-original").start();
+  expect(Harness("pinned-original").localFirst).toEqual(original);
+  expect(h.stageV3).not.toHaveBeenCalled();
 });

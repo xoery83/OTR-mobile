@@ -17,8 +17,9 @@
   Same-store Legacy and V3 Import ownership is fenced. Personal Payment
   retains the original first-dispatch bytes and uses the existing Ledger
   receipt endpoint. PR #89 is integrated in Main.
-  Shared DEV device acceptance, the exact Hh/Kk outcomes and the standalone
-  Legacy Import reader remain open. See
+  Shared DEV device acceptance on a new synthetic Trip and the standalone
+  Legacy Import reader remain open. Historical Hh/Kk repair is outside the
+  acceptance scope. See
   [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
 - Main PR #91 keeps consecutive P1/P6 saves local and records each exact
   predicted predecessor in the existing queue. A positive Core receipt for the
@@ -50,7 +51,11 @@
   expose the V3 capability. A missing or mismatched observation cannot
   replace a known V3 operation. A known processing Task can continue only
   after a current pre-attempt read binds that exact Task. Older clients
-  retain their existing execution response shape.
+  retain their existing execution response shape. The existing local
+  submission record retains an observed Task ID and whether its outcome
+  was unknown or published. Progress, Activity and Results enforce that
+  binding after restart. Historical batches without a submission record keep
+  their read path without acquiring a new submission.
 - The R23 Backend checks each advisory booking amount against one explicit
   currency and a supported numeric literal. It accepts unambiguous decimal
   and grouped values, and omits ambiguous or contradictory amounts without

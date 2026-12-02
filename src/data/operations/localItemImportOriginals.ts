@@ -1,5 +1,7 @@
+import { getAccountGeneration } from "../auth/accountGeneration";
 import { coreCanRead } from "../../domain/trip/tripCoreV2Mutation";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
+import { matchesRetainedUniversalV3Task, retainableUniversalV3Task } from "../api/universalV3Contracts";
 import {
   assertAccountRequestContext,
   type AccountRequestContext,
@@ -362,9 +364,20 @@ export async function localItemImportOriginals(
       const { createUniversalImportTransport } =
         await import("../api/universalImportTransport");
       const transport = createUniversalImportTransport(requireAdoptedUserId, { baseUrl });
+      const { readImportSubmission, retainImportTaskObservation } =
+        await import("../repositories/importSubmissionRepository");
       const capability = await transport.localFirstCapability(scope, batchId);
+      const submission = await readImportSubmission(model);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
-      const execution = capability.localFirst ? capability.existing : null;
+      const execution = capability.localFirst &&
+        matchesRetainedUniversalV3Task(submission?.analysisTask, capability.existing)
+        ? capability.existing : null;
+      if (submission && execution && retainableUniversalV3Task(execution)) {
+        await retainImportTaskObservation(model, execution, () => {
+          if (scope.generation !== getAccountGeneration()) throw Error("DOCUMENTS_SCOPE_MISMATCH");
+        });
+        await assertAccountRequestContext(scope, requireAdoptedUserId);
+      }
       if (execution?.state !== "REVIEW_READY") {
         const prior = new Set(previousResultIds);
         const snapshot = prior.size && execution ? await repository.acceptedSnapshot(scope) : null;
@@ -392,20 +405,15 @@ export async function localItemImportOriginals(
             import("../api/tripCoreV2Transport"),
             import("../repositories/tripCoreSha256"),
             import("@/domain/trip/tripCoreV2Commands"),
-            import("../repositories/importSubmissionRepository"),
           ])
             .then(async ([
               { planUniversalV3Batch },
               { createCoreV2Transport },
               { tripCoreSha256Hex },
               { coreCapabilitiesSchema },
-              { readImportSubmission },
             ]) => {
               const core = createCoreV2Transport(requireAdoptedUserId, tripCoreSha256Hex);
-              const [available, submission] = await Promise.all([
-                core.capabilities(scope),
-                readImportSubmission(model),
-              ]);
+              const available = await core.capabilities(scope);
               return {
                 planUniversalV3Batch,
                 capabilities: coreCapabilitiesSchema.parse(available),

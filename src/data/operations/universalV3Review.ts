@@ -22,8 +22,8 @@ import {
   universalP1Identity,
 } from "../../domain/trip/universalImportIdentity";
 import { getAccountGeneration } from "../auth/accountGeneration";
-import { captureAccountRequestContext } from "../auth/accountRequestContext";
-import { universalV3Candidate } from "../api/universalV3Contracts";
+import { assertAccountRequestContext, captureAccountRequestContext } from "../auth/accountRequestContext";
+import { matchesRetainedUniversalV3Task, retainableUniversalV3Task, universalV3Candidate } from "../api/universalV3Contracts";
 import { type CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 
 type Candidate = z.infer<typeof universalV3Candidate>;
@@ -1047,8 +1047,22 @@ export async function readUniversalV3ReviewExecution(model: CaptureJobReadModel)
   const { requireAdoptedUserId } = await import("../auth/authRepository");
   const { openUniversalCaptureBackend } = await import("./universalCaptureConsumer");
   const context = await captureAccountRequestContext(trip, requireAdoptedUserId);
-  return openUniversalCaptureBackend(requireAdoptedUserId).readLocalFirstExecution(
+  if (context.accountId !== model.batch.accountId) throw Error("IMPORT_SUBMISSION_SCOPE");
+  const { readImportSubmission, retainImportTaskObservation } =
+    await import("../repositories/importSubmissionRepository");
+  const execution = await openUniversalCaptureBackend(requireAdoptedUserId).readLocalFirstExecution(
     context,
     model.batch.batchId,
   );
+  const submission = await readImportSubmission(model);
+  await assertAccountRequestContext(context, requireAdoptedUserId);
+  if (!matchesRetainedUniversalV3Task(submission?.analysisTask, execution))
+    throw Error("IMPORT_SUBMISSION_TASK_MISMATCH");
+  if (submission && execution && retainableUniversalV3Task(execution)) {
+    await retainImportTaskObservation(model, execution, () => {
+      if (context.generation !== getAccountGeneration()) throw Error("IMPORT_SUBMISSION_SCOPE");
+    });
+    await assertAccountRequestContext(context, requireAdoptedUserId);
+  }
+  return execution;
 }

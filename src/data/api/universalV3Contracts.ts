@@ -136,6 +136,34 @@ export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
 ]);
 export type UniversalV3ExecutionStatus = z.infer<typeof universalV3ExecutionStatus>;
 
+export const universalV3RetainedTask = z.strictObject({
+  taskId: z.uuid(),
+  state: z.enum(["PROCESSING", "OUTCOME_UNKNOWN", "REVIEW_READY"]),
+});
+export type UniversalV3RetainedTask = z.infer<typeof universalV3RetainedTask>;
+
+export function matchesRetainedUniversalV3Task(
+  original: UniversalV3RetainedTask | undefined,
+  observed: UniversalV3ExecutionStatus | null,
+) {
+  if (!original) return true;
+  if (observed?.taskId !== original.taskId) return false;
+  if (original.state === "REVIEW_READY") return observed.state === "REVIEW_READY";
+  if (original.state === "OUTCOME_UNKNOWN")
+    return observed.state === "OUTCOME_UNKNOWN" || observed.state === "REVIEW_READY";
+  return true;
+}
+
+export function retainableUniversalV3Task(observed: UniversalV3ExecutionStatus | null): UniversalV3RetainedTask | undefined {
+  if (!observed?.taskId) return;
+  return {
+    taskId: observed.taskId,
+    state: observed.state === "REVIEW_READY" || observed.state === "OUTCOME_UNKNOWN"
+      ? observed.state
+      : "PROCESSING",
+  };
+}
+
 export const universalV3Capability = z.strictObject({
   localFirst: z.boolean(),
   existing: universalV3ExecutionStatus.nullable(),

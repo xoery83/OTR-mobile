@@ -4,6 +4,7 @@ import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission
 import {
   readImportSubmission,
   retainImportSubmission,
+  retainImportTaskObservation,
   updateImportSubmission,
   createScopedImportSubmissionReader,
 } from "./importSubmissionRepository";
@@ -391,4 +392,28 @@ it("retains a fresh first-path pin across reopen and never adds it to an old sub
     .rejects.toThrow("SCOPE");
   await expect(updateImportSubmission(historical, (prior) => ({ ...prior, analysisOwner: "LOCAL_FIRST" })))
     .rejects.toThrow("SCOPE");
+});
+
+it("keeps the original V3 Task and monotonic result across reopening and edits", async () => {
+  const m = model();
+  const taskId = randomUUID();
+  const processing = { taskId, state: "PROCESSING" } as const;
+  const unknown = { taskId, state: "OUTCOME_UNKNOWN" } as const;
+  const published = { taskId, state: "REVIEW_READY", candidates: [] } as const;
+  const current = () => {};
+  await expect(retainImportTaskObservation(m, processing, current)).rejects.toThrow("MISSING");
+  await retainImportSubmission(m, "LOCAL_FIRST");
+  await retainImportTaskObservation(m, processing, current);
+  await retainImportTaskObservation(structuredClone(m), unknown, current);
+  await expect(readImportSubmission(structuredClone(m))).resolves.toMatchObject({ analysisTask: unknown });
+  await expect(retainImportTaskObservation(m, { ...unknown, taskId: randomUUID() }, current))
+    .rejects.toThrow("TASK_MISMATCH");
+  await expect(retainImportTaskObservation(m, processing, current)).rejects.toThrow("TASK_MISMATCH");
+  await expect(updateImportSubmission(m, prior => ({ ...prior, analysisTask: undefined })))
+    .rejects.toThrow("SCOPE");
+  await retainImportTaskObservation(m, { ...published, candidates: [] }, current);
+  await expect(retainImportTaskObservation(m, unknown, current)).rejects.toThrow("TASK_MISMATCH");
+  await expect(readImportSubmission(structuredClone(m))).resolves.toMatchObject({
+    analysisTask: { taskId, state: "REVIEW_READY" },
+  });
 });
