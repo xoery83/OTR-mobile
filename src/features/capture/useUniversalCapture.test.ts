@@ -496,6 +496,39 @@ it.each([false, true])(
   },
 );
 
+it("keeps the failed status visible until a successful GET confirms the original Task is still processing", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const processing = { state: "PROCESSING", taskId: "original-task" } as const;
+  let finishRead!: () => void;
+  const read = vi.fn()
+    .mockResolvedValueOnce(processing)
+    .mockRejectedValueOnce(new ApiClientError("offline", "network"))
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      finishRead = () => resolve(processing);
+    }));
+  h.transport.mockReturnValueOnce({
+    localFirstCapability: async () => ({ localFirst: true, existing: processing }),
+    readLocalFirstExecution: read,
+  });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(processing);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(Harness("original-batch").unavailable).toBe(true);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(Harness("original-batch")).toMatchObject({
+    busy: true, unavailable: true, localFirst: processing,
+  });
+  finishRead();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch")).toMatchObject({
+    busy: false, unavailable: false, localFirst: processing,
+  });
+  expect(read.mock.calls.map(([, batchId]) => batchId)).toEqual(Array(3).fill("original-batch"));
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+});
+
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   for (const flag of ["CONTINUOUS", "PDF", "PNG"])

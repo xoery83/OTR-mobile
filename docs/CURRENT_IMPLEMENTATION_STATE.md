@@ -15,6 +15,10 @@
   the added Person, original Capture IDs and text digest in their respective
   partitions. The earlier mixed-adoption receipt and the separate original
   UNKNOWN adoption retain their existing outcomes.
+- Import progress keeps the last known waiting or unavailable state during
+  a status read. It animates recognition only when an owning result confirms
+  processing. Regression coverage keeps repeat reads on the original Batch
+  and confirms they never stage or start analysis.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

@@ -156,7 +156,7 @@ export function UniversalCaptureResults({
   }
   if (state.localFirstSelected === null) {
     if (!historical && isDevSyncTransport()) {
-      return <ImportProgressSteps completed={1} paused={state.unavailable} />;
+      return <ImportProgressSteps completed={1} paused={state.unavailable} waiting />;
     }
     return (
       <UiSection title={t("capture.activityStatus.activity")}>
@@ -185,7 +185,6 @@ export function UniversalCaptureResults({
           model={model}
           execution={state.localFirst}
           readOnly={state.localFirstReadOnly}
-          checkingStatus={state.busy}
           onDone={onDone}
           onHistoryChange={onHistoryChange}
           onOpenReview={onOpenReview}
@@ -229,7 +228,6 @@ export function UniversalV3Activity({
   model,
   execution,
   readOnly = false,
-  checkingStatus = false,
   unavailable,
   formatUnavailable,
   isCurrent,
@@ -247,7 +245,6 @@ export function UniversalV3Activity({
   model: CaptureJobReadModel;
   execution: UniversalV3ExecutionStatus | null;
   readOnly?: boolean;
-  checkingStatus?: boolean;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
   unavailable: boolean;
   formatUnavailable: boolean;
@@ -404,7 +401,6 @@ export function UniversalV3Activity({
       resultReady={!!result}
       steps={!readOnly}
       state={progressState}
-      checkingStatus={checkingStatus}
       statusUnavailable={unavailable || readUnavailable}
       results={savedResults}
       operations={resultOperations}

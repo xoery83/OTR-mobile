@@ -23,7 +23,6 @@ export function UniversalV3ResultPresentation({
   model,
   resultReady,
   steps = false,
-  checkingStatus = false,
   statusUnavailable = false,
   state,
   results,
@@ -45,7 +44,6 @@ export function UniversalV3ResultPresentation({
   model: CaptureJobReadModel;
   resultReady: boolean;
   steps?: boolean;
-  checkingStatus?: boolean;
   statusUnavailable?: boolean;
   state: ReturnType<
     typeof import("@/data/operations/universalV3Activity").projectUniversalV3Activity
@@ -103,7 +101,7 @@ export function UniversalV3ResultPresentation({
       {steps ? <ImportProgressSteps
         completed={state === "complete" ? 4 : state === "applying" || state === "association" || state === "confirmation" ? 3 : resultReady ? 2 : 1}
         paused={statusUnavailable || uncertain || needsReview || state === "confirmation" || state === "empty" || state === "attention"}
-        waiting={(state === "waiting" || state === "association") && !checkingStatus}
+        waiting={state === "waiting" || state === "association"}
       /> : null}
       {!stepsOnly ? <View
         style={[

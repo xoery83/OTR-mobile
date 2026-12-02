@@ -121,7 +121,6 @@ export function useUniversalCapture(
     setReading(!execute);
     running.current = true;
     setBusy(true);
-    setUnavailable(false);
     if (execute) setPhotoReviewRequired(false);
     setAttempted(true);
     try {
@@ -207,6 +206,10 @@ export function useUniversalCapture(
             (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")
           )
             throw stageFailure;
+          if (current()) {
+            setUnavailable(false);
+            setFormatUnavailable(false);
+          }
           return;
         }
       }
