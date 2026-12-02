@@ -296,6 +296,32 @@ describe("Ledger mutation sync kick", () => {
     }
   });
 
+  it.each(["Ledger", "Trip"])("keeps a later %s deadline when the other queue wakes first", async (queue) => {
+    vi.useFakeTimers();
+    try {
+      mocks.generalEnabled = true;
+      const later = queue === "Ledger" ? mocks.getQueueActivity : mocks.qaActivity;
+      const earlier = queue === "Ledger" ? mocks.qaActivity : mocks.getQueueActivity;
+      const start = Date.now();
+      later.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: start + 4_000 });
+      await runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(100);
+      later.mockRejectedValue(Error("Queue read unavailable"));
+      earlier.mockResolvedValueOnce({ actionableNow: 0, nextActionableAt: start + 2_000 });
+      scheduleOperationalReadRetry(null);
+      await vi.advanceTimersByTimeAsync(1_900);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the scheduled deadline through an early sync cycle without spinning at expiry", async () => {
     vi.useFakeTimers();
     try {

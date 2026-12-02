@@ -56,40 +56,31 @@ export async function setIntelligenceSchedulingAdapter(
     if (intelligenceScheduling === adapter) kickLedgerOperationalSync();
   }
 }
-async function scheduledQueueActivity() {
-  if (hasNativeTripQaScope()) return { ...await getNativeTripQaQueueActivity(), readFailed: false };
-  const general = isGeneralAccountCloudSyncEnabled();
-  const reads: Promise<{ actionableNow: number; nextActionableAt: number | null } | null>[] = [
-    getLedgerQueueActivity(),
-    (async () => (await isTripMetadataSyncEnabled())
-      ? getTripMetadataQueueActivity(await openDatabase(), await requireActiveUserId())
-      : null)(),
-  ];
-  if (general) reads.push(getNativeTripQaQueueActivity());
-  if (intelligenceScheduling && !general) reads.push(intelligenceScheduling.activity());
+type QueueName = "ledger" | "metadata" | "trip" | "intelligence";
+type QueueActivity = { actionableNow: number; nextActionableAt: number | null };
 
-  let actionableNow = 0;
-  let nextActionableAt: number | null = null;
-  let readFailed = false;
-  // Scheduling one queue must survive a failed read of a different queue.
-  for (const read of await Promise.allSettled(reads)) {
-    if (read.status === "rejected") {
-      readFailed = true;
-      continue;
-    }
-    if (!read.value) continue;
-    const activity = read.value;
-    actionableNow += activity.actionableNow;
-    if (activity.nextActionableAt !== null)
-      nextActionableAt = Math.min(nextActionableAt ?? Infinity, activity.nextActionableAt);
+async function scheduledQueueActivities() {
+  const reads: [QueueName, Promise<QueueActivity | null>][] = [];
+  if (hasNativeTripQaScope()) {
+    reads.push(["trip", getNativeTripQaQueueActivity()]);
+  } else {
+    const general = isGeneralAccountCloudSyncEnabled();
+    reads.push(["ledger", getLedgerQueueActivity()]);
+    reads.push(["metadata", (async () => (await isTripMetadataSyncEnabled())
+      ? getTripMetadataQueueActivity(await openDatabase(), await requireActiveUserId())
+      : null)()]);
+    if (general) reads.push(["trip", getNativeTripQaQueueActivity()]);
+    if (intelligenceScheduling && !general)
+      reads.push(["intelligence", intelligenceScheduling.activity()]);
   }
-  return { actionableNow, nextActionableAt, readFailed };
+  const settled = await Promise.allSettled(reads.map(([, read]) => read));
+  return reads.map(([queue], index) => ({ queue, read: settled[index] }));
 }
 
 let running: Promise<void> | null = null;
 let paused = false;
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
-let queueDeadline: { at: number; generation: number } | null = null;
+let queueDeadlines = new Map<QueueName, { at: number; generation: number }>();
 let workSignaledDuringRun = false;
 let queueScheduleVersion = 0;
 let readRetry: { at: number; generation: number; run(): Promise<unknown> } | null = null;
@@ -124,7 +115,7 @@ async function scheduleQueueWake() {
   const generation = getAccountGeneration();
   const version = ++queueScheduleVersion;
   try {
-    const activity = await scheduledQueueActivity();
+    const activities = await scheduledQueueActivities();
     if (
       paused ||
       generation !== getAccountGeneration() ||
@@ -132,24 +123,25 @@ async function scheduleQueueWake() {
     )
       return;
     const now = Date.now();
-    let queueDelay =
-      workSignaledDuringRun && activity.actionableNow > 0
-        ? 0
-        : activity.actionableNow > 0
-          ? Math.min(
-              60_000,
-              activity.nextActionableAt === null
-                ? 60_000
-                : Math.max(0, activity.nextActionableAt - now),
-            )
-          : activity.nextActionableAt !== null
-            ? Math.max(0, activity.nextActionableAt - now)
-            : null;
-    if (activity.readFailed && queueDeadline?.generation === generation) {
-      const retainedDelay = Math.max(0, queueDeadline.at - now);
-      queueDelay = queueDelay === null ? retainedDelay : Math.min(queueDelay, retainedDelay);
+    const deadlines = new Map<QueueName, { at: number; generation: number }>();
+    let queueDelay: number | null = null;
+    for (const { queue, read } of activities) {
+      let delay: number | null = null;
+      if (read.status === "rejected") {
+        // One queue's failed read cannot replace another queue's known deadline.
+        const previous = queueDeadlines.get(queue);
+        if (previous?.generation === generation) delay = Math.max(0, previous.at - now);
+      } else if (read.value) {
+        const { actionableNow, nextActionableAt } = read.value;
+        delay = nextActionableAt === null ? null : Math.max(0, nextActionableAt - now);
+        if (actionableNow > 0)
+          delay = workSignaledDuringRun ? 0 : Math.min(60_000, delay ?? 60_000);
+      }
+      if (delay === null) continue;
+      deadlines.set(queue, { at: now + delay, generation });
+      queueDelay = Math.min(queueDelay ?? Infinity, delay);
     }
-    queueDeadline = queueDelay === null ? null : { at: now + queueDelay, generation };
+    queueDeadlines = deadlines;
     if (readRetry?.generation !== generation) readRetry = null;
     const readDelay = readRetry ? Math.max(0, readRetry.at - now) : null;
     const delay =
@@ -233,7 +225,11 @@ export function runLedgerOperationalSync(
   if (!running) {
     queueScheduleVersion += 1;
     clearQueueTimer();
-    if (queueDeadline && queueDeadline.at <= Date.now()) queueDeadline = null;
+    const now = Date.now();
+    const generation = getAccountGeneration();
+    for (const [queue, deadline] of queueDeadlines) {
+      if (deadline.generation !== generation || deadline.at <= now) queueDeadlines.delete(queue);
+    }
     running = runOperationalCycle(input.origin ?? "NORMAL").finally(() => {
       running = null;
       void scheduleQueueWake();
@@ -359,7 +355,7 @@ export async function pauseLedgerOperationalSync() {
   paused = true;
   queueScheduleVersion += 1;
   clearQueueTimer();
-  queueDeadline = null;
+  queueDeadlines.clear();
   workSignaledDuringRun = false;
   readRetry = null;
   await running;
