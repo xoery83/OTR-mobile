@@ -31,6 +31,12 @@ flags. Historical recovery retains its original identifiers and contracts.
 
 ## People on a pending local Trip · 2 December 2026 NZDT
 
+The Guest Trip menu uses the existing local People authoring port. Build764
+added one synthetic traveler through the menu on the original local Trip and
+read back the same traveler after a cold launch. SQLite retained the original
+Trip create and one local Person create, both at zero dispatch attempts. Guest
+authoring keeps the registered account invitation and roster refresh separate.
+
 The local creator of a structured Trip can add travelers while the original
 Trip creation is still pending. The existing Person command retains its
 Account, Trip and parent create operation identifiers. Sync dispatch waits
