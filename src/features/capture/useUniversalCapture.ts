@@ -193,6 +193,7 @@ export function useUniversalCapture(
             try {
               await stageLocalFirstCapture(v3.context, model, {
                 ...v3,
+                resumeRetained: stage === "WAITING_INPUT",
                 assertCurrent: () => {
                   if (!current()) throw Error("UNIVERSAL_CAPTURE_STALE");
                 },

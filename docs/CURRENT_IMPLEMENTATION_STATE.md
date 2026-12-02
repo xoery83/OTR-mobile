@@ -82,6 +82,10 @@
   a replacement or run the synchronous legacy execute. Competing retained
   state keeps the previously bound Task read-only. Only an explicit
   older-router response retains the full legacy start path.
+- Continuing a partially uploaded Universal Import reads the original intake
+  and sends only the files it still lacks. Already-uploaded materials do not
+  block continuation if their local handles are temporarily unavailable.
+  The original manifest, timezone, and acceptance time stay pinned.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

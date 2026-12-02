@@ -594,6 +594,29 @@ it("keeps the failed status visible until a successful GET confirms the original
   expect(h.start).not.toHaveBeenCalled();
 });
 
+it("only an explicit continuation hands retained V3 intake back to the upload path", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const waiting = { state: "WAITING_INPUT", missingFiles: ["existing-file"] };
+  const read = vi.fn().mockResolvedValue(waiting);
+  const transport = {
+    localFirstCapability: vi.fn().mockResolvedValue({ localFirst: true, existing: waiting }),
+    readLocalFirstExecution: read,
+  };
+  h.transport.mockReturnValue(transport);
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  await Harness("original-batch").recover();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  await Harness("original-batch").start();
+  expect(h.stageV3).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ batch: expect.objectContaining({ batchId: "original-batch" }) }),
+    expect.objectContaining({ resumeRetained: true }),
+  );
+  expect(read.mock.calls.map(([, id]) => id)).toEqual(Array(3).fill("original-batch"));
+  expect(h.start).not.toHaveBeenCalled();
+});
+
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   for (const flag of ["CONTINUOUS", "PDF", "PNG"])

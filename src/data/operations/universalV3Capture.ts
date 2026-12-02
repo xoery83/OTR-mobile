@@ -22,6 +22,7 @@ export async function stageLocalFirstCapture(
   deps: {
     accountId(): Promise<string>;
     assertCurrent(): void;
+    resumeRetained?: boolean;
     transport: Pick<
       ReturnType<typeof createUniversalImportTransport>,
       "startLocalFirst" | "uploadLocalFirst" | "readLocalFirst"
@@ -42,11 +43,26 @@ export async function stageLocalFirstCapture(
     model.inputs.length > 5
   )
     throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
+  if (model.inputs.some((input) => input.state !== "ACCEPTED" || !input.captureId))
+    throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
+  const analysis = model.batch.batchId;
+  const retained = deps.resumeRetained
+    ? await deps.transport.readLocalFirst(context, analysis)
+    : null;
+  await current();
+  const missing = retained ? new Set(retained.missingFiles) : null;
+  const inputs = missing ? model.inputs.filter(({ id }) => missing.has(id)) : model.inputs;
+  if (retained && (
+    retained.analysisId !== analysis ||
+    retained.missingFiles.some((id) => !inputs.some((input) => input.id === id))
+  ))
+    throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
+  if (retained && !inputs.length) return retained;
+
   const inbox = await getDefaultLocalCaptureInboxRepository();
   const files: UniversalV3Manifest["files"] = [];
-  for (const input of model.inputs) {
-    if (input.state !== "ACCEPTED" || !input.captureId)
-      throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
+  for (const input of inputs) {
+    if (!input.captureId) throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
     const { capture, bytes } = await inbox.getForSourceHandoff(input.captureId);
     if (
       capture.accountId !== context.accountId ||
@@ -78,34 +94,40 @@ export async function stageLocalFirstCapture(
       }),
     );
   }
-  const requestTimeZone = universalV3Manifest.shape.requestTimeZone.safeParse(
-    Intl.DateTimeFormat().resolvedOptions().timeZone,
-  ).data;
-  const [input] = model.inputs;
-  const relativeDateInputId = requestTimeZone && model.inputs.length === 1 &&
-    input.kind === "TEXT" && input.acquisitionSource === "magic_input" && files[0].mediaType === "text/plain"
-    ? input.id
-    : undefined;
-  const manifest = universalV3Manifest.parse({
-    version: "otr.import.local-first/1",
-    tripId: context.tripId,
-    mode: "UNIVERSAL",
-    requestTimeZone,
-    relativeDateInputId,
-    files: files.filter(
-      (file, index) =>
-        files.findIndex((entry) => entry.documentId === file.documentId) === index,
-    ),
-  });
-  await current();
-  const analysis = model.batch.batchId;
-  const intake = await deps.transport.startLocalFirst(context, analysis, manifest);
-  for (const missing of intake.missingFiles) {
-    const file = manifest.files.find(({ fileId }) => missing === fileId);
+  let uploadFiles = files;
+  let missingFiles = retained?.missingFiles;
+  if (!missingFiles) {
+    const requestTimeZone = universalV3Manifest.shape.requestTimeZone.safeParse(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ).data;
+    const [input] = model.inputs;
+    const relativeDateInputId = requestTimeZone && model.inputs.length === 1 &&
+      input.kind === "TEXT" && input.acquisitionSource === "magic_input" && files[0].mediaType === "text/plain"
+      ? input.id
+      : undefined;
+    const manifest = universalV3Manifest.parse({
+      version: "otr.import.local-first/1",
+      tripId: context.tripId,
+      mode: "UNIVERSAL",
+      requestTimeZone,
+      relativeDateInputId,
+      files: files.filter(
+        (file, index) =>
+          files.findIndex((entry) => entry.documentId === file.documentId) === index,
+      ),
+    });
+    await current();
+    const intake = await deps.transport.startLocalFirst(context, analysis, manifest);
+    missingFiles = intake.missingFiles;
+    uploadFiles = manifest.files;
+  }
+  for (const fileId of new Set(missingFiles)) {
+    const file = uploadFiles.find((entry) => entry.fileId === fileId);
     if (!file) throw Error("UNIVERSAL_V3_CAPTURE_SCOPE");
     await current();
     const bytes = await readImportOriginal(context.accountId, file.sha256, file.length);
     if (!bytes) throw Error("UNIVERSAL_V3_CAPTURE_PENDING");
+    await current();
     await deps.transport.uploadLocalFirst(context, analysis, file.fileId, bytes);
   }
   await current();
