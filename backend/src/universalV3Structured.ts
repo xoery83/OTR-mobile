@@ -82,7 +82,7 @@ type Fact = z.infer<typeof fact>;
 const canonicalClock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const numericClock = /^(\d{1,2}):(\d{2})(?:[\p{Zs}\t]*([ap])\.?m\.?)?$/iu;
 const bareNumericClock = /^\d{1,2}:\d{2}$/;
-const followingMeridiem = /^[\p{Zs}\t]*[ap]\.?m\.?(?![\p{L}\p{N}])/iu;
+const followingMeridiem = /^[\p{Zs}\t]*[ap]\.?m(?![\p{Script=Latin}\p{N}])/iu;
 
 function supportsValue(
   { value, evidence, dateBasis }: Fact,
@@ -154,7 +154,8 @@ function supportsValue(
   if (dateBasis) return false;
   if (format === "time") {
     if (!canonicalClock.test(value)) return false;
-    const literal = numericClock.exec(quote.normalize("NFKC"));
+    const quotedClock = quote.normalize("NFKC").trim().replace(/^\p{P}+|\p{P}+$/gu, "").trim();
+    const literal = numericClock.exec(quotedClock);
     if (!literal) return true;
     const [, quotedHour, minute, meridiem] = literal;
     const hour = Number(quotedHour);
