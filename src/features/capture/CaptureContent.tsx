@@ -129,7 +129,6 @@ export function CaptureContent({
   >(null);
   const [reopening, setReopening] = useState(!!jobId);
   const [activity, setActivity] = useState(false);
-  const [resultsJob, setResultsJob] = useState<string>();
   const [resultDocument, setResultDocument] = useState<{
     tripId: string;
     itemId: string;
@@ -559,7 +558,6 @@ export function CaptureContent({
             isBatchCurrent,
           });
         } : undefined}
-        onResultsReady={(ready) => setResultsJob(ready ? model?.batch.jobId : undefined)}
         activityPositionsRef={positionsRef}
         onReturnToTrip={onReturnToTrip && ((...args) => {
           if (historyCurrent()) onReturnToTrip(...args);
@@ -605,6 +603,7 @@ export function CaptureContent({
         embedded={embeddedComposer}
         hosted={hostedComposer}
         onParentBack={hostedChild ? hide : undefined}
+        compactProgress={attempted && !activity && !documents && !resultDocument}
         fixedHeight={reopening && !attempted && !activity && !documents && !resultDocument}
         visible={!reviewJob || historyBlocked}
         onDismiss={() => {
@@ -774,11 +773,9 @@ export function CaptureContent({
               ? t(
                   activity
                     ? "capture.progress.activeImports"
-                    : model?.batch.jobId === resultsJob
-                      ? "capture.ux.resultsTitle"
-                      : reopening && !attempted
-                        ? "capture.history.details"
-                        : "capture.progress.title",
+                    : reopening && !attempted
+                      ? "capture.history.details"
+                      : "capture.progress.title",
                 )
               : undefined
         }

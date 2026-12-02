@@ -13,18 +13,20 @@ Beta/TestFlight remains NO GO.
 
 ## Import single-plan review · 2 December 2026 NZDT
 
-- The iPhone example recognized the activity and 17:00 but required its
-  start date. The Review row showed a retained answer awaiting final
-  confirmation. The date answer alone provided no itinerary-save receipt.
-- Candidate: keep the Updates row available during same-scope refresh,
-  show recognized plans while checking Review, and provide the existing
-  Add plans action after saving the answer. The final action uses the
-  original batch and existing Core admission and readback. For a single
-  text activity, suggest a Chinese short date only when the retained
-  source and trip range yield one valid day. The suggestion remains
-  editable and requires confirmation.
-- Native timing, exit/reopen, and the original activity's save/readback
-  remain pending device verification.
+- PR #78 merged at Main `88d829c`. The Import follow-up remains on
+  the separate iPhone candidate pending native acceptance.
+- Shared DEV V3 submits text to DeepSeek. The service validates draft
+  `items` and publishes source-bound candidates. OTR normalizes explicit
+  civil date/time fields at local admission. A missing year can use the
+  trip window only for the exact single bound text activity with one
+  valid day and an explicit confirmation. No raw provider response was
+  inspected for the iPhone example.
+- The live progress panel stays compact and shows four milestones tied to
+  actual receipt, analysis, review and save evidence. Manual date entry
+  opens its own calendar with confirmation. A sole eligible review item
+  offers Add to trip directly, preserving the existing intent and
+  operation identity. The actual saved itinerary and visual behavior
+  still need native readback.
 
 ## Import live speech language and text selection · 2 December 2026 NZDT
 

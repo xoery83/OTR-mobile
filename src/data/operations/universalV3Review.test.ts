@@ -1,3 +1,4 @@
+import { normalizeImportCivilDate, normalizeImportCivilTime } from "@/domain/capture/importCivilFacts";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
@@ -35,11 +36,13 @@ const native = vi.hoisted(() => ({
   pending: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
   receipt: vi.fn(),
   retainedReceipt: vi.fn(),
+  readOriginal: vi.fn(),
 }));
 vi.mock("../auth/authRepository", () => ({ requireAdoptedUserId: native.account }));
 vi.mock("../auth/localTripAccess", () => ({
   readLocalTripRepository: async () => ({ getTrip: native.getTrip }),
 }));
+vi.mock("../files/importOriginalFileStore", () => ({ readImportOriginal: native.readOriginal }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: async () => ({}) }));
 vi.mock("../api/tripCoreV2Transport", () => ({
   createCoreV2Transport: () => ({
@@ -1298,4 +1301,85 @@ it("UX-C2 P5 requires its actual transport endpoint dates rather than accepting 
   expect(keys).toContain("origin.local_date");
   expect(keys).toContain("destination.local_date");
   expect(keys).toContain("origin.place_label");
+});
+
+it("admits the recognized Chinese clock as an exact civil time after choosing a date", async () => {
+  const { completeUniversalV3RequiredFields } = await import("./universalV3Review");
+  const f = fixture();
+  const candidate = completeUniversalV3RequiredFields({
+    ...f.candidate,
+    fields: { "activity.name": "接人", "activity.time": "下午 4 点" },
+  }, { "schedule.start.local_date": "2026-12-03" });
+  const plan = planUniversalV3Review({
+    ...f, candidate, snapshot: f.snapshot(), decision: { action: "NEW" },
+  });
+  const graph = applyCoreCommand(emptyCoreGraph(), plan.commands[0], f.actor, stamp).graph;
+  expect(graph.itinerary_events[0]).toMatchObject({
+    title: "接人", start_local_date: "2026-12-03", start_local_time: "16:00:00",
+  });
+});
+
+it.each([
+  ["2026-12-03", "2026-12-03"],
+  ["2026年12月3日", "2026-12-03"],
+  ["２０２６年１２月３日", "2026-12-03"],
+  ["2026/12/3", "2026-12-03"],
+  ["2026.12.3", "2026-12-03"],
+  ["Dec 3, 2026", "2026-12-03"],
+  ["03/12/2026", undefined],
+  ["12月3日", undefined],
+  ["2026-02-29", undefined],
+  ["2026-12-03T16:00:00Z", undefined],
+])("normalizes a provider date field without guessing the year or format: %s", (input, expected) => {
+  expect(normalizeImportCivilDate(input)).toBe(expected);
+});
+
+it.each([
+  ["下午 4 点", "16:00"],
+  ["下午四點半", "16:30"],
+  ["晚上7點15分", "19:15"],
+  ["凌晨十二点", "00:00"],
+  ["中午12点", "12:00"],
+  ["7:05", "07:05"],
+  ["4:15 PM", "16:15"],
+  ["12 AM", "00:00"],
+  ["16:00:30.125", "16:00:30.125"],
+  ["4点", "4点"],
+  ["25:00", "25:00"],
+  ["4:00 PST", "4:00 PST"],
+])("normalizes a provider time field without guessing ambiguous civil time: %s", (input, expected) => {
+  expect(normalizeImportCivilTime(input)).toBe(expected);
+});
+
+it("uses the bound original and trip date, then freezes it only at explicit confirmation", async () => {
+  const { confirmedReviewRows, prepareUniversalV3ReviewCandidates } =
+    await import("./prepareUniversalV3ReviewCandidates");
+  const f = fixture();
+  const candidate = { ...f.candidate, fields: { "activity.name": "接人", "activity.time": "下午 4 点" } };
+  const model = { ...f.model, inputs: [{ ...f.model.inputs[0], kind: "TEXT" as const }] };
+  const trip = { startDate: "2026-11-26", endDate: "2026-12-03" };
+  native.account.mockResolvedValue(f.actor.accountId);
+  native.getTrip.mockResolvedValue(trip);
+  native.readOriginal.mockResolvedValue(new TextEncoder().encode("添加计划，12月3日，下午 4 点接人"));
+  const [prepared] = await prepareUniversalV3ReviewCandidates(model, [candidate], () => true);
+  expect(prepared.candidateId).toBe(candidate.candidateId);
+  expect(universalV3ReviewFields(prepared)).toMatchObject({ start: "2026-12-03", startTime: "16:00" });
+  expect(universalV3ReviewFields(candidate).start).toBeUndefined();
+  const [row] = planUniversalV3Batch({
+    ...f, model, candidates: [prepared], snapshot: f.snapshot(),
+    capabilities: { ...f.capabilities, enabledAdmissionModes: ["MANUAL", "IMPORT"] },
+  });
+  expect(row.decision).toEqual({ action: "NEW" });
+  const prior = { version: 2 as const, accountId: f.actor.accountId, tripId: f.actor.tripId, batchId: model.batch.batchId,
+    confirmBeforeSave: true, confirmed: false, resolutions: {} };
+  expect(confirmedReviewRows(prior, [row])).toMatchObject({
+    confirmed: true, resolutions: {
+      [candidate.candidateId]: { candidate: prepared, decision: { action: "NEW" } },
+    },
+  });
+  expect(prior).toMatchObject({ confirmed: false, resolutions: {} });
+  native.readOriginal.mockClear();
+  const anotherDocument = { ...candidate, documentIds: [randomUUID()] };
+  expect(await prepareUniversalV3ReviewCandidates(model, [anotherDocument], () => true)).toEqual([anotherDocument]);
+  expect(native.readOriginal).not.toHaveBeenCalled();
 });

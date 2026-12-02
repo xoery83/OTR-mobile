@@ -6,7 +6,7 @@ import { reopenDefaultCaptureJob } from "@/data/operations/defaultCaptureSubmiss
 import { ImportExceptionReviewScreen, ImportExceptionReviewContent } from "./ImportExceptionReviewScreen";
 import { ImportReviewDraftContext, type ImportReviewDraft } from "./importReviewDraft";
 import { setUiLocale, t } from "@/ui/locale";
-import { suggestChineseActivityDate } from "@/domain/capture/importShortDate";
+import { suggestChineseActivityDate } from "@/domain/capture/importCivilFacts";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import {
   completeUniversalV3RequiredFields,
@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   inputs: [] as any[],
   scrolls: [] as any[],
   effects: [] as (() => void | (() => void))[],
+  calendars: [] as any[],
+  overlays: [] as any[],
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -73,7 +75,7 @@ vi.mock("@/ui/forms", () => ({
     h.buttons.push(p);
     return createElement("button", {}, p.label);
   },
-  UiDatePicker: () => null,
+  UiDatePicker: (props: any) => { h.calendars.push(props); return null; },
   UiTextInput: (p: any) => {
     h.inputs.push(p);
     return createElement("input", {});
@@ -92,6 +94,12 @@ vi.mock("@/data/auth/authRepository", () => ({ requireAdoptedUserId: vi.fn() }))
 vi.mock("@/data/repositories/importSubmissionRepository", () => ({
   readImportSubmission: vi.fn(),
   updateImportSubmission: vi.fn(),
+}));
+vi.mock("@/components/SheetActionOverlay", () => ({
+  SheetActionOverlay: (props: any) => {
+    h.overlays.push(props);
+    return createElement("aside", {}, props.children);
+  },
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: ({ children, onBack }: { children: React.ReactNode; onBack?: () => void }) =>
@@ -301,32 +309,33 @@ it("forwards the hosted Batch draft scope to the Review editor", () => {
   expect(drafts.has("original-batch")).toBe(true);
 });
 
-it("prefills the short Chinese date but requires saving details and a separate explicit add", async () => {
+it("keeps calendar changes in the popup until confirmed and offers one explicit Add for a single missing date", async () => {
   const p = fixture();
+  p.rows = [p.rows[0]];
   p.intent.confirmed = false;
-  const date = suggestChineseActivityDate("12.3下午5点去接人", "2026-11-26", "2026-12-03");
-  expect(date).toBe("2026-12-03");
-  const candidate = p.rows[0].candidate;
-  const onAddPlans = vi.fn(async () => {});
-  const props = { ...p, dateSuggestion: { id: candidate.candidateId, date: date! }, onAddPlans };
-  render(props);
+  p.rows[0].candidate.fields = { ...p.rows[0].candidate.fields, "activity.time": "下午 4 点" } as typeof p.rows[0]["candidate"]["fields"];
+  h.overlays = [];
+  h.calendars = [];
+  render(p);
   button(t("capture.review.question.missing") + ", Museum 1").onPress();
-  expect(render(props)).toContain(t("capture.review.suggestedDate"));
+  render(p);
+  expect(button(t("capture.admission.confirmBatch")).disabled).toBe(true);
+  button(t("capture.review.chooseDate")).onPress();
+  render(p);
+  h.calendars.at(-1).onChange(undefined, new Date(2026, 11, 3, 12));
+  render(p);
+  expect(h.inputs[0].value).toBe("");
+  h.overlays.at(-1).action.onPress();
+  render(p);
   expect(h.inputs[0].value).toBe("2026-12-03");
-  expect(button(t("capture.admission.confirmBatch"))).toBeUndefined();
-  p.onConfirm.mockImplementation(async (amended, decision, manual, durable) => {
-    p.intent.resolutions[amended.candidateId] = { candidate: amended, decision, manual };
-    durable();
-  });
-  button(t("capture.review.saveDetails")).onPress();
-  await vi.waitFor(() => expect(p.onConfirm).toHaveBeenCalledOnce());
-  expect(onAddPlans).not.toHaveBeenCalled();
-  expect(p.intent.resolutions[candidate.candidateId]).toMatchObject({
-    manual: true, candidate: { fields: { "schedule.start.local_date": "2026-12-03" } },
-  });
-  expect(render(props)).toContain(t("capture.review.status.confirmation"));
-  button(t("capture.admission.confirmBatch")).onPress();
-  expect(onAddPlans).toHaveBeenCalledOnce();
+  const add = button(t("capture.admission.confirmBatch"));
+  expect(add.disabled).toBe(false);
+  expect(p.onConfirm).not.toHaveBeenCalled();
+  add.onPress();
+  await vi.waitFor(() => expect(p.onConfirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ fields: expect.objectContaining({ "schedule.start.local_date": "2026-12-03" }) }),
+    { action: "NEW" }, true, expect.any(Function), true,
+  ));
 });
 
 it("keeps ambiguous, invalid, out-of-trip and non-date decimal text unfilled", () => {
@@ -340,6 +349,7 @@ it("keeps ambiguous, invalid, out-of-trip and non-date decimal text unfilled", (
   }
   expect(suggestChineseActivityDate("12月3日下午五点接人", "2025-12-03", "2026-12-03")).toBeUndefined();
   expect(suggestChineseActivityDate("12月3日下午五点接人", "2026-11-26", "2026-12-03")).toBe("2026-12-03");
+  expect(suggestChineseActivityDate("帮我添加一个日程，12月3日，下午4点接人", "2026-11-26", "2026-12-03")).toBe("2026-12-03");
 });
 
 it("shows real recognized details while checking review without reporting zero remaining", () => {

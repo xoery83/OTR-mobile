@@ -1,3 +1,4 @@
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -47,7 +48,7 @@ import {
   updateImportSubmission,
   type ImportSubmission,
 } from "@/data/repositories/importSubmissionRepository";
-import { suggestChineseActivityDate } from "@/domain/capture/importShortDate";
+import { confirmedReviewRows, prepareUniversalV3ReviewCandidates } from "@/data/operations/prepareUniversalV3ReviewCandidates";
 import { verifyUtf8TextFile } from "@/domain/capture/utf8TextFile";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
@@ -72,7 +73,6 @@ export function ImportExceptionReviewScreen({
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();
   const [model, setModel] = useState<CaptureJobReadModel>();
   const [recognized, setRecognized] = useState<Candidate[]>([]);
-  const [dateSuggestion, setDateSuggestion] = useState<{ id: string; date: string }>();
   const [owner, setOwner] = useState<Owner>();
   const [rows, setRows] = useState<V3AdmissionRow[]>([]);
   const [intent, setIntent] = useState<ImportSubmission | null>(null);
@@ -115,15 +115,17 @@ export function ImportExceptionReviewScreen({
         setModel(batch);
         setRecognized(state.candidates);
         setUnavailable(false);
-        void readShortDateSuggestion(batch, state.candidates).then((suggestion) => {
-          if (active && current()) setDateSuggestion(suggestion);
-        }).catch(() => {});
+        const candidates = submission && !submission.confirmed
+          ? await prepareUniversalV3ReviewCandidates(batch, state.candidates, () => active && current())
+          : state.candidates;
+        if (!active || !current()) return;
+        setRecognized(candidates);
 
         const review = await openUniversalV3Review(
           batch,
           submission ? "IMPORT" : "MANUAL",
         );
-        const plan = review.batch(state.candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
+        const plan = review.batch(candidates, submission?.version === 2 ? "CANDIDATE" : undefined);
         const unknown = await readV3UnknownCandidates(
           batch,
           plan.flatMap((row) => row.members),
@@ -180,6 +182,7 @@ export function ImportExceptionReviewScreen({
     decision: UniversalV3Decision,
     manual: boolean,
     durable: () => void,
+    addToTrip = false,
   ) => {
     if (!model || !owner || !current()) return;
     const id = candidate.candidateId;
@@ -189,6 +192,7 @@ export function ImportExceptionReviewScreen({
     try {
       const record = await updateImportSubmission(model, (prior) => ({
         ...prior,
+        confirmed: prior.confirmed || addToTrip,
         resolutions: {
           ...prior.resolutions,
           [id]: {
@@ -240,7 +244,7 @@ export function ImportExceptionReviewScreen({
       if (!current()) return;
       const record = await updateImportSubmission(model, (prior) => {
         if (!current()) throw Error("IMPORT_REVIEW_CONTEXT");
-        return { ...prior, confirmed: true };
+        return confirmedReviewRows(prior, rows);
       });
       confirmed = true;
       if (!current()) return;
@@ -263,7 +267,6 @@ export function ImportExceptionReviewScreen({
       <ImportExceptionReviewContent
         model={model}
         recognized={recognized}
-        dateSuggestion={dateSuggestion}
         draftKey={draftKey}
         owner={owner}
         rows={rows}
@@ -298,39 +301,10 @@ export function ImportExceptionReviewScreen({
   );
 }
 
-async function readShortDateSuggestion(model: CaptureJobReadModel, candidates: Candidate[]) {
-  const [candidate] = candidates;
-  const [input] = model.inputs;
-  const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId;
-  const accountId = model.batch.accountId;
-  if (
-    candidates.length !== 1 || candidate.kind !== "P1" ||
-    model.inputs.length !== 1 || input.kind !== "TEXT" ||
-    !tripId || !input.contentSha256 || !input.contentByteCount ||
-    candidate.documentIds.length !== 1 ||
-    candidate.documentIds[0] !== localImportDocumentId(accountId, tripId, input.contentSha256) ||
-    !universalV3MissingFields(candidate).some((field) => field.key === "schedule.start.local_date")
-  ) return;
-  if (await requireAdoptedUserId() !== accountId) return;
-  const [{ readLocalTripRepository }, { readImportOriginal }] = await Promise.all([
-    import("@/data/auth/localTripAccess"),
-    import("@/data/files/importOriginalFileStore"),
-  ]);
-  const [trip, bytes] = await Promise.all([
-    readLocalTripRepository().then((repository) => repository.getTrip(tripId)),
-    readImportOriginal(accountId, input.contentSha256, input.contentByteCount),
-  ]);
-  if (!trip?.startDate || !trip.endDate || !bytes) return;
-  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  const date = suggestChineseActivityDate(text, trip.startDate, trip.endDate);
-  if (date) return { id: candidate.candidateId, date };
-}
-
 // The normal route and isolated UI checks share this view; no separate Review engine.
 export function ImportExceptionReviewContent({
   model,
   recognized = [],
-  dateSuggestion,
   draftKey,
   owner,
   rows,
@@ -344,7 +318,6 @@ export function ImportExceptionReviewContent({
 }: {
   model?: CaptureJobReadModel;
   recognized?: Candidate[];
-  dateSuggestion?: { id: string; date: string };
   onAddPlans?(): Promise<void>;
   adding?: boolean;
   draftKey?: string;
@@ -362,6 +335,7 @@ export function ImportExceptionReviewContent({
     decision: UniversalV3Decision,
     manual: boolean,
     durable: () => void,
+    addToTrip?: boolean,
   ): Promise<void>;
 }) {
   useUiLocale();
@@ -376,7 +350,7 @@ export function ImportExceptionReviewContent({
   useLayoutEffect(() => {
     if (draftKey && isCurrent()) drafts?.set(draftKey, { expanded, source, values, choices });
   }, [drafts, draftKey, expanded, source, values, choices, isCurrent]);
-  const [calendar, setCalendar] = useState<string>();
+  const [calendar, setCalendar] = useState<{ id: string; key: string; date: Date }>();
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [originalUnavailable, setOriginalUnavailable] = useState(false);
@@ -505,7 +479,10 @@ export function ImportExceptionReviewContent({
             </UiText>
           ) : null}
           {!intent?.confirmed && onAddPlans &&
-          exceptions.some((row) => statusFor(row) === "confirmation") ? (
+          rows.some((row) =>
+            statusFor(row) === "confirmation" ||
+            (row.decision && statuses[row.candidate.candidateId] === "UNCONFIRMED"),
+          ) ? (
             <UiButton
               label={t("capture.admission.confirmBatch")}
               disabled={busy || adding}
@@ -525,10 +502,7 @@ export function ImportExceptionReviewContent({
             const original = row.candidate;
             const candidate = saved?.candidate ?? original;
             const missing = universalV3MissingFields(original);
-            const suggested = !saved && dateSuggestion?.id === id ? dateSuggestion.date : undefined;
-            const answers = suggested
-              ? { "schedule.start.local_date": suggested, ...values[id] }
-              : values[id] ?? {};
+            const answers = values[id] ?? {};
             let amended = candidate,
               valid = true;
             try {
@@ -547,8 +521,7 @@ export function ImportExceptionReviewContent({
             const manual =
               !!saved?.manual || Object.values(answers).some((value) => !!value.trim());
             const validNew = valid && owner?.actions(amended, manual).NEW;
-            const choice = choices[id] ?? saved?.decision ??
-              (suggested ? universalV3NewDecision : undefined);
+            const choice = choices[id] ?? saved?.decision;
             const fields = universalV3ReviewFields(amended);
             const family = manualItineraryTypes.find(
               (type) => type.id === candidate.kind,
@@ -557,6 +530,7 @@ export function ImportExceptionReviewContent({
               status,
             );
             const editable = status === "unanswered" || status === "confirmation";
+            const addToTrip = !!intent && !intent.confirmed && rows.length === 1;
             const question = t(`capture.review.question.${row.reason ?? "conflict"}`);
             const targets = owner?.targets(candidate) ?? [];
             return (
@@ -672,9 +646,6 @@ export function ImportExceptionReviewContent({
                         .filter(Boolean)
                         .join(" · ")}
                     </UiText>
-                    {editable && suggested && !values[id]?.["schedule.start.local_date"] ? (
-                      <UiText style={styles.meta}>{t("capture.review.suggestedDate")}</UiText>
-                    ) : null}
                     {editable && missing.length ? (
                       <>
                         {missing.map((field) => (
@@ -711,44 +682,17 @@ export function ImportExceptionReviewContent({
                                 variant="text"
                                 label={t("capture.review.chooseDate")}
                                 onPress={() =>
-                                  setCalendar(
-                                    calendar === field.key ? undefined : field.key,
-                                  )
+                                  setCalendar({
+                                    id, key: field.key,
+                                    date: new Date(
+                                      fields.start && field.key === "schedule.start.local_date"
+                                        ? fields.start + "T12:00:00"
+                                        : /^\d{4}-\d{2}-\d{2}$/.test(answers[field.key] ?? "")
+                                          ? answers[field.key] + "T12:00:00"
+                                          : Date.now(),
+                                    ),
+                                  })
                                 }
-                              />
-                            ) : null}
-                            {calendar === field.key ? (
-                              <UiDatePicker
-                                mode="date"
-                                display="inline"
-                                value={
-                                  new Date(
-                                    /^\d{4}-\d{2}-\d{2}$/.test(answers[field.key] ?? "")
-                                      ? answers[field.key] + "T12:00:00"
-                                      : Date.now(),
-                                  )
-                                }
-                                onChange={(_event, selectedDate) => {
-                                  if (selectedDate) {
-                                    const value = [
-                                      selectedDate.getFullYear(),
-                                      String(selectedDate.getMonth() + 1).padStart(
-                                        2,
-                                        "0",
-                                      ),
-                                      String(selectedDate.getDate()).padStart(2, "0"),
-                                    ].join("-");
-                                    setValues((prior) => ({
-                                      ...prior,
-                                      [id]: { ...prior[id], [field.key]: value },
-                                    }));
-                                    setChoices((prior) => ({
-                                      ...prior,
-                                      [id]: universalV3NewDecision,
-                                    }));
-                                    setCalendar(undefined);
-                                  }
-                                }}
                               />
                             ) : null}
                           </View>
@@ -809,13 +753,18 @@ export function ImportExceptionReviewContent({
                             )}
                           </UiText>
                         ) : null}
+                        {valid && choice?.action === "NEW" && !validNew ? (
+                          <UiText style={styles.warning}>{t("capture.review.cannotAddDetails")}</UiText>
+                        ) : null}
                         {saveError ? (
                           <UiText style={styles.warning}>
                             {t("capture.review.notSaved")}
                           </UiText>
                         ) : null}
                         <UiButton
-                          label={t(busy ? "capture.review.saving" : intent?.confirmed ? "ui.confirm" : "capture.review.saveDetails")}
+                          label={t(busy ? "capture.review.saving" :
+                            addToTrip ? "capture.admission.confirmBatch" :
+                              intent?.confirmed ? "ui.confirm" : "capture.review.saveDetails")}
                           disabled={
                             busy || adding || !choice || (choice.action === "NEW" && !validNew)
                           }
@@ -835,6 +784,7 @@ export function ImportExceptionReviewContent({
                                   setCalendar(undefined);
                                 }
                               },
+                              addToTrip,
                             )
                               .catch(() => {
                                 if (isCurrent()) setSaveError(true);
@@ -860,11 +810,50 @@ export function ImportExceptionReviewContent({
               {t("capture.review.resolvedCount", { count: resolved })}
             </UiText>
           ) : null}
-          {owner && !exceptions.length ? (
+          {owner && !exceptions.length ? rows.filter((row) => row.decision).map(({ candidate }) => {
+            const { title, start, startTime } = universalV3ReviewFields(candidate);
+            return <UiText key={candidate.candidateId} style={styles.body}>
+              {[title, start, startTime].filter(Boolean).join(" · ")}
+            </UiText>;
+          }) : null}
+          {owner && !rows.some((row) => row.decision) && !exceptions.length ? (
             <UiText style={styles.body}>{t("capture.review.none")}</UiText>
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      {calendar ? (
+        <SheetActionOverlay
+          compact
+          title={t("capture.review.chooseDate")}
+          busy={false}
+          onClose={() => setCalendar(undefined)}
+          action={{
+            label: t("ui.confirm"),
+            disabled: !Number.isFinite(calendar.date.valueOf()),
+            onPress: () => {
+              if (!isCurrent()) return;
+              const { id, key, date } = calendar;
+              const value = [
+                date.getFullYear(),
+                String(date.getMonth() + 1).padStart(2, "0"),
+                String(date.getDate()).padStart(2, "0"),
+              ].join("-");
+              setValues((prior) => ({ ...prior, [id]: { ...prior[id], [key]: value } }));
+              setChoices((prior) => ({ ...prior, [id]: universalV3NewDecision }));
+              setCalendar(undefined);
+            },
+          }}
+        >
+          <UiDatePicker
+            mode="date"
+            display="inline"
+            value={calendar.date}
+            onChange={(_event, date) => {
+              if (date) setCalendar((prior) => prior && { ...prior, date });
+            }}
+          />
+        </SheetActionOverlay>
+      ) : null}
     </SafeAreaView>
   );
 }
