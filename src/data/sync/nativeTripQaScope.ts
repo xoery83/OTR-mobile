@@ -115,6 +115,8 @@ function scopeEnabled(scope: NonNullable<ReturnType<typeof readConfiguration>>) 
   );
 }
 
+const refreshUnavailable = Symbol("refresh unavailable");
+
 // Existing token provider refreshes/persists only this Account; failure pauses dispatch, never local access.
 async function readNormalDispatchSession(
   actor: Awaited<ReturnType<typeof captureAccountScope>>,
@@ -134,7 +136,8 @@ async function readNormalDispatchSession(
   } catch (error) {
     // Account-generation changes must escape instead of being mistaken for a network pause.
     await assertAccountRequestContext(actor, requireActiveUserId);
-    if (error instanceof ApiClientError && error.kind === "network") return null;
+    if (error instanceof ApiClientError && error.kind === "network")
+      return error.code === "AUTH_REFRESH_UNAVAILABLE" ? refreshUnavailable : null;
     throw error;
   }
   await assertAccountRequestContext(actor, requireActiveUserId);
@@ -154,7 +157,15 @@ export async function getNativeTripQaQueueActivity() {
   if (!scope?.normal || !scopeEnabled(scope)) return idle;
   if (actor.accountId !== scope.accountId) return idle;
   const session = await readNormalDispatchSession(actor, () => scopeEnabled(scope));
-  if (stateFromSessionAndNetwork(session, true) !== "AUTHENTICATED_ONLINE") return idle;
+  if (session === refreshUnavailable) {
+    if (!isGeneralAccountCloudSyncEnabled()) return idle;
+    const { getNetworkStateAsync } = await import("expo-network");
+    const network = await getNetworkStateAsync();
+    await assertAccountRequestContext(actor, requireActiveUserId);
+    if (!network.isConnected || network.isInternetReachable === false) return idle;
+  } else if (stateFromSessionAndNetwork(session, true) !== "AUTHENTICATED_ONLINE") {
+    return idle;
+  }
   const [{ readInitializedDatabase }, { getNormalTripQueueActivity }] = await Promise.all(
     [import("../db/database"), import("./tripNormalQueueActivity")],
   );
@@ -167,7 +178,17 @@ export async function getNativeTripQaQueueActivity() {
     ...("manualOnly" in scope && scope.manualOnly ? { manualOnly: true } : {}),
   });
   await assertAccountRequestContext(actor, requireActiveUserId);
-  return scopeEnabled(scope) ? activity : idle;
+  if (!scopeEnabled(scope)) return idle;
+  if (session !== refreshUnavailable) return activity;
+  if (!activity.actionableNow && activity.nextActionableAt === null) return idle;
+  // Keep the existing queue timer armed without making work eligible before refresh.
+  const refreshAt = Date.now() + 60_000;
+  return {
+    actionableNow: 0,
+    nextActionableAt: activity.actionableNow > 0
+      ? refreshAt
+      : Math.max(refreshAt, activity.nextActionableAt ?? 0),
+  };
 }
 
 // Local opt-in only. It cannot enable dispatch or upgrade an existing queued request.
@@ -421,7 +442,8 @@ export async function runNativeTripQaSync(input: { manualRetry?: boolean } = {})
   if (actor.accountId !== scope.accountId || !enabled()) return null;
   if (scope.normal) {
     const session = await readNormalDispatchSession(actor, enabled);
-    if (stateFromSessionAndNetwork(session, true) !== "AUTHENTICATED_ONLINE") return null;
+    if (session === refreshUnavailable ||
+        stateFromSessionAndNetwork(session, true) !== "AUTHENTICATED_ONLINE") return null;
     if ("recoverUnsentLegacyTrips" in scope && scope.recoverUnsentLegacyTrips === true) {
       const { readLocalTripRepository } = await import("../repositories/tripRepository");
       const repository = await readLocalTripRepository();
