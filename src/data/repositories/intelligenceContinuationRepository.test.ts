@@ -332,8 +332,8 @@ async function fixture(fk = true, path = ":memory:", initialize = true) {
 describe.each([true, false])("CP14 SQLite FK=%s", (fk) => {
   it("fresh and 49→50 preserve historical schema and queue", async () => {
     const f = await fixture(fk);
-    expect(migrations.map((x) => x.id)).toEqual(
-      Array.from({ length: 79 }, (_, i) => i + 1),
+    expect(migrations.filter(({ id }) => id <= 50).map(({ id }) => id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => i + 1),
     );
     expect(
       f.sql
@@ -4426,6 +4426,7 @@ it.each([
   });
   f.sql.close();
   const reopened = await fixture(true, path, false);
+  const schemaBeforeRecovery = reopened.sql.prepare("PRAGMA schema_version").get();
   reopened.context = await captureAccountRequestContext(trip, async () => account);
   const recovered = await reopened.repo.readAttempt(reopened.context, a.attempt_id);
   expect(recovered.descriptor_snapshot).toEqual(a.descriptor_snapshot);
@@ -4539,7 +4540,7 @@ it.each([
     expect(responsibility.response_material_sha256).toBe(responseSha);
     expect(responsibility.execution_observation).toBe("TERMINAL");
     expect(reopened.sql.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-    expect(migrations.at(-1)?.id).toBe(79);
+    expect(reopened.sql.prepare("PRAGMA schema_version").get()).toEqual(schemaBeforeRecovery);
     return;
   }
   expect((await factory.recover(fresh, a.attempt_id)).interpretation).toEqual(response);
@@ -4563,7 +4564,7 @@ it.each([
   expect(installed.publication_id).toBe(bundle.run_id);
   expect(installed.result_sha256).toBe(await digest(response));
   expect(reopened.sql.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-  expect(migrations.at(-1)?.id).toBe(79);
+  expect(reopened.sql.prepare("PRAGMA schema_version").get()).toEqual(schemaBeforeRecovery);
 });
 
 it("P4a F4 terminal FAILED is visible during interruption before task reevaluation, with SELECT-only readback", async () => {

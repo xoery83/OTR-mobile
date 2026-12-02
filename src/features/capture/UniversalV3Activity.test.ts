@@ -109,6 +109,7 @@ function render(extra: Partial<Parameters<typeof UniversalV3Activity>[0]> = {}) 
   h.cursor = 0;
   h.effects = [];
   h.children = [];
+  h.buttons.clear();
   const html = renderToStaticMarkup(
     createElement(UniversalV3Activity, {
       model,
@@ -223,13 +224,29 @@ it.each(["en", "zh-Hans"] as const)(
     setUiLocale(locale);
     expect(render()).toContain(t("capture.activityStatus.checking"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(render()).toContain(t("capture.activityStatus.complete"));
-    expect(render()).toContain(t("capture.results.noNew"));
+    const verified = render();
+    expect(verified).toContain(t("capture.activityStatus.complete"));
+    expect(verified).not.toContain(t("capture.results.noNew"));
   },
 );
 
 it("return navigation uses the Batch Trip/job identity and ignores invalidated clicks", async () => {
   const go = vi.fn();
+  h.retained.mockResolvedValue({
+    results: [{
+      itemId: "saved-item",
+      title: "Harbour walk",
+      family: "P1",
+      action: "created",
+      state: "complete",
+      documentIds: [],
+    }],
+    operations: [],
+    observations: { a: "VERIFIED" },
+  });
+  render({ onReturnToTrip: go });
+  expect(h.buttons.has(t("capture.results.day"))).toBe(false);
+  await vi.advanceTimersByTimeAsync(0);
   render({ onReturnToTrip: go });
   h.buttons.get(t("capture.results.day")).onPress();
   expect(go).toHaveBeenCalledWith("day", "original-trip", "original-job");

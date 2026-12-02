@@ -66,7 +66,7 @@ it("replaces the old Day Tab with the native Trip host and exact current context
   state.params = { view: "day" };
   state.view = saved;
   expect(href()).toEqual({
-    pathname: "/trip-home",
+    pathname: "/trip-day",
     params: {
       tripId: "saved",
       view: "day",
@@ -80,7 +80,7 @@ it("preserves floating cold bookmark intent without inventing a named zone", () 
   state.params = { view: "day" };
   state.resumeView = { ...saved, zone: null, viewMode: "FLOATING" };
   expect(href()).toMatchObject({
-    pathname: "/trip-home",
+    pathname: "/trip-day",
     params: { tripId: "saved", date: saved.date, zone: "", viewMode: "FLOATING" },
   });
 });
@@ -93,7 +93,7 @@ it("explicit deep-link Trip/date/zone wins over a different saved Trip", () => {
     homeQaScenario: "existing-only",
   };
   expect(href()).toEqual({
-    pathname: "/trip-home",
+    pathname: "/trip-day",
     params: { ...state.params, view: "day", viewMode: "NAMED_ZONE" },
   });
 });
@@ -106,7 +106,7 @@ it("preserves explicit floating context over a previous named context", () => {
     zone: "",
     viewMode: "FLOATING",
   };
-  expect(href()).toEqual({ pathname: "/trip-home", params: state.params });
+  expect(href()).toEqual({ pathname: "/trip-day", params: state.params });
 });
 it("an explicit named zone does not inherit the saved floating mode", () => {
   state.view = { ...saved, zone: null, viewMode: "FLOATING" };
@@ -124,7 +124,7 @@ it("explicit floating intent without a zone cannot inherit a named bookmark zone
     viewMode: "FLOATING",
   };
   expect(href()).toEqual({
-    pathname: "/trip-home",
+    pathname: "/trip-day",
     params: { ...state.params, zone: "" },
   });
 });
