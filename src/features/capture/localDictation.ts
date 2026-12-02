@@ -1,11 +1,16 @@
 export type DictationError =
   "permission" | "unavailable" | "interrupted" | "failed" | "timeout";
+export type SpeechLanguageOption = { id: string; label: string };
 export type DictationState = {
   status: "idle" | "starting" | "listening" | "finishing" | "error";
   error?: DictationError;
+  language?: SpeechLanguageOption;
+  sessionId?: string;
+  switchingLanguage?: boolean;
 };
 export type DictationNative = {
   start(sessionId: string, locale: string, inputTag?: number): Promise<void>;
+  changeLanguage?(sessionId: string, identifier: string): Promise<boolean>;
   stop(sessionId: string): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   addListener(
@@ -102,7 +107,16 @@ export function createLocalDictation(options: {
               event.status === "listening" ||
               event.status === "finishing"
             ) {
-              publish({ status: event.status });
+              const language = event.language as Partial<SpeechLanguageOption> | undefined;
+              publish({
+                status: event.status,
+                ...(event.status === "listening" &&
+                  typeof language?.id === "string" && typeof language.label === "string" ? {
+                    sessionId: session.id,
+                    language: { id: language.id, label: language.label },
+                    switchingLanguage: event.switchingLanguage === true,
+                  } : {}),
+              });
             }
           }),
         );
@@ -117,6 +131,10 @@ export function createLocalDictation(options: {
           errors.has(code as DictationError) ? (code as DictationError) : "unavailable",
         );
       }
+    },
+    async changeLanguage(sessionId: string, identifier: string) {
+      if (active?.id !== sessionId || !active.native?.changeLanguage) return false;
+      return active.native.changeLanguage(sessionId, identifier);
     },
     async stop() {
       const session = active;

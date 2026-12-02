@@ -5,6 +5,7 @@ import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ActionSheetIOS,
   Alert,
   Image,
   findNodeHandle,
@@ -32,7 +33,7 @@ import { visual } from "@/ui/visual";
 import type { CaptureDraftSnapshot } from "./captureStaging";
 import { useImportDictation } from "./useImportDictation";
 import { CaptureVoiceActivity } from "./CaptureVoiceActivity";
-import { readSpeechLanguage, readSpeechLanguages, saveSpeechLanguage, type SpeechLanguageOption } from "@/native/localDictation";
+import { readSpeechLanguages } from "@/native/localDictation";
 
 type Props = {
   snapshot: CaptureDraftSnapshot;
@@ -117,45 +118,51 @@ export function CaptureComposer({
     styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets(),
     { height, width, fontScale } = useWindowDimensions();
-  const [page, setPage] = useState<"composer" | "email" | "ai" | "context" | "preview" | "voiceLanguage">(
+  const [page, setPage] = useState<"composer" | "email" | "ai" | "context" | "preview">(
     "composer",
   );
-  const [speechLanguage, setSpeechLanguage] = useState<SpeechLanguageOption | null>(null);
-  const [speechLanguages, setSpeechLanguages] = useState<SpeechLanguageOption[] | null>(null);
-  const [speechLanguageError, setSpeechLanguageError] = useState(false);
-  const [savingSpeechLanguage, setSavingSpeechLanguage] = useState(false);
-  useEffect(() => {
-    if (!visible || Platform.OS !== "ios") return;
-    let current = true;
-    void readSpeechLanguage(locale).then(option => {
-      if (current) setSpeechLanguage(option);
-    }).catch(() => {});
-    return () => { current = false; };
-  }, [locale, visible]);
-  useEffect(() => {
-    if (!visible || page !== "voiceLanguage") return;
-    let current = true;
-    void readSpeechLanguages(locale).then(options => {
-      if (current) setSpeechLanguages(options);
-    }).catch(() => {
-      if (current) setSpeechLanguageError(true);
-    });
-    return () => { current = false; };
-  }, [locale, page, visible]);
-  const selectSpeechLanguage = async (option: SpeechLanguageOption) => {
-    if (savingSpeechLanguage) return;
-    setSavingSpeechLanguage(true);
+  const languageMenu = useRef<{ sessionId: string; presented: boolean } | null>(null);
+  const listening = voice.state.status === "listening";
+  const activeLanguage = listening ? voice.state.language : undefined;
+  const activeSessionId = listening && visible && page === "composer" && content == null
+    ? voice.state.sessionId : undefined;
+  const listeningRef = useRef(activeSessionId);
+  listeningRef.current = activeSessionId;
+  useEffect(() => () => {
+    const menu = languageMenu.current;
+    if (!menu || menu.sessionId !== activeSessionId) return;
+    languageMenu.current = null;
+    if (menu.presented) ActionSheetIOS.dismissActionSheet();
+  }, [activeSessionId]);
+  const showSpeechLanguages = async () => {
+    const sessionId = listeningRef.current;
+    if (languageMenu.current || !sessionId) return;
+    const menu = { sessionId, presented: false };
+    languageMenu.current = menu;
+    const current = () => listeningRef.current === sessionId;
+    const reportUnavailable = () => {
+      if (current()) Alert.alert(t("capture.voice.languageUnavailable"));
+    };
     try {
-      if (!(await saveSpeechLanguage(option.id))) {
-        setSpeechLanguageError(true);
-        return;
-      }
-      setSpeechLanguage(option);
-      setPage(current => current === "voiceLanguage" ? "composer" : current);
+      const choices = await readSpeechLanguages(locale);
+      if (languageMenu.current !== menu || !current()) return;
+      if (!choices.length) throw new Error("NO_LOCAL_SPEECH_LANGUAGES");
+      menu.presented = true;
+      ActionSheetIOS.showActionSheetWithOptions({
+        title: t("capture.voice.language"),
+        options: [...choices.map(choice => choice.label), t("common.cancel")],
+        cancelButtonIndex: choices.length,
+      }, index => {
+        if (languageMenu.current !== menu) return;
+        languageMenu.current = null;
+        if (!current() || !choices[index]) return;
+        void voice.changeLanguage(sessionId, choices[index].id).then(changed => {
+          if (!changed) reportUnavailable();
+        }).catch(reportUnavailable);
+      });
     } catch {
-      setSpeechLanguageError(true);
-    } finally {
-      setSavingSpeechLanguage(false);
+      if (languageMenu.current === menu) languageMenu.current = null;
+      reportUnavailable();
     }
   };
   const [preview, setPreview] = useState<string | null>(null);
@@ -281,12 +288,7 @@ export function CaptureComposer({
         ? t("capture.composer.aiTitle")
         : page === "context"
           ? t("capture.composer.contextTitle")
-          : page === "voiceLanguage"
-            ? t("capture.voice.language")
-            : (title ?? t("capture.composer.title"));
-  const autoLanguage = { id: "auto", label: t("capture.voice.auto") };
-  const languageLabel = speechLanguage && speechLanguage.id !== "auto"
-    ? speechLanguage.label : autoLanguage.label;
+          : (title ?? t("capture.composer.title"));
   const editor = (
     <UiTextInput
       ref={editorRef}
@@ -419,26 +421,6 @@ export function CaptureComposer({
           ) : null}
           <View style={styles.spacer} />
           <View style={styles.voiceControls}>
-            {speechLanguage ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("capture.voice.language")}
-                accessibilityValue={{ text: languageLabel }}
-                disabled={locked}
-                accessibilityState={{ disabled: locked }}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setSpeechLanguages(null);
-                  setSpeechLanguageError(false);
-                  setPage("voiceLanguage");
-                }}
-                style={[styles.languageControl, locked && styles.languageDisabled]}
-              >
-                <AppIcon name="globe" size={15} color={colors.textSecondary} />
-                <UiText numberOfLines={1} style={styles.languageLabel}>{languageLabel}</UiText>
-                <AppIcon name="chevron.down" size={12} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t(
@@ -532,24 +514,6 @@ export function CaptureComposer({
             <UiButton label={t("navigation.signIn")} onPress={onSignInForConnections} />
           </View>
         ) : <CaptureConnections page={page} onBack={() => setPage("composer")} />}
-      </BodyScroll>
-    ) : page === "voiceLanguage" ? (
-      <BodyScroll style={styles.body} keyboardShouldPersistTaps="handled">
-        {speechLanguageError ? (
-          <UiText accessibilityRole="alert" style={styles.error}>{t("capture.voice.languageUnavailable")}</UiText>
-        ) : null}
-        {!speechLanguages && !speechLanguageError ? (
-          <UiText accessibilityLiveRegion="polite" style={styles.secondary}>{t("capture.checking")}</UiText>
-        ) : null}
-        {[autoLanguage, ...(speechLanguages ?? [])].map(option => (
-          <TripChoiceRow
-            key={option.id}
-            title={option.label}
-            selected={(speechLanguage?.id ?? "auto") === option.id}
-            disabled={savingSpeechLanguage}
-            onPress={() => void selectSpeechLanguage(option)}
-          />
-        ))}
       </BodyScroll>
     ) : page === "context" ? (
       <BodyScroll
@@ -850,6 +814,21 @@ export function CaptureComposer({
               label={t(`capture.voice.${voice.state.status}`)}
               listening={voice.state.status === "listening"}
             />
+            {activeLanguage ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("capture.voice.language")}
+                accessibilityValue={{ text: activeLanguage.label }}
+                disabled={voice.state.switchingLanguage}
+                accessibilityState={{ disabled: voice.state.switchingLanguage, busy: voice.state.switchingLanguage }}
+                onPress={() => void showSpeechLanguages()}
+                style={[styles.languageControl, voice.state.switchingLanguage && styles.languageDisabled]}
+              >
+                <AppIcon name="globe" size={15} color={colors.textSecondary} />
+                <UiText numberOfLines={1} style={styles.languageLabel}>{activeLanguage.label}</UiText>
+                <AppIcon name="chevron.down" size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
             <UiButton variant="text" label={t("capture.voice.cancel")} onPress={voice.cancel} />
           </View>
         ) : voice.state.status === "error" ? (

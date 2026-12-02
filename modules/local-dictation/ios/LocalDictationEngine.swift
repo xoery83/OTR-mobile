@@ -12,16 +12,54 @@ struct DictationStartFailure: Error {
 // AVAudioEngine delivers buffers off-main. Closing the gate precedes endAudio/cancel.
 private final class DictationAudioInput {
   private let lock = NSLock()
-  private var open = true
-  private let request: SFSpeechAudioBufferRecognitionRequest
+  private var capturing = true
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var buffered: [AVAudioPCMBuffer] = []
+  private var bufferedBytes = 0
+
   init(_ request: SFSpeechAudioBufferRecognitionRequest) { self.request = request }
+
   func append(_ buffer: AVAudioPCMBuffer) {
     lock.lock(); defer { lock.unlock() }
-    if open { request.append(buffer) }
+    guard capturing else { return }
+    if let request { request.append(buffer); return }
+    let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+    let bytes = source.reduce(0) { $0 + Int($1.mDataByteSize) }
+    // The tap owns its buffer. Copy only during the handoff, up to 1 MiB in memory.
+    guard bytes > 0, bytes <= 1_048_576 - bufferedBytes,
+      let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
+    else { return }
+    copy.frameLength = buffer.frameLength
+    let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+    guard source.count == destination.count else { return }
+    for (from, to) in zip(source, destination) {
+      guard let src = from.mData, let dst = to.mData, to.mDataByteSize >= from.mDataByteSize else { return }
+      dst.copyMemory(from: src, byteCount: Int(from.mDataByteSize))
+    }
+    buffered.append(copy)
+    bufferedBytes += bytes
   }
-  func finish() {
+
+  func beginHandoff() {
     lock.lock(); defer { lock.unlock() }
-    if open { open = false; request.endAudio() }
+    request?.endAudio()
+    request = nil
+  }
+
+  func activate(_ next: SFSpeechAudioBufferRecognitionRequest) {
+    lock.lock(); defer { lock.unlock() }
+    for buffer in buffered { next.append(buffer) }
+    buffered.removeAll()
+    bufferedBytes = 0
+    if capturing { request = next } else { next.endAudio() }
+  }
+
+  func finish(discard: Bool) {
+    lock.lock(); defer { lock.unlock() }
+    capturing = false
+    request?.endAudio()
+    request = nil
+    if discard { buffered.removeAll(); bufferedBytes = 0 }
   }
 }
 
@@ -29,25 +67,46 @@ private final class DictationAudioInput {
   static let shared = LocalDictationEngine()
   typealias Emit = (String, [String: Any]) -> Void
   private enum Phase { case starting, listening, finishing }
+  private final class Segment {
+    let id = UUID()
+    let recognizer: SFSpeechRecognizer
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    var task: SFSpeechRecognitionTask?
+    var transcript = DictationTranscript()
+    var text = ""
+
+    init(_ recognizer: SFSpeechRecognizer) {
+      self.recognizer = recognizer
+      request.requiresOnDeviceRecognition = true
+      request.shouldReportPartialResults = true
+      request.taskHint = .dictation
+    }
+  }
   private final class Session {
     let lease: DictationLease
     let emit: Emit
     var phase = Phase.starting
-    var transcript = DictationTranscript()
+    let displayLanguage: String
+    var committedText = ""
+    var segment: Segment?
+    var pendingSegment: Segment?
+    var handoffDeadline: Timer?
     var diagnosticPhase = DictationDiagnosticPhase.capability
     var sampleRateValid: Bool?
     var channelCountValid: Bool?
     var engine: AVAudioEngine?
     var input: DictationAudioInput?
-    var task: SFSpeechRecognitionTask?
-    var recognizer: SFSpeechRecognizer?
     var tapped = false
     var audioActive = false
     var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     var awaitingForeground: CheckedContinuation<Bool, Never>?
     var deadline: Timer?
     var finishDeadline: Timer?
-    init(_ lease: DictationLease, emit: @escaping Emit) { self.lease = lease; self.emit = emit }
+    init(_ lease: DictationLease, displayLanguage: String, emit: @escaping Emit) {
+      self.lease = lease
+      self.displayLanguage = displayLanguage
+      self.emit = emit
+    }
   }
   private let fence = DictationSessionFence()
   private var active: Session?
@@ -106,9 +165,9 @@ private final class DictationAudioInput {
     }
   }
 
-  func start(owner: UUID, sessionId: String, uiLanguage: String, keyboard: String?, emit: @escaping Emit) async throws {
+  func start(owner: UUID, sessionId: String, displayLanguage: String, keyboard: String?, emit: @escaping Emit) async throws {
     let lease = try fence.begin(owner: owner, sessionId: sessionId)
-    let session = Session(lease, emit: emit)
+    let session = Session(lease, displayLanguage: displayLanguage, emit: emit)
     active = session
     state(session, "starting")
     session.deadline = Timer(timeInterval: 60, repeats: false) { [weak self] _ in
@@ -116,9 +175,8 @@ private final class DictationAudioInput {
     }
     if let deadline = session.deadline { RunLoop.main.add(deadline, forMode: .common) }
     do {
-      guard let recognizer = DictationLanguage.makeRecognizer(keyboard: keyboard, uiLanguage: uiLanguage)
+      guard let recognizer = DictationLanguage.makeRecognizer(keyboard: keyboard)
       else { throw DictationFailure.unavailable }
-      session.recognizer = recognizer
       guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") is String,
         Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") is String
       else { throw DictationFailure.unavailable }
@@ -136,10 +194,6 @@ private final class DictationAudioInput {
         UIApplication.shared.applicationState == .active else { throw DictationFailure.interrupted }
       session.diagnosticPhase = .capability
       guard recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else { throw DictationFailure.unavailable }
-      let request = SFSpeechAudioBufferRecognitionRequest()
-      request.requiresOnDeviceRecognition = true
-      request.shouldReportPartialResults = true
-      request.taskHint = .dictation
       let audio = AVAudioSession.sharedInstance()
       session.previousAudio = (audio.category, audio.mode, audio.categoryOptions)
       session.diagnosticPhase = .audioCategory
@@ -154,38 +208,12 @@ private final class DictationAudioInput {
       session.sampleRateValid = format.sampleRate.isFinite && format.sampleRate > 0
       session.channelCountValid = format.channelCount > 0
       guard session.sampleRateValid == true, session.channelCountValid == true else { throw DictationFailure.unavailable }
-      let input = DictationAudioInput(request)
+      let segment = Segment(recognizer)
+      let input = DictationAudioInput(segment.request)
       session.input = input
       engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in input.append(buffer) }
       session.tapped = true
-      session.task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-        Task { @MainActor in
-          guard let self, self.fence.current(lease), let current = self.active else { return }
-          if let result {
-            let transcription = result.bestTranscription
-            let range: ClosedRange<TimeInterval>?
-            if let first = transcription.segments.first, let last = transcription.segments.last,
-              first.timestamp.isFinite, first.timestamp >= 0, last.timestamp.isFinite,
-              last.timestamp >= first.timestamp, last.duration.isFinite, last.duration > 0,
-              (last.timestamp + last.duration).isFinite {
-              range = first.timestamp...(last.timestamp + last.duration)
-            } else {
-              range = nil
-            }
-            let combined = current.transcript.update(transcription.formattedString, range: range,
-              hasMetadata: result.speechRecognitionMetadata != nil)
-            guard let text = try? checkedDictationTranscript(combined)
-            else { self.finish(lease, error: .failed, diagnostic: DictationDiagnostic(.transcriptLimit)); return }
-            if let locale = current.recognizer?.locale, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-              DictationLanguage.recordUse(locale)
-            }
-            current.emit("transcript", ["sessionId": lease.sessionId,
-              "text": text, "isFinal": result.isFinal])
-            if result.isFinal { self.finish(lease); return }
-          }
-          if let error { self.finish(lease, error: .failed, diagnostic: DictationDiagnostic(.recognition, error: error, sampleRateValid: current.sampleRateValid, channelCountValid: current.channelCountValid)) }
-        }
-      }
+      startSegment(segment, in: session)
       session.diagnosticPhase = .audioEngine
       engine.prepare()
       try engine.start()
@@ -199,6 +227,86 @@ private final class DictationAudioInput {
     }
   }
 
+  private func startSegment(_ segment: Segment, in session: Session) {
+    let lease = session.lease
+    let segmentId = segment.id
+    session.segment = segment
+    segment.task = segment.recognizer.recognitionTask(with: segment.request) { [weak self] result, error in
+      Task { @MainActor in
+        guard let self, self.fence.current(lease), let current = self.active,
+          let activeSegment = current.segment, activeSegment.id == segmentId else { return }
+        if let result {
+          let transcription = result.bestTranscription
+          let range: ClosedRange<TimeInterval>?
+          if let first = transcription.segments.first, let last = transcription.segments.last,
+            first.timestamp.isFinite, first.timestamp >= 0, last.timestamp.isFinite,
+            last.timestamp >= first.timestamp, last.duration.isFinite, last.duration > 0,
+            (last.timestamp + last.duration).isFinite {
+            range = first.timestamp...(last.timestamp + last.duration)
+          } else {
+            range = nil
+          }
+          activeSegment.text = activeSegment.transcript.update(transcription.formattedString, range: range,
+            hasMetadata: result.speechRecognitionMetadata != nil)
+          let combined = joinDictationSegments(current.committedText, activeSegment.text)
+          guard let text = try? checkedDictationTranscript(combined)
+          else { self.finish(lease, error: .failed, diagnostic: DictationDiagnostic(.transcriptLimit)); return }
+          current.emit("transcript", ["sessionId": lease.sessionId, "text": text,
+            "isFinal": result.isFinal && current.pendingSegment == nil])
+        }
+        if let next = current.pendingSegment, result?.isFinal == true || error != nil {
+          self.completeHandoff(current, next: next)
+        } else if result?.isFinal == true {
+          self.finish(lease)
+        } else if let error {
+          self.finish(lease, error: .failed, diagnostic: DictationDiagnostic(.recognition,
+            error: error, sampleRateValid: current.sampleRateValid, channelCountValid: current.channelCountValid))
+        }
+      }
+    }
+  }
+
+  func changeLanguage(owner: UUID, sessionId: String, identifier: String) -> Bool {
+    guard let lease = fence.matching(owner: owner, sessionId: sessionId), let session = active,
+      session.phase == .listening, session.pendingSegment == nil,
+      let old = session.segment, let input = session.input else { return false }
+    if old.recognizer.locale.identifier == identifier {
+      DictationLanguage.rememberExplicitChoice(identifier)
+      return true
+    }
+    guard let recognizer = DictationLanguage.availableRecognizer(identifier) else { return false }
+    let next = Segment(recognizer)
+    session.pendingSegment = next
+    DictationLanguage.rememberExplicitChoice(identifier)
+    input.beginHandoff()
+    old.task?.finish()
+    state(session, "listening")
+    let deadline = Timer(timeInterval: 0.75, repeats: false) { [weak self] _ in
+      Task { @MainActor in
+        guard let self, self.fence.current(lease), let current = self.active,
+          current.pendingSegment?.id == next.id else { return }
+        self.completeHandoff(current, next: next)
+      }
+    }
+    session.handoffDeadline = deadline
+    RunLoop.main.add(deadline, forMode: .common)
+    return true
+  }
+
+  private func completeHandoff(_ session: Session, next: Segment) {
+    session.handoffDeadline?.invalidate()
+    session.handoffDeadline = nil
+    let old = session.segment
+    session.committedText = joinDictationSegments(session.committedText, old?.text ?? "")
+    session.segment = nil
+    session.pendingSegment = nil
+    old?.task?.cancel()
+    startSegment(next, in: session)
+    session.input?.activate(next.request)
+    if session.phase == .finishing { next.task?.finish() }
+    else { state(session, "listening") }
+  }
+
   func stop(owner: UUID, sessionId: String) {
     guard let lease = fence.matching(owner: owner, sessionId: sessionId), let session = active else {
       _ = fence.requestCancel(owner: owner, sessionId: sessionId)
@@ -208,8 +316,8 @@ private final class DictationAudioInput {
     guard session.phase == .listening else { return }
     session.phase = .finishing
     state(session, "finishing")
-    stopAudio(session)
-    session.task?.finish()
+    stopAudio(session, discard: false)
+    if session.pendingSegment == nil { session.segment?.task?.finish() }
     session.finishDeadline = Timer(timeInterval: 3, repeats: false) { [weak self] _ in
       Task { @MainActor in self?.finish(lease, error: .timeout, diagnostic: DictationDiagnostic(.finishDeadline)) }
     }
@@ -225,11 +333,15 @@ private final class DictationAudioInput {
   }
   private func state(_ session: Session, _ status: String, error: DictationFailure? = nil, diagnostic: DictationDiagnostic? = nil) {
     var body: [String: Any] = ["sessionId": session.lease.sessionId, "status": status]
+    if status == "listening", let segment = session.segment {
+      body["language"] = DictationLanguage.label(segment.recognizer.locale.identifier, displayLanguage: session.displayLanguage)
+      body["switchingLanguage"] = session.pendingSegment != nil
+    }
     if let error { body["error"] = error.rawValue; if let diagnostic { body["diagnostic"] = diagnostic.body } }
     session.emit("state", body)
   }
-  private func stopAudio(_ session: Session) {
-    session.input?.finish()
+  private func stopAudio(_ session: Session, discard: Bool) {
+    session.input?.finish(discard: discard)
     session.engine?.stop()
     if session.tapped { session.engine?.inputNode.removeTap(onBus: 0); session.tapped = false }
     let audio = AVAudioSession.sharedInstance()
@@ -247,8 +359,10 @@ private final class DictationAudioInput {
     resumeForeground(false)
     active = nil // Fence callbacks before cancelling tasks or releasing audio resources.
     session.deadline?.invalidate(); session.finishDeadline?.invalidate()
-    stopAudio(session)
-    session.task?.cancel(); session.task = nil
+    session.handoffDeadline?.invalidate()
+    session.pendingSegment = nil
+    stopAudio(session, discard: true)
+    session.segment?.task?.cancel(); session.segment = nil
     state(session, error == nil ? "stopped" : "error", error: error, diagnostic: diagnostic)
   }
   private func speechPermission() async -> Bool {

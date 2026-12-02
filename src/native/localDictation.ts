@@ -1,6 +1,6 @@
 import { requireNativeModule } from "expo";
 import { Platform } from "react-native";
-import type { DictationNative } from "@/features/capture/localDictation";
+import type { DictationNative, SpeechLanguageOption } from "@/features/capture/localDictation";
 
 const phases = new Set([
   "unknown",
@@ -79,31 +79,20 @@ function isLocalRecognizerUnavailable(diagnostic: LocalDictationDiagnostic | nul
   );
 }
 
-export type SpeechLanguageOption = { id: string; label: string };
-
 function readBridge() {
   if (Platform.OS !== "ios")
     throw Object.assign(new Error("Local dictation unavailable"), { code: "unavailable" });
   return requireNativeModule<
     Omit<DictationNative, "start"> & {
       start(id: string, locale: string, inputTag?: number): Promise<unknown>;
-      selectedLanguage(displayLanguage: string): Promise<SpeechLanguageOption>;
       languageOptions(displayLanguage: string): Promise<SpeechLanguageOption[]>;
-      selectLanguage(identifier: string): Promise<boolean>;
     }
   >("OTRLocalDictation");
 }
 
-export async function readSpeechLanguage(displayLanguage: string) {
-  return readBridge().selectedLanguage(displayLanguage);
-}
 export async function readSpeechLanguages(displayLanguage: string) {
   return readBridge().languageOptions(displayLanguage);
 }
-export async function saveSpeechLanguage(identifier: string) {
-  return readBridge().selectLanguage(identifier);
-}
-
 export function readLocalDictation(
   options: { onDiagnostic?(diagnostic: LocalDictationDiagnostic): void } = {},
 ): DictationNative {
@@ -157,6 +146,7 @@ export function readLocalDictation(
         throw error;
       }
     },
+    changeLanguage: (id, identifier) => native.changeLanguage?.(id, identifier) ?? Promise.resolve(false),
     stop: (id) => native.stop(id),
     async cancel(id) {
       ownSessions.delete(id);

@@ -148,3 +148,10 @@ func dictationLocaleCandidates(preferred: [String], supported: [String]) -> [Str
   }
   return result
 }
+
+
+func joinDictationSegments(_ previous: String, _ next: String) -> String {
+  guard !previous.isEmpty else { return next }
+  guard let first = next.first else { return previous }
+  return previous + (first.isPunctuation ? "" : " ") + next
+}

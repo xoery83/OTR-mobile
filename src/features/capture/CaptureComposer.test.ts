@@ -27,14 +27,13 @@ const state = vi.hoisted(() => ({
   isPad: false,
   landscape: false,
   fontScale: 2.143,
-  voice: { status: "idle" as string },
+  voice: { status: "idle" } as import("./localDictation").DictationState,
   voiceStart: vi.fn(),
   voiceStop: vi.fn(),
   voiceCancel: vi.fn(),
   voiceClose: vi.fn(),
-  readSpeechLanguage: vi.fn(),
   readSpeechLanguages: vi.fn(),
-  saveSpeechLanguage: vi.fn(),
+  changeSpeechLanguage: vi.fn(),
 
   actionSheet: vi.fn(),
   dismissKeyboard: vi.fn(),
@@ -60,16 +59,7 @@ vi.mock("./useImportDictation", () => ({
     stop: state.voiceStop,
     cancel: state.voiceCancel,
     close: state.voiceClose,
-  }),
-}));
-vi.mock("./useImportDictation", () => ({
-  useImportDictation: () => ({
-    state: state.voice,
-    busy: ["starting", "listening", "finishing"].includes(state.voice.status),
-    start: state.voiceStart,
-    stop: state.voiceStop,
-    cancel: state.voiceCancel,
-    close: state.voiceClose,
+    changeLanguage: state.changeSpeechLanguage,
   }),
 }));
 vi.mock("react", async (original) => ({
@@ -102,7 +92,7 @@ vi.mock("react-native", () => {
       state.nodes.push(props);
       return createElement("button", {}, props.children);
     },
-    ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet },
+    ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet, dismissActionSheet: vi.fn() },
     ScrollView: primitive,
     Image: primitive,
     findNodeHandle: () => 273,
@@ -147,9 +137,7 @@ vi.mock("@/ui/theme", () => ({
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/native/localDictation", () => ({
-  readSpeechLanguage: state.readSpeechLanguage,
   readSpeechLanguages: state.readSpeechLanguages,
-  saveSpeechLanguage: state.saveSpeechLanguage,
 }));
 
 vi.mock("@/ui/controls", () => ({
@@ -238,9 +226,8 @@ beforeEach(() => {
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
-  state.readSpeechLanguage.mockResolvedValue({ id: "auto", label: "auto" });
   state.readSpeechLanguages.mockResolvedValue([]);
-  state.saveSpeechLanguage.mockResolvedValue(true);
+  state.changeSpeechLanguage.mockResolvedValue(true);
 
 });
 const button = (key: Parameters<typeof t>[0]) =>
@@ -809,26 +796,28 @@ it("fits the hosted composer at a large text size without changing the legacy ed
   expect(state.nodes.find((node) => node.multiline).style[1].height).toBe(44);
 });
 
-it("shows the device locale list and saves a voice language without starting dictation", async () => {
-  state.runEffects = true;
-  state.readSpeechLanguages.mockResolvedValue([{ id: "zh-CN", label: "Chinese (China)" }]);
+it("makes language switching available only in the owning live dictation session", async () => {
   const host = { hosted: true };
   render(empty, 0, host);
-  await Promise.resolve();
-  render(empty, 0, host);
-  expect(button("capture.voice.language").accessibilityValue.text).toBe("Auto");
+  expect(button("capture.voice.language")).toBeUndefined();
+  state.voice = { status: "listening", sessionId: "live", language: { id: "en-US", label: "English (US)" } };
+  state.readSpeechLanguages.mockResolvedValue([{ id: "zh-CN", label: "Chinese (China)" }]);
+  const first = render(empty, 0, host);
+  expect(button("capture.voice.language").accessibilityValue.text).toBe("English (US)");
   button("capture.voice.language").onPress();
-  render(empty, 0, host);
   await Promise.resolve();
-  render(empty, 0, host);
-  state.buttons.find(button => button.label === "Chinese (China)").onPress();
-  await Promise.resolve();
-  state.readSpeechLanguage.mockResolvedValue({ id: "zh-CN", label: "Chinese (China)" });
-  const result = render(empty, 0, host);
-  expect(button("capture.voice.language").accessibilityValue.text).toBe("Chinese (China)");
-  expect(state.saveSpeechLanguage).toHaveBeenCalledExactlyOnceWith("zh-CN");
+  const [options, choose] = state.actionSheet.mock.calls.at(-1)!;
+  expect(options.options).toContain("Chinese (China)");
+  choose(0);
+  expect(state.changeSpeechLanguage).toHaveBeenCalledExactlyOnceWith("live", "zh-CN");
   expect(state.voiceStart).not.toHaveBeenCalled();
-  expect(result.props.onSubmit).not.toHaveBeenCalled();
+  expect(first.props.onSubmit).not.toHaveBeenCalled();
+
+  state.voice = { status: "finishing" };
+  render(empty, 0, host);
+  expect(button("capture.voice.language")).toBeUndefined();
+  choose(0);
+  expect(state.changeSpeechLanguage).toHaveBeenCalledTimes(1);
 });
 
 it("lets iOS keep the caret reachable and reserves composer touches for selection", () => {

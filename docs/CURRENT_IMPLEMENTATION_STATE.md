@@ -11,18 +11,18 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
-## Import speech language and text selection · 2 December 2026 NZDT
+## Import live speech language and text selection · 2 December 2026 NZDT
 
-The iOS Import microphone now has an independent device-local Auto or manual
-speech language control, with actual on-device Speech choices. The last
-effective locale, active editor keyboard when available, iOS preferred
-languages, enabled keyboards and UI fallback are evaluated in order. One
-recognizer is fixed for the session. Import also gives the native text view
-full width, keeps its caret scrollable, and reserves body touches for editing.
-The sheet header still handles dismissal. QA Build726 is being prepared
-locally. The Owner requested holding iPhone installation until they return.
-Recognition accuracy and native caret/long-press selection still need real
-device validation.
+The Import editor retains the native caret and text-selection fix. The
+speech language control appears only in the active recording status area. A
+switch keeps the same microphone capture and session, drains the old task,
+buffers brief transition audio in capped memory, and appends the new segment.
+The last explicit language is device-local. First use follows the keyboard and
+iOS language preferences, independent of the app interface language.
+Build727 replaces Build726 as the next iPhone candidate. The Owner requested
+holding installation until they return. Real English–Chinese–English
+handoff accuracy, text selection and the cold preference still require device
+verification.
 
 ## iPhone Import focused editor · 2 December 2026 NZDT
 

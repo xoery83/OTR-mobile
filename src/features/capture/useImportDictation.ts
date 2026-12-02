@@ -41,6 +41,7 @@ export function useImportDictation(onText: (text: string) => void) {
       setDiagnostic(null);
       void controller.current?.start(text, locale, inputTag);
     },
+    changeLanguage: (sessionId: string, identifier: string) => controller.current?.changeLanguage(sessionId, identifier) ?? Promise.resolve(false),
     stop: () => {
       void controller.current?.stop();
     },
