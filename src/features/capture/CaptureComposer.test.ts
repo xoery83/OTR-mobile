@@ -9,6 +9,12 @@ import { uiPalette } from "@/ui/palette";
 import type { CaptureDraftSnapshot } from "./captureStaging";
 // Native diagnostic controls are outside this UI lifecycle suite.
 vi.mock("./CaptureCustodyDevAction", () => ({ CaptureCustodyDevAction: () => null }));
+vi.mock("./CaptureVoiceActivity", () => ({
+  CaptureVoiceActivity: (props: { label: string; listening: boolean }) => {
+    state.nodes.push({ ...props, waveform: true });
+    return createElement("span", { "aria-label": props.label });
+  },
+}));
 vi.mock("@/ui/UiGlassSurface", () => ({
   UiGlassSurface: (props: any) => createElement("div", {}, props.children),
 }));
@@ -21,11 +27,14 @@ const state = vi.hoisted(() => ({
   isPad: false,
   landscape: false,
   fontScale: 2.143,
-  voice: { status: "idle" as string },
+  voice: { status: "idle" } as import("./localDictation").DictationState,
   voiceStart: vi.fn(),
   voiceStop: vi.fn(),
   voiceCancel: vi.fn(),
   voiceClose: vi.fn(),
+  readSpeechLanguages: vi.fn(),
+  changeSpeechLanguage: vi.fn(),
+
   actionSheet: vi.fn(),
   dismissKeyboard: vi.fn(),
   buttons: [] as any[],
@@ -36,7 +45,7 @@ const state = vi.hoisted(() => ({
   openClaudeDraft: vi.fn(),
   copyPrompt: vi.fn(),
   scheme: "light" as "light" | "dark",
-  keyboardListeners: {} as Record<string, () => void>,
+  keyboardListeners: {} as Record<string, (event?: { endCoordinates: { height: number } }) => void>,
   runEffects: false,
 }));
 vi.mock("expo", () => ({
@@ -50,16 +59,7 @@ vi.mock("./useImportDictation", () => ({
     stop: state.voiceStop,
     cancel: state.voiceCancel,
     close: state.voiceClose,
-  }),
-}));
-vi.mock("./useImportDictation", () => ({
-  useImportDictation: () => ({
-    state: state.voice,
-    busy: ["starting", "listening", "finishing"].includes(state.voice.status),
-    start: state.voiceStart,
-    stop: state.voiceStop,
-    cancel: state.voiceCancel,
-    close: state.voiceClose,
+    changeLanguage: state.changeSpeechLanguage,
   }),
 }));
 vi.mock("react", async (original) => ({
@@ -92,14 +92,15 @@ vi.mock("react-native", () => {
       state.nodes.push(props);
       return createElement("button", {}, props.children);
     },
-    ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet },
+    ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet, dismissActionSheet: vi.fn() },
     ScrollView: primitive,
     Image: primitive,
+    findNodeHandle: () => 273,
     Modal: primitive,
     KeyboardAvoidingView: primitive,
     Keyboard: {
       dismiss: state.dismissKeyboard,
-      addListener: (name: string, callback: () => void) => {
+      addListener: (name: string, callback: (event?: { endCoordinates: { height: number } }) => void) => {
         state.keyboardListeners[name] = callback;
         return { remove: vi.fn() };
       },
@@ -135,6 +136,10 @@ vi.mock("@/ui/theme", () => ({
   useUiTheme: () => uiPalette(state.scheme),
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
+vi.mock("@/native/localDictation", () => ({
+  readSpeechLanguages: state.readSpeechLanguages,
+}));
+
 vi.mock("@/ui/controls", () => ({
   UiText: (props: any) => {
     state.nodes.push(props);
@@ -221,6 +226,9 @@ beforeEach(() => {
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
+  state.readSpeechLanguages.mockResolvedValue([]);
+  state.changeSpeechLanguage.mockResolvedValue(true);
+
 });
 const button = (key: Parameters<typeof t>[0]) =>
   state.buttons.find((b) => b.label === t(key));
@@ -409,7 +417,7 @@ it("opens either AI app from the same modal and preserves the draft when returni
 });
 it("selecting prevents editing or duplicate submission while keeping feedback visible", () => {
   const { html } = render({ ...empty, selecting: true }, 1);
-  expect(state.nodes.find((n) => n.multiline).editable).toBe(false);
+  expect(state.nodes.find((n) => n.multiline).readOnly).toBe(true);
   expect(button("capture.composer.addAttachments").disabled).toBe(true);
   expect(button("capture.composer.submit").disabled).toBe(true);
   expect(html).toContain(t("capture.selecting"));
@@ -521,17 +529,49 @@ it("an added multiline text card keeps its complete draft content without growin
   ).toBe(false);
 });
 
+it("clears only the editable text in one action and does not clear existing materials", () => {
+  const items = [{ source: "magic_input" as const, text: "Already added", stagingId: 1 }];
+  const { props } = render({ ...empty, editorText: "Replace this", items }, 1);
+  expect(button("capture.composer.clearText").disabled).toBe(false);
+  button("capture.composer.clearText").onPress();
+  expect(props.onText).toHaveBeenCalledExactlyOnceWith("");
+  expect(props.onClear).not.toHaveBeenCalled();
+  expect(props.onRemove).not.toHaveBeenCalled();
+  expect(state.confirm).not.toHaveBeenCalled();
+  state.voice = { status: "listening" };
+  render({ ...empty, editorText: "Still recording", items }, 1);
+  expect(button("capture.composer.clearText").disabled).toBe(true);
+  render({ ...empty, items }, 1);
+  expect(button("capture.composer.clearText")).toBeUndefined();
+});
+
+it("focus reserves room for long text and hides guidance, then restores normal intake controls", () => {
+  const draft = { ...empty, editorText: "Long travel note", items: [] };
+  render(draft);
+  const initial = state.nodes.find((n) => n.multiline);
+  initial.onFocus();
+  initial.onContentSizeChange({ nativeEvent: { contentSize: { height: 440 } } });
+  const focused = render(draft);
+  const grown = state.nodes.find((n) => n.multiline);
+  expect(grown.style[1].height).toBeGreaterThan(initial.style[1].maxHeight);
+  expect(focused.html).not.toContain(t("capture.composer.emailInstruction"));
+  expect(button("capture.composer.clearText")).toBeDefined();
+  grown.onBlur();
+  expect(render(draft).html).toContain(t("capture.composer.emailInstruction"));
+});
+
 it("voice input starts from the exact draft and active recording locks conflicting actions", () => {
   render({ ...empty, editorText: "Existing note" }, 1);
   button("capture.voice.start").onPress();
-  expect(state.voiceStart).toHaveBeenCalledWith("Existing note", "en-US");
+  expect(state.voiceStart).toHaveBeenCalledWith("Existing note", "en", 273);
   state.voice = { status: "listening" };
   const { props, html } = render(
     { ...empty, editorText: "Existing note spoken words" },
     1,
   );
-  expect(html).toContain(t("capture.voice.listening"));
-  expect(state.nodes.find((n) => n.multiline).editable).toBe(false);
+  expect(state.nodes.some((n) => n.waveform && n.listening && n.label === t("capture.voice.listening"))).toBe(true);
+  expect(state.nodes.some((n) => n.children === t("capture.voice.listening"))).toBe(false);
+  expect(state.nodes.find((n) => n.multiline).readOnly).toBe(true);
   expect(button("capture.composer.addAttachments").disabled).toBe(true);
   expect(button("capture.composer.submit").disabled).toBe(true);
   button("capture.voice.stop").onPress();
@@ -693,7 +733,7 @@ it("keyboard reduces editor height with attachments and restores it without chan
   };
   render(draft, 2);
   const expanded = state.nodes.find((n) => n.multiline).style[1].maxHeight;
-  state.keyboardListeners.keyboardDidShow();
+  state.keyboardListeners.keyboardDidShow({ endCoordinates: { height: 360 } });
   render(draft, 2);
   expect(state.nodes.find((n) => n.multiline).style[1].maxHeight).toBeLessThan(expanded);
   expect(state.nodes.find((n) => n.multiline).value).toBe(draft.editorText);
@@ -754,6 +794,41 @@ it("fits the hosted composer at a large text size without changing the legacy ed
   expect(state.nodes.find((node) => node.multiline).style[1].height).toBeGreaterThan(44);
   render(empty, 0);
   expect(state.nodes.find((node) => node.multiline).style[1].height).toBe(44);
+});
+
+it("makes language switching available only in the owning live dictation session", async () => {
+  const host = { hosted: true };
+  render(empty, 0, host);
+  expect(button("capture.voice.language")).toBeUndefined();
+  state.voice = { status: "listening", sessionId: "live", language: { id: "en-US", label: "English (US)" } };
+  state.readSpeechLanguages.mockResolvedValue([{ id: "zh-CN", label: "Chinese (China)" }]);
+  const first = render(empty, 0, host);
+  expect(button("capture.voice.language").accessibilityValue.text).toBe("English (US)");
+  button("capture.voice.language").onPress();
+  await Promise.resolve();
+  const [options, choose] = state.actionSheet.mock.calls.at(-1)!;
+  expect(options.options).toContain("Chinese (China)");
+  choose(0);
+  expect(state.changeSpeechLanguage).toHaveBeenCalledExactlyOnceWith("live", "zh-CN");
+  expect(state.voiceStart).not.toHaveBeenCalled();
+  expect(first.props.onSubmit).not.toHaveBeenCalled();
+
+  state.voice = { status: "finishing" };
+  render(empty, 0, host);
+  expect(button("capture.voice.language")).toBeUndefined();
+  choose(0);
+  expect(state.changeSpeechLanguage).toHaveBeenCalledTimes(1);
+});
+
+it("lets iOS keep the caret reachable and reserves composer touches for selection", () => {
+  state.fontScale = 1;
+  render({ ...empty, editorText: "First line\nLast character" }, 1, { hosted: true, onBack: vi.fn() });
+  const editor = state.nodes.find(node => node.multiline);
+  expect(editor.scrollEnabled).toBe(true);
+  expect(state.nodes.find(node => node.preferNativeScroll).protectContentTouches).toBe(true);
+  editor.onFocus();
+  render({ ...empty, editorText: "First line\nLast character" }, 1, { hosted: true, onBack: vi.fn() });
+  expect(state.nodes.find(node => node.preferNativeScroll).protectContentTouches).toBe(true);
 });
 
 it("only adjusts the hosted editor scroll inset in iPhone landscape", () => {

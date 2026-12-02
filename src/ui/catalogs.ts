@@ -1126,6 +1126,8 @@ export const en = {
   "capture.photo.checkLocally": "Check image locally",
   "capture.photo.chooseAi": "Choose AI analysis",
   "capture.photo.skipAi": "Skip AI analysis",
+  "capture.voice.language": "Speech recognition language",
+  "capture.voice.languageUnavailable": "This speech recognition language is unavailable on this device.",
   "capture.voice.start": "Start voice input",
   "capture.voice.stop": "Stop voice input",
   "capture.voice.cancel": "Cancel voice input",
@@ -1140,6 +1142,7 @@ export const en = {
     "Voice input stopped after an interruption. Your draft is retained.",
   "capture.voice.error.failed":
     "Voice input could not finish. Your draft is retained; you can try again.",
+  "capture.voice.error.handoff": "Couldn’t finish switching languages. Transcribed text was kept. Check the draft before continuing.",
   "capture.voice.error.timeout":
     "Voice input reached its one-minute limit. Your draft is retained.",
   "capture.composer.addAttachments": "Add attachments",
@@ -1197,6 +1200,7 @@ export const en = {
   "capture.guest.save": "Save materials on this device",
   "capture.guest.localHint": "Materials stay on this device. Sign in when you’re ready to process them online.",
   "capture.guest.connectionHint": "Sign in to connect email or an AI service. Your draft stays on this device.",
+  "capture.composer.clearText": "Clear text",
   "capture.composer.clear": "Clear All",
   "capture.composer.preview": "Preview {name}",
   "capture.composer.cameraPermission":
@@ -2219,6 +2223,7 @@ export const en = {
   "capture.addOther": "Add {count} items",
   "capture.signIn": "Sign in to select material.",
   "capture.checking": "Checking the account on this device…",
+  "capture.preparingDraft": "Opening the Import draft…",
 
   "reviewFlow.pendingOne": "{count} item needs a decision",
   "reviewFlow.pendingOther": "{count} items need a decision",
@@ -4868,6 +4873,8 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.photo.checkLocally": "在本机检查图片",
   "capture.photo.chooseAi": "选择 AI 分析",
   "capture.photo.skipAi": "跳过 AI 分析",
+  "capture.voice.language": "语音识别语言",
+  "capture.voice.languageUnavailable": "此设备无法使用这个语音识别语言。",
   "capture.voice.start": "开始语音输入",
   "capture.voice.stop": "停止语音输入",
   "capture.voice.cancel": "取消语音输入",
@@ -4879,6 +4886,7 @@ export const zhHans: Record<MessageKey, string> = {
     "当前语言或设备暂不可用本机语音识别。你可以继续手工输入。",
   "capture.voice.error.interrupted": "语音输入因中断而停止，草稿已保留。",
   "capture.voice.error.failed": "语音输入未能完成，草稿已保留。你可以重试。",
+  "capture.voice.error.handoff": "语音语言切换未完成。已转写的文字已保留，请检查草稿后继续。",
   "capture.voice.error.timeout": "语音输入已达到一分钟上限，草稿已保留。",
   "capture.composer.addAttachments": "添加附件",
   "capture.composer.messagePlaceholder": "添加说明（可选）…",
@@ -4931,6 +4939,7 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.guest.save": "将材料保存到此设备",
   "capture.guest.localHint": "材料保存在此设备上。需要在线处理时，可先登录。",
   "capture.guest.connectionHint": "登录后可连接邮箱或 AI 服务。草稿会保留在此设备上。",
+  "capture.composer.clearText": "清空输入文字",
   "capture.composer.clear": "清空全部",
   "capture.composer.preview": "预览{name}",
   "capture.composer.cameraPermission":
@@ -5885,6 +5894,7 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.addOther": "添加{count}项",
   "capture.signIn": "请登录后选择材料。",
   "capture.checking": "正在检查此设备上的账户…",
+  "capture.preparingDraft": "正在打开导入草稿…",
 
   "reviewFlow.pendingOne": "{count} 项需要作出决定",
   "reviewFlow.pendingOther": "{count} 项需要作出决定",

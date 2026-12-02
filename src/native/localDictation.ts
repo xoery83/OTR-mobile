@@ -1,6 +1,6 @@
 import { requireNativeModule } from "expo";
 import { Platform } from "react-native";
-import type { DictationNative } from "@/features/capture/localDictation";
+import type { DictationNative, SpeechLanguageOption } from "@/features/capture/localDictation";
 
 const phases = new Set([
   "unknown",
@@ -8,10 +8,14 @@ const phases = new Set([
   "speech_permission",
   "microphone_permission",
   "application",
+  "application_inactive",
+  "application_background",
   "audio_category",
   "audio_activation",
   "audio_format",
   "audio_engine",
+  "audio_interruption",
+  "audio_reset",
   "recognition",
   "transcript_limit",
   "lifecycle",
@@ -75,24 +79,31 @@ function isLocalRecognizerUnavailable(diagnostic: LocalDictationDiagnostic | nul
   );
 }
 
+function readBridge() {
+  if (Platform.OS !== "ios")
+    throw Object.assign(new Error("Local dictation unavailable"), { code: "unavailable" });
+  return requireNativeModule<
+    Omit<DictationNative, "start"> & {
+      start(id: string, locale: string, inputTag?: number): Promise<unknown>;
+      languageOptions(displayLanguage: string): Promise<SpeechLanguageOption[]>;
+    }
+  >("OTRLocalDictation");
+}
+
+export async function readSpeechLanguages(displayLanguage: string) {
+  return readBridge().languageOptions(displayLanguage);
+}
 export function readLocalDictation(
   options: { onDiagnostic?(diagnostic: LocalDictationDiagnostic): void } = {},
 ): DictationNative {
-  if (Platform.OS !== "ios")
-    throw Object.assign(new Error("Local dictation unavailable"), {
-      code: "unavailable",
-    });
-  const native = requireNativeModule<
-    Omit<DictationNative, "start"> & {
-      start(id: string, locale: string): Promise<unknown>;
-    }
-  >("OTRLocalDictation");
+  const native = readBridge();
   const failures = new Set([
     "permission",
     "unavailable",
     "interrupted",
     "failed",
     "timeout",
+    "handoff",
   ]);
   const ownSessions = new Map<string, { diagnosed: boolean }>();
   const publish = (id: string, diagnostic: LocalDictationDiagnostic | null) => {
@@ -106,12 +117,14 @@ export function readLocalDictation(
     }
   };
   return {
-    async start(id, locale) {
+    async start(id, locale, inputTag) {
       const session = { diagnosed: false };
       ownSessions.set(id, session);
       let diagnostic: LocalDictationDiagnostic | null = null;
       try {
-        const result = await native.start(id, locale);
+        const result = inputTag == null || !native.languageOptions
+          ? await native.start(id, locale)
+          : await native.start(id, locale, inputTag);
         if (result != null) {
           const envelope =
             typeof result === "object" ? (result as Record<string, unknown>) : {};
@@ -134,6 +147,7 @@ export function readLocalDictation(
         throw error;
       }
     },
+    changeLanguage: (id, identifier) => native.changeLanguage?.(id, identifier) ?? Promise.resolve(false),
     stop: (id) => native.stop(id),
     async cancel(id) {
       ownSessions.delete(id);

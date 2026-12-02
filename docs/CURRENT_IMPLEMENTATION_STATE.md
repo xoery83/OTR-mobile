@@ -11,12 +11,40 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
+## Import live speech language and text selection · 2 December 2026 NZDT
+
+The Import editor retains the native caret and text-selection fix. The
+speech language control appears only in the active recording status area. A
+switch keeps the same microphone capture and session, drains the old task,
+buffers brief transition audio in capped memory, and appends the new segment.
+The last explicit language is device-local. First use follows the keyboard and
+iOS language preferences, independent of the app interface language.
+Build728 replaces Build727 as the next iPhone candidate. The older task must
+return its final result before switch-through. A failed or timed-out handoff
+keeps the latest draft text and displays an explicit error. The Owner requested
+holding installation until they return. Real English–Chinese–English
+handoff accuracy, text selection and the cold preference still require device
+verification.
+
+## iPhone Import focused editor · 2 December 2026 NZDT
+
+Build725 is installed in place and read back on the physical QA iPhone. The
+composer prioritizes the growing editor during typing and dictation, shares its
+surface with the text-only clear button, and replaces the listening sentence
+with a reduced-motion-aware activity indicator. Stop, cancel and errors remain
+available. This is local UI work with no storage or wire contract changes.
+Focused tests, typecheck and UI Guard pass on the source candidate. Device
+layout and long-pause speech retention remain pending Owner validation. The
+device contrast build still pins zh-CN for both UI languages.
+
 ## Beta Native V3 handoff · 1 December 2026 NZDT
 
 Native V3 owns the Beta delivery queue. The queue's `CURRENT STATUS` remains
-the execution record. The independently read integration baseline is GitHub
-Main `ca4707e0df05` ([PR #63](https://github.com/xoery83/OTR-mobile/pull/63)).
-Beta and TestFlight remain **NO GO**.
+the execution record. On 2 December the GitHub Main ref was independently
+verified at `0fb69654220f` ([PR #76](https://github.com/xoery83/OTR-mobile/pull/76)).
+Trip navigation and Documents PR #72 remains at head `4bbe34e089df`. The Owner
+closed the Build716 iPhone swipe check. GitHub denied the draft-to-ready
+transition through the current integration. Beta and TestFlight remain **NO GO**.
 
 - **R05 supported mixed Guest adoption passed.** Build705 used ordinary
   Resend verification and published once. The original v2 PUBLISHED receipt
@@ -27,16 +55,20 @@ Beta and TestFlight remain **NO GO**.
   hash, Trip and one linked Owner. The older isolated UNKNOWN publication
   remains on its original operation. See the Beta queue's Build705 Native
   and independent readbacks for scope.
-- **R21 Guest Profile candidate.** Settings → Profile uses the existing editor
-  and writes SQLite migration 80 in the current Guest workspace. Normal login
-  accounts for that draft in the existing local target binding or published v2
-  inventory before seeding the target's local Profile. Target drafts take
-  precedence, the original Guest row remains private, and no Profile fields
-  are sent to the server. Native integration and device acceptance are pending.
+- **R21 Guest Profile on Main.** PR #67 is an ancestor of the verified Main.
+  Build706 saved and cold-read the same Guest profile through ordinary Settings
+  on the iPad simulator. The readback showed one private Guest row, with
+  original Trips and sync operations unchanged. Target-draft precedence and
+  Guest preservation after sign-in have scoped contract tests. The device
+  fixture did not sign in.
 - **R03/R07/R08.** The isolated Traveler create and recipient Claim submission
   have their original receipts. The original Organizer decision remains
   UNKNOWN, with no decision receipt or linked membership in its last independent
-  read. Recover by original operation ID. The claimant Profile fix is on Main
+  read. Recover by original operation ID. The later isolated Build721 fixture
+  read its original verified Origin and Traveler on the B simulator. The 14:02
+  independent check confirmed zero Claim, receipt and linked member. Automatic
+  approval review stopped the handoff before the new Claim. Its exact submission
+  still requires direct authorization. The claimant Profile fix is on Main
   ([PR #56](https://github.com/xoery83/OTR-mobile/pull/56)). Shared DEV independently
   verified the software-only Capture `0ed983bc8747` update and ordinary Trip
   reads. Normal member read and revocation with two accounts still need verification.

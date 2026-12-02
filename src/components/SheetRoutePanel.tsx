@@ -6,7 +6,7 @@ import { useSheetMotion } from "./SheetHost";
 import { useSheetRouteLayout } from "./sheetRouteContext";
 
 export function SheetRoutePanel({
-  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, children, overlay,
+  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, children, overlay,
 }: {
   title: string;
   onBack?: () => void;
@@ -15,6 +15,7 @@ export function SheetRoutePanel({
   ownsScroll?: boolean;
   keyboardInsets?: boolean;
   preferNativeScroll?: boolean;
+  protectContentTouches?: boolean;
   children: ReactNode;
   overlay?: ReactNode;
 }) {
@@ -25,7 +26,8 @@ export function SheetRoutePanel({
   useEffect(() => {
     if (ownsScroll) onContentSizeChange(0, height);
   }, [height, ownsScroll, onContentSizeChange]);
-  const swipeBack = leadingDisabled ? undefined : onBack;
+  // Preserve native text-selection gestures when the body owns an editor.
+  const swipeBack = leadingDisabled || protectContentTouches ? undefined : onBack;
   return (
     <>
       <SheetNavigationHeader
@@ -45,6 +47,8 @@ export function SheetRoutePanel({
         <SheetScrollView
           automaticallyAdjustKeyboardInsets={keyboardInsets}
           preferNativeScroll={preferNativeScroll}
+          dismissFromBody={!protectContentTouches}
+          canCancelContentTouches={protectContentTouches ? false : undefined}
           onSwipeRight={swipeBack}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={onContentSizeChange}

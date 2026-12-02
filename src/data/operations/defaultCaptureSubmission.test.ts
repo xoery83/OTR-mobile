@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   handoff: vi.fn(),
   session: vi.fn(),
   uri: vi.fn(),
+  original: vi.fn(),
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: vi.fn() }));
 vi.mock("react-native", () => ({
@@ -29,6 +30,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/native/capturePicker", () => ({ pickCaptureMaterial: vi.fn() }));
 vi.mock("@/native/captureUriReader", () => ({ openCaptureUriReader: state.uri }));
+vi.mock("@/data/files/importOriginalFileStore", () => ({ readImportOriginal: state.original }));
 vi.mock("./captureSubmission", () => ({
   createCaptureSubmissionSession: state.session,
   createCaptureRecoveryAction: vi.fn(),
@@ -68,7 +70,7 @@ it("shared dependency extraction preserves URI reading and original session cont
       temporaryUri: "file:///fixture.txt",
       name: "fixture.txt",
       typeHint: "text/plain",
-    }),
+    }, context),
   ).toEqual({ reader });
   expect(state.uri).toHaveBeenCalledExactlyOnceWith("file:///fixture.txt");
   await createDefaultCaptureSubmissionSession(context, lineage);
@@ -78,6 +80,23 @@ it("shared dependency extraction preserves URI reading and original session cont
   });
   expect(state.session.mock.calls[0][0].context).toBe(context);
   expect(state.session.mock.calls[0][0].lineageRevisions).toBe(lineage);
+});
+it("submits retained bytes only after checking the original in the frozen account scope", async () => {
+  const context = { accountId: "A", tripId: "trip", generation: getAccountGeneration() };
+  const deps = await getDefaultCaptureSubmissionDependencies();
+  const material = {
+    source: "files" as const,
+    temporaryUri: "file:///untrusted-drawer-uri",
+    name: "fixture.txt",
+    typeHint: "text/plain",
+    draftOriginal: { sha256: "a".repeat(64), byteCount: 2 },
+  };
+  state.original.mockRejectedValueOnce(Error("IMPORT_ORIGINAL_INTEGRITY"));
+  await expect(deps.open(material, context)).rejects.toThrow("IMPORT_ORIGINAL_INTEGRITY");
+  state.original.mockResolvedValueOnce(new Uint8Array([1, 2]));
+  expect(await deps.open(material, context)).toEqual({ bytes: new Uint8Array([1, 2]) });
+  expect(state.original).toHaveBeenLastCalledWith("A", material.draftOriginal.sha256, 2);
+  expect(state.uri).not.toHaveBeenCalled();
 });
 it.each(["list", "reopen"] as const)(
   "%s binds invocation before DB initialization and rejects A→B→A without refreshing generation",

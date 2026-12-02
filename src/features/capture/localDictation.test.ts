@@ -4,6 +4,7 @@ function fixture() {
   const callbacks: Record<string, ((event: unknown) => void)[]> = {};
   const native: DictationNative = {
     start: vi.fn(async () => {}),
+    changeLanguage: vi.fn(async () => true),
     stop: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     addListener: (name, callback) => {
@@ -118,4 +119,40 @@ it("missing module and malformed transcript fail without submitting or losing ex
   f.emit("transcript", { text: {} });
   expect(f.onState).toHaveBeenLastCalledWith({ status: "error", error: "failed" });
   expect(f.onText).not.toHaveBeenCalled();
+});
+
+
+it("changes locale under the original session and ignores obsolete menu selections", async () => {
+  const f = fixture();
+  await f.owner.start("原草稿", "en");
+  const original = f.id();
+  f.emit("state", { status: "listening", language: { id: "en-US", label: "English" } });
+  expect(f.onState).toHaveBeenLastCalledWith({
+    status: "listening", sessionId: original, language: { id: "en-US", label: "English" }, switchingLanguage: false,
+  });
+  f.emit("transcript", { text: "Fly to Auckland" });
+  expect(await f.owner.changeLanguage(original, "zh-CN")).toBe(true);
+  f.emit("transcript", { text: "Fly to Auckland 住和平饭店" });
+  expect(await f.owner.changeLanguage(original, "en-US")).toBe(true);
+  f.emit("transcript", { text: "Fly to Auckland 住和平饭店 March twenty" });
+  expect(f.native.start).toHaveBeenCalledTimes(1);
+  expect(f.onText).toHaveBeenLastCalledWith("原草稿 Fly to Auckland 住和平饭店 March twenty");
+  f.owner.cancel();
+  expect(f.onText).toHaveBeenLastCalledWith("原草稿");
+  await f.owner.start("原草稿", "en");
+  expect(await f.owner.changeLanguage(original, "zh-CN")).toBe(false);
+  expect(f.native.changeLanguage).toHaveBeenCalledTimes(2);
+});
+
+
+it("reports a failed language handoff while retaining the last transcript and draft", async () => {
+  const f = fixture();
+  await f.owner.start("Existing plan", "en");
+  f.emit("transcript", { text: "Fly to" });
+  expect(await f.owner.changeLanguage(f.id(), "zh-CN")).toBe(true);
+  f.emit("state", { status: "error", error: "handoff" });
+  expect(f.onState).toHaveBeenLastCalledWith({ status: "error", error: "handoff" });
+  expect(f.onText).toHaveBeenLastCalledWith("Existing plan Fly to");
+  f.emit("transcript", { text: "Stale text" });
+  expect(f.onText).toHaveBeenCalledTimes(1);
 });
