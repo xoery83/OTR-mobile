@@ -65,7 +65,7 @@ export async function getNormalTripQueueActivity(
     manualP1ParticipantsReady(
       command,
       scope.accountId,
-      () => roster.listTripPersons(command.tripId),
+      roster,
       async () => core.acceptedSnapshot(await core.captureContext(command.tripId)),
     );
   for (const create of creates) {

@@ -2240,19 +2240,41 @@ it.each(["CONFLICT", "REVIEW", "UNKNOWN"] as const)(
   },
 );
 
-it.each(["WHOLE_GROUP", "SELECTED_MEMBERS"] as const)(
-  "wakes a freshly saved P1 with certified %s participation before the Ledger roster hydrates",
-  async (mode) => {
+it.each([
+  ["WHOLE_GROUP", false],
+  ["SELECTED_MEMBERS", false],
+  ["WHOLE_GROUP", true],
+] as const)(
+  "uses certified %s P1 participation before Ledger hydrates, with a pending local Person=%s",
+  async (mode, withPendingPerson) => {
     const f = await acceptedPlanFixture(false, true);
     const scope = { accountId: f.originalAccount, newTripsFrom: "2026-10-19T00:00:00Z" };
     const context = await f.core.captureContext(f.tripId);
     const accepted = (await f.core.acceptedSnapshot(context))!;
     expect(accepted.participatingPersonIds).toContain(f.personId);
+    const roster = createTripPersonRepository(f.coreDatabase, f.identity);
+    const { createTripPersonCloudCreateRepository } =
+      await import("./tripPersonCloudCreateRepository");
+    const pendingPerson = withPendingPerson
+      ? await createTripPersonCloudCreateRepository(f.coreDatabase, f.identity).createAuthored({
+          tripId: f.tripId,
+          operationId: randomUUID(),
+          personId: randomUUID(),
+          displayName: "Pending traveller",
+          dataOwnership: "CLOUD_SHARED_AUTHORED",
+        })
+      : null;
+    if (pendingPerson) {
+      f.sql.prepare("UPDATE sync_operations SET next_attempt_at=? WHERE id=?")
+        .run("2026-10-20T01:00:00Z", pendingPerson.operationId);
+    }
     f.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE trip_id=? AND operation_type='CREATE_TRIP'")
       .run(f.tripId);
     f.sql.prepare("DELETE FROM ledger_actor_context WHERE journey_id=? AND user_id=?")
       .run(f.tripId, f.originalAccount);
-    expect(await createTripPersonRepository(f.coreDatabase, f.identity).listTripPersons(f.tripId)).toEqual([]);
+    expect(await roster.listTripPersons(f.tripId)).toEqual([]);
+    expect(await roster.listLocalPendingPersonIds(f.tripId))
+      .toEqual(pendingPerson ? [pendingPerson.personId] : []);
     const repo = f.repo(), draft = await repo.createDraft(f.tripId);
     expect(draft.participantOptions.some(({ personId }) => personId === f.personId)).toBe(true);
     const saved = await repo.save(draft, {
@@ -2271,11 +2293,10 @@ it.each(["WHOLE_GROUP", "SELECTED_MEMBERS"] as const)(
       .toMatchObject({ localState: "PENDING" });
     const { getNormalTripQueueActivity } = await import("../sync/tripNormalQueueActivity");
     expect((await getNormalTripQueueActivity(f.coreDatabase, scope, Date.parse("2026-10-20T00:00:01Z"))).actionableNow)
-      .toBe(1);
+      .toBe(withPendingPerson ? 0 : 1);
 
     const { createNormalTripSyncWake } = await import("../sync/tripNormalSync");
     const { manualP1ParticipantsReady } = await import("../sync/p1SharedParticipantQualification");
-    const roster = createTripPersonRepository(f.coreDatabase, f.identity);
     const runP1 = vi.fn();
     await createNormalTripSyncWake({
       database: f.coreDatabase,
@@ -2289,14 +2310,15 @@ it.each(["WHOLE_GROUP", "SELECTED_MEMBERS"] as const)(
       runPerson: async () => {},
       runP1,
       isManualItem: async () => false,
-      participantsReady: (tripId, command) => manualP1ParticipantsReady(
+      participantsReady: (_tripId, command) => manualP1ParticipantsReady(
         command,
         f.originalAccount,
-        () => roster.listTripPersons(tripId),
+        roster,
         () => f.core.acceptedSnapshot(context),
       ),
     }, scope)("AUTHENTICATED_ONLINE");
-    expect(runP1).toHaveBeenCalledExactlyOnceWith({
+    if (withPendingPerson) expect(runP1).not.toHaveBeenCalled();
+    else expect(runP1).toHaveBeenCalledExactlyOnceWith({
       accountId: f.originalAccount,
       tripId: f.tripId,
       operationId: saved.operationIds[0],

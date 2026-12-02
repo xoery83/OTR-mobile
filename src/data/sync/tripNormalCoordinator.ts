@@ -568,7 +568,7 @@ export function createNativeNormalTripSyncRunner(
           return manualP1ParticipantsReady(
             command,
             context.accountId,
-            () => persons.listTripPersons(tripId),
+            persons,
             () => core.acceptedSnapshot(context),
           );
         },

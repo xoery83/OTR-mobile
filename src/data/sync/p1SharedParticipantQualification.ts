@@ -3,6 +3,7 @@ import type { TripPerson } from "@/domain/trip/person";
 import type { CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { coreParticipationSchema } from "@/domain/trip/tripCoreV2";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
+import type { createTripPersonRepository } from "../repositories/tripPersonRepository";
 
 // A negative dependency check only; this never grants Core/Person permission.
 export function p1SharedParticipantsReady(
@@ -41,7 +42,8 @@ export function p1SharedParticipantsReady(
 export async function manualP1ParticipantsReady(
   command: CoreCommand,
   accountId: string,
-  readLocal: () => Promise<readonly TripPerson[]>,
+  people: Pick<ReturnType<typeof createTripPersonRepository>,
+    "listTripPersons" | "listLocalPendingPersonIds">,
   readAccepted: () => Promise<CoreAcceptedSnapshot | null>,
 ) {
   const payload = command.payload as Record<string, unknown>;
@@ -61,14 +63,12 @@ export async function manualP1ParticipantsReady(
       const roster = new Set(participatingPersonIds);
       if (participation.mode === "WHOLE_GROUP") {
         // An explicitly pending local Person still has to reach the accepted roster.
-        return !(await readLocal()).some(
-          (person) => person.localState === "LOCAL_PENDING" && !roster.has(person.personId),
-        );
+        return (await people.listLocalPendingPersonIds(command.tripId)).every((id) => roster.has(id));
       }
       if (participation.mode === "SELF")
         return participation.selfPersonId === actor.personId && roster.has(actor.personId);
       return participation.people.every((id) => roster.has(id));
     }
   }
-  return p1SharedParticipantsReady(command, await readLocal());
+  return p1SharedParticipantsReady(command, await people.listTripPersons(command.tripId));
 }

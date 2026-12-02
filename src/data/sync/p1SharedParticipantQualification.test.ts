@@ -59,15 +59,20 @@ it("holds explicit pending local people outside the certificate and rejects cros
     actor: { active: true, accountId, tripId: trip, personId: formal },
     participatingPersonIds: [formal],
   } as CoreAcceptedSnapshot;
+  const reader = (persons: TripPerson[]) => ({
+    listTripPersons: async () => [],
+    listLocalPendingPersonIds: async () => persons
+      .filter(({ localState }) => localState === "LOCAL_PENDING").map(({ personId }) => personId),
+  });
   const check = (snapshot: CoreAcceptedSnapshot, roster: TripPerson[]) =>
-    manualP1ParticipantsReady(c, accountId, async () => roster, async () => snapshot);
+    manualP1ParticipantsReady(c, accountId, reader(roster), async () => snapshot);
   await expect(check(accepted, [])).resolves.toBe(true);
   await expect(check(accepted, persons)).resolves.toBe(false);
   await expect(check({ ...accepted, participatingPersonIds: [formal, local] }, persons))
     .resolves.toBe(true);
   await expect(check({ ...accepted, actor: { ...accepted.actor, tripId: randomUUID() } }, []))
     .resolves.toBe(false);
-  await expect(manualP1ParticipantsReady(c, randomUUID(), async () => persons, async () => accepted))
+  await expect(manualP1ParticipantsReady(c, randomUUID(), reader(persons), async () => accepted))
     .resolves.toBe(false);
 
   c.payload = { ...c.payload as object, participation: { mode: "SELECTED_MEMBERS", people: [local], selfPersonId: null } };
