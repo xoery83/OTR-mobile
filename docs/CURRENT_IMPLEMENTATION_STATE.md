@@ -13,17 +13,18 @@ Beta/TestFlight remains NO GO.
 
 ## Import single-plan review · 2 December 2026 NZDT
 
-- The iPhone text example “接闺女” reached recognition and Needed Review, with
-  no verified saved item. The screenshots do not identify the missing
-  review condition. Preserve the original batch and its outcomes.
-- Candidate: make Review the main action for unsaved plans, use neutral
-  Close, defer processing detail, and keep the original text import label
-  and submitted time as Updates receives the Task state. Preserve the
-  original Review, save, receipt, history and recovery paths. Device and
-  original P1 save/readback acceptance remain pending.
-- BETA09 PR74 preflight: Root2 independently matched the authorized CP14
-  negative GET to the formal 404 response. The original account positive
-  GET remains the other pre-deployment evidence requirement.
+- The iPhone example recognized the activity and 17:00 but required its
+  start date. The Review row showed a retained answer awaiting final
+  confirmation. The date answer alone provided no itinerary-save receipt.
+- Candidate: keep the Updates row available during same-scope refresh,
+  show recognized plans while checking Review, and provide the existing
+  Add plans action after saving the answer. The final action uses the
+  original batch and existing Core admission and readback. For a single
+  text activity, suggest a Chinese short date only when the retained
+  source and trip range yield one valid day. The suggestion remains
+  editable and requires confirmation.
+- Native timing, exit/reopen, and the original activity's save/readback
+  remain pending device verification.
 
 ## Import live speech language and text selection · 2 December 2026 NZDT
 

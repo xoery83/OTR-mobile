@@ -77,7 +77,12 @@ export function ImportUpdatesSection({
       setBusy(false);
       if (visible) {
         const replacing = completedScope.current === scope;
-        if (!replacing) {
+        if (replacing) {
+          // Rebind only the settled snapshot from this scope to the new focus.
+          setObserved((previous) =>
+            previous?.scope === scope && previous.settled ? { ...previous, ticket } : null,
+          );
+        } else {
           completedScope.current = null;
           setObserved(null);
         }
@@ -127,7 +132,6 @@ export function ImportUpdatesSection({
     }, [visible, filter.currentTripId, generation, refresh, batchId, jobId, refreshKey]),
   );
   const loaded = observed?.scope === scope ? observed : null;
-  const revalidating = loading && loaded?.settled === true;
   const open = async (
     card: Pick<UniversalImportUpdate, "accountId" | "batchId" | "jobId" | "attention"> & {
       tripId: string | null;
@@ -257,7 +261,7 @@ export function ImportUpdatesSection({
               jobId: job.batch.jobId,
             });
           }}
-          disabled={busy || revalidating || !job.availableActions.canReopen}
+          disabled={busy || !job.availableActions.canReopen}
         />
       ),
     });
@@ -280,7 +284,7 @@ export function ImportUpdatesSection({
           at={at}
           isUnread={unread(card)}
           onPress={() => void open(card, card)}
-          disabled={busy || revalidating}
+          disabled={busy}
         />
       ),
     });

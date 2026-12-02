@@ -6,6 +6,7 @@ import { reopenDefaultCaptureJob } from "@/data/operations/defaultCaptureSubmiss
 import { ImportExceptionReviewScreen, ImportExceptionReviewContent } from "./ImportExceptionReviewScreen";
 import { ImportReviewDraftContext, type ImportReviewDraft } from "./importReviewDraft";
 import { setUiLocale, t } from "@/ui/locale";
+import { suggestChineseActivityDate } from "@/domain/capture/importShortDate";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import {
   completeUniversalV3RequiredFields,
@@ -141,7 +142,11 @@ function fixture() {
   };
   return props;
 }
-function render(props: ReturnType<typeof fixture> & { draftKey?: string }, drafts?: Map<string, ImportReviewDraft>) {
+function render(
+  props: Omit<Parameters<typeof ImportExceptionReviewContent>[0], keyof ReturnType<typeof fixture>> &
+    Omit<ReturnType<typeof fixture>, "owner"> & { owner?: ReturnType<typeof fixture>["owner"] },
+  drafts?: Map<string, ImportReviewDraft>,
+) {
   h.cursor = 0;
   h.buttons = [];
   h.inputs = [];
@@ -294,4 +299,51 @@ it("forwards the hosted Batch draft scope to the Review editor", () => {
     )));
   h.effects.at(-1)?.();
   expect(drafts.has("original-batch")).toBe(true);
+});
+
+it("prefills the short Chinese date but requires saving details and a separate explicit add", async () => {
+  const p = fixture();
+  p.intent.confirmed = false;
+  const date = suggestChineseActivityDate("12.3下午5点去接人", "2026-11-26", "2026-12-03");
+  expect(date).toBe("2026-12-03");
+  const candidate = p.rows[0].candidate;
+  const onAddPlans = vi.fn(async () => {});
+  const props = { ...p, dateSuggestion: { id: candidate.candidateId, date: date! }, onAddPlans };
+  render(props);
+  button(t("capture.review.question.missing") + ", Museum 1").onPress();
+  expect(render(props)).toContain(t("capture.review.suggestedDate"));
+  expect(h.inputs[0].value).toBe("2026-12-03");
+  expect(button(t("capture.admission.confirmBatch"))).toBeUndefined();
+  p.onConfirm.mockImplementation(async (amended, decision, manual, durable) => {
+    p.intent.resolutions[amended.candidateId] = { candidate: amended, decision, manual };
+    durable();
+  });
+  button(t("capture.review.saveDetails")).onPress();
+  await vi.waitFor(() => expect(p.onConfirm).toHaveBeenCalledOnce());
+  expect(onAddPlans).not.toHaveBeenCalled();
+  expect(p.intent.resolutions[candidate.candidateId]).toMatchObject({
+    manual: true, candidate: { fields: { "schedule.start.local_date": "2026-12-03" } },
+  });
+  expect(render(props)).toContain(t("capture.review.status.confirmation"));
+  button(t("capture.admission.confirmBatch")).onPress();
+  expect(onAddPlans).toHaveBeenCalledOnce();
+});
+
+it("keeps ambiguous, invalid, out-of-trip and non-date decimal text unfilled", () => {
+  for (const text of [
+    "12.3 或 12.2下午5点接人", "12.32下午5点接人", "12.4下午5点接人",
+    "金额12.3美元", "2026.12.3下午5点接人", "12.3.1下午5点接人",
+  ]) {
+    expect(suggestChineseActivityDate(text, "2026-11-26", "2026-12-03")).toBeUndefined();
+  }
+  expect(suggestChineseActivityDate("12月3日下午五点接人", "2025-12-03", "2026-12-03")).toBeUndefined();
+});
+
+it("shows real recognized details while checking review without reporting zero remaining", () => {
+  const p = fixture();
+  const html = render({ ...p, owner: undefined, rows: [], recognized: [p.rows[0].candidate] });
+  expect(html).toContain("Museum 1");
+  expect(html).toContain(t("capture.review.checkingRecognized"));
+  expect(html).not.toContain(t("capture.review.remaining", { count: 0 }));
+  expect(html).not.toContain(t("capture.review.none"));
 });
