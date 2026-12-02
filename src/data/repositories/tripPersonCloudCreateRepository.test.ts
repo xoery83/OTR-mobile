@@ -1978,6 +1978,7 @@ it("keeps a second stale traveler recoverable while the first successor is pendi
   const authority = await f.core.acceptedSnapshot(f.scope);
   const other = await f.repo.createForExistingTrip(f.scope, f.authored("Second traveler"), {
     personId: f.parent.ownerPersonId, certificate: authority!.certificate, retainedRole: null,
+    rosterPersonIds: [f.parent.ownerPersonId],
   });
   const row = (id: string) => f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(id);
   f.sql.prepare("UPDATE sync_operations SET status='CONFLICT',last_error_code='PERSON_CREATE_STALE',failure_category='CONFLICT' WHERE id=?").run(other.operationId);
