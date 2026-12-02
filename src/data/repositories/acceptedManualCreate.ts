@@ -1,7 +1,7 @@
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 import { coreFieldState } from "@/domain/trip/tripCoreV2";
 import type { CoreDatabase, createTripCoreV2Repository } from "./tripCoreV2Repository";
-import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
+import { validateCoreCommand, type CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { validateCoreReceipt } from "@/domain/trip/tripCoreV2Receipt";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
@@ -103,15 +103,18 @@ export async function hasFreshAcceptedItem(
   core: Pick<ReturnType<typeof createTripCoreV2Repository>, "pending">,
   context: AccountRequestContext,
   itemId: string,
-  allowPendingEdits = false,
+  isAllowedPendingEdit: (command: CoreCommand) => boolean | Promise<boolean> = () => false,
 ) {
-  if ((await core.pending(context)).some(({ command, state }) =>
-    command.target.id === itemId && !(allowPendingEdits &&
-      command.admission.mode === "MANUAL" &&
-      ["SET_ITEM_TEXT", "SET_TRANSPORT_DETAILS", "SET_ITEM_PARTICIPATION"].includes(command.command) &&
-      state !== "CONFLICT" && state !== "REVIEW"),
-  ))
-    return false;
+  for (const { command, state } of await core.pending(context)) {
+    if (command.target.id !== itemId) continue;
+    if (
+      command.target.kind !== "ITEM" ||
+      command.admission.mode !== "MANUAL" ||
+      state === "CONFLICT" ||
+      state === "REVIEW" ||
+      !(await isAllowedPendingEdit(command))
+    ) return false;
+  }
   // Missing proof is not fresh history: orphaned or malformed Create records remain denied.
   const history = await database.getAllAsync<{
     body: string;

@@ -2136,3 +2136,83 @@ it("restores only an adopted P1 edit whose entire baseline matches a current acc
     port.mockRestore();
   }
 });
+
+it.each(["location", "entryLocation"] as const)(
+  "reopens an accepted P6 after saving %s while its original edit is still pending",
+  async (field) => {
+    const f = await acceptedPlanFixture(false, false, "P6", true);
+    forgetSyntheticItemHistory(f);
+    const { createManualActivityRepository } = await import("./manualActivityRepository");
+    const { createCoreP6DayFeedReader } = await import("./tripCoreV2P6DayFeedRepository");
+    const { loadP6Detail } = await import("@/features/day-feed/p6DetailRead");
+    const getRepo = () => createManualActivityRepository(f.coreDatabase, f.identity, f.core);
+    const read = createTripDayFeedReader({
+      account: f.identity,
+      projection: async () => null,
+      coreProjection: createCoreP6DayFeedReader(f.core),
+      localManual: f.read,
+      candidates: async () => [],
+      services: async () => ({}),
+    });
+    const context = await f.core.captureContext(f.tripId);
+    const load = () => loadP6Detail(
+      { tripId: f.tripId, itemId: f.itemId, generation: context.generation },
+      { read: read.trip, repository: async () => getRepo(), generation: getAccountGeneration },
+    );
+    const initial = (await load())!.editor!;
+    expect(initial.draft.baseRevision).toBe(f.revision);
+    const place = "Museum gate";
+    const fields = initial.draft.fields;
+    const edited = field === "location"
+      ? { ...fields, location: place }
+      : { ...fields, activityDetails: { ...fields.activityDetails, entryLocation: place } };
+    const firstSave = await initial.repository.save(initial.draft, edited);
+    f.reopenDatabase();
+
+    const reopened = (await load())!;
+    expect(reopened.presentation.pending).toBe(true);
+    expect(reopened.editor?.draft).toMatchObject({
+      itemId: f.itemId, baseRevision: f.revision + 1, fields: edited,
+    });
+    const second = reopened.editor!;
+    const secondSave = await second.repository.save(second.draft, {
+      ...second.draft.fields, title: "Activity updated again",
+    });
+    expect(secondSave.itemId).toBe(f.itemId);
+    expect(secondSave.operationIds[0]).not.toBe(firstSave.operationIds[0]);
+    expect(await f.core.pending(context)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ command: expect.objectContaining({
+        operationId: firstSave.operationIds[0], command: field === "location" ? "SET_ITEM_PLACE" : "SET_ACTIVITY_DETAILS",
+        baseVector: [{ kind: "ITEM", id: f.itemId, revision: f.revision }],
+      }) }),
+      expect.objectContaining({ command: expect.objectContaining({
+        operationId: secondSave.operationIds[0], command: "SET_ITEM_TEXT",
+        baseVector: [{ kind: "ITEM", id: f.itemId, revision: f.revision + 1 }],
+      }) }),
+    ]));
+  },
+);
+
+it.each(["CONFLICT", "REVIEW", "UNKNOWN"] as const)(
+  "keeps an accepted P6 location editor closed while its original edit is %s",
+  async (outcome) => {
+    const f = await acceptedPlanFixture(false, false, "P6");
+    forgetSyntheticItemHistory(f);
+    const { createManualActivityRepository } = await import("./manualActivityRepository");
+    const repo = createManualActivityRepository(f.coreDatabase, f.identity, f.core);
+    const draft = await repo.read(f.tripId, f.itemId, f.revision);
+    const { operationIds: [operationId] } = await repo.save(draft, {
+      ...draft.fields, location: "Museum gate",
+    });
+
+    if (outcome === "UNKNOWN") {
+      f.sql.prepare("UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN' WHERE id=?")
+        .run(operationId);
+    } else {
+      f.sql.prepare("UPDATE trip_core_pending_intents SET state=? WHERE operation_id=?")
+        .run(outcome, operationId);
+    }
+
+    await expect(repo.read(f.tripId, f.itemId)).rejects.toThrow("MANUAL_PLAN_UNAVAILABLE");
+  },
+);
