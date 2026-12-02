@@ -1,5 +1,6 @@
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import type {
   UniversalTaskActivity,
@@ -486,6 +487,7 @@ export function useUniversalCapture(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.assignedTripId]);
   useEffect(() => {
+    if (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId)) return;
     const pending = () => {
       if (localFirstTransport.current)
         return localFirstState.current?.state === "PROCESSING";
@@ -494,23 +496,40 @@ export function useUniversalCapture(
       // A QUEUED prepare receipt may bind the Task before activity is projected.
       return current() ? consumer.current?.queued : queued;
     };
-    // A sealed Result can arrive before the owning Task publishes its terminal activity.
-    if (!pending()) return;
+    const foreground = () => AppState.currentState !== "background" && AppState.currentState !== "inactive";
     let canceled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (canceled || !scopeCurrent()) return;
-      if (current()) await run(false);
-      if (!canceled && scopeCurrent() && pending()) timer = setTimeout(poll, 5000);
+    let polling = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!canceled && scopeCurrent() && foreground() && pending())
+        timer = setTimeout(poll, 5000);
     };
-    timer = setTimeout(poll, 5000);
+    const poll = async () => {
+      if (canceled || polling || !scopeCurrent() || !foreground()) return;
+      polling = true;
+      try {
+        if (current()) await run(false);
+      } finally {
+        polling = false;
+        schedule();
+      }
+    };
+    schedule();
+    const subscription = AppState.addEventListener("change", (state) => {
+      clearTimeout(timer);
+      if (state === "active" && (pending() || unavailable ||
+        (localFirstTransport.current && localFirstState.current?.state !== "REVIEW_READY")))
+        void poll();
+    });
     return () => {
       canceled = true;
       clearTimeout(timer);
+      subscription.remove();
     };
     // This timer only schedules an owning GET; it never invents progress or retries a paid call.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, activity?.state, queued, localFirst?.state]);
+  }, [result, activity?.state, queued, localFirst?.state, unavailable, model.allInputsAccepted,
+    model.batch.context.tripPrior?.id, model.assignedTripId]);
   return {
     formatUnavailable,
     localFirst,

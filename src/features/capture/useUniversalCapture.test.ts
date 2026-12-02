@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   cursor: 0,
   layout: [] as (() => void)[],
   effects: [] as (() => void)[],
+  appState: "active",
+  appStateListener: undefined as ((state: string) => void) | undefined,
   generation: 1,
   recover: vi.fn(),
   start: vi.fn(),
@@ -21,6 +23,15 @@ const h = vi.hoisted(() => ({
   hash: vi.fn(),
   options: null as any,
   consumer: { activity: null as unknown, queued: true, canDispatch: true, taskObserved: false },
+}));
+vi.mock("react-native", () => ({
+  AppState: {
+    get currentState() { return h.appState; },
+    addEventListener(_event: string, listener: (state: string) => void) {
+      h.appStateListener = listener;
+      return { remove() { h.appStateListener = undefined; } };
+    },
+  },
 }));
 vi.mock("react", () => ({
   useState(initial: unknown) {
@@ -125,10 +136,16 @@ function Harness(batchId = "batch-a", current = () => true, assignedTripId?: str
   h.effects.forEach((effect) => effect());
   return output;
 }
+function setAppState(state: string) {
+  h.appState = state;
+  h.appStateListener?.(state);
+}
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   h.slots = [];
+  h.appState = "active";
+  h.appStateListener = undefined;
   h.transport.mockReset();
   vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   h.generation = 1;
@@ -592,6 +609,42 @@ it("keeps the failed status visible until a successful GET confirms the original
   expect(read.mock.calls.map(([, batchId]) => batchId)).toEqual(Array(3).fill("original-batch"));
   expect(h.stageV3).not.toHaveBeenCalled();
   expect(h.start).not.toHaveBeenCalled();
+});
+
+it("checks the original waiting Batch on foreground and does not poll or stage it in the background", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const processing = { state: "PROCESSING", taskId: "original-task" };
+  const waiting = { state: "WAITING_INPUT", missingFiles: ["original-file"] };
+  const ready = { state: "REVIEW_READY", taskId: "original-task", candidates: [] };
+  const read = vi.fn().mockResolvedValueOnce(processing).mockResolvedValueOnce(waiting).mockResolvedValue(ready);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: read,
+  });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(processing);
+  setAppState("background");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(waiting);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(2);
+
+  setAppState("inactive");
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("original-batch").localFirst).toEqual(ready);
+  setAppState("background");
+  setAppState("active");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read.mock.calls.map(([, id]) => id)).toEqual(Array(3).fill("original-batch"));
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeExisting).not.toHaveBeenCalled();
 });
 
 it("only an explicit continuation hands retained V3 intake back to the upload path", async () => {

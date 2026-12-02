@@ -58,6 +58,9 @@
   a status read. It animates recognition only when an owning result confirms
   processing. Regression coverage keeps repeat reads on the original Batch
   and confirms they never stage or start analysis.
+  Status polling pauses in the background. On foreground return, a
+  still-open waiting or processing view checks the same Batch once.
+  The V3 path continues timed polling only for confirmed processing.
 - Shared DEV Import targets refresh through the ordinary Trip catalog.
   That catalog filters known revocations before choices are shown. The
   structured P4 Form Assist adapter keeps validated supplier and reserved
