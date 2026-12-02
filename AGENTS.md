@@ -65,9 +65,11 @@ Only explicit server rejection, revoked or invalid refresh session, disabled acc
 ## Repository Status
 
 The intended GitHub repository is `https://github.com/xoery83/OTR-mobile`.
-Mission Control agents and worktrees use the
-[Git SSH workflow for GitHub](docs/ENVIRONMENT_AUDIT.md#mission-control-github-authentication)
-for branch delivery and normal pull request integration.
+Use Git over SSH for source fetch and push. Use GitHub CLI (`gh`) for pull
+requests, Ready status, reviews, CI checks and merges. Follow the
+[shared GitHub workflow](docs/ENVIRONMENT_AUDIT.md#mission-control-github-authentication).
+Keep existing SSH identities and remotes. Follow existing review, CI, branch
+protection and release rules.
 
 ## Mission Control Shared DEV delivery
 
