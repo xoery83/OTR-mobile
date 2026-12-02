@@ -219,8 +219,9 @@ async function reconcile(
   api: LedgerPersonalPaymentDatabase,
   repository: ReturnType<typeof createLedgerPersonalPaymentRepository>,
   transport: ReturnType<typeof fakeTransport>["transport"],
+  clockNow?: () => string,
 ) {
-  const queue = createSyncOperationRepository(api, async () => userA);
+  const queue = createSyncOperationRepository(api, async () => userA, clockNow);
   return createSyncEngine(
     queue,
     createLedgerPersonalPaymentSyncWorker(repository, () => transport as never, async () => userA, api),
@@ -604,8 +605,11 @@ it.each(["replaced account", "account ABA"] as const)(
       const account = async () => active;
       const repository = createLedgerPersonalPaymentRepository(api, account);
       const original = await repository.create(command(journeyA, 100, "PAID"));
-      const queue = createSyncOperationRepository(api, account);
+      const claimAt = "2026-09-24T23:00:00Z";
+      const queue = createSyncOperationRepository(api, account, () => claimAt);
       const server = fakeTransport();
+      const create = vi.spyOn(server.transport, "create");
+      const read = vi.spyOn(server.transport, "readOperation");
       const transport = {
         ...server.transport,
         async create(...args: Parameters<typeof server.transport.create>) {
@@ -631,9 +635,29 @@ it.each(["replaced account", "account ABA"] as const)(
       expect(await repository.get(original.id)).toBeNull();
       active = userA;
       expect(await repository.get(original.id)).toMatchObject({ id: original.id, revision: 0 });
-      expect(sqlite.prepare("SELECT status FROM sync_operations WHERE entity_id=?").get(original.id))
-        .toEqual({ status: "PENDING" });
-      await reconcile(api, repository, server.transport);
+      const claim = () => sqlite.prepare(`
+        SELECT id,owner_user_id,status,claim_owner,lease_expires_at,idempotency_key,personal_payment_wire_json
+        FROM sync_operations WHERE entity_id=?
+      `).get(original.id);
+      const originalClaim = claim();
+      expect(originalClaim).toMatchObject({
+        owner_user_id: userA,
+        status: "PROCESSING",
+        claim_owner: expect.any(String),
+        lease_expires_at: "2026-09-24T23:05:00.000Z",
+        idempotency_key: create.mock.calls[0][2],
+        personal_payment_wire_json: JSON.stringify(create.mock.calls[0][1]),
+      });
+      await queue.recoverInterrupted();
+      expect(claim()).toEqual(originalClaim);
+      await reconcile(api, repository, server.transport, () => "2026-09-24T23:05:01Z");
+      expect(read).toHaveBeenCalledExactlyOnceWith(journeyA, original.id, originalClaim?.idempotency_key, true);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(claim()).toMatchObject({
+        id: originalClaim?.id, status: "COMPLETED", claim_owner: null, lease_expires_at: null,
+        idempotency_key: originalClaim?.idempotency_key,
+        personal_payment_wire_json: originalClaim?.personal_payment_wire_json,
+      });
       expect(await repository.get(original.id)).toMatchObject({ id: original.id, revision: 1, syncStatus: "SYNCED" });
       expect([...server.remote.keys()]).toEqual([original.id]);
     } finally {
@@ -648,8 +672,9 @@ it("rolls back the canonical Payment if Account generation changes during the SQ
     const account = async () => userA;
     const repository = createLedgerPersonalPaymentRepository(api, account);
     const original = await repository.create(command(journeyA, 100, "PAID"));
-    const queue = createSyncOperationRepository(api, account);
+    const queue = createSyncOperationRepository(api, account, () => "2026-09-24T23:00:00Z");
     const server = fakeTransport();
+    const create = vi.spyOn(server.transport, "create");
     const run = api.runAsync.bind(api);
     let switched = false;
     vi.spyOn(api, "runAsync").mockImplementation(async (sql, ...args) => {
@@ -668,8 +693,18 @@ it("rolls back the canonical Payment if Account generation changes during the SQ
     expect(switched).toBe(true);
     expect(result.status).toBe("paused_auth");
     expect(await repository.get(original.id)).toMatchObject({ id: original.id, revision: 0 });
-    expect(sqlite.prepare("SELECT status FROM sync_operations WHERE entity_id=?").get(original.id))
-      .toEqual({ status: "PENDING" });
+    expect(sqlite.prepare(`
+      SELECT status,claim_owner,idempotency_key,personal_payment_wire_json
+      FROM sync_operations WHERE entity_id=?
+    `).get(original.id)).toEqual({
+      status: "PROCESSING",
+      claim_owner: expect.any(String),
+      idempotency_key: create.mock.calls[0][2],
+      personal_payment_wire_json: JSON.stringify(create.mock.calls[0][1]),
+    });
+    await reconcile(api, repository, server.transport, () => "2026-09-24T23:05:01Z");
+    expect(await repository.get(original.id)).toMatchObject({ revision: 1, syncStatus: "SYNCED" });
+    expect(create).toHaveBeenCalledTimes(1);
   } finally {
     sqlite.close();
   }

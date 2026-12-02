@@ -965,7 +965,10 @@ describe("Expense causal reconciliation gates", () => {
       serverExpense("server change", 4),
     );
     repository = createLedgerExpenseRepository(api, async () => userId);
-    expect(await repository.bindOperation(operation)).toEqual(bound);
+    expect(await repository.bindOperation(operation)).toEqual({
+      ...bound,
+      readOriginalReceipt: true,
+    });
     expect(await repository.getOperationResult(operation.id)).toMatchObject({
       state: "PENDING_SYNC",
     });
