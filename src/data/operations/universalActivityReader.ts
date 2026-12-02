@@ -34,7 +34,7 @@ export async function readV3Activities(
     isCurrent(): boolean;
     execution(
       context: Awaited<ReturnType<typeof captureAccountRequestContext>>,
-      batchId: string,
+      job: CaptureJobReadModel,
     ): Promise<UniversalV3ExecutionStatus | null | undefined>;
     saves(
       job: CaptureJobReadModel,
@@ -58,7 +58,7 @@ export async function readV3Activities(
       const context = await captureAccountRequestContext(trip, dependencies.getAccountId);
       if (!current()) break;
       if (context.accountId !== job.batch.accountId) continue;
-      const state = await dependencies.execution(context, job.batch.batchId);
+      const state = await dependencies.execution(context, job);
       if (!current()) break;
       if (state === undefined) continue;
       dependencies.onObservation(job.batch.batchId, projectUniversalV3Activity(state));
@@ -194,11 +194,16 @@ export async function readDefaultUniversalActivities(
     await readV3Activities(jobs, {
       getAccountId: requireActiveUserId,
       isCurrent,
-      execution: async (context, batchId) => {
+      execution: async (context, job) => {
+        const batchId = job.batch.batchId;
         const capability = await transport.localFirstCapability(context, batchId);
         if (capability.existing) return capability.existing;
-        // Both old routes and authorized no-V3 responses may belong to V2 history.
-        legacyIds.add(batchId);
+        const { readImportSubmission } = await import("../repositories/importSubmissionRepository");
+        if (!isCurrent()) return undefined;
+        const pinned = await readImportSubmission(job);
+        await assertAccountRequestContext(context, requireActiveUserId);
+        // A missing V3 route permits Legacy history only for a Batch without a V3 owner pin.
+        if (isCurrent() && pinned?.analysisOwner !== "LOCAL_FIRST") legacyIds.add(batchId);
         return undefined;
       },
       saves: async (job, result) => {

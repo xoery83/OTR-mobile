@@ -506,7 +506,9 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         const retained = sql.prepare("SELECT * FROM intelligence_continuations").get();
         expect((await upload()).status).toBe(204);
         await Promise.all(starts);
-        expect((await (await get("", "editor", "&execution=1")).json()).state).toBe("NEEDS_ACTION");
+        expect(await (await get("", "editor", "&execution=1")).json()).toEqual({ state: "NEEDS_ACTION" });
+        expect(await (await get("", "editor", "&execution=1&bindTask=1")).json())
+          .toEqual({ state: "NEEDS_ACTION", taskId: draft.task.task_id });
         sql.close(); sql = new DatabaseSync(database); handle = make();
         expect((await start()).status).toBe(202);
         expect((await upload()).status).toBe(204);

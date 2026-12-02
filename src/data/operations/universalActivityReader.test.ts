@@ -13,10 +13,14 @@ const adapter = vi.hoisted(() => ({
   context: vi.fn(),
   capability: vi.fn(),
   create: vi.fn(),
+  readSubmission: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: adapter.account }));
+vi.mock("../repositories/importSubmissionRepository", () => ({
+  readImportSubmission: adapter.readSubmission,
+}));
 vi.mock("../api/universalImportTransport", () => ({
   createUniversalImportTransport: () =>
     adapter.create() ?? {
@@ -296,7 +300,7 @@ it("publishes later V3 Task states before checking an earlier batch's saves", as
 
   await readV3Activities(f.jobs, {
     ...f,
-    execution: async (_context, batchId) => batchId === earlier.batch.batchId
+    execution: async (_context, job) => job.batch.batchId === earlier.batch.batchId
       ? {
           state: "REVIEW_READY",
           taskId: randomUUID(),
@@ -577,3 +581,27 @@ it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AU
     }
   },
 );
+
+it("keeps a pinned V3 history entry off the old reader and still reads the neighboring Legacy entry", async () => {
+  const { readDefaultUniversalActivities } = await import("./universalActivityReader");
+  const f = fixture();
+  const [pinned, legacy] = f.jobs;
+  adapter.account.mockResolvedValue(pinned.batch.accountId);
+  adapter.context.mockReset().mockImplementation(f.context);
+  adapter.capability.mockReset().mockResolvedValue({
+    localFirst: false, existing: null, legacyEndpointMissing: true,
+  });
+  adapter.readSubmission.mockImplementation(async (job) =>
+    job === pinned ? { analysisOwner: "LOCAL_FIRST" } : null);
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
+  try {
+    const observed = await readDefaultUniversalActivities(f.jobs, () => true, undefined, undefined, vi.fn());
+    expect(Object.keys(observed)).toEqual([legacy.batch.batchId]);
+    expect(adapter.context).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountId: legacy.batch.accountId }), legacy.batch.batchId,
+    );
+  } finally {
+    adapter.readSubmission.mockReset().mockResolvedValue(null);
+    vi.unstubAllEnvs();
+  }
+});

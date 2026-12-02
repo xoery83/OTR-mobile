@@ -118,10 +118,12 @@ export const universalV3Candidate = z.strictObject({
   documentIds: z.array(z.uuid()).min(1).max(5),
 });
 
+export const universalV3TaskBindingQuery = "bindTask";
 export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
   z.strictObject({
     state: z.literal("WAITING_INPUT"),
     missingFiles: z.array(z.uuid()).max(5),
+    taskId: z.uuid().optional(),
   }),
   z.strictObject({ state: z.literal("PROCESSING"), taskId: z.uuid() }),
   z.strictObject({
@@ -129,7 +131,7 @@ export const universalV3ExecutionStatus = z.discriminatedUnion("state", [
     taskId: z.uuid(),
     candidates: z.array(universalV3Candidate).max(32),
   }),
-  z.strictObject({ state: z.literal("NEEDS_ACTION") }),
+  z.strictObject({ state: z.literal("NEEDS_ACTION"), taskId: z.uuid().optional() }),
   z.strictObject({ state: z.literal("OUTCOME_UNKNOWN"), taskId: z.uuid() }),
 ]);
 export type UniversalV3ExecutionStatus = z.infer<typeof universalV3ExecutionStatus>;

@@ -11,6 +11,7 @@ import {
 } from "../../src/data/sync/syncOperationRepository";
 import {
   universalV3Candidate,
+  universalV3TaskBindingQuery,
   type UniversalV3ExecutionStatus,
   type UniversalV3Form,
 } from "../../src/data/api/universalV3Contracts";
@@ -176,9 +177,12 @@ export function createUniversalV3Execution(deps: {
     if (attempt || task.work_disposition === "UNKNOWN")
       return { state: "OUTCOME_UNKNOWN", taskId };
     const intake = await deps.intake.read(scope);
+    const bindTask = new URL(request.url).searchParams.get(universalV3TaskBindingQuery) === "1";
+    if (bindTask) await owner.ownership.assertCurrent();
+    const binding = bindTask ? { taskId } : {};
     return intake?.missingFiles.length
-      ? { state: "WAITING_INPUT", missingFiles: intake.missingFiles }
-      : { state: "NEEDS_ACTION" };
+      ? { state: "WAITING_INPUT", missingFiles: intake.missingFiles, ...binding }
+      : { state: "NEEDS_ACTION", ...binding };
   }
   return {
     read,

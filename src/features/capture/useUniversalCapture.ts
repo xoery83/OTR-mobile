@@ -160,15 +160,17 @@ export function useUniversalCapture(
           const capability = await transport.localFirstCapability(context, analysis);
           if (!current()) return;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
-          if (!legacyTaskObserved && !capability.existing && localFirstEnabled) {
+          if (!legacyTaskObserved && !capability.existing) {
             const { readImportSubmission } =
               await import("@/data/repositories/importSubmissionRepository");
             const pinned = await readImportSubmission(model);
             if (!current()) return;
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
-              if (!capability.localFirst)
+              if (!localFirstEnabled || !capability.localFirst) {
+                setAnalysisPath("LOCAL_FIRST");
                 throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
-            } else if (capability.localFirst) {
+              }
+            } else if (localFirstEnabled && capability.localFirst) {
               try {
                 await transport.context(context, analysis);
                 if (!current()) return;
@@ -209,8 +211,28 @@ export function useUniversalCapture(
         }
         const v3 = localFirstTransport.current;
         if (v3) {
+          const readOriginal = async () => {
+            const state = await v3.transport.readLocalFirstExecution(v3.context, analysis);
+            const original = localFirstState.current;
+            if (original?.taskId && (
+              state?.taskId !== original.taskId ||
+              (original.state === "REVIEW_READY" && state.state !== "REVIEW_READY") ||
+              (original.state === "OUTCOME_UNKNOWN" &&
+                state.state !== "OUTCOME_UNKNOWN" && state.state !== "REVIEW_READY")
+            ))
+              throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
+            return state;
+          };
           let stageFailure: ApiClientError | undefined;
-          const stage = localFirstState.current?.state;
+          let stage = localFirstState.current?.state;
+          if (execute && localFirstState.current?.taskId &&
+              (stage === "WAITING_INPUT" || stage === "NEEDS_ACTION")) {
+            const proof = await readOriginal();
+            if (!current()) return;
+            localFirstState.current = proof;
+            setLocalFirst(proof);
+            stage = proof?.state;
+          }
           if (
             execute &&
             stage !== "PROCESSING" &&
@@ -240,14 +262,12 @@ export function useUniversalCapture(
             }
           }
           if (!current()) return;
-          const state = await v3.transport.readLocalFirstExecution(v3.context, analysis)
-            .catch((error: unknown) => {
-              throw stageFailure ?? error;
-            });
-          if (current()) {
-            localFirstState.current = state;
-            setLocalFirst(state);
-          }
+          const state = await readOriginal().catch((error: unknown) => {
+            throw stageFailure ?? error;
+          });
+          if (!current()) return;
+          localFirstState.current = state;
+          setLocalFirst(state);
           if (
             stageFailure &&
             (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")
