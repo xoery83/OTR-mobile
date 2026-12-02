@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   inputs: [] as any[],
   scrolls: [] as any[],
   effects: [] as (() => void | (() => void))[],
+  calendars: [] as any[],
+  overlays: [] as any[],
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -72,7 +74,7 @@ vi.mock("@/ui/forms", () => ({
     h.buttons.push(p);
     return createElement("button", {}, p.label);
   },
-  UiDatePicker: () => null,
+  UiDatePicker: (props: any) => { h.calendars.push(props); return null; },
   UiTextInput: (p: any) => {
     h.inputs.push(p);
     return createElement("input", {});
@@ -91,6 +93,12 @@ vi.mock("@/data/auth/authRepository", () => ({ requireAdoptedUserId: vi.fn() }))
 vi.mock("@/data/repositories/importSubmissionRepository", () => ({
   readImportSubmission: vi.fn(),
   updateImportSubmission: vi.fn(),
+}));
+vi.mock("@/components/SheetActionOverlay", () => ({
+  SheetActionOverlay: (props: any) => {
+    h.overlays.push(props);
+    return createElement("aside", {}, props.children);
+  },
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: ({ children, onBack }: { children: React.ReactNode; onBack?: () => void }) =>
@@ -141,7 +149,11 @@ function fixture() {
   };
   return props;
 }
-function render(props: ReturnType<typeof fixture> & { draftKey?: string }, drafts?: Map<string, ImportReviewDraft>) {
+function render(
+  props: Omit<Parameters<typeof ImportExceptionReviewContent>[0], keyof ReturnType<typeof fixture>> &
+    Omit<ReturnType<typeof fixture>, "owner"> & { owner?: ReturnType<typeof fixture>["owner"] },
+  drafts?: Map<string, ImportReviewDraft>,
+) {
   h.cursor = 0;
   h.buttons = [];
   h.inputs = [];
@@ -294,4 +306,42 @@ it("forwards the hosted Batch draft scope to the Review editor", () => {
     )));
   h.effects.at(-1)?.();
   expect(drafts.has("original-batch")).toBe(true);
+});
+
+it("keeps calendar changes in the popup until confirmed and offers one explicit Add for a single missing date", async () => {
+  const p = fixture();
+  p.rows = [p.rows[0]];
+  p.intent.confirmed = false;
+  p.rows[0].candidate.fields = { ...p.rows[0].candidate.fields, "activity.time": "16:00" } as typeof p.rows[0]["candidate"]["fields"];
+  h.overlays = [];
+  h.calendars = [];
+  render(p);
+  button(t("capture.review.question.missing") + ", Museum 1").onPress();
+  render(p);
+  expect(button(t("capture.admission.confirmBatch")).disabled).toBe(true);
+  button(t("capture.review.chooseDate")).onPress();
+  render(p);
+  h.calendars.at(-1).onChange(undefined, new Date(2026, 11, 3, 12));
+  render(p);
+  expect(h.inputs[0].value).toBe("");
+  h.overlays.at(-1).action.onPress();
+  render(p);
+  expect(h.inputs[0].value).toBe("2026-12-03");
+  const add = button(t("capture.admission.confirmBatch"));
+  expect(add.disabled).toBe(false);
+  expect(p.onConfirm).not.toHaveBeenCalled();
+  add.onPress();
+  await vi.waitFor(() => expect(p.onConfirm).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ fields: expect.objectContaining({ "schedule.start.local_date": "2026-12-03" }) }),
+    { action: "NEW" }, true, expect.any(Function), true,
+  ));
+});
+
+it("shows real recognized details while checking review without reporting zero remaining", () => {
+  const p = fixture();
+  const html = render({ ...p, owner: undefined, rows: [], recognized: [p.rows[0].candidate] });
+  expect(html).toContain("Museum 1");
+  expect(html).toContain(t("capture.review.checkingRecognized"));
+  expect(html).not.toContain(t("capture.review.remaining", { count: 0 }));
+  expect(html).not.toContain(t("capture.review.none"));
 });

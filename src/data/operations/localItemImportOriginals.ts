@@ -336,7 +336,12 @@ export async function localItemImportOriginals(
       }
       return result;
     },
-    async batchResults(jobId: string, batchId: string, previousResultIds: readonly string[] = []) {
+    async batchResults(
+      jobId: string,
+      batchId: string,
+      previousResultIds: readonly string[] = [],
+      onSuggestions?: () => void,
+    ) {
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       const { getDefaultCaptureSubmissionRepository } =
         await import("./defaultCaptureSubmission");
@@ -375,43 +380,70 @@ export async function localItemImportOriginals(
           : [];
         return { state: execution?.state ?? "UNAVAILABLE", items: [], ...(retainedItemIds.length ? { retainedItemIds } : {}) };
       }
-      const { readRetainedUniversalV3Results } = await import("./universalV3Activity");
-      const retained = await readRetainedUniversalV3Results(model, execution.candidates);
+      const hasSuggestions = execution.candidates.length > 0;
+      if (hasSuggestions) onSuggestions?.();
+      const retainedResults = import("./universalV3Activity").then(
+        ({ readRetainedUniversalV3Results }) =>
+          readRetainedUniversalV3Results(model, execution.candidates),
+      );
+      const reviewInputs = hasSuggestions
+        ? Promise.all([
+            import("./universalV3Review"),
+            import("../api/tripCoreV2Transport"),
+            import("../repositories/tripCoreSha256"),
+            import("@/domain/trip/tripCoreV2Commands"),
+            import("../repositories/importSubmissionRepository"),
+          ])
+            .then(async ([
+              { planUniversalV3Batch },
+              { createCoreV2Transport },
+              { tripCoreSha256Hex },
+              { coreCapabilitiesSchema },
+              { readImportSubmission },
+            ]) => {
+              const core = createCoreV2Transport(requireAdoptedUserId, tripCoreSha256Hex);
+              const [available, submission] = await Promise.all([
+                core.capabilities(scope),
+                readImportSubmission(model),
+              ]);
+              return {
+                planUniversalV3Batch,
+                capabilities: coreCapabilitiesSchema.parse(available),
+                submission,
+              };
+            })
+            .catch(() => null)
+        : null;
+      const retained = await retainedResults;
       let planned: { abstained: number; needsReview: number } | undefined;
       if (retained && execution.candidates.some(
         ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
       )) {
         try {
-          const [{ planUniversalV3Batch }, { createCoreV2Transport }, { tripCoreSha256Hex }, { coreCapabilitiesSchema }, { readImportSubmission }] =
-            await Promise.all([
-              import("./universalV3Review"),
-              import("../api/tripCoreV2Transport"),
-              import("../repositories/tripCoreSha256"),
-              import("@/domain/trip/tripCoreV2Commands"),
-              import("../repositories/importSubmissionRepository"),
-            ]);
-          const core = createCoreV2Transport(requireAdoptedUserId, tripCoreSha256Hex);
-          const capabilities = coreCapabilitiesSchema.parse(await core.capabilities(scope));
-          const rows = planUniversalV3Batch({
-            model,
-            candidates: execution.candidates,
-            itemIdentity: (await readImportSubmission(model))?.version === 2 ? "CANDIDATE" : undefined,
-            snapshot: retained.snapshot,
-            capabilities,
-          }).filter(({ members }) => members.every(
-            (id) => retained.observations[id] === "UNCONFIRMED",
-          ));
-          planned = {
-            abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
-            needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
-          };
+          const inputs = await reviewInputs;
+          if (inputs) {
+            const rows = inputs.planUniversalV3Batch({
+              model,
+              candidates: execution.candidates,
+              itemIdentity: inputs.submission?.version === 2 ? "CANDIDATE" : undefined,
+              snapshot: retained.snapshot,
+              capabilities: inputs.capabilities,
+            }).filter(({ members }) => members.every(
+              (id) => retained.observations[id] === "UNCONFIRMED",
+            ));
+            planned = {
+              abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
+              needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
+            };
+          }
         } catch {
-          // The verified item outcomes remain useful if current review eligibility cannot be read.
+          // Keep the verified outcomes if the current Review plan cannot be built.
         }
       }
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       return {
         state: execution.state,
+        hasSuggestions,
         items: retained?.results ?? [],
         planned,
         observations: retained?.observations,

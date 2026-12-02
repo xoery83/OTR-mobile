@@ -42,6 +42,7 @@ describe("metered ordinary form suggestions", () => {
     const [, id, manifest] = t.startLocalFirst.mock.calls[0];
     expect(t.uploadLocalFirst).toHaveBeenCalledWith(context, id, manifest.files[0].fileId,
       new TextEncoder().encode("\nSynthetic supplier confirmation\n"));
+    expect(manifest.requestTimeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(manifest.form).toMatchObject({
       family, formId: expect.any(String), binding: input.binding, draftSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
@@ -66,6 +67,28 @@ describe("metered ordinary form suggestions", () => {
     const plan = planFormPopulation({ [field]: "Existing field" }, result.advice.objects[0], new Set());
     expect(plan.blank).not.toHaveProperty(field);
     expect(plan.replacement).toHaveProperty(field, value);
+  });
+
+  it("uses validated business fields while leaving a noncanonical optional value out", async () => {
+    const { input, t } = fixture("P3");
+    const draft = { title: "Draft" };
+    await readMeteredFormAdvice(context, input, draft, t, current);
+    const [, , manifest] = t.startLocalFirst.mock.calls[0];
+    t.readLocalFirstExecution.mockResolvedValue({
+      state: "REVIEW_READY", taskId,
+      candidates: [{
+        candidateId: randomUUID(), kind: "P3", subtype: "ACCOMMODATION",
+        documentIds: [manifest.files[0].documentId],
+        fields: { "property.name": "  Kauri Hotel  ", "check_in.date": "2026-12-03",
+          "check_in.time": "16:00", "check_out.time": "下午四点" },
+      }],
+    });
+    const result = await readMeteredFormAdvice(context, input, draft, t, current);
+    if (result.state !== "REVIEW_READY") throw Error("FIXTURE_SUGGESTIONS_MISSING");
+    expect(result.advice.objects[0].fields).toEqual({
+      title: "Kauri Hotel", startDate: "2026-12-03", startTime: "16:00",
+    });
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
   });
 
   it("checks capability before source intake and preserves UNKNOWN under its original ID", async () => {

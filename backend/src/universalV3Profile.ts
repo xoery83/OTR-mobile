@@ -7,6 +7,7 @@ import {
 import { persistenceDigest } from "./externalIntegrationPersistence";
 import { universalLocalFirstInstruction } from "./universalProviderRequest";
 import { universalV3OutputSchema } from "./universalV3Materials";
+import { universalV3StructuredInstruction, universalV3StructuredSchema } from "./universalV3Structured";
 
 export const universalV3Profile = Object.freeze({
   version: 1,
@@ -25,16 +26,24 @@ export const universalV3Profile = Object.freeze({
   max_output_tokens: 4096,
 });
 
-export function bindUniversalV3ModelTask(raw: ModelTaskRequest) {
+export const universalV3StructuredProfile = Object.freeze({
+  ...universalV3Profile,
+  boundary_version: "otr.import.local-first/2",
+  prompt_sha256: createHash("sha256").update(universalV3StructuredInstruction).digest("hex"),
+  output_schema_sha256: persistenceDigest(z.toJSONSchema(universalV3StructuredSchema)),
+});
+
+export function bindUniversalV3ModelTask(raw: ModelTaskRequest, structured = false) {
+  const profile = structured ? universalV3StructuredProfile : universalV3Profile;
   const request = modelTaskRequestSchema.parse(structuredClone(raw));
   const p = request.policy_snapshot;
   if (
-    request.consumer_id !== universalV3Profile.consumer_id ||
-    request.consumer_version !== universalV3Profile.consumer_version ||
-    request.schema.id !== universalV3Profile.execution_scope ||
+    request.consumer_id !== profile.consumer_id ||
+    request.consumer_version !== profile.consumer_version ||
+    request.schema.id !== profile.execution_scope ||
     request.schema.dialect !== "OTR_TYPED_V1" ||
-    request.schema.version !== 1 ||
-    request.schema.sha256 !== universalV3Profile.output_schema_sha256 ||
+    request.schema.version !== (structured ? 2 : 1) ||
+    request.schema.sha256 !== profile.output_schema_sha256 ||
     request.policy_sha256 !== persistenceDigest(p) ||
     p.privacy !== "REMOTE_ALLOWED" ||
     !p.network_required ||
@@ -49,7 +58,7 @@ export function bindUniversalV3ModelTask(raw: ModelTaskRequest) {
     version: 1 as const,
     request,
     request_sha256: persistenceDigest(request),
-    profile: universalV3Profile,
-    profile_sha256: persistenceDigest(universalV3Profile),
+    profile,
+    profile_sha256: persistenceDigest(profile),
   };
 }

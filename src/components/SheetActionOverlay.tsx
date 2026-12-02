@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Modal } from "react-native";
+import { Modal, useWindowDimensions } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SheetHeader } from "./SheetHeader";
 import { SheetHost, useSheetMotion } from "./SheetHost";
@@ -14,12 +14,13 @@ type Props = {
   action?: { label: string; onPress(): void; disabled: boolean };
 };
 
-export function SheetActionOverlay({ onClose, ...props }: Props) {
+export function SheetActionOverlay({ onClose, compact = false, ...props }: Props & { compact?: boolean }) {
+  const { height } = useWindowDimensions();
   return (
     <Modal visible transparent onRequestClose={() => { if (!props.busy) onClose(); }}>
       <SafeAreaProvider style={{ flex: 1 }}>
         <SheetHost
-          height={{ mode: "immersive" }}
+          height={compact ? { mode: "content", measuredHeight: height * 0.60 } : { mode: "immersive" }}
           headerHeight={0}
           confirmClose={() => !props.busy}
           onClose={() => { onClose(); return true; }}

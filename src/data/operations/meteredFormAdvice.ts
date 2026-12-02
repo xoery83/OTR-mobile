@@ -11,7 +11,7 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
 import type { createUniversalImportTransport } from "../api/universalImportTransport";
-import { universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
+import { universalV3Manifest, universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
 
 const digest = (value: string | Uint8Array) => bytesToHex(sha256(value));
 function scopeId(scope: readonly unknown[]) {
@@ -107,6 +107,9 @@ export async function readMeteredFormAdvice(
     const accepted = await transport.startLocalFirst(context, analysis, {
       version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
       purpose: "FORM_ASSIST", family: input.family, form,
+      requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ).data,
       files: Array.from(files.values(), ({ pin }) => pin),
     });
     for (const id of accepted.missingFiles) {
@@ -138,7 +141,7 @@ export async function readMeteredFormAdvice(
       for (const path of paths) {
         const one = schema.safeParse({ [key]: candidate.fields[path] });
         if (one.success && Object.hasOwn(one.data, key) && candidate.fields[path] !== undefined) {
-          values[key] = candidate.fields[path];
+          values[key] = (one.data as Record<string, unknown>)[key];
           break;
         }
       }

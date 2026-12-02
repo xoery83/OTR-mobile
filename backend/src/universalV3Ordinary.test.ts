@@ -28,7 +28,7 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 
 it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
   "form without cost guard", "form without price", "form without write access", "stale form edit",
-  "metered form", "metered form unknown", "metered universal"] as const)(
+  "metered form", "metered form unknown", "metered universal", "legacy waiting at structured rollout", "structured form", "structured universal", "structured inline relative", "structured budget closed before upload", "structured empty form"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -42,10 +42,16 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const analysis = randomUUID(),
         fileId = randomUUID(),
         documentId = randomUUID();
-      const original = Buffer.from("Rail museum on 2026-12-14");
+      const inline = outcome === "structured inline relative";
+      const original = Buffer.from(inline ? "Rail museum tomorrow; Hotel" : "Rail museum on 2026-12-14; Hotel");
+      const structured = outcome.startsWith("structured");
+      const legacyCutover = outcome === "legacy waiting at structured rollout";
+      let structuredProfileEnabled = structured;
+      const budgetClosed = outcome === "structured budget closed before upload";
+      let meterAvailable = true;
       const form = outcome.includes("form");
-      const meteredUniversal = outcome === "metered universal";
-      const formMaySend = outcome === "metered form" || outcome === "metered form unknown";
+      const meteredUniversal = outcome === "metered universal" || outcome === "structured universal" || inline || legacyCutover || budgetClosed;
+      const formMaySend = outcome === "metered form" || outcome === "metered form unknown" || (structured && form);
       const targetItemId = randomUUID();
       const formBinding = {
         family: "P3", formId: randomUUID(), draftSha256: "a".repeat(64),
@@ -56,6 +62,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         tripId: trip,
         ...(form ? { mode: "TYPE_SCOPED", purpose: "FORM_ASSIST", family: "P3", form: formBinding }
           : { mode: "UNIVERSAL" }),
+        ...(inline && { relativeDateInputId: fileId, requestTimeZone: "Pacific/Auckland" }),
         files: [
           {
             fileId,
@@ -141,7 +148,18 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
                   {
                     finish_reason: "stop",
                     message: {
-                      content: JSON.stringify({
+                      content: outcome === "structured empty form" ? " " : structured
+                        ? JSON.stringify({ items: [
+                          { token: "hotel", kind: "P3", subtype: "ACCOMMODATION", fields: [
+                            { path: "property.name", value: "Hotel", evidence: { kind: "TEXT", input: 0, quote: "Hotel" } },
+                          ] },
+                          { token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+                            { path: "activity.name", value: "Rail museum", evidence: { kind: "TEXT", input: 0, quote: "Rail museum" } },
+                            ...(inline ? [{path: "activity.date", value: "2026-12-04", dateBasis: {relativeDays: 1},
+                              evidence: {kind: "TEXT", input: 0, quote: "tomorrow"}}] : []),
+                          ] },
+                        ], bookings: [], tickets: [] })
+                        : JSON.stringify({
                         items: [
                           ...(form ? [{
                             kind: "P3", subtype: "ACCOMMODATION",
@@ -213,7 +231,8 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           stores,
           send,
           ordinaryProvider: () => "fixture-key",
-          ...(meteredUniversal && { accountMetered: true as const }),
+          ...(structuredProfileEnabled && { newTaskProfile: "structured" as const }),
+          ...(meteredUniversal && meterAvailable && { accountMetered: true as const }),
           validateImage: async () => {
             throw Error("UNEXPECTED_IMAGE");
           },
@@ -222,7 +241,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
               request.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
             return {
               selectProvider: form || meteredUniversal ? selectFormProvider : legacySelect,
-              ...((form || meteredUniversal) && {
+              ...((form || meteredUniversal) && meterAvailable && {
                 assertFormBillingCurrent() {},
                 persistence: {
                   costGuardEnabled: outcome !== "form without cost guard",
@@ -325,12 +344,16 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           expect(before).toMatchObject({ state: "OUTCOME_UNKNOWN" });
           expect(settle).not.toHaveBeenCalled();
         } else {
-          expect(before).toMatchObject({
-            state: "REVIEW_READY", candidates: [
-              { kind: "P3", fields: { "property.name": "Hotel" }, documentIds: [documentId] },
-            ],
-          });
-          expect(before.candidates).toHaveLength(1);
+          if (outcome === "structured empty form")
+            expect(before).toMatchObject({ state: "REVIEW_READY", candidates: [] });
+          else {
+            expect(before).toMatchObject({
+              state: "REVIEW_READY", candidates: [
+                { kind: "P3", fields: { "property.name": "Hotel" }, documentIds: [documentId] },
+              ],
+            });
+            expect(before.candidates).toHaveLength(1);
+          }
           expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
           expect(complete).toHaveBeenCalledOnce();
         }
@@ -354,11 +377,38 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
         return;
       }
       if (meteredUniversal) {
+        if (budgetClosed) {
+          meterAvailable = false;
+          structuredProfileEnabled = false;
+          sql.close(); sql = new DatabaseSync(database); handle = make();
+          expect((await upload()).status).toBe(204);
+          await Promise.all(starts);
+          expect(send).not.toHaveBeenCalled();
+          expect(sql.prepare("SELECT count(*) n FROM intelligence_continuation_attempts").get()?.n).toBe(0);
+          return;
+        }
+        if (legacyCutover) {
+          structuredProfileEnabled = true;
+          sql.close(); sql = new DatabaseSync(database); handle = make();
+          expect((await start()).status).toBe(202);
+          expect(sql.prepare("SELECT v3_manifest_json FROM universal_material_intake").get()?.v3_manifest_json)
+            .not.toContain("interpretationProfile");
+        }
+        if (inline) sql.prepare("UPDATE universal_material_intake SET v3_accepted_at=?")
+          .run("2026-12-02T23:30:00.000Z");
         expect((await upload()).status).toBe(204);
         await vi.waitFor(() =>
           expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"));
+        const task = sql.prepare("SELECT schema_version FROM intelligence_continuations").get();
+        expect(task?.schema_version).toBe(structured ? 2 : 1);
         const execution = await (await get("", "editor", "&execution=1")).json();
-        expect(execution).toMatchObject({ state: "REVIEW_READY", candidates: [{ kind: "P1" }] });
+        expect(execution).toMatchObject({ state: "REVIEW_READY", candidates: structured
+          ? [{ kind: "P3" }, { kind: "P1" }] : [{ kind: "P1" }] });
+        if (inline) {
+          expect(execution.candidates[1].fields["activity.date"]).toBe("2026-12-04");
+          sql.close(); sql = new DatabaseSync(database); handle = make();
+          expect(await (await get("", "editor", "&execution=1")).json()).toEqual(execution);
+        }
         expect(reserve).toHaveBeenCalledOnce();
         expect(settle).toHaveBeenCalledWith(expect.objectContaining({ costNanos: "140000" }));
         expect(send).toHaveBeenCalledOnce();

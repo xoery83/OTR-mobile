@@ -239,6 +239,7 @@ export type StoredCreate = {
 
 export type DevBackendGateway = {
   discoverTrips?: TripDiscoveryPort["discoverTrips"];
+  readImportTripCalendar?(userId: string, tripId: string): Promise<unknown>;
   validatePublicationAccessToken?(
     token: string,
     signal: AbortSignal,
@@ -2904,6 +2905,14 @@ export function createDevBackendHandler({
             if (!isNormalAccount(actor)) throw new AiFormError(403, "TRIP_FORBIDDEN");
             await authorizeAiForm(actor.id, url.searchParams.get("tripId")!.toLowerCase(), family, binding);
           },
+          universalV3Execution?.structuredIntake && gateway.readImportTripCalendar
+            ? async ({ accountId, tripId }) => {
+                const read = coreConnection?.read?.advisoryAccess;
+                if (!read || !(await read(accountId, tripId))) return null;
+                const dates = await gateway.readImportTripCalendar!(accountId, tripId);
+                return (await read(accountId, tripId)) ? dates : null;
+              }
+            : undefined,
         );
       } else if (
         /^\/v2\/import-batches\/[^/]+\/interpretations(?:\/[^/]+)?$/.test(url.pathname)

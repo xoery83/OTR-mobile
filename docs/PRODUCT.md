@@ -377,6 +377,19 @@ limits, rate limits and duplicate-charge protection. Account/Trip data
 authorization, privacy, revocation and original recovery rules still apply.
 Beta and TestFlight publication require Owner approval.
 
+## Universal Import AI output — Owner decision 2 December 2026
+
+Universal and type-scoped Form Assist share one structured AI output
+contract for text, transcripts, images, PDFs, and mixed material. The
+provider uses trusted date and timezone context and the applicable trip
+window to interpret language. Its draft values use the existing OTR
+business definitions, with civil dates as YYYY-MM-DD, civil times as HH:mm,
+numeric amounts, standard currency codes, and existing type enums.
+Uncertain values remain absent or null. Source evidence and proposed values
+remain distinct. The backend owns contract and business validation. Review
+requests input only for unresolved required facts or conflicts and the
+existing admission path owns durable Save and readback.
+
 ## Universal Import V3 images — Owner decision 10 November 2026
 
 An explicit Analyze starts AI interpretation of the supported images in the selected Import batch. V3 skips per-image on-device OCR, relevance screening, and individual continuation prompts. File integrity, supported formats, limits, Trip access, and single-dispatch protections still apply. The separate photo upload entry and legacy Import behavior keep their existing rules.

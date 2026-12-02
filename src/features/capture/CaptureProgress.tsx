@@ -1,3 +1,4 @@
+import { ImportProgressSteps } from "./ImportProgressSteps";
 import {
   isPhotoImportMaterial,
   isV3PhotoImportMaterial,
@@ -154,6 +155,8 @@ export function CaptureProgress({
       !activity?.currentInputs.some((input) => input.continuesFromJobId || input.continuedIn.length)
     )
   );
+  const showSteps = !historical && !localOnly &&
+    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
   const body = (
     <ScrollView
       ref={scroll}
@@ -208,7 +211,8 @@ export function CaptureProgress({
         )
       ) : (
       <>
-      {!canSelectV3 && !historical ? (
+      {showSteps && !hasUniversalReader ? <ImportProgressSteps completed={0} paused={error} /> : null}
+      {!canSelectV3 && !historical && !showSteps ? (
         <UiText style={styles.secondary}>{t("capture.progress.closeHint")}</UiText>
       ) : null}
       {reading || busy ? (
@@ -284,7 +288,8 @@ export function CaptureProgress({
           {hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
             <Suspense
               fallback={
-                <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
+                showSteps ? <ImportProgressSteps completed={1} /> :
+                  <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
               }
             >
               <UniversalResults

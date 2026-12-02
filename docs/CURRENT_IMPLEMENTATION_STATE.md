@@ -11,19 +11,36 @@ direction and historical override are in the [Owner Decision Register](beta/BETA
 Shared DEV conversion and R22/R23 end-to-end acceptance are in progress.
 Beta/TestFlight remains NO GO.
 
+## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
+
+The Native integration candidate shares the DeepSeek prompt and typed field rules,
+keeps localized evidence, and freezes version, Trip dates and eligible
+inline-note context at intake. Existing material uploads, in-flight Tasks and
+original receipt identities remain recoverable through the versioned read and
+resume paths. Main integration and real DEV provider validation are pending.
+The paired SQL/runtime release still needs its installed definition and
+deployment authority checks. See the
+[handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
+
 ## Import single-plan review · 2 December 2026 NZDT
 
-- The iPhone text example “接闺女” reached recognition and Needed Review, with
-  no verified saved item. The screenshots do not identify the missing
-  review condition. Preserve the original batch and its outcomes.
-- Candidate: make Review the main action for unsaved plans, use neutral
-  Close, defer processing detail, and keep the original text import label
-  and submitted time as Updates receives the Task state. Preserve the
-  original Review, save, receipt, history and recovery paths. Device and
-  original P1 save/readback acceptance remain pending.
-- BETA09 PR74 preflight: Root2 independently matched the authorized CP14
-  negative GET to the formal 404 response. The original account positive
-  GET remains the other pre-deployment evidence requirement.
+- PR #78 merged at Main `88d829c`. QA iPhone is on Build 734.
+  The separate Build 735 natural-language interpretation candidate was
+  superseded before installation.
+- The Owner approved a shared, versioned AI output contract across
+  Universal Import and type-scoped Form Assist. Root1 owns the backend
+  contract and old-task compatibility. Import and Root2 are tracing the
+  original text batch and provider custody without a new provider call.
+  Native V3 owns the client, acceptance, and integration.
+- For the original 16:14:22 text batch, the provider returned one P1
+  activity with both date aliases as `12月3日` and both clock aliases
+  as `下午4点`. The published fields matched those raw values. Native ISO
+  date admission rejected the first value and Core clock validation
+  rejected the latter. Existing raw and publication hashes were verified
+  without dispatch. The original itinerary save has no verified result.
+- The local UX candidate retains the compact four-stage progress,
+  explicit Add and popup calendar independently of interpretation.
+  Device and saved itinerary readback are still pending.
 
 ## Import live speech language and text selection · 2 December 2026 NZDT
 

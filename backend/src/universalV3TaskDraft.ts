@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { COMPACT_PROMPT_VERSION } from "../frozen-workbench/scripts/import-workbench/real-llm-compact";
-import type { UniversalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import type { UniversalV3StoredManifest } from "./universalV3Intake";
 import { intelligenceWakeIdentity } from "../../src/data/sync/syncOperationRepository";
 import { canonicalEventJson } from "../../src/domain/trip/eventIntentJson";
 import { attemptSchema, taskSchema } from "../../src/domain/intelligence/persistence";
@@ -9,10 +9,11 @@ import { persistenceDigest } from "./externalIntegrationPersistence";
 import { universalBatchIdentity } from "./universalBatchSource";
 import { universalInstruction, universalAdvisoryInstruction } from "./universalPrompt";
 import { universalContinuousSelectionSchema } from "./universalRegisteredTaskDraft";
-import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
+import { buildUniversalDeepSeekRequest, type UniversalRequestProfile, type UniversalStructuredContext } from "./universalProviderRequest";
 import { universalV3IntakePins, universalV3TaskId } from "./universalV3Intake";
-import { bindUniversalV3ModelTask, universalV3Profile } from "./universalV3Profile";
+import { bindUniversalV3ModelTask, universalV3Profile, universalV3StructuredProfile } from "./universalV3Profile";
 import type { UniversalProvider } from "./universalImport";
+import { universalV3Reference } from "./universalV3Structured";
 
 const sha = (bytes: Uint8Array | string) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -25,10 +26,11 @@ const ordinaryConfiguration = {
 const ordinaryConfigurationSha256 = persistenceDigest(ordinaryConfiguration);
 export async function buildUniversalV3TaskDraft(
   scope: { accountId: string; analysisId: string },
-  manifest: UniversalV3Manifest,
+  manifest: UniversalV3StoredManifest,
   sources: Parameters<UniversalProvider["interpret"]>[0]["sources"],
   rawSelection: z.infer<typeof universalContinuousSelectionSchema> | undefined,
   acceptedAt: string,
+  structuredAcceptedAt?: string,
 ) {
   const { accountId, analysisId } = scope;
   const { tripId } = manifest;
@@ -50,7 +52,16 @@ export async function buildUniversalV3TaskDraft(
     advisoryInstruction: universalAdvisoryInstruction,
     sources,
   };
-  const request = buildUniversalDeepSeekRequest(providerInput, "local-first");
+  const structured = structuredAcceptedAt !== undefined;
+  const profile = structured ? universalV3StructuredProfile : universalV3Profile;
+  const requestProfile: UniversalRequestProfile = structured ? "local-first-structured" : "local-first";
+  const structuredContext: UniversalStructuredContext | undefined = structured ? {
+    ...(manifest.family && { family: manifest.family }),
+    ...(manifest.relativeDateInputId && { relativeDateInput: 0 }),
+    ...(manifest.interpretationCalendar && { tripCalendar: manifest.interpretationCalendar }),
+    ...(manifest.requestTimeZone && { reference: universalV3Reference(structuredAcceptedAt, manifest.requestTimeZone) }),
+  } : undefined;
+  const request = buildUniversalDeepSeekRequest(providerInput, requestProfile, structuredContext);
   const inputPins = universalV3IntakePins(manifest);
   const manifestSha = sha(canonicalEventJson(manifest));
   const policy = {
@@ -80,12 +91,12 @@ export async function buildUniversalV3TaskDraft(
     logical_idempotency_key: id("logical-idempotency"),
     input_pins: inputPins,
     input_sha256: persistenceDigest(inputPins),
-    consumer_id: universalV3Profile.consumer_id,
-    schema_id: universalV3Profile.execution_scope,
+    consumer_id: profile.consumer_id,
+    schema_id: profile.execution_scope,
     schema_dialect: "OTR_TYPED_V1",
-    consumer_version: universalV3Profile.consumer_version,
-    schema_version: 1,
-    schema_sha256: universalV3Profile.output_schema_sha256,
+    consumer_version: profile.consumer_version,
+    schema_version: structured ? 2 : 1,
+    schema_sha256: profile.output_schema_sha256,
     capability_requirements: ["EXTRACT"],
     policy_snapshot: policy,
     policy_sha256: persistenceDigest(policy),
@@ -155,7 +166,7 @@ export async function buildUniversalV3TaskDraft(
       },
       policy_snapshot: task.policy_snapshot,
       policy_sha256: task.policy_sha256,
-    });
+    }, structured);
   const policyAdmission = {
     version: 1,
     policy_sha256: task.policy_sha256,
@@ -223,6 +234,8 @@ export async function buildUniversalV3TaskDraft(
     attempt,
     wakeId,
     providerInput,
+    requestProfile,
+    structuredContext,
     requestSha256: request.requestSha256,
     marker,
     binding,

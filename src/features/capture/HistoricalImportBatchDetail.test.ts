@@ -9,6 +9,7 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
 const mock = vi.hoisted(() => ({
   readback: null as unknown,
   request: "loaded",
+  analysisProgress: "checking",
   expanded: false,
   buttons: new Map<string, () => void>(),
 }));
@@ -19,8 +20,10 @@ vi.mock("react", async (original) => ({
       ? mock.readback
       : initial === "loading"
         ? mock.request
-        : initial === false
-          ? mock.expanded
+        : initial === "checking"
+          ? mock.analysisProgress
+          : initial === false
+            ? mock.expanded
           : typeof initial === "function" ? initial() : initial,
     vi.fn(),
   ],
@@ -79,6 +82,7 @@ beforeEach(() => {
   setUiLocale("en");
   mock.buttons.clear();
   mock.request = "loaded";
+  mock.analysisProgress = "checking";
   mock.expanded = false;
   vi.clearAllMocks();
 });
@@ -184,4 +188,24 @@ it("shows Waiting and Processing distinctly and can check the original uncertain
   mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
   expect(render()).toContain("Outcome not yet confirmed");
   expect([...mock.buttons.keys()]).toEqual(["Retry"]);
+});
+
+it("shows analysis progress before the Review eligibility check finishes", () => {
+  mock.request = "loading";
+  mock.analysisProgress = "suggestions";
+  mock.readback = null;
+  const html = render();
+  expect(html).toContain("Plans found. Checking what needs review");
+  expect(html).not.toContain("No results could be verified");
+  expect(mock.buttons.has("Review plans")).toBe(false);
+});
+
+it("offers an original status check when suggestions are available but the outcome cannot be verified", () => {
+  mock.readback = { state: "REVIEW_READY", hasSuggestions: true, items: [] };
+  const html = render();
+  expect(html).toContain("Plans found. We couldn’t confirm whether they were added.");
+  expect(html).not.toContain("Overall result not yet confirmed");
+  expect([...mock.buttons.keys()]).toEqual(["Check import status"]);
+  mock.buttons.get("Check import status")?.();
+  expect(props.onReview).not.toHaveBeenCalled();
 });

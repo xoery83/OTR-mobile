@@ -64,21 +64,35 @@ export const universalV3Form = z.strictObject({
 export type UniversalV3Form = z.infer<typeof universalV3Form>;
 export const universalV3FormCapability = z.strictObject({ available: z.boolean() });
 
+const requestTimeZone = z.string().max(100).refine((value) => {
+  if (value !== "UTC" && !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)+$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 export const universalV3Manifest = z
   .strictObject({
     version: z.literal("otr.import.local-first/1"),
     tripId: z.uuid(),
     mode: z.enum(["UNIVERSAL", "TYPE_SCOPED"]),
     purpose: z.literal("FORM_ASSIST").optional(),
+    requestTimeZone: requestTimeZone.optional(),
+    relativeDateInputId: z.uuid().optional(),
     form: universalV3Form.optional(),
     family: z.enum(universalV3Families).optional(),
     files: z.array(file).min(1).max(5),
   })
   .refine(
-    ({ mode, purpose, form, family, files }) =>
+    ({ mode, purpose, form, family, files, relativeDateInputId, requestTimeZone }) =>
       (mode === "TYPE_SCOPED") === (family !== undefined) &&
       (purpose === "FORM_ASSIST") === (form !== undefined) &&
       (!form || (mode === "TYPE_SCOPED" && family === form.family)) &&
+      (!relativeDateInputId || (mode === "UNIVERSAL" && requestTimeZone !== undefined &&
+        files.length === 1 && files[0].fileId === relativeDateInputId && files[0].mediaType === "text/plain")) &&
       new Set(files.map(({ fileId }) => fileId)).size === files.length &&
       new Set(files.map(({ documentId }) => documentId)).size === files.length &&
       files.reduce((count, entry) => count + entry.length, 0) <= 48 * MiB,

@@ -1,3 +1,4 @@
+import { ImportProgressSteps } from "./ImportProgressSteps";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -21,6 +22,7 @@ import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 export function UniversalV3ResultPresentation({
   model,
   resultReady,
+  steps = false,
   state,
   results,
   operations,
@@ -40,6 +42,7 @@ export function UniversalV3ResultPresentation({
 }: {
   model: CaptureJobReadModel;
   resultReady: boolean;
+  steps?: boolean;
   state: ReturnType<
     typeof import("@/data/operations/universalV3Activity").projectUniversalV3Activity
   >["state"];
@@ -92,6 +95,10 @@ export function UniversalV3ResultPresentation({
         : `capture.activityStatus.${state}` as const;
   return (
     <View style={styles.body}>
+      {steps ? <ImportProgressSteps
+        completed={state === "complete" ? 4 : state === "applying" || state === "association" || state === "confirmation" ? 3 : resultReady ? 2 : 1}
+        paused={uncertain || needsReview || state === "confirmation" || state === "empty" || state === "attention"}
+      /> : null}
       <View
         style={[
           styles.summary,

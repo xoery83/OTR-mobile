@@ -219,6 +219,7 @@ it("keeps completed rows in place on same-scope focus and ignores callbacks afte
   await vi.waitFor(() =>
     expect(fixture.observations.at(-1)).toMatchObject({ cards, settled: true }),
   );
+  const settled = fixture.observations.at(-1);
   blur();
 
   fixture.observations = [];
@@ -232,11 +233,14 @@ it("keeps completed rows in place on same-scope focus and ignores callbacks afte
     observe(cards, context);
   });
   const blurAgain = fixture.focus!();
-  expect(fixture.observations).toEqual([]);
+  expect(fixture.observations).toHaveLength(1);
+  const rebind = fixture.observations[0] as (state: unknown) => unknown;
+  expect(rebind(settled)).toMatchObject({ cards, settled: true, ticket: 3 });
+  expect(rebind({ scope: "another-trip", settled: true })).toBeNull();
   blurAgain();
   late();
   finish();
-  await vi.waitFor(() => expect(fixture.observations).toEqual([]));
+  await vi.waitFor(() => expect(fixture.observations).toHaveLength(1));
 });
 
 it("clears rows on a failed read so they cannot be reopened", async () => {
@@ -346,4 +350,17 @@ it("keeps a text import's title and submitted time when its Task status arrives"
   expect(recognized).not.toContain("capture.progress.registered");
   fixture.localJobs = [];
   fixture.cards = [];
+});
+
+it("leaves the retained import row enabled during a same-scope refresh", () => {
+  fixture.cards = [{
+    id: "same", batchId: "same", state: "RESULTS_READY", submittedText: true,
+    updatedAt: "2026-12-02T02:14:33Z",
+  }];
+  fixture.loading = true;
+  try {
+    expect(render()).toMatch(/<button>(?:(?!<\/button>).)*updates.textImport/);
+  } finally {
+    fixture.loading = false;
+  }
 });

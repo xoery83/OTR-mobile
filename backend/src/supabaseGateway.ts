@@ -841,6 +841,14 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       return error || !data.user ? null : classifySupabaseAuthAccount(data.user);
     },
 
+    async readImportTripCalendar(userId, tripId) {
+      if (!(await this.canReadTrip(userId, tripId))) return null;
+      const { data, error } = await service.from("trips")
+        .select("start_date,end_date").eq("id", tripId).maybeSingle();
+      if (error || !data) return null;
+      return { startDate: data.start_date, endDate: data.end_date };
+    },
+
     async canReadTrip(userId, tripId) {
       const [creator, legacyMember, journeyMember] = await Promise.all([
         service

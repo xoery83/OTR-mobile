@@ -57,6 +57,8 @@ export function createUniversalV3Execution(deps: {
   extractPdf?: Parameters<typeof prepareUniversalV3Materials>[3];
   ordinaryProvider?: () => string | undefined;
   accountMetered?: true;
+  // A rollout may select this only with the paired dual-profile SQL installed.
+  newTaskProfile?: "structured";
   provision(
     scope: Scope,
     request: Request,
@@ -178,6 +180,7 @@ export function createUniversalV3Execution(deps: {
     read,
     ordinary: deps.ordinaryProvider !== undefined,
     accountMetered: deps.accountMetered === true,
+    structuredIntake: deps.newTaskProfile === "structured",
     acceptsIntake,
     async available(scope: Scope, request: Request) {
       const owner = await current(scope, request, true);
@@ -214,7 +217,10 @@ export function createUniversalV3Execution(deps: {
       const retained = await deps.intake.load(scope);
       if (!retained) return;
       const form = retained.manifest.form;
-      const metered = form !== undefined || deps.accountMetered === true;
+      const structured = previous
+        ? previous.task.schema_version === 2
+        : retained.manifest.interpretationProfile === 2;
+      const metered = structured || form !== undefined || deps.accountMetered === true;
       const { persistence } = owner.ownership;
       if (
         metered &&
@@ -266,6 +272,7 @@ export function createUniversalV3Execution(deps: {
           selection,
           // Intake retention and Task execution have separate lifetimes; never renew an existing Task.
           previous?.task.created_at ?? now(),
+          structured ? retained.acceptedAt : undefined,
         );
         await assertCurrent();
         if (Date.parse(draft.task.policy_snapshot.deadline!) <= Date.now()) return;
@@ -570,6 +577,7 @@ export async function loadUniversalV3Runtime(env: Record<string, string | undefi
       extractPdf: extractUniversalV3Pdf,
       ordinaryProvider: () => accountBilling ? providerKey() : undefined,
       accountMetered: true,
+      ...(accountBilling?.structuredProfileSha256 && { newTaskProfile: "structured" as const }),
       async provision(scope, request, write) {
         const token = /^Bearer ([^\s]+)$/i.exec(
           request.headers.get("Authorization") ?? "",

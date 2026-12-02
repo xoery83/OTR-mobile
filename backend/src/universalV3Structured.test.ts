@@ -1,0 +1,161 @@
+import { createHash, randomUUID } from "node:crypto";
+import { expect, it } from "vitest";
+import { universalV3Manifest } from "../../src/data/api/universalV3Contracts";
+import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
+import { buildUniversalDeepSeekRequest } from "./universalProviderRequest";
+import { projectUniversalV3Structured, universalV3Reference } from "./universalV3Structured";
+import { universalV3Profile } from "./universalV3Profile";
+
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const text = Buffer.from("Museum visit\n9:05 p.m.\n9:05 pm\n2026-02-29\n2026-12-04\ntomorrow\nAir South\nABC321\nNZD 12.34\nAdmission\n");
+const image = Buffer.alloc(24);
+Buffer.from("89504e470d0a1a0a", "hex").copy(image);
+image.writeUInt32BE(200, 16);
+image.writeUInt32BE(100, 20);
+const sources = [text, image].map((bytes, index) => ({
+  index, sourceId: `S${index}`, sha256: sha(bytes), bytes,
+  mime: index === 0 ? "text/plain" : "image/png",
+  modality: index === 0 ? "TEXT" as const : "IMAGE" as const,
+}));
+const manifest = universalV3Manifest.parse({
+  version: "otr.import.local-first/1", tripId: randomUUID(), mode: "UNIVERSAL",
+  requestTimeZone: "Pacific/Auckland",
+  files: sources.map((source) => ({ fileId: randomUUID(), documentId: randomUUID(),
+    mediaType: source.mime, length: source.bytes.length, sha256:source.sha256 })),
+});
+const fact = (path: string, value: unknown, quote: string) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } });
+
+it("retains supported facts and N:M review associations with their own evidence", () => {
+  const supported = projectUniversalV3Structured({
+    items: [
+      { token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+        fact("activity.name", "Museum visit", "Museum visit"),
+        fact("activity.date", "2026-02-29", "2026-02-29"),
+        fact("activity.time", "21:05", "9:05 pm"),
+        fact("title", "Museum trip", "Museum visit"),
+        fact("activity.description", null, "Museum visit"),
+        fact("activity.category", true, "Museum visit"),
+      ] },
+      { token: "wrong", kind: "P0", subtype: "ACTIVITY", fields: [] },
+      { token: "image", kind: "P3", subtype: "ACCOMMODATION", fields: [
+        { path: "property.name", value: "Harbor Hotel", evidence: {
+          kind: "IMAGE", input: 1, quote: "Harbor Hotel", sha256: sha(image),
+          x: 20, y: 40, width: 110, height: 20,
+        } },
+        { path: "check_in.date", value: "2026-12-04", evidence: {
+          kind: "IMAGE", input: 1, quote: "2026-12-04", sha256: sha(image),
+          x: 180, y: 40, width: 110, height: 20,
+        } },
+      ] },
+    ],
+    bookings: [{ items: ["museum","image"], fields: [
+      fact("booking.supplier","Air South","Air South"),
+      fact("booking.reference","ABC321","ABC321"),
+      fact("booking.amount",{minor:1234,currency:"NZD",scale:2},"NZD 12.34"),
+    ] }],
+    tickets: [
+      { items: ["museum"], fields: [fact("ticket.label","Admission","Admission")] },
+      { items: ["unknown"], fields: [fact("ticket.label","Admission","Admission")] },
+    ],
+  }, manifest, sources);
+  expect(supported.items.map(({ fields, documentIds }) => ({ fields, documentIds }))).toEqual([
+    { fields: { "activity.name": "Museum visit", "activity.time": "21:05" }, documentIds: [manifest.files[0].documentId] },
+    { fields: { "property.name": "Harbor Hotel" }, documentIds: [manifest.files[1].documentId] },
+  ]);
+  expect(supported.bookings[0]).toMatchObject({ items: ["museum","image"], evidence: expect.arrayContaining([
+    expect.objectContaining({ value: {minor:1234,currency:"NZD",scale:2} }),
+  ]) });
+  expect(supported.tickets).toHaveLength(1);
+});
+
+it("requires a proved reference for relative dates and never substitutes the server/device default", () => {
+  const scoped = { ...manifest, mode: "TYPE_SCOPED" as const, family: "P1" as const };
+  const document = { items: [{ token: "date", kind: "P1", subtype: "ACTIVITY", fields: [
+    { ...fact("activity.date", "2026-12-04", "tomorrow"), dateBasis: { relativeDays: 1 } },
+  ] }], bookings: [], tickets: [] };
+  const reference = universalV3Reference("2026-12-02T23:30:00.000Z", "Pacific/Auckland");
+  expect(reference?.localDate).toBe("2026-12-03");
+  expect(projectUniversalV3Structured(document, scoped, sources).items).toEqual([]);
+  expect(projectUniversalV3Structured(document, scoped, sources, undefined, reference).items).toEqual([]);
+  expect(projectUniversalV3Structured(document, manifest, sources, undefined, reference).items).toEqual([]);
+  const inline = universalV3Manifest.parse({ ...manifest, files: [manifest.files[0]],
+    relativeDateInputId: manifest.files[0].fileId });
+  expect(projectUniversalV3Structured(document, inline, [sources[0]], undefined, reference).items[0].fields)
+    .toEqual({ "activity.date":"2026-12-04" });
+  expect(universalV3Manifest.safeParse({ ...scoped, files: inline.files,
+    relativeDateInputId: inline.relativeDateInputId }).success).toBe(false);
+  expect(universalV3Manifest.safeParse({ ...inline,
+    files: [{...inline.files[0], mediaType: "application/pdf"}] }).success).toBe(false);
+  expect(universalV3Manifest.safeParse({ ...inline,
+    relativeDateInputId: randomUUID() }).success).toBe(false);
+});
+
+it("rebuilds the old body byte-exact and pins a distinct new output contract and request", async () => {
+  const scope = {accountId:randomUUID(),analysisId:randomUUID()};
+  const at = "2026-12-02T23:30:00.000Z";
+  const legacy = await buildUniversalV3TaskDraft(scope,manifest,sources,undefined,at);
+  const structured = await buildUniversalV3TaskDraft(scope,manifest,sources,undefined,at,at);
+  const legacyRepeat = await buildUniversalV3TaskDraft(scope,manifest,sources,undefined,at);
+  expect(legacyRepeat.requestSha256).toBe(legacy.requestSha256);
+  expect(legacy.task.schema_version).toBe(1);
+  expect(legacy.task.schema_sha256).toBe("f3b61c6f7c580bebf31b753a37f7272d5a2c337e8be5977c01dacb4f92090c60");
+  expect(universalV3Profile.prompt_sha256).toBe("82b4c295bad0520c4cf6a868f26feb7a6198f27702030025eaca57bf3652e0cc");
+  expect(structured.task.schema_version).toBe(2);
+  expect(structured.task.task_id).toBe(legacy.task.task_id);
+  expect(structured.requestSha256).not.toBe(legacy.requestSha256);
+  const request = buildUniversalDeepSeekRequest(structured.providerInput, structured.requestProfile, structured.structuredContext);
+  expect(request.requestSha256).toBe(structured.requestSha256);
+  expect(JSON.parse(request.body)).toMatchObject({ response_format: {type:"json_object"} });
+  expect(request.body).toContain("Pacific/Auckland");
+});
+
+it.each(["2025年12月3日", "２０２５年12月3日", "二〇二五年12月3日", "٢٠٢٥-12-03"])(
+  "rejects contextual year or day inference when %s could specify a year",
+  (quote) => {
+    const bytes = Buffer.from(quote);
+    const source = { ...sources[0], bytes, sha256: sha(bytes) };
+    const file = { ...manifest.files[0], length: bytes.length, sha256: source.sha256 };
+    const inline = universalV3Manifest.parse({ ...manifest, files: [file], relativeDateInputId: file.fileId });
+    const calendar = { startDate: "2026-12-01", endDate: "2026-12-05" };
+    const reference = { localDate: "2026-12-02", timeZone: "Pacific/Auckland" };
+    for (const dateBasis of ["TRIP_YEAR", { relativeDays: 1 }]) {
+      const output = { items: [{ token: "date", kind: "P1", subtype: "ACTIVITY", fields: [
+        { ...fact("activity.date", "2026-12-03", quote), dateBasis },
+      ] }], bookings: [], tickets: [] };
+      expect(projectUniversalV3Structured(output, inline, [source], calendar, reference).items).toEqual([]);
+    }
+  },
+);
+
+it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {
+  const bytes = Buffer.from("接闺女，12月3日，下午4点。\n12月3日午後5時\n4 janvier à 18 heures\n");
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const makeDate = (path: string, value: string, quote: string) =>
+    ({ ...fact(path, value, quote), dateBasis: "TRIP_YEAR" });
+  const output = { items: [
+    { token:"zh", kind:"P1", subtype:"ACTIVITY",fields:[
+      fact("activity.name","接闺女","接闺女"),
+      makeDate("activity.date","2026-12-03","12月3日，"),
+      makeDate("schedule.start.local_date","2026-12-03","12月3日，"),
+      fact("activity.time","16:00","下午4点"),
+      fact("schedule.start.local_time","16:00","下午4点"),
+    ] },
+    { token:"ja", kind:"P6", subtype:"ACTIVITY",fields:[
+      makeDate("activity.date","2026-12-03","12月3日午後"),
+      fact("activity.time","17:00","午後5時"),
+      fact("schedule.start.local_time","18:00","午後5時"),
+    ] },
+    { token:"fr", kind:"P1", subtype:"ACTIVITY",fields:[
+      makeDate("activity.date","2027-01-04","4 janvier"),
+    ] },
+  ], bookings:[], tickets:[] };
+  const calendar = {startDate:"2026-12-01",endDate:"2027-01-05"};
+  expect(projectUniversalV3Structured(output, manifest, [source], calendar).items.map((item)=>item.fields))
+    .toEqual([
+      {"activity.name":"接闺女","activity.date":"2026-12-03","schedule.start.local_date":"2026-12-03","activity.time":"16:00","schedule.start.local_time":"16:00"},
+      {"activity.date":"2026-12-03"},
+      {"activity.date":"2027-01-04"},
+    ]);
+  expect(projectUniversalV3Structured(output, manifest, [source]).items.map(({fields})=>fields))
+    .toEqual([{"activity.name":"接闺女","activity.time":"16:00","schedule.start.local_time":"16:00"}]);
+});

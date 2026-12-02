@@ -1,3 +1,5 @@
+import { universalV3StructuredProfile } from "./universalV3Profile";
+import { persistenceDigest } from "./externalIntegrationPersistence";
 import {
   closeSync,
   constants,
@@ -221,6 +223,7 @@ export async function readUniversalV3StoreConfig(
     accountBilling: z.strictObject({
       integrationId: universalContinuousConfigSchema.shape.integrationId,
       taskPg: universalFiniteConfigSchema.shape.taskPg,
+      structuredProfileSha256: z.literal(persistenceDigest(universalV3StructuredProfile)).optional(),
     }),
   }).safeParse(mounted?.value);
   if (

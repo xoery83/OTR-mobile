@@ -57,6 +57,7 @@ type Props = {
   embedded?: boolean;
   hosted?: boolean;
   fixedHeight?: boolean;
+  compactProgress?: boolean;
   onDismiss?(): void;
   onFiles(): void;
   onPhotos(): void;
@@ -92,6 +93,7 @@ export function CaptureComposer({
   embedded = false,
   hosted = false,
   fixedHeight = false,
+  compactProgress = false,
   onDismiss,
   onFiles,
   onPhotos,
@@ -857,6 +859,7 @@ export function CaptureComposer({
         title={header}
         onBack={nested ? close : undefined}
         ownsScroll={content != null}
+        compact={compactProgress}
         keyboardInsets={keyboardInsets}
         // The first input adds the count footer. Keep the same scroll mode while it appears.
         preferNativeScroll={isEditorPage}
@@ -866,7 +869,7 @@ export function CaptureComposer({
       </SheetRoutePanel>
     );
   }
-  const sheetHeight = Math.max(44, Math.min(height * 0.9, height - insets.top - 16));
+  const sheetHeight = Math.max(44, Math.min(height * (compactProgress ? 0.55 : 0.9), height - insets.top - 16));
   const sheet = (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.viewport}>
       <KeyboardAvoidingView
@@ -885,7 +888,7 @@ export function CaptureComposer({
             { width: Math.min(width, 720), alignSelf: "center" },
             {
               maxHeight: sheetHeight,
-              height: fixedHeight ? sheetHeight : undefined,
+              height: fixedHeight || compactProgress ? sheetHeight : undefined,
               paddingBottom: keyboardVisible ? 0 : insets.bottom,
             },
           ]}

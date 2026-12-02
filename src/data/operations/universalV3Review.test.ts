@@ -1299,3 +1299,57 @@ it("UX-C2 P5 requires its actual transport endpoint dates rather than accepting 
   expect(keys).toContain("destination.local_date");
   expect(keys).toContain("origin.place_label");
 });
+
+it("offers a time correction instead of assigning noon or midnight to an ambiguous evening clock", async () => {
+  const { completeUniversalV3RequiredFields, universalV3MissingFields } = await import("./universalV3Review");
+  const f = fixture();
+  const candidate = { ...f.candidate, fields: { ...f.candidate.fields, "activity.time": "晚上十二点" } };
+  expect(universalV3MissingFields(candidate)).toEqual([
+    { key: "schedule.start.local_time", label: "capture.review.startClock", kind: "time" },
+  ]);
+  expect(() => completeUniversalV3RequiredFields(candidate, { "schedule.start.local_time": "25:00" })).toThrow();
+  const corrected = completeUniversalV3RequiredFields(candidate, { "schedule.start.local_time": "23:30" });
+  const plan = planUniversalV3Review({ ...f, candidate: corrected, snapshot: f.snapshot(), decision: { action: "NEW" } });
+  expect(plan.commands[0].payload).toMatchObject({ schedule: { start: { local_time: expect.stringMatching(/^23:30(?::00)?$/) } } });
+});
+
+it("admits canonical date and time from the provider without asking for them again", async () => {
+  const { completeUniversalV3RequiredFields, universalV3MissingFields } = await import("./universalV3Review");
+  const f = fixture();
+  const candidate = {
+    ...f.candidate,
+    fields: {
+      "activity.name": "Pick-up",
+      "activity.date": "12月3日",
+      "schedule.start.local_date": "12月3日",
+      "activity.time": "下午4点",
+      "schedule.start.local_time": "下午4点",
+    },
+  };
+  const plan = (value: typeof candidate) => planUniversalV3Review({
+    ...f, candidate: value, snapshot: f.snapshot(), decision: { action: "NEW" },
+  });
+  expect(universalV3MissingFields(candidate).map(({ key }) => key)).toEqual([
+    "schedule.start.local_date", "schedule.start.local_time",
+  ]);
+  expect(() => plan(completeUniversalV3RequiredFields(candidate, {
+    "schedule.start.local_date": "2026-12-03",
+  }) as typeof candidate)).toThrow();
+  const normalized = {
+    ...candidate,
+    fields: {
+      ...candidate.fields,
+      "activity.date": "2026-12-03",
+      "schedule.start.local_date": "2026-12-03",
+      "activity.time": "16:00",
+      "schedule.start.local_time": "16:00",
+    },
+  };
+  expect(universalV3MissingFields(normalized)).toEqual([]);
+  const [save] = plan(normalized).commands;
+  const graph = applyCoreCommand(emptyCoreGraph(), save, f.actor, stamp).graph;
+  expect(graph.itinerary_events[0]).toMatchObject({
+    title: "Pick-up", start_local_date: "2026-12-03", start_local_time: "16:00:00",
+  });
+  expect(plan(structuredClone(normalized)).commands[0].operationId).toBe(save.operationId);
+});

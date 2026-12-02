@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   retained: vi.fn(),
   task: vi.fn(),
   pending: vi.fn(),
+  coreCapabilities: vi.fn(),
   originalName: vi.fn(),
   captureHandoff: vi.fn(),
   pickedBytes: new Uint8Array(),
@@ -27,7 +28,12 @@ vi.mock("../auth/accountGeneration", () => ({
 vi.mock("../auth/authRepository", () => ({
   requireAdoptedUserId: async () => h.accountId,
 }));
-vi.mock("../db/database", () => ({ readInitializedDatabase: async () => ({ getFirstAsync: h.originalName }) }));
+vi.mock("../db/database", () => ({
+  readInitializedDatabase: async () => ({
+    getFirstAsync: h.originalName,
+    getAllAsync: async () => [],
+  }),
+}));
 vi.mock("../repositories/tripCoreSha256", () => ({
   tripCoreSha256Hex: async (bytes: Uint8Array) =>
     createHash("sha256").update(bytes).digest("hex"),
@@ -46,6 +52,12 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
 }));
 vi.mock("../api/universalImportTransport", () => ({
   createUniversalImportTransport: () => ({ localFirstCapability: h.task }),
+}));
+vi.mock("../api/tripCoreV2Transport", () => ({
+  createCoreV2Transport: () => ({ capabilities: h.coreCapabilities }),
+}));
+vi.mock("../repositories/importSubmissionRepository", () => ({
+  readImportSubmission: async () => undefined,
 }));
 vi.mock("./universalV3Activity", async (original) => ({
   ...(await original<typeof import("./universalV3Activity")>()),
@@ -144,6 +156,7 @@ beforeEach(() => {
     existing: { state: "REVIEW_READY", candidates: [] },
   });
   h.pending.mockReset().mockResolvedValue([]);
+  h.coreCapabilities.mockReset().mockRejectedValue(Error("OFFLINE"));
   h.originalName.mockReset().mockResolvedValue(null);
   h.captureHandoff.mockReset();
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://otr.test.invalid");
@@ -584,4 +597,39 @@ it("keeps the original open from Document Details after one of its Item links is
   expect(await unlinkedItem.list()).toEqual([]);
   const otherItem = await localItemImportOriginals(trip, other, 4);
   expect(await otherItem.list()).toMatchObject([{ id }]);
+});
+
+it("starts Review qualification while retained receipts are still being read", async () => {
+  const jobId = randomUUID(), batchId = randomUUID();
+  h.jobs = [
+    { batch: { jobId, batchId, accountId: account, context: { tripPrior: { id: trip } } } },
+  ] as CaptureJobReadModel[];
+  h.task.mockResolvedValue({
+    localFirst: true,
+    existing: {
+      state: "REVIEW_READY",
+      candidates: [{ candidateId: randomUUID(), documentIds: [] }],
+    },
+  });
+  let release = () => {};
+  h.pending.mockReturnValueOnce(new Promise<unknown[]>((resolve) => {
+    release = () => resolve([]);
+  }));
+  const reader = await localItemImportOriginals(trip, undefined, 4);
+  const onSuggestions = vi.fn();
+  const result = reader.batchResults(jobId, batchId, [], onSuggestions);
+  try {
+    await vi.waitFor(() => {
+      expect(h.pending).toHaveBeenCalled();
+      expect(h.coreCapabilities).toHaveBeenCalledOnce();
+    });
+    expect(onSuggestions).toHaveBeenCalledOnce();
+  } finally {
+    release();
+  }
+  await expect(result).resolves.toMatchObject({
+    state: "REVIEW_READY",
+    hasSuggestions: true,
+    planned: undefined,
+  });
 });

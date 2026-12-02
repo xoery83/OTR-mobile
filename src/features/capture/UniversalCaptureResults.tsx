@@ -394,6 +394,7 @@ export function UniversalV3Activity({
     <UniversalV3ResultPresentation
       model={model}
       resultReady={!!result}
+      steps={!readOnly}
       state={progressState}
       results={savedResults}
       operations={resultOperations}
