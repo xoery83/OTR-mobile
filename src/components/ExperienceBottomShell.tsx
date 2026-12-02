@@ -121,6 +121,7 @@ export function ExperienceBottomShell({
     quickActions,
     dayShellChrome,
     reportManualOutcome,
+    retiredTripIds,
     isTripRetired,
   } = useTripView();
   const activeParams = useGlobalSearchParams<ShellParams>();
@@ -144,7 +145,7 @@ export function ExperienceBottomShell({
     ? !routeTripId || routeTripId === dayTripId ? dayTripId : null
     : routeTripId && !["trips", "create"].includes(params.view ?? "") ? routeTripId : null;
   const matchesRoute = (tripId: string) =>
-    (!routeTripId || tripId === routeTripId) && !isTripRetired(tripId, generation);
+    (!routeTripId || tripId === routeTripId) && !retiredTripIds?.has(tripId);
   const activeQuickActions =
     quickActions?.tripId === contextualTripId &&
     quickActions.generation === generation && matchesRoute(quickActions.tripId)

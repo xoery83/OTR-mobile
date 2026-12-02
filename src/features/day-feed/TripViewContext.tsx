@@ -235,6 +235,7 @@ const Context = createContext<{
   switchTrip: (tripId: string, generation: number) => void;
   retireTrip: (tripId: string, generation: number) => void;
   confirmTripAccess: (tripId: string, generation: number) => void;
+  retiredTripIds: ReadonlySet<string> | null;
   isTripRetired: (tripId: string, generation: number) => boolean;
   view: TripView | null;
   resumeView: TripView | null;
@@ -256,6 +257,7 @@ const Context = createContext<{
   switchTrip: () => {},
   retireTrip: () => {},
   confirmTripAccess: () => {},
+  retiredTripIds: null,
   isTripRetired: () => false,
   view: null,
   resumeView: null,
@@ -277,7 +279,15 @@ export function TripViewProvider({
     getAccountGeneration,
   );
   const [state, setState] = useState(emptyTripNavigation);
-  const retired = useRef({ generation, tripIds: new Set<string>() });
+  const [retiredTrips, setRetiredTrips] = useState({ generation, tripIds: new Set<string>() });
+  const retired = useRef(retiredTrips);
+  const retiredTripIds = retiredTrips.generation === generation ? retiredTrips.tripIds : null;
+  // Staged callbacks check the same retirement snapshot before React commits the render.
+  const publishRetiredTrips = useCallback((captured: number, tripIds: Set<string>) => {
+    const next = { generation: captured, tripIds };
+    retired.current = next;
+    setRetiredTrips(next);
+  }, []);
   const isTripRetired = useCallback((tripId: string, captured: number) =>
     retired.current.generation === captured && retired.current.tripIds.has(tripId), []);
   const lastPersisted = useRef("");
@@ -420,7 +430,7 @@ export function TripViewProvider({
     : state.lastTrip
       ? state.bookmarks[state.lastTrip]?.view
       : null;
-  const resumeView = saved?.generation === generation && !isTripRetired(saved.tripId, generation)
+  const resumeView = saved?.generation === generation && !retiredTripIds?.has(saved.tripId)
     ? saved : null;
   const switchTrip = useCallback((tripId: string, captured: number) => {
     if (captured !== getAccountGeneration() || !tripId) return;
@@ -429,14 +439,18 @@ export function TripViewProvider({
   }, [isTripRetired]);
   const confirmTripAccess = useCallback((tripId: string, captured: number) => {
     if (captured !== getAccountGeneration() || !isTripRetired(tripId, captured)) return;
-    retired.current.tripIds.delete(tripId);
+    const next = new Set(retired.current.tripIds);
+    next.delete(tripId);
+    publishRetiredTrips(captured, next);
     switchTrip(tripId, captured);
-  }, [isTripRetired, switchTrip]);
+  }, [isTripRetired, publishRetiredTrips, switchTrip]);
   const retireTrip = useCallback((tripId: string, captured: number) => {
     if (captured !== getAccountGeneration()) return;
-    if (retired.current.generation !== captured)
-      retired.current = { generation: captured, tripIds: new Set() };
-    retired.current.tripIds.add(tripId);
+    if (!isTripRetired(tripId, captured)) {
+      const next = new Set(retired.current.generation === captured ? retired.current.tripIds : []);
+      next.add(tripId);
+      publishRetiredTrips(captured, next);
+    }
     const matches = (value: { tripId: string; generation: number } | null | undefined) =>
       value?.tripId === tripId && value.generation === captured;
     setState((previous) => {
@@ -450,7 +464,7 @@ export function TripViewProvider({
       };
     });
     setQuickActions((previous) => matches(previous) ? null : previous);
-  }, []);
+  }, [isTripRetired, publishRetiredTrips]);
   // One navigation owner; bounded account preferences confer no business/read authority.
   return (
     <Context.Provider
@@ -467,6 +481,7 @@ export function TripViewProvider({
         switchTrip,
         retireTrip,
         confirmTripAccess,
+        retiredTripIds,
         isTripRetired,
         view: current,
         resumeView,
