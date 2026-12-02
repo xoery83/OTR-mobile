@@ -13,11 +13,13 @@ Beta/TestFlight remains NO GO.
 
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 
-An isolated Root1 candidate shares the DeepSeek prompt and typed field rules,
+The Native integration candidate shares the DeepSeek prompt and typed field rules,
 keeps localized evidence, and freezes version, Trip dates and eligible
 inline-note context at intake. Existing material uploads, in-flight Tasks and
-original receipt identities remain recoverable. Native integration and real DEV
-provider validation are pending the paired SQL/runtime release. See the
+original receipt identities remain recoverable through the versioned read and
+resume paths. Main integration and real DEV provider validation are pending.
+The paired SQL/runtime release still needs its installed definition and
+deployment authority checks. See the
 [handoff](ops/deepseek-structured-v3-20261202/HANDOFF.md).
 
 ## Import single-plan review · 2 December 2026 NZDT

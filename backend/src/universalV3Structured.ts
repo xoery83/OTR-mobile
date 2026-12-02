@@ -106,13 +106,17 @@ function supportsValue(
   if (format === "date") {
     if (!civilDate.safeParse(value).success) return false;
     if (/^\d{4}-\d{2}-\d{2}$/.test(quote)) return !dateBasis && quote === value;
+    const normalizedQuote = quote.normalize("NFKC");
+    // A contextual date is only safe when the quotation has no year-shaped
+    // sequence. This checks evidence shape without interpreting its words.
+    if (dateBasis && /\p{Nd}{4}|[\p{Ideographic}\u3007]{4}/u.test(normalizedQuote)) return false;
     if (typeof dateBasis === "object") {
-      if (evidence.kind !== "TEXT" || !reference) return false;
+      if (evidence.kind !== "TEXT" || !reference || /\p{N}/u.test(normalizedQuote)) return false;
       const offset = dateBasis.relativeDays;
       return offset === 0 ? reference.localDate === value : offset === 1
         ? nextCalendarDate(reference.localDate) === value : nextCalendarDate(value) === reference.localDate;
     }
-    const years = quote.match(/\b\d{4}\b/g) ?? [];
+    const years = normalizedQuote.match(/\b\d{4}\b/g) ?? [];
     if (years.length) return !dateBasis && years.every((year) => year === value.slice(0, 4));
     if (dateBasis !== "TRIP_YEAR" || !calendar || value < calendar.startDate || value > calendar.endDate)
       return false;
