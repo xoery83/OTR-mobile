@@ -106,6 +106,11 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
   const colors = useUiTheme();
   const [draft, setDraft] = useState(() => structuredClone(value));
   const [query, setQuery] = useState("");
+  const showSearch = options.length > 8;
+  const search = showSearch ? query.trim().toLocaleLowerCase() : "";
+  const visiblePeople = search
+    ? options.filter((person) => displayName(person).toLocaleLowerCase().includes(search))
+    : options;
   const count = options.filter(person => selected(draft, person.personId)).length;
   const canApply = canApplyParticipation({ disabled, options, value }, draft);
   return children({
@@ -114,12 +119,14 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
     onPress: () => { if (canApply) onDone(draft); },
   }, (
     <View style={styles.content}>
-      <UiTextInput
-        accessibilityLabel={t("tripCreate.searchParticipants")}
-        placeholder={t("tripCreate.searchParticipants")}
-        value={query}
-        onChangeText={setQuery}
-      />
+      {showSearch ? (
+        <UiTextInput
+          accessibilityLabel={t("tripCreate.searchParticipants")}
+          placeholder={t("tripCreate.searchParticipants")}
+          value={query}
+          onChangeText={setQuery}
+        />
+      ) : null}
       <View style={styles.modes}>
         <UiChoiceChip
           compact
@@ -144,52 +151,46 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
           />
         ) : null}
       </View>
-      {options
-        .filter((p) =>
-          displayName(p)
-            .toLocaleLowerCase()
-            .includes(query.trim().toLocaleLowerCase()),
-        )
-        .map((person) => {
-          const checked = selected(draft, person.personId);
-          return (
-            <Pressable
-              key={person.personId}
-              accessibilityRole="checkbox"
-              accessibilityLabel={displayName(person)}
-              accessibilityState={{ checked, disabled }}
-              disabled={disabled}
-              style={[styles.person, checked && styles.selected]}
-              onPress={() => {
-                const ids =
-                  draft.mode === "SELECTED_MEMBERS"
-                    ? draft.people
-                    : options
-                        .filter((p) => selected(draft, p.personId))
-                        .map((p) => p.personId);
-                setDraft({
-                  mode: "SELECTED_MEMBERS",
-                  people: checked
-                    ? ids.filter((id) => id !== person.personId)
-                    : [...ids, person.personId],
-                  selfPersonId: null,
-                });
-              }}
-            >
-              <AppIcon
-                name={checked ? "checkmark.square.fill" : "square"}
-                color={checked ? colors.accent : colors.textSecondary}
-              />
-              <View style={styles.avatar}>
-                <UiText style={styles.initial}>
-                  {Array.from(displayName(person).trim())[0]?.toLocaleUpperCase() ??
-                    ""}
-                </UiText>
-              </View>
-              <UiText style={styles.name}>{displayName(person)}</UiText>
-            </Pressable>
-          );
-        })}
+      {visiblePeople.map((person) => {
+        const checked = selected(draft, person.personId);
+        return (
+          <Pressable
+            key={person.personId}
+            accessibilityRole="checkbox"
+            accessibilityLabel={displayName(person)}
+            accessibilityState={{ checked, disabled }}
+            disabled={disabled}
+            style={[styles.person, checked && styles.selected]}
+            onPress={() => {
+              const ids =
+                draft.mode === "SELECTED_MEMBERS"
+                  ? draft.people
+                  : options
+                      .filter((p) => selected(draft, p.personId))
+                      .map((p) => p.personId);
+              setDraft({
+                mode: "SELECTED_MEMBERS",
+                people: checked
+                  ? ids.filter((id) => id !== person.personId)
+                  : [...ids, person.personId],
+                selfPersonId: null,
+              });
+            }}
+          >
+            <AppIcon
+              name={checked ? "checkmark.square.fill" : "square"}
+              color={checked ? colors.accent : colors.textSecondary}
+            />
+            <View style={styles.avatar}>
+              <UiText style={styles.initial}>
+                {Array.from(displayName(person).trim())[0]?.toLocaleUpperCase() ??
+                  ""}
+              </UiText>
+            </View>
+            <UiText style={styles.name}>{displayName(person)}</UiText>
+          </Pressable>
+        );
+      })}
       {draft.mode === "SELECTED_MEMBERS" && !draft.people.length ? (
         <UiText style={styles.meta}>{t("tripCreate.planChooseOne")}</UiText>
       ) : null}
