@@ -588,7 +588,6 @@ export function TripBasicEditor({
     {coverAvailable ? (
       <View style={styles.metadataFields}>
         <TripCoverPicker
-          showEditIcon={false}
           openLibrary={metadataEditable && openCoverLibrary ? cover => {
             if (current() && !busy.current) {
               setCoverPhotoError(false);

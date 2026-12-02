@@ -293,7 +293,6 @@ it("opens the existing Currency screen over a dirty editor and Back preserves ev
   let nodes = renderEditor();
   const coverIndex = nodes.findIndex((n) => n.type === TripCoverPicker);
   expect(coverIndex).toBeLessThan(nodes.findIndex((n) => n.type === TripMetadataFields));
-  expect(nodes[coverIndex].props.showEditIcon).toBe(false);
   expect(nodes.some((n) => n.props.title === "tripHome.coverTools")).toBe(false);
   expect(nodes.find((n) => n.type === TripCurrencyRow)!.props.presentation).toBe("field");
   const fields = nodes.find((n) => n.type === TripMetadataFields)!.props;
