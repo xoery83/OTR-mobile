@@ -223,7 +223,7 @@ export function createNativeNormalTripSyncRunner(
             database,
             requireActiveUserId,
           );
-          await people.resume(context, target.operationId);
+          if (!(await people.resume(context, target.operationId))) return;
           await assertAccountRequestContext(account, requireActiveUserId);
           if (!enabled()) throw Error("PERSON_PORT_CLOSED");
           const result = await createSyncEngine(

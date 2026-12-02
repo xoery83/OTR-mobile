@@ -10,6 +10,13 @@
   before and after acceptance. The signed-in offline Save and reconnect
   regression passed with one original Person operation and one matching
   receipt. Physical iPad Save and Shared DEV readback are still open.
+- The managed existing-Trip Person v2 path can produce two original commands
+  with the same access revision when saving travelers before the first
+  sync. The server increments access exactly once per accepted Person
+  v2 command. The candidate orders newly authored commands on the same
+  Trip using the existing queue dependency and immutable Person receipt.
+  Each successor keeps its own scope, original command and CAS. Operations
+  already stored retain their original payloads, meaning and recovery path.
 - Guest People and locally saved text reopen in their regular screen paths
   after a simulator cold launch. The v2 adoption preflight regression retains
   the added Person, original Capture IDs and text digest in their respective

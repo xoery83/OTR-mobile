@@ -12,6 +12,7 @@ import {
 import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import { tripMetadataWireUpdateSchema } from "@/domain/trip/tripMetadataV2Contract";
 import {
+  personCloudCreateCommandSchema,
   personCloudCreateKind,
   personCloudCreateSchema,
 } from "@/domain/trip/tripPersonCloudCreate";
@@ -24,6 +25,7 @@ import {
 } from "@/domain/trip/tripCoreV2Commands";
 import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
+import { hasAcceptedPersonQueueDependency } from "../repositories/tripPersonCloudCreateRepository";
 import { manualP1ParticipantsReady } from "./p1SharedParticipantQualification";
 import { createTripCoreV2Repository, type CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
@@ -263,13 +265,23 @@ export async function getNormalTripQueueActivity(
       }
     }
     if (op.dependency_operation_id) {
-      const dependency = await database.getFirstAsync<{ status: string }>(
-        "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
-        op.dependency_operation_id,
-        scope.accountId,
-        op.trip_id,
-      );
-      if (dependency?.status !== "COMPLETED") continue;
+      const person = kind === "person"
+        ? personCloudCreateCommandSchema.parse(JSON.parse(op.payload_json))
+        : null;
+      if (person?.version === 2) {
+        if (!(await hasAcceptedPersonQueueDependency(
+          database, { accountId: scope.accountId, tripId: op.trip_id }, person,
+          op.dependency_operation_id,
+        ))) continue;
+      } else {
+        const dependency = await database.getFirstAsync<{ status: string }>(
+          "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
+          op.dependency_operation_id,
+          scope.accountId,
+          op.trip_id,
+        );
+        if (dependency?.status !== "COMPLETED") continue;
+      }
     }
     const due =
       op.status === "PROCESSING"
