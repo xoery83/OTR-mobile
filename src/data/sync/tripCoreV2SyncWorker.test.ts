@@ -427,20 +427,21 @@ it("negotiates Reviewed Source against its exact durable operation", async () =>
 
 it.each([
   "SPARSE", "QUALIFIED", "P5", "Service", "ActiveBooking",
-  "ImportCold", "ImportMissing", "ImportForeignOwner",
+  "ImportCold", "ImportMissing", "ImportForeignOwner", "ManualCold", "ManualEditCold",
 ])(
   "authored Flight worker requires own SPARSE P2 under its current capability (%s)",
   async (kind) => {
     const f = await fixture();
     const { coreDateBoundary } = await import("../../domain/trip/tripCoreV2Temporal");
     const imported = kind.startsWith("Import");
+    const cold = imported || kind === "ManualCold" || kind === "ManualEditCold";
     let refreshed = false;
     const command = {
       ...JSON.parse(f.operation.payloadJson),
       command: "SET_AUTHORED_FLIGHT_DETAILS",
       ...(imported && { admission: { mode: "IMPORT", sourceIntentId: null, policyVersion: null } }),
       baseVector: [{ kind: "ITEM", id, revision: 1 }],
-      payload: {
+      payload: kind === "ManualEditCold" ? { patch: { flightNumberLiteral: "NZ5069" } } : {
         flightNumberLiteral: "NZ5069",
         origin: {
           airportCode: "AKL",
@@ -463,7 +464,7 @@ it.each([
       refreshed = true;
       return {} as never;
     });
-    const visible = () => !imported || (refreshed && kind !== "ImportMissing");
+    const visible = () => !cold || (refreshed && kind !== "ImportMissing");
     f.repo.readGraph = async () =>
       ({
         itinerary_events: visible() ? [
@@ -477,7 +478,7 @@ it.each([
         trip_booking_item_links:
           kind === "ActiveBooking" ? [{ item_id: id, active: true }] : [],
         trip_flight_intents: visible()
-          ? [{ event_id: id, qualification: imported || kind === "P5" ? "SPARSE" : kind }]
+          ? [{ event_id: id, qualification: cold || kind === "P5" ? "SPARSE" : kind }]
           : [],
       }) as never;
     vi.mocked(f.transport.capabilities).mockResolvedValue({
@@ -491,11 +492,11 @@ it.each([
       projection: "FULL",
       receipt: { outcome: "APPLIED" },
     } as never);
-    const allowed = kind === "SPARSE" || kind === "ImportCold";
+    const allowed = kind === "SPARSE" || kind === "ImportCold" || kind === "ManualCold";
     if (allowed)
       await expect(f.worker.push(f.operation)).resolves.toBeUndefined();
     else await expect(f.worker.push(f.operation)).rejects.toThrow("CORE_FAMILY_CLOSED");
-    expect(f.repo.refresh).toHaveBeenCalledTimes(imported ? 1 : 0);
+    expect(f.repo.refresh).toHaveBeenCalledTimes(cold && kind !== "ManualEditCold" ? 1 : 0);
     expect(f.transport.submit).toHaveBeenCalledTimes(allowed ? 1 : 0);
     expect(f.transport.finalizeSourceOperation).toBeUndefined();
   },

@@ -294,7 +294,8 @@ export function createCoreV2SyncWorker(
           let graph = await repository.readGraph(context);
           if (
             command.command === "SET_AUTHORED_FLIGHT_DETAILS" &&
-            command.admission.mode === "IMPORT" &&
+            ["IMPORT", "MANUAL"].includes(command.admission.mode) &&
+            !Object.hasOwn(command.payload as object, "patch") &&
             !family &&
             transport.collection
           ) {
