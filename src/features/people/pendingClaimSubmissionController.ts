@@ -23,9 +23,9 @@ export type PendingClaimSubmissionPorts = Readonly<{
 type GeneralPersons = z.infer<typeof claimGeneralInitialPersonsSchema>;
 type GeneralClaimSource = Readonly<{
   requestId: string;
-  verify(context: AccountRequestContext): Promise<{
+  verify(context: AccountRequestContext, original: { requestId: string; inviteId: string }): Promise<{
     accountId: string; tripId: string; requestId: string; inviteId: string; expiresAt: string;
-  }>;
+  } | null>;
   assertRequestWithinGate?(scope: AccountRequestContext, requestId: string): Promise<void>;
   release?(context: AccountRequestContext, requestId: string): Promise<void>;
   people: ReturnType<typeof createClaimResolutionRepository>["initialPersons"];
@@ -124,10 +124,10 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         model.update({ phase: "LOADING", invitation: null, preview: null });
         if (await restore()) return;
         if (general) {
-          const verified = await general.verify(context);
+          const verified = await general.verify(context, { requestId: general.requestId, inviteId });
           await model.guard();
-          if (verified.accountId !== context.accountId || verified.tripId !== context.tripId ||
-              verified.inviteId !== inviteId || verified.requestId !== general.requestId)
+          if (verified && (verified.accountId !== context.accountId || verified.tripId !== context.tripId ||
+              verified.inviteId !== inviteId || verified.requestId !== general.requestId))
             throw Error("PENDING_CLAIM_GENERAL_SCOPE_MISMATCH");
           await readGeneralPage(null);
           return;
