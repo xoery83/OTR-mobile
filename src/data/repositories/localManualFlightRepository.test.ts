@@ -1048,7 +1048,12 @@ it("opens and saves an accepted P2 after a clean device cold start without eithe
   };
   const created = await repo.save(create, createFields, () => true);
   expect(await repo.save(create, createFields, () => true)).toEqual(created);
+  if (!("operationIds" in created)) throw Error("FORMAL_SAVE_REQUIRED");
+  const [sparseId, detailsId] = created.operationIds;
   const ctx = await cold.core.captureContext(tripId);
+  await cold.core.resume(ctx, detailsId);
+  expect(cold.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?").get(detailsId))
+    .toEqual({ dependency_operation_id: sparseId, status: "DEPENDENCY_BLOCKED" });
   const queued = await cold.core.pending(ctx);
   const accepted = await cold.core.acceptedSnapshot(ctx);
   expect(queued.find(({ command }) => command.command === "CREATE_SPARSE_FLIGHT")?.command.payload).toMatchObject({
@@ -1089,6 +1094,7 @@ it("binds a second accepted P2 edit to the original UNKNOWN after file SQLite co
   const draft = await repo.createDraft(tripId, itemId, 2);
   const fields = { ...formalFields(), flightNumberLiteral: "NZ127" };
   const first = await repo.save(draft, fields, () => true);
+  if (!("operationIds" in first)) throw Error("FORMAL_SAVE_REQUIRED");
   const firstId = first.operationIds[0];
   local.sql.prepare("UPDATE sync_operations SET status='RETRYABLE',failure_category='UNKNOWN',attempt_count=1 WHERE id=?")
     .run(firstId);
@@ -1100,6 +1106,7 @@ it("binds a second accepted P2 edit to the original UNKNOWN after file SQLite co
   expect(flightSegmentFromRead(await coldRepo.readForForm(tripId, itemId)).flightNumberLiteral).toBe("NZ127");
   const next = await coldRepo.createDraft(tripId, itemId, 3);
   const second = await coldRepo.save(next, { ...fields, flightNumberLiteral: "NZ128" }, () => true);
+  if (!("operationIds" in second)) throw Error("FORMAL_SAVE_REQUIRED");
   expect(cold.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?").get(second.operationIds[0]))
     .toEqual({ dependency_operation_id: firstId, status: "DEPENDENCY_BLOCKED" });
   expect(cold.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(firstId)).toEqual(retained);
