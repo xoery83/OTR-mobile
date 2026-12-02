@@ -994,6 +994,7 @@ it("waits Create then accepts only independent matching readback, restoring dura
 });
 it("does not dispatch an Organizer Person create when its original receipt GET is forbidden", async () => {
   const f = await serverParentFixture();
+  createClient.mockReturnValue({ get: rosterRead });
   vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
   vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
   rosterRead.mockResolvedValueOnce({
