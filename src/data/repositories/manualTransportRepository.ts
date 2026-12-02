@@ -237,7 +237,9 @@ export function createManualTransportRepository(
             snapshot.cert &&
             ((await hasAcceptedItemCreate(database, context, itemId!, "P5")) ||
               (await hasFreshAcceptedItem(database, core, context, itemId!,
-                ({ command }) => ["SET_ITEM_TEXT", "SET_TRANSPORT_DETAILS", "SET_ITEM_PARTICIPATION"].includes(command),
+                ({ command, operationId }) =>
+                  snapshot.replayedManualItemOperationIds.has(operationId) &&
+                  ["SET_ITEM_TEXT", "SET_TRANSPORT_DETAILS", "SET_ITEM_PARTICIPATION"].includes(command),
               )))
           )
         )
@@ -468,6 +470,8 @@ export function createManualTransportRepository(
             });
         }
         let graph = snapshot.graph;
+        let predecessor = snapshot.predictedManualItemOperationIds.get(draft.itemId);
+        const dependencies = new Map<string, string>();
         const commands = payloads.map((p, i) => {
           const revision =
             graph.itinerary_events.find((r) => r.id === draft.itemId)
@@ -483,7 +487,7 @@ export function createManualTransportRepository(
             admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
             payload: p.payload,
           });
-          graph = applyCoreCommand(
+          const predicted = applyCoreCommand(
             graph,
             command,
             snapshot.actor,
@@ -491,7 +495,11 @@ export function createManualTransportRepository(
             false,
             undefined,
             true,
-          ).graph;
+          );
+          graph = predicted.graph;
+          if (predecessor) dependencies.set(command.operationId, predecessor);
+          if (predicted.changed.some(({ kind, id }) => kind === "ITEM" && id === draft.itemId))
+            predecessor = command.operationId;
           return command;
         });
         if (state.attempt && json(state.attempt.commands) !== json(commands))
@@ -499,6 +507,7 @@ export function createManualTransportRepository(
         state.attempt = { fields: fieldsText, commands };
         return {
           commands,
+          dependencies,
           result: async () => {
             const projected = await current(state.context);
             editable(projected, draft.itemId, state.context.accountId);

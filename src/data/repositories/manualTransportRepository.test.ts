@@ -796,8 +796,14 @@ it.each([
     expect(saved.itemId).toBe(original.itemId);
     const reopened = await repo.read(original.tripId, original.itemId, revision + 1);
     expect(reopened.fields.title).toBe(changed.title);
+    const retained = clean.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(saved.operationIds[0]);
+    const later = await repo.save(reopened, { ...reopened.fields, description: "Second local edit" });
+    expect(clean.sql.prepare("SELECT dependency_operation_id,status FROM sync_operations WHERE id=?").get(later.operationIds[0]))
+      .toEqual({ dependency_operation_id: saved.operationIds[0], status: "DEPENDENCY_BLOCKED" });
+    expect(clean.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(saved.operationIds[0])).toEqual(retained);
+    expect((await repo.read(original.tripId, original.itemId, revision + 2)).fields.description).toBe("Second local edit");
     expect((await clean.core.pending(context)).map(({ command }) => [command.command, command.baseVector[0].revision])).toEqual([
-      ["SET_ITEM_TEXT", revision],
+      ["SET_ITEM_TEXT", revision], ["SET_ITEM_TEXT", revision + 1],
     ]);
   },
 );
