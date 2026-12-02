@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
-import { coreDefaults, corePlaceSchema } from "../../domain/trip/tripCoreV2";
+import {
+  coreDefaults,
+  corePlaceSchema,
+  itinerary_eventsSchema,
+} from "../../domain/trip/tripCoreV2";
 import {
   coreBoundarySchema,
   coreDateBoundary,
@@ -46,15 +50,16 @@ const date = (value?: string) => {
   return parsed.success ? parsed.data : undefined;
 };
 export function universalV3ReviewFields(candidate: Candidate) {
-  const title = text(
+  const flightNumber = candidate.kind === "P2"
+    ? text(candidate, "flight_number", "marketing_flight", "operating_flight")
+    : undefined;
+  const title = flightNumber ?? text(
     candidate,
     "title",
     "activity.name",
     "property.name",
     "rental.company",
     "agency.name",
-    "flight_number",
-    "marketing_flight",
     "service.number",
     "service",
   );
@@ -350,6 +355,13 @@ export function planUniversalV3Review(input: {
       (candidate.kind === "P3" && (!end || end < start))
     )
       throw Error("UNIVERSAL_V3_UNRESOLVED_FIELDS");
+    const category = candidate.kind === "P1"
+      ? itinerary_eventsSchema.shape.activity_category.safeParse(
+          candidate.fields["activity.category"],
+        ).data
+      : undefined;
+    const supplier = text(candidate, "rental.company", "agency.name");
+    const reservedCategory = text(candidate, "rental.category");
     commands.push(
       validateCoreCommand({
         ...base,
@@ -373,6 +385,7 @@ export function planUniversalV3Review(input: {
                   ...(end ? { end: boundary(end, endTime) } : {}),
                 },
                 ...owned,
+                ...(category ? { category } : {}),
                 ...(candidate.kind === "P4"
                   ? {
                       ...(location || endPlace
@@ -383,15 +396,11 @@ export function planUniversalV3Review(input: {
                             },
                           }
                         : {}),
-                      ...(text(candidate, "rental.company", "agency.name")
+                      ...(supplier || reservedCategory
                         ? {
                             details: {
-                              supplier: text(candidate, "rental.company", "agency.name"),
-                              ...(text(candidate, "rental.category")
-                                ? {
-                                    reserved_category: text(candidate, "rental.category"),
-                                  }
-                                : {}),
+                              ...(supplier ? { supplier } : {}),
+                              ...(reservedCategory ? { reserved_category: reservedCategory } : {}),
                             },
                           }
                         : {}),
@@ -428,8 +437,7 @@ export function planUniversalV3Review(input: {
           target: { kind: "ITEM", id: targetId },
           baseVector: [{ kind: "ITEM", id: targetId, revision }],
           payload: {
-            flightNumberLiteral:
-              text(candidate, "flight_number", "marketing_flight") ?? title,
+            flightNumberLiteral: title,
             origin: {
               airportCode: text(candidate, "origin.airport_code") ?? null,
               name: text(candidate, "origin.place_label") ?? null,
@@ -567,8 +575,10 @@ function bookingIdentity(candidate: Candidate) {
     return `booking:${candidate.kind}:${normalizeIdentity(provider)}:${normalizeIdentity(reference)}`;
 }
 
-function flightIdentity(candidate: Candidate) {
-  const number = text(candidate, "flight_number", "marketing_flight");
+function flightIdentity(
+  candidate: Candidate,
+  number = text(candidate, "flight_number", "marketing_flight"),
+) {
   const origin = text(candidate, "origin.airport_code");
   const destination = text(candidate, "destination.airport_code");
   const day = date(text(candidate, "origin.local_date"));
@@ -644,9 +654,12 @@ export function planUniversalV3Batch(input: {
                 `booking:${candidate.kind}:${normalizeIdentity(String(booking.provider))}:${normalizeIdentity(String(booking.confirmation_code))}`,
           ),
       );
+    // An operating-number match warrants Review but cannot choose a linked item.
+    const matchIdentity =
+      identity ?? flightIdentity(candidate, text(candidate, "operating_flight"));
     const matches = accessible.filter((item) => {
-      if (!identity) return false;
-      if (identity.startsWith("booking:")) return linkedBooking(item);
+      if (!matchIdentity) return false;
+      if (matchIdentity.startsWith("booking:")) return linkedBooking(item);
       const flight = graph.trip_flight_intents.find((f) => f.event_id === item.id);
       const endpoints = graph.itinerary_transport_endpoints.filter(
         (e) => e.event_id === item.id,
@@ -657,7 +670,7 @@ export function planUniversalV3Batch(input: {
         !!flight &&
         !!origin &&
         !!destination &&
-        identity ===
+        matchIdentity ===
           `flight:${normalizeIdentity(String(flight.flight_number_literal))}:${normalizeIdentity(String(graph.trip_endpoint_details.find((e) => e.event_id === item.id && e.role === "ORIGIN")?.airport_code ?? ""))}:${normalizeIdentity(String(graph.trip_endpoint_details.find((e) => e.event_id === item.id && e.role === "DESTINATION")?.airport_code ?? ""))}:${origin.local_date}`
       );
     });
@@ -684,6 +697,7 @@ export function planUniversalV3Batch(input: {
       );
     if (
       matches.length > 1 ||
+      (!identity && matches.length === 1) ||
       near ||
       duplicate ||
       (distinctItems && !matches.length && accessible.some(linkedBooking))

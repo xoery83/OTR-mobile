@@ -567,6 +567,90 @@ it("preserves P2 flight facts through the existing authored command when enabled
   expect(graph.itinerary_events).toHaveLength(1);
   expect(graph.trip_item_document_links).toHaveLength(1);
 });
+it("persists a standardized activity category on a newly imported plan", () => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidate,
+    fields: { ...f.candidate.fields, "activity.category": "DINING" },
+  };
+  const result = planUniversalV3Review({
+    ...f, candidate, snapshot: f.snapshot(),
+    decision: { action: "NEW" },
+    admissionMode: "IMPORT",
+    capabilities: { ...f.capabilities, enabledAdmissionModes: ["IMPORT"] },
+  });
+  const graph = applyCoreCommand(
+    emptyCoreGraph(), result.commands[0], f.actor, stamp, true,
+  ).graph;
+  expect(graph.itinerary_events[0]).toMatchObject({
+    id: result.targetId, activity_category: "DINING",
+  });
+});
+
+it("persists a rental category even when the supplier is unknown", () => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidate,
+    kind: "P4" as const,
+    fields: { title: "Rental", "pickup.date": "2026-12-14", "rental.category": "SUV" },
+  };
+  const result = planUniversalV3Review({
+    ...f, candidate, snapshot: f.snapshot(),
+    decision: { action: "NEW" },
+    admissionMode: "IMPORT",
+    capabilities: { ...f.capabilities, enabledFamilies: ["P4"], enabledAdmissionModes: ["IMPORT"] },
+  });
+  const graph = applyCoreCommand(
+    emptyCoreGraph(), result.commands[0], f.actor, stamp, true,
+  ).graph;
+  expect(graph.trip_rental_details[0]).toMatchObject({
+    event_id: result.targetId, supplier: null, reserved_category: "SUV",
+  });
+});
+
+it.each([
+  [{ operating_flight: "NZ502" }, "NZ502"],
+  [{ operating_flight: "NZ502", marketing_flight: "QF8512" }, "QF8512"],
+  [{ flight_number: "VA103", operating_flight: "NZ502", marketing_flight: "QF8512" }, "VA103"],
+])("uses the recognized flight number %s consistently in Review and Save", (number, expected) => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidate,
+    kind: "P2" as const,
+    subtype: "FLIGHT",
+    fields: {
+      service: "Auckland to Wellington",
+      ...number,
+      "origin.local_date": "2026-12-14",
+      "origin.airport_code": "AKL",
+      "destination.airport_code": "WLG",
+    },
+  };
+  const capabilities: CoreCapabilities = {
+    ...f.capabilities,
+    enabledFamilies: ["P2"],
+    enabledAdmissionModes: ["IMPORT"],
+    enabledCommands: ["CREATE_SPARSE_FLIGHT", "SET_AUTHORED_FLIGHT_DETAILS"],
+  };
+  expect(universalV3ReviewFields(candidate).title).toBe(expected);
+  const result = planUniversalV3Review({
+    ...f, candidate, capabilities, snapshot: f.snapshot(),
+    decision: { action: "NEW" },
+    admissionMode: "IMPORT",
+  });
+  expect(result.commands.slice(0, 2).map((command) => command.payload)).toEqual([
+    expect.objectContaining({ flightNumberLiteral: expected }),
+    expect.objectContaining({ flightNumberLiteral: expected }),
+  ]);
+  const graph = result.commands.reduce(
+    (graph, command) => applyCoreCommand(graph, command, f.actor, stamp, true).graph,
+    emptyCoreGraph(),
+  );
+  expect(graph.trip_flight_intents[0]).toMatchObject({
+    event_id: result.targetId, flight_number_literal: expected,
+  });
+});
+
 it("keeps exact N-to-M document sets and never merges separate candidates", () => {
   const f = fixture();
   const secondSha = "b".repeat(64);
@@ -1117,6 +1201,38 @@ it("Slice 3 exact flight identity links a manually created Item without an Impor
     disposition: "LINK",
     decision: { action: "LINK", itemId: manual.targetId },
   });
+  graph.itinerary_events[0].title = "Visit family";
+  const sameOperatingFlight = {
+    ...candidate,
+    candidateId: randomUUID(),
+    fields: {
+      "origin.airport_code": "LAX",
+      "destination.airport_code": "SFO",
+      "origin.local_date": "2026-12-20",
+      "destination.local_date": "2026-12-20",
+      operating_flight: "AA1302",
+    },
+  };
+  const operatingRows = planUniversalV3Batch({
+    model: f.model,
+    candidates: [sameOperatingFlight],
+    snapshot: f.snapshot(graph),
+    capabilities,
+  });
+  expect(operatingRows[0]).toMatchObject({
+    disposition: "REVIEW", reason: "ambiguous",
+  });
+  expect(operatingRows[0].decision).toBeUndefined();
+  const laterOperatingRows = planUniversalV3Batch({
+    model: f.model,
+    candidates: [{
+      ...sameOperatingFlight,
+      fields: { ...sameOperatingFlight.fields, "origin.local_date": "2026-12-21" },
+    }],
+    snapshot: f.snapshot(graph),
+    capabilities,
+  });
+  expect(laterOperatingRows[0]).toMatchObject({ disposition: "NEW" });
   expect(graph.itinerary_events[0].field_state).toMatchObject({
     "itinerary_events.title": { origin: "MANUAL", protected: true },
   });
@@ -1143,9 +1259,12 @@ it("Slice 4 reads original reconciled operations by exact ID without enqueueing 
   native.enqueue.mockClear();
   native.enqueueDocuments.mockClear();
   const owner = await openUniversalV3Review(f.model);
-  const facts = await owner.resultOperations([f.candidate]);
+  const facts = await owner.resultOperations([{
+    ...f.candidate,
+    fields: { ...f.candidate.fields, "activity.category": "DINING" },
+  }]);
   expect(facts.operations).toHaveLength(1);
-  expect(facts.operations[0].command.operationId).toBe(command.operationId);
+  expect(facts.operations[0].command).toEqual(command);
   expect(native.pending).toHaveBeenCalledWith(expect.anything(), command.operationId);
   expect(native.enqueue).not.toHaveBeenCalled();
   expect(native.enqueueDocuments).not.toHaveBeenCalled();

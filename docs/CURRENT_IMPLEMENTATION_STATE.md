@@ -54,6 +54,13 @@
   been written. A foreground retry after accepted intake rereads the original
   Job and Batch before retaining intent. Historical reads still cannot arm
   a new Analyze, and older corrupt records stay on their original identity.
+- Universal Import Review preserves the validated P1 activity category and
+  P4 reserved category in existing Core create commands. P4 retains a known
+  category with an unknown supplier. P2 shows and saves the same recognized
+  number, falling back to the operating number when the primary and
+  marketing numbers are absent. A matching operating-only flight tuple sends
+  the candidate to Review. Existing match keys and queued commands retain
+  their original recovery path.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.
