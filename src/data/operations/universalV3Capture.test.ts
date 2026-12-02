@@ -96,6 +96,10 @@ it.each(["image/jpeg", "image/heic"] as const)(
     } else {
       await expect(start()).resolves.toEqual({ analysisId: batchId, missingFiles: [] });
       expect(startLocalFirst).toHaveBeenCalledOnce();
+      expect(startLocalFirst.mock.calls[0][1]).toBe(batchId);
+      expect(startLocalFirst.mock.calls[0][2].requestTimeZone).toBe(
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+      );
       expect(
         startLocalFirst.mock.calls[0][2].files.map(({ mediaType }) => mediaType),
       ).toEqual(["image/png", "image/jpeg"]);

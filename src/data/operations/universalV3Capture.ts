@@ -82,6 +82,9 @@ export async function stageLocalFirstCapture(
     version: "otr.import.local-first/1",
     tripId: context.tripId,
     mode: "UNIVERSAL",
+    requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ).data,
     files: files.filter(
       (file, index) =>
         files.findIndex((entry) => entry.documentId === file.documentId) === index,

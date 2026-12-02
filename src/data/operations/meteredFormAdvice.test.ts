@@ -42,6 +42,7 @@ describe("metered ordinary form suggestions", () => {
     const [, id, manifest] = t.startLocalFirst.mock.calls[0];
     expect(t.uploadLocalFirst).toHaveBeenCalledWith(context, id, manifest.files[0].fileId,
       new TextEncoder().encode("\nSynthetic supplier confirmation\n"));
+    expect(manifest.requestTimeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(manifest.form).toMatchObject({
       family, formId: expect.any(String), binding: input.binding, draftSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
