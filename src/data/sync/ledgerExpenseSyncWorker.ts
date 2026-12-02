@@ -38,6 +38,9 @@ export type LedgerExpenseCreateTransport = {
   executeCommand?: ReturnType<
     typeof import("./ledgerExpenseMutationTransport").createLedgerExpenseMutationTransport
   >["executeCommand"];
+  readResolutionOperation?: ReturnType<
+    typeof import("./ledgerExpenseMutationTransport").createLedgerExpenseMutationTransport
+  >["readResolutionOperation"];
   resolveConflictChain?: ReturnType<
     typeof import("./ledgerExpenseMutationTransport").createLedgerExpenseMutationTransport
   >["resolveConflictChain"];
@@ -225,16 +228,36 @@ export function createLedgerExpenseSyncWorker(
             throw new Error("Ledger collaboration repository is missing.");
           const resolution = JSON.parse(operation.payloadJson);
           if (resolution.contractVersion === 2) {
-            if (!transport.resolveConflictChain)
-              throw new Error("Typed conflict transport is missing.");
-            const response = await transport.resolveConflictChain({
-              journeyId: expense.journeyId,
-              serverId: expense.serverId!,
-              idempotencyKey: operation.idempotencyKey,
-              resolution: expenseConflictChainResolutionRequestSchema.parse(resolution),
+            if (!transport.resolveConflictChain || !transport.readResolutionOperation)
+              throw new Error("Typed conflict recovery transport is missing.");
+            if (!expense.serverId || operation.tripId !== expense.journeyId)
+              throw new SyncDependencyError("Expense resolution needs its original confirmed Expense.");
+            const request = expenseConflictChainResolutionRequestSchema.parse(resolution);
+            const scope = { accountId: operation.ownerUserId, tripId: expense.journeyId, generation };
+            const targetId = expense.serverId;
+            const result = await transport.readResolutionOperation({
+              scope, targetId, idempotencyKey: operation.idempotencyKey,
             });
             assertAccount();
-            await repository.confirmConflictResolution(operation.id, response);
+            if (
+              result.operationId !== operation.idempotencyKey ||
+              result.actorAccountId !== scope.accountId ||
+              result.tripId !== scope.tripId
+            ) throw new Error("Expense resolution lookup does not match the original operation.");
+            if (result.state === "UNKNOWN")
+              throw new Error("Original Expense resolution is unknown.");
+            const response = result.state === "CONFIRMED"
+              ? result.receipt
+              : await transport.resolveConflictChain({
+                  journeyId: scope.tripId,
+                  serverId: targetId,
+                  idempotencyKey: operation.idempotencyKey,
+                  resolution: request,
+                  scope,
+                });
+            if (response.canonical.id !== targetId || response.canonical.journeyId !== scope.tripId)
+              throw new Error("Expense resolution receipt does not match the original Expense.");
+            await apply(() => repository.confirmConflictResolution(operation.id, response));
             return;
           }
           if (!transport.resolveConflict)

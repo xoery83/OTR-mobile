@@ -29,7 +29,9 @@ export const ledgerOperationQuerySchema = z.strictObject({
   exactKey: z.literal("1").optional(),
 }).refine((query) =>
   (query.kind !== "PERSONAL_PAYMENT" || query.targetId !== undefined) &&
-  (!query.exactKey || ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind)),
+  (!query.exactKey ||
+    ["PERSONAL_PAYMENT", "EXPENSE", "VALUATION"].includes(query.kind) ||
+    (query.kind === "EXPENSE_RESOLUTION" && query.targetId !== undefined)),
 );
 export type LedgerOperationQuery = z.infer<typeof ledgerOperationQuerySchema>;
 const commands = {
@@ -326,6 +328,15 @@ export function projectLedgerOperation(
     )
       throw new Error("RESULT_MISMATCH");
     body = { record, idempotentReplay: false };
+  }
+  if (query.kind === "EXPENSE_RESOLUTION" && query.exactKey) {
+    const result = expenseConflictChainResolutionResponseSchema.parse(body);
+    if (
+      row.command_type !== "RESOLVE_EXPENSE_CHAIN_V2" ||
+      row.response_status !== 200 ||
+      result.resolutionReceipt.idempotencyKey !== operation ||
+      result.canonical.journeyId !== trip
+    ) throw new Error("RESULT_MISMATCH");
   }
   const receipt = receiptSchemas[query.kind].parse(body);
   return ledgerOperationStatusSchema.parse({

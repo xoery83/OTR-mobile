@@ -531,6 +531,12 @@ const expenseOperationReadIdentity = {
   actorAccountId: z.uuid(),
   tripId: z.uuid(),
 };
+const unresolvedExpenseOperation = z.strictObject({
+  ...expenseOperationReadIdentity,
+  state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
+  requestDigest: z.null(),
+  receipt: z.null(),
+});
 export const expenseTypedOperationReadSchema = z.discriminatedUnion("state", [
   z.strictObject({
     ...expenseOperationReadIdentity,
@@ -547,12 +553,7 @@ export const expenseTypedOperationReadSchema = z.discriminatedUnion("state", [
       responseBody: expenseTypedConflictResponseSchema,
     }),
   }),
-  z.strictObject({
-    ...expenseOperationReadIdentity,
-    state: z.enum(["UNKNOWN", "NO_COMMITTED_RESULT"]),
-    requestDigest: z.null(),
-    receipt: z.null(),
-  }),
+  unresolvedExpenseOperation,
 ]);
 export type ExpenseTypedConflictResponse = z.infer<
   typeof expenseTypedConflictResponseSchema
@@ -597,6 +598,15 @@ export const expenseConflictChainResolutionResponseSchema = z
         message: "Open IDs must match the immutable conflict outcomes.",
       });
   });
+export const expenseResolutionOperationReadSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    ...expenseOperationReadIdentity,
+    state: z.literal("CONFIRMED"),
+    requestDigest: z.string().regex(/^[0-9a-f]{64}$/),
+    receipt: expenseConflictChainResolutionResponseSchema,
+  }),
+  unresolvedExpenseOperation,
+]);
 export type ExpenseOperationResult = z.infer<typeof expenseOperationResultSchema>;
 export type ExpenseOperationReceipt = z.infer<typeof expenseOperationReceiptSchema>;
 export type ExpenseIntentEnvelope = z.infer<typeof expenseIntentEnvelopeSchema>;

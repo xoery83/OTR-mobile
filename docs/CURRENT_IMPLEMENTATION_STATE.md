@@ -1,5 +1,12 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- Typed Ledger Expense conflict resolution reads the scoped exact-key
+  journal before POST. A confirmed original result installs the immutable
+  receipt without another write. An incomplete or inaccessible journal
+  remains pending. Only exact absence allows the unchanged request to run.
+  Deploy the additive Backend reader before installing the updated client.
+  Shared DEV receipt recovery remains to be verified.
+
 - Existing server-created Trip metadata can keep editing its retained local
   draft while the previous edit is awaiting confirmation. A later edit uses
   the existing deferred action and forms its original reserved wire request

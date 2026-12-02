@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ledgerOperationReadBoundary,
+  ledgerOperationQuerySchema,
   projectLedgerOperation,
   readLedgerOperationJournal,
   type LedgerOperationRow,
@@ -232,4 +233,31 @@ it("never emits a continuation state for an unauthorized exact-key request", asy
   });
   expect(response.status).toBe(403);
   expect(read).not.toHaveBeenCalled();
+});
+
+it("enables exact Expense resolution lookup only with the target Expense and original key", async () => {
+  const targetId = randomUUID();
+  const query = { kind: "EXPENSE_RESOLUTION", exactKey: "1", targetId } as const;
+  expect(ledgerOperationQuerySchema.parse(query)).toEqual(query);
+  expect(ledgerOperationQuerySchema.safeParse({ kind: query.kind, exactKey: "1" }).success).toBe(false);
+  const filter: [string, unknown][] = [];
+  const q = {
+    select: () => q,
+    eq: (field: string, value: unknown) => { filter.push([field, value]); return q; },
+    in: () => q,
+    limit: async () => ({ data: [], error: null }),
+  };
+  const service = { from: () => q } as unknown as SupabaseClient;
+  const rows = await readLedgerOperationJournal(service, actor, trip, operation, query);
+  expect(filter).toEqual([
+    ["actor_user_id", actor], ["journey_id", trip], ["idempotency_key", operation],
+  ]);
+  expect(projectLedgerOperation(rows, actor, trip, operation, query).state).toBe("NO_COMMITTED_RESULT");
+  const pending = {
+    ...row, command_type: "RESOLVE_EXPENSE_CHAIN_V2", completed_at: null,
+    response_status: null, response_body: null,
+  };
+  expect(projectLedgerOperation([pending], actor, trip, operation, query).state).toBe("UNKNOWN");
+  expect(() => projectLedgerOperation([{ ...pending, idempotency_key: randomUUID() }],
+    actor, trip, operation, query)).toThrow("RESULT_MISMATCH");
 });
