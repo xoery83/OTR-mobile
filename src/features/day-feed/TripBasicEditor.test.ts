@@ -264,6 +264,18 @@ it("withholds metadata edits without local creator provenance while retaining th
   expect(nodes.some((node) => node.type === TripCoverPicker)).toBe(true);
 });
 
+it("applies the canonical form background across the hosted Edit Trip viewport", () => {
+  state.cursor = state.refCursor = state.effectCursor = 0;
+  const panel = TripBasicEditor({
+    trip,
+    metadataEditable: true,
+    onSaveMetadata: vi.fn(),
+    onSelectCover: vi.fn(),
+    SheetPanel: () => null,
+  });
+  expect(panel.props.bodyStyle).toMatchObject({ flex: 1, backgroundColor: lightPalette.background });
+});
+
 it("opens the existing Currency screen over a dirty editor and Back preserves every draft", async () => {
   const save = vi.fn().mockResolvedValue(undefined);
   const renderEditor = () => {
@@ -279,6 +291,11 @@ it("opens the existing Currency screen over a dirty editor and Back preserves ev
     );
   };
   let nodes = renderEditor();
+  const coverIndex = nodes.findIndex((n) => n.type === TripCoverPicker);
+  expect(coverIndex).toBeLessThan(nodes.findIndex((n) => n.type === TripMetadataFields));
+  expect(nodes[coverIndex].props.showEditIcon).toBe(false);
+  expect(nodes.some((n) => n.props.title === "tripHome.coverTools")).toBe(false);
+  expect(nodes.find((n) => n.type === TripCurrencyRow)!.props.presentation).toBe("field");
   const fields = nodes.find((n) => n.type === TripMetadataFields)!.props;
   (fields.onName as (s: string) => void)("Unsaved name");
   destinationField(nodes).props.onChange([

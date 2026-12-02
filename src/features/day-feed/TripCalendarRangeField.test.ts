@@ -460,8 +460,16 @@ it("treats only an unset range as a placeholder and uses the canonical field for
   state.cursor = 0;
   const filled = nodes(TripCalendarRangeField({ value: { start: "2026-11-04", end: "" }, presentation: "field", onChange() {} }));
   expect(filled.find((node) => node.type === UiFormRow)!.props.placeholder).toBe(false);
-  const metadata = nodes(TripMetadataFields({ name: "Trip", destination: "", range: { start: "", end: "" }, disabled: false, onName() {}, onDestination() {}, onRange() {} }));
-  expect(metadata.find((node) => node.type === TripCalendarRangeField)!.props.presentation).toBe("field");
+  const metadataDateField = (range: { start: string; end: string }) =>
+    nodes(TripMetadataFields({
+      name: "Trip", destination: "", range, disabled: false,
+      onName() {}, onDestination() {}, onRange() {},
+    })).find((node) => node.type === TripCalendarRangeField)!.props;
+  expect(metadataDateField({ start: "", end: "" })).toMatchObject({
+    presentation: "field", label: "tripForm.dates",
+  });
+  expect(metadataDateField({ start: "2026-11-04", end: "" }).label).toBe("tripForm.dateTitle");
+  expect(metadataDateField({ start: "2026-11-04", end: "2026-11-07" }).label).toBe("tripForm.dateTitle");
 });
 
 it("hands the calendar to the hosted stack and releases the existing open guard on close", () => {

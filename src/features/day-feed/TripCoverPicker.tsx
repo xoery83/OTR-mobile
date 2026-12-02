@@ -49,10 +49,12 @@ export function TripCoverPicker({
   onClose,
   hosted,
   openLibrary,
+  showEditIcon = true,
 }: TripCoverSheetValue & {
   openLibrary?(cover: TripCoverSheetValue): void;
   presentation?: "editor" | "standalone";
   onClose?(): void;
+  showEditIcon?: boolean;
   hosted?: {
     setBusy(value: boolean): void;
     canInteract(): boolean;
@@ -264,9 +266,11 @@ export function TripCoverPicker({
             assetId={currentId}
             style={styles.cover}
           />
-          <View pointerEvents="none" style={styles.edit}>
-            <AppIcon name="square.and.pencil" color={colors.mediaText} size={22} />
-          </View>
+          {showEditIcon ? (
+            <View pointerEvents="none" style={styles.edit}>
+              <AppIcon name="square.and.pencil" color={colors.mediaText} size={22} />
+            </View>
+          ) : null}
         </Pressable>
       ) : null}
       {openLibrary ? null : <Modal

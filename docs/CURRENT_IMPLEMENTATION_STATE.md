@@ -229,6 +229,14 @@ transition through the current integration. Beta and TestFlight remain **NO GO**
 - P1/P3–P6 normal edit recognizes valid accepted creation history of any supported source. Clean devices use their authorized accepted state. Existing Operation integrity checks, current Actor/Trip/Item, CAS and original recovery remain. P2 authored details still have a server-side same-device-independent but Manual-origin receipt restriction requiring Root1 contract work.
 - Cloud-only metadata Edit and Save reuse the existing retained authorized server parent and confirmed v3 baseline offline. Sync keeps the original CAS/Operation and fresh readback. Older caches without a retained parent need one normal read. See the [Decision Register](trip/audits/G1_OWNER_DECISION_REGISTER.md). No C0, Hosted, Provider or release execution. Beta/TestFlight **NO GO**.
 
+## Edit Trip form presentation · 2 December 2026 NZDT
+
+Edit Trip puts the tappable cover image above the fields and uses the P1 form
+viewport color and bordered field for currency selection. Destination and travel
+date captions show optional only while the corresponding draft is empty.
+Existing chooser, draft, permission and save paths are reused. Focused automated
+checks support UI_READY. Device appearance and accessibility acceptance remain pending.
+
 ## R03 Trip Owner and Organizer — 29 November 2026 NZDT
 
 - Isolated Owner-only grant/revoke Organizer reuses existing Membership, Member Core transaction, access generation, roster and receipt. Legacy creator and admin labels confer no management. Delegated Organizer is scoped to approved Everyone Item authority in Core; Member Revoke remains Owner-only.
