@@ -4,7 +4,9 @@ enum DictationDiagnosticPhase: String {
   case capability, speechPermission = "speech_permission", microphonePermission = "microphone_permission"
   case application, audioCategory = "audio_category", audioActivation = "audio_activation"
   case audioFormat = "audio_format", audioEngine = "audio_engine", recognition
-  case transcriptLimit = "transcript_limit", lifecycle, deadline, finishDeadline = "finish_deadline"
+  case applicationInactive = "application_inactive", applicationBackground = "application_background"
+  case audioInterruption = "audio_interruption", audioReset = "audio_reset"
+  case transcriptLimit = "transcript_limit", deadline, finishDeadline = "finish_deadline"
 }
 struct DictationDiagnostic {
   let phase: DictationDiagnosticPhase

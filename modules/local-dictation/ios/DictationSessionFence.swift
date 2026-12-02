@@ -70,3 +70,81 @@ func checkedDictationTranscript(_ text: String) throws -> String {
   guard text.count <= 4096 else { throw DictationFailure.failed }
   return text
 }
+
+// Streaming recognizers may restart their current hypothesis after silence.
+// Keep completed phrases while allowing ordinary partial callbacks to revise the live phrase.
+struct DictationTranscript {
+  private var completed = ""
+  private var live = ""
+  private var separator = " "
+  private var previousRange: ClosedRange<TimeInterval>?
+  private var hadMetadata = false
+
+  mutating func update(_ text: String, range: ClosedRange<TimeInterval>?,
+                       hasMetadata: Bool) -> String {
+    let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !candidate.isEmpty else {
+      if hasMetadata { hadMetadata = true }
+      return rendered
+    }
+
+    let earlierAudio = previousRange.map { previous in
+      range.map { $0.lowerBound < previous.lowerBound && $0.upperBound >= previous.upperBound - 0.05 } ?? false
+    } ?? false
+    let separateRange = previousRange.map { previous in
+      range.map { $0.lowerBound > previous.lowerBound && $0.lowerBound >= previous.upperBound - 0.05 } ?? false
+    } ?? false
+    if !separateRange && !completed.isEmpty {
+      if candidate == completed { return rendered }
+      if candidate.hasPrefix(completed) {
+        let remainder = candidate.dropFirst(completed.count)
+        if let first = remainder.first, earlierAudio || first.isWhitespace || first.isPunctuation {
+          separator = first.isWhitespace ? " " : ""
+          live = String(remainder).trimmingCharacters(in: .whitespacesAndNewlines)
+          // Frame later suffix-only callbacks against the current phrase, not
+          // the full range just used to recognize this cumulative packet.
+          hadMetadata = hasMetadata
+          return rendered
+        }
+      }
+    }
+    let overlaps = live.isEmpty || candidate.hasPrefix(live) || live.hasPrefix(candidate)
+    if !live.isEmpty && (separateRange || (hadMetadata && !hasMetadata && !overlaps)) {
+      completed = rendered
+      separator = " "
+      previousRange = nil
+    }
+    live = candidate
+    if let range { previousRange = range }
+    hadMetadata = hasMetadata
+    return rendered
+  }
+
+  private var rendered: String {
+    if completed.isEmpty { return live }
+    if live.isEmpty { return completed }
+    return completed + (live.first?.isPunctuation == true ? "" : separator) + live
+  }
+}
+
+func dictationLocaleCandidates(preferred: [String], supported: [String]) -> [String] {
+  let locales = supported.map { ($0, Locale.Language(identifier: $0)) }
+  var seen: Set<String> = []
+  var result: [String] = []
+  for preference in preferred {
+    let language = Locale.Language(identifier: preference)
+    guard let code = language.languageCode, code.identifier != "und" else { continue }
+    let maximal = language.maximalIdentifier
+    let script = Locale.Language(identifier: maximal).script
+    let exact = preference.replacingOccurrences(of: "-", with: "_").lowercased()
+    let matching = locales.filter { _, candidate in
+      candidate.languageCode == code && Locale.Language(identifier: candidate.maximalIdentifier).script == script
+    }
+    let ranked = matching.filter { $0.0.replacingOccurrences(of: "-", with: "_").lowercased() == exact }
+      + matching.filter { $0.1.maximalIdentifier == maximal } + matching
+    for (identifier, _) in ranked where seen.insert(identifier).inserted {
+      result.append(identifier)
+    }
+  }
+  return result
+}

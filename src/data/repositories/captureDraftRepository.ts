@@ -12,6 +12,7 @@ import {
   type AccountScope,
 } from "../auth/accountRequestContext";
 import {
+  hasImportOriginal,
   importOriginalUri,
   readImportOriginal,
   retainImportOriginal,
@@ -379,9 +380,11 @@ export async function retainCaptureDraftSelection(
     assertDraftWritable(accountId);
     await retainImportOriginal(accountId, digest, bytes);
   });
+  const originalUri = importOriginalUri(accountId, digest);
   return {
     ...selection,
-    temporaryUri: importOriginalUri(accountId, digest),
+    temporaryUri: originalUri,
+    previewUri: selection.previewUri ?? (selection.typeHint?.startsWith("image/") ? originalUri : undefined),
     size: bytes.length,
     draftOriginal: { sha256: digest, byteCount: bytes.length },
   };
@@ -442,6 +445,7 @@ function writePersistedDraft(value: z.infer<typeof draftSchema>) {
 
 export async function readCaptureDraft(
   owner: CaptureDraftOwner,
+  { verifyOriginals = true } = {},
 ): Promise<CaptureDraftSnapshot | null> {
   const { file, previous } = record(owner);
   let value: z.infer<typeof draftSchema> | undefined;
@@ -489,11 +493,10 @@ export async function readCaptureDraft(
       let available = false;
       if (item.original) {
         try {
-          available = !!(await readImportOriginal(
-            owner.accountId,
-            item.original.sha256,
-            item.original.byteCount,
-          ));
+          const { sha256: digest, byteCount } = item.original;
+          available = verifyOriginals
+            ? Boolean(await readImportOriginal(owner.accountId, digest, byteCount))
+            : hasImportOriginal(owner.accountId, digest, byteCount);
         } catch {
           /* Keep missing/corrupt originals visible for reselection. */
         }

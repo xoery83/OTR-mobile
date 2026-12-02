@@ -27,7 +27,7 @@ export function createCaptureSubmissionSession(dependencies: {
   now(): string;
   context?: AccountRequestContext;
   lineageRevisions?: Readonly<Record<string, number>>;
-  open(selection: CaptureSelection): Promise<CapturePayloadInput>;
+  open(selection: CaptureSelection, context: AccountRequestContext): Promise<CapturePayloadInput>;
   openClipboard?(selection: StagedCapturePaste): Promise<CapturePayloadInput>;
 }) {
   let frozen: Promise<{
@@ -119,7 +119,7 @@ export function createCaptureSubmissionSession(dependencies: {
                       throw Error("CAPTURE_CLIPBOARD_READER_UNAVAILABLE");
                     return dependencies.openClipboard(selection);
                   }
-                  return dependencies.open(selection);
+                  return dependencies.open(selection, context);
                 },
               ]),
             ),
@@ -236,7 +236,7 @@ export function createCaptureRecoveryAction(
             jobId,
             inputId,
             expectedRevision,
-            () => dependencies.open(selections[0]),
+            () => dependencies.open(selections[0], context),
             context,
             recovery,
           );

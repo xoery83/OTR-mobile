@@ -153,7 +153,7 @@ Travel Documents / Tickets:
 Capture:
 
 - A unified quick input entry point, not a separate heavy module.
-- Inputs include text, camera, photo, and document; Owner approved short on-device voice-to-text on 21 October 2026. Voice edits the existing draft only: explicit start/stop/cancel, no audio file retention or upload, no automatic itinerary submission. Unsupported local recognition retains manual input.
+- Inputs include text, camera, photo, and document; Owner approved short on-device voice-to-text on 21 October 2026. Voice edits the existing draft only: explicit start/stop/cancel, no audio file retention or upload, no automatic itinerary submission. Unsupported local recognition retains manual input. The Import microphone has an independent device-local speech language choice. Auto tries the last effective recognizer, the current input keyboard when available, iOS preferred languages, enabled keyboards, then the App UI language. Explicit selection uses the device’s supported on-device Speech locales. One recognizer is fixed per session, including for mixed-language speech.
 - Parser routes captured content to Itinerary, Expense, or Travel Document.
 
 Data & Sync:

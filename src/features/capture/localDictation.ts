@@ -5,7 +5,7 @@ export type DictationState = {
   error?: DictationError;
 };
 export type DictationNative = {
-  start(sessionId: string, locale: string): Promise<void>;
+  start(sessionId: string, locale: string, inputTag?: number): Promise<void>;
   stop(sessionId: string): Promise<void>;
   cancel(sessionId: string): Promise<void>;
   addListener(
@@ -27,6 +27,7 @@ export function createLocalDictation(options: {
   load(): Promise<DictationNative>;
   onText(text: string): void;
   onState(state: DictationState): void;
+  onBridgeFailure?(): void;
 }) {
   type Session = {
     id: string;
@@ -53,7 +54,7 @@ export function createLocalDictation(options: {
     publish({ status: "error", error });
   };
   return {
-    async start(before: string, locale: string) {
+    async start(before: string, locale: string, inputTag?: number) {
       if (disposed || active) return;
       const session: Session = {
         id: `dictation-${Date.now()}-${++nextSession}`,
@@ -62,6 +63,7 @@ export function createLocalDictation(options: {
       };
       active = session;
       publish({ status: "starting" });
+      let bridged = false;
       try {
         const native = await options.load();
         if (active !== session || disposed) return;
@@ -104,8 +106,11 @@ export function createLocalDictation(options: {
             }
           }),
         );
-        await native.start(session.id, locale);
+        bridged = true;
+        if (inputTag == null) await native.start(session.id, locale);
+        else await native.start(session.id, locale, inputTag);
       } catch (error) {
+        if (active === session && !bridged) options.onBridgeFailure?.();
         const code = (error as { code?: unknown } | null)?.code;
         fail(
           session,

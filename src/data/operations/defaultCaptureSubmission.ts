@@ -167,9 +167,15 @@ export async function getDefaultCaptureSubmissionDependencies(guest?: AccountSco
     }),
     newId: randomUUID,
     now: () => new Date().toISOString(),
-    open: async (selection) => ({
-      reader: await openCaptureUriReader(selection.temporaryUri),
-    }),
+    open: async (selection, context) => {
+      if (!selection.draftOriginal)
+        return { reader: await openCaptureUriReader(selection.temporaryUri) };
+      const { readImportOriginal } = await import("@/data/files/importOriginalFileStore");
+      const { sha256, byteCount } = selection.draftOriginal;
+      const bytes = await readImportOriginal(context.accountId, sha256, byteCount);
+      if (!bytes) throw Error("CAPTURE_DRAFT_FILE_UNAVAILABLE");
+      return { bytes };
+    },
     openClipboard: async (selection) => {
       const verified = imagePasteItemSchema.parse({
         token: selection.token,

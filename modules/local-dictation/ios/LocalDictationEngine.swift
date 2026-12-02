@@ -33,6 +33,7 @@ private final class DictationAudioInput {
     let lease: DictationLease
     let emit: Emit
     var phase = Phase.starting
+    var transcript = DictationTranscript()
     var diagnosticPhase = DictationDiagnosticPhase.capability
     var sampleRateValid: Bool?
     var channelCountValid: Bool?
@@ -43,6 +44,7 @@ private final class DictationAudioInput {
     var tapped = false
     var audioActive = false
     var previousAudio: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    var awaitingForeground: CheckedContinuation<Bool, Never>?
     var deadline: Timer?
     var finishDeadline: Timer?
     init(_ lease: DictationLease, emit: @escaping Emit) { self.lease = lease; self.emit = emit }
@@ -54,32 +56,57 @@ private final class DictationAudioInput {
   private init() {
     let center = NotificationCenter.default
     observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in
-        // System permission dialogs may resign active before any audio resources exist.
+      MainActor.assumeIsolated {
+        // Evaluate the session at notification delivery. Permission prompts can
+        // resign active before the engine acquires any audio.
         if let session = self?.active, session.phase != .starting {
-          self?.finish(session.lease, error: .interrupted, diagnostic: DictationDiagnostic(.lifecycle))
+          self?.finish(session.lease, error: .interrupted, diagnostic: DictationDiagnostic(.applicationInactive))
         }
       }
     })
+    observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.resumeForeground(true)
+      }
+    })
     observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in
-        if let lease = self?.active?.lease { self?.finish(lease, error: .interrupted, diagnostic: DictationDiagnostic(.lifecycle)) }
+      MainActor.assumeIsolated {
+        if let lease = self?.active?.lease { self?.finish(lease, error: .interrupted, diagnostic: DictationDiagnostic(.applicationBackground)) }
       }
     })
     observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
       guard (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-      Task { @MainActor in
-        if let lease = self?.active?.lease { self?.finish(lease, error: .interrupted, diagnostic: DictationDiagnostic(.lifecycle)) }
+      MainActor.assumeIsolated {
+        if let session = self?.active, session.audioActive {
+          self?.finish(session.lease, error: .interrupted, diagnostic: DictationDiagnostic(.audioInterruption))
+        }
       }
     })
     observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-      Task { @MainActor in
-        if let lease = self?.active?.lease { self?.finish(lease, error: .interrupted, diagnostic: DictationDiagnostic(.lifecycle)) }
+      MainActor.assumeIsolated {
+        if let session = self?.active, session.audioActive {
+          self?.finish(session.lease, error: .interrupted, diagnostic: DictationDiagnostic(.audioReset))
+        }
       }
     })
   }
 
-  func start(owner: UUID, sessionId: String, locale: String, emit: @escaping Emit) async throws {
+  private func resumeForeground(_ ready: Bool) {
+    let waiting = active?.awaitingForeground
+    active?.awaitingForeground = nil
+    waiting?.resume(returning: ready)
+  }
+
+  private func awaitForeground(_ session: Session) async -> Bool {
+    switch UIApplication.shared.applicationState {
+    case .active: return true
+    case .inactive:
+      return await withCheckedContinuation { session.awaitingForeground = $0 }
+    default: return false
+    }
+  }
+
+  func start(owner: UUID, sessionId: String, uiLanguage: String, keyboard: String?, emit: @escaping Emit) async throws {
     let lease = try fence.begin(owner: owner, sessionId: sessionId)
     let session = Session(lease, emit: emit)
     active = session
@@ -89,9 +116,7 @@ private final class DictationAudioInput {
     }
     if let deadline = session.deadline { RunLoop.main.add(deadline, forMode: .common) }
     do {
-      guard locale.utf8.count <= 64, locale.range(of: "^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$", options: .regularExpression) != nil,
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: locale)),
-        recognizer.supportsOnDeviceRecognition, recognizer.isAvailable
+      guard let recognizer = DictationLanguage.makeRecognizer(keyboard: keyboard, uiLanguage: uiLanguage)
       else { throw DictationFailure.unavailable }
       session.recognizer = recognizer
       guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") is String,
@@ -107,7 +132,8 @@ private final class DictationAudioInput {
       guard fence.current(lease) else { throw DictationFailure.interrupted }
       guard microphone else { throw DictationFailure.permission }
       session.diagnosticPhase = .application
-      guard UIApplication.shared.applicationState == .active else { throw DictationFailure.interrupted }
+      guard await awaitForeground(session), fence.current(lease),
+        UIApplication.shared.applicationState == .active else { throw DictationFailure.interrupted }
       session.diagnosticPhase = .capability
       guard recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else { throw DictationFailure.unavailable }
       let request = SFSpeechAudioBufferRecognitionRequest()
@@ -136,8 +162,23 @@ private final class DictationAudioInput {
         Task { @MainActor in
           guard let self, self.fence.current(lease), let current = self.active else { return }
           if let result {
-            guard let text = try? checkedDictationTranscript(result.bestTranscription.formattedString)
+            let transcription = result.bestTranscription
+            let range: ClosedRange<TimeInterval>?
+            if let first = transcription.segments.first, let last = transcription.segments.last,
+              first.timestamp.isFinite, first.timestamp >= 0, last.timestamp.isFinite,
+              last.timestamp >= first.timestamp, last.duration.isFinite, last.duration > 0,
+              (last.timestamp + last.duration).isFinite {
+              range = first.timestamp...(last.timestamp + last.duration)
+            } else {
+              range = nil
+            }
+            let combined = current.transcript.update(transcription.formattedString, range: range,
+              hasMetadata: result.speechRecognitionMetadata != nil)
+            guard let text = try? checkedDictationTranscript(combined)
             else { self.finish(lease, error: .failed, diagnostic: DictationDiagnostic(.transcriptLimit)); return }
+            if let locale = current.recognizer?.locale, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+              DictationLanguage.recordUse(locale)
+            }
             current.emit("transcript", ["sessionId": lease.sessionId,
               "text": text, "isFinal": result.isFinal])
             if result.isFinal { self.finish(lease); return }
@@ -203,6 +244,7 @@ private final class DictationAudioInput {
   }
   private func finish(_ lease: DictationLease, error: DictationFailure? = nil, diagnostic: DictationDiagnostic? = nil) {
     guard fence.release(lease), let session = active else { return }
+    resumeForeground(false)
     active = nil // Fence callbacks before cancelling tasks or releasing audio resources.
     session.deadline?.invalidate(); session.finishDeadline?.invalidate()
     stopAudio(session)

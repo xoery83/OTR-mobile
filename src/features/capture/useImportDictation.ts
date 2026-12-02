@@ -12,18 +12,14 @@ export function useImportDictation(onText: (text: string) => void) {
   const controller = useRef<ReturnType<typeof createLocalDictation> | null>(null);
   useEffect(() => {
     let active = true;
+    const onDiagnostic = (value: LocalDictationDiagnostic) => {
+      if (active && ((typeof __DEV__ !== "undefined" && __DEV__) ||
+          process.env.EXPO_PUBLIC_OTR_DICTATION_DIAGNOSTICS === "1"))
+        setDiagnostic(value);
+    };
     const owner = createLocalDictation({
-      load: async () =>
-        (await import("@/native/localDictation")).readLocalDictation({
-          onDiagnostic: (value) => {
-            if (
-              active &&
-              ((typeof __DEV__ !== "undefined" && __DEV__) ||
-                process.env.EXPO_PUBLIC_OTR_DICTATION_DIAGNOSTICS === "1")
-            )
-              setDiagnostic(value);
-          },
-        }),
+      load: async () => (await import("@/native/localDictation")).readLocalDictation({ onDiagnostic }),
+      onBridgeFailure: () => onDiagnostic({ phase: "bridge", domain: "OTHER" }),
       onText: (text) => currentText.current(text),
       onState: setState,
     });
@@ -41,9 +37,9 @@ export function useImportDictation(onText: (text: string) => void) {
       state.status === "starting" ||
       state.status === "listening" ||
       state.status === "finishing",
-    start: (text: string, locale: string) => {
+    start: (text: string, locale: string, inputTag?: number) => {
       setDiagnostic(null);
-      void controller.current?.start(text, locale);
+      void controller.current?.start(text, locale, inputTag);
     },
     stop: () => {
       void controller.current?.stop();
