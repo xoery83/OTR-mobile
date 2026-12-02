@@ -118,6 +118,46 @@ it.each([
   ]);
 });
 
+it.each([
+  ["2 adults", "2 adults", 2, true],
+  ["2 adults", "2 adults", 9, false],
+  ["٢ adults", "٢ adults", 2, false],
+  ["２名", "２名", 2, true],
+  ["２名", "２名", 8, false],
+  ["2 billets", "2 billets", 2, true],
+  ["two tickets", "two tickets", 2, false],
+  ["2 adults + 1 child", "2 adults + 1 child", 3, false],
+  ["Section A2", "Section A2", 2, false],
+  ["-2 tickets", "-2 tickets", 2, false],
+  ["-2 tickets", "2 tickets", 2, false],
+  ["－２名", "２名", 2, false],
+  ["2.5 tickets", "5 tickets", 5, false],
+  ["2.5 tickets", "2", 2, false],
+  ["２．５枚", "５枚", 5, false],
+] as const)("checks the ticket count in %j with quoted evidence %j", (sourceText, quote, quantity, accepted) => {
+  const bytes = Buffer.from(`Museum visit\nAdmission\n${sourceText}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+    ] }],
+    bookings: [],
+    tickets: [{ items: ["museum"], fields: [
+      fact("ticket.label", "Admission", "Admission"),
+      fact("ticket.quantity", quantity, quote),
+    ] }],
+  }, inline, [source]);
+  expect(publication.items).toHaveLength(1);
+  expect(publication.tickets).toHaveLength(1);
+  expect(publication.tickets[0].evidence).toEqual([
+    fact("ticket.label", "Admission", "Admission"),
+    ...(accepted ? [fact("ticket.quantity", quantity, quote)] : []),
+  ]);
+});
+
 it("keeps two English activities on their own sides of midnight across a year boundary", () => {
   const bytes = Buffer.from(
     "On December 31, 2026 at 11:30 PM, visit the synthetic QA observatory. " +

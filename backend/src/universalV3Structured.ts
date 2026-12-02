@@ -87,8 +87,18 @@ function supportsValue(
   reference?: UniversalV3Reference,
 ) {
   const { quote } = evidence;
-  if (typeof value === "number")
-    return !dateBasis && format === "quantity" && (!/^\d+$/.test(quote) || Number(quote) === value);
+  if (typeof value === "number") {
+    if (dateBasis || format !== "quantity") return false;
+    const normalized = quote.normalize("NFKC");
+    const numbers = [...normalized.matchAll(/\p{N}+/gu)];
+    const number = numbers[0];
+    if (numbers.length !== 1 || !/^\d+$/.test(number[0]) || Number(number[0]) !== value)
+      return false;
+    const before = normalized.slice(0, number.index);
+    const after = normalized.slice(number.index + number[0].length);
+    return !/(?:[+\-−][\p{Zs}\t]*|[\p{Script=Latin}_])$/u.test(before) &&
+      !/^[\p{Script=Latin}_]/u.test(after);
+  }
   if (typeof value !== "string") {
     if (dateBasis || format !== "money") return false;
     const amount = quote.replace(/[\p{Zs}\t]+/gu, " ");
@@ -196,13 +206,14 @@ export function projectUniversalV3Structured(
         const end = pos + evidence.quote.length;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
-        if (format === "money") {
+        if (format === "money" || format === "quantity") {
           const before = text.slice(0, pos);
           const after = text.slice(end);
           const signed = /[+\-−＋－][\p{Zs}\t]*$/u.test(before);
-          const parenthesized = /\([\p{Zs}\t]*$/u.test(before) && /^[\p{Zs}\t]*\)/u.test(after);
-          const cutStart = /^\d/.test(evidence.quote) && /(?:[.,]|\d[\p{Zs}\t])$/u.test(before);
-          const cutEnd = /\d$/.test(evidence.quote) && /^(?:[.,]\d|[\p{Zs}\t]\d{3}(?!\d))/u.test(after);
+          const parenthesized = /[(（][\p{Zs}\t]*$/u.test(before) && /^[\p{Zs}\t]*[)）]/u.test(after);
+          const cutStart = /^\p{Nd}/u.test(evidence.quote) && /(?:[.,．，]|\p{Nd}[\p{Zs}\t])$/u.test(before);
+          const cutEnd = /\p{Nd}$/u.test(evidence.quote) &&
+            /^(?:[.,．，]\p{Nd}|[\p{Zs}\t]\p{Nd}{3}(?!\p{Nd}))/u.test(after);
           if (signed || parenthesized || cutStart || cutEnd) return false;
         }
       }

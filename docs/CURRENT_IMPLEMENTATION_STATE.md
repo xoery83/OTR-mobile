@@ -8,6 +8,10 @@
   Provider request profile, current approved Capture and stored publications
   keep their original identities. The candidate needs routine deployment
   and real Shared DEV verification.
+- R23 ticket quantities require one matching unsigned whole-number token
+  in the cited source. English and French labels and full-width digits
+  remain supported. Conflicting, signed, split or unverifiable quantities
+  are omitted while the ticket label and linked item are retained.
 
 - R08: the original Shared DEV revocation is independently verified at
   access revision 7. The same Native recipient retained that marker through
