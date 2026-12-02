@@ -19,6 +19,7 @@ import {
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { tripCreateWireRequestSchema as tripCreateRequestSchema } from "@/domain/trip/tripCreateWireContract";
 import type { LedgerReadDatabase } from "./ledgerReadRepository";
+import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 
 export async function requireLocalTripPersonCreator(
   database: LedgerReadDatabase,
@@ -59,6 +60,27 @@ export async function requireLocalTripPersonCreator(
   });
   if (create.tripId !== context.tripId || create.operationId !== creator.operationId)
     throw new Error("TRIP_PERSON_CREATE_BINDING_INVALID");
+  await assertAccountRequestContext(context, account);
+  return creator;
+}
+
+export async function requirePendingStructuredTripPersonCreator(
+  database: LedgerReadDatabase,
+  context: AccountRequestContext,
+  account: () => Promise<string>,
+) {
+  const creator = await requireLocalTripPersonCreator(database, context, account);
+  structuredTripCreateRequestSchema.parse({
+    ...JSON.parse(creator.payload),
+    operationId: creator.operationId,
+  });
+  if (creator.acceptedAt || creator.createStatus === "COMPLETED" ||
+      await database.getFirstAsync(
+        "SELECT 1 FROM trip_core_scopes WHERE account_id=? AND trip_id=? AND revoked=1",
+        context.accountId,
+        context.tripId,
+      ))
+    throw Error("PERSON_PENDING_PARENT_REQUIRED");
   await assertAccountRequestContext(context, account);
   return creator;
 }

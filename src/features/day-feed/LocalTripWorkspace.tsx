@@ -1297,8 +1297,10 @@ function LocalTripContent({
           : prior,
       );
   }, [generation, guestPeopleContext]);
-  const needsServerPeople = serverParentPeopleEnabled && guest === false &&
-    !peopleAuthoringContext && (!selected || selected.serverId === selected.id);
+  const allowsOfflinePeople = setup?.members.state === "AVAILABLE" &&
+    setup.members.canAddTravelersOffline === true;
+  const needsServerPeople = guest === false && !peopleAuthoringContext &&
+    (allowsOfflinePeople || (serverParentPeopleEnabled && (!selected || selected.serverId === selected.id)));
   const { onAddTraveler: addServerTraveler } = useServerParentTripPeople({
     tripId: tripId ?? "",
     generation,

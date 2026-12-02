@@ -15,6 +15,7 @@ import {
 import { createLedgerSettlementRepository } from "./ledgerSettlementRepository";
 import { readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { createTripPersonRepository } from "./tripPersonRepository";
+import { requirePendingStructuredTripPersonCreator } from "./localTripPersonRepository";
 
 export type TripPreparationSetup = {
   context: AccountRequestContext;
@@ -32,6 +33,7 @@ export type TripPreparationSetup = {
     | {
         state: "AVAILABLE";
         canManageTravelers?: true;
+        canAddTravelersOffline?: true;
         canManageLinkedMembers?: true;
         selfDisplayName?: string;
         people: {
@@ -111,10 +113,17 @@ export function createTripPreparationSetupRepository(
                     context.accountId,
                     context.tripId,
                   ));
+                const offlineCreator = actor.role === "owner" &&
+                  currentPerson.connection === undefined
+                  ? await requirePendingStructuredTripPersonCreator(database, context, account)
+                      .catch(() => null)
+                  : null;
                 result.members = {
                   state: "AVAILABLE",
                   // Cached role controls presentation only. The action still checks current permission.
                   ...(canManageTravelers ? { canManageTravelers: true as const } : {}),
+                  ...(offlineCreator?.personId === currentPerson.personId
+                    ? { canAddTravelersOffline: true as const } : {}),
                   ...(canManageTravelers && actor.role === "owner"
                     ? { canManageLinkedMembers: true as const } : {}),
                   people: visible.map(({ personId, displayName, localState, connection }) => ({

@@ -18,11 +18,13 @@ import {
 } from "../auth/accountRequestContext";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { createTripRepository } from "./tripRepository";
+import { createTripPreparationSetupRepository } from "./tripPreparationSetupRepository";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripPersonRepository } from "./tripPersonRepository";
 import {
   createTripPersonCloudCreateRepository,
   saveAuthoredTripTraveler,
+  savePendingTripTraveler,
   saveServerParentTripTraveler,
   readServerParentPeopleContext,
 } from "./tripPersonCloudCreateRepository";
@@ -732,6 +734,56 @@ it("the UI adapter binds one authoring operation to its opening Account and exis
   expect(
     f.sql.prepare("SELECT count(*) AS n FROM ledger_members WHERE id=?").get(personId),
   ).toMatchObject({ n: 1 });
+});
+
+it("offers the new Trip creator local Add and keeps the dependent original operation through a cold reopen", async () => {
+  const f = await fixture();
+  const scope = await captureAccountRequestContext(f.trip, f.readAccount);
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  const setup = createTripPreparationSetupRepository(f.db, f.readAccount);
+  expect((await setup.read(f.trip)).members).toMatchObject({
+    state: "AVAILABLE", canAddTravelersOffline: true,
+  });
+  const { operationId, personId, displayName } = f.authored("Offline traveler");
+  const input = { operationId, personId, displayName };
+  const first = await savePendingTripTraveler(scope, input);
+  expect(first.request).toMatchObject({ version: 1, tripCreateOperationId: f.create });
+  expect(createClient).not.toHaveBeenCalled();
+  expect(refreshTrip).not.toHaveBeenCalled();
+  expect(parentRead).not.toHaveBeenCalled();
+  f.reopen();
+  expect(await savePendingTripTraveler(scope, input)).toEqual(first);
+  expect(f.sql.prepare(
+    "SELECT status,attempt_count,dependency_operation_id FROM sync_operations WHERE id=?"
+  ).get(operationId)).toMatchObject({
+    status: "DEPENDENCY_BLOCKED", attempt_count: 0, dependency_operation_id: f.create,
+  });
+  expect((await setup.read(f.trip)).members).toMatchObject({
+    people: expect.arrayContaining([
+      expect.objectContaining({ personId, displayName, localState: "LOCAL_PENDING" }),
+    ]),
+  });
+  f.sql.prepare("UPDATE sync_operations SET status='FAILED' WHERE id=?").run(f.create);
+  expect((await setup.read(f.trip)).members).not.toHaveProperty("canAddTravelersOffline");
+  const second = f.authored("Never queued");
+  await expect(savePendingTripTraveler(scope, second)).rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
+  expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(second.operationId)).toBeUndefined();
+});
+
+it("withdraws local Add when the pending creator's Trip access is revoked", async () => {
+  const f = await fixture();
+  const scope = await captureAccountRequestContext(f.trip, f.readAccount);
+  vi.mocked(requireAdoptedUserId).mockImplementation(f.readAccount);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.db as never);
+  f.sql.prepare(
+    "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,1,1)"
+  ).run(f.account, f.trip);
+  const setup = await createTripPreparationSetupRepository(f.db, f.readAccount).read(f.trip);
+  expect(setup.members).not.toHaveProperty("canAddTravelersOffline");
+  const input = f.authored();
+  await expect(savePendingTripTraveler(scope, input)).rejects.toThrow("PERSON_PENDING_PARENT_REQUIRED");
+  expect(f.sql.prepare("SELECT id FROM sync_operations WHERE id=?").get(input.operationId)).toBeUndefined();
 });
 
 it.each(["before-open", "during-open"] as const)(

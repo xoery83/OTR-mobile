@@ -10,6 +10,7 @@ import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSe
 import {
   readServerParentPeopleContext,
   saveServerParentTripTraveler,
+  savePendingTripTraveler,
 } from "@/data/repositories/tripPersonCloudCreateRepository";
 import type { AddTravelerInput } from "./AddTravelerSheet";
 
@@ -32,8 +33,10 @@ export function useServerParentTripPeople({
     setup?.context.tripId === tripId && setup.context.generation === generation
       ? setup
       : null;
+  const pendingParent = current?.members.state === "AVAILABLE" &&
+    current.members.canAddTravelersOffline === true;
   const actors =
-    current?.members.state === "AVAILABLE" && current.members.canManageTravelers
+    current?.members.state === "AVAILABLE" && (pendingParent || current.members.canManageTravelers)
       ? current.members.people.filter((person) => person.isCurrentActor)
       : [];
   const actorId = actors.length === 1 ? actors[0].personId : null;
@@ -42,8 +45,8 @@ export function useServerParentTripPeople({
     scopeTripId = scope?.tripId,
     scopeGeneration = scope?.generation;
   const qualificationKey = useMemo(
-    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId }),
-    [accountId, scopeTripId, scopeGeneration, actorId],
+    () => ({ accountId, tripId: scopeTripId, generation: scopeGeneration, actorId, pendingParent }),
+    [accountId, scopeTripId, scopeGeneration, actorId, pendingParent],
   );
   const alive = useRef(false);
   const latest = useRef({ current, actorId, onSetup, qualificationKey });
@@ -71,15 +74,17 @@ export function useServerParentTripPeople({
           throw Error("PEOPLE_CONTEXT_CHANGED");
         const origin = scope;
         const owner = actorId;
-        const result = await saveServerParentTripTraveler(origin, input, async () => {
-          if (!isCurrent(origin, owner, qualificationKey))
-            throw Error("PEOPLE_CONTEXT_CHANGED");
-          const proof = await readServerParentPeopleContext(origin);
-          if (!isCurrent(origin, owner, qualificationKey) ||
-              !sameContext(proof.context, origin) || proof.ownerPersonId !== owner)
-            throw Error("PEOPLE_CONTEXT_CHANGED");
-          return proof;
-        });
+        const result = pendingParent
+          ? await savePendingTripTraveler(origin, input)
+          : await saveServerParentTripTraveler(origin, input, async () => {
+            if (!isCurrent(origin, owner, qualificationKey))
+              throw Error("PEOPLE_CONTEXT_CHANGED");
+            const proof = await readServerParentPeopleContext(origin);
+            if (!isCurrent(origin, owner, qualificationKey) ||
+                !sameContext(proof.context, origin) || proof.ownerPersonId !== owner)
+              throw Error("PEOPLE_CONTEXT_CHANGED");
+            return proof;
+          });
         if (!isCurrent(origin, owner))
           throw Error("PEOPLE_CONTEXT_CHANGED");
         if (latest.current.actorId !== owner) return;
