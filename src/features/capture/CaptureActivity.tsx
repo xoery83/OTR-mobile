@@ -268,6 +268,7 @@ export function CaptureActivityList({
         v3={v3Activities}
         tasks={taskActivities}
         directory={directory}
+        localOnly={localOnly}
         loading={loading}
         error={scopedError}
         hasMore={hasMore}
