@@ -86,6 +86,27 @@ beforeEach(() => {
   state.width = 390;
   state.fontScale = 1;
 });
+it("styles both populated and cleared travel-date summaries with the control surface", () => {
+  const onDone = vi.fn();
+  const render = () => {
+    state.cursor = 0;
+    return nodes(TripCalendarRangePicker({
+      value: { start: "2026-12-30", end: "2027-01-03" },
+      label: "Travel dates",
+      emphasizeSummary: true,
+      onDone,
+      children: (_, content) => content,
+    }));
+  };
+  const view = render();
+  expect(view.find((n) => n.props.children === "myTrips.dateRange")?.props.style)
+    .toContainEqual(expect.objectContaining({ backgroundColor: lightPalette.controlTrack }));
+  view.find((n) => n.type === UiButton && n.props.label === "tripForm.clearDates")!.props.onPress();
+  expect(render().find((n) => n.props.children === "myTrips.datesToBeDecided")?.props.style)
+    .toContainEqual(expect.objectContaining({ backgroundColor: lightPalette.controlTrack }));
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("selects an interval across year boundaries with one explicit Done; Cancel and Clear stay draft-only", () => {
   const onChange = vi.fn();
   const value = { start: "2026-12-14", end: "2026-12-21" };
