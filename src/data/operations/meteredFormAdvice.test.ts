@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { ApiClientError } from "../api/client";
 import { readMeteredFormAdvice } from "./meteredFormAdvice";
 import type { FormRequest } from "@/domain/intelligence/aiFormContracts";
 import type { UniversalV3ExecutionStatus } from "../api/universalV3Contracts";
@@ -37,6 +38,8 @@ describe("metered ordinary form suggestions", () => {
   ] as const)("%s reads source suggestions into existing Manual Save fields", async (family, subtype, path, value, field) => {
     const { input, t } = fixture(family);
     const revision = { localDraft: 3, ...(family === "P2" && { key: "old-ui-row" }) };
+    t.readLocalFirstExecution.mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ state: "PROCESSING", taskId });
     const first = await readMeteredFormAdvice(context, input, revision, t, current);
     expect(first.state).toBe("PROCESSING");
     const [, id, manifest] = t.startLocalFirst.mock.calls[0];
@@ -139,6 +142,107 @@ describe("metered ordinary form suggestions", () => {
       .toEqual({ state: "PROCESSING" });
     expect(t.localFirstFormCapability).toHaveBeenCalledOnce();
     expect(t.startLocalFirst).not.toHaveBeenCalled();
+  });
+
+  it("recovers the ready suggestions if the final upload response is lost", async () => {
+    const { input, t } = fixture("P3");
+    t.uploadLocalFirst.mockImplementationOnce(async () => {
+      const [, , manifest] = t.startLocalFirst.mock.calls[0];
+      t.readLocalFirstExecution.mockResolvedValueOnce({
+        state: "REVIEW_READY", taskId,
+        candidates: [{
+          candidateId: randomUUID(), kind: "P3", subtype: "ACCOMMODATION",
+          fields: { "property.name": "Harbor Hotel" },
+          documentIds: [manifest.files[0].documentId],
+        }],
+      });
+      throw new ApiClientError("Upload response timed out", "timeout");
+    });
+    await expect(readMeteredFormAdvice(context, input, {}, t, current)).resolves.toMatchObject({
+      state: "REVIEW_READY", advice: { objects: [{ fields: { title: "Harbor Hotel" } }] },
+    });
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+    expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
+    expect(t.readLocalFirstExecution.mock.calls).toEqual([
+      [context, t.startLocalFirst.mock.calls[0][1], t.startLocalFirst.mock.calls[0][2].form],
+      [context, t.startLocalFirst.mock.calls[0][1], t.startLocalFirst.mock.calls[0][2].form],
+    ]);
+  });
+
+  it.each(["PROCESSING", "OUTCOME_UNKNOWN"] as const)(
+    "recovers confirmed %s after an ambiguous start response",
+    async (state) => {
+      const { input, t } = fixture("P4");
+      t.startLocalFirst.mockRejectedValueOnce(new ApiClientError("Server unavailable", "http", 503));
+      t.readLocalFirstExecution.mockResolvedValueOnce(null).mockResolvedValueOnce({ state, taskId });
+      await expect(readMeteredFormAdvice(context, input, {}, t, current)).resolves.toEqual({ state });
+      expect(t.readLocalFirstExecution.mock.calls[1]).toEqual(t.readLocalFirstExecution.mock.calls[0]);
+      expect(t.startLocalFirst).toHaveBeenCalledOnce();
+      expect(t.uploadLocalFirst).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([null, { state: "NEEDS_ACTION" } as const])(
+    "never reports processing after successful staging when the owning read returns %j",
+    async (state) => {
+      const { input, t } = fixture("P5");
+      t.readLocalFirstExecution.mockResolvedValueOnce(null).mockResolvedValueOnce(state);
+      await expect(readMeteredFormAdvice(context, input, {}, t, current)).resolves.toEqual({ state: "UNAVAILABLE" });
+      expect(t.startLocalFirst).toHaveBeenCalledOnce();
+      expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("resumes only the missing bytes after a partial upload without reopening intake", async () => {
+    const { input, t } = fixture("P3");
+    input.materials.push({ kind: "TEXT", id: "second", label: "Second", text: "Second original" });
+    let missingFiles: string[] = [];
+    t.startLocalFirst.mockImplementationOnce(async (_context, analysisId, { files }) => {
+      missingFiles = files.map(({ fileId }) => fileId);
+      return { analysisId, missingFiles };
+    });
+    const error = new ApiClientError("Upload disconnected", "network");
+    t.uploadLocalFirst.mockImplementationOnce(async () => { missingFiles = missingFiles.slice(1); });
+    t.uploadLocalFirst.mockImplementationOnce(async () => { throw error; });
+    t.readLocalFirstExecution.mockResolvedValueOnce(null);
+    t.readLocalFirstExecution.mockImplementation(async () => ({ state: "WAITING_INPUT", missingFiles }));
+    const draft = { title: "Draft" };
+    await expect(readMeteredFormAdvice(context, input, draft, t, current)).rejects.toBe(error);
+    const [first, second] = t.startLocalFirst.mock.calls[0][2].files;
+    t.uploadLocalFirst.mockImplementationOnce(async () => {
+      t.readLocalFirstExecution.mockResolvedValueOnce({ state: "PROCESSING", taskId });
+    });
+    await expect(readMeteredFormAdvice(context,
+      { ...input, formId: randomUUID(), requestId: randomUUID() }, draft, t, current,
+    )).resolves.toEqual({ state: "PROCESSING" });
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+    expect(t.readLocalFirstExecution.mock.calls.every((call) =>
+      call[1] === t.startLocalFirst.mock.calls[0][1])).toBe(true);
+    expect(t.uploadLocalFirst.mock.calls.map((call) => call[2])).toEqual([
+      first.fileId, second.fileId, second.fileId,
+    ]);
+  });
+
+  it("does not probe or upload after a definite Trip refusal", async () => {
+    const { input, t } = fixture("P2");
+    const error = new ApiClientError("Trip denied", "http", 403);
+    t.startLocalFirst.mockRejectedValueOnce(error);
+    await expect(readMeteredFormAdvice(context, input, {}, t, current)).rejects.toBe(error);
+    expect(t.readLocalFirstExecution).toHaveBeenCalledOnce();
+    expect(t.uploadLocalFirst).not.toHaveBeenCalled();
+  });
+
+  it("does not read the original advice after the draft changes during a failed upload", async () => {
+    const { input, t } = fixture("P3");
+    let stale = false;
+    t.uploadLocalFirst.mockImplementationOnce(async () => {
+      stale = true;
+      throw new ApiClientError("Upload disconnected", "network");
+    });
+    await expect(readMeteredFormAdvice(context, input, {}, t, () => {
+      if (stale) throw Error("DRAFT_CHANGED");
+    })).rejects.toThrow("DRAFT_CHANGED");
+    expect(t.readLocalFirstExecution).toHaveBeenCalledOnce();
   });
 
   it("a superseded draft stops before creating intake or sending bytes", async () => {

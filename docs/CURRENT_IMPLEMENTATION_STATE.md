@@ -61,6 +61,12 @@
   marketing numbers are absent. A matching operating-only flight tuple sends
   the candidate to Review. Existing match keys and queued commands retain
   their original recovery path.
+- A new Form Assist execution read preserves the backend's empty-intake
+  response so the app can run the existing capability check before staging.
+  Form Assist reads its original bound analysis after an ambiguous intake or
+  upload response. Explicit recovery uploads only the files the original
+  intake still needs. The editor reports processing only when the execution
+  read confirms it and keeps the existing read-only recovery for UNKNOWN.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

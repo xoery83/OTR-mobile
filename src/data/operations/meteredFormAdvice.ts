@@ -11,6 +11,7 @@ import {
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 import { captureAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
+import { ApiClientError } from "../api/client";
 import type { createUniversalImportTransport } from "../api/universalImportTransport";
 import { universalV3Manifest, universalV3MediaType, type UniversalV3Form } from "../api/universalV3Contracts";
 
@@ -103,28 +104,46 @@ export async function readMeteredFormAdvice(
     const capability = await transport.localFirstFormCapability(context, analysis, form);
     assertCurrent();
     if (!capability.available) return { state: "UNAVAILABLE" } as const;
-  }
-  if (!status || status.state === "WAITING_INPUT" || status.state === "NEEDS_ACTION") {
-    const accepted = await transport.startLocalFirst(context, analysis, {
-      version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
-      purpose: "FORM_ASSIST", family: input.family, form,
-      requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ).data,
-      files: Array.from(files.values(), ({ pin }) => pin),
-    });
-    for (const id of accepted.missingFiles) {
+    let stageFailure: ApiClientError | undefined;
+    try {
+      const { missingFiles } = status?.state === "WAITING_INPUT"
+        ? status
+        : await transport.startLocalFirst(context, analysis, {
+            version: "otr.import.local-first/1", tripId: context.tripId, mode: "TYPE_SCOPED",
+            purpose: "FORM_ASSIST", family: input.family, form,
+            requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
+              Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ).data,
+            files: Array.from(files.values(), ({ pin }) => pin),
+          });
+      for (const id of missingFiles) {
+        assertCurrent();
+        const file = files.get(id);
+        if (!file) throw Error("AI_ADVICE_BINDING_MISMATCH");
+        await transport.uploadLocalFirst(context, analysis, id, file.bytes);
+      }
+    } catch (error) {
       assertCurrent();
-      const file = files.get(id);
-      if (!file) throw Error("AI_ADVICE_BINDING_MISMATCH");
-      await transport.uploadLocalFirst(context, analysis, id, file.bytes);
+      if (!(error instanceof ApiClientError) ||
+          (error.kind === "http" && (error.status ?? 0) < 500))
+        throw error;
+      // The original execution read can reconcile an ambiguous write response.
+      stageFailure = error;
     }
     assertCurrent();
-    status = await transport.readLocalFirstExecution(context, analysis, form);
+    status = await transport.readLocalFirstExecution(context, analysis, form)
+      .catch((error: unknown) => {
+        assertCurrent();
+        throw stageFailure ?? error;
+      });
+    assertCurrent();
+    if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
+      return { state: status.state } as const;
+    if (status?.state !== "REVIEW_READY") {
+      if (stageFailure) throw stageFailure;
+      return { state: "UNAVAILABLE" } as const;
+    }
   }
-  assertCurrent();
-  if (status?.state !== "REVIEW_READY")
-    return { state: status?.state === "OUTCOME_UNKNOWN" ? "OUTCOME_UNKNOWN" : "PROCESSING" } as const;
   const schema = outputFields(input.family, input.binding.mode);
   const seen = new Set<string>();
   const sourceIds = new Set<string>();
