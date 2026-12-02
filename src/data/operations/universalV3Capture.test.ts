@@ -116,3 +116,37 @@ it.each(["image/jpeg", "image/heic"] as const)(
     expect(mock.photoDecision).not.toHaveBeenCalled();
   },
 );
+
+it.each(["magic_input", "files"] as const)(
+  "only marks an inline text note as eligible for resolving relative dates (%s)",
+  async (acquisitionSource) => {
+    const accountId = randomUUID(), tripId = randomUUID(), analysisId = randomUUID();
+    const inputId = randomUUID(), account = async () => accountId;
+    const context = await captureAccountRequestContext(tripId, account);
+    const bytes = new TextEncoder().encode("Tomorrow at 4 PM");
+    const capture = {
+      accountId, tripId, id: randomUUID(), payloadId: randomUUID(), kind: "TEXT",
+      declaredContentType: "text/plain", sha256: createHash("sha256").update(bytes).digest("hex"),
+      byteCount: bytes.length,
+    };
+    mock.getForSourceHandoff.mockResolvedValue({ capture, bytes });
+    const model = {
+      batch: { accountId, batchId: analysisId, context: { tripPrior: { id: tripId } } },
+      inputs: [{ id: inputId, kind: "TEXT", acquisitionSource, state: "ACCEPTED",
+        captureId: capture.id, payloadId: capture.payloadId, contentSha256: capture.sha256,
+        contentByteCount: capture.byteCount }],
+    } as unknown as CaptureJobReadModel;
+    const startLocalFirst = vi.fn(async (_ctx: unknown, id: string, _manifest: UniversalV3Manifest) => ({
+      analysisId: id, missingFiles: [],
+    }));
+    await stageLocalFirstCapture(context, model, {
+      accountId: account, assertCurrent() {},
+      transport: { startLocalFirst, uploadLocalFirst: vi.fn(),
+        readLocalFirst: vi.fn(async () => ({ analysisId, missingFiles: [] })) },
+    });
+    expect(startLocalFirst.mock.calls[0][1]).toBe(analysisId);
+    expect(startLocalFirst.mock.calls[0][2]).toMatchObject({
+      relativeDateInputId: acquisitionSource === "magic_input" ? inputId : undefined,
+    });
+  },
+);

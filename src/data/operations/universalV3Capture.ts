@@ -78,13 +78,20 @@ export async function stageLocalFirstCapture(
       }),
     );
   }
+  const requestTimeZone = universalV3Manifest.shape.requestTimeZone.safeParse(
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+  ).data;
+  const [input] = model.inputs;
+  const relativeDateInputId = requestTimeZone && model.inputs.length === 1 &&
+    input.kind === "TEXT" && input.acquisitionSource === "magic_input" && files[0].mediaType === "text/plain"
+    ? input.id
+    : undefined;
   const manifest = universalV3Manifest.parse({
     version: "otr.import.local-first/1",
     tripId: context.tripId,
     mode: "UNIVERSAL",
-    requestTimeZone: universalV3Manifest.shape.requestTimeZone.safeParse(
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
-    ).data,
+    requestTimeZone,
+    relativeDateInputId,
     files: files.filter(
       (file, index) =>
         files.findIndex((entry) => entry.documentId === file.documentId) === index,
