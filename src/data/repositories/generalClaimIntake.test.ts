@@ -27,14 +27,14 @@ it("captures before login without authority and returns only references with a s
   expect(await f.open().capture(f.input)).toEqual(ref);
   expect(f.verify).not.toHaveBeenCalled();
   await expect(c.reference(f.context)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
-  await expect(c.verify(f.context)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
+  await expect(c.verify(f.context, ref)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
 });
 it("requires explicit account confirmation and preserves exactly one request through actual verifier input", async () => {
   const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
   await expect(c.confirmAccount(f.context, randomUUID())).rejects.toThrow("TARGET_CHANGED");
   await c.confirmAccount(f.context, ref.requestId);
   expect(await f.open().reference(f.context)).toEqual(ref);
-  const result = await f.open().verify(f.context);
+  const result = await f.open().verify(f.context, ref);
   expect(f.verify).toHaveBeenCalledExactlyOnceWith(f.context, { requestId: ref.requestId, inviteId: f.input.inviteId, purpose: f.input.purpose, token: f.input.token });
   expect(result).not.toHaveProperty("token"); expect(result).not.toHaveProperty("membership");
   expect(f.rows.size).toBe(1); expect([...f.rows.keys()][0]).not.toContain("member-claim-attempt");
@@ -56,7 +56,7 @@ it("another normal account cannot read, rebind, verify or cancel retained privat
   await expect(c.capture({ ...f.input, inviteId: randomUUID() })).rejects.toThrow("GENERAL_INTAKE_OWNING_ACCOUNT_REQUIRED");
   await expect(c.reference(other)).rejects.toThrow("EXPLICIT_ACCOUNT_REQUIRED");
   await expect(c.confirmAccount(other, ref.requestId)).rejects.toThrow("TARGET_CHANGED");
-  await expect(c.verify(other)).rejects.toThrow(); await expect(c.cancel(other, ref.requestId)).rejects.toThrow();
+  await expect(c.verify(other, ref)).rejects.toThrow(); await expect(c.cancel(other, ref.requestId)).rejects.toThrow();
   expect(f.verify).not.toHaveBeenCalled(); expect([...f.rows]).toEqual(before);
   f.switch(f.context.accountId);
   await expect(f.open().capture(f.input)).resolves.toEqual(ref);
@@ -73,15 +73,18 @@ it("rejects late verification after generation switch, cancellation, or mismatch
       if (scenario === "cancel") await c.cancel(f.context, ref.requestId);
       return scenario === "server" ? { ...result, requestId: randomUUID() } : result;
     });
-    await expect(c.verify(f.context)).rejects.toThrow(); expect(f.verify).toHaveBeenCalledOnce();
+    await expect(c.verify(f.context, ref)).rejects.toThrow(); expect(f.verify).toHaveBeenCalledOnce();
   }
 });
 it("redacts provider and corrupted storage failures and retains UNKNOWN intent without retries", async () => {
   const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
-  await c.confirmAccount(f.context, ref.requestId); const before = [...f.rows];
+  await c.confirmAccount(f.context, ref.requestId);
   f.verify.mockRejectedValueOnce(Error(f.input.token));
-  await expect(c.verify(f.context)).rejects.toThrow("GENERAL_INTAKE_VERIFICATION_UNAVAILABLE");
-  expect(f.verify).toHaveBeenCalledOnce(); expect([...f.rows]).toEqual(before);
+  await expect(c.verify(f.context, ref)).rejects.toThrow("GENERAL_INTAKE_VERIFICATION_UNAVAILABLE");
+  expect(f.verify).toHaveBeenCalledOnce();
+  expect(await f.open().reference(f.context)).toEqual(ref);
+  await expect(f.open().verify(f.context, ref)).resolves.toBeNull();
+  expect(f.verify).toHaveBeenCalledOnce();
   f.storage.getItem.mockResolvedValueOnce(f.input.token);
   await expect(c.reference(f.context)).rejects.toThrow("GENERAL_INTAKE_UNAVAILABLE");
 });
@@ -143,4 +146,26 @@ it("does not reserve a device slot for a manual paste invalidated during the sec
   expect(f.storage.setItem).not.toHaveBeenCalled();
   expect(f.verify).not.toHaveBeenCalled();
   await expect(intake.capture(f.input)).resolves.toMatchObject({ inviteId: f.input.inviteId });
+});
+
+it("reloads an older bound original for a read without another Origin verification", async () => {
+  const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
+  await c.confirmAccount(f.context, ref.requestId);
+  const [key, raw] = [...f.rows][0];
+  const { originVerificationStarted: _marker, ...legacy } = JSON.parse(raw);
+  expect(_marker).toBe(false);
+  f.rows.set(key, JSON.stringify(legacy));
+  const before = [...f.rows];
+  await expect(f.open().verify(f.context, { ...ref, inviteId: randomUUID() })).rejects.toThrow("TARGET_CHANGED");
+  await expect(f.open().verify(f.context, ref)).resolves.toBeNull();
+  expect(f.verify).not.toHaveBeenCalled();
+  expect([...f.rows]).toEqual(before);
+});
+
+it("starts an exact new Origin only once across concurrent readers", async () => {
+  const f = await fixture(), c = f.open(), ref = await c.capture(f.input);
+  await c.confirmAccount(f.context, ref.requestId);
+  const results = await Promise.all([c.verify(f.context, ref), f.open().verify(f.context, ref)]);
+  expect(results.filter(value => value !== null)).toHaveLength(1);
+  expect(f.verify).toHaveBeenCalledOnce();
 });

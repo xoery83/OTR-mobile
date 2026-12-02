@@ -9,7 +9,12 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
 const reference = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, requestId: coreUuid });
 const source = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, purpose: z.literal("PERSON_CLAIM"), token: z.string().min(1) });
-const retained = source.extend({ version: z.literal(1), requestId: coreUuid, accountId: coreUuid.nullable() });
+const retained = source.extend({
+  version: z.literal(1),
+  requestId: coreUuid,
+  accountId: coreUuid.nullable(),
+  originVerificationStarted: z.boolean().optional(),
+});
 const key = "otr.general-claim-intake.v1";
 type Reference = z.infer<typeof reference>;
 
@@ -92,7 +97,8 @@ export function createGeneralClaimIntake(
         if (!saved || saved.requestId !== requestId || saved.tripId !== scope.tripId ||
             (saved.accountId !== null && saved.accountId !== scope.accountId)) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
         await assertAccountRequestContext(scope, account);
-        await write({ ...saved, accountId: scope.accountId });
+        if (saved.accountId === null)
+          await write({ ...saved, accountId: scope.accountId, originVerificationStarted: false });
         return ref(saved);
       });
     },
@@ -101,9 +107,19 @@ export function createGeneralClaimIntake(
       if ((await bound(scope)).requestId !== requestId) throw Error("GENERAL_INTAKE_TARGET_CHANGED");
     },
     reference: (context: AccountRequestContext) => scoped(context, async scope => ref(await bound(scope))),
-    async verify(context: AccountRequestContext) {
+    async verify(context: AccountRequestContext, original: Pick<Reference, "inviteId" | "requestId">) {
       const scope = Object.freeze({ ...context });
-      const saved = await scoped(scope, bound);
+      const saved = await scoped(scope, async current => {
+        const value = await bound(current);
+        if (value.inviteId !== original.inviteId || value.requestId !== original.requestId)
+          throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        // Older bound records cannot prove that verification was never attempted.
+        if (value.originVerificationStarted !== false) return null;
+        await assertAccountRequestContext(current, account);
+        await write({ ...value, originVerificationStarted: true });
+        return value;
+      });
+      if (!saved) return null;
       let result: z.infer<typeof claimOriginVerificationSchema>;
       try {
         result = claimOriginVerificationSchema.parse(await verifyOrigin(scope, { requestId: saved.requestId,
