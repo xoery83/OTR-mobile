@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import type { ImportManualRequest } from "./hostedImportManual";
 import { LocalItemImportOriginals } from "@/features/day-feed/LocalItemImportOriginals";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -353,7 +354,7 @@ export function CaptureContent({
       if (
         !localScope && retained.allInputsAccepted &&
         (retained.batch.context.tripPrior?.id ?? retained.assignedTripId) &&
-        process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
+        isDevSyncTransport()
       ) {
         const { retainImportSubmission } =
           await import("@/data/repositories/importSubmissionRepository");
@@ -612,7 +613,7 @@ export function CaptureContent({
         snapshot={draft}
         onSignInForConnections={onSignInForConnections}
         maxAttachments={
-          localScope || process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true"
+          localScope || isDevSyncTransport()
             ? 5
             : undefined
         }

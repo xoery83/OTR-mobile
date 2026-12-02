@@ -1505,7 +1505,6 @@ export const en = {
   "tripHome.editor.coverLocalOnly":
     "Cover changes are saved on this device immediately, including offline. They are not synced.",
   "tripHome.editUnavailable": "Edit Trip — not available yet",
-  "tripHome.members": "Members",
   "tripHome.documents": "Documents",
   "tripHome.photos": "Photos",
   "tripHome.settings": "Trip Settings",
@@ -5256,7 +5255,6 @@ export const zhHans: Record<MessageKey, string> = {
   "tripHome.editor.localFirst": "更改会先保存在此设备，云端同步需等待旅行更新服务可用。",
   "tripHome.editor.coverLocalOnly": "封面选择立即保存在此设备，离线也可使用，暂不同步。",
   "tripHome.editUnavailable": "编辑旅行：暂不可用",
-  "tripHome.members": "成员",
   "tripHome.documents": "文档",
   "tripHome.photos": "照片",
   "tripHome.settings": "旅行设置",

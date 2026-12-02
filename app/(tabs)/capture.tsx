@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import {
   listCaptureTripPriors,
@@ -127,7 +128,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
             }
             activityPositionsRef.current = retained.current.activityPositions;
             const persistDraft = Boolean(guest) ||
-              process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+              isDevSyncTransport();
             const draftFiles = persistDraft ? await import("@/data/repositories/captureDraftRepository") : null;
             if (!lease()) return;
             let staging = retained.current.drafts.get(owner.tripPrior);

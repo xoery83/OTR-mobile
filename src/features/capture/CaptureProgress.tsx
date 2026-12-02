@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { ImportProgressSteps } from "./ImportProgressSteps";
 import {
   isPhotoImportMaterial,
@@ -141,7 +142,7 @@ export function CaptureProgress({
   const canSelectV3 =
     hasUniversalReader &&
     !!trip &&
-    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+    isDevSyncTransport();
   const showLegacyPhotoReview = !canSelectV3 || legacyPhotoScope === universalScope;
   // Keep recovery, continuation and original-file paths on the existing flow
   // until the replacement supports their full acceptance cases.
@@ -156,7 +157,7 @@ export function CaptureProgress({
     )
   );
   const showSteps = !historical &&
-    process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+    isDevSyncTransport();
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
   const body = (
@@ -442,8 +443,7 @@ export function CaptureProgress({
                       ? (() => {
                           return input &&
                             (isPhotoImportMaterial(input) ||
-                              (process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED ===
-                                "true" &&
+                              (isDevSyncTransport() &&
                                 isV3PhotoImportMaterial(input))) &&
                             input.state === "ACCEPTED" ? (
                             <UniversalPhotoRelevanceRow

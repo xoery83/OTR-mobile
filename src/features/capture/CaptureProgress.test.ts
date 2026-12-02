@@ -186,7 +186,7 @@ it("retains C3 validation history behind the processing-details disclosure", asy
   expect(model.availableActions.canReviewNow).toBe(false);
 });
 it("opens locally saved photo and text originals without mounting a processing path", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   state.detailsOpen = true;
   const f = fixture();
   const request = f.request(2);
@@ -775,7 +775,7 @@ it("gives the current Results view one shared original list while preserving all
 
 
 it("shows per-image controls only when the actual analysis route resolves to legacy", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const f = fixture();
   const request = f.request(1);
   const input = request.inputs[0];
@@ -818,7 +818,7 @@ it("shows per-image controls only when the actual analysis route resolves to leg
 
 it("keeps intake recovery and unattached batches on the original history flow", async () => {
   vi.stubGlobal("__DEV__", false);
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const f = fixture();
   const request = await f.submit();
   const model = await f.submissions.reopen(request.jobId);

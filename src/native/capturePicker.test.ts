@@ -175,7 +175,7 @@ it("uses the existing system copy picker for V3 and preserves legacy file leases
       },
     ],
   });
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   expect(await pickCaptureMaterial("files")).toEqual([
     {
       source: "files",
@@ -189,7 +189,7 @@ it("uses the existing system copy picker for V3 and preserves legacy file leases
     expect.objectContaining({ copyToCacheDirectory: true, base64: false }),
   );
   expect(sdk.leased).not.toHaveBeenCalled();
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   await pickCaptureMaterial("files");
   expect(sdk.leased).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
 import { isCaptureRequestError } from "@/data/operations/captureRequestError";
@@ -21,7 +22,7 @@ import {
   type FormSuggestion,
 } from "./aiFormPopulation";
 
-export const aiFormEnabled = process.env.EXPO_PUBLIC_OTR_AI_FORM_ENABLED === "true";
+export const aiFormEnabled = isDevSyncTransport();
 
 function priorValues<T extends object>(fields: T, patch: Partial<T>): Partial<T> {
   return Object.fromEntries(

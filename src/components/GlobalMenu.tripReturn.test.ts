@@ -230,9 +230,9 @@ it("Home and Day open scoped Documents while Photos keeps its existing future bo
     ).toBe(false);
     expect(
       items
-        .filter((item) => item.label.startsWith("tripHome."))
+        .filter((item) => item.label === "people.title" || item.label.startsWith("tripHome."))
         .map((item) => item.label),
-    ).toEqual(["tripHome.members", "tripHome.documents", "tripHome.photos"]);
+    ).toEqual(["people.title", "tripHome.documents", "tripHome.photos"]);
     const documents = items.find((entry) => entry.label === "tripHome.documents");
     expect(documents.disabled).not.toBe(true);
     documents.onPress();
@@ -251,7 +251,7 @@ it("reads Members through the owning reader after Home actions unmount, with sta
   state.params.view = "day";
   state.actions = null;
   const items = (render().props.sections as any[][]).flat();
-  const entry = items.find((item) => item.label === "tripHome.members");
+  const entry = items.find((item) => item.label === "people.title");
   entry.onPress();
   await vi.waitFor(() => expect(state.readMembers).toHaveBeenCalledWith("a"));
   state.readMembers.mockClear();
@@ -270,7 +270,7 @@ it("drops delayed member reads after route changes and closes stale sheets on A 
   );
   const entry = (render().props.sections as any[][])
     .flat()
-    .find((item) => item.label === "tripHome.members");
+    .find((item) => item.label === "people.title");
   entry.onPress();
   await vi.waitFor(() => expect(state.readMembers).toHaveBeenCalledOnce());
   state.params = { tripId: "b", view: "day" };
@@ -300,7 +300,7 @@ it("closing or unmounting invalidates an in-flight member read", async () => {
     const children = renderTree();
     children[0].props.sections
       .flat()
-      .find((item: any) => item.label === "tripHome.members")
+      .find((item: any) => item.label === "people.title")
       .onPress();
     await Promise.resolve();
     await Promise.resolve();
@@ -368,7 +368,7 @@ it("keeps the already-read roster mounted when its hosted route takes focus", as
   const children = renderTree();
   children[0].props.sections
     .flat()
-    .find((item: any) => item.label === "tripHome.members")
+    .find((item: any) => item.label === "people.title")
     .onPress();
   await vi.waitFor(() => expect(state.setters[1]).toHaveBeenLastCalledWith({
     tripId: "a",

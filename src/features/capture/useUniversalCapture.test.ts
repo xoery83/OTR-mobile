@@ -251,7 +251,7 @@ it("keeps owning GET recovery alive when Results arrive before terminal Task act
 });
 
 it("never starts the legacy consumer after a denied V3 capability read", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   h.transport.mockReturnValue({
     localFirstCapability: async () => {
@@ -497,7 +497,8 @@ it.each([false, true])(
 );
 
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {
-  for (const flag of ["LOCAL_FIRST", "CONTINUOUS", "PDF", "PNG"])
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  for (const flag of ["CONTINUOUS", "PDF", "PNG"])
     vi.stubEnv(`EXPO_PUBLIC_OTR_UNIVERSAL_${flag}_ENABLED`, "true");
   vi.mocked(readLocalSession)
     .mockResolvedValueOnce({ identity: { userId: "qa" } } as never)
@@ -552,7 +553,7 @@ it.each([
 ] as const)("checks the original V3 batch after an ambiguous stage failure (%j)", async (
   status, unavailable, reads, failure,
 ) => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.mocked(readLocalSession).mockResolvedValue({ identity: { userId: "qa" } } as never);
   const read = vi.fn().mockResolvedValueOnce(null);
   if (failure === "unreadable")
@@ -586,9 +587,9 @@ it.each(
     ["false", undefined].map((flag) => ({ state, flag })),
   ),
 )(
-  "opens existing $state history with bundle flag $flag and cannot Start",
+  "opens existing $state history in the local test configuration ($flag) and cannot Start",
   async ({ state, flag }) => {
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", flag);
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", flag === "true" ? "dev" : "fake");
     const existing = {
       state,
       taskId: "original-task",
@@ -622,7 +623,7 @@ it.each(
 );
 
 it("keeps an unassigned Batch on the ordinary legacy screen when disabled", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   const draft = Harness("unassigned", () => true, undefined, false);
   expect(draft.localFirstSelected).toBe(false);
   expect(draft.canStart).toBe(false);
@@ -632,7 +633,7 @@ it("keeps an unassigned Batch on the ordinary legacy screen when disabled", asyn
 });
 
 it("keeps a disabled flag's no-existing Batch on its original read path", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   h.transport.mockReturnValue({
     localFirstCapability: async () => ({ localFirst: true, existing: null }),
   });
@@ -647,7 +648,7 @@ it("keeps a disabled flag's no-existing Batch on its original read path", async 
 it.each([401, 403, 404, 503])(
   "never falls back or dispatches after a passive history capability failure %s",
   async (status) => {
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
     h.transport.mockReturnValue({
       localFirstCapability: async () => {
         throw new ApiClientError(
@@ -669,7 +670,7 @@ it.each([401, 403, 404, 503])(
 );
 
 it("does not allow a disabled Start while passive Task identity is still unresolved", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   let resolve!: (v: unknown) => void;
   h.transport.mockReturnValue({
     localFirstCapability: () =>
@@ -695,7 +696,7 @@ it.each(
 )(
   "drops a queued V3 Analyze when its passive %s read fails with %s",
   async (phase, failure) => {
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
     let rejectRead!: (error: Error) => void;
     const pending = () => new Promise<never>((_resolve, reject) => { rejectRead = reject; });
     const capability = vi.fn().mockResolvedValue({ localFirst: true, existing: null });

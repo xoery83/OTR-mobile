@@ -244,11 +244,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
-it("is closed by default and cannot construct a runner", async () => {
+it("stays closed on the local transport without an explicit replay scope", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   expect(hasNativeTripQaScope()).toBe(false);
+  expect(isGeneralAccountCloudSyncEnabled()).toBe(false);
   expect(await runNativeTripQaSync()).toBeNull();
-  expect(state.createFactory).not.toHaveBeenCalled();
+  expect(state.normalFactory).not.toHaveBeenCalled();
 });
 it.each([
   "{",
@@ -375,7 +377,7 @@ it("opts in only new local creates for the configured Account, without opening d
   expect(await runNativeTripQaSync()).toBeNull();
   expect(state.createFactory).not.toHaveBeenCalled();
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
-  expect(nativeTripQaCreateFormat(a)).toBeUndefined();
+  expect(nativeTripQaCreateFormat(a)).toBe(2);
 });
 
 it("keeps new owning V2 local creates visible after expiry while historical pending stays quarantined", async () => {
@@ -690,7 +692,6 @@ it("formal Manual P2 requires explicit flag and matching sustained normal scope;
 it("normal standalone P2 needs neither explicit QA config nor a P2-specific flag", () => {
   sustainedScope();
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
-  vi.stubEnv("EXPO_PUBLIC_OTR_NORMAL_CLOUD_SYNC_ENABLED", "true");
   vi.stubEnv("EXPO_PUBLIC_OTR_MANUAL_P2_FORMAL_ENABLED", "false");
   expect(nativeTripQaFormalManualFlightScope(a)).toEqual({
     accountId: a,
@@ -882,10 +883,9 @@ it("only an explicit manual retry consumes this Account's exact legacy traveler 
 });
 
 it.each([a, trip, edit])(
-  "normal Account %s needs no QA record for Manual sync",
+  "normal Account %s syncs on Shared DEV by default",
   async (accountId) => {
     vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
-    vi.stubEnv("EXPO_PUBLIC_OTR_NORMAL_CLOUD_SYNC_ENABLED", "true");
     state.account = accountId;
     state.session.mockResolvedValue({
       accessToken: "synthetic",
@@ -909,9 +909,8 @@ it.each([a, trip, edit])(
     expect(state.confirm).not.toHaveBeenCalled();
   },
 );
-it("general DEV scope rejects Guest and Production while ignoring stale QA configuration", async () => {
+it("general DEV sync rejects Guest, other transports and hosts, and quarantines a malformed replay scope", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "");
-  vi.stubEnv("EXPO_PUBLIC_OTR_NORMAL_CLOUD_SYNC_ENABLED", "true");
   state.principalKind = "GUEST";
   expect(await runNativeTripQaSync()).toBeNull();
   expect(state.normalFactory).not.toHaveBeenCalled();
@@ -921,12 +920,12 @@ it("general DEV scope rejects Guest and Production while ignoring stale QA confi
   expect(isGeneralAccountCloudSyncEnabled()).toBe(false);
   expect(await runNativeTripQaSync()).toBeNull();
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
+  expect(isGeneralAccountCloudSyncEnabled()).toBe(false);
+  expect(await runNativeTripQaSync()).toBeNull();
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.stubEnv("EXPO_PUBLIC_OTR_NATIVE_QA_SCOPE", "{}");
-  expect(isGeneralAccountCloudSyncEnabled()).toBe(true);
-  await runNativeTripQaSync();
-  expect(state.normalFactory).toHaveBeenCalledWith(
-    { accountId: a, newTripsFrom: "1970-01-01T00:00:00.000Z", manualOnly: true },
-    expect.any(Function),
-    false,
-  );
+  expect(isGeneralAccountCloudSyncEnabled()).toBe(false);
+  expect(await runNativeTripQaSync()).toBeNull();
+  expect(state.normalFactory).not.toHaveBeenCalled();
 });

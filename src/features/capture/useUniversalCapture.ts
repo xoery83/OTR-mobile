@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import type {
@@ -26,7 +27,7 @@ export function useUniversalCapture(
   model: CaptureJobReadModel,
   isCurrent: () => boolean,
 ) {
-  const localFirstEnabled = process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+  const localFirstEnabled = isDevSyncTransport();
   const [localFirst, setLocalFirst] = useState<UniversalV3ExecutionStatus | null>(null);
   const [localFirstSelected, setLocalFirstSelected] = useState<boolean | null>(null);
   const [activity, setActivity] = useState<UniversalTaskActivity | null>(null);
@@ -108,7 +109,7 @@ export function useUniversalCapture(
         setStartPending(true);
         if (
           retainedStartEnabled &&
-          (process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED !== "true" ||
+          (!isDevSyncTransport() ||
             localFirstTransport.current === false)
         ) {
           controller.current?.abort();

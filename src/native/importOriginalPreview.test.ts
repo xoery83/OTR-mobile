@@ -24,8 +24,7 @@ const original = {
   } as ImportDocument,
 };
 beforeEach(() => {
-  bridge.importOriginalPreviewContractVersion = undefined;
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", "true");
+  bridge.importOriginalPreviewContractVersion = 2;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -80,31 +79,12 @@ it("does not open an already invalid page", async () => {
   expect(bridge.previewImportOriginal).not.toHaveBeenCalled();
 });
 
-it("keeps unverified native binary preview closed by default", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", undefined);
+it("keeps unversioned native binary preview closed", async () => {
+  bridge.importOriginalPreviewContractVersion = undefined;
   await expect(previewImportOriginal(original, () => true)).rejects.toThrow(
     "IMPORT_PREVIEW_UNAVAILABLE",
   );
   expect(bridge.previewImportOriginal).not.toHaveBeenCalled();
-});
-
-it("a failed QA logger neither blocks the native preview nor replaces a missing bridge error", async () => {
-  const info = vi.spyOn(console, "info").mockImplementation(() => {
-    throw Error("LOG_SINK_FAILED");
-  });
-  const preview = bridge.previewImportOriginal;
-  try {
-    preview.mockResolvedValueOnce(undefined);
-    await expect(previewImportOriginal(original, () => true)).resolves.toBeUndefined();
-    expect(preview).toHaveBeenCalledOnce();
-    Reflect.set(bridge, "previewImportOriginal", undefined);
-    await expect(previewImportOriginal(original, () => true)).rejects.toThrow(
-      "IMPORT_PREVIEW_UNAVAILABLE",
-    );
-  } finally {
-    Reflect.set(bridge, "previewImportOriginal", preview);
-    info.mockRestore();
-  }
 });
 
 it("passes the document display name separately from the opaque private file token", async () => {
@@ -118,7 +98,6 @@ it("passes the document display name separately from the opaque private file tok
 });
 
 it("opens the versioned three-argument bridge without a QA feature flag", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", undefined);
   bridge.importOriginalPreviewContractVersion = 2;
   bridge.previewImportOriginal.mockResolvedValueOnce(undefined);
   await expect(
@@ -139,7 +118,7 @@ it("rejects an explicitly incompatible bridge even in the paired QA bundle", asy
 });
 
 it("requires the exact protocol and both methods for ordinary availability", () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", undefined);
+  bridge.importOriginalPreviewContractVersion = undefined;
   expect(isImportOriginalPreviewAvailable()).toBe(false);
   bridge.importOriginalPreviewContractVersion = 2;
   expect(isImportOriginalPreviewAvailable()).toBe(true);
@@ -152,7 +131,6 @@ it("requires the exact protocol and both methods for ordinary availability", () 
   }
 });
 it("does not log bridge diagnostics in ordinary versioned preview", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED", undefined);
   bridge.importOriginalPreviewContractVersion = 2;
   bridge.previewImportOriginal.mockResolvedValueOnce(undefined);
   const info = vi.spyOn(console, "info").mockImplementation(() => {});

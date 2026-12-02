@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { Directory, File, Paths } from "expo-file-system";
 import { z } from "zod";
 import type { CaptureJobReadModel } from "../../domain/capture/captureSubmission";
@@ -40,11 +41,7 @@ const submissionScope = z.object({
   batchId: z.uuid(),
 });
 export function importConfirmBeforeSave() {
-  const configured = process.env.EXPO_PUBLIC_OTR_IMPORT_CONFIRM_BEFORE_SAVE;
-  return (
-    configured === "true" ||
-    (configured !== "false" && process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev")
-  );
+  return isDevSyncTransport();
 }
 async function location(model: CaptureJobReadModel) {
   const accountId = await requireAdoptedUserId();

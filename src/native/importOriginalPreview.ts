@@ -19,11 +19,7 @@ function previewBridge() {
   if (
     typeof native.previewImportOriginal !== "function" ||
     typeof native.closeImportOriginal !== "function" ||
-    (native.importOriginalPreviewContractVersion !== 2 &&
-      !(
-        native.importOriginalPreviewContractVersion === undefined &&
-        process.env.EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED === "true"
-      ))
+    native.importOriginalPreviewContractVersion !== 2
   )
     throw Error("IMPORT_PREVIEW_UNAVAILABLE");
   return native;
@@ -55,18 +51,6 @@ export async function previewImportOriginal(
   )
     throw Error("IMPORT_ORIGINAL_INTEGRITY");
   const native = previewBridge();
-  try {
-    if (process.env.EXPO_PUBLIC_OTR_IMPORT_ORIGINAL_PREVIEW_ENABLED === "true")
-      console.info(
-        JSON.stringify({
-          event: "import_original_preview_bridge",
-          previewMethod: typeof native.previewImportOriginal === "function",
-          closeMethod: typeof native.closeImportOriginal === "function",
-        }),
-      );
-  } catch {
-    // Diagnostics must not change preview behavior.
-  }
   const token = randomUUID();
   let closing = false;
   const close = () => {

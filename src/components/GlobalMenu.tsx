@@ -229,7 +229,7 @@ export function GlobalMenu({
     ? [
         {
           icon: "person.2",
-          label: t("tripHome.members"),
+          label: t("people.title"),
           onPress: () => {
             void openMembers();
           },
