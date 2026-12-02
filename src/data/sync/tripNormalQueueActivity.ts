@@ -5,6 +5,7 @@ import {
   cloudSourceP1QueueSql,
   cloudSourceP1Command,
   normalManualQueueCommand,
+  isP1CreateReceiptRecovery,
   cloudManualCreatePerson,
   normalTripSyncScopeSchema,
   type NormalTripSyncScope,
@@ -39,6 +40,8 @@ type Row = {
   idempotency_key: string;
   payload_json: string;
   status: string;
+  attempt_count?: number;
+  intent_state?: string;
   failure_category: string | null;
   dependency_operation_id: string | null;
   next_attempt_at: string | null;
@@ -187,7 +190,7 @@ export async function getNormalTripQueueActivity(
               isNormalManualCoreCommand(c, item?.experience_family);
             eligible =
               !!manual &&
-              (!!cloudManualCreatePerson(c) ||
+              (!!cloudManualCreatePerson(c) || isP1CreateReceiptRecovery(c, op) ||
                 (await participantsReady(c)));
           }
           if (!eligible) continue;
@@ -302,9 +305,8 @@ export async function getNormalTripQueueActivity(
   );
   for (const op of sourceRows) {
     if (op.failure_category === "AUTH") continue;
-    const command =
-      normalManualQueueCommand(op) ??
-      (scope.manualOnly ? null : cloudSourceP1Command(op));
+    const manual = normalManualQueueCommand(op);
+    const command = manual ?? (scope.manualOnly ? null : cloudSourceP1Command(op));
     if (!command) continue;
     if (
       op.status === "DEPENDENCY_BLOCKED" &&
@@ -317,8 +319,10 @@ export async function getNormalTripQueueActivity(
       ].includes(op.last_error_code)
     )
       continue;
+    // The worker reads the original receipt and cannot submit an UNKNOWN command.
+    const receiptRecovery = manual && isP1CreateReceiptRecovery(manual, op);
     try {
-      if (!cloudManualCreatePerson(command) && !(await participantsReady(command)))
+      if (!receiptRecovery && !cloudManualCreatePerson(command) && !(await participantsReady(command)))
         continue;
     } catch {
       // A stale or revoked scoped roster must not hide other Trips' queue activity.

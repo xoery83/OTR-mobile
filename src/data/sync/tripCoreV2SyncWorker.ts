@@ -398,8 +398,10 @@ export function createCoreV2SyncWorker(
         result = await corePhase("CORE_SUBMIT", () => transport.submit(context, command));
         await assertAccountRequestContext(context, getAccountId);
       }
-      if (result.projection !== "FULL")
+      if (result.projection !== "FULL") {
+        if (operation.failureCategory === "UNKNOWN") throw new Error("CORE_OUTCOME_UNKNOWN");
         throw new SyncDependencyError("CORE_CURRENT_AUTHORIZATION_REQUIRED");
+      }
       await repository.applyReceipt(context, result.receipt);
       // Same queue recovers the exact accepted operation before finishing its Source relation.
       if (sourceItem && ["APPLIED", "NO_CHANGE"].includes(result.receipt.outcome)) {

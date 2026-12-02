@@ -41,6 +41,8 @@ type Row = {
   operation_type: string;
   payload_json: string;
   attempt_count?: number;
+  failure_category?: string | null;
+  last_error_code?: string | null;
   intent_state?: string;
   status?: string;
   claim_owner?: string | null;
@@ -148,6 +150,20 @@ export function isManualInstructionEditCommand(command: CoreCommand) {
     ["APPEND_INSTRUCTION", "CORRECT_INSTRUCTION"].includes(command.command)
   );
 }
+function hasRecordedCoreAttempt(operation: Pick<Row, "attempt_count" | "intent_state">) {
+  return (operation.attempt_count ?? 0) > 0 || operation.intent_state === "IN_FLIGHT";
+}
+
+export function isP1CreateReceiptRecovery(
+  command: CoreCommand,
+  operation: Pick<Row, "attempt_count" | "intent_state" | "failure_category" | "last_error_code">,
+) {
+  return command.admission.mode === "MANUAL" && command.command === "CREATE_ITEM" &&
+    (command.payload as { family?: string }).family === "P1" &&
+    (operation.failure_category === "UNKNOWN" || operation.last_error_code === "CORE_OUTCOME_UNKNOWN") &&
+    hasRecordedCoreAttempt(operation);
+}
+
 // Positive prior-claim evidence only selects original receipt recovery. Its
 // absence is never proof that a new submission is allowed (in particular count0).
 function hasOriginalQueueAttempt(operation: Row) {
@@ -489,6 +505,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
             if (manual) {
               const ready =
                 recoveringInstruction || recoveringFlight ||
+                isP1CreateReceiptRecovery(command, operation) ||
                 (await deps.participantsReady(row.trip_id, command));
               await guard();
               if (ready) {
@@ -567,8 +584,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         // Retained attempts reach receipt/status recovery even after the target disappears.
         const recovering =
           !!manual &&
-          ((operation.attempt_count ?? 0) > 0 ||
-            operation.intent_state === "IN_FLIGHT" ||
+          (hasRecordedCoreAttempt(operation) ||
             (!!instruction && hasOriginalQueueAttempt(operation)));
         if (expenseItem && !recovering) {
           if (!(await deps.isAcceptedExpenseItem?.(operation.trip_id, expenseItem))) continue;

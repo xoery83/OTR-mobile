@@ -73,6 +73,10 @@ const processClaimOwner = createLocalId("sync-process");
 export const createSyncOperationClaimOwner = () =>
   `${processClaimOwner}:${createLocalId("claim")}`;
 
+// Receipt-read errors and auth pauses cannot turn a Core UNKNOWN into a new submit.
+const coreOutcomeUnknown = `entity_type='TRIP_CORE_V2' AND operation_type='CORE_V2_COMMAND'
+  AND (failure_category='UNKNOWN' OR last_error_code='CORE_OUTCOME_UNKNOWN')`;
+
 export function createSyncOperationRepository(
   database: SyncQueueDatabase,
   readActiveUserId: () => Promise<string>,
@@ -179,7 +183,7 @@ export function createSyncOperationRepository(
           owner_user_id AS ownerUserId,
           status,
           attempt_count AS attemptCount,
-          failure_category AS failureCategory,
+          CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE failure_category END AS failureCategory,
           next_attempt_at AS nextAttemptAt,
           dependency_operation_id AS dependencyOperationId,
           claim_owner AS claimOwner,
@@ -289,7 +293,9 @@ export function createSyncOperationRepository(
       await database.runAsync(
         `UPDATE sync_operations
          SET status = ?, attempt_count = attempt_count + 1, next_attempt_at = ?,
-             failure_category = ?, last_error_code = ?, last_error_message = ?, last_request_id = ?,
+             failure_category = CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE ? END,
+             last_error_code = CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
+             last_error_message = ?, last_request_id = ?,
              first_failed_at = COALESCE(first_failed_at, ?), claim_owner = NULL,
              lease_expires_at = NULL, updated_at = ?
          WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,
@@ -327,7 +333,8 @@ export function createSyncOperationRepository(
       const failure = error ? errorDetails(error) : null;
       await database.runAsync(
         `UPDATE sync_operations SET status = 'PENDING', next_attempt_at = NULL,
-          failure_category = 'AUTH', last_error_code = ?,
+          failure_category = 'AUTH',
+          last_error_code = CASE WHEN ${coreOutcomeUnknown} THEN 'CORE_OUTCOME_UNKNOWN' ELSE ? END,
           last_error_message = ?, last_request_id = ?,
           first_failed_at = COALESCE(first_failed_at, ?), claim_owner = NULL,
           lease_expires_at = NULL, updated_at = ? WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')`,

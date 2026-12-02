@@ -20,6 +20,12 @@
   People distinguishes a confirmed terminal queue conflict and its blocked
   local dependents from retryable work. This read-only projection does not
   confer eligibility for invitations, claims or shared plan participants.
+- A manual P1 create with a recorded attempt and an unknown result can
+  read its original Core receipt even when the participant roster is
+  unavailable. A transient receipt read failure preserves the unknown result,
+  and an authentication pause retains it for the next authenticated run.
+  SQLite tests cover both Trip origins, exact original receipt keys and zero
+  new submits. The reported iPhone operations still need exact binding.
 - Guest People and locally saved text reopen in their regular screen paths
   after a simulator cold launch. The v2 adoption preflight regression retains
   the added Person, original Capture IDs and text digest in their respective
