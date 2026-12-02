@@ -81,8 +81,22 @@ export type UniversalV3Calendar = { startDate: string; endDate: string };
 type Fact = z.infer<typeof fact>;
 const canonicalClock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const numericClock = /^(\d{1,2}):(\d{2})(?:[\p{Zs}\t]*([ap])\.?m\.?)?$/iu;
-const bareNumericClock = /^\d{1,2}:\d{2}$/;
-const followingMeridiem = /^[\p{Zs}\t]*[ap]\.?m(?![\p{Script=Latin}\p{N}])/iu;
+const clockWithPartialMarker = /^\d{1,2}:\d{2}(?:[\p{Zs}\t]*([ap]))?$/iu;
+const fullMarker = /^[ap]\.?m(?![\p{Script=Latin}\p{N}])/iu;
+const markerEnd = /^\.?m(?![\p{Script=Latin}\p{N}])/iu;
+
+function quotedClockText(quote: string) {
+  return quote.normalize("NFKC").trim().replace(/^\p{P}+|\p{P}+$/gu, "").trim();
+}
+
+function cutsClockMarker(quote: string, text: string, end: number) {
+  const clock = clockWithPartialMarker.exec(quotedClockText(quote));
+  if (!clock) return false;
+  const gap = /^[\p{Zs}\t]*/u.exec(text.slice(end))?.[0].length ?? 0;
+  const start = clock[1] ? end : end + gap;
+  const next = text.slice(start, start + 8).normalize("NFKC");
+  return clock[1] ? markerEnd.test(next) : fullMarker.test(next);
+}
 
 function supportsValue(
   { value, evidence, dateBasis }: Fact,
@@ -154,8 +168,7 @@ function supportsValue(
   if (dateBasis) return false;
   if (format === "time") {
     if (!canonicalClock.test(value)) return false;
-    const quotedClock = quote.normalize("NFKC").trim().replace(/^\p{P}+|\p{P}+$/gu, "").trim();
-    const literal = numericClock.exec(quotedClock);
+    const literal = numericClock.exec(quotedClockText(quote));
     if (!literal) return true;
     const [, quotedHour, minute, meridiem] = literal;
     const hour = Number(quotedHour);
@@ -219,8 +232,7 @@ export function projectUniversalV3Structured(
         const pos = text.indexOf(evidence.quote);
         if (pos < 0 || pos !== text.lastIndexOf(evidence.quote)) return false;
         const end = pos + evidence.quote.length;
-        if (format === "time" && bareNumericClock.test(evidence.quote.normalize("NFKC")) &&
-            followingMeridiem.test(text.slice(end).normalize("NFKC"))) return false;
+        if (format === "time" && cutsClockMarker(evidence.quote, text, end)) return false;
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
             (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
         if ((/^\p{Nd}/u.test(evidence.quote) && /\p{Nd}$/u.test(text.slice(Math.max(0, pos - 2), pos))) ||
