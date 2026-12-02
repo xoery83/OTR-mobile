@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   changeSpeechLanguage: vi.fn(),
 
   actionSheet: vi.fn(),
+  layoutEffect: undefined as { sessionId: unknown; clean: () => void } | undefined,
   dismissKeyboard: vi.fn(),
   buttons: [] as any[],
   nodes: [] as any[],
@@ -66,6 +67,11 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useEffect: (effect: () => void) => {
     if (state.runEffects) effect();
+  },
+  useLayoutEffect: (effect: () => () => void, [sessionId]: unknown[]) => {
+    if (state.layoutEffect && Object.is(state.layoutEffect.sessionId, sessionId)) return;
+    state.layoutEffect?.clean();
+    state.layoutEffect = { sessionId, clean: effect() };
   },
   useState: (initial: any) => {
     const index = state.cursor++;
@@ -201,6 +207,8 @@ function render(
   return { props, html };
 }
 beforeEach(() => {
+  state.layoutEffect?.clean();
+  state.layoutEffect = undefined;
   state.hooks = [];
   state.os = "ios";
   state.isPad = false;
@@ -226,7 +234,7 @@ beforeEach(() => {
   state.scheme = "light";
   state.runEffects = false;
   state.readSpeechLanguages.mockResolvedValue([]);
-  state.changeSpeechLanguage.mockResolvedValue(true);
+  state.changeSpeechLanguage.mockReset().mockResolvedValue(true);
 
 });
 const button = (key: Parameters<typeof t>[0]) =>
@@ -831,6 +839,22 @@ it("makes language switching available only in the owning live dictation session
   expect(button("capture.voice.language")).toBeUndefined();
   choose(0);
   expect(state.changeSpeechLanguage).toHaveBeenCalledTimes(1);
+});
+
+it("discards speech language choices whose dictation session has ended", async () => {
+  state.voice = { status: "listening", sessionId: "first", language: { id: "en-US", label: "English (US)" } };
+  let loadChoices!: (choices: { id: string; label: string }[]) => void;
+  state.readSpeechLanguages.mockReturnValueOnce(new Promise(resolve => { loadChoices = resolve; }));
+  render(empty, 0, { hosted: true });
+  button("capture.voice.language").onPress();
+  expect(state.readSpeechLanguages).toHaveBeenCalled();
+
+  state.voice = { status: "finishing" };
+  render(empty, 0, { hosted: true });
+  loadChoices([{ id: "zh-CN", label: "Chinese (China)" }]);
+  await Promise.resolve();
+  expect(state.actionSheet).not.toHaveBeenCalled();
+  expect(state.changeSpeechLanguage).not.toHaveBeenCalled();
 });
 
 it("lets iOS keep the caret reachable and reserves composer touches for selection", () => {

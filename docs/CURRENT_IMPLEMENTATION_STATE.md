@@ -90,6 +90,10 @@
   continue a verified partial upload after rereading the original Submit.
   The root sheet stops continuation when closing begins. The history view
   keeps read-only status recovery.
+- Import history actions qualify the current visit after a view change.
+  Returning to the same Batch and Trip does not reactivate a callback from
+  the earlier visit. A pending dictation language chooser also closes with
+  its listening session.
 - The structured Import contract, original Task recovery and progress UI
   have isolated coverage. The approved Shared DEV rollout and a normal
   signed-in pure-text Analyze, Review, Save and cold read remain pending.

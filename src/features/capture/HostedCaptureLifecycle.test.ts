@@ -10,15 +10,26 @@ const qa = vi.hoisted(() => {
   return {
     refs: [] as { current: unknown }[],
     states: [] as { value: unknown }[],
+    memos: [] as { deps: unknown[]; value: unknown }[],
     effects: [] as Effect[],
     scheduled: [] as (() => void)[],
-    indexes: { ref: 0, state: 0, effect: 0 },
+    indexes: { ref: 0, state: 0, effect: 0, memo: 0 },
     reopen: vi.fn(),
     revoked: new Set<string>(),
     listen: undefined as ((event: { accountId: string; generation: number; journeyIds: string[] }) => void) | undefined,
     createRecovery: vi.fn(),
   };
 });
+function scheduleEffect(callback: () => (() => void) | undefined, values?: unknown[]) {
+  const position = qa.indexes.effect++;
+  const previous = qa.effects[position];
+  if (previous && values && previous.values?.length === values.length &&
+    values.every((value, index) => Object.is(value, previous.values?.[index]))) return;
+  qa.scheduled.push(() => {
+    previous?.clean?.();
+    qa.effects[position] = { values, clean: callback() };
+  });
+}
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useRef(init: unknown) {
@@ -31,15 +42,16 @@ vi.mock("react", async (original) => ({
       state.value = typeof next === "function" ? next(state.value) : next;
     }];
   },
-  useEffect(callback: () => (() => void) | undefined, values?: unknown[]) {
-    const position = qa.indexes.effect++;
-    const previous = qa.effects[position];
-    if (previous && values && previous.values?.length === values.length &&
-      values.every((value, index) => Object.is(value, previous.values?.[index]))) return;
-    qa.scheduled.push(() => {
-      previous?.clean?.();
-      qa.effects[position] = { values, clean: callback() };
-    });
+  useEffect: scheduleEffect,
+  useLayoutEffect: scheduleEffect,
+  useMemo(factory: () => unknown, deps: unknown[]) {
+    const position = qa.indexes.memo++;
+    const prior = qa.memos[position];
+    if (prior && deps.length === prior.deps.length &&
+        deps.every((value, index) => Object.is(value, prior.deps[index]))) return prior.value;
+    const value = factory();
+    qa.memos[position] = { deps, value };
+    return value;
   },
   useSyncExternalStore: (_: unknown, getSnapshot: () => unknown) => getSnapshot(),
 }));
@@ -65,7 +77,7 @@ vi.mock("./CaptureProgress", () => ({ CaptureProgress: "Progress" }));
 vi.mock("@/data/operations/defaultCaptureSubmission", () => ({ reopenDefaultCaptureJob: qa.reopen, createDefaultCaptureRecoveryAction: qa.createRecovery }));
 
 function render(props: Parameters<typeof CaptureContent>[0]) {
-  qa.indexes = { ref: 0, state: 0, effect: 0 };
+  qa.indexes = { ref: 0, state: 0, effect: 0, memo: 0 };
   const element = CaptureContent(props);
   qa.scheduled.splice(0).forEach(effect => effect());
   return element;
@@ -75,6 +87,7 @@ afterEach(() => {
   qa.effects.splice(0).forEach(effect => effect.clean?.());
   qa.refs.length = 0;
   qa.states.length = 0;
+  qa.memos.length = 0;
   qa.reopen.mockReset();
   qa.createRecovery.mockReset();
   qa.revoked.clear();
@@ -155,6 +168,20 @@ it("keeps a covered manual fallback lease only for the original Batch and Trip a
   await vi.waitFor(() => expect(qa.reopen).toHaveBeenCalledTimes(2));
   render(props);
   expect(lease.isBatchCurrent()).toBe(false);
+
+  admission.mockReturnValue(true);
+  qa.reopen.mockResolvedValue(model);
+  announceCaptureProcessingActivity("account-a", "job-a");
+  await vi.waitFor(() => expect(qa.reopen).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => {
+    progress = render(props).props.content.props.children[0]?.props.children.props;
+    expect(progress?.model).toEqual(model);
+    expect(progress.isCurrent()).toBe(true);
+  });
+  expect(lease.isBatchCurrent()).toBe(false);
+  progress.onOpenManualFallback();
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open.mock.calls[1][0].isBatchCurrent()).toBe(true);
 });
 
 it("removes an open historical original and invalidates its old preview and recovery callbacks", async () => {
