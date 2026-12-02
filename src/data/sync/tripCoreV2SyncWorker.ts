@@ -277,7 +277,7 @@ export function createCoreV2SyncWorker(
             throw new SyncDependencyError("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
           instructionFamily = scope.family;
         }
-        const family = isInstruction
+        let family = isInstruction
           ? instructionFamily
           : command.command === "CREATE_SPARSE_FLIGHT" ||
               command.command === "SET_FLIGHT_JOURNEY"
@@ -291,7 +291,19 @@ export function createCoreV2SyncWorker(
           command.command === "SET_AUTHORED_FLIGHT_DETAILS" ||
           (family === "P2" && command.command === "SET_ITEM_PARTICIPATION")
         ) {
-          const graph = await repository.readGraph(context);
+          let graph = await repository.readGraph(context);
+          if (
+            command.command === "SET_AUTHORED_FLIGHT_DETAILS" &&
+            command.admission.mode === "IMPORT" &&
+            !family &&
+            transport.collection
+          ) {
+            // An applied sparse create may precede the local accepted collection.
+            await repository.refresh(context, { collection: transport.collection });
+            await assertAccountRequestContext(context, getAccountId);
+            graph = await repository.readGraph(context);
+            family = graph.itinerary_events.find((r) => r.id === command.target.id)?.experience_family;
+          }
           const item = graph.itinerary_events.find((r) => r.id === command.target.id);
           if (
             family !== "P2" ||
