@@ -1128,6 +1128,7 @@ export function createTripPersonCloudCreateRepository(
       await withAccountApplyGate(() =>
         database.withTransactionAsync(async () => {
           await assertDispatchScope(scope);
+          const additive = receipt.receiptVersion === 3;
           const row = await database.getFirstAsync<{
             payload_json: string;
             entity_type: string;
@@ -1136,6 +1137,7 @@ export function createTripPersonCloudCreateRepository(
             entity_id: string;
             trip_id: string;
             idempotency_key: string;
+            dependency_operation_id: string | null;
           }>("SELECT * FROM sync_operations WHERE id=?", receipt.request.operationId);
           if (
             !row ||
@@ -1145,26 +1147,29 @@ export function createTripPersonCloudCreateRepository(
             row.entity_id !== receipt.request.personId ||
             row.trip_id !== scope.tripId ||
             row.idempotency_key !== receipt.request.operationId ||
-            row.payload_json !== json(receipt.request)
+            row.payload_json !== json(receipt.request) ||
+            (additive && row.dependency_operation_id !== null)
           )
             throw Error("PERSON_RECEIPT_INTENT_MISMATCH");
-          const person = await database.getFirstAsync<{
-            display_name: string;
-            status: string;
-            participation_revision: number | null;
-          }>(
-            "SELECT display_name,status,participation_revision FROM ledger_members WHERE id=? AND journey_id=?",
-            receipt.person.personId,
-            scope.tripId,
-          );
-          if (
-            !person ||
-            person.display_name !== receipt.person.displayName ||
-            !["local", "unlinked"].includes(person.status) ||
-            (person.participation_revision !== null &&
-              person.participation_revision !== 0)
-          )
-            throw Error("PERSON_LOCAL_READBACK_CONFLICT");
+          if (!additive) {
+            const person = await database.getFirstAsync<{
+              display_name: string;
+              status: string;
+              participation_revision: number | null;
+            }>(
+              "SELECT display_name,status,participation_revision FROM ledger_members WHERE id=? AND journey_id=?",
+              receipt.person.personId,
+              scope.tripId,
+            );
+            if (
+              !person ||
+              person.display_name !== receipt.person.displayName ||
+              !["local", "unlinked"].includes(person.status) ||
+              (person.participation_revision !== null &&
+                person.participation_revision !== 0)
+            )
+              throw Error("PERSON_LOCAL_READBACK_CONFLICT");
+          }
           const prior = await database.getFirstAsync<{ receipt_json: string }>(
             "SELECT receipt_json FROM trip_person_cloud_create_receipts WHERE account_id=? AND operation_id=?",
             scope.accountId,
@@ -1183,14 +1188,29 @@ export function createTripPersonCloudCreateRepository(
               json(receipt),
               receipt.acceptedAt,
             );
-          // No User ID, role grant, invitation or account link is inferred from a name.
-          await database.runAsync(
-            "UPDATE ledger_members SET status='unlinked',participation_active=1,participation_revision=0,updated_at=? WHERE id=? AND journey_id=? AND display_name=? AND status IN ('local','unlinked')",
-            clock(),
-            receipt.person.personId,
-            scope.tripId,
-            receipt.person.displayName,
-          );
+          if (additive) {
+            // Fill only the original local placeholder. The immutable receipt
+            // is valid even after the authoritative Person projection changes.
+            await database.runAsync(
+              `UPDATE ledger_members SET status='unlinked',participation_active=1,participation_revision=0,updated_at=?
+               WHERE id=? AND journey_id=? AND display_name=? AND status='local' AND role IS NULL
+                 AND participation_active IS NULL AND participation_revision IS NULL
+                 AND NOT EXISTS(SELECT 1 FROM trip_core_person_bindings person
+                   WHERE person.account_id=? AND person.trip_id=ledger_members.journey_id
+                     AND person.person_id=ledger_members.id
+                     AND (person.linked_account_id IS NOT NULL OR person.active=0 OR person.participating=0))`,
+              clock(), receipt.person.personId, scope.tripId, receipt.person.displayName, scope.accountId,
+            );
+          } else {
+            // No User ID, role grant, invitation or account link is inferred from a name.
+            await database.runAsync(
+              "UPDATE ledger_members SET status='unlinked',participation_active=1,participation_revision=0,updated_at=? WHERE id=? AND journey_id=? AND display_name=? AND status IN ('local','unlinked')",
+              clock(),
+              receipt.person.personId,
+              scope.tripId,
+              receipt.person.displayName,
+            );
+          }
           if (receipt.receiptVersion === 2) await database.runAsync(
             `UPDATE sync_operations SET status='COMPLETED',failure_category=NULL,last_error_code=NULL,updated_at=?
              WHERE id=? AND owner_user_id=? AND trip_id=? AND status='CONFLICT'

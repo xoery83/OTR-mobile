@@ -95,7 +95,6 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET T
 AS $function$
 DECLARE
   previous public.trip_person_create_receipts;
-  current_person public.journey_members;
 BEGIN
   IF current_user<>'postgres' OR session_user<>'otr_trip_person_command_gateway'
     OR actor IS NULL OR trip IS NULL OR operation IS NULL
@@ -110,12 +109,7 @@ BEGIN
   IF previous.request_payload->'version' IS DISTINCT FROM '3'::jsonb
   THEN RAISE EXCEPTION 'PERSON_CREATE_OPERATION_REUSED' USING ERRCODE='PCA02'; END IF;
 
-  SELECT * INTO current_person FROM public.journey_members
-    WHERE id=previous.person_id AND trip_id=trip FOR SHARE;
-  IF NOT FOUND OR current_person.user_id IS NOT NULL OR current_person.status<>'unlinked'
-    OR current_person.display_name IS DISTINCT FROM previous.request_payload->>'displayName'
-    OR NOT current_person.participation_active OR current_person.participation_revision<>0
-  THEN RAISE EXCEPTION 'PERSON_CURRENT_READBACK_UNAVAILABLE' USING ERRCODE='55000'; END IF;
+  -- The original result survives later changes to the Person or its removal.
   IF public.trip_sustained_dev_scope_allowed(actor,trip,operation,'PERSON_OWNER_V2') IS NOT TRUE
   THEN RAISE EXCEPTION 'PERSON_CREATE_FORBIDDEN' USING ERRCODE='42501'; END IF;
   RETURN previous.result_payload;

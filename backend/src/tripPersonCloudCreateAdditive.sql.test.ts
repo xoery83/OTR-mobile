@@ -185,6 +185,24 @@ it.skipIf(!modulePath || !owningEvidence)(
       await admin();
       expect((await db.query("SELECT count(*) n FROM public.trip_person_create_receipts")).rows[0].n).toBe(5);
       expect(await definitions()).toEqual(before);
+
+      // A second client can advance the Person after a lost create response.
+      await db.query(
+        "UPDATE public.journey_members SET display_name='Later name',status='linked',user_id=$1,participation_active=false,participation_revision=1 WHERE id=$2",
+        [member, a.personId],
+      );
+      const advanced = async () => (await db.query(
+        "SELECT * FROM public.journey_members WHERE id=$1", [a.personId],
+      )).rows[0];
+      const newer = await advanced();
+      await act();
+      await expect(read(owner, trip, a.operationId)).resolves.toEqual(first);
+      await admin();
+      expect(await advanced()).toEqual(newer);
+      // The immutable receipt also remains readable after a valid Person removal.
+      await db.query("DELETE FROM public.journey_members WHERE id=$1", [a.personId]);
+      await act();
+      await expect(read(owner, trip, a.operationId)).resolves.toEqual(first);
     } finally {
       await db.close();
     }

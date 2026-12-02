@@ -18,13 +18,16 @@ The v3 errors distinguish a changed epoch, a reused operation, and an existing
 Person. A busy lock or incidental transaction failure stays retryable and does
 not establish that the original request was absent. Query the original
 operation receipt before retrying. A qualified 404 means no receipt existed
-under that scope at the time of the locked read.
+under that scope at the time of the locked read. An existing receipt describes
+the accepted original operation and stays readable after the Person's name,
+account link or participation changes, or the Person is removed.
 
 Native queues locally with the negotiated wire contract and preserves
 retained older requests. A scoped v3 capability or a previously accepted
 same-epoch v3 receipt allows additive authoring. The v3 operation reader
 returns a version-specific absence code. A legacy 404 cannot authorize v3
-dispatch.
+dispatch. Applying a v3 receipt records the original result. It initializes
+only an unchanged local placeholder and preserves any later Person projection.
 
 For old v2 stale conflicts, Native refreshes the current owning collection
 and manager roster, then checks the original receipt. The same epoch and a

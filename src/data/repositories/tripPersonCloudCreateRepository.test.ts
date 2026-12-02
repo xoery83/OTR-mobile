@@ -1899,7 +1899,7 @@ it("retains twelve independent offline additions and reconciles a lost original 
         request,
       };
       receipts.set(request.operationId, receipt);
-      if (request.operationId === inputs[0].operationId)
+      if (inputs.slice(0, 6).some((input) => input.operationId === request.operationId))
         throw new ApiClientError("Response lost after acceptance", "network");
       return receipt;
     },
@@ -1925,20 +1925,41 @@ it("retains twelve independent offline additions and reconciles a lost original 
     }, f.readAccount), () => "2026-12-04T00:00:00.000Z", (op) => op.operationType === personCloudCreateKind)
       .run("AUTHENTICATED_ONLINE");
   }
-  await runPerson(inputs[0].operationId);
-  await runPerson(inputs[1].operationId);
-  expect(post).toHaveBeenCalledTimes(2);
-  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(inputs[0].operationId))
-    .toMatchObject({ status: "RETRYABLE" });
-  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(inputs[1].operationId))
-    .toMatchObject({ status: "COMPLETED" });
+  for (const input of inputs.slice(0, 7)) await runPerson(input.operationId);
+  expect(post).toHaveBeenCalledTimes(7);
+  const status = (index: number) => f.sql.prepare("SELECT status FROM sync_operations WHERE id=?")
+    .get(inputs[index].operationId);
+  for (let index = 0; index < 6; index++) expect(status(index)).toMatchObject({ status: "RETRYABLE" });
+  expect(status(6)).toMatchObject({ status: "COMPLETED" });
+
+  // Model authoritative readback received by another client before recovery.
+  f.sql.prepare("UPDATE ledger_members SET status='linked',role='group_member' WHERE id=?").run(inputs[1].personId);
+  f.sql.prepare("UPDATE ledger_members SET display_name='Later name' WHERE id=?").run(inputs[2].personId);
+  f.sql.prepare("UPDATE ledger_members SET status='unlinked',participation_active=0,participation_revision=3 WHERE id=?")
+    .run(inputs[3].personId);
+  f.sql.prepare("DELETE FROM ledger_members WHERE id=?").run(inputs[4].personId);
+  f.sql.prepare(`INSERT INTO trip_core_person_bindings
+    (account_id,trip_id,person_id,linked_account_id,active,participating) VALUES(?,?,?,?,1,1)`)
+    .run(f.account, f.trip, inputs[5].personId, randomUUID());
+  const currentPeople = () => inputs.slice(1, 6).map(({ personId }) =>
+    f.sql.prepare("SELECT * FROM ledger_members WHERE id=?").get(personId));
+  const newer = currentPeople();
   f.reopen();
   now = "2026-12-05T00:00:00.000Z";
-  await runPerson(inputs[0].operationId);
-  expect(post).toHaveBeenCalledTimes(2);
-  for (const input of inputs.slice(2)) await runPerson(input.operationId);
+  for (const input of inputs.slice(0, 6)) await runPerson(input.operationId);
+  expect(post).toHaveBeenCalledTimes(7);
+  expect(currentPeople()).toEqual(newer);
+  expect(f.sql.prepare("SELECT status,participation_active,participation_revision FROM ledger_members WHERE id=?")
+    .get(inputs[0].personId)).toEqual({ status: "unlinked", participation_active: 1, participation_revision: 0 });
+  for (const input of inputs.slice(7)) await runPerson(input.operationId);
   expect(post.mock.calls.map(([, request]) => request)).toEqual(saved);
   expect(receipts.size).toBe(12);
+  for (const original of receipts.values()) {
+    const stored = f.sql.prepare("SELECT request_json,receipt_json FROM trip_person_cloud_create_receipts WHERE account_id=? AND operation_id=?")
+      .get(f.account, original.request.operationId);
+    expect(JSON.parse(String(stored?.request_json))).toEqual(original.request);
+    expect(JSON.parse(String(stored?.receipt_json))).toEqual(original);
+  }
   expect(f.sql.prepare("SELECT COUNT(*) AS count FROM trip_person_cloud_create_receipts").get())
     .toMatchObject({ count: 12 });
   expect(f.sql.prepare(
