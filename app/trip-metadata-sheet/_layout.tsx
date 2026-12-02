@@ -5,7 +5,7 @@ import { useUiTheme } from "@/ui/theme";
 
 export default function TripMetadataSheetLayout() {
   const { invocation } = useLocalSearchParams<{ invocation?: string }>();
-  const segments = useSegments();
+  const segments: readonly string[] = useSegments();
   const colors = useUiTheme();
   return (
     <SheetRouteLayout
