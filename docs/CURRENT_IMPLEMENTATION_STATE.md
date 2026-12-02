@@ -146,6 +146,10 @@
   text and image-region evidence for one P5 suggestion and rejects a wrong
   source, wrong image digest and out-of-bounds region. A second Wake of the
   same Task reuses its result with one Provider dispatch in the fixture.
+  A Japanese cross-year P5 fixture also exercises the real Review and
+  SQLite queue with the Core receipt contract. The cold collection retains
+  both stations, exact civil clocks, operator, the leading-zero service
+  number, the original Document and its one active relationship.
   The approved Shared DEV rollout and a normal signed-in
   pure-text Analyze, Review, Save and cold read remain pending.
 

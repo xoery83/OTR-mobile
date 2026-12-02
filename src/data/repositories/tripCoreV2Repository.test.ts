@@ -4211,8 +4211,37 @@ it("reconciles one explicit MANUAL document unlink and preserves other edges acr
   expect(read.graph.trip_operational_documents).toHaveLength(2);
 });
 
-it("retains a reviewed cross-year stay and its source through the Native queue and cold readback", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "otr-import-stay-"));
+it.each([
+  {
+    kind: "P3", subtype: "ACCOMMODATION",
+    originalText: "Harbor Hotel. Arrivée le 31 décembre 2026 à 15 h. Départ le 2 janvier 2027 à 10 h.",
+    facts: [
+      ["property.name", "Harbor Hotel", "Harbor Hotel"],
+      ["check_in.date", "2026-12-31", "31 décembre 2026"],
+      ["check_in.time", "15:00", "15 h"],
+      ["check_out.date", "2027-01-02", "2 janvier 2027"],
+      ["check_out.time", "10:00", "10 h"],
+    ],
+  },
+  {
+    kind: "P5", subtype: "TRAIN",
+    originalText: "サンプル鉄道\n列車名 夜行急行\n列車番号 0032\n出発 東京駅 2026/12/31 23:30\n到着 京都駅 2027/01/01 00:25",
+    facts: [
+      ["operator.name", "サンプル鉄道", "サンプル鉄道"],
+      ["service", "夜行急行", "夜行急行"],
+      ["service.number", "0032", "0032"],
+      ["origin.place_label", "東京駅", "東京駅"],
+      ["origin.local_date", "2026-12-31", "2026/12/31"],
+      ["origin.local_time", "23:30", "23:30"],
+      ["destination.place_label", "京都駅", "京都駅"],
+      ["destination.local_date", "2027-01-01", "2027/01/01"],
+      ["destination.local_time", "00:25", "00:25"],
+    ],
+  },
+] as const)("retains a reviewed cross-year $kind and its source through the Native queue and cold readback", async ({
+  kind, subtype, originalText, facts,
+}) => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-import-cross-year-"));
   folders.push(folder);
   const path = join(folder, "core.db");
   let local = fixture(path);
@@ -4224,7 +4253,7 @@ it("retains a reviewed cross-year stay and its source through the Native queue a
     await local.repo.install(await local.repo.beginRefresh(context, 1), bundle.manifest, bundle.pages);
   };
   await install(1);
-  const original = Buffer.from("Harbor Hotel. Arrivée le 31 décembre 2026 à 15 h. Départ le 2 janvier 2027 à 10 h.");
+  const original = Buffer.from(originalText);
   const digest = await hash(original);
   const document = localImportDocumentId(account, trip, digest);
   const manifest = universalV3Manifest.parse({
@@ -4233,19 +4262,14 @@ it("retains a reviewed cross-year stay and its source through the Native queue a
   });
   const publication = projectUniversalV3Structured({
     items: [{
-      token: "stay", kind: "P3", subtype: "ACCOMMODATION",
-      fields: [
-        ["property.name", "Harbor Hotel", "Harbor Hotel"],
-        ["check_in.date", "2026-12-31", "31 décembre 2026"],
-        ["check_in.time", "15:00", "15 h"],
-        ["check_out.date", "2027-01-02", "2 janvier 2027"],
-        ["check_out.time", "10:00", "10 h"],
-      ].map(([path, value, quote]) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } })),
+      token: "booking-item", kind, subtype,
+      fields: facts.map(([path, value, quote]) => ({ path, value, evidence: { kind: "TEXT", input: 0, quote } })),
     }], bookings: [], tickets: [],
   }, manifest, [{ index: 0, sourceId: "S0", sha256: digest, bytes: original, mime: "text/plain", modality: "TEXT" }]);
   expect(publication.items).toHaveLength(1);
-  const { kind, subtype, fields, documentIds } = publication.items[0];
-  const candidate = universalV3Candidate.parse({ candidateId: randomUUID(), kind, subtype, fields, documentIds });
+  const item = publication.items[0];
+  const candidate = universalV3Candidate.parse({ candidateId: randomUUID(), kind: item.kind,
+    subtype: item.subtype, fields: item.fields, documentIds: item.documentIds });
   const model = {
     batch: { accountId: account, batchId: randomUUID(), context: { tripPrior: { id: trip } } },
     inputs: [{ kind: "TEXT", state: "ACCEPTED", contentSha256: digest, contentByteCount: original.length }],
@@ -4254,7 +4278,7 @@ it("retains a reviewed cross-year stay and its source through the Native queue a
   const snapshot = await local.repo.acceptedSnapshot(context);
   if (!snapshot) throw Error("Missing accepted Trip");
   const capabilities: CoreCapabilities = {
-    ...coreClosedCapabilities, activationState: "ENABLED", enabledFamilies: ["P3"],
+    ...coreClosedCapabilities, activationState: "ENABLED", enabledFamilies: [kind],
     enabledCommands: ["CREATE_ITEM", "CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"],
     enabledAdmissionModes: ["IMPORT"],
   };
@@ -4299,11 +4323,26 @@ it("retains a reviewed cross-year stay and its source through the Native queue a
   local = fixture(path, false);
   context = await local.repo.captureContext(trip);
   const cold = await local.repo.acceptedSnapshot(context);
-  expect(cold?.graph.itinerary_events).toMatchObject([{
-    id: plan.targetId, title: "Harbor Hotel",
-    start_local_date: "2026-12-31", start_local_time: "15:00:00",
-    end_local_date: "2027-01-02", end_local_time: "10:00:00",
-  }]);
+  if (kind === "P3") {
+    expect(cold?.graph.itinerary_events).toMatchObject([{
+      id: plan.targetId, title: "Harbor Hotel",
+      start_local_date: "2026-12-31", start_local_time: "15:00:00",
+      end_local_date: "2027-01-02", end_local_time: "10:00:00",
+    }]);
+  } else {
+    expect(cold?.graph.itinerary_events).toMatchObject([{ id: plan.targetId, title: "0032", experience_family: "P5" }]);
+    expect(cold?.graph.itinerary_transport_endpoints).toHaveLength(2);
+    expect(cold?.graph.itinerary_transport_endpoints).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event_id: plan.targetId, role: "ORIGIN",
+        authored_label: "東京駅", local_date: "2026-12-31", local_time: "23:30:00", zone_id: null }),
+      expect.objectContaining({ event_id: plan.targetId, role: "DESTINATION",
+        authored_label: "京都駅", local_date: "2027-01-01", local_time: "00:25:00", zone_id: null }),
+    ]));
+    expect(cold?.graph.itinerary_transport_services).toMatchObject([{
+      event_id: plan.targetId, transport_subtype: "TRAIN",
+      operator_literal: "サンプル鉄道", service_number: "0032", service_literal: "夜行急行",
+    }]);
+  }
   expect(cold?.graph.trip_operational_documents).toMatchObject([{ id: document, sha256: digest, byte_size: original.length }]);
   expect(cold?.graph.trip_item_document_links).toMatchObject([{ item_id: plan.targetId, document_id: document, active: true }]);
   expect(await local.repo.pending(context)).toEqual([]);
