@@ -64,7 +64,6 @@ type Props = {
   onRemove(id: number): void;
   onText(text: string): void;
   onQaSample?(): void;
-  onAddText(): void;
   onClear(): void;
   onSubmit(): void;
   onActivity(): void;
@@ -100,7 +99,6 @@ export function CaptureComposer({
   onRemove,
   onText,
   onQaSample,
-  onAddText,
   onClear,
   onSubmit,
   onActivity,
@@ -233,9 +231,8 @@ export function CaptureComposer({
   const idleMinHeight = hosted ? Math.max(44, lineHeight * placeholderLines + 20) : 44;
   // Leave space for the sheet header, editor controls and safe area.
   const canClearText = snapshot.editorText.length > 0;
-  const showAddText = snapshot.editorText.trim().length > 0 && !voice.busy;
   const maxInputHeight = editing
-    ? Math.max(idleMinHeight, Math.min(height * 0.68, height - insets.top - insets.bottom - keyboardHeight - (showAddText ? 200 : 156)))
+    ? Math.max(idleMinHeight, Math.min(height * 0.68, height - insets.top - insets.bottom - keyboardHeight - 156))
     : lineHeight * 6 + 20;
   const minInputHeight = editing ? Math.min(maxInputHeight, lineHeight * 3 + 20) : idleMinHeight;
   const overLimit = maxAttachments !== undefined && count > maxAttachments;
@@ -472,16 +469,6 @@ export function CaptureComposer({
           </View>
         </View>
       </UiGlassSurface>
-      {showAddText ? (
-        <View style={styles.addText}>
-          <UiButton
-            variant="text"
-            label={t("capture.composer.add")}
-            disabled={locked || overLimit}
-            onPress={onAddText}
-          />
-        </View>
-      ) : null}
       {hosted ? attachmentMenu : null}
     </View>
   );
@@ -1050,7 +1037,6 @@ const createStyles = (c: UiColors) =>
     countFooterLarge: { flexDirection: "column", alignItems: "flex-start" },
     target: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     clearText: { position: "absolute", top: 0, end: 0 },
-    addText: { alignSelf: "flex-end" },
     voiceControls: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
     languageControl: {
       minHeight: 44,

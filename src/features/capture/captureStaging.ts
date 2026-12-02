@@ -255,22 +255,6 @@ export function createCaptureStaging(
       editorText = text;
       publish({ ...snapshot });
     },
-    addEditorText() {
-      if (!draftOwner || !current() || !editorText.trim()) return;
-      const duplicate = texts.some((item) => item.text === editorText);
-      if (!duplicate)
-        texts = [
-          ...texts,
-          Object.freeze({
-            source: "magic_input",
-            stagingId: ++sequence,
-            text: editorText,
-          }),
-        ];
-      editorText = "";
-      publish({ ...snapshot });
-      return duplicate ? "duplicate" : "added";
-    },
     prepareSubmit(): readonly CaptureDraftItem[] | null {
       if (!draftOwner || !current() || snapshot.selecting) return null;
       // Pre-submit only: unsupported provenance is never relabelled for C2.
