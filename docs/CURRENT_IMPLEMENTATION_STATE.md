@@ -47,8 +47,10 @@
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. A local V3 owner
   pin also protects Progress and Activity when an older runtime does not
-  expose the V3 capability. A missing or mismatched execution observation
-  cannot replace a known V3 operation or enable a fresh dispatch.
+  expose the V3 capability. A missing or mismatched observation cannot
+  replace a known V3 operation. A known processing Task can continue only
+  after a current pre-attempt read binds that exact Task. Older clients
+  retain their existing execution response shape.
 - The R23 Backend checks each advisory booking amount against one explicit
   currency and a supported numeric literal. It accepts unambiguous decimal
   and grouped values, and omits ambiguous or contradictory amounts without

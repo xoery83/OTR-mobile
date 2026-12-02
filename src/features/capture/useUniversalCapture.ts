@@ -211,8 +211,28 @@ export function useUniversalCapture(
         }
         const v3 = localFirstTransport.current;
         if (v3) {
+          const readOriginal = async () => {
+            const state = await v3.transport.readLocalFirstExecution(v3.context, analysis);
+            const original = localFirstState.current;
+            if (original?.taskId && (
+              state?.taskId !== original.taskId ||
+              (original.state === "REVIEW_READY" && state.state !== "REVIEW_READY") ||
+              (original.state === "OUTCOME_UNKNOWN" &&
+                state.state !== "OUTCOME_UNKNOWN" && state.state !== "REVIEW_READY")
+            ))
+              throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
+            return state;
+          };
           let stageFailure: ApiClientError | undefined;
-          const stage = localFirstState.current?.state;
+          let stage = localFirstState.current?.state;
+          if (execute && localFirstState.current?.taskId &&
+              (stage === "WAITING_INPUT" || stage === "NEEDS_ACTION")) {
+            const proof = await readOriginal();
+            if (!current()) return;
+            localFirstState.current = proof;
+            setLocalFirst(proof);
+            stage = proof?.state;
+          }
           if (
             execute &&
             stage !== "PROCESSING" &&
@@ -242,17 +262,10 @@ export function useUniversalCapture(
             }
           }
           if (!current()) return;
-          const state = await v3.transport.readLocalFirstExecution(v3.context, analysis)
-            .catch((error: unknown) => {
-              throw stageFailure ?? error;
-            });
+          const state = await readOriginal().catch((error: unknown) => {
+            throw stageFailure ?? error;
+          });
           if (!current()) return;
-          const original = localFirstState.current;
-          if (original && "taskId" in original && (
-            !state ||
-            ("taskId" in state ? state.taskId !== original.taskId : original.state !== "PROCESSING")
-          ))
-            throw stageFailure ?? Error("UNIVERSAL_BACKEND_UNAVAILABLE");
           localFirstState.current = state;
           setLocalFirst(state);
           if (

@@ -622,7 +622,7 @@ it("keeps the failed status visible until a successful GET confirms the original
 it("checks the original waiting Batch on foreground and does not poll or stage it in the background", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const processing = { state: "PROCESSING", taskId: "original-task" };
-  const waiting = { state: "WAITING_INPUT", missingFiles: ["original-file"] };
+  const waiting = { state: "WAITING_INPUT", taskId: processing.taskId, missingFiles: ["original-file"] };
   const ready = { state: "REVIEW_READY", taskId: "original-task", candidates: [] };
   const read = vi.fn().mockResolvedValueOnce(processing).mockResolvedValueOnce(waiting).mockResolvedValue(ready);
   h.transport.mockReturnValue({
@@ -1019,6 +1019,8 @@ it("does not fall back to Legacy when a pinned V3 Batch reopens on an old host w
 it.each([
   null,
   { state: "NEEDS_ACTION" },
+  { state: "NEEDS_ACTION", taskId: "original-v3-task" },
+  { state: "PROCESSING", taskId: "original-v3-task" },
   { state: "REVIEW_READY", taskId: "wrong-v3-task", candidates: [] },
 ])("retains a known V3 Task when the next read is missing or contradicts its identity (%j)", async (unbound) => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
@@ -1040,4 +1042,44 @@ it.each([
   await Harness("pinned-original").recover();
   expect(Harness("pinned-original").unavailable).toBe(false);
   expect(h.stageV3).not.toHaveBeenCalled();
+});
+
+
+it("only restages a known PROCESSING Task after its exact pre-attempt proof", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const processing = { state: "PROCESSING", taskId: "original-v3-task" };
+  const unbound = { state: "NEEDS_ACTION" };
+  const read = vi.fn().mockResolvedValue(unbound);
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: processing }),
+    readLocalFirstExecution: read,
+  });
+  Harness("pinned-original");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Harness("pinned-original").localFirst).toEqual(processing);
+  await Harness("pinned-original").start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+
+  const retryable = { ...unbound, taskId: processing.taskId };
+  read.mockResolvedValue(retryable);
+  await Harness("pinned-original").recover();
+  expect(Harness("pinned-original").localFirst).toEqual(retryable);
+  read.mockResolvedValue(unbound);
+  await Harness("pinned-original").start();
+  expect(h.stageV3).not.toHaveBeenCalled();
+  expect(Harness("pinned-original").localFirst).toEqual(retryable);
+
+  const result = { state: "REVIEW_READY", taskId: processing.taskId, candidates: [] };
+  read.mockResolvedValueOnce(retryable).mockResolvedValue(result);
+  await Harness("pinned-original").start();
+  expect(h.stageV3).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    expect.objectContaining({ batch: expect.objectContaining({ batchId: "pinned-original" }) }),
+    expect.anything(),
+  );
+  expect(Harness("pinned-original").localFirst).toEqual(result);
+  read.mockResolvedValue({ state: "OUTCOME_UNKNOWN", taskId: processing.taskId });
+  await Harness("pinned-original").recover();
+  expect(Harness("pinned-original").localFirst).toEqual(result);
+  expect(Harness("pinned-original").unavailable).toBe(true);
 });
