@@ -17,12 +17,13 @@ import { buildUniversalV3TaskDraft } from "./universalV3TaskDraft";
 
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-it.each(["completed", "unknown"] as const)(
+it.each(["completed", "unknown", "structured completion"] as const)(
   "binds mixed materials to one existing Wake and does not resend when %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-task-"));
     const sql = new DatabaseSync(join(root, "tasks.db"));
     try {
+      const structured = outcome === "structured completion";
       const db = initializeUniversalTaskDatabase(sql);
       const intake = createUniversalV3Intake(db, join(root, "spool"));
       const scope = {
@@ -33,7 +34,13 @@ it.each(["completed", "unknown"] as const)(
       const originals = [
         { mediaType: "text/plain", data: Buffer.from("Train arrival at 15:30") },
         { mediaType: "application/pdf", data: Buffer.from("%PDF-synthetic") },
-        { mediaType: "image/png", data: Buffer.from("png synthetic") },
+        {
+          mediaType: "image/png",
+          data: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaDgBAAHMAUm4iA/rAAAAAElFTkSuQmCC",
+            "base64",
+          ),
+        },
         { mediaType: "image/jpeg", data: Buffer.from("jpeg synthetic") },
       ];
       const manifest = universalV3Manifest.parse({
@@ -66,7 +73,9 @@ it.each(["completed", "unknown"] as const)(
         mediaType: mime === "image/png" ? "image/png" as const : "image/jpeg" as const,
         bytes,
       }));
-      const pdfText = "Page one: hotel\fPage two: late check-in";
+      const pdfText = structured
+        ? "Page one: timetable\fPage two: Arrival 2026-12-14"
+        : "Page one: hotel\fPage two: late check-in";
       const extractPdf = vi.fn(async () => ({ text: pdfText }));
       const materials = await prepareUniversalV3Materials(
         retained.manifest,
@@ -99,7 +108,9 @@ it.each(["completed", "unknown"] as const)(
           taskLifetimeMs: 60_000,
         },
         retained.acceptedAt,
+        structured ? retained.acceptedAt : undefined,
       );
+      expect(draft.task.schema_version).toBe(structured ? 2 : 1);
       expect(draft.task.run_id).toBeNull();
       if (!draft.binding) throw Error("FIXTURE_BINDING_MISSING");
       expect(draft.binding.request.input.sha256).toBe(sha(draft.marker));
@@ -138,7 +149,25 @@ it.each(["completed", "unknown"] as const)(
         sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count,
       ).toBe(1);
 
-      const content = {
+      const textFact = (path: string, value: string, quote: string, input: number) =>
+        ({ path, value, evidence: { kind: "TEXT", input, quote } });
+      const imageCitation = { kind: "IMAGE", input: 2, sha256: materials[2].sha256,
+        x: 0, y: 0, width: 1, height: 1 };
+      const trainFields = [
+        textFact("destination.local_time", "15:30", "15:30", 0),
+        textFact("destination.local_date", "2026-12-14", "2026-12-14", 1),
+        { path: "destination.place_label", value: "Wellington", evidence: { ...imageCitation, quote: "Wellington" } },
+      ];
+      const content = structured ? {
+        items: [{ token: "train", kind: "P5", subtype: "TRAIN", fields: [
+          ...trainFields,
+          { path: "platform", value: "4", evidence: { ...imageCitation, quote: "4", x: 1 } },
+          { path: "operator.name", value: "Rail", evidence: { ...imageCitation, quote: "Rail", sha256: materials[3].sha256 } },
+          textFact("origin.local_time", "15:30", "15:30", 1),
+        ] }],
+        bookings: [],
+        tickets: [],
+      } : {
         items: [
           {
             kind: "P1",
@@ -156,11 +185,18 @@ it.each(["completed", "unknown"] as const)(
       };
       const send = vi.fn(async (input: { body: string }) => {
         expect(sha(Buffer.from(input.body))).toBe(draft.requestSha256);
-        const parts = JSON.parse(input.body).messages[1].content;
+        const request = JSON.parse(input.body);
+        const parts = request.messages[1].content;
         expect(
           parts.filter(({ type }: { type: string }) => type === "image_url"),
         ).toHaveLength(2);
-        expect(parts[2].text).toContain("Page two");
+        expect(parts).toContainEqual(expect.objectContaining({ type: "text", text: expect.stringContaining(pdfText) }));
+        if (structured) {
+          expect(request.response_format).toEqual({ type: "json_object" });
+          expect(parts).toContainEqual({
+            type: "text", text: `DOCUMENT 2 MIME image/png SHA256 ${materials[2].sha256}\n`,
+          });
+        }
         if (outcome === "unknown")
           throw Error("fixture transport disconnected after send");
         return {
@@ -225,7 +261,7 @@ it.each(["completed", "unknown"] as const)(
           },
           retainPublication,
         });
-      const expected = outcome === "completed" ? "PUBLISHED" : "RECONCILE_ONLY";
+      const expected = outcome === "unknown" ? "RECONCILE_ONLY" : "PUBLISHED";
       expect(await execute()).toBe(expected);
       expect(await execute()).toBe(expected);
       expect(send).toHaveBeenCalledTimes(1);
@@ -244,17 +280,29 @@ it.each(["completed", "unknown"] as const)(
       expect(
         (await repository.snapshot(context, draft.task.task_id)).task.work_disposition,
       ).toBe("PUBLISHED");
-      expect(
-        JSON.parse(retainPublication.mock.calls[0][1].toString()).candidates,
-      ).toEqual([
-        {
-          candidateId: expect.any(String),
-          kind: "P1",
-          subtype: "ACTIVITY",
-          fields: { "activity.name": "Rail museum" },
-          documentIds: [manifest.files[1].documentId, manifest.files[3].documentId],
-        },
-      ]);
+      const publication = JSON.parse(retainPublication.mock.calls[0][1].toString());
+      if (structured) {
+        const fields = { "destination.local_time": "15:30", "destination.local_date": "2026-12-14",
+          "destination.place_label": "Wellington" };
+        const documentIds = manifest.files.slice(0, 3).map(({ documentId }) => documentId);
+        expect(publication.candidates).toEqual([
+          { candidateId: expect.any(String), kind: "P5", subtype: "TRAIN", fields, documentIds },
+        ]);
+        expect(publication.structured.items).toEqual([
+          { token: "train", kind: "P5", subtype: "TRAIN", fields, documentIds, evidence: trainFields },
+        ]);
+        expect(publication.providerReceipt).toMatchObject({ outcome: "SETTLED" });
+      } else {
+        expect(publication.candidates).toEqual([
+          {
+            candidateId: expect.any(String),
+            kind: "P1",
+            subtype: "ACTIVITY",
+            fields: { "activity.name": "Rail museum" },
+            documentIds: [manifest.files[1].documentId, manifest.files[3].documentId],
+          },
+        ]);
+      }
       await queue.settle(context, actualWake);
     } finally {
       sql.close();

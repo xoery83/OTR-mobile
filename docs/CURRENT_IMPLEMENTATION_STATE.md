@@ -127,7 +127,11 @@
   date, clock and original Document relationship. A French cross-year P3
   fixture also passes the structured validation, Review, Native SQLite
   queue restart, Core receipt application and cold accepted collection
-  readback. The approved Shared DEV rollout and a normal signed-in
+  readback. The structured mixed-media Task test retains separate text, PDF
+  text and image-region evidence for one P5 suggestion and rejects a wrong
+  source, wrong image digest and out-of-bounds region. A second Wake of the
+  same Task reuses its result with one Provider dispatch in the fixture.
+  The approved Shared DEV rollout and a normal signed-in
   pure-text Analyze, Review, Save and cold read remain pending.
 
 ## AI Owner decision · 2 December 2026 NZDT
