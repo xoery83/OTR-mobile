@@ -233,8 +233,13 @@ export function projectUniversalV3Structured(
         if (pos < 0 || pos !== text.lastIndexOf(evidence.quote)) return false;
         const end = pos + evidence.quote.length;
         if (format === "time" && cutsClockMarker(evidence.quote, text, end)) return false;
+        const next = text.slice(end, end + 2);
+        // A complete Latin meridiem can end immediately before text in another script.
+        const endsBeforeAnotherScript = format === "time" &&
+          /^\p{L}/u.test(next) && !/^\p{Script=Latin}/u.test(next) &&
+          Boolean(numericClock.exec(quotedClockText(evidence.quote))?.[3]);
         if ((/\p{L}|\p{N}/u.test(text[pos - 1] ?? "") && /^\w/.test(evidence.quote)) ||
-            (/\p{L}|\p{N}/u.test(text[end] ?? "") && /\w$/.test(evidence.quote))) return false;
+            (/^[\p{L}\p{N}]/u.test(next) && /\w$/.test(evidence.quote) && !endsBeforeAnotherScript)) return false;
         if ((/^\p{Nd}/u.test(evidence.quote) && /\p{Nd}$/u.test(text.slice(Math.max(0, pos - 2), pos))) ||
             (/\p{Nd}$/u.test(evidence.quote) && /^\p{Nd}/u.test(text.slice(end, end + 2))))
           return false;
