@@ -159,3 +159,32 @@ it("sends nothing after an Account ABA while the actual claim is awaiting comple
   expect(db.prepare("SELECT last_attempt_at,status FROM sync_operations WHERE id='new-op'").get()).toMatchObject({ last_attempt_at: now, status: "PROCESSING" });
   expect(history()).toBe(before);
 });
+
+it("never dispatches the stale in-memory body when SQLite coalesces a CREATE before claim", async () => {
+  const queue = fixture();
+  const snapshot = queue.listPending.bind(queue);
+  const historyBefore = history();
+  let coalesced = false;
+  const listPending = async () => {
+    const operations = await snapshot();
+    if (!coalesced && operations.length) {
+      coalesced = true;
+      db.prepare("UPDATE sync_operations SET payload_json=? WHERE id=?").run(
+        '{"name":"offline edit"}', target.operationId,
+      );
+    }
+    return operations;
+  };
+  const push = vi.fn().mockResolvedValue(undefined);
+  const run = () => createSyncEngine({ ...queue, listPending }, { push }, () => now, () => true)
+    .run("AUTHENTICATED_ONLINE");
+  await run();
+  expect(push).not.toHaveBeenCalled();
+  expect(db.prepare("SELECT status,last_attempt_at FROM sync_operations WHERE id=?").get(target.operationId))
+    .toMatchObject({ status: "PENDING", last_attempt_at: null });
+  await run();
+  expect(push).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: target.operationId, idempotencyKey: target.operationId, payloadJson: '{"name":"offline edit"}',
+  }));
+  expect(history()).toBe(historyBefore);
+});

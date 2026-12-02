@@ -143,6 +143,15 @@ Mutations are durable SQLite records. Each operation has:
 - Status and last error.
 
 Operations should be ordered per entity but may be batched per trip when safe.
+A failure to dispatch or inspect an operation suspends later work that targets
+the same entity or explicitly depends on that operation for the current wake.
+Independent targets remain eligible. Confirmed Trip access loss stops new work
+for that Trip, and an Account transition stops the entire old wake. The owning
+runner still verifies durable eligibility, permission and the original receipt.
+Before dispatch, the shared queue claims the same row binding, payload, base
+version and retry state it selected. If an offline edit changed a never-claimed
+CREATE in SQLite, the old snapshot cannot be sent. The current durable row
+stays eligible for a new wake.
 
 ## Retry
 

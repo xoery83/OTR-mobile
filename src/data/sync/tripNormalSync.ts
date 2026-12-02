@@ -24,6 +24,7 @@ import {
   captureAccountScope,
   assertAccountRequestContext,
 } from "../auth/accountRequestContext";
+import { ApiClientError } from "../api/client";
 import type { createTripDeferredMetadataRepository } from "../repositories/tripDeferredMetadataRepository";
 
 export const normalTripSyncScopeSchema = z.strictObject({
@@ -40,6 +41,7 @@ type Row = {
   entity_type: string;
   operation_type: string;
   payload_json: string;
+  dependency_operation_id?: string | null;
   attempt_count?: number;
   failure_category?: string | null;
   last_error_code?: string | null;
@@ -343,6 +345,32 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
     let runnerCalls = 0;
     const blockedTripIds: string[] = [];
     const tripIds: string[] = [];
+    const failedOperations = new Set<string>();
+    const failedTargets = new Set<string>();
+    const revokedTrips = new Set<string>();
+    const targetKey = (operation: Row) =>
+      JSON.stringify([operation.trip_id, operation.entity_type, operation.entity_id]);
+    const recordBlockedTrip = (tripId: string) => {
+      if (!blockedTripIds.includes(tripId)) blockedTripIds.push(tripId);
+    };
+    const operationCanRun = (operation: Row) => {
+      if (revokedTrips.has(operation.trip_id)) return false;
+      if (failedTargets.has(targetKey(operation)) ||
+          (operation.dependency_operation_id && failedOperations.has(operation.dependency_operation_id))) {
+        failedOperations.add(operation.id);
+        failedTargets.add(targetKey(operation));
+        return false;
+      }
+      return true;
+    };
+    const recordOperationFailure = (operation: Row, error: unknown) => {
+      failedOperations.add(operation.id);
+      failedTargets.add(targetKey(operation));
+      recordBlockedTrip(operation.trip_id);
+      if ((error instanceof Error && error.message === "CORE_ACCESS_REVOKED") ||
+          (error instanceof ApiClientError && error.code === "CORE_ACCESS_REVOKED"))
+        revokedTrips.add(operation.trip_id);
+    };
     for (const row of creates) {
       // Unknown/V1 history remains retained, not silently upgraded or an all-queue parse failure.
       let request;
@@ -378,10 +406,10 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           await guard();
           await deps.deferred.materializeDeferredMetadata(row.trip_id);
           await deps.recoverP1Readback(row.trip_id);
-        } catch {
+        } catch (error) {
           await guard();
-          blockedTripIds.push(row.trip_id);
-          if (row.status !== "COMPLETED") continue;
+          recordOperationFailure(row, error);
+          if (row.status !== "COMPLETED" || revokedTrips.has(row.trip_id)) continue;
           parentReadbackReady = false;
         }
         await guard();
@@ -392,144 +420,150 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         );
         await guard();
         for (const operation of pending) {
-          const selected = { ...target, operationId: operation.id };
-          if (operation.idempotency_key !== operation.id ||
-              (!parentReadbackReady && operation.operation_type !== "CORE_V2_COMMAND")) continue;
-          if (operation.operation_type === "UPDATE_TRIP_METADATA") {
-            let wire;
-            try {
-              wire = tripMetadataWireUpdateSchema.safeParse(
-                JSON.parse(operation.payload_json),
-              );
-            } catch {
-              continue;
-            }
-            if (
-              !wire.success ||
-              !("formatVersion" in wire.data) ||
-              wire.data.formatVersion !== 3 ||
-              wire.data.tripId !== row.trip_id ||
-              wire.data.operationId !== operation.id ||
-              operation.entity_id !== row.trip_id ||
-              operation.entity_type !== "TRIP"
-            )
-              continue;
-            await guard();
-            await deps.runMetadata(selected);
-            await guard();
-            await deps.recoverTripReadback(row.trip_id, row.id);
-            await guard();
-            runnerCalls++;
-          } else if (operation.operation_type === personCloudCreateKind) {
-            let person;
-            try {
-              person = personCloudCreateSchema.parse(JSON.parse(operation.payload_json));
-            } catch {
-              continue;
-            }
-            if (
-              operation.entity_type !== "TRIP_PERSON" ||
-              person.operationId !== operation.id ||
-              person.tripId !== row.trip_id ||
-              person.personId !== operation.entity_id ||
-              person.tripCreateOperationId !== row.id
-            )
-              continue;
-            await guard();
-            await deps.runPerson(selected);
-            await guard();
-            runnerCalls++;
-          } else {
-            let command;
-            try {
-              command = validateCoreCommand(JSON.parse(operation.payload_json));
-            } catch {
-              continue;
-            }
-            // Relation commands use the accepted Core collection queue below.
-            if (expenseRelationItem(command) || command.command === "SET_FLIGHT_JOURNEY") continue;
-            if (isManualDocumentTitleEdit(command)) continue; // Accepted-document queue below.
-            const instruction = isManualInstructionEditCommand(command);
-            const recoveringInstruction =
-              instruction &&
-              !!deps.instructionSubmissionEnabled?.() &&
-              hasOriginalQueueAttempt(operation);
-            if (
-              operation.entity_type !== "TRIP_CORE_V2" ||
-              command.operationId !== operation.id ||
-              command.tripId !== row.trip_id ||
-              command.target.id !== operation.entity_id ||
-              (command.target.kind !== "ITEM" &&
-                !isManualLocalDocumentCommand(command) &&
-                !(instruction && deps.instructionSubmissionEnabled?.())) ||
-              (command.admission.mode !== "MANUAL" &&
-                !isNormalImportCoreCommand(command) &&
-                !isReviewedSourceCreate(command)) ||
-              (adopted.manualOnly === true &&
-                !["MANUAL", "IMPORT"].includes(command.admission.mode))
-            )
-              continue;
-            // An attempted UNKNOWN edit needs its original receipt even when
-            // the accepted item no longer appears in the current projection.
-            const recoveringItem = isManualItemReceiptRecovery(command, operation);
-            if (!parentReadbackReady && !recoveringItem) continue;
-            const instructionScope =
-              instruction &&
-              !recoveringInstruction &&
-              deps.instructionSubmissionEnabled?.()
-                ? await deps.resolveInstructionParent?.(row.trip_id, command)
-                : null;
-            const recoveringFlight =
-              isManualP2DetailsPatch(command) && hasOriginalQueueAttempt(operation);
-            const manual =
-              recoveringItem ||
-              recoveringFlight ||
-              (instruction &&
-                (recoveringInstruction ||
-                  (instructionScope?.family === "P3" &&
-                    ["ARRIVAL", "DEPARTURE"].includes(instructionScope.section) &&
-                    (await deps.isManualItem(
-                      row.trip_id,
-                      instructionScope.parentItemId,
-                      "P3",
-                    ))))) ||
-              isReviewedSourceCreate(command) ||
-              isNormalImportCoreCommand(command) ||
-              (isNormalManualCoreCommand(command) &&
-                (isNormalManualCreate(command) ||
-                  isManualLocalDocumentCommand(command) ||
-                  (
-                    await Promise.all(
-                      acceptedEditFamilies.map(
-                        async (family) =>
-                          isManualAcceptedEditCommand(command, family) &&
-                          (await deps.isManualItem(
-                            row.trip_id,
-                            command.target.id,
-                            family,
-                            command,
-                          )),
-                      ),
-                    )
-                  ).some(Boolean)));
-            await guard();
-            if (manual) {
-              const ready =
-                recoveringInstruction || recoveringFlight ||
-                recoveringItem ||
-                (await deps.participantsReady(row.trip_id, command));
+          if (!operationCanRun(operation)) continue;
+          try {
+            const selected = { ...target, operationId: operation.id };
+            if (operation.idempotency_key !== operation.id ||
+                (!parentReadbackReady && operation.operation_type !== "CORE_V2_COMMAND")) continue;
+            if (operation.operation_type === "UPDATE_TRIP_METADATA") {
+              let wire;
+              try {
+                wire = tripMetadataWireUpdateSchema.safeParse(
+                  JSON.parse(operation.payload_json),
+                );
+              } catch {
+                continue;
+              }
+              if (
+                !wire.success ||
+                !("formatVersion" in wire.data) ||
+                wire.data.formatVersion !== 3 ||
+                wire.data.tripId !== row.trip_id ||
+                wire.data.operationId !== operation.id ||
+                operation.entity_id !== row.trip_id ||
+                operation.entity_type !== "TRIP"
+              )
+                continue;
               await guard();
-              if (ready) {
-                await deps.runP1(selected);
+              await deps.runMetadata(selected);
+              await guard();
+              await deps.recoverTripReadback(row.trip_id, row.id);
+              await guard();
+              runnerCalls++;
+            } else if (operation.operation_type === personCloudCreateKind) {
+              let person;
+              try {
+                person = personCloudCreateSchema.parse(JSON.parse(operation.payload_json));
+              } catch {
+                continue;
+              }
+              if (
+                operation.entity_type !== "TRIP_PERSON" ||
+                person.operationId !== operation.id ||
+                person.tripId !== row.trip_id ||
+                person.personId !== operation.entity_id ||
+                person.tripCreateOperationId !== row.id
+              )
+                continue;
+              await guard();
+              await deps.runPerson(selected);
+              await guard();
+              runnerCalls++;
+            } else {
+              let command;
+              try {
+                command = validateCoreCommand(JSON.parse(operation.payload_json));
+              } catch {
+                continue;
+              }
+              // Relation commands use the accepted Core collection queue below.
+              if (expenseRelationItem(command) || command.command === "SET_FLIGHT_JOURNEY") continue;
+              if (isManualDocumentTitleEdit(command)) continue; // Accepted-document queue below.
+              const instruction = isManualInstructionEditCommand(command);
+              const recoveringInstruction =
+                instruction &&
+                !!deps.instructionSubmissionEnabled?.() &&
+                hasOriginalQueueAttempt(operation);
+              if (
+                operation.entity_type !== "TRIP_CORE_V2" ||
+                command.operationId !== operation.id ||
+                command.tripId !== row.trip_id ||
+                command.target.id !== operation.entity_id ||
+                (command.target.kind !== "ITEM" &&
+                  !isManualLocalDocumentCommand(command) &&
+                  !(instruction && deps.instructionSubmissionEnabled?.())) ||
+                (command.admission.mode !== "MANUAL" &&
+                  !isNormalImportCoreCommand(command) &&
+                  !isReviewedSourceCreate(command)) ||
+                (adopted.manualOnly === true &&
+                  !["MANUAL", "IMPORT"].includes(command.admission.mode))
+              )
+                continue;
+              // An attempted UNKNOWN edit needs its original receipt even when
+              // the accepted item no longer appears in the current projection.
+              const recoveringItem = isManualItemReceiptRecovery(command, operation);
+              if (!parentReadbackReady && !recoveringItem) continue;
+              const instructionScope =
+                instruction &&
+                !recoveringInstruction &&
+                deps.instructionSubmissionEnabled?.()
+                  ? await deps.resolveInstructionParent?.(row.trip_id, command)
+                  : null;
+              const recoveringFlight =
+                isManualP2DetailsPatch(command) && hasOriginalQueueAttempt(operation);
+              const manual =
+                recoveringItem ||
+                recoveringFlight ||
+                (instruction &&
+                  (recoveringInstruction ||
+                    (instructionScope?.family === "P3" &&
+                      ["ARRIVAL", "DEPARTURE"].includes(instructionScope.section) &&
+                      (await deps.isManualItem(
+                        row.trip_id,
+                        instructionScope.parentItemId,
+                        "P3",
+                      ))))) ||
+                isReviewedSourceCreate(command) ||
+                isNormalImportCoreCommand(command) ||
+                (isNormalManualCoreCommand(command) &&
+                  (isNormalManualCreate(command) ||
+                    isManualLocalDocumentCommand(command) ||
+                    (
+                      await Promise.all(
+                        acceptedEditFamilies.map(
+                          async (family) =>
+                            isManualAcceptedEditCommand(command, family) &&
+                            (await deps.isManualItem(
+                              row.trip_id,
+                              command.target.id,
+                              family,
+                              command,
+                            )),
+                        ),
+                      )
+                    ).some(Boolean)));
+              await guard();
+              if (manual) {
+                const ready =
+                  recoveringInstruction || recoveringFlight ||
+                  recoveringItem ||
+                  (await deps.participantsReady(row.trip_id, command));
                 await guard();
-                runnerCalls++;
+                if (ready) {
+                  await deps.runP1(selected);
+                  await guard();
+                  runnerCalls++;
+                }
               }
             }
+          } catch (error) {
+            await guard();
+            recordOperationFailure(operation, error);
           }
         }
-      } catch {
-        await guard(); // Security/account revocation remains a fatal fence, never a per-Trip fallback.
-        if (!blockedTripIds.includes(row.trip_id)) blockedTripIds.push(row.trip_id);
+      } catch (error) {
+        await guard();
+        recordOperationFailure(row, error);
       }
     }
     // Reuse original explicit Metadata/Person operations without inventing local Create lineage.
@@ -542,7 +576,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
     const recoveredParents = new Set<string>();
     for (const operation of parentRows) {
       const kind = serverParentQueueKind(operation);
-      if (!kind) continue;
+      if (!kind || !operationCanRun(operation)) continue;
       try {
         const target = {
           accountId: scope.accountId,
@@ -569,10 +603,9 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         }
         await guard();
         if (!tripIds.includes(operation.trip_id)) tripIds.push(operation.trip_id);
-      } catch {
+      } catch (error) {
         await guard();
-        if (!blockedTripIds.includes(operation.trip_id))
-          blockedTripIds.push(operation.trip_id);
+        recordOperationFailure(operation, error);
       }
     }
     // Authorized cloud-only Manual and reviewed Source commands reuse the exact existing queue.
@@ -589,7 +622,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       const manual = cloudCommand(operation, true) ?? instruction;
       const command =
         manual ?? (adopted.manualOnly ? null : cloudSourceP1Command(operation));
-      if (!command) continue;
+      if (!command || !operationCanRun(operation)) continue;
       const expenseItem = expenseRelationItem(command);
       try {
         // Retained attempts reach receipt/status recovery even after the target disappears.
@@ -646,10 +679,9 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await guard();
         runnerCalls++;
         if (!tripIds.includes(operation.trip_id)) tripIds.push(operation.trip_id);
-      } catch {
+      } catch (error) {
         await guard();
-        if (!blockedTripIds.includes(operation.trip_id))
-          blockedTripIds.push(operation.trip_id);
+        recordOperationFailure(operation, error);
       }
     }
     return { status: "ready" as const, runnerCalls, blockedTripIds, tripIds };

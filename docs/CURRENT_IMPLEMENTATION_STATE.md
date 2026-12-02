@@ -1,5 +1,13 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- The system-wide Local-first investigation supersedes the People-only recovery
+  branch. Shared Trip and Ledger scheduling now isolates ordinary failures
+  from unrelated eligible work while retaining dependency, revocation and
+  Account fences. Shared queue claim verifies the selected SQLite request
+  bytes and version before dispatch, preserving concurrent offline edits.
+  People version decoupling, original Hh/Kk recovery, Import
+  version ownership and Payment receipt binding remain open. See
+  [contract and acceptance](ops/local-first-sync-20261203/CONTRACT_AND_ACCEPTANCE.md).
 - Import Activity reads the original V3 Task state for each visible batch
   before checking individual Core save receipts. A slow receipt no longer
   delays visibility of another batch’s recognized plans. Missing receipts

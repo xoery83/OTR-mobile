@@ -1552,3 +1552,52 @@ it("selects only exact document Rename operations on an older Trip and recovers 
     sql.close();
   }
 });
+
+it.each(["ordinary failure", "access revoked", "account changed"] as const)(
+  "isolates the affected targets of a settled Trip operation failure: %s",
+  async (failure) => {
+    const f = fixture();
+    const firstItem = randomUUID(), secondItem = randomUUID();
+    const row = (itemId: string, dependency?: string) => {
+      const operationId = randomUUID();
+      return {
+        ...f.create,
+        id: operationId,
+        entity_id: itemId,
+        idempotency_key: operationId,
+        entity_type: "TRIP_CORE_V2",
+        operation_type: "CORE_V2_COMMAND",
+        dependency_operation_id: dependency ?? null,
+        payload_json: JSON.stringify({
+          contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
+          command: "CREATE_ITEM", target: { kind: "ITEM", id: itemId },
+          baseVector: [{ kind: "ITEM", id: itemId, revision: null }],
+          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+          payload: {
+            family: "P1", core: { title: "Fixture" },
+            schedule: { start: coreDateBoundary("2026-11-02") },
+            ...coreDefaults("organizer"),
+          },
+        }),
+      };
+    };
+    const first = row(firstItem);
+    const sameTarget = row(firstItem);
+    const explicitlyDependent = row(randomUUID(), first.id);
+    const downstream = row(randomUUID(), explicitlyDependent.id);
+    const independent = row(secondItem);
+    f.deps.database.getAllAsync.mockResolvedValueOnce([
+      first, sameTarget, explicitlyDependent, downstream, independent,
+    ]);
+    f.deps.participantsReady.mockResolvedValue(true);
+    f.deps.runP1.mockImplementationOnce(async () => {
+      if (failure === "account changed") f.switchAccount();
+      throw Error(failure === "access revoked" ? "CORE_ACCESS_REVOKED" : "READ_OR_DISPATCH_FAILED");
+    });
+    const wake = f.run();
+    if (failure === "account changed") await expect(wake).rejects.toThrow("Account changed");
+    else await expect(wake).resolves.toMatchObject({ blockedTripIds: [f.tripId] });
+    expect(f.deps.runP1.mock.calls.map(([target]) => target.operationId))
+      .toEqual(failure === "ordinary failure" ? [first.id, independent.id] : [first.id]);
+  },
+);

@@ -216,18 +216,33 @@ export function createSyncOperationRepository(
       );
     },
 
-    async claim(id: string) {
+    async claim(id: string, expected?: SyncOperation) {
       if (selected) await assertTarget(id);
       const now = clockNow();
       if (capped && now === selected.lastAttemptAt) return false;
       const userId = await getActiveUserId();
+      if (expected && (expected.id !== id || expected.ownerUserId !== userId)) return false;
+      // An offline edit may coalesce an unsent CREATE after listPending. Claim
+      // by the observed bytes and binding before handing that request to a worker.
+      const snapshotSql = expected
+        ? ` AND trip_id IS ? AND entity_type=? AND entity_id=? AND operation_type=?
+          AND idempotency_key=? AND base_version IS ? AND payload_json=?
+          AND dependency_operation_id IS ? AND status=? AND attempt_count=?
+          AND next_attempt_at IS ? AND updated_at=?
+          AND (CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE failure_category END) IS ?`
+        : "";
+      const snapshotParams = expected ? [
+        expected.tripId, expected.entityType, expected.entityId, expected.operationType,
+        expected.idempotencyKey, expected.baseVersion, expected.payloadJson,
+        expected.dependencyOperationId ?? null, expected.status, expected.attemptCount,
+        expected.nextAttemptAt, expected.updatedAt, expected.failureCategory ?? null,
+      ] : [];
       const result = await database.runAsync(
         `UPDATE sync_operations SET status = 'PROCESSING', claim_owner = ?,
           lease_expires_at = ?, last_attempt_at = ?, updated_at = ?
          WHERE id = ? AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE') AND owner_user_id = ?
            AND status IN ('PENDING', 'RETRYABLE')
-           AND operation_type NOT IN ('TRIP_COVER_LOCAL_SAVE','TRIP_DESTINATIONS_LOCAL_SAVE')
-           AND (next_attempt_at IS NULL OR next_attempt_at <= ?)${identitySql}${attemptSql}`,
+           AND (next_attempt_at IS NULL OR next_attempt_at <= ?)${identitySql}${attemptSql}${snapshotSql}`,
         processClaimOwner,
         new Date(Date.parse(now) + 5 * 60_000).toISOString(),
         now,
@@ -237,6 +252,7 @@ export function createSyncOperationRepository(
         now,
         ...identityParams,
         ...attemptParams,
+        ...snapshotParams,
       );
       if (targetScope) assertAccountRequestGeneration(targetScope);
       return result.changes === 1;

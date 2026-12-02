@@ -18,7 +18,7 @@ export type SyncOperationRepository = {
   markConflict?(id: string, error: Error): Promise<void>;
   markRetryable(id: string, error: Error, nextAttemptAt: string): Promise<void>;
   recoverInterrupted?(): Promise<void>;
-  claim?(id: string): Promise<boolean>;
+  claim?(id: string, expected?: SyncOperation): Promise<boolean>;
   claimOperation?(operation: SyncOperation): Promise<boolean>;
   settleOperation?(
     operation: SyncOperation,
@@ -198,7 +198,7 @@ export function createSyncEngine(
           seen.add(operation.id);
           if (!repository.claimOperation) {
             if (repository.claim) {
-              if (!(await repository.claim(operation.id))) continue;
+              if (!(await repository.claim(operation.id, operation))) continue;
             } else await repository.markProcessing(operation.id);
           }
           try {
@@ -207,6 +207,8 @@ export function createSyncEngine(
               !(await repository.claimOperation(operation))
             )
               continue;
+            if (generation !== getAccountGeneration())
+              return { status: "paused_auth", processedCount };
             processedCount += 1;
 
             await worker.push(operation);

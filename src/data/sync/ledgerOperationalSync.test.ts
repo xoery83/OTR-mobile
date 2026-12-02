@@ -138,6 +138,29 @@ describe("Ledger mutation sync kick", () => {
     expect(ai.run).not.toHaveBeenCalled();
     await setIntelligenceSchedulingAdapter(null);
   });
+  it.each(["trip", "expense"] as const)("keeps independent queues running after %s fails", async (lane) => {
+    mocks.generalEnabled = true;
+    if (lane === "trip") mocks.qaRun.mockRejectedValueOnce(Error("Trip failed"));
+    else vi.mocked(runLedgerExpenseSync).mockRejectedValueOnce(Error("Expense failed"));
+    await runLedgerOperationalSync();
+    expect(runLedgerPersonalPaymentSync).toHaveBeenCalledOnce();
+    expect(runLedgerExpenseSync).toHaveBeenCalledOnce();
+    expect(runLedgerReceiptSync).toHaveBeenCalledOnce();
+  });
+
+  it.each(["trip", "expense"] as const)("does not continue an old Account wake after %s changes generation", async (lane) => {
+    mocks.generalEnabled = true;
+    const changeAccount = async () => {
+      mocks.generation += 2;
+      throw Error("Account changed");
+    };
+    if (lane === "trip") mocks.qaRun.mockImplementationOnce(changeAccount);
+    else vi.mocked(runLedgerExpenseSync).mockImplementationOnce(changeAccount);
+    await runLedgerOperationalSync();
+    expect(runLedgerExpenseSync).toHaveBeenCalledTimes(lane === "trip" ? 0 : 1);
+    expect(runLedgerReceiptSync).not.toHaveBeenCalled();
+  });
+
   it("passes explicit Health intent to scoped sync without changing automatic retry behavior", async () => {
     mocks.qaConfigured = true;
     await runLedgerOperationalSync({ origin: "DATA_HEALTH" });
