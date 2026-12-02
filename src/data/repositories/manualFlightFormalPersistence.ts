@@ -198,8 +198,11 @@ export function createFormalManualFlightPersistence(
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     if (journey && snapshot.cert?.flight_journey_version === 1 && !snapshot.predictedIds.has(itemId))
       return row;
-    if (!journey && snapshot.acceptedCloudTrip && snapshot.acceptedItemIds.has(itemId))
+    if (!journey && snapshot.acceptedCloudTrip && snapshot.acceptedItemIds.has(itemId)) {
+      if (snapshot.predictedIds.has(itemId) && !snapshot.predictedManualItemOperationIds.has(itemId))
+        throw Error("MANUAL_FLIGHT_READ_CHANGED");
       return row;
+    }
     const pendingCreate =
       snapshot.predictedIds.has(itemId) &&
       (await database.getFirstAsync(
@@ -773,6 +776,8 @@ export function createFormalManualFlightPersistence(
                 },
               ];
         let graph = snapshot.graph;
+        let predecessor = snapshot.predictedManualItemOperationIds.get(draft.itemId);
+        const dependencies = new Map<string, string>();
         const commands = payloads.map((p, i) => {
           const revision =
             graph.itinerary_events.find((r) => r.id === draft.itemId)
@@ -792,7 +797,7 @@ export function createFormalManualFlightPersistence(
             },
             payload: p.payload,
           });
-          graph = applyCoreCommand(
+          const predicted = applyCoreCommand(
             graph,
             c,
             snapshot.actor,
@@ -800,7 +805,11 @@ export function createFormalManualFlightPersistence(
             false,
             undefined,
             true,
-          ).graph;
+          );
+          graph = predicted.graph;
+          if (predecessor) dependencies.set(c.operationId, predecessor);
+          if (predicted.changed.some(({ kind, id }) => kind === "ITEM" && id === draft.itemId))
+            predecessor = c.operationId;
           return c;
         });
         if (state.attempt && json(state.attempt.commands) !== json(commands))
@@ -808,6 +817,7 @@ export function createFormalManualFlightPersistence(
         state.attempt = { fields: normalized, commands };
         return {
           commands,
+          dependencies,
           result: async () => {
             const after = await current(ctx);
             await editable(after, ctx, draft.itemId);

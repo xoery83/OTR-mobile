@@ -34,6 +34,11 @@
   existing contracts. A P3 instruction uses the separately authorized
   accepted item base. An ordinary edit cannot use a revision that only a
   pending instruction would produce. Formal DEV verification remains open.
+- Formal P2 sparse-flight edits retain exact predecessor operation IDs in
+  the same Core queue, including sparse Create followed by details and
+  repeated edits after cold restart on another device. An unresolved older
+  request remains intact and only its verified receipt unlocks its successor.
+  Flight Journey and the separate local journal keep their owning contracts.
 - The normal Core worker binds its active queue claim and exact intent before
   POST. Cold restart resumes an interrupted dispatch through the original
   receipt. Interruption during the preflight can continue with the original
