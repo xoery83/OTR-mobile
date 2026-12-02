@@ -129,12 +129,13 @@ export function universalV3MissingFields(candidate: Candidate) {
       | "capture.admission.title"
       | "capture.admission.date"
       | "capture.review.endDate"
+      | "capture.review.startClock"
       | "capture.review.origin"
       | "capture.review.destination"
       | "capture.review.operator"
       | "capture.review.serviceNumber"
       | "capture.review.service";
-    kind: "date" | "text";
+    kind: "date" | "text" | "time";
   }[] = [];
   if (!facts.title)
     fields.push({ key: "title", label: "capture.admission.title", kind: "text" });
@@ -149,6 +150,9 @@ export function universalV3MissingFields(candidate: Candidate) {
       label: "capture.admission.date",
       kind: "date",
     });
+  if ((candidate.kind === "P1" || candidate.kind === "P6") &&
+      facts.startTime && !z.iso.time().safeParse(facts.startTime).success)
+    fields.push({ key: "schedule.start.local_time", label: "capture.review.startClock", kind: "time" });
   if (candidate.kind === "P3" && !facts.end)
     fields.push({
       key: "schedule.end.local_date",
@@ -182,7 +186,8 @@ export function completeUniversalV3RequiredFields(
   for (const field of universalV3MissingFields(candidate)) {
     const value = values[field.key]?.trim();
     if (value)
-      fields[field.key] = field.kind === "date" ? z.iso.date().parse(value) : value;
+      fields[field.key] = field.kind === "date" ? z.iso.date().parse(value) :
+        field.kind === "time" ? z.iso.time().parse(normalizeImportCivilTime(value)) : value;
   }
   return { ...candidate, fields };
 }

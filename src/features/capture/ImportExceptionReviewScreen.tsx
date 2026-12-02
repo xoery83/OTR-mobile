@@ -661,10 +661,10 @@ export function ImportExceptionReviewContent({
                               placeholder={
                                 field.kind === "date"
                                   ? t("capture.review.dateFormat")
-                                  : undefined
+                                  : field.kind === "time" ? t("capture.review.clockFormat") : undefined
                               }
                               autoCapitalize={
-                                field.kind === "date" ? "none" : "sentences"
+                                field.kind === "text" ? "sentences" : "none"
                               }
                               onChangeText={(value) => {
                                 setValues((prior) => ({
@@ -699,7 +699,8 @@ export function ImportExceptionReviewContent({
                         ))}
                         {!valid ? (
                           <UiText style={styles.warning}>
-                            {t("capture.review.invalidDate")}
+                            {t(missing.some((field) => field.kind === "time")
+                              ? "capture.review.invalidDateOrClock" : "capture.review.invalidDate")}
                           </UiText>
                         ) : null}
                         <UiText style={styles.meta}>

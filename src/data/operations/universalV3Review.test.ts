@@ -1345,6 +1345,8 @@ it.each([
   ["12 AM", "00:00"],
   ["16:00:30.125", "16:00:30.125"],
   ["4点", "4点"],
+  ["晚上十二点", "晚上十二点"],
+  ["早上12点", "早上12点"],
   ["25:00", "25:00"],
   ["4:00 PST", "4:00 PST"],
 ])("normalizes a provider time field without guessing ambiguous civil time: %s", (input, expected) => {
@@ -1382,4 +1384,17 @@ it("uses the bound original and trip date, then freezes it only at explicit conf
   const anotherDocument = { ...candidate, documentIds: [randomUUID()] };
   expect(await prepareUniversalV3ReviewCandidates(model, [anotherDocument], () => true)).toEqual([anotherDocument]);
   expect(native.readOriginal).not.toHaveBeenCalled();
+});
+
+it("offers a time correction instead of assigning noon or midnight to an ambiguous evening clock", async () => {
+  const { completeUniversalV3RequiredFields, universalV3MissingFields } = await import("./universalV3Review");
+  const f = fixture();
+  const candidate = { ...f.candidate, fields: { ...f.candidate.fields, "activity.time": "晚上十二点" } };
+  expect(universalV3MissingFields(candidate)).toEqual([
+    { key: "schedule.start.local_time", label: "capture.review.startClock", kind: "time" },
+  ]);
+  expect(() => completeUniversalV3RequiredFields(candidate, { "schedule.start.local_time": "25:00" })).toThrow();
+  const corrected = completeUniversalV3RequiredFields(candidate, { "schedule.start.local_time": "23:30" });
+  const plan = planUniversalV3Review({ ...f, candidate: corrected, snapshot: f.snapshot(), decision: { action: "NEW" } });
+  expect(plan.commands[0].payload).toMatchObject({ schedule: { start: { local_time: expect.stringMatching(/^23:30(?::00)?$/) } } });
 });

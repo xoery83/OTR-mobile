@@ -737,6 +737,9 @@ export const en = {
   "capture.review.service": "Transport service",
   "capture.review.dateFormat": "YYYY-MM-DD",
   "capture.review.chooseDate": "Choose a date",
+  "capture.review.startClock": "Start time",
+  "capture.review.clockFormat": "HH:MM",
+  "capture.review.invalidDateOrClock": "Check the date and enter a time such as 16:00.",
   "capture.review.invalidDate": "Enter a valid calendar date in YYYY-MM-DD format.",
   "capture.review.manualFacts":
     "Confirm creates this item using the shown details and the facts you enter. Missing times remain unspecified.",
@@ -4546,6 +4549,9 @@ export const zhHans: Record<MessageKey, string> = {
   "capture.review.service": "交通服务",
   "capture.review.dateFormat": "YYYY-MM-DD",
   "capture.review.chooseDate": "选择日期",
+  "capture.review.startClock": "开始时间",
+  "capture.review.clockFormat": "HH:MM",
+  "capture.review.invalidDateOrClock": "请核对日期，并输入类似 16:00 的时间。",
   "capture.review.invalidDate": "请输入 YYYY-MM-DD 格式的有效日历日期。",
   "capture.review.manualFacts":
     "确认后将使用展示的信息和你补充的事实创建条目。缺失的时间仍保留为未指定。",

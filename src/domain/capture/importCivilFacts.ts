@@ -61,7 +61,7 @@ export function normalizeImportCivilTime(raw: string): string {
   if (hour === undefined || !Number.isInteger(hour) || hour < 1 || hour > 12 || minute > 59)
     return raw;
   if ((period === "中午" && ![11, 12, 1, 2].includes(hour)) ||
-      (period === "上午" && hour === 12))
+      (hour === 12 && ["早上", "上午", "傍晚", "晚上"].includes(period)))
     return raw;
   const pm = ["下午", "傍晚", "晚上"].includes(period) || (period === "中午" && hour <= 2);
   const clock = pm || period === "中午" && hour === 12 ? hour % 12 + 12 : hour % 12;
