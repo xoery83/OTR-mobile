@@ -59,3 +59,4 @@ Submit requires a positive same-scope receipt proving the child’s exact item
 base. A matching numeric revision from another device cannot substitute for
 the predecessor. Conflict retains the original intent and the local successor
 for review. The accepted graph remains separate from the pending prediction.
+Queue maintenance retains scoped predecessors while their dependents remain.

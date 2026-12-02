@@ -400,3 +400,38 @@ it("retains device-local cover consumed identities during ordinary completed his
     sqlite.close();
   }
 });
+
+it("keeps exact same-scope queue predecessors while a dependent operation is retained", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    for (const migration of migrations) sqlite.exec(migration.sql);
+    const insert = sqlite.prepare(
+      `INSERT INTO sync_operations(id,trip_id,entity_type,entity_id,operation_type,
+        idempotency_key,payload_json,owner_user_id,status,created_at,updated_at,dependency_operation_id)
+      VALUES(?,'trip','TRIP_CORE_V2','item','CORE_V2_COMMAND',?, '{}',?,?,'2026-01-01','2026-01-01',?)`,
+    );
+    insert.run("parent", "parent", "actor", "COMPLETED", null);
+    insert.run("middle", "middle", "actor", "COMPLETED", "parent");
+    insert.run("child", "child", "actor", "DEPENDENCY_BLOCKED", "middle");
+    insert.run("old", "old", "actor", "COMPLETED", null);
+    insert.run("foreign", "foreign", "another", "DEPENDENCY_BLOCKED", "old");
+    const result = await cleanupReconstructibleLedgerData(
+      {
+        runAsync: async (query: string, ...args: unknown[]) =>
+          sqlite.prepare(query).run(...(args as never[])) as never,
+        getAllAsync: async () => [] as never,
+        getFirstAsync: async () => null,
+      },
+      "2026-10-01",
+    );
+    expect(result.deletedSyncOperations).toBe(1);
+    expect(sqlite.prepare("SELECT id FROM sync_operations ORDER BY id").all()).toEqual([
+      { id: "child" },
+      { id: "foreign" },
+      { id: "middle" },
+      { id: "parent" },
+    ]);
+  } finally {
+    sqlite.close();
+  }
+});
