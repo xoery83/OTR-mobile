@@ -37,7 +37,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
   readServerParentPeopleContext: state.read,
   saveServerParentTripTraveler: state.save,
-  savePendingTripTraveler: state.savePending,
+  saveLocalCreatorTripTraveler: state.savePending,
 }));
 let props: Parameters<typeof useServerParentTripPeople>[0];
 const setup = (): TripPreparationSetup => ({

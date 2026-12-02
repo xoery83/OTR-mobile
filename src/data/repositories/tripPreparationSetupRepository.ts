@@ -15,7 +15,7 @@ import {
 import { createLedgerSettlementRepository } from "./ledgerSettlementRepository";
 import { readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
 import { createTripPersonRepository } from "./tripPersonRepository";
-import { requirePendingStructuredTripPersonCreator } from "./localTripPersonRepository";
+import { requireStructuredTripPersonCreator } from "./localTripPersonRepository";
 
 export type TripPreparationSetup = {
   context: AccountRequestContext;
@@ -116,8 +116,8 @@ export function createTripPreparationSetupRepository(
                     context.tripId,
                   ));
                 const offlineCreator = actor.role === "owner" &&
-                  currentPerson.connection === undefined
-                  ? await requirePendingStructuredTripPersonCreator(database, context, account)
+                  currentPerson.participation?.isParticipating !== false
+                  ? await requireStructuredTripPersonCreator(database, context, account)
                       .catch(() => null)
                   : null;
                 result.members = {
@@ -146,7 +146,7 @@ export function createTripPreparationSetupRepository(
         return result;
       });
       if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE" ||
-          setup.members.canManageLinkedMembers) return setup;
+          setup.members.canManageLinkedMembers || setup.members.canAddTravelersOffline) return setup;
 
       const members = { ...setup.members };
       delete members.canManageTravelers;

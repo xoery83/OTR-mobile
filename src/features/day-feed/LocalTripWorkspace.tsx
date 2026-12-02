@@ -1221,8 +1221,11 @@ function LocalTripContent({
       },
     ]);
   }, [generation, itemStart, saving, onBackToTrips]);
+  const allowsOfflinePeople = !!setup && setup.context.tripId === tripId &&
+    setup.context.generation === generation && setup.members.state === "AVAILABLE" &&
+    setup.members.canAddTravelersOffline === true;
   const peopleAuthoringContext =
-    guest === false &&
+    guest === false && !allowsOfflinePeople &&
     selected?.serverId === selected?.id &&
     selected?.syncFormatVersion === 2 &&
     setup?.context.tripId === selected.id &&
@@ -1297,8 +1300,6 @@ function LocalTripContent({
           : prior,
       );
   }, [generation, guestPeopleContext]);
-  const allowsOfflinePeople = setup?.members.state === "AVAILABLE" &&
-    setup.members.canAddTravelersOffline === true;
   const needsServerPeople = guest === false && !peopleAuthoringContext &&
     (allowsOfflinePeople || (serverParentPeopleEnabled && (!selected || selected.serverId === selected.id)));
   const { onAddTraveler: addServerTraveler } = useServerParentTripPeople({
