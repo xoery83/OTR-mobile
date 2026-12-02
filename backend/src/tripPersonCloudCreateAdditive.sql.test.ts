@@ -101,9 +101,18 @@ it.skipIf(!modulePath || !owningEvidence)(
       `);
       const act = () => db.exec("SET SESSION AUTHORIZATION otr_trip_person_command_gateway");
       const admin = () => db.exec("SET SESSION AUTHORIZATION postgres");
+      let onRollback: (() => Promise<void>) | undefined;
       const port = createTripPersonCloudCreatePgPort({
         withLease: async (work) => work({
-          query: (sql, parameters) => db.query(sql, parameters ? [...parameters] : []),
+          async query(sql, parameters) {
+            const result = await db.query(sql, parameters ? [...parameters] : []);
+            if (sql === "ROLLBACK" && onRollback) {
+              const changeGrant = onRollback;
+              onRollback = undefined;
+              await changeGrant();
+            }
+            return result;
+          },
           retire() {},
         }),
       }, { existingOwnerV2: true });
@@ -218,13 +227,25 @@ it.skipIf(!modulePath || !owningEvidence)(
         .rejects.toMatchObject({ status: 503, code: "PERSON_CREATE_V3_CLOSED" });
       await admin();
       expect((await db.query("SELECT count(*) n FROM public.trip_person_create_receipts")).rows[0].n).toBe(5);
-      await db.exec(`GRANT EXECUTE ON FUNCTION ${signature} TO otr_trip_person_command_gateway`);
       await act();
+      const toggleGrant = (enabled: boolean) => async () => {
+        await admin();
+        await db.exec(enabled
+          ? `GRANT EXECUTE ON FUNCTION ${signature} TO otr_trip_person_command_gateway`
+          : `REVOKE EXECUTE ON FUNCTION ${signature} FROM otr_trip_person_command_gateway`);
+        await act();
+      };
+      onRollback = toggleGrant(true);
+      await expect(port.additive!.create(owner, pending))
+        .rejects.toMatchObject({ status: 503, code: "PERSON_CREATE_V3_CLOSED" });
       await expect(port.additive!.available()).resolves.toBe(true);
       const resumed = await port.additive!.create(owner, pending);
       await expect(port.additive!.receipt(owner, trip, pending.operationId)).resolves.toEqual(resumed);
+      onRollback = toggleGrant(false);
       await expect(port.additive!.create(member, { ...request(), version: 3 as const }))
         .rejects.toMatchObject({ status: 403, code: "PERSON_CREATE_FORBIDDEN" });
+      await expect(port.additive!.available()).resolves.toBe(false);
+      await expect(port.additive!.receipt(owner, trip, pending.operationId)).resolves.toEqual(resumed);
     } finally {
       await db.close();
     }

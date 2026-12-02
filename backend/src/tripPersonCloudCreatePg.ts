@@ -106,22 +106,17 @@ function createAdditivePersonPort(connection: CorePgConnection): NonNullable<Tri
             lease.retire();
             throw new PersonCloudCreateError(503, "PERSON_CREATE_UNAVAILABLE");
           }
-          if (request && (error as { code?: string })?.code === "42501") {
-            // A withdrawn create grant closes dispatch while the original
-            // result function remains available. With the grant present,
-            // keep the owning function's account and Trip denial.
-            const capability = await lease.query(
-              "SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE AS available",
-              [additiveCommandSignature],
-            );
-            if (capability.rows[0]?.available === false)
-              throw new PersonCloudCreateError(503, "PERSON_CREATE_V3_CLOSED");
-          }
           throw error;
         }
       });
     } catch (error) {
-      const code = (error as { code?: string })?.code;
+      const failure = error as { code?: string; message?: string };
+      const code = failure?.code;
+      // The owning function raises this literal for actor or Trip denial.
+      // Other create privilege failures are retryable. A later ACL read
+      // could observe a different grant during a pause or resume.
+      if (request && code === "42501" && failure.message !== "PERSON_CREATE_FORBIDDEN")
+        throw new PersonCloudCreateError(503, "PERSON_CREATE_V3_CLOSED");
       if (code === "PCA01") throw new PersonCloudCreateError(409, "PERSON_CREATE_EPOCH_CHANGED");
       if (code === "PCA02") throw new PersonCloudCreateError(409, "PERSON_CREATE_OPERATION_REUSED");
       if (code === "PCA03") throw new PersonCloudCreateError(409, "PERSON_CREATE_IDENTITY_EXISTS");
