@@ -424,7 +424,7 @@ export function createManualItemRepository(
     if (state.guestRestoreScope) await assertGuestRestore(state.guestRestoreScope);
     return result;
   }
-  async function current(context: AccountRequestContext) {
+  async function current(context: AccountRequestContext, editingItemId?: string) {
     const accepted = await core.readAcceptedSnapshotWithinTransaction(context);
     const snapshot = await readLocalManualSnapshotWithinTransaction(
       database,
@@ -434,7 +434,11 @@ export function createManualItemRepository(
       accepted,
     );
     if (!snapshot) throw new Error("MANUAL_PLAN_UNAVAILABLE");
-    return snapshot;
+    return {
+      ...snapshot,
+      hasAcceptedEditedItem: !!editingItemId &&
+        !!accepted?.graph.itinerary_events.some(({ id }) => id === editingItemId),
+    };
   }
   async function open(
     tripId: string,
@@ -461,7 +465,7 @@ export function createManualItemRepository(
       const recoveredDraft = recovery?.readAdopted ? await recovery.readAdopted() : recovery?.snapshot;
       let draft!: ManualItemDraft;
       await database.withTransactionAsync(async () => {
-        const snapshot = await current(context);
+        const snapshot = await current(context, itemId);
         if (recovery && !recovery.guestScope && !snapshot.cert)
           throw Error("ADOPTED_EDITOR_DRAFT_TARGET_UNVERIFIED");
         if (
@@ -472,7 +476,8 @@ export function createManualItemRepository(
         )
           throw Error("GUEST_P1_RESTORE_ITEM_EXISTS");
         const row = itemId ? editable(snapshot, itemId, context.accountId, family) : null;
-        if (itemId && family === "P3") assertStayEditHasOrdinaryBase(snapshot, itemId);
+        if (itemId && family === "P3" && snapshot.hasAcceptedEditedItem)
+          assertStayEditHasOrdinaryBase(snapshot, itemId);
         // Exact receipted Create provenance is retained independently from accepted facts.
         if (
           row &&
@@ -768,7 +773,7 @@ export function createManualItemRepository(
         throw new Error("MANUAL_PLAN_DRAFT_FROZEN");
       return core.commitManualBatch(state.context, async () => {
         if (state.checkAdoptedDraft) await state.checkAdoptedDraft();
-        const snapshot = await current(state.context);
+        const snapshot = await current(state.context, draft.itemId);
         // First normal Accepted read may replace LOCAL_CREATOR's presentation envelope.
         // Permit only that transition, with identical business graph/operations and Person
         // binding. The commands below are still validated by the current Accepted actor.
@@ -831,7 +836,8 @@ export function createManualItemRepository(
             : null;
         if (row && row.semantic_revision !== state.revision)
           throw new Error("MANUAL_PLAN_CONFLICT");
-        if (row && family === "P3") assertStayEditHasOrdinaryBase(snapshot, draft.itemId);
+        if (row && family === "P3" && snapshot.hasAcceptedEditedItem)
+          assertStayEditHasOrdinaryBase(snapshot, draft.itemId);
         // Another Item syncing does not change this draft's facts or authorization.
         const unchangedDraft =
           !state.attempt &&
@@ -861,7 +867,8 @@ export function createManualItemRepository(
             );
             if (command) instructionCommands.push(command);
           }
-          if (instructionCommands.length && snapshot.predictedIds.has(draft.itemId))
+          if (instructionCommands.length && snapshot.hasAcceptedEditedItem &&
+              snapshot.predictedIds.has(draft.itemId))
             throw new Error("MANUAL_STAY_INSTRUCTION_STALE");
         }
         const payloads: {
