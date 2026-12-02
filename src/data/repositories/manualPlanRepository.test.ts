@@ -2270,6 +2270,35 @@ it.each(["P1", "P3", "P4"] as const)("fresh accepted %s keeps successive same-it
   expect((await makeRepo().read(f.tripId, f.itemId, f.revision + 3)).fields.title).toBe("Third local title");
 });
 
+it.each(["HEADER_THEN_NOTE", "MIXED_THEN_HEADER"] as const)(
+  "keeps a P3 instruction and a separate pending Header save on their owning bases (%s)",
+  async (sequence) => {
+    const f = await acceptedPlanFixture(false, false, "P3", true);
+    forgetSyntheticItemHistory(f);
+    const repo = createManualStayRepository(f.coreDatabase, f.identity, f.core);
+    const original = await repo.read(f.tripId, f.itemId, f.revision);
+    const initial = await repo.save(original, { ...original.fields, title: "Pending Stay title",
+      ...(sequence === "MIXED_THEN_HEADER" ? { checkInInstruction: "Use the keypad" } : {}) });
+    const context = await f.core.captureContext(f.tripId);
+    expect((await f.core.pending(context)).map((p) => p.command.command)).toEqual(
+      sequence === "MIXED_THEN_HEADER" ? ["SET_ITEM_TEXT", "APPEND_INSTRUCTION"] : ["SET_ITEM_TEXT"],
+    );
+    const readQueue = () => initial.operationIds.map((id) =>
+      f.sql.prepare("SELECT * FROM sync_operations WHERE id=?").get(id));
+    const retained = readQueue();
+    f.reopenDatabase();
+    if (sequence === "MIXED_THEN_HEADER") {
+      await expect(repo.read(f.tripId, f.itemId)).rejects.toThrow("MANUAL_STAY_INSTRUCTION_STALE");
+    } else {
+      const next = await repo.read(f.tripId, f.itemId, f.revision + 1);
+      await expect(repo.save(next, { ...next.fields, checkInInstruction: "Use the keypad" }))
+        .rejects.toThrow("MANUAL_STAY_INSTRUCTION_STALE");
+    }
+    expect(readQueue()).toEqual(retained);
+    expect(await f.core.pending(context)).toHaveLength(initial.operationIds.length);
+  },
+);
+
 it.each(["BEFORE_POST", "AFTER_POST"] as const)(
   "cold Core recovery preserves the original operation after interruption %s",
   async (phase) => {

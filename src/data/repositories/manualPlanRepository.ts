@@ -347,6 +347,12 @@ function editable(
     throw new Error("MANUAL_PLAN_UNAVAILABLE");
   return row;
 }
+
+function assertStayEditHasOrdinaryBase(snapshot: Snapshot, itemId: string) {
+  if (snapshot.predictedIds.has(itemId) && !snapshot.predictedManualItemOperationIds.has(itemId))
+    throw new Error("MANUAL_STAY_INSTRUCTION_STALE");
+}
+
 const authoredBoundary = (
   date: string | null,
   time: string | null,
@@ -466,6 +472,7 @@ export function createManualItemRepository(
         )
           throw Error("GUEST_P1_RESTORE_ITEM_EXISTS");
         const row = itemId ? editable(snapshot, itemId, context.accountId, family) : null;
+        if (itemId && family === "P3") assertStayEditHasOrdinaryBase(snapshot, itemId);
         // Exact receipted Create provenance is retained independently from accepted facts.
         if (
           row &&
@@ -824,6 +831,7 @@ export function createManualItemRepository(
             : null;
         if (row && row.semantic_revision !== state.revision)
           throw new Error("MANUAL_PLAN_CONFLICT");
+        if (row && family === "P3") assertStayEditHasOrdinaryBase(snapshot, draft.itemId);
         // Another Item syncing does not change this draft's facts or authorization.
         const unchangedDraft =
           !state.attempt &&
@@ -853,6 +861,8 @@ export function createManualItemRepository(
             );
             if (command) instructionCommands.push(command);
           }
+          if (instructionCommands.length && snapshot.predictedIds.has(draft.itemId))
+            throw new Error("MANUAL_STAY_INSTRUCTION_STALE");
         }
         const payloads: {
           command: string;
