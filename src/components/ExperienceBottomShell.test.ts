@@ -36,7 +36,7 @@ const state = vi.hoisted(() => ({
   reduced: false,
   refCalls: 0,
   activePath: "",
-  quickAddOwnerRef: { current: null as { key: string; scope: string } | null },
+  quickAddOwnerRef: { current: null as { target: symbol; scope: string; tripId: string } | null },
   hostedStartTripRef: { current: undefined as string | undefined },
   pendingManualCreateRef: { current: null as { routeKey: string; generation: number } | null },
   currentRouteKey: "trips",
@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   effectCleanup: null as null | (() => void),
   reportHeight: vi.fn(),
   signal: null as number | null,
+  isTripRetired: vi.fn(() => false),
   quickActions: null as null | {
     tripId: string;
     generation: number;
@@ -140,6 +141,7 @@ vi.mock("@/features/day-feed/TripViewContext", () => ({
     workingTrip: state.workingTrip,
     resume: state.resume,
     quickActions: state.quickActions,
+    isTripRetired: state.isTripRetired,
     dayShellChrome: state.dayShellChrome,
   }),
 }));
@@ -848,6 +850,20 @@ it.each([false, true])(
   },
 );
 
+it("requires a matching current Trip for Quick Add on direct Home", () => {
+  state.params = { tripId: "a", view: "home" };
+  const home = () => JSON.stringify(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }));
+  expect(home()).not.toContain("TripQuickAddMenu");
+
+  state.workingTrip = { tripId: "b", generation: 1 };
+  expect(home()).not.toContain("TripQuickAddMenu");
+
+  state.workingTrip = { tripId: "a", generation: 1 };
+  expect(home()).toContain("TripQuickAddMenu");
+  state.workingTrip = null;
+  expect(home()).not.toContain("TripQuickAddMenu");
+});
+
 it("retains the original Quick Add lease through its sheet and rejects a same-generation Trip change", () => {
   const findQuickAdd = (node: ReactNode): ReactElement<any> | null => {
     if (!isValidElement(node)) return null;
@@ -922,4 +938,55 @@ it("stages a hosted start chooser and launches Create only from the exact restor
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("explicit Day route switch cannot use previous Trip's quick actions", () => {
+  state.params = { tripId: "b", view: "day" };
+  state.view = { tripId: "a", generation: 1, date: "2026-10-26", zone: null };
+  state.workingTrip = { tripId: "b", generation: 1 };
+  state.quickActions = { tripId: "a", generation: 1, chooseDay: vi.fn() };
+  expect(JSON.stringify(ExperienceBottomShell({ visible: true, pathname: "/trip-day" })))
+    .not.toContain("TripQuickAddMenu");
+});
+
+it("an explicit route change revokes old Quick Add even before working Trip changes", () => {
+  const findQuickAdd = (node: ReactNode): ReactElement<any> | null => {
+    if (!isValidElement(node)) return null;
+    const element = node as ReactElement<any>;
+    return element.type === "TripQuickAddMenu"
+      ? element
+      : Children.toArray(element.props.children).map(findQuickAdd).find(Boolean) ?? null;
+  };
+  state.params = { tripId: "a", view: "home" };
+  state.workingTrip = { tripId: "a", generation: 1 };
+  state.activePath = "/trip-home";
+  const launch = findQuickAdd(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }))!;
+  expect(launch.props.canOpenCapture()).toBe(true);
+  state.activePath = "/import-plans/quick-add";
+  state.params = { tripId: "b", view: "home" };
+  ExperienceBottomShell({ visible: true, pathname: "/trip-home" });
+  expect(launch.props.canOpenCapture()).toBe(false);
+});
+
+it("discards old Quick Add callback across same-generation Trip ABA", () => {
+  const walk = (node: ReactNode): ReactElement<any> | null => {
+    if (!isValidElement(node)) return null;
+    const element = node as ReactElement<any>;
+    return element.type === "TripQuickAddMenu"
+      ? element
+      : Children.toArray(element.props.children).map(walk).find(Boolean) ?? null;
+  };
+  const render = (tripId: string) => {
+    state.params = { tripId, view: "home" };
+    state.workingTrip = { tripId, generation: 1 };
+    state.activePath = "/trip-home";
+    return walk(ExperienceBottomShell({ visible: true, pathname: "/trip-home" }))!;
+  };
+  const original = render("a");
+  expect(original.props.canOpenCapture()).toBe(true);
+  render("b");
+  expect(original.props.canOpenCapture()).toBe(false);
+  const reopened = render("a");
+  expect(reopened.props.canOpenCapture()).toBe(true);
+  expect(original.props.canOpenCapture()).toBe(false);
 });

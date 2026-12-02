@@ -232,6 +232,8 @@ function TripContent({
     resumeView,
     select,
     switchTrip,
+    retireTrip,
+    confirmTripAccess,
     entry,
     saveReading,
     enterHeader,
@@ -454,10 +456,12 @@ function TripContent({
           navigation.isFocused() &&
           result.observed?.sourceStatus === "CURRENTLY_MATCHES_SOURCE" &&
           result.observed.projection.tripId === requested &&
-          result.scope.generation === captured &&
-          (workingViewTripId !== requested || workingViewGeneration !== captured)
-        )
-          switchTrip(requested, captured);
+          result.scope.generation === captured
+        ) {
+          confirmTripAccess(requested, captured);
+          if (workingViewTripId !== requested || workingViewGeneration !== captured)
+            switchTrip(requested, captured);
+        }
         // The qualified Day read must not wait for the optional Home summary.
         setTrip(result);
         setAccessLoss(null);
@@ -510,6 +514,7 @@ function TripContent({
     } catch (error) {
       if (getAccountGeneration() === captured && ticket === request.current) {
         if (requested && error instanceof Error && error.message === "CORE_ACCESS_REVOKED") {
+          retireTrip(requested, captured);
           setAccessLoss({ tripId: requested, generation: captured });
           setDayTripFacts(null);
           setHomeSnapshot(null);
@@ -531,6 +536,8 @@ function TripContent({
     workingViewTripId,
     workingViewGeneration,
     switchTrip,
+    retireTrip,
+    confirmTripAccess,
     knownTrip,
     navigation,
   ]);
