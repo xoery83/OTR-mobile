@@ -32,6 +32,10 @@ vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 const sync = vi.hoisted(() => ({
   callback: undefined as undefined | ((event: {accountId: string; generation: number; journeyIds: string[]}) => void),
   read: vi.fn(),
+  readTravelerAuthority: vi.fn(),
+}));
+vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
+  readExistingTravelerAuthority: sync.readTravelerAuthority,
 }));
 vi.mock("@/data/operations/ledgerActivity", () => ({
   subscribeLedgerOperationalSyncCompletion: (callback: typeof sync.callback) => {
@@ -468,7 +472,7 @@ it.each([true, undefined] as const)("uses the cached management permission for t
   else expect(invite).not.toHaveBeenCalled();
 });
 
-it("refreshes open People actions from SQLite only for synchronization of this account and Trip", async () => {
+it("refreshes open People actions only for synchronization of this account and Trip", async () => {
   const f = fixture();
   const trip = await f.repo.createTrip(create());
   const tripId = trip.id, accountId = f.originalAccount, generation = getAccountGeneration();
@@ -492,4 +496,35 @@ it("refreshes open People actions from SQLite only for synchronization of this a
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledOnce());
   expect(onSetup.mock.calls[0][0].members).not.toHaveProperty("canManageTravelers");
   sync.read.mockReset();
+});
+
+it("updates open People actions from current Core management authority without granting Owner actions", async () => {
+  const f = fixture();
+  const trip = await f.repo.createTrip(create());
+  const tripId = trip.id, accountId = f.originalAccount, generation = getAccountGeneration();
+  const onSetup = vi.fn();
+  const { readInitializedDatabase } = await import("@/data/db/database");
+  const { requireActiveUserId } = await import("@/data/auth/authRepository");
+  vi.mocked(requireActiveUserId).mockResolvedValue(accountId);
+  vi.mocked(readInitializedDatabase).mockResolvedValue(f.database as never);
+  f.sql.prepare("UPDATE ledger_members SET status='linked' WHERE journey_id=?").run(tripId);
+  f.sql.prepare("UPDATE ledger_actor_context SET role='group_member' WHERE user_id=? AND journey_id=?")
+    .run(accountId, tripId);
+  const before = await f.setup.read(tripId);
+  expect(before.members).not.toHaveProperty("canManageTravelers");
+  const self = before.members.state === "AVAILABLE"
+    ? before.members.people.find(person => person.isCurrentActor)
+    : null;
+  expect(self).toBeDefined();
+  sync.readTravelerAuthority
+    .mockResolvedValueOnce({ personId: self!.personId })
+    .mockRejectedValueOnce(Error("PERSON_CREATE_FORBIDDEN"));
+  TripMembersSheet({ visible: true, tripId, accountId, members: before.members, onSetup, onClose: vi.fn() });
+  await vi.waitFor(() => expect(onSetup).toHaveBeenCalledOnce());
+  const organizer = onSetup.mock.calls[0][0] as TripPreparationSetup;
+  expect(organizer.members).toHaveProperty("canManageTravelers", true);
+  expect(organizer.members).not.toHaveProperty("canManageLinkedMembers");
+  sync.callback?.({ accountId, journeyIds: [tripId], generation });
+  await vi.waitFor(() => expect(onSetup).toHaveBeenCalledTimes(2));
+  expect(onSetup.mock.calls[1][0].members).not.toHaveProperty("canManageTravelers");
 });

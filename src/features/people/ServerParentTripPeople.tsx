@@ -17,7 +17,7 @@ import type { AddTravelerInput } from "./AddTravelerSheet";
 const sameContext = (a: AccountRequestContext, b: AccountRequestContext) =>
   a.accountId === b.accountId && a.tripId === b.tripId && a.generation === b.generation;
 
-// Button availability uses the account-scoped roster already read from SQLite.
+// Button availability follows the scoped People setup. Save obtains current authority.
 export function useServerParentTripPeople({
   tripId,
   generation,
