@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { hasCaptureFileLease, pickLeasedCaptureFiles } from "./captureFileLease";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
@@ -12,7 +13,7 @@ export const pickCaptureMaterial = async (
   if (!isCurrent()) return [];
   if (source === "files") {
     const localFirst = retainFiles ||
-      process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true";
+      isDevSyncTransport();
     if (!localFirst && hasCaptureFileLease())
       return (await pickLeasedCaptureFiles(isCurrent)) ?? [];
     const result = await DocumentPicker.getDocumentAsync({

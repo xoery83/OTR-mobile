@@ -120,7 +120,6 @@ beforeEach(() => {
   storage.unreadable.clear();
   storage.onRead = undefined;
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
-  vi.stubEnv("EXPO_PUBLIC_OTR_IMPORT_CONFIRM_BEFORE_SAVE", "");
 });
 
 function scopedFixture() {

@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { isUnsupportedUniversalInputMetadata } from "@/domain/capture/universalInputSupport";
 import { UniversalP1SourceReviewForm } from "./UniversalP1SourceReviewForm";
 import {
@@ -154,7 +155,7 @@ export function UniversalCaptureResults({
     );
   }
   if (state.localFirstSelected === null) {
-    if (!historical && process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true") {
+    if (!historical && isDevSyncTransport()) {
       return <ImportProgressSteps completed={1} paused={state.unavailable} />;
     }
     return (

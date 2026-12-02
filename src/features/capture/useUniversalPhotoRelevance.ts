@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { isPhotoImportMaterial, isV3PhotoImportMaterial } from "@/domain/capture/photoImportRelevance";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
@@ -76,7 +77,7 @@ export function useUniversalPhotoRelevance(
     visible = isCurrent();
   const eligible =
     (isPhotoImportMaterial(input) ||
-      (process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED === "true" && isV3PhotoImportMaterial(input))) &&
+      (isDevSyncTransport() && isV3PhotoImportMaterial(input))) &&
     input.state === "ACCEPTED" &&
     !!input.captureId &&
     !!input.payloadId;

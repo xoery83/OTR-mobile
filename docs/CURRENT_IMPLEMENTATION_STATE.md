@@ -18,6 +18,9 @@ the Shared DEV transport and host. It no longer depends on a build-time
 rollout flag. Explicit historical QA scopes keep their narrow replay rules.
 The normal worker still requires the current authenticated Account, owning
 permissions and original receipts.
+The ordinary Shared DEV build also uses capability-selected local-first
+Import, Form Assist and confirmation before save without separate build
+flags. Historical recovery retains its original identifiers and contracts.
 
 ## Universal and Form Assist structured suggestions · 2 December 2026 NZDT
 

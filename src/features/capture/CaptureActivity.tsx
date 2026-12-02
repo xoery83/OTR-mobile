@@ -1,3 +1,4 @@
+import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { ImportActivityList, type ActivityDirectory } from "./ImportActivityList";
 import type { V3ActivityProgress } from "@/data/operations/universalActivityReader";
 import type { UniversalTaskActivity } from "@/data/api/universalImportContracts";
@@ -353,19 +354,19 @@ export function CaptureActivityList({
               {t(`capture.activityStatus.${v3Activities[job.batch.batchId].state}`)}
             </Text>
           ) : null}
-          {process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED !== "true" &&
+          {!isDevSyncTransport() &&
           captureProcessingSummary(job) ? (
             <Text style={styles.secondary}>
               {t(`capture.processing.${captureProcessingSummary(job)!}`)}
             </Text>
           ) : null}
-          {process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED !== "true" &&
+          {!isDevSyncTransport() &&
           captureLocalInterpretationSummary(job) ? (
             <Text style={styles.secondary}>
               {t(`capture.processing.${captureLocalInterpretationSummary(job)!}`)}
             </Text>
           ) : null}
-          {process.env.EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED !== "true" &&
+          {!isDevSyncTransport() &&
           job.allInputsAccepted &&
           job.inputs?.every((item) =>
             job.processingEvents?.some(

@@ -354,7 +354,7 @@ it("existing Updates callers without V3 observations keep their original lightwe
   adapter.context.mockImplementation(f.context);
   adapter.capability.mockClear();
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   try {
     await readDefaultUniversalActivities(f.jobs, () => true);
     expect(adapter.context).toHaveBeenCalledTimes(2);
@@ -397,7 +397,7 @@ it.each([undefined, "false", "true"])(
       existing: { state: "REVIEW_READY", taskId: "original-task", candidates: [] },
     });
     vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", flag);
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", flag === "true" ? "dev" : "fake");
     try {
       await readDefaultUniversalActivities(
         [f.jobs[0]],
@@ -433,7 +433,7 @@ it.each([404, 401, 403, 503])(
     if (status === 404) adapter.capability.mockResolvedValue({localFirst: false, existing: null});
     else adapter.capability.mockRejectedValue(new ApiClientError("unavailable", "http", status, "NOT_FOUND"));
     vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
     try {
       await readDefaultUniversalActivities(
         [f.jobs[0]],
@@ -465,7 +465,7 @@ it.each([false, true])(
       );
     else adapter.capability.mockResolvedValue({ localFirst: false, existing: null });
     vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
     try {
       await readDefaultUniversalActivities(
         [f.jobs[0]],
@@ -521,7 +521,7 @@ it.each(["NOT_FOUND", "UNIVERSAL_V3_INTAKE_UNAVAILABLE", "AUTHORIZED_NO_V3", "AU
     }
     adapter.create.mockReturnValueOnce(real);
     vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://dev.example");
-    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "false");
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
     try {
       const observed = await readDefaultUniversalActivities(
         [f.jobs[0]],

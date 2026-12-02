@@ -981,7 +981,7 @@ it("shows a new V3 batch as waiting without requiring a manual Analyze button", 
 });
 
 it("shows an offline pause in the steps without exposing the legacy Analysis controls", () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_LOCAL_FIRST_ENABLED", "true");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const start = vi.fn(),
     recover = vi.fn();
   vi.mocked(useUniversalCapture).mockReturnValue({
