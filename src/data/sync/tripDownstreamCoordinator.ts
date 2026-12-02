@@ -40,7 +40,8 @@ export async function refreshCoreDownstream(
       readAccessLoss &&
       error instanceof ApiClientError &&
       error.kind === "http" &&
-      (error.status === 403 || error.status === 404)
+      // A closed collection capability can hide a revocation for an already cached Trip.
+      (error.status === 403 || error.status === 404 || (before && error.status === 503))
     ) {
       const loss = await readAccessLoss(context);
       if (loss.status === "ACCESS_REVOKED") return "ACCESS_REVOKED" as const;
