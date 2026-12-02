@@ -65,6 +65,7 @@ export async function readMeteredFormAdvice(
   draft: object,
   transport: V3Transport,
   assertCurrent: () => void,
+  options: { readOnly?: boolean } = {},
 ) {
   const originalMaterials = input.materials;
   input = formRequest.parse(input);
@@ -101,6 +102,7 @@ export async function readMeteredFormAdvice(
   if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
     return { state: status.state } as const;
   if (status?.state !== "REVIEW_READY") {
+    if (options.readOnly) return { state: "UNAVAILABLE" } as const;
     const capability = await transport.localFirstFormCapability(context, analysis, form);
     assertCurrent();
     if (!capability.available) return { state: "UNAVAILABLE" } as const;
@@ -199,6 +201,7 @@ export async function readMeteredFormAdvice(
 
 export async function requestMeteredFormAdvice(
   tripId: string, input: FormRequest, draft: object, signal: AbortSignal, assertCurrent: () => void,
+  options: { readOnly?: boolean } = {},
 ) {
   const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
   if (!baseUrl) return { state: "UNAVAILABLE" } as const;
@@ -209,5 +212,5 @@ export async function requestMeteredFormAdvice(
   const context = await captureAccountRequestContext(tripId, requireActiveUserId);
   return readMeteredFormAdvice(context, input, draft, createUniversalImportTransport(
     requireActiveUserId, { baseUrl, signal, assertCurrent },
-  ), assertCurrent);
+  ), assertCurrent, options);
 }

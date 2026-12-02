@@ -144,6 +144,25 @@ describe("metered ordinary form suggestions", () => {
     expect(t.startLocalFirst).not.toHaveBeenCalled();
   });
 
+  it.each([null, { state: "NEEDS_ACTION" as const }, { state: "WAITING_INPUT" as const, missingFiles: [randomUUID()] }])(
+    "does not stage when a status-only check returns %j",
+    async (status) => {
+      const { input, t } = fixture("P3");
+      const draft = { title: "Original draft" };
+      t.readLocalFirstExecution.mockResolvedValueOnce({ state: "PROCESSING", taskId })
+        .mockResolvedValueOnce(status);
+      await expect(readMeteredFormAdvice(context, input, draft, t, current))
+        .resolves.toEqual({ state: "PROCESSING" });
+      await expect(readMeteredFormAdvice(context, input, draft, t, current, { readOnly: true }))
+        .resolves.toEqual({ state: "UNAVAILABLE" });
+      expect(t.readLocalFirstExecution).toHaveBeenCalledTimes(2);
+      expect(t.readLocalFirstExecution.mock.calls[1]).toEqual(t.readLocalFirstExecution.mock.calls[0]);
+      expect(t.localFirstFormCapability).not.toHaveBeenCalled();
+      expect(t.startLocalFirst).not.toHaveBeenCalled();
+      expect(t.uploadLocalFirst).not.toHaveBeenCalled();
+    },
+  );
+
   it("recovers the ready suggestions if the final upload response is lost", async () => {
     const { input, t } = fixture("P3");
     t.uploadLocalFirst.mockImplementationOnce(async () => {

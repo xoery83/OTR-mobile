@@ -139,6 +139,7 @@ const fixture = (
   }
   return {
     ...actions, render, fields: () => fields,
+    editTitle(title: string) { fields = { ...fields, title }; },
     switchTarget(next: AiBinding) {
       binding = next;
       return render();
@@ -250,6 +251,24 @@ it("keeps the manual draft and leaves the next check explicit for an unconfirmed
   expect(editor.applied).not.toHaveBeenCalled();
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
   expect(runtime.requestFormAdvice).not.toHaveBeenCalled();
+  const [, original, draft] = runtime.requestMeteredFormAdvice.mock.calls[0];
+  editor.editTitle("Manually revised");
+  editor.render();
+  expect(runtime.actions.has("Analyze with AI")).toBe(false);
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce({ state: "UNAVAILABLE" });
+  press("Check processing status");
+  await vi.waitFor(() => expect(editor.render()).toContain("Suggestions are unavailable"));
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("Old suggestion"));
+  press("Check processing status");
+  await vi.waitFor(() => expect(editor.render()).toContain("The form changed"));
+  for (const args of runtime.requestMeteredFormAdvice.mock.calls.slice(1)) {
+    expect(args[1]).toBe(original);
+    expect(args[2]).toBe(draft);
+    expect(args[5]).toEqual({ readOnly: true });
+  }
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(3);
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.fields().title).toBe("Manually revised");
 });
 
 it("aborts an old analysis when the editor changes target and lets the new editor analyze", async () => {

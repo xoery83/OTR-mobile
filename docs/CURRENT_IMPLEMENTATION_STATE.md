@@ -89,6 +89,9 @@
   read confirms it and keeps the existing read-only recovery for UNKNOWN.
   Changing the Form Assist target closes the outgoing editor request and
   resets its transient inputs and suggestions before the new target opens.
+  In the open editor, a confirmed processing or unknown analysis offers a
+  status-only check of the retained request and draft. An unavailable
+  status check cannot stage or upload, and a response cannot fill edited fields.
 - An installed V3 capability that reports closed admission keeps registered
   imports on their original Batch. The legacy reader can reopen an
   already-bound Task or use its owning resume endpoint. It cannot prepare
