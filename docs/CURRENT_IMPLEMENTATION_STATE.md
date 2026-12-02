@@ -12,6 +12,12 @@
   in the cited source. English and French labels and full-width digits
   remain supported. Conflicting, signed, split or unverifiable quantities
   are omitted while the ticket label and linked item are retained.
+- R23 requires a normalized date to match the exact year, month and day
+  when its citation is an explicit year-first numeric date. Matching
+  hyphen, slash, dot and full-width spellings retain the ISO value.
+  A contradictory date is omitted without dropping independently cited
+  fields. Natural-language evidence and contextual year handling still
+  use the existing structured contract.
 
 - R08: the original Shared DEV revocation is independently verified at
   access revision 7. The same Native recipient retained that marker through

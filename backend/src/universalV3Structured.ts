@@ -121,8 +121,12 @@ function supportsValue(
   if (format === "money") return false;
   if (format === "date") {
     if (!civilDate.safeParse(value).success) return false;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(quote)) return !dateBasis && quote === value;
     const normalizedQuote = quote.normalize("NFKC");
+    const numericDate = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(normalizedQuote);
+    if (numericDate) {
+      const [, year, , month, day] = numericDate;
+      return !dateBasis && value === `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+    }
     // A contextual date is only safe when the quotation has no year-shaped
     // sequence. This checks evidence shape without interpreting its words.
     if (dateBasis && /\p{Nd}{4}|[\p{Ideographic}\u3007]{4}/u.test(normalizedQuote)) return false;

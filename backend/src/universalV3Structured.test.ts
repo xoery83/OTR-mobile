@@ -262,6 +262,37 @@ it.each(["2025年12月3日", "２０２５年12月3日", "二〇二五年12月3�
   },
 );
 
+it.each([
+  ["2026-12-03", "2026-12-03", true],
+  ["2026/12/3", "2026-12-03", true],
+  ["2026/12/3", "2026-12-30", false],
+  ["2026.12.3", "2026-12-03", true],
+  ["2026.12.3", "2026-03-12", false],
+  ["２０２６／１２／０３", "2026-12-03", true],
+  ["２０２６／１２／０３", "2026-12-04", false],
+  ["2026/02/29", "2026-02-28", false],
+  ["2028-2-29", "2028-02-29", true],
+  ["2026/12/03", "2026-12-03", false, "TRIP_YEAR"],
+  ["3 décembre 2026", "2026-12-03", true],
+] as const)("checks explicit year-first numeric date %j against %j", (quote, date, accepted, dateBasis?) => {
+  const bytes = Buffer.from(`Museum visit\n${quote}\n`);
+  const source = { ...sources[0], bytes, sha256: sha(bytes) };
+  const inline = universalV3Manifest.parse({
+    ...manifest, files: [{ ...manifest.files[0], length: bytes.length, sha256: source.sha256 }],
+  });
+  const publication = projectUniversalV3Structured({
+    items: [{ token: "museum", kind: "P1", subtype: "ACTIVITY", fields: [
+      fact("activity.name", "Museum visit", "Museum visit"),
+      { ...fact("activity.date", date, quote), ...(dateBasis && { dateBasis }) },
+    ] }],
+    bookings: [],
+    tickets: [],
+  }, inline, [source], { startDate: "2026-12-01", endDate: "2026-12-05" });
+  expect(publication.items.map(({ fields }) => fields)).toEqual([
+    { "activity.name": "Museum visit", ...(accepted ? { "activity.date": date } : {}) },
+  ]);
+});
+
 it("accepts the multilingual date and time suggestions with literal evidence and omits competing aliases", () => {
   const bytes = Buffer.from("接闺女，12月3日，下午4点。\n12月3日午後5時\n4 janvier à 18 heures\n");
   const source = { ...sources[0], bytes, sha256: sha(bytes) };
