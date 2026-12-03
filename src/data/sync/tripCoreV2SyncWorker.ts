@@ -9,6 +9,7 @@ import {
 } from "./syncOperationRepository";
 import {
   coreCapabilitiesSchema,
+  isNormalManualCreate,
   validateCoreCommand,
 } from "../../domain/trip/tripCoreV2Commands";
 import { parseCoreJson } from "../../domain/trip/tripCoreV2Json";
@@ -174,14 +175,24 @@ export function createCoreV2SyncWorker(
           )) ||
           command.command === "CREATE_SPARSE_FLIGHT") &&
         command.admission.mode === "REVIEWED_SOURCE";
-      let result = await corePhase("CORE_RECEIPT_READ", () =>
-        transport.receipt(context, operation.id),
-      );
-      await assertAccountRequestContext(context, getAccountId);
-      const correction = command.command === "CORRECT_INSTRUCTION" &&
-        command.target.kind === "INSTRUCTION" && command.admission.mode === "MANUAL";
+      const correction = command.command === "CORRECT_INSTRUCTION" && command.target.kind === "INSTRUCTION" && command.admission.mode === "MANUAL";
       let outcomeUnknown = operation.failureCategory === "UNKNOWN" ||
         (!correction && intent.state === "IN_FLIGHT");
+      // The queue claimed this exact pre-attempt snapshot. A previously claimed
+      // row keeps lastAttemptAt even if interruption left its attempt count at zero.
+      const firstManualCreate =
+        isNormalManualCreate(command) &&
+        !!operation.claimOwner &&
+        operation.status === "PENDING" &&
+        operation.attemptCount === 0 &&
+        operation.lastAttemptAt === null &&
+        operation.failureCategory === null &&
+        intent.reconciled_revision === null &&
+        (intent.state === "BLOCKED" || intent.state === "PENDING");
+      let result = firstManualCreate
+        ? null
+        : await corePhase("CORE_RECEIPT_READ", () => transport.receipt(context, operation.id));
+      await assertAccountRequestContext(context, getAccountId);
       if (!result && operation.dependencyOperationId) {
         if (outcomeUnknown) throw Error("CORE_OUTCOME_UNKNOWN");
         if (!(await repository.hasAcceptedQueueDependency(context, command, operation.dependencyOperationId)))
