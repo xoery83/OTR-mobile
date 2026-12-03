@@ -1,3 +1,4 @@
+import { notifyTripInvitationReadback } from "../sync/tripInvitationReadback";
 import { hasAcceptedCoreQueueDependency } from "./tripCoreQueueDependency";
 import { createUuid } from "../../domain/localId";
 import { localImportDocumentId } from "../../domain/trip/universalImportIdentity";
@@ -2687,12 +2688,17 @@ export function createTripCoreV2Repository(
           accessRevision,
         );
         await database.runAsync(
+          "DELETE FROM trip_invitation_sharing_cache WHERE account_id=? AND trip_id=?",
+          ctx.accountId,
+          ctx.tripId,
+        );
+        await database.runAsync(
           "UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status<>'COMPLETED'",
           ctx.accountId,
           ctx.tripId,
         );
       });
-    });
+    }, () => notifyTripInvitationReadback(ctx));
   }
   async function projection(
     ctx: AccountRequestContext,

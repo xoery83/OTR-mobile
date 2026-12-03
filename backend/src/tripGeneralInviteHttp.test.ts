@@ -65,3 +65,28 @@ it("distinguishes a valid close failure from recovery without exposing request o
   expect(JSON.stringify(observe.mock.calls)).not.toContain(marker);
   expect(JSON.stringify(observe.mock.calls)).not.toContain(close.operationId);
 });
+
+
+it("only delivers a current private snapshot to its authenticated Account and Trip", async () => {
+  const f = fixture(), marker = "synthetic-private-token";
+  const state = { accountId: f.user.id, tripId: f.tripId, inviteId: randomUUID(), issueOperationId: randomUUID(),
+    status: "OPEN" as const, revision: 2, expiresAt: null, maxUses: null, token: marker };
+  const current = vi.fn<NonNullable<GeneralInviteAuthority["current"]>>(async () => state);
+  const port = { ...f.port, current }, observe = vi.fn();
+  const get = () => new Request(`https://unit.test/v2/trips/${f.tripId}/general-invite-operations/delivery`);
+  const result = await tripGeneralInviteBoundary(get(), f.user, port, observe);
+  expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await result.json()).toEqual(state);
+  expect(current).toHaveBeenCalledExactlyOnceWith({ actorAccountId: f.user.id, tripId: f.tripId });
+  expect(observe).toHaveBeenCalledExactlyOnceWith({ action: "current" });
+  expect(f.port.issue).not.toHaveBeenCalled();
+  expect(f.port.delivery).not.toHaveBeenCalled();
+  current.mockResolvedValueOnce({ ...state, accountId: randomUUID() });
+  const foreign = await tripGeneralInviteBoundary(get(), f.user, port);
+  expect(foreign.status).toBe(503);
+  expect(await foreign.text()).not.toContain(marker);
+  current.mockRejectedValueOnce(Object.assign(Error(marker), { code: "42501" }));
+  const denied = await tripGeneralInviteBoundary(get(), f.user, port);
+  expect(denied.status).toBe(403);
+  expect(await denied.text()).not.toContain(marker);
+});

@@ -46,8 +46,10 @@ export default function TripInvitationLinkRoute() {
       const scope = await captureAccountRequestContext(tripId, requireAdoptedUserId);
       const ports = await readNativeDirectedInvitePorts();
       if (!active || !current()) return;
+      const stable = await ports.stableTripInvitation(scope);
+      if (!active || !current()) return;
       controller = createGeneralTripInvitationController(scope, {
-        account: ports.account, attempts: ports.attempts, delivery: ports.generalInviteDelivery,
+        account: ports.account, attempts: ports.attempts, delivery: ports.generalInviteDelivery, stable,
       });
       setLoaded({ tripId, invocation, controller });
       await controller.load();
@@ -68,15 +70,16 @@ export default function TripInvitationLinkRoute() {
 }
 
 function InvitationLinkContent({ controller, isCurrent }: { controller: Controller; isCurrent(): boolean }) {
-  const { phase, inviteId, expiresAt, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const { phase, inviteId, expiresAt, cached, cacheGeneration, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [qr, setQr] = useState<{
-    code: ReturnType<typeof encodeTripInvitationQr>; inviteId: string; expiresAt: number;
+    code: ReturnType<typeof encodeTripInvitationQr>; inviteId: string; issueOperationId?: string; expiresAt: number | null; cacheGeneration: number;
   } | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const presentation = useRef(0);
+  const openedFromCache = useRef(false);
   const retireQr = useCallback(() => {
     presentation.current++;
     setQr(null);
@@ -96,31 +99,43 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
     if (phase !== "BUSY" && phase !== "READY") retireQr();
   }), [controller, retireQr]);
   useEffect(() => {
-    if (!qr) return;
-    const timer = setTimeout(retireQr,
-      Math.max(0, Math.min(qr.expiresAt - Date.now(), 2_147_483_647)));
+    if (expiresAt === null) return;
+    const deadline = Date.parse(expiresAt);
+    let timer: ReturnType<typeof setTimeout>;
+    function watchExpiry() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) timer = setTimeout(watchExpiry, Math.min(remaining, 2_147_483_647));
+      else {
+        retireQr();
+        void controller.readCached();
+      }
+    }
+    timer = setTimeout(watchExpiry, Math.max(0, Math.min(deadline - Date.now(), 2_147_483_647)));
     return () => clearTimeout(timer);
-  }, [qr, retireQr]);
-  const openShareSheet = (url: string) => Share.share({ message: url });
+  }, [controller, expiresAt, retireQr]);
+  const openShareSheet = async (url: string, deadline: string | null) => {
+    if (canPresent() && (deadline === null || Date.parse(deadline) > Date.now()))
+      await Share.share({ message: url });
+  };
   function canPresent() {
     return isCurrent() && AppState.currentState === "active" &&
       getAccountGeneration() === controller.context.generation;
   }
-  const activeQr = (phase === "READY" || phase === "BUSY") && qr && qr.inviteId === inviteId &&
-    expiresAt && qr.expiresAt === Date.parse(expiresAt) &&
+  const activeQr = (phase === "READY" || phase === "BUSY") && qr && qr.inviteId === inviteId && qr.cacheGeneration === cacheGeneration &&
+    qr.expiresAt === (expiresAt === null ? null : Date.parse(expiresAt)) &&
     // The timer retires the code. This also covers rendering before a delayed timer fires.
     // eslint-disable-next-line react-hooks/purity
-    qr.expiresAt > Date.now() && generation === controller.context.generation ? qr : null;
+    (qr.expiresAt === null || qr.expiresAt > Date.now()) && generation === controller.context.generation ? qr : null;
 
   function requestQr(create: boolean) {
     if (!canPresent()) return;
     const ticket = presentation.current;
-    const show = async (url: string, deadline: string) => {
-      const currentInviteId = controller.getSnapshot().inviteId;
-      const expiry = Date.parse(deadline);
-      if (ticket !== presentation.current || !canPresent() || !currentInviteId || expiry <= Date.now()) return;
-      if (activeQr?.inviteId !== currentInviteId || activeQr.expiresAt !== expiry) {
-        setQr({ code: encodeTripInvitationQr(url), inviteId: currentInviteId, expiresAt: expiry });
+    const show = async (url: string, deadline: string | null, identity?: { inviteId: string; issueOperationId: string }) => {
+      const currentInviteId = identity?.inviteId ?? controller.getSnapshot().inviteId;
+      const expiry = deadline === null ? null : Date.parse(deadline);
+      if (ticket !== presentation.current || !canPresent() || !currentInviteId || (expiry !== null && expiry <= Date.now())) return;
+      if (activeQr?.inviteId !== currentInviteId || activeQr.expiresAt !== expiry || activeQr.issueOperationId !== identity?.issueOperationId) {
+        setQr({ code: encodeTripInvitationQr(url), inviteId: currentInviteId, issueOperationId: identity?.issueOperationId, expiresAt: expiry, cacheGeneration: controller.getSnapshot().cacheGeneration });
       }
       setShowQr(true);
     };
@@ -128,10 +143,18 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
     else void controller.share(canPresent, show);
   }
 
+  useEffect(() => {
+    if (!cached || phase !== "READY" || openedFromCache.current) return;
+    openedFromCache.current = true;
+    requestQr(false);
+    // This is a one-time opening of the already-cached invitation for this sheet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cached, phase]);
+
   function copyLink() {
     setCopied(false);
     void controller.share(canPresent, async (url, deadline) => {
-      if (!canPresent() || Date.parse(deadline) <= Date.now()) return;
+      if (!canPresent() || (deadline !== null && Date.parse(deadline) <= Date.now())) return;
       Clipboard.setString(url);
       setCopied(true);
     });
@@ -139,11 +162,15 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
 
   function saveQr(code: NonNullable<typeof activeQr>) {
     const ticket = presentation.current;
+    const cacheGeneration = controller.getSnapshot().cacheGeneration;
     setSaveFailed(false);
-    void controller.share(canPresent, async (_url, deadline) => {
+    void controller.share(canPresent, async (_url, deadline, identity) => {
       const valid = () => ticket === presentation.current && canPresent() &&
-        controller.getSnapshot().inviteId === code.inviteId &&
-        Date.parse(deadline) === code.expiresAt && code.expiresAt > Date.now();
+        controller.getSnapshot().cacheGeneration === cacheGeneration &&
+        (identity?.inviteId ?? controller.getSnapshot().inviteId) === code.inviteId &&
+        identity?.issueOperationId === code.issueOperationId &&
+        (deadline === null ? null : Date.parse(deadline)) === code.expiresAt &&
+        (code.expiresAt === null || code.expiresAt > Date.now());
       if (!valid()) return;
       try {
         await shareTripInvitationQr(code.code, valid);

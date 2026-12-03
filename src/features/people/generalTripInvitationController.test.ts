@@ -9,7 +9,7 @@ import { encodeTripInvitationQr } from "./encodeTripInvitationQr";
 
 afterEach(() => vi.unstubAllEnvs());
 
-async function fixture() {
+async function fixture(stable?: Parameters<typeof createGeneralTripInvitationController>[1]["stable"], autoLoad = true) {
   const account = async () => accountId;
   const accountId = randomUUID();
   const context = await captureAccountRequestContext(randomUUID(), account);
@@ -35,14 +35,14 @@ async function fixture() {
   const record = () => retained!.receipt;
   const delivery = vi.fn(async () => ({ ...record(), token, accountId }));
   const controller = createGeneralTripInvitationController(context, {
-    account, delivery, attempts: {
+    account, delivery, stable, attempts: {
       readGeneralInvite: async () => retained,
       executeGeneralInviteOnce: execute,
       recoverGeneralInvite: async () => ({ status: "ABSENT_UNCONFIRMED" }),
       clearResolvedGeneralInvite: async () => undefined,
     },
   });
-  await controller.load();
+  if (autoLoad) await controller.load();
   return { controller, delivery, execute, inviteId, token, expiresAt, record };
 }
 
@@ -130,4 +130,154 @@ it("keeps access denial on the unavailable path without opening Share", async ()
   expect(f.controller.getSnapshot()).toMatchObject({ phase: "UNAVAILABLE", shareFailed: false });
   expect(present).not.toHaveBeenCalled();
   expect(f.execute).toHaveBeenCalledOnce();
+});
+
+
+it("shows the standing QR and copies the same cached link before network readback returns", async () => {
+  const background = Promise.withResolvers<"UNAVAILABLE">();
+  const invite = {
+    status: "OPEN" as const, expiresAt: null, maxUses: null, revision: 2, inviteId: randomUUID(),
+    issueOperationId: randomUUID(), url: "otrmobile:///trip-invitations/link?synthetic",
+  };
+  const stable = {
+    read: vi.fn(async () => invite),
+    markAcceptedForRefresh: vi.fn(async () => undefined),
+    refresh: vi.fn(() => background.promise),
+    subscribe: () => () => undefined,
+  };
+  const f = await fixture(stable, false);
+  const load = f.controller.load();
+  try {
+    await vi.waitFor(() => expect(f.controller.getSnapshot()).toMatchObject({
+      phase: "READY", cached: true, expiresAt: null, inviteId: invite.inviteId,
+    }));
+    const copy = vi.fn(async () => undefined);
+    await f.controller.share(() => true, copy);
+    await f.controller.share(() => true, copy);
+    const identity = { inviteId: invite.inviteId, issueOperationId: invite.issueOperationId };
+    expect(copy.mock.calls).toEqual([[invite.url, null, identity], [invite.url, null, identity]]);
+    expect(f.delivery).not.toHaveBeenCalled();
+    expect(f.execute).not.toHaveBeenCalled();
+  } finally {
+    background.resolve("UNAVAILABLE");
+    await load;
+    f.controller.dispose();
+  }
+});
+
+it("retires a locally displayed invitation when background sync records a close", async () => {
+  const open = {
+    status: "OPEN" as "OPEN" | "CLOSED", expiresAt: null, maxUses: null, revision: 2, inviteId: randomUUID(),
+    issueOperationId: randomUUID(), url: "otrmobile:///trip-invitations/link?synthetic" as string | null,
+  };
+  let wake: (() => void) | undefined;
+  const f = await fixture({
+    read: async () => open,
+    markAcceptedForRefresh: async () => undefined,
+    refresh: async () => "AVAILABLE",
+    subscribe: callback => { wake = callback; return () => { wake = undefined; }; },
+  });
+  expect(f.controller.getSnapshot().phase).toBe("READY");
+  open.status = "CLOSED";
+  open.url = null;
+  open.revision += 2;
+  wake?.();
+  await vi.waitFor(() => expect(f.controller.getSnapshot()).toMatchObject({ phase: "EMPTY", cached: false }));
+  const copy = vi.fn(async () => undefined);
+  await f.controller.share(() => true, copy);
+  expect(copy).not.toHaveBeenCalled();
+  expect(f.delivery).not.toHaveBeenCalled();
+  f.controller.dispose();
+});
+it("suppresses a stale local URL when a confirmed close is already known", async () => {
+  const invite = {
+    status: "OPEN" as const, expiresAt: null, maxUses: null, revision: 2, inviteId: randomUUID(),
+    issueOperationId: randomUUID(), url: "otrmobile:///trip-invitations/link?synthetic",
+  };
+  let wake: (() => void) | undefined;
+  const read = vi.fn<() => Promise<typeof invite | null>>(async () => invite);
+  const f = await fixture({
+    read, markAcceptedForRefresh: async () => undefined, refresh: async () => "UNAVAILABLE",
+    subscribe: callback => { wake = callback; return () => { wake = undefined; }; },
+  });
+  const staleRead = Promise.withResolvers<typeof invite>();
+  read.mockImplementationOnce(() => staleRead.promise);
+  read.mockImplementation(async () => null);
+  const calls = read.mock.calls.length;
+  const show = vi.fn(async () => undefined);
+  const showing = f.controller.share(() => true, show);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(calls + 1));
+  wake?.();
+  staleRead.resolve(invite);
+  await showing;
+  expect(show).not.toHaveBeenCalled();
+  f.controller.dispose();
+});
+
+it("marks a retained CLOSE receipt before clearing it on offline cold start", async () => {
+  const accountId = randomUUID();
+  const account = async () => accountId;
+  const context = await captureAccountRequestContext(randomUUID(), account);
+  const invite = {
+    status: "OPEN" as const, expiresAt: null, maxUses: null, revision: 2, inviteId: randomUUID(),
+    issueOperationId: randomUUID(), url: "otrmobile:///trip-invitations/link?synthetic",
+  };
+  const original = { kind: "CLOSE" as const, lifetime: "TRIP" as const, operationId: randomUUID(), inviteId: invite.inviteId };
+  const checkpoint = {
+    version: 3 as const, accountId, tripId: context.tripId, original, rejection: null,
+    receipt: {
+      receiptVersion: 3 as const, operationId: original.operationId, inviteId: invite.inviteId,
+      actorAccountId: accountId, tripId: context.tripId, intentDigest: "1".repeat(64),
+      sourceFingerprint: "2".repeat(64), purpose: "PERSON_CLAIM" as const,
+      outcome: "GENERAL_INVITE_CLOSED" as const, acceptedAt: new Date().toISOString(),
+    },
+  };
+  let saved: typeof checkpoint | null = checkpoint;
+  let local: typeof invite | null = invite;
+  const controller = createGeneralTripInvitationController(context, {
+    account, delivery: vi.fn(),
+    stable: {
+      read: async () => local,
+      markAcceptedForRefresh: async () => { local = null; },
+      refresh: async () => "UNAVAILABLE",
+      subscribe: () => () => undefined,
+    },
+    attempts: {
+      readGeneralInvite: async () => saved,
+      executeGeneralInviteOnce: vi.fn(), recoverGeneralInvite: vi.fn(),
+      clearResolvedGeneralInvite: async () => { saved = null; },
+    },
+  });
+  await controller.load();
+  const phase = controller.getSnapshot().phase;
+  const show = vi.fn(async () => undefined);
+  await controller.share(() => true, show);
+  expect(phase).not.toBe("READY");
+  expect(show).not.toHaveBeenCalled();
+  controller.dispose();
+});
+
+it("opens one stable invite and caches authoritative delivery before presenting it", async () => {
+  type Port = NonNullable<Parameters<typeof createGeneralTripInvitationController>[1]["stable"]>;
+  let local: Awaited<ReturnType<Port["read"]>> = null;
+  let accepted: { inviteId: string; issueOperationId: string } | null = null;
+  const url = "otrmobile:///trip-invitations/link?synthetic";
+  const stable: Port = {
+    read: async () => local,
+    markAcceptedForRefresh: async (inviteId, issueOperationId) => { accepted = { inviteId, issueOperationId }; },
+    refresh: async () => {
+      if (accepted) local = { ...accepted, status: "OPEN", revision: 2, expiresAt: null, maxUses: null, url };
+      return "AVAILABLE";
+    },
+    subscribe: () => () => undefined,
+  };
+  const f = await fixture(stable);
+  const present = vi.fn(async () => undefined);
+  await f.controller.issueAndShare(() => true, present);
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.execute.mock.calls[0][1]).toMatchObject({ lifetime: "TRIP", expectedInviteId: null, expiresAt: null });
+  expect(f.delivery).not.toHaveBeenCalled();
+  expect(present).toHaveBeenCalledExactlyOnceWith(url, null, accepted);
+  expect(f.controller.getSnapshot()).toMatchObject({ phase: "READY", cached: true, expiresAt: null });
+  f.controller.dispose();
 });

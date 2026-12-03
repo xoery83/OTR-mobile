@@ -6,6 +6,9 @@ import { createIncomingInvitationSelection } from "@/data/repositories/incomingI
 import { invalidateTripFromCloud, refreshDirectedClaimPeople } from "../sync/tripDownstreamCoordinator";
 import { createMemberRemovalTransport } from "../api/memberRemovalTransport";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
+import { readInitializedDatabase } from "../db/database";
+import { createTripInvitationSharingCache } from "../repositories/tripInvitationSharingCache";
+import { refreshTripInvitation, subscribeTripInvitation } from "../sync/tripInvitationReadback";
 import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
 import { createGeneralClaimIntake } from "../repositories/generalClaimIntake";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
@@ -26,6 +29,16 @@ export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
     reader: createDirectedInviteReadRepository(requireAdoptedUserId),
     attempts,
     generalInviteDelivery: general.delivery,
+    async stableTripInvitation(context: AccountRequestContext) {
+      const cache = createTripInvitationSharingCache(await readInitializedDatabase(), requireAdoptedUserId);
+      return {
+        read: () => cache.read(context),
+        markAcceptedForRefresh: (inviteId: string, issueOperationId: string, predecessor: string | null, closed: boolean) =>
+          cache.markAcceptedForRefresh(context, inviteId, issueOperationId, predecessor, closed),
+        refresh: (afterExistingRead?: boolean) => refreshTripInvitation(cache, general.current, context, afterExistingRead),
+        subscribe: (callback: () => void) => subscribeTripInvitation(context, callback),
+      };
+    },
     memberAccess: {
       async hasPending(context: AccountRequestContext) {
         return Boolean(await attempts.readMemberAccess(context));

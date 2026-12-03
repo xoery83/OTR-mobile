@@ -1,3 +1,4 @@
+import { tripInvitationCacheMigration } from "./migrations/tripInvitationCache";
 import { coreFlightJourneyMigration } from "./migrations/coreFlightJourney";
 import { manualFormDocumentsMigration } from "./migrations/manualFormDocuments";
 import { tripCoreTransportIdentityMigration } from "./migrations/tripCoreTransportIdentity";
@@ -1762,4 +1763,5 @@ export const migrations: Migration[] = [
           AND last_request_id IS NULL;
     `,
   },
+  tripInvitationCacheMigration,
 ];
