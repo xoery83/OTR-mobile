@@ -1,3 +1,4 @@
+import type { NewExpenseItemSource } from "../repositories/deferredExpenseItemRelation";
 import { requireActiveUserId } from "@/data/auth/authRepository";
 import {
   createTemporaryReceiptDraft,
@@ -123,6 +124,7 @@ export async function saveExpenseWithReceiptDraft(
   command: LedgerExpenseCommand,
   drafts: readonly TemporaryReceiptDraft[],
   expenseDraftId?: string,
+  sourceItem?: NewExpenseItemSource,
 ) {
   assertExpenseAttachmentDrafts(drafts.map((draft) => draft.id));
   const activeUserId = drafts.length ? await requireActiveUserId() : null;
@@ -130,9 +132,10 @@ export async function saveExpenseWithReceiptDraft(
     throw new Error("Receipt draft belongs to another account.");
   const prepared: PreparedExpenseReceipt[] = [];
   for (const draft of drafts) prepared.push(await prepareReceiptDraft(draft));
-  const saved = await (
-    await getDefaultLedgerExpenseRepository()
-  ).createExpense(command, prepared, expenseDraftId);
+  const repository = await getDefaultLedgerExpenseRepository();
+  const saved = sourceItem
+    ? await repository.createExpense(command, prepared, expenseDraftId, sourceItem)
+    : await repository.createExpense(command, prepared, expenseDraftId);
   for (const draft of drafts) {
     try {
       deleteTemporaryReceiptDraft(draft);

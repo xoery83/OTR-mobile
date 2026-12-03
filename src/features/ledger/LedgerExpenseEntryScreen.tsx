@@ -2,7 +2,10 @@ import { ExpenseSharingSheet, type ExpenseSharingInputs } from "./ExpenseSharing
 import { ExpenseCategoryPicker } from "./ExpenseCategoryPicker";
 import { hostedExpenseFieldsEnabled, useLedgerCurrencySheet, type LedgerCurrencyChoice } from "./ledgerCurrencySheet";
 import { hasTripQuickAddParent } from "@/components/tripShellNavigation";
-import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
+import { readCommittedLocalPrincipal } from "@/data/auth/authRepository";
+import { readNewExpenseItemSource } from "@/data/operations/ledgerExpenseTripItems";
+import { UiText } from "@/ui/controls";
 import { useTripView } from "@/features/day-feed/TripViewContext";
 import { systemMessage, categoryLabel, domainLabel } from "@/ui/domainLabels";
 import { t } from "@/ui/locale";
@@ -20,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ActionSheetIOS,
@@ -182,8 +186,20 @@ export function LedgerExpenseEntryScreen() {
     suggestedTitle?: string;
     correctionRootId?: string;
     correctionReason?: string;
+    sourceItemId?: string;
+    sourceItemGeneration?: string;
   }>();
   const navigation = useNavigation();
+  const generation = useSyncExternalStore(
+    subscribeAccountGeneration,
+    getAccountGeneration,
+    getAccountGeneration,
+  );
+  const sourceItemId =
+    params.returnTo === "source" && !params.expenseId && !params.correctionRootId
+      ? params.sourceItemId
+      : undefined;
+  const sourceItemGeneration = sourceItemId === undefined ? undefined : params.sourceItemGeneration;
   // Toggling the native header remounts the expense editor on iOS.
   const [receiptSourceInvocation, setReceiptSourceInvocation] = useState<string>();
   const [context, setContext] = useState<EntryContext | null>(null);
@@ -232,8 +248,17 @@ export function LedgerExpenseEntryScreen() {
   const expenseSourceKey = JSON.stringify([
     params.expenseId, params.correctionRootId, params.journeyId, params.receiptId,
     params.mode, params.suggestedTitle, params.suggestedDate, params.focusDate,
+    sourceItemId, sourceItemGeneration,
   ]);
   const loadedExpense = useRef<{ sourceKey: string } | null>(null);
+  const [sourcePlan, setSourcePlan] = useState<{
+    sourceKey: string;
+    item: NonNullable<Awaited<ReturnType<typeof readNewExpenseItemSource>>>;
+  } | null>(null);
+  const selectedSourceItem =
+    sourcePlan?.sourceKey === expenseSourceKey && sourcePlan.item.generation === generation
+      ? sourcePlan.item
+      : null;
   const openExpenseField = useLedgerCurrencySheet(
     context?.journeyId,
     expenseSourceKey,
@@ -338,7 +363,27 @@ export function LedgerExpenseEntryScreen() {
     )
       .then(async (value) => {
         if (!active) return;
+        let sourceItem: Awaited<ReturnType<typeof readNewExpenseItemSource>> = null;
+        if (sourceItemId !== undefined) {
+          const sourceGeneration = getAccountGeneration();
+          if (
+            typeof sourceItemId !== "string" ||
+            !sourceItemId ||
+            sourceItemGeneration !== String(sourceGeneration) ||
+            value.context.journeyId !== params.journeyId
+          ) throw Error(t("entry.contextUnavailable"));
+          sourceItem = await readNewExpenseItemSource(
+            sourceItemId,
+            value.context.journeyId,
+            sourceGeneration,
+          );
+          const guest = !sourceItem && (await readCommittedLocalPrincipal())?.kind === "GUEST";
+          if (!active) return;
+          if (sourceGeneration !== getAccountGeneration()) throw Error(t("entry.contextUnavailable"));
+          if (!sourceItem && !guest) throw Error(t("entry.expenseSourceUnavailable"));
+        }
         loadedExpense.current = { sourceKey: expenseSourceKey };
+        setSourcePlan(sourceItem ? { sourceKey: expenseSourceKey, item: sourceItem } : null);
         setContext(value.context);
         setExisting(value.existing);
         setExistingReceipts(value.receipts);
@@ -451,6 +496,8 @@ export function LedgerExpenseEntryScreen() {
     params.suggestedTitle,
     params.mode,
     params.correctionRootId,
+    sourceItemId,
+    sourceItemGeneration,
     discardPendingScan,
   ]);
 
@@ -946,6 +993,14 @@ export function LedgerExpenseEntryScreen() {
     const saveGeneration = getAccountGeneration();
     if (!context || !draft || minor === null || !effectiveSplits || savingRef.current)
       return;
+    const loaded = loadedExpense.current;
+    if (
+      sourceItemId !== undefined &&
+      (loaded?.sourceKey !== expenseSourceKey || sourceItemGeneration !== String(saveGeneration))
+    ) {
+      setError(t("entry.contextUnavailable"));
+      return;
+    }
     if (!draft.title.trim()) return setError(t("ui.enterATitleOrMerchant"));
     if (!draft.date) return setError(t("ui.addAnExpenseDate"));
     savingRef.current = true;
@@ -1098,6 +1153,9 @@ export function LedgerExpenseEntryScreen() {
             command,
             receiptDrafts,
             expenseDraftId.current,
+            selectedSourceItem
+              ? { itemId: selectedSourceItem.itemId, generation: selectedSourceItem.generation }
+              : undefined,
           );
       if (receiptId) {
         const receipt = await (
@@ -1133,13 +1191,21 @@ export function LedgerExpenseEntryScreen() {
         });
       kickLedgerOperationalSync();
     } catch (cause) {
-      setError(
-        cause instanceof LedgerValidationError
-          ? t("ui.checkTheAmountAndParticipantSharesBeforeSaving")
-          : cause instanceof Error
-            ? cause.message
-            : t("ui.expenseCouldNotBeSaved"),
-      );
+      if (
+        cause instanceof Error &&
+        (cause.message === "CORE_EXPENSE_SOURCE_UNAVAILABLE" ||
+          cause.message === "CORE_EXPENSE_SOURCE_CHANGED")
+      ) {
+        setError(t("entry.expenseSourceUnavailable"));
+      } else {
+        setError(
+          cause instanceof LedgerValidationError
+            ? t("ui.checkTheAmountAndParticipantSharesBeforeSaving")
+            : cause instanceof Error
+              ? cause.message
+              : t("ui.expenseCouldNotBeSaved"),
+        );
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1487,6 +1553,11 @@ export function LedgerExpenseEntryScreen() {
           style={styles.textInput}
           value={draft.title}
         />
+        {selectedSourceItem ? (
+          <UiText style={styles.hint}>
+            {t("entry.expenseSourcePlan", { title: selectedSourceItem.title })}
+          </UiText>
+        ) : null}
         <View style={styles.compactPair}>
           <View style={styles.compactHalf}>
             <FormRow

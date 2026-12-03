@@ -222,6 +222,8 @@ it("Add expense carries the real Trip and departure date while unsupported actio
       suggestedTitle: "NZ99",
       suggestedDate: "2026-10-26",
       mode: "manual",
+      sourceItemId: "flight",
+      sourceItemGeneration: "1",
     },
   });
 });

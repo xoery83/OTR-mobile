@@ -4,6 +4,13 @@ import {
   type DisplayedRateBinding,
 } from "@/domain/ledger/rateAcceptance";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { assertAccountRequestContext, withAccountApplyGate } from "../auth/accountRequestContext";
+import {
+  deferredExpenseItemKind,
+  deferredExpenseItemSchema,
+  retainNewExpenseItemRelation,
+  type NewExpenseItemSource,
+} from "./deferredExpenseItemRelation";
 import {
   bindExpenseOperation,
   recordExpenseCommand,
@@ -127,6 +134,7 @@ export type LedgerExpenseRepository = {
     command: LedgerExpenseCommand,
     receipts?: readonly PreparedExpenseReceipt[],
     expenseDraftId?: string,
+    sourceItem?: NewExpenseItemSource,
   ): Promise<LedgerExpense>;
   updateExpense(
     id: string,
@@ -326,101 +334,132 @@ export function createLedgerExpenseRepository(
   getActiveUserId: () => Promise<string> = defaultGetActiveUserId,
 ): LedgerExpenseRepository {
   return {
-    async createExpense(command, receipts = [], expenseDraftId) {
-      assertReplayFixtureWritable(command.journeyId);
-      assertExpenseAttachmentDrafts(receipts.map((receipt) => receipt.id));
-      const now = new Date().toISOString();
-      const userId = await getActiveUserId();
-      if (expenseDraftId) {
-        const saved = await this.getExpense(expenseDraftId);
-        if (saved) {
-          if (saved.journeyId !== command.journeyId)
-            throw new Error("Expense draft belongs to another Journey.");
-          const rows = await database.getAllAsync<{ id: string; sha256: string }>(
-            `SELECT id, sha256 FROM ledger_receipt_assets WHERE expense_id = ?`,
-            saved.id,
-          );
-          if (
-            rows.length !== receipts.length ||
-            receipts.some(
-              (receipt) =>
-                !rows.some(
-                  (row) => row.id === receipt.id && row.sha256 === receipt.sha256,
-                ),
+    async createExpense(command, receipts = [], expenseDraftId, sourceItem) {
+      if (sourceItem && !expenseDraftId) throw Error("CORE_EXPENSE_SOURCE_DRAFT_REQUIRED");
+      const save = async (): Promise<LedgerExpense> => {
+        assertReplayFixtureWritable(command.journeyId);
+        assertExpenseAttachmentDrafts(receipts.map((receipt) => receipt.id));
+        const now = new Date().toISOString();
+        const userId = await getActiveUserId();
+        const scope = sourceItem && {
+          accountId: userId, tripId: command.journeyId, generation: sourceItem.generation,
+        };
+        if (scope) await assertAccountRequestContext(scope, getActiveUserId);
+        if (expenseDraftId) {
+          const saved = await this.getExpense(expenseDraftId);
+          if (saved) {
+            if (saved.journeyId !== command.journeyId)
+              throw new Error("Expense draft belongs to another Journey.");
+            const rows = await database.getAllAsync<{ id: string; sha256: string }>(
+              `SELECT id, sha256 FROM ledger_receipt_assets WHERE expense_id = ?`,
+              saved.id,
+            );
+            if (
+              rows.length !== receipts.length ||
+              receipts.some(
+                (receipt) =>
+                  !rows.some(
+                    (row) => row.id === receipt.id && row.sha256 === receipt.sha256,
+                  ),
+              )
             )
-          )
-            throw new Error("Expense draft attachments changed after Save.");
-          return { ...saved, operationResult: noOpExpenseResult(saved.id, "CREATE") };
+              throw new Error("Expense draft attachments changed after Save.");
+            if (sourceItem) {
+              const retained = await database.getFirstAsync<{ payload_json: string }>(
+                `SELECT payload_json FROM sync_operations WHERE owner_user_id=? AND trip_id=?
+                 AND entity_id=? AND operation_type=? AND idempotency_key=id`,
+                userId, command.journeyId, saved.id, deferredExpenseItemKind,
+              );
+              if (!retained || deferredExpenseItemSchema.parse(JSON.parse(retained.payload_json)).itemId !== sourceItem.itemId)
+                throw Error("CORE_EXPENSE_SOURCE_CHANGED");
+            }
+            if (scope) await assertAccountRequestContext(scope, getActiveUserId);
+            return { ...saved, operationResult: noOpExpenseResult(saved.id, "CREATE") };
+          }
         }
-      }
-      for (const receipt of receipts) {
-        const existing = await database.getFirstAsync<{
-          expenseId: string;
-          journeyId: string;
-          sha256: string;
-          localOwnerUserId: string | null;
-        }>(
-          `SELECT expense_id AS expenseId, journey_id AS journeyId, sha256,
-           local_owner_user_id AS localOwnerUserId FROM ledger_receipt_assets
-           WHERE id = ? AND EXISTS (
-             SELECT 1 FROM ledger_asset_operations op WHERE op.asset_id = ledger_receipt_assets.id
-               AND op.operation_type = 'UPLOAD_RECEIPT' AND op.owner_user_id = ?
-           )`,
-          receipt.id,
-          userId,
-        );
-        if (existing) {
-          if (
-            existing.journeyId !== command.journeyId ||
-            existing.sha256 !== receipt.sha256 ||
-            (existing.localOwnerUserId && existing.localOwnerUserId !== userId)
-          )
-            throw new Error("Receipt draft was already used by another Expense.");
-          if (expenseDraftId && existing.expenseId !== expenseDraftId)
-            throw new Error("Receipt draft was already used by another Expense.");
-          if (!expenseDraftId && receipts.length === 1)
-            return {
-              ...(await requireExpense(database, existing.expenseId, userId)),
-              operationResult: noOpExpenseResult(existing.expenseId, "CREATE"),
-            };
-          throw new Error("Receipt draft was already used by another Expense.");
-        }
-      }
-      const expense = buildLocalExpense(
-        command,
-        expenseDraftId ?? createLocalId("ledger-expense"),
-        1,
-        now,
-      );
-      assertCommand(expense);
-      let savedOperationId: string | null = null;
-      await database.withTransactionAsync(async () => {
-        await insertExpenseAggregate(database, expense, "CREATED", null, userId);
-        savedOperationId = await enqueueOperation(
-          database,
-          expense,
-          createOperation,
-          null,
-          null,
-          userId,
-          expense,
-        );
-        for (const receipt of receipts)
-          await insertExpenseReceiptInTransaction(
-            database,
-            receipt,
-            expense.id,
-            command.journeyId,
+        for (const receipt of receipts) {
+          const existing = await database.getFirstAsync<{
+            expenseId: string;
+            journeyId: string;
+            sha256: string;
+            localOwnerUserId: string | null;
+          }>(
+            `SELECT expense_id AS expenseId, journey_id AS journeyId, sha256,
+             local_owner_user_id AS localOwnerUserId FROM ledger_receipt_assets
+             WHERE id = ? AND EXISTS (
+               SELECT 1 FROM ledger_asset_operations op WHERE op.asset_id = ledger_receipt_assets.id
+                 AND op.operation_type = 'UPLOAD_RECEIPT' AND op.owner_user_id = ?
+             )`,
+            receipt.id,
             userId,
-            now,
           );
-      });
-      return {
-        ...expense,
-        operationResult:
-          (savedOperationId ? await this.getOperationResult(savedOperationId) : null) ??
-          undefined,
+          if (existing) {
+            if (
+              existing.journeyId !== command.journeyId ||
+              existing.sha256 !== receipt.sha256 ||
+              (existing.localOwnerUserId && existing.localOwnerUserId !== userId)
+            )
+              throw new Error("Receipt draft was already used by another Expense.");
+            if (expenseDraftId && existing.expenseId !== expenseDraftId)
+              throw new Error("Receipt draft was already used by another Expense.");
+            if (!expenseDraftId && receipts.length === 1)
+              return {
+                ...(await requireExpense(database, existing.expenseId, userId)),
+                operationResult: noOpExpenseResult(existing.expenseId, "CREATE"),
+              };
+            throw new Error("Receipt draft was already used by another Expense.");
+          }
+        }
+        const expense = buildLocalExpense(
+          command,
+          expenseDraftId ?? createLocalId("ledger-expense"),
+          1,
+          now,
+        );
+        assertCommand(expense);
+        let savedOperationId: string | null = null;
+        const core = sourceItem && await import("./tripCoreV2Repository");
+        const hash = sourceItem && await import("./tripCoreSha256");
+        await database.withTransactionAsync(async () => {
+          const origin = scope && sourceItem && core && hash
+            ? await core.createTripCoreV2Repository(database, getActiveUserId, hash.tripCoreSha256Hex)
+                .readNewExpenseItemSourceWithinTransaction(scope, sourceItem.itemId)
+            : undefined;
+          if (sourceItem && !origin) throw Error("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+          await insertExpenseAggregate(database, expense, "CREATED", null, userId);
+          savedOperationId = await enqueueOperation(
+            database,
+            expense,
+            createOperation,
+            null,
+            null,
+            userId,
+            expense,
+          );
+          for (const receipt of receipts)
+            await insertExpenseReceiptInTransaction(
+              database,
+              receipt,
+              expense.id,
+              command.journeyId,
+              userId,
+              now,
+            );
+          if (scope && sourceItem && origin) {
+            await retainNewExpenseItemRelation(
+              database, scope, expense.id, savedOperationId, sourceItem.itemId, origin, now,
+            );
+            await assertAccountRequestContext(scope, getActiveUserId);
+          }
+        });
+        return {
+          ...expense,
+          operationResult:
+            (savedOperationId ? await this.getOperationResult(savedOperationId) : null) ??
+            undefined,
+        };
       };
+      return sourceItem ? withAccountApplyGate(save) : save();
     },
 
     async updateExpense(id, command, reason, attachments) {
