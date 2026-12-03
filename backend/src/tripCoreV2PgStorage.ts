@@ -51,11 +51,12 @@ import type { ImportHash } from "../../src/domain/trip/flightImportReview";
 import { readCoreLifecycleState } from "./tripCoreLifecycleState";
 import { readCoreExpenseRelations } from "./tripCoreExpenseRelations";
 import { verifyCoreExpenseLink } from "./tripCoreExpenseLink";
+import type { CorePgStep } from "./sourcePdfTiming";
 export type CorePgLease = {
   // Dedicated Source adapter verified the principal and started with a clean, idle session.
   verifiedSourceSession?: true;
   retire(): void;
-  query(sql: string, parameters?: readonly unknown[]): Promise<{ rows: CoreRow[] }>;
+  query(sql: string, parameters?: readonly unknown[], timingStep?: CorePgStep): Promise<{ rows: CoreRow[] }>;
 };
 export type CorePgConnection = {
   withLease<T>(work: (lease: CorePgLease) => Promise<T>): Promise<T>;
@@ -173,6 +174,7 @@ export async function readCorePgGraph(
     await lease.query(
       `SELECT * FROM (${reads.join(" UNION ALL ")}) core_graph LIMIT 20001`,
       [trip],
+      "graph_read",
     )
   ).rows;
   if (rows.length > 20000) throw new Error("CORE_READ_RESOURCE_LIMIT");
@@ -206,6 +208,7 @@ export async function lockCorePgActor(
            SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor FROM source_scope`
         : "SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor",
       [actor, trip],
+      lockImportScopeFirst ? "source_actor_lock" : undefined,
     )
   ).rows[0]?.actor as CoreActor | undefined;
   return assertBoundCorePgActor(row, actor, trip);
@@ -242,6 +245,7 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
         await lease.query(
           `DELETE FROM public.${quoted(table)} WHERE ${fields.map((k, i) => `${quoted(k)}=$${i + 1}`).join(" AND ")} AND ${tripColumn}=$${fields.length + 1}::uuid`,
           [...fields.map((k) => row[k]), row[tripColumn]],
+          "persist",
         );
       }
     const newParticipants: CoreRow[] = [];
@@ -286,6 +290,7 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
             ...keys.map((k) => previous[k]),
             row.trip_id,
           ],
+          "persist",
         );
       } else {
         const names = fields.map((k) => physical(table, k));
@@ -296,6 +301,7 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
         await lease.query(
           `INSERT INTO public.${quoted(table)}(${names.map(quoted).join(",")}) VALUES(${names.map((_, i) => `$${i + 1}`).join(",")})`,
           values,
+          "persist",
         );
       }
     }
@@ -308,13 +314,14 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
           newParticipants.map((row) => row.person_id),
           newParticipants.map((row) => row.active),
         ],
+        "persist",
       );
     }
   }
 }
 async function assertCorePgPrincipal(lease: CorePgLease) {
   const identity = (
-    await lease.query("SELECT session_user AS principal,current_user AS role")
+    await lease.query("SELECT session_user AS principal,current_user AS role", [], "transaction_principal")
   ).rows[0];
   if (
     identity?.principal !== "otr_trip_core_v2_gateway" ||
@@ -359,7 +366,7 @@ export function withCorePgStorageTransaction<T>(
         state.failure ??= { cause: Error("CORE_CONNECTION_RETIRED") };
         lease.retire();
       },
-      query(sql, parameters) {
+      query(sql, parameters, timingStep) {
         return observed(
           (async () => {
             assertActive();
@@ -373,7 +380,7 @@ export function withCorePgStorageTransaction<T>(
               throw Error("CORE_TRANSACTION_OWNER_REQUIRED");
             state.queries++;
             try {
-              const result = await lease.query(sql, parameters);
+              const result = await lease.query(sql, parameters, timingStep);
               assertActive();
               return result;
             } finally {
@@ -434,20 +441,22 @@ export function withCorePgStorageTransaction<T>(
       began = true;
       await lease.query(
         "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
+        [],
+        "transaction_begin",
       );
       await assertCorePgPrincipal(lease);
       const result = await work(Object.freeze({ storage, lease: scopedLease }));
       if (state.busy || state.queries) throw Error("CORE_TRANSACTION_WORK_PENDING");
       if (state.failure) throw state.failure.cause;
       state.active = false;
-      await lease.query("COMMIT");
+      await lease.query("COMMIT", [], "commit");
       began = false;
       return result;
     } catch (error) {
       state.active = false;
       if (began) {
         try {
-          await lease.query("ROLLBACK");
+          await lease.query("ROLLBACK", [], "rollback");
         } catch {
           lease.retire();
         }
@@ -542,22 +551,24 @@ function createCorePgStorageOnLease(
             WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
           [scope.actorAccountId, scope.tripId, scope.operationId,
             (gateMode?.sustainedDev && scope.manualCompatibility) || null],
+          "scope_bind",
         )
       ).rows[0];
       if (
         identity?.principal !== "otr_trip_core_v2_gateway" ||
         identity.role !== "otr_trip_core_v2_gateway"
       ) throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
-      const finiteScope = async () => {
+      const finiteScope = async (step: "scope_before" | "scope_after") => {
         const allowed = (
           await lease.query(
             "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
             [scope.actorAccountId, scope.tripId],
+            step,
           )
         ).rows[0]?.allowed;
         if (allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
       };
-      await finiteScope();
+      await finiteScope("scope_before");
       // Join the established Source/C locks before membership rows to avoid reversed lock order.
       const actor = await lockCorePgActor(
         lease,
@@ -567,7 +578,7 @@ function createCorePgStorageOnLease(
       );
       await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
         "otr-core2-operation:" + scope.actorAccountId + ":" + scope.operationId,
-      ]);
+      ], "operation_lock");
       let locked: CoreGraph | undefined,
         collision = false,
         verified: { command: CoreCommand; intentSha256: string } | undefined;
@@ -590,6 +601,7 @@ function createCorePgStorageOnLease(
             await lease.query(
               "SELECT id,body FROM public.trip_core_command_receipts WHERE actor_account_id=$1::uuid AND operation_id=$2::uuid",
               [scope.actorAccountId, scope.operationId],
+              "receipt_lookup",
             )
           ).rows[0];
           return row
@@ -605,6 +617,7 @@ function createCorePgStorageOnLease(
               await lease.query(
                 "SELECT 1 FROM public.trip_event_operation_receipts WHERE actor_account_id=$1::uuid AND operation_key=$2::uuid LIMIT 1",
                 [scope.actorAccountId, scope.operationId],
+                "legacy_receipt_lookup",
               )
             ).rows.length > 0
           );
@@ -648,17 +661,18 @@ function createCorePgStorageOnLease(
             : commands;
         },
         async readLockedGraph(command) {
-          await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+          await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer", [], "writer_role");
           for (const v of command.baseVector) {
             if (v.kind === "SOURCE" || v.kind === "EXPENSE_LINK") continue;
             const table = coreKindTables[v.kind];
             await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
               "otr-core2-identity:" + v.id,
-            ]);
+            ], "target_lock");
             const row = (
               await lease.query(
                 `SELECT trip_id${["ITEM", "BOOKING"].includes(v.kind) ? ",business_contract_version" : ""} FROM public.${quoted(table)} WHERE id=$1::uuid FOR UPDATE`,
                 [v.id],
+                "target_lookup",
               )
             ).rows[0];
             if (
@@ -672,13 +686,13 @@ function createCorePgStorageOnLease(
           }
           await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
             "otr-core2-trip:" + actor.tripId,
-          ]);
+          ], "trip_lock");
           locked = await readCorePgGraph(
             lease,
             actor.tripId,
             command.command === "SET_FLIGHT_JOURNEY",
           );
-          await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
+          await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway", [], "gateway_role");
           if (gateMode?.betaLifecycle)
             locked.expense_links = (
               await readCoreExpenseRelations(lease, actor.accountId, actor.tripId)
@@ -907,6 +921,7 @@ function createCorePgStorageOnLease(
               ordinaryFlightPatch ? "1" : "",
               ...(lockItem ? [actor.accountId, actor.tripId] : []),
             ],
+            "command_scope",
           );
           if (
             lockItem &&
@@ -1057,13 +1072,13 @@ function createCorePgStorageOnLease(
             return false;
           let graph = locked;
           if (!graph) {
-            await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+            await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer", [], "writer_role");
             graph = await readCorePgGraph(
               lease,
               actor.tripId,
               receipt.command === "SET_FLIGHT_JOURNEY",
             );
-            await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
+            await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway", [], "gateway_role");
           }
           for (const v of receipt.targetVector) {
             if (v.kind === "SOURCE") return false;
@@ -1149,10 +1164,10 @@ function createCorePgStorageOnLease(
         },
         async commit(mutation, receipt, canonicalIntent) {
           await validateCoreReceipt(receipt, hash);
-          await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+          await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer", [], "writer_role");
           await lease.query("SELECT set_config('otr.core.actor',$1,true)", [
             actor.accountId,
-          ]);
+          ], "actor_bind");
           if (mutation) await persist(lease, locked!, mutation);
           const id = randomUUID();
           await lease.query(
@@ -1169,19 +1184,21 @@ function createCorePgStorageOnLease(
               receipt.outcome,
               receipt.committedAt,
             ],
+            "receipt_insert",
           );
           if (mutation)
             await lease.query(
               "INSERT INTO public.trip_core_read_state(trip_id) VALUES($1::uuid) ON CONFLICT(trip_id) DO UPDATE SET revision=trip_core_read_state.revision+1",
               [actor.tripId],
+              "read_revision",
             );
-          await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
+          await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway", [], "gateway_role");
           if (mutation) locked = mutation.graph;
           return id;
         },
       };
       const result = await work(tx);
-      await finiteScope();
+      await finiteScope("scope_after");
       return result;
     },
   };

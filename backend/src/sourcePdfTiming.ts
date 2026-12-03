@@ -24,6 +24,17 @@ const pgCommandPhases = new Set([
   "pg_task_command",
   "pg_catalog_command",
 ]);
+const corePgSteps = [
+  "session_reset", "session_identity", "transaction_begin", "transaction_principal",
+  "scope_bind", "scope_before", "scope_after", "source_actor_lock", "operation_lock",
+  "receipt_lookup", "legacy_receipt_lookup", "writer_role", "gateway_role",
+  "target_lock", "target_lookup", "trip_lock", "graph_read", "actor_bind",
+  "capability_read", "command_scope", "lifecycle_read", "expense_relations",
+  "persist", "receipt_insert", "read_revision", "commit", "rollback",
+] as const;
+export type CorePgStep = typeof corePgSteps[number];
+const corePgStepLabels: ReadonlySet<string> = new Set(corePgSteps);
+type CorePgStepTiming = Pick<Phase, "count" | "totalMs" | "maxMs">;
 const remotePhases = new Set([
   "auth",
   "trip_access",
@@ -70,6 +81,7 @@ const timing = new AsyncLocalStorage<{
   pgCommandsByStage: Record<string, number>;
   slowestRemote: RemoteSample[];
   coreLeaseWait?: CoreLeaseWait;
+  corePgSteps?: Record<string, CorePgStepTiming>;
 }>();
 
 // Server-generated correlation only; never copy caller identifiers or request values.
@@ -96,6 +108,7 @@ export function recordSourcePdfTiming(
   start: number | undefined,
   error?: unknown,
   operation?: string,
+  coreStep?: CorePgStep,
 ) {
   if (start === undefined) return;
   const active = timing.getStore();
@@ -163,6 +176,15 @@ export function recordSourcePdfTiming(
                     : "source";
     pgCommandsByStage[stage] = (pgCommandsByStage[stage] ?? 0) + 1;
   }
+  if (active.action === "core-command" && pgCommandPhases.has(phase)) {
+    const label = coreStep ?? operation;
+    const step = label && corePgStepLabels.has(label) ? label : "other";
+    active.corePgSteps ??= {};
+    const measured = active.corePgSteps[step] ??= { count: 0, totalMs: 0, maxMs: 0 };
+    measured.count++;
+    measured.totalMs += elapsed;
+    measured.maxMs = Math.max(measured.maxMs, elapsed);
+  }
   const remote = operation ?? (remotePhases.has(phase) ? phase : undefined);
   if (remote && (slowestRemote.length < 5 || elapsed > slowestRemote.at(-1)!.elapsedMs)) {
     slowestRemote.push({ operation: remote, elapsedMs: elapsed });
@@ -175,6 +197,7 @@ export function measureSourcePdfPhase<T>(
   phase: string,
   work: () => Promise<T>,
   operation?: string,
+  coreStep?: CorePgStep,
 ): Promise<T> {
   const start = sourcePdfTimingStart();
   if (
@@ -185,10 +208,10 @@ export function measureSourcePdfPhase<T>(
   return (async () => {
     try {
       const result = await work();
-      recordSourcePdfTiming(phase, start, undefined, operation);
+      recordSourcePdfTiming(phase, start, undefined, operation, coreStep);
       return result;
     } catch (error) {
-      recordSourcePdfTiming(phase, start, error ?? true, operation);
+      recordSourcePdfTiming(phase, start, error ?? true, operation, coreStep);
       throw error;
     }
   })();
@@ -262,6 +285,13 @@ export async function runSourcePdfTimings<T>(
               totalMs: Math.round(performance.now() - start),
               phases,
               coreLeaseWait: active.coreLeaseWait,
+              ...(active.corePgSteps ? {
+                corePgSteps: Object.fromEntries(
+                  Object.entries(active.corePgSteps).map(([step, { count, totalMs, maxMs }]) =>
+                    [step, { count, totalMs: Math.round(totalMs), maxMs: Math.round(maxMs) }],
+                  ),
+                ),
+              } : {}),
               ...(action === "start-resume" ||
               action === "material-intake" ||
               action === "run-wake"

@@ -16,6 +16,7 @@ export async function readCoreExpenseRelations(
       await lease.query(
         "SELECT public.trip_core_read_expense_relations($1::uuid,$2::uuid) AS result",
         [actor, trip],
+        "expense_relations",
       )
     ).rows[0]?.result,
   );

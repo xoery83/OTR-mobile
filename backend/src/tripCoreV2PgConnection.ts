@@ -278,7 +278,7 @@ function createOwningPgConnection(
             },
             ...(budget.reuse && principal === "otr_trip_source_command_gateway"
               ? { verifiedSourceSession: true as const } : {}),
-            async query(sql, parameters = []) {
+            async query(sql, parameters = [], timingStep) {
               if (isRetired() || querying || finished)
                 throw new Error("CORE_CONNECTION_RETIRED");
               querying = true;
@@ -301,7 +301,7 @@ function createOwningPgConnection(
                     ? rpc + "." + pngAction
                     : rpc ?? phase;
                 const result = await measureSourcePdfPhase(
-                  phase, () => client.query(sql, [...parameters]), operation,
+                  phase, () => client.query(sql, [...parameters]), operation, timingStep,
                 );
                 if (isRetired()) throw new Error("CORE_CONNECTION_RETIRED");
                 if (sql === "COMMIT" || sql === "ROLLBACK") finished = true;
