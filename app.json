@@ -19,6 +19,7 @@
         "UIViewControllerBasedStatusBarAppearance": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
+        "NSPhotoLibraryAddUsageDescription": "Save invitation QR codes to your photo library when you choose Save Image.",
         "NSPhotoLibraryUsageDescription": "Choose a receipt to attach to a trip expense.",
         "UISupportedInterfaceOrientations": [
           "UIInterfaceOrientationPortrait",
@@ -88,6 +89,7 @@
     "locales": {
       "en": {
         "ios": {
+          "NSPhotoLibraryAddUsageDescription": "Save invitation QR codes to your photo library when you choose Save Image.",
           "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
           "NSMicrophoneUsageDescription": "Use the microphone only when you choose voice input to transcribe travel plans on this device.",
           "NSSpeechRecognitionUsageDescription": "Convert your spoken travel plans into editable text using on-device speech recognition."
@@ -95,6 +97,7 @@
       },
       "zh-Hans": {
         "ios": {
+          "NSPhotoLibraryAddUsageDescription": "仅在你选择存储图像时，将邀请二维码保存到相册。",
           "NSCameraUsageDescription": "拍照导入旅行计划，或为旅行支出添加收据。",
           "NSMicrophoneUsageDescription": "仅在你选择语音输入时使用麦克风，在本机将旅行计划转写为文字。",
           "NSSpeechRecognitionUsageDescription": "使用本机语音识别，将你说出的旅行计划转换为可编辑文字。"
