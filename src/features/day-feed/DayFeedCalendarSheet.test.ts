@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import DayCalendarRoute from "../../../app/day-calendar";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -11,7 +12,12 @@ import {
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server");
 const state = vi.hoisted(() => ({
   nodes: [] as any[],
-  effects: [] as (() => void)[],
+  effects: [] as (() => void | (() => void))[],
+  layouts: [] as (() => void)[],
+  hostedRefs: null as { current: unknown }[] | null,
+  refIndex: 0,
+  invocation: undefined as string | undefined,
+  closeWithAction: vi.fn((action: () => void) => action()),
   scrollTo: vi.fn(),
   select: vi.fn(),
   close: vi.fn(),
@@ -21,9 +27,12 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useEffect: (fn: () => void) => state.effects.push(fn),
-  useRef: (value: any) => ({
-    current: value === null ? { scrollTo: state.scrollTo } : value,
-  }),
+  useLayoutEffect: (fn: () => void) => state.layouts.push(fn),
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
+  useRef: (value: any) => {
+    const ref = { current: value === null && !state.hostedRefs ? { scrollTo: state.scrollTo } : value };
+    return state.hostedRefs ? (state.hostedRefs[state.refIndex++] ??= ref) : ref;
+  },
   useState: (initial: any) => [initial, vi.fn()],
 }));
 vi.mock("react-native", () => {
@@ -79,6 +88,11 @@ const render = (overrides: Partial<Parameters<typeof DayFeedCalendarSheet>[0]> =
 beforeEach(() => {
   state.nodes = [];
   state.effects = [];
+  state.layouts = [];
+  state.hostedRefs = null;
+  state.refIndex = 0;
+  state.invocation = undefined;
+  state.closeWithAction.mockClear();
   state.scrollTo.mockReset();
   state.close.mockReset();
   state.select.mockReset();
@@ -297,5 +311,73 @@ it("keeps Today and selected backgrounds rectangular with the trip range", () =>
   expect(tint.style.borderRadius ?? 0).toBe(0);
 });
 
-vi.mock("expo-router", () => ({ router: { navigate: vi.fn() } }));
-vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: "SheetScrollView" }));
+vi.mock("expo-router", () => ({
+  router: { navigate: vi.fn(({ params }) => { state.invocation = params.invocation; }) },
+  useLocalSearchParams: () => ({ invocation: state.invocation }),
+}));
+vi.mock("@/components/SheetHost", () => ({
+  useSheetMotion: () => ({
+    requestClose: state.close,
+    requestCloseWithAction: state.closeWithAction,
+    isExitPending: () => false,
+  }),
+}));
+vi.mock("@/components/SheetRoutePanel", () => ({
+  SheetRoutePanel: ({ children }: any) => createElement("section", null, children),
+}));
+
+function openHostedDateCalendar() {
+  const selectedDate = "2027-02-03";
+  const ownerRefs: { current: unknown }[] = [];
+  const ownerRender = (dates: readonly string[]) => {
+    state.hostedRefs = ownerRefs;
+    state.refIndex = 0;
+    render({ hostedScope: "trip", tripStart: null, tripEnd: null, selectedDate, dates });
+    state.layouts.splice(0).forEach(apply => apply());
+    state.hostedRefs = null;
+  };
+  ownerRender([selectedDate]);
+  const cleanup = state.effects.splice(0).map(open => open())[0];
+  state.hostedRefs = null;
+  const cells = () => {
+    state.nodes = [];
+    renderToStaticMarkup(createElement(DayCalendarRoute));
+    return state.nodes.filter(p => p.kind === "Pressable");
+  };
+  return { ownerRender, cells, cleanup };
+}
+
+it("refreshes displayed date eligibility for the same open hosted calendar when the Day dates arrive", () => {
+  const { ownerRender, cells, cleanup } = openHostedDateCalendar();
+  const invocation = state.invocation;
+  try {
+    const later = () => cells().find(p => p.accessibilityLabel.startsWith("Friday, February 5, 2027"));
+    expect(later().disabled).toBe(true);
+    ownerRender(["2027-02-03", "2027-02-05"]);
+    expect(state.invocation).toBe(invocation);
+    expect(later().disabled).toBe(false);
+  } finally {
+    cleanup?.();
+  }
+});
+
+it("routes a tap on the current date through close-with-action", () => {
+  const { ownerRender, cells, cleanup } = openHostedDateCalendar();
+  try {
+    state.closeWithAction.mockImplementationOnce(action => {
+      ownerRender(["2027-02-03", "2027-02-05"]);
+      action();
+    });
+    const current = cells().find(p => p.accessibilityState?.selected);
+    expect(current.disabled).toBe(false);
+    current.onPress();
+    expect(state.closeWithAction).toHaveBeenCalledTimes(1);
+    expect(state.select).toHaveBeenCalledExactlyOnceWith("2027-02-03");
+  } finally {
+    cleanup?.();
+  }
+});
+
+vi.mock("@/components/SheetScrollView", () => ({
+  SheetScrollView: ({ children }: any) => createElement("div", null, children),
+}));
