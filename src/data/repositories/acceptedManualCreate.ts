@@ -100,20 +100,42 @@ export function hasAcceptedItemCreate(
 
 export async function hasFreshAcceptedItem(
   database: Pick<CoreDatabase, "getAllAsync">,
-  core: Pick<ReturnType<typeof createTripCoreV2Repository>, "pending">,
+  core: Pick<
+    ReturnType<typeof createTripCoreV2Repository>,
+    "pending" | "retainedReceipt" | "readAcceptedSnapshotWithinTransaction"
+  >,
   context: AccountRequestContext,
   itemId: string,
   isAllowedPendingEdit: (command: CoreCommand) => boolean | Promise<boolean> = () => false,
 ) {
+  let accepted: Awaited<ReturnType<typeof core.readAcceptedSnapshotWithinTransaction>> | undefined;
   for (const { command, state } of await core.pending(context)) {
     if (command.target.id !== itemId) continue;
-    if (
-      command.target.kind !== "ITEM" ||
-      command.admission.mode !== "MANUAL" ||
-      state === "CONFLICT" ||
-      state === "REVIEW" ||
-      !(await isAllowedPendingEdit(command))
-    ) return false;
+    if (command.target.kind !== "ITEM" || command.admission.mode !== "MANUAL" || state === "REVIEW")
+      return false;
+    if (state === "CONFLICT") {
+      const [base] = command.baseVector;
+      if (command.baseVector.length !== 1 || base.kind !== "ITEM" || base.id !== itemId || base.revision === null)
+        return false;
+      const receipt = await core.retainedReceipt(context, command);
+      const target = receipt?.targetVector[0];
+      if (
+        receipt?.command !== command.command ||
+        receipt.outcome !== "CONFLICT" ||
+        receipt.errorCode !== "REVISION_CONFLICT" ||
+        receipt.targetVector.length !== 1 ||
+        target?.kind !== "ITEM" ||
+        target.id !== itemId ||
+        target.baseRevision !== base.revision
+      ) return false;
+      // A new edit can use a newer certified base while the losing intent stays durable.
+      if (accepted === undefined) accepted = await core.readAcceptedSnapshotWithinTransaction(context);
+      const item = accepted?.graph.itinerary_events.find((row) => row.id === itemId);
+      if (typeof item?.semantic_revision !== "number" || item.semantic_revision <= base.revision)
+        return false;
+      continue;
+    }
+    if (!(await isAllowedPendingEdit(command))) return false;
   }
   // Missing proof is not fresh history: orphaned or malformed Create records remain denied.
   const history = await database.getAllAsync<{
