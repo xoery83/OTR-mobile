@@ -565,6 +565,44 @@ describe("Formal typed Expense transport and resolution", () => {
     sqlite.close();
   });
 
+  it("binds a typed split edit when a selected Person has no display name", async () => {
+    const { sqlite, api } = database();
+    try {
+      const repository = createLedgerExpenseRepository(api, async () => userId);
+      const queue = createSyncOperationRepository(api, async () => userId);
+      const created = await repository.createExpense(command("shared"));
+      const [create] = await queue.listPending();
+      await repository.confirmExpenseOperation(create!.id, serverExpense("shared", 1));
+
+      const unnamedId = "20000000-0000-4000-8000-000000000002";
+      const edit = command("shared");
+      edit.participants.push({ memberId: unnamedId, displayNameSnapshot: " ", householdIdSnapshot: null });
+      edit.splits = [memberId, unnamedId].map((id) => ({
+        ...edit.splits[0]!,
+        memberId: id,
+        originalMinor: 50,
+        settlementMinor: 50,
+      }));
+      const saved = await repository.updateExpense(created.id, edit, "change split");
+      const [pending] = await queue.listPending();
+      const bound = await repository.bindOperation(pending!, true);
+      const wire = expenseCommandRequestSchema.parse(JSON.parse(bound.payloadJson));
+      expect(wire.envelope).toMatchObject({
+        commandId: saved.operationResult?.operationId,
+        boundExecutionRevision: 1,
+        patchOrIntent: {
+          type: "UPDATE",
+          patch: { participantSplit: { participants: expect.arrayContaining([
+            { memberId: unnamedId, displayNameSnapshot: unnamedId, householdIdSnapshot: null },
+          ]) } },
+        },
+      });
+      expect((await repository.bindOperation(pending!, true)).payloadJson).toBe(bound.payloadJson);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   it("binds new commands once to verified causal proof and preserves attempted legacy bodies", async () => {
     const { sqlite, api } = database();
     const repository = createLedgerExpenseRepository(api, async () => userId);
