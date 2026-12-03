@@ -35,7 +35,7 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 
 it.each(["review without usage", "unknown", "delayed Analyze", "expired retained Task", "closed Provider cold read",
   "form without cost guard", "form without price", "form without write access", "stale form edit",
-  "metered form", "metered form unknown", "metered universal", "legacy waiting at structured rollout", "structured form", "structured universal", "structured inline relative", "structured Chinese activity", "structured budget closed before upload", "structured empty form"] as const)(
+  "metered form", "metered form unknown", "metered universal", "legacy waiting at structured rollout", "structured form", "structured universal", "structured inline relative", "structured Chinese activity", "structured budget closed before upload", "structured empty form", "structured reserve rejected"] as const)(
   "uses the normal HTTP and durable Wake path without CP14/CP15 for %s",
   async (outcome) => {
     const root = await mkdtemp(join(tmpdir(), "otr-v3-ordinary-"));
@@ -68,9 +68,10 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       const legacyCutover = outcome === "legacy waiting at structured rollout";
       let structuredProfileEnabled = structured;
       const budgetClosed = outcome === "structured budget closed before upload";
+      const reserveRejected = outcome === "structured reserve rejected";
       let meterAvailable = true;
       const form = outcome.includes("form");
-      const meteredUniversal = outcome === "metered universal" || outcome === "structured universal" || !!reviewedActivity || legacyCutover || budgetClosed;
+      const meteredUniversal = outcome === "metered universal" || outcome === "structured universal" || !!reviewedActivity || legacyCutover || budgetClosed || reserveRejected;
       const formMaySend = outcome === "metered form" || outcome === "metered form unknown" || (structured && form);
       const targetItemId = randomUUID();
       const formBinding = {
@@ -223,6 +224,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       } satisfies z.infer<typeof universalContinuousSelectionSchema>;
       const selectFormProvider = vi.fn(async () => selection);
       const reserve = vi.fn(async () => {});
+      if (reserveRejected) reserve.mockRejectedValueOnce(Error("CP14_INVALID_COMMAND"));
       const settle = vi.fn(async () => {});
       const complete = vi.fn(async () => {});
       const advisoryAccess = vi.fn(async (a: string, t: string, itemId?: string) => {
@@ -427,6 +429,36 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           expect(sql.prepare("SELECT v3_accepted_at FROM universal_material_intake").get()?.v3_accepted_at)
             .toBe("2026-12-02T23:30:00.000Z");
         expect((await upload()).status).toBe(204);
+        if (reserveRejected) {
+          const readExecution = async () => (await get("", "editor", "&execution=1")).json();
+          await vi.waitFor(async () =>
+            expect(await readExecution()).toMatchObject({ state: "OUTCOME_UNKNOWN" }));
+          const task = sql.prepare("SELECT * FROM intelligence_continuations").get();
+          const attempts = () => sql.prepare("SELECT * FROM intelligence_continuation_attempts").all();
+          const before = attempts();
+          expect(task?.schema_version).toBe(2);
+          expect(before).toMatchObject([{
+            task_id: task?.task_id,
+            execution_observation: "NOT_STARTED",
+            metering_disposition: "START_PENDING",
+          }]);
+          expect(reserve).toHaveBeenCalledOnce();
+          expect(send).not.toHaveBeenCalled();
+
+          sql.close();
+          sql = new DatabaseSync(database);
+          handle = make();
+          expect(await readExecution()).toEqual({ state: "OUTCOME_UNKNOWN", taskId: task?.task_id });
+          expect((await start()).status).toBe(202);
+          expect((await upload()).status).toBe(204);
+          await Promise.all(starts);
+          expect(attempts()).toEqual(before);
+          expect(sql.prepare("SELECT * FROM intelligence_continuations").get()).toEqual(task);
+          expect(reserve).toHaveBeenCalledOnce();
+          expect(send).not.toHaveBeenCalled();
+          expect(settle).not.toHaveBeenCalled();
+          return;
+        }
         await vi.waitFor(() =>
           expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"));
         const task = sql.prepare("SELECT schema_version FROM intelligence_continuations").get();
