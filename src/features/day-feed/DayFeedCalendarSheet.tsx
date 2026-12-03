@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { SheetScrollView } from "@/components/SheetScrollView";
-import { hostedDayCalendarEnabled, stageDayCalendar, releaseDayCalendar, readDayCalendar } from "./dayCalendarHandoff";
+import { hostedDayCalendarEnabled, stageDayCalendar, releaseDayCalendar, readDayCalendar, updateDayCalendarDates } from "./dayCalendarHandoff";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -132,6 +132,7 @@ function HostedDayCalendarLink(props: DayFeedCalendarProps) {
   const invocation = useRef<string>(undefined);
   useLayoutEffect(() => {
     owner.current = props;
+    updateDayCalendarDates(invocation.current, props);
     return () => { owner.current = null; };
   }, [props]);
   useEffect(() => {

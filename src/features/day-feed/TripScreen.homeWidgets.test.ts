@@ -2152,14 +2152,21 @@ it("shows the qualified Day read while the optional Home snapshot is still loadi
         release = resolve;
       }),
   );
+  state.discovery = [{ id: reference, name: "Undated QA", localStatus: "SYNCED", startDate: null, endDate: null }];
+  state.snapshot.candidateDays = [state.view.date, "2027-02-08"];
   const node = await loaded();
   try {
     expect(state.snapshotRead).toHaveBeenCalledOnce();
     expect(find(node, DayFeed)?.projection).toBe(state.result.observed.projection);
+    expect(find(node, DayFeed)?.dates).toEqual([state.view.date]);
+    expect(find(node, DayFeedCalendarSheet)?.dates).toEqual([state.view.date]);
   } finally {
     release?.(state.snapshot);
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
+  const settled = render();
+  expect(find(settled, DayFeed)?.dates).toEqual([state.view.date, "2027-02-08"]);
+  expect(find(settled, DayFeedCalendarSheet)?.dates).toEqual([state.view.date, "2027-02-08"]);
 });
 
 it("refreshes the open Trip Home after metadata discovery for the current Account", async () => {

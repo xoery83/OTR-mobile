@@ -5,13 +5,27 @@ export const hostedDayCalendarEnabled: boolean = true;
 
 type Invocation = DayFeedCalendarProps & { isCurrent(): boolean; canSelect(date: string): boolean };
 
+type CalendarDates = Pick<DayFeedCalendarProps,
+  "tripStart" | "tripEnd" | "rangeLabel" | "selectedDate" | "dates" | "summaries">;
+
 let sequence = 0;
 let pending: { id: string; generation: number; calendar: Invocation } | undefined;
-subscribeAccountGeneration(() => { pending = undefined; });
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach(listener => listener());
+subscribeAccountGeneration(() => {
+  pending = undefined;
+  notify();
+});
+
+export function subscribeDayCalendar(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 export function stageDayCalendar(calendar: Invocation) {
   const id = String(++sequence);
   pending = { id, generation: getAccountGeneration(), calendar };
+  notify();
   return id;
 }
 
@@ -20,6 +34,24 @@ export function readDayCalendar(id: string | undefined) {
     ? pending.calendar : undefined;
 }
 
+export function updateDayCalendarDates(
+  id: string | undefined,
+  { tripStart, tripEnd, rangeLabel, selectedDate, dates, summaries }: CalendarDates,
+) {
+  if (!pending || pending.id !== id) return;
+  const calendar = readDayCalendar(id);
+  if (!calendar) return;
+  if (calendar.tripStart === tripStart && calendar.tripEnd === tripEnd &&
+      calendar.rangeLabel === rangeLabel && calendar.selectedDate === selectedDate &&
+      JSON.stringify(calendar.dates) === JSON.stringify(dates) &&
+      JSON.stringify(calendar.summaries) === JSON.stringify(summaries)) return;
+  pending.calendar = { ...calendar, tripStart, tripEnd, rangeLabel, selectedDate, dates, summaries };
+  notify();
+}
+
 export function releaseDayCalendar(id: string | undefined) {
-  if (pending?.id === id) pending = undefined;
+  if (pending && pending.id === id) {
+    pending = undefined;
+    notify();
+  }
 }
