@@ -470,15 +470,17 @@ it("retires Core at its 60s hard deadline and rejects any late COMMIT", async ()
   }
 });
 
-it.each(["PDF", "ordinary Source"])("reuses one clean %s socket, then destroys it if session reset fails", async (kind) => {
-  f.principal = "otr_trip_source_command_gateway";
-  const connection = kind === "PDF" ? createSourcePdfPgConnection(config) : createSourcePgConnection(config, true);
+it.each(["PDF", "ordinary Source", "ordinary Person"])("reuses one clean %s socket, then destroys it if session reset fails", async (kind) => {
+  const isPerson = kind === "ordinary Person";
+  f.principal = isPerson ? "otr_trip_person_command_gateway" : "otr_trip_source_command_gateway";
+  const connection = isPerson ? createPersonPgConnection(config, true)
+    : kind === "PDF" ? createSourcePdfPgConnection(config) : createSourcePgConnection(config, true);
   const work = async (
     lease: Parameters<Parameters<typeof connection.withLease>[0]>[0],
   ) => {
-    expect(lease.verifiedSourceSession).toBe(true);
+    expect(lease.verifiedSourceSession).toBe(isPerson ? undefined : true);
     await lease.query("BEGIN");
-    await lease.query("SET LOCAL ROLE otr_trip_source_writer");
+    if (!isPerson) await lease.query("SET LOCAL ROLE otr_trip_source_writer");
     await lease.query("COMMIT");
   };
   try {

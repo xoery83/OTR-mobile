@@ -196,7 +196,9 @@ export async function runSourcePdfTimings<T>(
     | "trip-people"
     | "metadata-read"
     | "metadata-write"
-    | "parent-receipt-read",
+    | "parent-receipt-read"
+    | "person-write"
+    | "person-receipt-read",
   work: () => Promise<T>,
 ) {
   return timing.run(
@@ -212,7 +214,9 @@ export async function runSourcePdfTimings<T>(
         action === "trip-people" ||
         action === "metadata-read" ||
         action === "metadata-write" ||
-        action === "parent-receipt-read",
+        action === "parent-receipt-read" ||
+        action === "person-write" ||
+        action === "person-receipt-read",
     },
     async () => {
       const start = performance.now();

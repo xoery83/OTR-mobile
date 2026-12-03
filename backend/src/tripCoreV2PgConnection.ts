@@ -73,8 +73,12 @@ export function createTripMetadataPgConnection(input: CorePgConfig) {
 export function createMcpOperationApprovalPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_operation_approval_gateway");
 }
-export function createPersonPgConnection(input: CorePgConfig): CorePgConnection {
-  return createOwningPgConnection(input, "otr_trip_person_command_gateway");
+export function createPersonPgConnection(input: CorePgConfig, reuse = false) {
+  return createOwningPgConnection(input, "otr_trip_person_command_gateway", {
+    idleMs: 5000,
+    leaseMs: 30000,
+    reuse,
+  });
 }
 export function createModelTaskPgConnection(input: CorePgConfig): CorePgConnection {
   return createOwningPgConnection(input, "otr_external_integration_call_gateway");
@@ -263,7 +267,8 @@ function createOwningPgConnection(
               held.phase = "RETIRE";
               return retire();
             },
-            ...(budget.reuse ? { verifiedSourceSession: true as const } : {}),
+            ...(budget.reuse && principal === "otr_trip_source_command_gateway"
+              ? { verifiedSourceSession: true as const } : {}),
             async query(sql, parameters = []) {
               if (isRetired() || querying || finished)
                 throw new Error("CORE_CONNECTION_RETIRED");
