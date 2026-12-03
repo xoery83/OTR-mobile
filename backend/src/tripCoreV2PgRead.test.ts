@@ -662,7 +662,9 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   const actor = { ...f.actor, personId, canManageShared: true };
   let lifecycle = { tripState: "ACTIVE", deletedItemIds: [] as string[] };
   let revoked = false;
+  let setupFails = false;
   const query = vi.fn<CorePgLease["query"]>(async (sql) => {
+    if (setupFails && sql.includes("SET LOCAL lock_timeout")) throw Error("SETUP_FAILED");
     if (sql.startsWith("SELECT session_user")) return { rows: [f.identity] };
     if (sql.includes("trip_core_item_lifecycle_states")) {
       if (revoked) throw Error("NOT_VISIBLE");
@@ -685,10 +687,12 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   const check = (id?: string) =>
     reader.advisoryAccess(f.actor.accountId, f.actor.tripId, id);
   await expect(check()).resolves.toEqual({ item: null });
-  expect(query).toHaveBeenCalledTimes(5);
+  expect(query).toHaveBeenCalledTimes(4);
+  expect(query.mock.calls[0]?.[0]).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'");
+  expect(query.mock.calls[1]?.[1]).toEqual([f.actor.accountId, f.actor.tripId, true, null]);
   query.mockClear();
   await expect(check(itemId)).resolves.toEqual({ item: { family: "P2", revision: 3 } });
-  expect(query).toHaveBeenCalledTimes(7);
+  expect(query).toHaveBeenCalledTimes(6);
   expect(query.mock.calls.map(([sql]) => sql).join("\n")).not.toMatch(
     /activation_gate|capabilities|SET LOCAL ROLE|UNION ALL/,
   );
@@ -708,6 +712,11 @@ it("qualifies only the selected advisory Item under ordinary scope without lifec
   await expect(check()).resolves.toBeNull();
   revoked = true;
   await expect(check(itemId)).resolves.toBeNull();
+  expect(query).toHaveBeenLastCalledWith("ROLLBACK");
+  query.mockClear();
+  setupFails = true;
+  await expect(check(itemId)).rejects.toThrow("SETUP_FAILED");
+  expect(query).toHaveBeenCalledTimes(2);
   expect(query).toHaveBeenLastCalledWith("ROLLBACK");
 });
 
