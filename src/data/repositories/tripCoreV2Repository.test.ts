@@ -893,6 +893,153 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
     expect((await f.repo.day(next, actor, "2026-12-14"))[0].localState).toBe("ACCEPTED");
   });
 
+  it("preserves both clients' original edits when the same item changes at the same revision", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-core-two-clients-"));
+    folders.push(folder);
+    const loserPath = join(folder, "offline.sqlite");
+    const winnerPath = join(folder, "online.sqlite");
+    const offline = fixture(loserPath);
+    const online = fixture(winnerPath);
+    const epoch = randomUUID();
+    const create = {
+      ...sparse(),
+      command: "CREATE_ITEM",
+      payload: {
+        family: "P1",
+        core: { title: "Original plan" },
+        schedule: { start: coreDateBoundary("2026-12-14") },
+        ...coreDefaults("member"),
+      },
+    };
+    let server = applyCoreCommand(emptyCoreGraph(), create, actor, stamp).graph;
+    const initial = await collection(true, server, false, { epoch, revision: 1, accessRevision: 1, generatedAt: stamp });
+    for (const client of [offline, online]) {
+      const ctx = await client.repo.captureContext(trip);
+      await client.repo.install(await client.repo.beginRefresh(ctx, 1), initial.manifest, initial.pages);
+    }
+    const edit = (title: string, revision: number) => ({
+      ...sparse(),
+      command: "SET_ITEM_TEXT",
+      baseVector: [{ kind: "ITEM", id: item, revision }],
+      payload: { title },
+    });
+    const stale = edit("Offline title", 1);
+    const dependent = edit("Offline revised title", 2);
+    const winner = edit("Online title", 1);
+    const offlineContext = await offline.repo.captureContext(trip);
+    await offline.repo.commitManualBatch(offlineContext, async () => ({
+      commands: [stale, dependent],
+      dependencies: new Map([[dependent.operationId, stale.operationId]]),
+      result: async () => undefined,
+    }));
+    const onlineContext = await online.repo.captureContext(trip);
+    await online.repo.commitManualBatch(onlineContext, async () => ({
+      commands: [winner],
+      result: async () => undefined,
+    }));
+    expect(
+      (await offline.repo.manualReadSnapshot(offlineContext, actor, true)).graph.itinerary_events[0].title,
+    ).toBe("Offline revised title");
+
+    const serverReceipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+    const storage: CoreCommandStorage = {
+      async withLockedCommand(scope, work) {
+        if (scope.actorAccountId !== account || scope.tripId !== trip) throw Error("NOT_VISIBLE");
+        return work({
+          actor,
+          readReceipt: async () => serverReceipts.get(scope.operationId) ?? null,
+          canReadReceipt: async () => true,
+          hasLegacyOperation: async () => false,
+          enabledCommands: async () => ["SET_ITEM_TEXT"],
+          readLockedGraph: async () => server,
+          verifyAdmission: async () => {},
+          lifecycleGraphHash: async () => undefined,
+          async commit(mutation, receipt) {
+            if (mutation) server = mutation.graph;
+            const stored = { domainReceiptId: randomUUID(), receiptText: JSON.stringify(receipt) };
+            serverReceipts.set(scope.operationId, stored);
+            return stored.domainReceiptId;
+          },
+        });
+      },
+    };
+    const sent: string[] = [];
+    const transport: Parameters<typeof createCoreV2SyncWorker>[1] = {
+      capabilities: async () => ({
+        ...coreClosedCapabilities,
+        activationState: "ENABLED",
+        enabledCommands: ["SET_ITEM_TEXT"],
+        enabledFamilies: ["P1"],
+        enabledAdmissionModes: ["MANUAL"],
+      }),
+      receipt: async (_scope, operationId) => {
+        const prior = serverReceipts.get(operationId);
+        return prior ? { projection: "FULL", domainReceiptId: prior.domainReceiptId, receipt: JSON.parse(prior.receiptText) } : null;
+      },
+      submit: async (_scope, command, beforeSubmit) => {
+        await beforeSubmit?.(() => {});
+        sent.push(command.operationId);
+        const receipt = await executeCoreCommandV2(storage, account, trip, command, hash, () => stamp);
+        if (command.operationId === winner.operationId) throw new ApiClientError("lost response", "network");
+        return receipt;
+      },
+    };
+    const synchronize = (client: ReturnType<typeof fixture>, now = stamp) =>
+      createCoreV2SyncCoordinator(
+        createSyncOperationRepository(client.database, async () => account, () => now),
+        createCoreV2SyncWorker(client.repo, transport, async () => account, hash),
+        client.repo,
+        trip,
+      ).run("AUTHENTICATED_ONLINE");
+
+    await synchronize(online);
+    expect(await online.repo.retainedReceipt(onlineContext, winner)).toBeNull();
+    expect(server.itinerary_events[0]).toMatchObject({ title: "Online title", semantic_revision: 2 });
+    await synchronize(offline);
+    expect(await offline.repo.retainedReceipt(offlineContext, stale)).toMatchObject({
+      operationId: stale.operationId,
+      outcome: "CONFLICT",
+      errorCode: "REVISION_CONFLICT",
+    });
+
+    offline.sql.close();
+    online.sql.close();
+    const reopenedOffline = fixture(loserPath, false);
+    const reopenedOnline = fixture(winnerPath, false);
+    const followUp = new Date(Date.now() + 120_000).toISOString();
+    const resolved = await collection(true, server, false, { epoch, revision: 2, accessRevision: 1, generatedAt: stamp });
+    for (const client of [reopenedOffline, reopenedOnline]) {
+      const ctx = await client.repo.captureContext(trip);
+      await client.repo.install(await client.repo.beginRefresh(ctx, 1), resolved.manifest, resolved.pages);
+      await synchronize(client, followUp);
+      expect((await client.repo.acceptedSnapshot(ctx))?.graph.itinerary_events[0]).toMatchObject({
+        title: "Online title",
+        semantic_revision: 2,
+      });
+    }
+
+    expect(sent).toEqual([winner.operationId, stale.operationId]);
+    expect([...serverReceipts.keys()]).toEqual(sent);
+    const recoveredWinner = await reopenedOnline.repo.retainedReceipt(onlineContext, winner);
+    expect(recoveredWinner).toEqual(JSON.parse(serverReceipts.get(winner.operationId)!.receiptText));
+    expect(
+      reopenedOffline.sql.prepare("SELECT status,dependency_operation_id,payload_json FROM sync_operations WHERE id=?").get(dependent.operationId),
+    ).toMatchObject({
+      status: "DEPENDENCY_BLOCKED",
+      dependency_operation_id: stale.operationId,
+      payload_json: expect.stringContaining("Offline revised title"),
+    });
+    const recoveredConflict = await reopenedOffline.repo.retainedReceipt(offlineContext, stale);
+    expect(recoveredConflict).toEqual(JSON.parse(serverReceipts.get(stale.operationId)!.receiptText));
+    expect(await reopenedOffline.repo.retainedReceipt(offlineContext, dependent)).toBeNull();
+    expect(await reopenedOffline.repo.pending(offlineContext)).toEqual(
+      expect.arrayContaining([expect.objectContaining({
+        command: expect.objectContaining(dependent),
+        dependency_operation_id: stale.operationId,
+      })]),
+    );
+  });
+
   it("keeps a linked non-participating Person authorized and excludes it from the participating roster", async () => {
     const yes = await collection(true),
       no = await collection(false);

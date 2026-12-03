@@ -42,8 +42,12 @@
   matching item revision releases the child. A matching revision from another
   writer cannot authorize it. On a second device, a current accepted P1/P6
   item can reopen for editing when its pending commands replay locally.
-  This retains the original request through an unknown outcome. Real devices
-  and Shared DEV still require acceptance.
+  This retains the original request through an unknown outcome. Two separate
+  local SQLite stores and the Core executor now verify one accepted P1 edit,
+  one original conflict receipt, and an unchanged dependent intent that
+  stays blocked when a different client supplies the predicted revision.
+  The accepted edit survives a lost response and cold recovery with no extra
+  submission. Physical double-device Shared DEV acceptance remains open.
 - The same exact Core predecessor applies to standard P3 stay, P4 rental
   and P5 transport item edits. On a device with an accepted item but no local
   Create history, the editor can retain another edit after replaying the
