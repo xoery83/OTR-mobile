@@ -18,17 +18,23 @@ const actor = randomUUID(),
   id = randomUUID(),
   op = randomUUID();
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-async function fixture() {
+async function fixture(documentAdmission?: "MANUAL" | "IMPORT") {
+  const kind = documentAdmission ? "DOCUMENT" : "ITEM";
   const command = {
     contractVersion: 2,
     intentVersion: 2,
     operationId: op,
     tripId: trip,
-    command: "CREATE_SPARSE_FLIGHT",
-    target: { kind: "ITEM", id },
-    baseVector: [{ kind: "ITEM", id, revision: null }],
-    admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
-    payload: {
+    command: documentAdmission ? "CREATE_DOCUMENT_METADATA" : "CREATE_SPARSE_FLIGHT",
+    target: { kind, id },
+    baseVector: [{ kind, id, revision: null }],
+    admission: { mode: documentAdmission ?? "MANUAL", sourceIntentId: null, policyVersion: null },
+    payload: documentAdmission ? {
+      title: "test.png",
+      media_type: "image/png",
+      byte_size: 100,
+      sha256: "a".repeat(64),
+    } : {
       flightNumberLiteral: "NZ5069",
       departureDate: "2026-12-14",
       ...coreDefaults("member"),
@@ -39,6 +45,7 @@ async function fixture() {
   const repo = {
     captureContext: async () => ctx,
     pending: async () => [{ command }],
+    readGraph: async () => ({ itinerary_events: [] }),
     applyReceipt,
     recordCoreDispatch: vi.fn(),
   } as unknown as ReturnType<typeof createTripCoreV2Repository>;
@@ -416,14 +423,24 @@ it("identifies command submission errors even when the client calls them read er
   expect(f.transport.submit).toHaveBeenCalledTimes(1);
 });
 
-it.each([
+const firstManualCreateStates = [
   { lastAttemptAt: null, state: "BLOCKED", failureCategory: null, skip: true },
   { lastAttemptAt: "2026-12-03T00:00:00Z", state: "BLOCKED", failureCategory: null, skip: false },
   { lastAttemptAt: undefined, state: "BLOCKED", failureCategory: null, skip: false },
   { lastAttemptAt: null, state: "IN_FLIGHT", failureCategory: null, skip: false },
   { lastAttemptAt: null, state: "BLOCKED", failureCategory: "UNKNOWN", skip: false },
-] as const)("uses preclaim history and durable intent state for the first manual create: %j", async (input) => {
-  const f = await fixture();
+] as const;
+it.each([
+  ...firstManualCreateStates.flatMap((input) => [
+    { ...input, documentAdmission: undefined, predecessor: null },
+    { ...input, documentAdmission: "MANUAL" as const, predecessor: null },
+    { ...input, documentAdmission: "IMPORT" as const, predecessor: null, skip: false },
+  ]),
+  ...[randomUUID(), ""].map((predecessor) => ({
+    ...firstManualCreateStates[0], documentAdmission: "MANUAL" as const, predecessor, skip: false,
+  })),
+])("uses preclaim history and durable intent state for the first manual create: %j", async (input) => {
+  const f = await fixture(input.documentAdmission);
   const context = await f.repo.captureContext(trip);
   const [intent] = await f.repo.pending(context);
   vi.spyOn(f.repo, "pending").mockResolvedValue([{ ...intent, state: input.state, reconciled_revision: null }]);
@@ -434,13 +451,14 @@ it.each([
     attemptCount: 0,
     lastAttemptAt: input.lastAttemptAt,
     failureCategory: input.failureCategory,
+    dependencyOperationId: input.predecessor,
   };
   const receipt = { operationId: op };
   const projection = { projection: "FULL", domainReceiptId: randomUUID(), receipt } as const;
   vi.mocked(f.transport.capabilities).mockResolvedValue({
     ...coreClosedCapabilities,
     activationState: "ENABLED",
-    enabledCommands: ["CREATE_SPARSE_FLIGHT"],
+    enabledCommands: [input.documentAdmission ? "CREATE_DOCUMENT_METADATA" : "CREATE_SPARSE_FLIGHT"],
     enabledAdmissionModes: ["MANUAL"],
     enabledFamilies: ["P2"],
   });
@@ -456,6 +474,53 @@ it.each([
   expect(f.transport.receipt).toHaveBeenCalledTimes(input.skip ? 0 : 1);
   expect(f.transport.submit).toHaveBeenCalledTimes(input.skip ? 1 : 0);
   expect(f.applyReceipt).toHaveBeenCalledOnce();
+});
+
+it("checks capabilities before a first document submit and recovers a lost response through the original receipt", async () => {
+  const f = await fixture("MANUAL");
+  const context = await f.repo.captureContext(trip);
+  const [intent] = await f.repo.pending(context);
+  const pending = vi.spyOn(f.repo, "pending");
+  pending.mockResolvedValue([{ ...intent, state: "PENDING", reconciled_revision: null }]);
+  const operation = {
+    ...f.operation,
+    status: "PENDING" as const,
+    claimOwner: "claim",
+    attemptCount: 0,
+    lastAttemptAt: null,
+    failureCategory: null,
+  };
+  await expect(f.worker.push(operation)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+  expect(f.transport.submit).not.toHaveBeenCalled();
+
+  vi.mocked(f.transport.capabilities).mockResolvedValue({
+    ...coreClosedCapabilities,
+    activationState: "ENABLED",
+    enabledCommands: ["CREATE_DOCUMENT_METADATA"],
+    enabledAdmissionModes: ["MANUAL"],
+  });
+  vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
+    await beforeFetch?.(() => {});
+    expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
+    throw new Error("response lost");
+  });
+  await expect(f.worker.push(operation)).rejects.toThrow("response lost");
+  expect(f.transport.receipt).not.toHaveBeenCalled();
+  expect(f.transport.submit).toHaveBeenCalledOnce();
+
+  pending.mockResolvedValue([{ ...intent, state: "IN_FLIGHT", reconciled_revision: null }]);
+  const retry = { ...operation, lastAttemptAt: "2026-12-04T00:00:00Z" };
+  await expect(f.worker.push(retry)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
+  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(context, op);
+  expect(f.transport.submit).toHaveBeenCalledOnce();
+
+  const receipt = { operationId: op };
+  vi.mocked(f.transport.receipt).mockResolvedValue({
+    projection: "FULL", domainReceiptId: randomUUID(), receipt,
+  } as never);
+  await f.worker.push(retry);
+  expect(f.transport.submit).toHaveBeenCalledOnce();
+  expect(f.applyReceipt).toHaveBeenCalledExactlyOnceWith(context, receipt);
 });
 
 it("negotiates Reviewed Source against its exact durable operation", async () => {
