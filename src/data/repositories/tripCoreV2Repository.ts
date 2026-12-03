@@ -841,6 +841,7 @@ export function createTripCoreV2Repository(
     return {
       itemRevision: Number(item.semantic_revision),
       accessRevision: snapshot.certificate.access_revision,
+      epoch: snapshot.certificate.epoch,
       pending: latest && latest.reconciled_revision === null &&
         ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(latest.state)
         ? latest.operation_id : null,
@@ -854,10 +855,36 @@ export function createTripCoreV2Repository(
   async function readExpenseItemChoices(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
     return withAccountApplyGate(async () => {
-      let result!: Awaited<ReturnType<typeof expenseChoicesWithinTransaction>>;
-      await database.withTransactionAsync(async () => {
-        result = await expenseChoicesWithinTransaction(ctx, itemId);
-      });
+      const read = async () => {
+        const state = await expenseChoicesWithinTransaction(ctx, itemId);
+        const deferred = await database.getAllAsync<{
+          status: "DEPENDENCY_BLOCKED" | "CONFLICT";
+          epoch: string | null;
+        }>(
+          `SELECT status,json_extract(payload_json,'$.epoch') AS epoch
+           FROM sync_operations
+           WHERE owner_user_id=? AND trip_id=? AND entity_type='TRIP_LOCAL_ACTION'
+             AND operation_type=? AND idempotency_key=id AND attempt_count=0
+             AND status IN ('DEPENDENCY_BLOCKED','CONFLICT')
+             AND json_extract(payload_json,'$.itemId')=?`,
+          ctx.accountId, ctx.tripId, deferredExpenseItemKind, itemId,
+        );
+        const source = !state && deferred.length
+          ? await readNewExpenseItemSourceWithinTransaction(ctx, itemId) : null;
+        await assertContext(ctx);
+        const epoch = state?.epoch ?? source?.epoch ?? null;
+        const scoped = deferred.filter((row) => row.epoch === null || row.epoch === epoch);
+        if (!state && (!source || !scoped.length)) return null;
+        return {
+          ...state,
+          choices: state?.choices ?? [],
+          pending: state?.pending ?? null,
+          needsReview: Boolean(state?.needsReview || scoped.some((row) => row.status === "CONFLICT")),
+          waitingForExpense: scoped.some((row) => row.status === "DEPENDENCY_BLOCKED"),
+        };
+      };
+      let result!: Awaited<ReturnType<typeof read>>;
+      await database.withTransactionAsync(async () => { result = await read(); });
       return result;
     });
   }
@@ -970,11 +997,13 @@ export function createTripCoreV2Repository(
        ORDER BY created_at,id`,
       account.accountId, deferredExpenseItemKind, tripId ?? null, tripId ?? null,
     );
+    let changed = false;
     for (const action of actions) {
       await assertAccountRequestContext(account, getAccountId);
       const ctx = { ...account, tripId: action.trip_id };
-      await withAccountApplyGate(async () => {
+      const actionResult = await withAccountApplyGate(async () => {
         let enqueued = false;
+        let settled = false;
         await database.withTransactionAsync(async () => {
           await assertContext(ctx);
           const row = await database.getFirstAsync<{
@@ -1003,12 +1032,13 @@ export function createTripCoreV2Repository(
           if (!row) return;
           const source = deferredExpenseItemSchema.parse(JSON.parse(row.payload_json));
           const settle = async (code: string | null) => {
-            await database.runAsync(
+            const result = await database.runAsync(
               `UPDATE sync_operations SET status=?,last_error_code=?,updated_at=? WHERE id=?
                AND owner_user_id=? AND trip_id=? AND status='DEPENDENCY_BLOCKED'`,
               code ? "CONFLICT" : "COMPLETED", code, clock(), action.id, ctx.accountId, ctx.tripId,
             );
             await assertContext(ctx);
+            settled = result.changes > 0;
           };
           let snapshot: CoreAcceptedSnapshot | null;
           try {
@@ -1118,13 +1148,15 @@ export function createTripCoreV2Repository(
           }
           await settle(null);
         });
-        return enqueued;
-      }, (enqueued) => {
+        return { enqueued, settled };
+      }, ({ enqueued }) => {
         if (enqueued) announceLedgerQueueWorkAvailable();
       }).catch(() => {
         // One unavailable/stale Trip must not prevent another durable relation from advancing.
       });
+      changed ||= actionResult?.settled === true;
     }
+    return changed;
   }
   async function readDocumentActions(ctx: AccountRequestContext, documentId: string) {
     const snapshot = await acceptedSnapshot(ctx);

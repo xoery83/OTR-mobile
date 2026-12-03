@@ -43,7 +43,7 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
       void openExpenseItemRelations(itemId, tripId, generation).then((state) => {
         if (!active || latest !== revision || generation !== getAccountGeneration()) return;
         setChoices(state);
-        if (!state) setShowChoices(false);
+        if (!state?.change) setShowChoices(false);
       }).catch(() => {
         if (active && latest === revision && generation === getAccountGeneration()) {
           setShowChoices(false);
@@ -67,7 +67,7 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
 
   if ((!links && !choices && !showChoices) || generation !== getAccountGeneration()) return null;
   const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
-    if (!choices || choices.pending || busy.current || !current()) return;
+    if (!choices?.change || choices.pending || busy.current || !current()) return;
     busy.current = true;
     setSaving(true);
     setFailed(false);
@@ -99,9 +99,9 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
           }}
         />
       ))}
-      {choices?.pending ? <UiText>{t("tripCreate.itemPending")}</UiText> : null}
+      {choices?.pending || choices?.waitingForExpense ? <UiText>{t("tripCreate.itemPending")}</UiText> : null}
       {choices?.needsReview ? <UiText>{t("tripCreate.itemNeedsAttention")}</UiText> : null}
-      {choices && !choices.pending ? (
+      {choices?.change && !choices.pending ? (
         <UiButton variant="secondary" label={t("expense.manageItemLinks")} onPress={() => {
           if (current()) {
             setFailed(false);

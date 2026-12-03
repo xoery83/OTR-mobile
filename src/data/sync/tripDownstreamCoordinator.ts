@@ -71,9 +71,9 @@ export async function refreshCoreDownstream(
       throw Error("CORE_DOWNSTREAM_CERTIFICATE_MISSING");
   }
   // A verified collection can arrive after the original Ledger CREATE has completed.
-  await core.materializeDeferredExpenseItemRelations?.(context, context.tripId)
-    .catch(() => undefined);
-  return !unchanged;
+  const deferredChanged = await core.materializeDeferredExpenseItemRelations?.(context, context.tripId)
+    .catch(() => false);
+  return !unchanged || deferredChanged === true;
 }
 
 export type TripDiscoveryReadObservation = Readonly<{

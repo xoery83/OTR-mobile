@@ -238,6 +238,18 @@ describe("new Expense requested from an Item", () => {
         itemCreate: acceptedItem ? null : { operationId: create.operationId },
       });
       expect(action).toMatchObject({ status: "DEPENDENCY_BLOCKED", dependency_operation_id: null });
+      expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+        waitingForExpense: true, pending: null, needsReview: false,
+      });
+      expect(await f.repo.readExpenseItemChoices(ctx, randomUUID())).toBeNull();
+      if (origin === "accepted Item") {
+        const updatePayload = f.sql.prepare("UPDATE sync_operations SET payload_json=? WHERE id=?");
+        updatePayload.run(JSON.stringify({ ...pending, epoch: randomUUID() }), action.id!);
+        expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+          waitingForExpense: false, pending: null, needsReview: false,
+        });
+        updatePayload.run(String(action.payload_json), action.id!);
+      }
       expect(f.sql.prepare("SELECT count(*) AS count FROM ledger_expenses").get()).toEqual({ count: 1 });
       expect(f.sql.prepare("SELECT id,expense_id,sha256 FROM ledger_receipt_assets").all()).toEqual([
         { id: receiptAsset.id, expense_id: draft, sha256: receiptAsset.sha256 },
@@ -330,9 +342,13 @@ describe("new Expense requested from an Item", () => {
           undefined, (op) => op.id === deleteId,
         ).run("AUTHENTICATED_ONLINE");
         expect((await ledger.getOperationResult(deleteId))?.state).toBe("SERVER_CONFIRMED");
-        await f.repo.materializeDeferredExpenseItemRelations(ctx, trip);
+        await expect(f.repo.materializeDeferredExpenseItemRelations(ctx, trip)).resolves.toBe(true);
+        await expect(f.repo.materializeDeferredExpenseItemRelations(ctx, trip)).resolves.toBe(false);
         expect(f.sql.prepare("SELECT status,last_error_code FROM sync_operations WHERE id=?").get(action.id!))
           .toEqual({ status: "CONFLICT", last_error_code: "LEDGER_EXPENSE_DELETED" });
+        expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+          waitingForExpense: false, pending: null, needsReview: true,
+        });
         expect(f.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE id=?")
           .get(pending.linkOperationId)).toEqual({ count: 0 });
         return;
@@ -404,6 +420,9 @@ describe("new Expense requested from an Item", () => {
         .get(pending.linkOperationId)).toEqual({ count: 1 });
       expect(cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(action.id!))
         .toEqual({ status: "COMPLETED" });
+      expect(await cold.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
+        waitingForExpense: false, pending: pending.linkOperationId, needsReview: false,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
