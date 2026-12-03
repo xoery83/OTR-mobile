@@ -53,9 +53,17 @@ type Row = {
   claim_owner?: string | null;
   last_attempt_at?: string | null;
   pending_children_json?: string | null;
+  independent_rejected_person?: number;
 };
 // Keep a rejected predecessor ahead of its dependents so one wake can recover the chain.
-export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
+export const serverParentQueueSql = `SELECT op.*, CASE
+   WHEN op.status='CONFLICT' AND NOT EXISTS(
+     SELECT 1 FROM sync_operations dependent
+     WHERE dependent.dependency_operation_id=op.id
+       AND dependent.owner_user_id=op.owner_user_id AND dependent.trip_id=op.trip_id
+       AND dependent.status NOT IN ('COMPLETED','FAILED','CONFLICT')
+   ) THEN 1 ELSE 0 END AS independent_rejected_person
+ FROM sync_operations op
  LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
  WHERE op.owner_user_id=? AND (
    (op.created_at>=? AND trip.id IS NULL)
@@ -79,13 +87,7 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
      AND CASE WHEN json_valid(successor.payload_json) THEN json_extract(successor.payload_json,'$.version')=3 ELSE 0 END)))
  ORDER BY CASE
    WHEN op.status='COMPLETED' OR op.operation_type='TRIP_NORMAL_READBACK' THEN 2
-   WHEN op.status='CONFLICT' AND NOT EXISTS(
-     SELECT 1 FROM sync_operations dependent
-     WHERE dependent.dependency_operation_id=op.id
-       AND dependent.owner_user_id=op.owner_user_id AND dependent.trip_id=op.trip_id
-       AND dependent.status NOT IN ('COMPLETED','FAILED','CONFLICT')
-   ) THEN 1
-   ELSE 0
+   ELSE independent_rejected_person
  END, op.created_at,op.id`;
 export function serverParentQueueKind(
   operation: Row,
@@ -361,7 +363,10 @@ type Deps = {
   runMetadata(target: TripCreateTarget): Promise<unknown>;
   /** Existing Core worker must still enforce capabilities, Actor, Person and receipt contracts. */
   runP1(target: TripCreateTarget): Promise<unknown>;
-  runPerson(target: TripCreateTarget & { reconcileRejected?: true }): Promise<unknown>;
+  runPerson(target: TripCreateTarget & {
+    reconcileRejected?: true;
+    shouldYieldRecovery?: () => boolean;
+  }): Promise<unknown>;
   isManualItem(
     tripId: string,
     itemId: string,
@@ -687,7 +692,13 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await guard();
         if (materialized) await deps.runMetadata({ ...target, operationId: materialized });
         else if (kind === "person") await deps.runPerson(operation.status === "CONFLICT"
-          ? { ...target, reconcileRejected: true } : target);
+          ? {
+              ...target,
+              reconcileRejected: true,
+              ...(operation.independent_rejected_person === 1 && shouldYieldIdleReads
+                ? { shouldYieldRecovery: shouldYieldIdleReads } : {}),
+            }
+          : target);
         else if (kind === "metadata" && operation.status !== "COMPLETED")
           await deps.runMetadata(target);
         await guard();

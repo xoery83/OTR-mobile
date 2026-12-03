@@ -45,11 +45,11 @@ function fixture() {
     isManualItem: vi.fn().mockResolvedValue(false),
     participantsReady: vi.fn().mockResolvedValue(false),
   };
-  const run = () =>
+  const run = (shouldYieldIdleReads?: () => boolean) =>
     createNormalTripSyncWake(deps, {
       accountId,
       newTripsFrom: "2026-10-24T00:00:00.000Z",
-    })("AUTHENTICATED_ONLINE");
+    })("AUTHENTICATED_ONLINE", shouldYieldIdleReads);
   return {
     accountId,
     tripId,
@@ -881,14 +881,17 @@ it.each([false, true])("keeps an older rejected Person first only when the newer
       if (reconcileRejected) throw Error("PERSON_RECOVERY_UNAVAILABLE");
     });
 
-    await f.run();
+    const shouldYieldIdleReads = vi.fn(() => false);
+    await f.run(shouldYieldIdleReads);
 
     const freshTarget = { ...target, operationId: fresh.operationId };
     const staleTarget = { ...target, operationId: stale.operationId, reconcileRejected: true };
     if (hasDependency) {
       expect(f.deps.runPerson).toHaveBeenCalledExactlyOnceWith(staleTarget);
     } else {
-      expect(f.deps.runPerson.mock.calls).toEqual([[freshTarget], [staleTarget]]);
+      expect(f.deps.runPerson.mock.calls).toEqual([
+        [freshTarget], [{ ...staleTarget, shouldYieldRecovery: shouldYieldIdleReads }],
+      ]);
     }
     expect(db.prepare("SELECT id, payload_json, status FROM sync_operations ORDER BY created_at").all()).toEqual([
       { id: stale.operationId, payload_json: stale.payload, status: stale.status },

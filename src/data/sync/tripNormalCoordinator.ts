@@ -244,10 +244,11 @@ export function createNativeNormalTripSyncRunner(
               await core.refresh(context, createCoreV2Transport(requireActiveUserId, tripCoreSha256Hex, {
                 timeoutMs: 60_000,
               }));
+              if (target.shouldYieldRecovery?.()) return null;
               return readExistingTravelerAuthority(database, context, requireActiveUserId, {
                 refreshMissing: false, reuseReceipt: false, excludePersonId: personId, preferAdditive: true,
               });
-            })
+            }, target.shouldYieldRecovery)
             : target.operationId;
           if (!operationId || !(await people.resume(context, operationId))) return;
           const result = await createSyncEngine(
