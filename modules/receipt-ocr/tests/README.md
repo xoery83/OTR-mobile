@@ -29,3 +29,18 @@ python3 scripts/trip/core-v2-sql-acceptance.py --flight
 Both runners create and delete their own network-none cached SQL clone. Native
 PDF inputs must remain REVIEW under the current owning Source/Core contract;
 text downstream success is a separate baseline regression, not PDF acceptance.
+
+## Local attachment format checks
+
+Run the PDFKit and ImageIO format inspection used for attachments. New saves
+require complete images; existing preview keeps its original format check. The
+test generates PDF, PNG,
+JPEG and GIF in memory. An optional argument supplies a synthetic HEIC fixture.
+
+```sh
+test_dir=$(mktemp -d /private/tmp/otr-original-format-check.XXXXXX)
+xcrun swiftc -swift-version 5 -module-cache-path "$test_dir/cache" \
+  modules/receipt-ocr/ios/ImportOriginalFormat.swift \
+  modules/receipt-ocr/tests/originalFormatChecks.swift -o "$test_dir/check"
+"$test_dir/check"
+```

@@ -5,6 +5,7 @@ import {
   previewImportOriginal,
   shareImportOriginal,
   isImportOriginalPreviewAvailable,
+  inspectImportOriginalMedia,
 } from "./importOriginalPreview";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import type { ImportDocument } from "@/data/repositories/importDocumentsRepository";
@@ -12,6 +13,7 @@ const bridge = vi.hoisted(() => ({
   importOriginalPreviewContractVersion: undefined as number | undefined,
   previewImportOriginal: vi.fn(),
   closeImportOriginal: vi.fn(async () => {}),
+  inspectImportOriginalMedia: vi.fn(),
 }));
 vi.mock("expo", () => ({ requireNativeModule: () => bridge }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "single-preview-token" }));
@@ -37,6 +39,24 @@ it("rejects changed bytes before entering native preview", async () => {
   ).rejects.toThrow("IMPORT_ORIGINAL_INTEGRITY");
   expect(bridge.previewImportOriginal).not.toHaveBeenCalled();
 });
+it("validates the original through the dedicated no-preview native call", async () => {
+  bridge.inspectImportOriginalMedia.mockResolvedValueOnce(null);
+  expect(await inspectImportOriginalMedia(bytes)).toBeNull();
+  expect(bridge.inspectImportOriginalMedia).toHaveBeenCalledExactlyOnceWith(bytes);
+  expect(bridge.previewImportOriginal).not.toHaveBeenCalled();
+});
+
+it("keeps existing preview compatible while new validation fails closed on old native binaries", async () => {
+  const inspect = bridge.inspectImportOriginalMedia;
+  try {
+    Reflect.deleteProperty(bridge, "inspectImportOriginalMedia");
+    expect(isImportOriginalPreviewAvailable()).toBe(true);
+    await expect(inspectImportOriginalMedia(bytes)).rejects.toThrow("IMPORT_ORIGINAL_VALIDATION_UNAVAILABLE");
+  } finally {
+    bridge.inspectImportOriginalMedia = inspect;
+  }
+});
+
 it("closes the exact preview on account invalidation and releases its subscription", async () => {
   let finish!: () => void;
   bridge.previewImportOriginal.mockImplementationOnce(

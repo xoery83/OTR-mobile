@@ -103,3 +103,21 @@ it("lets the retired Sheet close after an account change during a write", async 
   await pending;
   expect(render().props.action).toBeUndefined();
 });
+
+it("offers a native source for a managed item with no retained choices and leaves cancellation idle", async () => {
+  state.id = stageP1DocumentLink({
+    generation: getAccountGeneration(), originKey: "detail", isCurrent: () => true,
+    revisionCurrent: () => true, tripId: "trip", itemId: "item", itemRevision: 1, onQueued: vi.fn(),
+  });
+  const addOriginal = vi.fn().mockResolvedValue(false);
+  state.values = [{ canAddOriginal: true, candidates: [], addOriginal }, null, false];
+  const panel = render();
+  const choices = panel.props.children.props.children;
+  expect(panel.props.action.disabled).toBe(true);
+  choices.props.onPickOriginal("files");
+  expect(addOriginal).toHaveBeenCalledExactlyOnceWith("files", expect.any(Function));
+  expect(readP1DocumentLink(state.id)?.busy).toBe(true);
+  await Promise.resolve();
+  expect(readP1DocumentLink(state.id)?.busy).toBe(false);
+  expect(readP1DocumentLink(state.id)?.queued).toBe(false);
+});

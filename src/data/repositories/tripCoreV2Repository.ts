@@ -1068,14 +1068,19 @@ export function createTripCoreV2Repository(
         recordedAt: String(row.created_at),
       }];
     });
-    const pendingItem = (await pending(ctx)).filter(
+    const retained = await pending(ctx);
+    const pendingItem = retained.filter(
       ({ command, state }) =>
         command.target.kind === "ITEM" &&
         command.target.id === itemId &&
         state !== "CONFLICT" &&
         state !== "REVIEW",
     );
-    return { itemRevision: Number(item.semantic_revision), candidates, pendingItem };
+    return {
+      itemRevision: Number(item.semantic_revision), candidates, pendingItem,
+      documents: graph.trip_operational_documents,
+      retained,
+    };
   }
   async function readItemDocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
@@ -1089,6 +1094,7 @@ export function createTripCoreV2Repository(
       const { candidates, pendingItem, itemRevision } = state;
       return {
         candidates: pendingItem.length ? [] : candidates,
+        canAddOriginal: !pendingItem.length,
         itemRevision,
         pendingLink: pendingItem.some(
           ({ command }) => command.command === "RECONCILE_ITEM_DOCUMENTS",
@@ -1100,8 +1106,9 @@ export function createTripCoreV2Repository(
     ctx: AccountRequestContext,
     itemId: string,
     documentId: string,
-    expected: { itemRevision: number; documentRevision: number },
+    expected: { itemRevision: number; documentRevision?: number },
     isCurrent: () => boolean,
+    original?: { title: string; mediaType: string; sha256: string; byteCount: number },
   ) {
     coreUuid.parse(itemId);
     coreUuid.parse(documentId);
@@ -1109,7 +1116,10 @@ export function createTripCoreV2Repository(
       let result: { operationId: string; enqueued: boolean } | undefined;
       await database.withTransactionAsync(async () => {
         const state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
-        if (!isCurrent() || !state) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        if (
+          !state || !isCurrent() ||
+          (original && documentId !== localImportDocumentId(ctx.accountId, ctx.tripId, original.sha256))
+        ) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const prior = state.pendingItem.find(({ command }) =>
           command.command === "RECONCILE_ITEM_DOCUMENTS" &&
           (command.payload as { add: string[] }).add.includes(documentId),
@@ -1118,13 +1128,75 @@ export function createTripCoreV2Repository(
           result = { operationId: prior.command.operationId, enqueued: false };
           return;
         }
+        if (state.pendingItem.length || state.itemRevision !== expected.itemRevision)
+          throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const document = state.candidates.find((candidate) => candidate.id === documentId);
-        if (
-          !document ||
-          state.pendingItem.length ||
-          state.itemRevision !== expected.itemRevision ||
-          document.revision !== expected.documentRevision
-        )
+        let documentRevision = document?.revision;
+        let dependency: string | undefined;
+        const admission = { mode: "MANUAL", sourceIntentId: null, policyVersion: null } as const;
+        if (original) {
+          if (document) {
+            if (
+              document.sha256 !== original.sha256 || document.byteCount !== original.byteCount ||
+              document.mediaType !== original.mediaType
+            ) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+          } else {
+            if (state.documents.some(({ id }) => id === documentId))
+              throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+            const priorMetadata = state.retained.filter(
+              ({ command }) => command.target.kind === "DOCUMENT" && command.target.id === documentId,
+            );
+            if (priorMetadata.length) {
+              const [retained] = priorMetadata;
+              const command = retained.command;
+              const payload = command.payload as { sha256: string; byte_size: number; media_type: string };
+              if (
+                priorMetadata.length !== 1 ||
+                command.command !== "CREATE_DOCUMENT_METADATA" || command.admission.mode !== "MANUAL" ||
+                payload.sha256 !== original.sha256 || payload.byte_size !== original.byteCount ||
+                payload.media_type !== original.mediaType ||
+                !["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(retained.state)
+              ) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+              const exact = await database.getFirstAsync<{ id: string; intent_sha256: string }>(
+                `SELECT q.id,i.intent_sha256 FROM sync_operations q JOIN trip_core_pending_intents i
+                 ON i.queue_operation_id=q.id AND i.operation_id=q.id AND i.account_id=q.owner_user_id
+                 AND i.trip_id=q.trip_id AND i.canonical_intent_text=q.payload_json
+                 WHERE q.owner_user_id=? AND q.trip_id=? AND q.id=? AND q.entity_id=?
+                 AND q.idempotency_key=q.id AND q.entity_type='TRIP_CORE_V2'
+                 AND q.operation_type='CORE_V2_COMMAND'
+                 AND q.status IN ('PENDING','DEPENDENCY_BLOCKED','PROCESSING','RETRYABLE','COMPLETED')`,
+                ctx.accountId, ctx.tripId, command.operationId, documentId,
+              );
+              if (
+                exact?.id !== command.operationId ||
+                await coreHashValue("otr-trip-core-intent-v2", command, hash) !== exact.intent_sha256 ||
+                !isCurrent()
+              ) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+              dependency = exact.id;
+            } else {
+              dependency = (await enqueueWithinTransaction(ctx, {
+                contractVersion: 2,
+                intentVersion: 2,
+                operationId: createUuid(),
+                tripId: ctx.tripId,
+                command: "CREATE_DOCUMENT_METADATA",
+                target: { kind: "DOCUMENT", id: documentId },
+                baseVector: [{ kind: "DOCUMENT", id: documentId, revision: null }],
+                admission,
+                payload: {
+                  title: original.title,
+                  media_type: original.mediaType,
+                  byte_size: original.byteCount,
+                  sha256: original.sha256,
+                },
+              })).operationId;
+            }
+            documentRevision = 1;
+          }
+        } else if (!document || documentRevision !== expected.documentRevision) {
+          throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        }
+        if (documentRevision === undefined || (original && !isCurrent()))
           throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const saved = await enqueueWithinTransaction(ctx, {
           contractVersion: 2,
@@ -1134,12 +1206,12 @@ export function createTripCoreV2Repository(
           command: "RECONCILE_ITEM_DOCUMENTS",
           target: { kind: "ITEM", id: itemId },
           baseVector: [
-            { kind: "DOCUMENT", id: documentId, revision: document.revision },
+            { kind: "DOCUMENT", id: documentId, revision: documentRevision },
             { kind: "ITEM", id: itemId, revision: state.itemRevision },
           ],
-          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+          admission,
           payload: { add: [documentId], remove: [] },
-        });
+        }, undefined, dependency);
         if (!isCurrent()) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         result = { operationId: saved.operationId, enqueued: true };
       });

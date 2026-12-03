@@ -72,3 +72,65 @@ let corruptToken = try store.stage([imageURL])[0]["token"] as! String
 let corrupt = try store.preview(corruptToken); precondition(corrupt == nil)
 store.releaseAll(); precondition(starts == stops)
 print("Capture preview PASS: bounded real decode, aspect ratio, original bytes, no payload open, revoked lease, corrupt fallback")
+
+let manager = FileManager.default
+let providerFile = root.appendingPathComponent("provider.png")
+try original.write(to: providerFile)
+let cache = root.appendingPathComponent("cache", isDirectory: true)
+try manager.createDirectory(at: cache, withIntermediateDirectories: false)
+let neighboringFile = cache.appendingPathComponent("keep.txt")
+try Data("neighbor".utf8).write(to: neighboringFile)
+let photoStore = CaptureFileLeaseStore(
+  startScope: { _ in fatalError("Photos copy does not acquire provider scope") },
+  stopScope: { _ in fatalError("Photos copy does not stop provider scope") }
+)
+var copy: CapturePhotoFile? = try CapturePhotoFile(copying: providerFile, type: .png, into: cache)
+let owned = copy!.url
+let stagedPhoto = try photoStore.stage(copy!)[0]
+let photoToken = stagedPhoto["token"] as! String
+precondition(stagedPhoto["size"] as? Int == original.count)
+precondition(stagedPhoto["mimeType"] as? String == "image/png")
+precondition(stagedPhoto["uri"] == nil && stagedPhoto["path"] == nil)
+copy = nil
+try manager.removeItem(at: providerFile)
+try photoStore.open(photoToken)
+var photoBytes = Data()
+while true {
+  let chunk = try photoStore.read(photoToken, maxBytes: CaptureFileLeaseStore.maxRead)
+  photoBytes.append(Data(base64Encoded: chunk["base64"] as! String)!)
+  if chunk["eof"] as! Bool { break }
+}
+precondition(photoBytes == original)
+try photoStore.release([photoToken])
+precondition(!manager.fileExists(atPath: owned.deletingLastPathComponent().path))
+
+try original.write(to: providerFile)
+let backedPhoto = try photoStore.stage(CapturePhotoFile(copying: providerFile, type: .png, into: cache))[0]["token"] as! String
+precondition(manager.fileExists(atPath: providerFile.path))
+photoStore.releaseAll()
+do { _ = try photoStore.open(backedPhoto); fatalError("invalidated photo") } catch CaptureFileFailure.expired {}
+do {
+  _ = try CapturePhotoFile(copying: providerFile, type: .text, into: cache)
+  fatalError("non-image provider type")
+} catch CaptureFileFailure.invalid {}
+let large = root.appendingPathComponent("large.png")
+try Data(count: CapturePhotoFile.maxBytes).write(to: large)
+var maxPhoto: CapturePhotoFile? = try CapturePhotoFile(copying: large, type: .png, into: cache)
+let maxSize = try maxPhoto!.url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+precondition(maxSize == CapturePhotoFile.maxBytes)
+maxPhoto = nil
+try Data(count: CapturePhotoFile.maxBytes + 1).write(to: large)
+do {
+  _ = try CapturePhotoFile(copying: large, type: .png, into: cache)
+  fatalError("oversized photo")
+} catch CaptureFileFailure.limit {}
+let symlink = root.appendingPathComponent("link.png")
+try manager.createSymbolicLink(at: symlink, withDestinationURL: providerFile)
+do {
+  _ = try CapturePhotoFile(copying: symlink, type: .png, into: cache)
+  fatalError("symbolic link")
+} catch CaptureFileFailure.invalid {}
+let cacheContents = try manager.contentsOfDirectory(atPath: cache.path)
+precondition(cacheContents == ["keep.txt"])
+precondition(manager.fileExists(atPath: providerFile.path))
+print("Capture Photos copy PASS: byte-exact after provider deletion, 10 MiB limit, lease and stale copy cleanup, provider and neighbors preserved")

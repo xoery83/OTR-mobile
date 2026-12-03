@@ -5,9 +5,9 @@ import { useRoute } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { readItemDocumentLinkPicker } from "@/data/operations/p1DocumentLinks";
+import { readItemDocumentLinkPicker, type ItemOriginalSource } from "@/data/operations/p1DocumentLinks";
 import { coreDocumentDisplayTitle } from "@/features/documents/documentListPresentation";
-import { UiText } from "@/ui/controls";
+import { UiButton, UiText } from "@/ui/controls";
 import { UiChoiceChip } from "@/ui/forms";
 import { formatUiDate, t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
@@ -18,15 +18,22 @@ import { hostedP1DocumentLinkEnabled, notifyP1DocumentLink, releaseP1DocumentLin
 
 type Picker = NonNullable<Awaited<ReturnType<typeof readItemDocumentLinkPicker>>>;
 
-export function DocumentLinkChoices({ picker, selected, disabled, failed, onSelect }: {
+export function DocumentLinkChoices({ picker, selected, disabled, failed, onSelect, onPickOriginal }: {
   picker: Picker;
   selected: Picker["candidates"][number] | null;
   disabled: boolean;
   failed: boolean;
   onSelect(document: Picker["candidates"][number]): void;
+  onPickOriginal(source: ItemOriginalSource): void;
 }) {
   const styles = useThemedStyles(createStyles);
   return <>
+    {picker.canAddOriginal ? (
+      <>
+        <UiButton label={t("capture.photos")} variant="secondary" disabled={disabled} onPress={() => onPickOriginal("photos")} />
+        <UiButton label={t("capture.files")} variant="secondary" disabled={disabled} onPress={() => onPickOriginal("files")} />
+      </>
+    ) : null}
     {picker.candidates.map(document => (
       <UiChoiceChip
         key={document.id}
@@ -116,16 +123,20 @@ export function useItemDocumentLinks(
   const close = () => {
     if (!busy.current) setOpened(null);
   };
-  async function save() {
+  async function save(source?: ItemOriginalSource) {
     const token = focus.current;
-    if (busy.current || !opened || !selected) return;
+    if (busy.current || !opened || (source ? !opened.picker.canAddOriginal : !selected)) return;
     const stillCurrent = () => current(token) && liveRevision.current === opened.revision;
     if (!stillCurrent()) return;
     busy.current = true;
     setSaving(true);
     setFailed(false);
     try {
-      await opened.picker.save(selected, stillCurrent);
+      if (source) {
+        if (!await opened.picker.addOriginal(source, stillCurrent)) return;
+      } else if (selected) {
+        await opened.picker.save(selected, stillCurrent);
+      }
       if (current(token)) {
         setOpened(null);
         onQueued();
@@ -175,7 +186,7 @@ export function useItemDocumentLinks(
     return !isCurrent() || returned?.routes[returned.index]?.key !== route.key;
   };
   return {
-    open: picker?.candidates.length
+    open: picker?.canAddOriginal || picker?.candidates.length
       ? () => {
           if (!current(focus.current) || busy.current) return;
           if (hostedP1DocumentLinkEnabled && openHosted()) return;
@@ -195,7 +206,7 @@ export function useItemDocumentLinks(
           <SheetHeader
             category="picker"
             surface="background"
-            title={t("documents.linkToItem")}
+            title={t("ui.addAttachment")}
             onLeft={close}
             leftDisabled={saving}
             rightLabel={t("ui.save")}
@@ -210,6 +221,7 @@ export function useItemDocumentLinks(
               disabled={saving}
               failed={failed}
               onSelect={document => { if (!busy.current) setSelected(document); }}
+              onPickOriginal={source => { void save(source); }}
             />
           </ScrollView>
         </SafeAreaView>

@@ -4,7 +4,7 @@ import { useIsFocused, usePreventRemove } from "expo-router/react-navigation";
 import { StyleSheet, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
-import { readItemDocumentLinkPicker } from "@/data/operations/p1DocumentLinks";
+import { readItemDocumentLinkPicker, type ItemOriginalSource } from "@/data/operations/p1DocumentLinks";
 import { DocumentLinkChoices } from "@/features/day-feed/P1DocumentLinkPicker";
 import {
   beginP1DocumentLink, finishP1DocumentLink, p1DocumentLinkVersion, readP1DocumentLink, subscribeP1DocumentLink,
@@ -47,7 +47,7 @@ export default function P1DocumentLinkRoute() {
     let active = true;
     void readItemDocumentLinkPicker(owner.tripId, owner.itemId, owner.generation).then(result => {
       if (!active || !current() || !owner.revisionCurrent()) return;
-      if (result?.itemRevision === owner.itemRevision && result.candidates.length) setPicker(result);
+      if (result?.itemRevision === owner.itemRevision && (result.canAddOriginal || result.candidates.length)) setPicker(result);
       else setFailed(true);
     }).catch(() => {
       if (active && current() && owner.revisionCurrent()) setFailed(true);
@@ -65,15 +65,21 @@ export default function P1DocumentLinkRoute() {
     requestClose();
   }, [current, focused, owner, queued, requestClose, saving]);
 
-  const save = async () => {
-    if (!owner || !current() || !owner.revisionCurrent() || !picker || !selected ||
+  const save = async (source?: ItemOriginalSource) => {
+    if (!owner || !current() || !owner.revisionCurrent() || !picker ||
+        (source ? !picker.canAddOriginal : !selected) ||
         owner.busy || owner.queued || isExitPending()) return;
     if (!beginP1DocumentLink(invocation)) return;
     setFailed(false);
     let queued = false;
     try {
-      await picker.save(selected, () => current() && owner.revisionCurrent() && !isExitPending());
-      queued = true;
+      const stillCurrent = () => current() && owner.revisionCurrent() && !isExitPending();
+      if (source) {
+        queued = await picker.addOriginal(source, stillCurrent);
+      } else if (selected) {
+        await picker.save(selected, stillCurrent);
+        queued = true;
+      }
     } catch {
       if (current()) setFailed(true);
     } finally {
@@ -83,7 +89,7 @@ export default function P1DocumentLinkRoute() {
 
   const visible = current() && owner?.revisionCurrent() === true;
   const disabled = saving || exitPending || queued;
-  return <SheetRoutePanel title={t("documents.linkToItem")} leadingDisabled={saving}
+  return <SheetRoutePanel title={t("ui.addAttachment")} leadingDisabled={saving}
     action={visible && picker && !queued ? {
       label: t("ui.save"), disabled: !selected || disabled, onPress: () => { void save(); },
     } : undefined}
@@ -91,6 +97,7 @@ export default function P1DocumentLinkRoute() {
     {visible ? <View style={styles.content}>
       {picker ? <DocumentLinkChoices
         picker={picker} selected={selected} disabled={disabled} failed={failed}
+        onPickOriginal={source => { void save(source); }}
         onSelect={document => {
           if (current() && owner?.revisionCurrent() && !owner.busy && !owner.queued && !isExitPending())
             setSelected(document);

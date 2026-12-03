@@ -3695,6 +3695,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
         revision: 1, recordedAt: expect.any(String), sha256: digest, byteCount: 16,
       },
     ],
+    canAddOriginal: true,
     pendingLink: false,
   });
   const opened = { itemRevision: 1, documentRevision: 1 };
@@ -3723,6 +3724,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 1,
     candidates: [],
+    canAddOriginal: false,
     pendingLink: true,
   });
   expect(await cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent)).toEqual({
@@ -3783,6 +3785,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 2,
     candidates: [],
+    canAddOriginal: true,
     pendingLink: false,
   });
   await expect(cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent))
@@ -3790,6 +3793,192 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   advanceAccountGeneration();
   await expect(cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent))
     .rejects.toThrow("Account changed");
+});
+
+it("queues new original metadata and the exact dependent attachment atomically across a lost receipt and restart", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "otr-core-new-original-"));
+  folders.push(folder);
+  const path = join(folder, "core.db");
+  let queueTime = Date.now() + 120_000;
+  const now = () => new Date(queueTime).toISOString();
+  const f = fixture(path);
+  const ctx = await f.repo.captureContext(trip);
+  let graph = applyCoreCommand(emptyCoreGraph(), sparse(), actor, stamp).graph;
+  const bundle = await collection(true, graph, true);
+  await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+  const original = {
+    title: "Boarding pass.pdf",
+    mediaType: "application/pdf",
+    sha256: "b".repeat(64),
+    byteCount: 16,
+  };
+  const document = localImportDocumentId(account, trip, original.sha256);
+  const expected = { itemRevision: 1 };
+  let scopeReads = 0;
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, document, expected, () =>
+    ++scopeReads < 2, original,
+  )).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  expect(await f.repo.pending(ctx)).toEqual([]);
+  expect(f.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(0);
+
+  const saved = await f.repo.enqueueItemDocumentLink(ctx, item, document, expected, () => true, original);
+  const [parent, child] = await f.repo.pending(ctx);
+  expect(parent.command).toMatchObject({ command: "CREATE_DOCUMENT_METADATA", target: { id: document } });
+  expect(child.command).toMatchObject({ command: "RECONCILE_ITEM_DOCUMENTS", operationId: saved.operationId });
+  expect(child.dependency_operation_id).toBe(parent.command.operationId);
+  expect(await f.repo.enqueueItemDocumentLink(ctx, item, document, expected, () => true, original)).toEqual({
+    operationId: child.command.operationId, enqueued: false,
+  });
+
+  const receipts = new Map<string, { domainReceiptId: string; receiptText: string }>();
+  const commands = ["CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"] as const;
+  const storage: CoreCommandStorage = {
+    withLockedCommand: async (scope, work) => work({
+      actor,
+      canReadReceipt: async () => true,
+      readReceipt: async () => receipts.get(scope.operationId) ?? null,
+      hasLegacyOperation: async () => false,
+      enabledCommands: async () => [...commands],
+      readLockedGraph: async () => graph,
+      verifyAdmission: async () => {},
+      lifecycleGraphHash: async () => undefined,
+      async commit(mutation, receipt) {
+        if (mutation) graph = mutation.graph;
+        const entry = { domainReceiptId: randomUUID(), receiptText: JSON.stringify(receipt) };
+        receipts.set(scope.operationId, entry);
+        return entry.domainReceiptId;
+      },
+    }),
+  };
+  const sent: string[] = [];
+  const transport: Parameters<typeof createCoreV2SyncWorker>[1] = {
+    capabilities: async () => ({
+      ...coreClosedCapabilities, activationState: "ENABLED",
+      enabledCommands: [...commands], enabledFamilies: ["P2"], enabledAdmissionModes: ["MANUAL"],
+    }),
+    receipt: async (_scope, opId) => {
+      const receipt = receipts.get(opId);
+      return receipt ? { projection: "FULL", domainReceiptId: receipt.domainReceiptId, receipt: JSON.parse(receipt.receiptText) } : null;
+    },
+    submit: async (_scope, command, beforeSubmit) => {
+      await beforeSubmit?.(() => {});
+      sent.push(command.operationId);
+      const result = await executeCoreCommandV2(storage, account, trip, command, hash, () => stamp);
+      if (command.command === "CREATE_DOCUMENT_METADATA") throw new ApiClientError("lost response", "network");
+      return result;
+    },
+  };
+  const sync = (client: ReturnType<typeof fixture>) => createCoreV2SyncCoordinator(
+    createSyncOperationRepository(client.database, async () => account, now),
+    createCoreV2SyncWorker(client.repo, transport, async () => account, hash),
+    client.repo,
+    trip,
+  ).run("AUTHENTICATED_ONLINE");
+  await sync(f);
+  expect(sent).toEqual([parent.command.operationId]);
+  expect(await f.repo.retainedReceipt(ctx, parent.command)).toBeNull();
+  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(child.command.operationId)?.status)
+    .toBe("DEPENDENCY_BLOCKED");
+  f.sql.close();
+
+  const cold = fixture(path, false);
+  const coldCtx = await cold.repo.captureContext(trip);
+  expect(await cold.repo.enqueueItemDocumentLink(coldCtx, item, document, expected, () => true, original))
+    .toEqual({ operationId: child.command.operationId, enqueued: false });
+  await sync(cold);
+  expect(await cold.repo.retainedReceipt(coldCtx, parent.command))
+    .toMatchObject({ outcome: "APPLIED", operationId: parent.command.operationId });
+  await sync(cold);
+  expect(sent).toEqual([parent.command.operationId]);
+  expect(await cold.repo.retainedReceipt(coldCtx, child.command)).toBeNull();
+
+  const metadataGraph = await collection(true, graph, true, {
+    epoch: bundle.manifest.epoch, revision: 2, accessRevision: 1, generatedAt: stamp,
+  });
+  await cold.repo.install(await cold.repo.beginRefresh(coldCtx, 1), metadataGraph.manifest, metadataGraph.pages);
+  queueTime += 120_000;
+  const documentReceipt = cold.sql.prepare(
+    "SELECT receipt_sha256 FROM trip_core_trip_core_command_receipts WHERE operation_id=?",
+  ).get(parent.command.operationId);
+  expect(documentReceipt?.receipt_sha256).toBeTruthy();
+  const replaceDigest = cold.sql.prepare(
+    "UPDATE trip_core_trip_core_command_receipts SET receipt_sha256=? WHERE operation_id=?",
+  );
+  expect(() => replaceDigest.run("f".repeat(64), parent.command.operationId))
+    .toThrow("CORE_RECEIPT_IMMUTABLE");
+  const replaceTarget = cold.sql.prepare("UPDATE sync_operations SET entity_id=? WHERE id=?");
+  replaceTarget.run(randomUUID(), parent.command.operationId);
+  await sync(cold);
+  expect(sent).toEqual([parent.command.operationId]);
+  expect(await cold.repo.retainedReceipt(coldCtx, child.command)).toBeNull();
+  replaceTarget.run(document, parent.command.operationId);
+  queueTime += 120_000;
+  await sync(cold);
+  expect(sent).toEqual([parent.command.operationId, child.command.operationId]);
+  expect(receipts.size).toBe(2);
+  expect(await cold.repo.retainedReceipt(coldCtx, child.command))
+    .toMatchObject({ outcome: "APPLIED", operationId: child.command.operationId });
+  expect(graph.trip_operational_documents).toMatchObject([{
+    id: document, title: original.title, custody: "LOCAL_ONLY", visibility: "PRIVATE",
+  }]);
+  expect(graph.trip_item_document_links).toMatchObject([{ item_id: item, document_id: document, active: true }]);
+});
+
+it("reuses scoped original metadata only when its digest, byte size and durable predecessor match", async () => {
+  const f = fixture();
+  const ctx = await f.repo.captureContext(trip);
+  const seed = sparse();
+  const another = randomUUID();
+  const graph = [item, another].reduce((before, id) => applyCoreCommand(before, {
+    ...seed,
+    operationId: randomUUID(),
+    target: { kind: "ITEM", id },
+    baseVector: [{ kind: "ITEM", id, revision: null }],
+  }, actor, stamp).graph, emptyCoreGraph());
+  const savedOriginal = {
+    title: "Another original.pdf", mediaType: "application/pdf", sha256: "a".repeat(64), byteCount: 16,
+  };
+  const acceptedDocument = localImportDocumentId(account, trip, savedOriginal.sha256);
+  const accepted = applyCoreCommand(graph, {
+    ...seed, command: "CREATE_DOCUMENT_METADATA",
+    target: { kind: "DOCUMENT", id: acceptedDocument },
+    baseVector: [{ kind: "DOCUMENT", id: acceptedDocument, revision: null }],
+    payload: {
+      title: savedOriginal.title, media_type: savedOriginal.mediaType,
+      sha256: savedOriginal.sha256, byte_size: savedOriginal.byteCount,
+    },
+  }, actor, stamp).graph;
+  const bundle = await collection(true, accepted, true);
+  await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+  const expected = { itemRevision: 1 };
+  const current = () => true;
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, acceptedDocument, expected, current, {
+    ...savedOriginal, byteCount: savedOriginal.byteCount + 1,
+  })).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+
+  const pendingOriginal = { ...savedOriginal, sha256: "b".repeat(64) };
+  const pendingDocument = localImportDocumentId(account, trip, pendingOriginal.sha256);
+  await f.repo.enqueueItemDocumentLink(ctx, item, pendingDocument, expected, current, pendingOriginal);
+  const [parent] = await f.repo.pending(ctx);
+  await expect(f.repo.enqueueItemDocumentLink(ctx, another, pendingDocument, expected, current, {
+    ...pendingOriginal, mediaType: "image/heic",
+  })).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  const exactText = f.sql.prepare("SELECT payload_json FROM sync_operations WHERE id=?")
+    .get(parent.command.operationId)?.payload_json as string;
+  f.sql.prepare("UPDATE sync_operations SET payload_json=? WHERE id=?")
+    .run("{}", parent.command.operationId);
+  await expect(f.repo.enqueueItemDocumentLink(ctx, another, pendingDocument, expected, current, pendingOriginal))
+    .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  f.sql.prepare("UPDATE sync_operations SET payload_json=? WHERE id=?")
+    .run(exactText, parent.command.operationId);
+  const child = await f.repo.enqueueItemDocumentLink(ctx, another, pendingDocument, expected, current, pendingOriginal);
+  expect((await f.repo.pending(ctx)).map(({ command, dependency_operation_id }) =>
+    [command.command, dependency_operation_id])).toEqual([
+    ["CREATE_DOCUMENT_METADATA", null],
+    ["RECONCILE_ITEM_DOCUMENTS", parent.command.operationId],
+    ["RECONCILE_ITEM_DOCUMENTS", parent.command.operationId],
+  ]);
+  expect(child.enqueued).toBe(true);
 });
 
 it("retains the explicitly confirmed Item, Document and link operations across restart without creating another Item", async () => {
