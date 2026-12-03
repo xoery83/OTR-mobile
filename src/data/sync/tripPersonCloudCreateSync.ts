@@ -124,6 +124,11 @@ export function createPersonCloudSyncWorker(
         request.tripId !== op.tripId
       )
         throw Error("PERSON_QUEUE_BINDING");
+      const requestJson = canonicalCoreJson(request as unknown as Json);
+      const matchesOriginal = (receipt: PersonCloudCreateWireReceipt) =>
+        receipt.receiptVersion === request.version &&
+        receipt.actorAccountId === scope.accountId &&
+        canonicalCoreJson(receipt.request as unknown as Json) === requestJson;
       const readOriginal = () => request.version === 3
         ? transport.receipt(scope, op.id, 3)
         : transport.receipt(scope, op.id);
@@ -132,21 +137,23 @@ export function createPersonCloudSyncWorker(
       if (!readback) {
         const submitted = await transport.create(scope, request);
         await assertAccountRequestContext(scope, account);
-        // A new submission still needs independent confirmation by the owning read endpoint.
-        readback = await readOriginal();
+        if (!matchesOriginal(submitted)) throw Error("PERSON_READBACK_MISMATCH");
+        try {
+          readback = await readOriginal();
+        } catch (error) {
+          // A matching POST receipt permits one fast recheck of the authoritative read.
+          if (!(error instanceof ApiClientError) || error.status !== 503 ||
+              error.code !== "PERSON_CREATE_UNAVAILABLE") throw error;
+          await assertAccountRequestContext(scope, account);
+          readback = await readOriginal();
+        }
         await assertAccountRequestContext(scope, account);
         if (!readback ||
             canonicalCoreJson(submitted as unknown as Json) !==
               canonicalCoreJson(readback as unknown as Json))
           throw Error("PERSON_READBACK_MISMATCH");
       }
-      if (
-        readback.receiptVersion !== request.version ||
-        readback.actorAccountId !== scope.accountId ||
-        canonicalCoreJson(readback.request as unknown as Json) !==
-          canonicalCoreJson(request as unknown as Json)
-      )
-        throw Error("PERSON_READBACK_MISMATCH");
+      if (!matchesOriginal(readback)) throw Error("PERSON_READBACK_MISMATCH");
       await repository.accept(readback, scope);
     },
   };

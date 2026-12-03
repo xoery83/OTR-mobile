@@ -1235,6 +1235,51 @@ it("does not dispatch an Organizer Person create when its original receipt GET i
   expect(JSON.parse(retained.payload_json)).toEqual(saved.request);
 });
 
+it.each([
+  { outcome: "one unavailable read", expectedReads: 3, completed: true },
+  { outcome: "two unavailable reads", expectedReads: 3, completed: false },
+  { outcome: "access denied", expectedReads: 2, completed: false },
+  { outcome: "different acknowledgement", expectedReads: 1, completed: false },
+])("bounds original receipt confirmation after a POST acknowledgement: $outcome", async (test) => {
+  const f = await fixture();
+  const request = await f.repo.createAuthored(f.authored());
+  const scope = await captureAccountRequestContext(f.trip, f.readAccount);
+  f.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?").run(f.create);
+  await f.repo.resume(scope, request.operationId);
+
+  const receipt = f.accept(request);
+  const unavailable = new ApiClientError("Unavailable", "http", 503, "PERSON_CREATE_UNAVAILABLE");
+  const read = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(receipt);
+  if (test.outcome === "access denied") {
+    read.mockRejectedValueOnce(new ApiClientError("Forbidden", "http", 403, "PERSON_CREATE_FORBIDDEN"));
+  } else {
+    read.mockRejectedValueOnce(unavailable);
+  }
+  if (test.outcome === "two unavailable reads") read.mockRejectedValueOnce(unavailable);
+  const create = vi.fn().mockResolvedValue(test.outcome === "different acknowledgement"
+    ? { ...receipt, actorAccountId: randomUUID() }
+    : receipt);
+  const queue = createSyncOperationRepository(f.db, f.readAccount, undefined, {
+    accountId: f.account, tripId: f.trip, operationId: request.operationId,
+  });
+  const engine = createSyncEngine(
+    queue,
+    createPersonCloudSyncWorker(f.repo, { receipt: read, create }, f.readAccount),
+    undefined,
+    (op) => op.operationType === personCloudCreateKind,
+  );
+
+  await engine.run("AUTHENTICATED_ONLINE");
+
+  expect(create).toHaveBeenCalledExactlyOnceWith(scope, request);
+  expect(read.mock.calls).toEqual(Array.from({ length: test.expectedReads }, () => [scope, request.operationId]));
+  f.reopen();
+  expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(request.operationId))
+    .toMatchObject({ status: test.completed ? "COMPLETED" : "RETRYABLE" });
+  expect(f.sql.prepare("SELECT count(*) AS n FROM trip_person_cloud_create_receipts").get())
+    .toMatchObject({ n: test.completed ? 1 : 0 });
+});
+
 it.each(["POST", "readback"])("recovers the original Person with one read after a lost %s response", async (lost) => {
   const f = await fixture(),
     request = await f.repo.createAuthored(f.authored()),
