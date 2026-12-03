@@ -840,6 +840,65 @@ it("dispatches the explicit server-parent Person unchanged through the owning ru
   expect(f.deps.runPerson).not.toHaveBeenCalled();
 });
 
+it.each([false, true])("keeps an older rejected Person first only when the newer write depends on it (%s)", async (hasDependency) => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const f = fixture();
+    const queuedPerson = (status: string, createdAt: string) => {
+      const operationId = randomUUID();
+      const personId = randomUUID();
+      const payload = JSON.stringify({
+        version: 2, tripId: f.tripId, operationId, personId, expectedEpoch: randomUUID(),
+        expectedAccessRevision: 1, displayName: "QA Traveler", dataOwnership: "CLOUD_SHARED_AUTHORED",
+      });
+      return { operationId, personId, payload, status, createdAt };
+    };
+    const stale = queuedPerson("CONFLICT", "2026-12-02T00:00:00Z");
+    const fresh = queuedPerson("PENDING", "2026-12-02T00:01:00Z");
+    db.exec(`
+      CREATE TABLE local_trip_containers(account_id, id);
+      CREATE TABLE trip_core_scopes(account_id, trip_id, revoked);
+      CREATE TABLE sync_operations(
+        id, owner_user_id, trip_id, entity_id, idempotency_key, entity_type,
+        operation_type, status, payload_json, created_at, last_error_code, last_attempt_at, dependency_operation_id
+      );
+    `);
+    const insert = db.prepare("INSERT INTO sync_operations VALUES (?, ?, ?, ?, ?, 'TRIP_PERSON', 'TRIP_PERSON_CLOUD_CREATE', ?, ?, ?, ?, ?, ?)");
+    for (const row of [stale, fresh]) {
+      const rejected = row === stale;
+      insert.run(
+        row.operationId, f.accountId, f.tripId, row.personId, row.operationId, row.status,
+        row.payload, row.createdAt, rejected ? "PERSON_CREATE_STALE" : null,
+        rejected ? row.createdAt : null,
+        !rejected && hasDependency ? stale.operationId : null,
+      );
+    }
+    f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string, ...args: string[]) =>
+      query === serverParentQueueSql ? db.prepare(query).all(...args) : [],
+    );
+    const target = { accountId: f.accountId, tripId: f.tripId };
+    f.deps.runPerson.mockImplementation(async ({ reconcileRejected }) => {
+      if (reconcileRejected) throw Error("PERSON_RECOVERY_UNAVAILABLE");
+    });
+
+    await f.run();
+
+    const freshTarget = { ...target, operationId: fresh.operationId };
+    const staleTarget = { ...target, operationId: stale.operationId, reconcileRejected: true };
+    if (hasDependency) {
+      expect(f.deps.runPerson).toHaveBeenCalledExactlyOnceWith(staleTarget);
+    } else {
+      expect(f.deps.runPerson.mock.calls).toEqual([[freshTarget], [staleTarget]]);
+    }
+    expect(db.prepare("SELECT id, payload_json, status FROM sync_operations ORDER BY created_at").all()).toEqual([
+      { id: stale.operationId, payload_json: stale.payload, status: stale.status },
+      { id: fresh.operationId, payload_json: fresh.payload, status: fresh.status },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
 it.each([false, true])(
   "prioritizes an independent write before a completed Trip readback only when it is idle (pending %s)",
   async (pending) => {
