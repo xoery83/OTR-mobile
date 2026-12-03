@@ -19,6 +19,7 @@ vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: sdk.request,
   launchCameraAsync: sdk.camera,
   launchImageLibraryAsync: sdk.photos,
+  UIImagePickerPreferredAssetRepresentationMode: { Current: "current" },
 }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: sdk.files }));
 const image = {
@@ -192,4 +193,20 @@ it("uses the existing system copy picker for V3 and preserves legacy file leases
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "fake");
   await pickCaptureMaterial("files");
   expect(sdk.leased).toHaveBeenCalledOnce();
+});
+
+it("uses one copied file for attachment selection without changing Capture Photos options", async () => {
+  sdk.photos.mockResolvedValue({ canceled: false, assets: [image] });
+  sdk.files.mockResolvedValue({ canceled: true, assets: null });
+  sdk.hasLease.mockReturnValue(true);
+  await pickCaptureMaterial("files", () => true, true, true);
+  expect(sdk.files).toHaveBeenCalledExactlyOnceWith({
+    multiple: false, copyToCacheDirectory: true, base64: false,
+  });
+  expect(sdk.leased).not.toHaveBeenCalled();
+  await pickCaptureMaterial("photos");
+  expect(sdk.photos).toHaveBeenLastCalledWith(expect.objectContaining({
+    allowsMultipleSelection: true, orderedSelection: true,
+  }));
+  expect(sdk.photos.mock.lastCall?.[0]).not.toHaveProperty("preferredAssetRepresentationMode");
 });

@@ -62,6 +62,8 @@ function localItemImportDocuments(
         mediaType !== "application/pdf" &&
         mediaType !== "image/png" &&
         mediaType !== "image/jpeg" &&
+        mediaType !== "image/heic" &&
+        mediaType !== "image/heif" &&
         mediaType !== "image/webp" &&
         mediaType !== "image/gif") ||
       id !== localImportDocumentId(row.owner_account_id, scope.tripId, sha256)

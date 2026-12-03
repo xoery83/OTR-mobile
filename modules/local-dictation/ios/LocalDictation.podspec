@@ -10,6 +10,6 @@ Pod::Spec.new do |s|
   s.source           = { :git => 'https://github.com/xoery83/OTR-mobile.git', :tag => 'local-dictation-1.0.0' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.frameworks       = 'Speech', 'AVFoundation', 'UIKit'
+  s.frameworks       = 'Speech', 'AVFoundation', 'UIKit', 'PhotosUI'
   s.source_files     = '**/*.swift'
 end

@@ -18,13 +18,24 @@ export async function hasAcceptedCoreQueueDependency(
   dependencyOperationId: string,
   hash: ImportHash = tripCoreSha256Hex,
 ) {
-  const base = command.baseVector.find(
+  const documents = command.command === "RECONCILE_ITEM_DOCUMENTS"
+    ? command.payload as { add: string[]; remove: string[] }
+    : null;
+  const precedingDocument = documents?.add.length === 1 && documents.remove.length === 0
+    ? documents.add[0]
+    : undefined;
+  const itemBase = command.baseVector.find(
     ({ kind, id }) => kind === "ITEM" && id === command.target.id,
   );
+  const documentBase = precedingDocument && command.baseVector.length === 2
+    ? command.baseVector.find(
+        ({ kind, id, revision }) => kind === "DOCUMENT" && id === precedingDocument && revision === 1,
+      )
+    : undefined;
   if (
     command.tripId !== scope.tripId ||
     command.target.kind !== "ITEM" ||
-    !base?.revision ||
+    !itemBase?.revision ||
     !isNormalManualCoreCommand(command) ||
     !coreUuid.safeParse(dependencyOperationId).success ||
     dependencyOperationId === command.operationId
@@ -36,8 +47,9 @@ export async function hasAcceptedCoreQueueDependency(
     intent_sha256: string;
     receipt_sha256: string;
     body_json: string;
+    entity_id: string;
   }>(
-    `SELECT i.canonical_intent_text,i.intent_sha256,r.receipt_sha256,r.body_json
+    `SELECT i.canonical_intent_text,i.intent_sha256,r.receipt_sha256,r.body_json,q.entity_id
        FROM trip_core_pending_intents i
        JOIN sync_operations q ON q.id=i.queue_operation_id AND q.id=i.operation_id
            AND q.owner_user_id=i.account_id AND q.trip_id=i.trip_id
@@ -45,23 +57,28 @@ export async function hasAcceptedCoreQueueDependency(
            AND r.account_id=i.account_id AND r.trip_id=i.trip_id AND r.intent_sha256=i.intent_sha256
        WHERE i.account_id=? AND i.trip_id=? AND i.operation_id=? AND i.state='APPLIED'
          AND q.entity_type='TRIP_CORE_V2' AND q.operation_type='CORE_V2_COMMAND'
-         AND q.status='COMPLETED' AND q.idempotency_key=q.id AND q.entity_id=?
+         AND q.status='COMPLETED' AND q.idempotency_key=q.id AND q.entity_id IN (?,?)
          AND q.payload_json=i.canonical_intent_text
          AND NOT EXISTS(SELECT 1 FROM trip_core_scopes s WHERE s.account_id=i.account_id
            AND s.trip_id=i.trip_id AND s.revoked=1)`,
     scope.accountId,
     scope.tripId,
     dependencyOperationId,
-    command.target.id,
+    itemBase.id,
+    documentBase?.id ?? itemBase.id,
   );
   if (!row) return false;
   try {
     const prior = validateCoreCommand(JSON.parse(row.canonical_intent_text));
+    const base = prior.target.kind === "DOCUMENT" ? documentBase : itemBase;
+    if (!base) return false;
     if (
       prior.operationId !== dependencyOperationId ||
       prior.tripId !== scope.tripId ||
-      prior.target.kind !== "ITEM" ||
-      prior.target.id !== command.target.id ||
+      prior.target.kind !== base.kind ||
+      prior.target.id !== base.id ||
+      row.entity_id !== base.id ||
+      (base.kind === "DOCUMENT" && prior.command !== "CREATE_DOCUMENT_METADATA") ||
       !isNormalManualCoreCommand(prior) ||
       (await coreHashValue("otr-trip-core-intent-v2", prior, hash)) !== row.intent_sha256
     )
@@ -77,8 +94,8 @@ export async function hasAcceptedCoreQueueDependency(
       (receipt.outcome === "APPLIED" || receipt.outcome === "NO_CHANGE") &&
       receipt.targetVector.some(
         (entry) =>
-          entry.kind === "ITEM" &&
-          entry.id === command.target.id &&
+          entry.kind === base.kind &&
+          entry.id === base.id &&
           entry.committedRevision === base.revision,
       )
     );

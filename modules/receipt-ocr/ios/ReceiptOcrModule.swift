@@ -98,6 +98,11 @@ public class ReceiptOcrModule: Module {
       ]
     }
 
+    AsyncFunction("inspectImportOriginalMedia") { (data: Data) -> String? in
+      guard !data.isEmpty, data.count <= 10 * 1024 * 1024 else { return nil }
+      return ImportOriginalFormat.inspect(data)?.mediaType
+    }
+
     AsyncFunction("previewImportOriginal") { (data: Data, token: String, displayName: String, promise: Promise) in
       DispatchQueue.main.async {
         if self.cancelledImportPreviews.remove(token) != nil { promise.resolve(nil); return }
@@ -114,18 +119,12 @@ public class ReceiptOcrModule: Module {
         guard !presenter.isBeingDismissed else { reject("DISMISSING"); return }
         guard !presenter.isBeingPresented else { reject("PRESENTING"); return }
         guard presenter.transitionCoordinator == nil else { reject("TRANSITION"); return }
-        let suffix: String
-        if data.starts(with: Data("%PDF-".utf8)), PDFDocument(data: data) != nil {
-          suffix = "pdf"
-        } else if let image = CGImageSourceCreateWithData(data as CFData, nil),
-          let type = CGImageSourceGetType(image) as String?,
-          let ext = [UTType.jpeg.identifier: "jpg", UTType.png.identifier: "png",
-            UTType.heic.identifier: "heic", UTType.heif.identifier: "heif",
-            UTType.webP.identifier: "webp", UTType.gif.identifier: "gif"][type] {
-          suffix = ext
-        } else { promise.reject("IMPORT_PREVIEW_UNSUPPORTED", "Unsupported original"); return }
+        guard let format = ImportOriginalFormat.inspect(data, requireCompleteImage: false) else {
+          promise.reject("IMPORT_PREVIEW_UNSUPPORTED", "Unsupported original")
+          return
+        }
         let file = FileManager.default.temporaryDirectory
-          .appendingPathComponent("otr-import-" + token).appendingPathExtension(suffix)
+          .appendingPathComponent("otr-import-" + token).appendingPathExtension(format.suffix)
         do { try data.write(to: file, options: [.atomic, .completeFileProtection]) }
         catch { reject("WRITE"); return }
         let preview = ImportOriginalPreviewController(file: file, title: String(displayName.prefix(255))) { failed in

@@ -9,6 +9,7 @@ export const pickCaptureMaterial = async (
   source: Parameters<CapturePicker>[0],
   isCurrent = () => true,
   retainFiles = false,
+  singleFile = false,
 ): Promise<readonly CaptureSelection[]> => {
   if (!isCurrent()) return [];
   if (source === "files") {
@@ -17,7 +18,7 @@ export const pickCaptureMaterial = async (
     if (!localFirst && hasCaptureFileLease())
       return (await pickLeasedCaptureFiles(isCurrent)) ?? [];
     const result = await DocumentPicker.getDocumentAsync({
-      multiple: true,
+      multiple: !singleFile,
       // V3 retains its own original; avoid provider bookmarks surviving selection.
       copyToCacheDirectory: localFirst,
       base64: false,

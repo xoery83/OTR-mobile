@@ -11,14 +11,67 @@ enum CaptureFileFailure: String, Error, LocalizedError {
   var errorDescription: String? { rawValue }
 }
 
+// NSItemProvider deletes its temporary file when the callback returns.
+final class CapturePhotoFile {
+  static let maxBytes = 10 * 1024 * 1024
+  let url: URL
+  private let directory: URL
+
+  init(copying source: URL, type: UTType, into cache: URL) throws {
+    guard source.isFileURL, type.conforms(to: .image) else { throw CaptureFileFailure.invalid }
+    let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+    guard values.isRegularFile == true, values.isSymbolicLink != true,
+      let expected = values.fileSize, expected > 0 else { throw CaptureFileFailure.invalid }
+    guard expected <= Self.maxBytes else { throw CaptureFileFailure.limit }
+    let sourceType = UTType(filenameExtension: source.pathExtension)
+    let name: String
+    if let sourceType, sourceType.conforms(to: .image), sourceType.conforms(to: type) {
+      name = source.lastPathComponent
+    } else if let ext = type.preferredFilenameExtension {
+      name = "photo." + ext
+    } else {
+      throw CaptureFileFailure.invalid
+    }
+
+    let manager = FileManager.default
+    let directory = cache.appendingPathComponent("otr-photo-" + UUID().uuidString, isDirectory: true)
+    let url = directory.appendingPathComponent(name, isDirectory: false)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+    do {
+      guard manager.createFile(atPath: url.path, contents: nil) else { throw CaptureFileFailure.read }
+      let input = try FileHandle(forReadingFrom: source)
+      defer { try? input.close() }
+      let output = try FileHandle(forWritingTo: url)
+      defer { try? output.close() }
+      var copied = 0
+      while let chunk = try input.read(upToCount: min(65_536, Self.maxBytes - copied + 1)), !chunk.isEmpty {
+        copied += chunk.count
+        guard copied <= Self.maxBytes else { throw CaptureFileFailure.limit }
+        try output.write(contentsOf: chunk)
+      }
+      guard copied == expected else { throw CaptureFileFailure.read }
+    } catch {
+      try? manager.removeItem(at: directory)
+      throw error
+    }
+    self.directory = directory
+    self.url = url
+  }
+
+  deinit { try? FileManager.default.removeItem(at: directory) }
+}
+
 final class CaptureFileLeaseStore {
   static let maxItems = 10
   static let maxRead = 65_536
   private final class Lease {
     let url: URL
     let scoped: Bool
+    let photo: CapturePhotoFile?
     var handle: FileHandle?
-    init(_ url: URL, scoped: Bool) { self.url = url; self.scoped = scoped }
+    init(_ url: URL, scoped: Bool, photo: CapturePhotoFile?) {
+      self.url = url; self.scoped = scoped; self.photo = photo
+    }
   }
   private let lock = NSLock()
   private var leases: [String: Lease] = [:]
@@ -33,6 +86,12 @@ final class CaptureFileLeaseStore {
     if lease.scoped { stopScope(lease.url) }
   }
   func stage(_ urls: [URL]) throws -> [[String: Any]] {
+    try stage(urls, photo: nil)
+  }
+  func stage(_ photo: CapturePhotoFile) throws -> [[String: Any]] {
+    try stage([photo.url], photo: photo)
+  }
+  private func stage(_ urls: [URL], photo: CapturePhotoFile?) throws -> [[String: Any]] {
     lock.lock(); defer { lock.unlock() }
     guard !urls.isEmpty, urls.count <= Self.maxItems,
       leases.count + urls.count <= Self.maxItems else { throw CaptureFileFailure.limit }
@@ -41,7 +100,7 @@ final class CaptureFileLeaseStore {
       var result: [[String: Any]] = []
       for url in urls {
         guard url.isFileURL else { throw CaptureFileFailure.invalid }
-        let lease = Lease(url, scoped: startScope(url))
+        let lease = Lease(url, scoped: photo == nil && startScope(url), photo: photo)
         let token = UUID().uuidString.lowercased()
         staged.append((token, lease))
         let metadata = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -121,10 +180,10 @@ final class CaptureFileLeaseStore {
   deinit { releaseAll() }
 }
 
-#if canImport(ExpoModulesCore) && canImport(UIKit)
+#if canImport(ExpoModulesCore) && canImport(UIKit) && canImport(PhotosUI)
 import ExpoModulesCore
 import UIKit
-import UniformTypeIdentifiers
+import PhotosUI
 
 public final class CaptureFileModule: Module {
   private let picker = CaptureFilePicker()
@@ -135,6 +194,12 @@ public final class CaptureFileModule: Module {
         promise.reject(CaptureFileFailure.presenter); return
       }
       self.picker.pick(from: presenter, promise: promise)
+    }.runOnQueue(.main)
+    AsyncFunction("pickPhoto") { [weak self] (promise: Promise) in
+      guard let self, let presenter = self.appContext?.utilities?.currentViewController() else {
+        promise.reject(CaptureFileFailure.presenter); return
+      }
+      self.picker.pickPhoto(from: presenter, promise: promise)
     }.runOnQueue(.main)
     AsyncFunction("preview") { [weak self] (token: String) -> String? in
       guard let self else { throw CaptureFileFailure.expired }
@@ -163,12 +228,15 @@ public final class CaptureFileModule: Module {
   }
 }
 
-private final class CaptureFileDelegate: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+private final class CaptureFileDelegate: NSObject, UIDocumentPickerDelegate, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
   weak var owner: CaptureFilePicker?
   let request: UUID
   init(_ owner: CaptureFilePicker, request: UUID) { self.owner = owner; self.request = request }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { owner?.selected(urls, request: request) }
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { owner?.cancel(request: request) }
+  func picker(_ controller: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    owner?.selectedPhoto(results, request: request)
+  }
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { owner?.cancel(request: request) }
 }
 
@@ -176,9 +244,10 @@ private final class CaptureFilePicker {
   let store = CaptureFileLeaseStore()
   private struct Pending {
     let request: UUID
-    let controller: UIDocumentPickerViewController
+    let controller: UIViewController
     let delegate: CaptureFileDelegate
     let promise: Promise
+    var load: Progress?
   }
   private var pending: Pending?
   private var background: NSObjectProtocol?
@@ -186,16 +255,55 @@ private final class CaptureFilePicker {
     background = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.invalidate() }
   }
   func pick(from presenter: UIViewController, promise: Promise) {
+    let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+    controller.allowsMultipleSelection = true
+    present(controller, from: presenter, promise: promise)
+  }
+  func pickPhoto(from presenter: UIViewController, promise: Promise) {
+    var configuration = PHPickerConfiguration()
+    configuration.filter = .images
+    configuration.selectionLimit = 1
+    configuration.preferredAssetRepresentationMode = .current
+    present(PHPickerViewController(configuration: configuration), from: presenter, promise: promise)
+  }
+  private func present(_ controller: UIViewController, from presenter: UIViewController, promise: Promise) {
     guard pending == nil else { promise.reject(CaptureFileFailure.busy); return }
     guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { promise.reject(CaptureFileFailure.presenter); return }
     let request = UUID()
-    let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
     let delegate = CaptureFileDelegate(self, request: request)
-    controller.allowsMultipleSelection = true
-    controller.delegate = delegate
+    (controller as? UIDocumentPickerViewController)?.delegate = delegate
+    (controller as? PHPickerViewController)?.delegate = delegate
     pending = Pending(request: request, controller: controller, delegate: delegate, promise: promise)
     presenter.present(controller, animated: true)
     controller.presentationController?.delegate = delegate
+  }
+  func selectedPhoto(_ results: [PHPickerResult], request: UUID) {
+    guard let value = pending, value.request == request, value.load == nil else { return }
+    value.controller.presentationController?.delegate = nil
+    value.controller.dismiss(animated: true)
+    guard !results.isEmpty else { cancel(request: request); return }
+    guard results.count == 1, let item = results.first?.itemProvider,
+      let type = item.registeredTypeIdentifiers.compactMap({ UTType($0) }).first(where: { $0.conforms(to: .image) })
+    else {
+      finishPhoto(.failure(CaptureFileFailure.invalid), request: request)
+      return
+    }
+    pending?.load = item.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, error in
+      let result = Result<CapturePhotoFile, Error> {
+        guard error == nil, let url else { throw CaptureFileFailure.read }
+        let cache = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return try CapturePhotoFile(copying: url, type: type, into: cache)
+      }
+      DispatchQueue.main.async { [weak self] in self?.finishPhoto(result, request: request) }
+    }
+  }
+  private func finishPhoto(_ result: Result<CapturePhotoFile, Error>, request: UUID) {
+    guard let value = pending, value.request == request else { return }
+    guard UIApplication.shared.applicationState != .background else { cancel(request: request); return }
+    pending = nil
+    do { value.promise.resolve(["canceled": false, "assets": try store.stage(result.get())]) }
+    catch let failure as CaptureFileFailure { value.promise.reject(failure) }
+    catch { value.promise.reject(CaptureFileFailure.read) }
   }
   func selected(_ urls: [URL], request: UUID) {
     guard let value = pending, value.request == request else { return }
@@ -205,13 +313,14 @@ private final class CaptureFilePicker {
   }
   func cancel(request: UUID) {
     guard let value = pending, value.request == request else { return }
-    pending = nil; value.promise.resolve(["canceled": true, "assets": []] as [String: Any])
+    pending = nil
+    value.load?.cancel()
+    value.promise.resolve(["canceled": true, "assets": []] as [String: Any])
   }
   func invalidate() {
     store.releaseAll()
     if let value = pending {
-      pending = nil
-      value.promise.resolve(["canceled": true, "assets": []] as [String: Any])
+      cancel(request: value.request)
       value.controller.dismiss(animated: false)
     }
   }

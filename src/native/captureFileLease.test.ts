@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { openCaptureFileLease, pickLeasedCaptureFiles } from "./captureFileLease";
+import { openCaptureFileLease, pickLeasedCaptureFiles, pickLeasedCapturePhoto } from "./captureFileLease";
 const sdk = vi.hoisted(() => ({
   pick: vi.fn(),
+  pickPhoto: vi.fn(),
   preview: vi.fn(),
   open: vi.fn(),
   read: vi.fn(),
@@ -34,6 +35,26 @@ it("stages opaque metadata without opening content and releases a late picker re
   expect(await pickLeasedCaptureFiles(() => false)).toEqual([]);
   expect(sdk.release).toHaveBeenLastCalledWith([id]);
 });
+it("picks one Photos original through its lease and discards late selections", async () => {
+  const photo = { token: id, name: "QA.heic", mimeType: "image/heic", size: 9 };
+  sdk.pickPhoto.mockResolvedValue({ canceled: false, assets: [photo] });
+  const selected = await pickLeasedCapturePhoto(() => true);
+  expect(selected).toMatchObject({
+    source: "photos", temporaryUri: `otr-capture-file://${id}`, typeHint: "image/heic",
+  });
+  expect(sdk.pick).not.toHaveBeenCalled();
+  expect(sdk.preview).not.toHaveBeenCalled();
+  expect(sdk.open).not.toHaveBeenCalled();
+
+  let current = true;
+  sdk.pickPhoto.mockImplementationOnce(async () => {
+    current = false;
+    return { canceled: false, assets: [photo] };
+  });
+  expect(await pickLeasedCapturePhoto(() => current)).toBeUndefined();
+  expect(sdk.release).toHaveBeenCalledExactlyOnceWith([id]);
+});
+
 it("opens registered leases read-only, bounds native/decoded chunks and closes once", async () => {
   sdk.open.mockResolvedValue({ size: 3 });
   sdk.read.mockResolvedValueOnce("AQID").mockResolvedValueOnce("");

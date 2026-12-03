@@ -4,11 +4,13 @@ import type { CaptureSelection } from "@/features/capture/captureStaging";
 import type { CaptureByteReader } from "@/data/files/capturePayloadReader";
 import { LocalCaptureError } from "@/domain/capture/localCapture";
 
+type NativeSelection = {
+  canceled: boolean;
+  assets?: { token: string; name: string; mimeType: string | null; size?: number }[];
+};
 type NativeFiles = {
-  pick(): Promise<{
-    canceled: boolean;
-    assets?: { token: string; name: string; mimeType: string | null; size?: number }[];
-  }>;
+  pick(): Promise<NativeSelection>;
+  pickPhoto?(): Promise<NativeSelection>;
   preview?(token: string): Promise<string | null>;
   open(token: string): Promise<{ size: number }>;
   read(token: string, maxBytes: number): Promise<string>;
@@ -47,7 +49,25 @@ export async function pickLeasedCaptureFiles(
 ): Promise<readonly CaptureSelection[] | null> {
   const api = native();
   if (!api) return null; // Older installed hosts keep their existing picker until updated.
-  const result = await api.pick();
+  return captureSelections(api, await api.pick(), "files", isCurrent);
+}
+
+export async function pickLeasedCapturePhoto(
+  isCurrent: () => boolean,
+): Promise<CaptureSelection | undefined> {
+  if (!isCurrent()) return;
+  const api = native();
+  if (!api?.pickPhoto) throw new LocalCaptureError("READER_FAILURE");
+  const [photo] = await captureSelections(api, await api.pickPhoto(), "photos", isCurrent);
+  return photo;
+}
+
+async function captureSelections(
+  api: NativeFiles,
+  result: NativeSelection,
+  source: "files" | "photos",
+  isCurrent: () => boolean,
+): Promise<readonly CaptureSelection[]> {
   const assets = result.assets ?? [];
   if (result.canceled || !isCurrent()) {
     await api.release(
@@ -56,7 +76,7 @@ export async function pickLeasedCaptureFiles(
     return [];
   }
   if (
-    assets.length > 10 ||
+    assets.length > (source === "photos" ? 1 : 10) ||
     assets.some(
       (a) =>
         !tokenPattern.test(a.token) ||
@@ -70,7 +90,7 @@ export async function pickLeasedCaptureFiles(
   }
   const previews = await Promise.all(
     assets.map(async (a) => {
-      if (!a.mimeType?.startsWith("image/") || !api.preview) return undefined;
+      if (source === "photos" || !a.mimeType?.startsWith("image/") || !api.preview) return undefined;
       try {
         const uri = await api.preview(a.token);
         return typeof uri === "string" &&
@@ -90,7 +110,7 @@ export async function pickLeasedCaptureFiles(
     return [];
   }
   return assets.map((a, index) => ({
-    source: "files",
+    source,
     temporaryUri: `${prefix}${a.token}`,
     previewUri: previews[index],
     name: a.name,

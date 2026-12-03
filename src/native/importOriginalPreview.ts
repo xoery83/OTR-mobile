@@ -32,6 +32,16 @@ export function isImportOriginalPreviewAvailable() {
     return false;
   }
 }
+// Check the same format as Quick Look before a newly picked original becomes durable.
+export async function inspectImportOriginalMedia(bytes: Uint8Array): Promise<string | null> {
+  const native = requireNativeModule<{
+    inspectImportOriginalMedia?: (original: Uint8Array) => Promise<string | null>;
+  }>("ReceiptOcr");
+  if (typeof native.inspectImportOriginalMedia !== "function")
+    throw Error("IMPORT_ORIGINAL_VALIDATION_UNAVAILABLE");
+  return native.inspectImportOriginalMedia(bytes);
+}
+
 // Called only with the repository's scoped, verified original, never a caller-provided URI.
 export async function previewImportOriginal(
   original: {
