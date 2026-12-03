@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Share } from "react-native";
+import { AppState, Clipboard, Share } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
@@ -10,6 +10,7 @@ import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { createGeneralTripInvitationController } from "@/features/people/generalTripInvitationController";
 import { encodeTripInvitationQr } from "@/features/people/encodeTripInvitationQr";
+import { shareTripInvitationQr } from "@/features/people/shareTripInvitationQr";
 import { TripInvitationQr } from "@/features/people/TripInvitationQr";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
@@ -67,15 +68,21 @@ export default function TripInvitationLinkRoute() {
 }
 
 function InvitationLinkContent({ controller, isCurrent }: { controller: Controller; isCurrent(): boolean }) {
-  const { phase, expiresAt, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+  const { phase, inviteId, expiresAt, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [qr, setQr] = useState<{
-    code: ReturnType<typeof encodeTripInvitationQr>; expiresAt: number;
+    code: ReturnType<typeof encodeTripInvitationQr>; inviteId: string; expiresAt: number;
   } | null>(null);
+  const [showQr, setShowQr] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const presentation = useRef(0);
   const retireQr = useCallback(() => {
     presentation.current++;
     setQr(null);
+    setShowQr(false);
+    setCopied(false);
+    setSaveFailed(false);
   }, []);
   useFocusEffect(useCallback(() => {
     const listener = AppState.addEventListener("change", state => {
@@ -83,7 +90,11 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
     });
     return () => { listener.remove(); retireQr(); };
   }, [retireQr]));
-  useEffect(retireQr, [generation, retireQr]);
+  useEffect(() => subscribeAccountGeneration(retireQr), [retireQr]);
+  useEffect(() => controller.subscribe(() => {
+    const phase = controller.getSnapshot().phase;
+    if (phase !== "BUSY" && phase !== "READY") retireQr();
+  }), [controller, retireQr]);
   useEffect(() => {
     if (!qr) return;
     const timer = setTimeout(retireQr,
@@ -91,25 +102,68 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
     return () => clearTimeout(timer);
   }, [qr, retireQr]);
   const openShareSheet = (url: string) => Share.share({ message: url });
+  function canPresent() {
+    return isCurrent() && AppState.currentState === "active" &&
+      getAccountGeneration() === controller.context.generation;
+  }
+  const activeQr = (phase === "READY" || phase === "BUSY") && qr && qr.inviteId === inviteId &&
+    expiresAt && qr.expiresAt === Date.parse(expiresAt) &&
+    // The timer retires the code. This also covers rendering before a delayed timer fires.
+    // eslint-disable-next-line react-hooks/purity
+    qr.expiresAt > Date.now() && generation === controller.context.generation ? qr : null;
+
   function requestQr(create: boolean) {
-    if (!isCurrent() || AppState.currentState !== "active" ||
-        getAccountGeneration() !== controller.context.generation) return;
+    if (!canPresent()) return;
     const ticket = presentation.current;
     const show = async (url: string, deadline: string) => {
+      const currentInviteId = controller.getSnapshot().inviteId;
       const expiry = Date.parse(deadline);
-      if (ticket === presentation.current && isCurrent() && AppState.currentState === "active" &&
-          getAccountGeneration() === controller.context.generation && expiry > Date.now())
-        setQr({ code: encodeTripInvitationQr(url), expiresAt: expiry });
+      if (ticket !== presentation.current || !canPresent() || !currentInviteId || expiry <= Date.now()) return;
+      if (activeQr?.inviteId !== currentInviteId || activeQr.expiresAt !== expiry) {
+        setQr({ code: encodeTripInvitationQr(url), inviteId: currentInviteId, expiresAt: expiry });
+      }
+      setShowQr(true);
     };
-    if (create) void controller.issueAndShare(isCurrent, show);
-    else void controller.share(isCurrent, show);
+    if (create) void controller.issueAndShare(canPresent, show);
+    else void controller.share(canPresent, show);
   }
-  if (phase === "READY" && generation === controller.context.generation && expiresAt &&
-      qr && qr.expiresAt === Date.parse(expiresAt) && qr.expiresAt > Date.now()) {
+
+  function copyLink() {
+    setCopied(false);
+    void controller.share(canPresent, async (url, deadline) => {
+      if (!canPresent() || Date.parse(deadline) <= Date.now()) return;
+      Clipboard.setString(url);
+      setCopied(true);
+    });
+  }
+
+  function saveQr(code: NonNullable<typeof activeQr>) {
+    const ticket = presentation.current;
+    setSaveFailed(false);
+    void controller.share(canPresent, async (_url, deadline) => {
+      const valid = () => ticket === presentation.current && canPresent() &&
+        controller.getSnapshot().inviteId === code.inviteId &&
+        Date.parse(deadline) === code.expiresAt && code.expiresAt > Date.now();
+      if (!valid()) return;
+      try {
+        await shareTripInvitationQr(code.code, valid);
+      } catch {
+        if (valid()) setSaveFailed(true);
+      }
+    });
+  }
+
+  // Keep the in-memory QR only while this invitation sheet stays active.
+  if (showQr && activeQr) {
     return (
       <UiSection>
-        <TripInvitationQr code={qr.code} />
-        <UiButton label={t("common.close")} variant="secondary" onPress={retireQr} />
+        <TripInvitationQr code={activeQr.code} />
+        {shareFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.shareFailed")}</UiText> : null}
+        {copied ? <UiText accessibilityRole="alert">{t("people.tripLink.copied")}</UiText> : null}
+        {saveFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.saveQrFailed")}</UiText> : null}
+        <UiButton label={t("people.tripLink.saveQr")} disabled={phase === "BUSY"} onPress={() => saveQr(activeQr)} />
+        <UiButton label={t("people.tripLink.copy")} variant="secondary" disabled={phase === "BUSY"} onPress={copyLink} />
+        <UiButton label={t("common.close")} variant="secondary" disabled={phase === "BUSY"} onPress={() => { presentation.current++; setShowQr(false); setSaveFailed(false); }} />
       </UiSection>
     );
   }
@@ -135,13 +189,15 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
         <>
           <UiButton label={t("people.tripLink.share")}
             onPress={() => { void controller.share(isCurrent, openShareSheet); }} />
+          <UiButton label={t("people.tripLink.copy")} variant="secondary" onPress={copyLink} />
+          {copied ? <UiText accessibilityRole="alert">{t("people.tripLink.copied")}</UiText> : null}
           <UiButton label={t("people.tripLink.showQr")} variant="secondary"
             onPress={() => requestQr(false)} />
           <UiText>{t("people.tripLink.replaceHint")}</UiText>
           <UiButton label={t("people.tripLink.replace")} variant="secondary"
-            onPress={() => { void controller.rotate(isCurrent, openShareSheet); }} />
+            onPress={() => { retireQr(); void controller.rotate(isCurrent, openShareSheet); }} />
           <UiButton label={t("people.tripLink.close")} variant="secondary"
-            onPress={() => { void controller.close(isCurrent); }} />
+            onPress={() => { retireQr(); void controller.close(isCurrent); }} />
         </>
       ) : null}
       {phase === "UNAVAILABLE" ? <UiButton label={t("people.directedInvite.reload")} variant="secondary" onPress={() => { if (isCurrent()) void controller.load(); }} /> : null}

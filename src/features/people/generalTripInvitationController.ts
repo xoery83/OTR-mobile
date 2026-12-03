@@ -18,8 +18,8 @@ type Ports = Readonly<{
 }>;
 
 export function createGeneralTripInvitationController(context: AccountRequestContext, ports: Ports) {
-  const model = createPeopleFlowView<{ phase: Phase; expiresAt: string | null; shareFailed: boolean }>(
-    context, ports.account, { phase: "LOADING", expiresAt: null, shareFailed: false },
+  const model = createPeopleFlowView<{ phase: Phase; inviteId: string | null; expiresAt: string | null; shareFailed: boolean }>(
+    context, ports.account, { phase: "LOADING", inviteId: null, expiresAt: null, shareFailed: false },
   );
   context = model.context;
   let running = false;
@@ -30,26 +30,27 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     await model.guard();
     ready = null;
     if (!saved) {
-      model.update({ phase: "EMPTY", expiresAt: null });
+      model.update({ phase: "EMPTY", inviteId: null, expiresAt: null });
     } else if (saved.receipt) {
       await ports.attempts.clearResolvedGeneralInvite(context, saved.original.operationId);
       await model.guard();
       const receipt = shareableGeneralInviteReceipt(saved.receipt);
       if (!receipt || Date.parse(receipt.expiresAt) <= Date.now()) {
-        model.update({ phase: "EMPTY", expiresAt: null });
+        model.update({ phase: "EMPTY", inviteId: null, expiresAt: null });
       } else {
         ready = { receipt, operationId: saved.original.operationId };
         model.update({
           phase: presentingOperationId === saved.original.operationId ? "BUSY" : "READY",
+          inviteId: receipt.inviteId,
           expiresAt: receipt.expiresAt,
         });
       }
     } else if (saved.rejection && saved.rejectionSource === "INITIAL_EXECUTION") {
       await ports.attempts.clearResolvedGeneralInvite(context, saved.original.operationId);
       await model.guard();
-      model.update({ phase: "UNAVAILABLE", expiresAt: null });
+      model.update({ phase: "UNAVAILABLE", inviteId: null, expiresAt: null });
     } else {
-      model.update({ phase: "UNKNOWN", expiresAt: null });
+      model.update({ phase: "UNKNOWN", inviteId: null, expiresAt: null });
     }
   }
 
@@ -63,7 +64,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     } catch (error) {
       const phase = error instanceof Error && error.message === "MEMBER_CLAIM_RECOVER_ORIGINAL_REQUIRED"
         ? "OTHER_ORIGINAL" : "UNAVAILABLE";
-      await model.fail({ phase, expiresAt: null });
+      await model.fail({ phase, inviteId: null, expiresAt: null });
     } finally {
       running = false;
     }

@@ -2,12 +2,11 @@ import { useState } from "react";
 import { PixelRatio, View } from "react-native";
 import { t } from "@/ui/locale";
 import { useUiTheme } from "@/ui/theme";
-import type { encodeTripInvitationQr } from "./encodeTripInvitationQr";
+import { tripInvitationQrQuietZone as quietZone, type encodeTripInvitationQr } from "./encodeTripInvitationQr";
 
 export function TripInvitationQr({ code }: { code: ReturnType<typeof encodeTripInvitationQr> }) {
   const colors = useUiTheme();
   const [width, setWidth] = useState(0);
-  const quietZone = 4;
   const side = code.modules + 2 * quietZone;
   const scale = PixelRatio.get();
   const pitch = Math.floor(Math.min(280, width) * scale / side) / scale;
