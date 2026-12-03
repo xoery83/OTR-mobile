@@ -148,6 +148,21 @@ it("rejects the wrong Gateway before exposing the transaction callback", async (
   expect(work).not.toHaveBeenCalled();
   expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
 });
+it("rolls back when a SET fails after the combined BEGIN reaches PostgreSQL", async () => {
+  const f = fixture(), work = vi.fn(), query = f.lease.query;
+  f.lease.query = async (sql, parameters) => {
+    const result = await query(sql, parameters);
+    if (sql.startsWith("BEGIN") && sql.includes("SET LOCAL lock_timeout"))
+      throw new Error("transaction setup failed");
+    return result;
+  };
+  await expect(
+    withCorePgStorageTransaction({ withLease: (fn) => fn(f.lease) }, hash, work),
+  ).rejects.toThrow("transaction setup failed");
+  expect(work).not.toHaveBeenCalled();
+  expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
+});
+
 it("rolls back earlier work when a later command fails even if the callback catches it", async () => {
   const f = fixture();
   await expect(
@@ -375,7 +390,7 @@ it("keeps fresh closed writes unavailable without an invented receipt or root mu
     ),
   ).toBe(false);
   const scope = f.queries.find((q) => q.sql.includes("set_config('otr.core.actor'"))!;
-  expect(scope.params).toEqual([actor, trip, operation]);
+  expect(scope.params).toEqual([actor, trip, operation, null]);
   expect(f.queries.findIndex((q) => q.sql.includes("SELECT id,body"))).toBeLessThan(
     f.queries.findIndex((q) => q.sql.includes("SELECT runtime_enabled")),
   );
@@ -1078,7 +1093,7 @@ it("selects manual compatibility before scope only for a sustained manual transa
   );
   expect(marker).toBeGreaterThanOrEqual(0);
   expect(marker).toBeLessThan(scope);
-  expect(f.queries[marker].params).toEqual(["MANUAL"]);
+  expect(f.queries[marker].params).toEqual([actor, trip, expect.any(String), "MANUAL"]);
   expect(
     f.queries.some((q) => q.sql.includes("trip_sustained_import_p1_capabilities")),
   ).toBe(false);
