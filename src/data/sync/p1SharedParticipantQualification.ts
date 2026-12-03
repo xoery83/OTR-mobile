@@ -1,9 +1,20 @@
-import { isReviewedSourceCreate } from "@/domain/trip/tripCoreV2Commands";
+import { isNormalManualCreate, isReviewedSourceCreate } from "@/domain/trip/tripCoreV2Commands";
 import type { TripPerson } from "@/domain/trip/person";
 import type { CoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { coreParticipationSchema } from "@/domain/trip/tripCoreV2";
 import type { CoreAcceptedSnapshot } from "../repositories/tripCoreV2Repository";
 import type { createTripPersonRepository } from "../repositories/tripPersonRepository";
+
+// Ordinary Everyone participation follows the accepted roster. A terminal
+// local Person create cannot contribute to that roster, and this command has no
+// explicit reference to it. Live Person work still settles in its existing order.
+function usesDynamicRosterWithoutNamedAcl(command: CoreCommand, payload: Record<string, unknown>) {
+  const acl = payload.acl as { people?: readonly unknown[] } | undefined;
+  return !acl?.people?.length && (
+    isNormalManualCreate(command) ||
+    (command.admission.mode === "MANUAL" && command.command === "SET_ITEM_PARTICIPATION")
+  );
+}
 
 // A negative dependency check only; this never grants Core/Person permission.
 export function p1SharedParticipantsReady(
@@ -27,8 +38,12 @@ export function p1SharedParticipantsReady(
     return true;
   if (!persons.length || persons.some((person) => person.tripId !== command.tripId))
     return false;
-  if (selected.mode === "WHOLE_GROUP")
-    return persons.every((person) => !person.localState);
+  if (selected.mode === "WHOLE_GROUP") {
+    const ignoreTerminal = usesDynamicRosterWithoutNamedAcl(command, payload);
+    return persons.some((person) => !person.localState) && persons.every((person) =>
+      !person.localState || (ignoreTerminal && person.localState === "LOCAL_SYNC_BLOCKED"),
+    );
+  }
   const ids = selected.mode === "SELF" ? [selected.selfPersonId] : selected.people;
   return ids.every(
     (id) =>
@@ -63,7 +78,10 @@ export async function manualP1ParticipantsReady(
       const roster = new Set(participatingPersonIds);
       if (participation.mode === "WHOLE_GROUP") {
         // An explicitly pending local Person still has to reach the accepted roster.
-        return (await people.listLocalPendingPersonIds(command.tripId)).every((id) => roster.has(id));
+        const options = usesDynamicRosterWithoutNamedAcl(command, payload)
+          ? { ignoreTerminal: true as const }
+          : undefined;
+        return (await people.listLocalPendingPersonIds(command.tripId, options)).every((id) => roster.has(id));
       }
       if (participation.mode === "SELF")
         return participation.selfPersonId === actor.personId && roster.has(actor.personId);
