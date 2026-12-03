@@ -167,13 +167,15 @@ export async function reconcileRejectedPersonCreate(
   scope: AccountRequestContext,
   operationId: string,
   refreshAuthority: (personId: string) => Promise<ExistingTravelerAuthority | null>,
+  shouldYieldRecovery?: () => boolean,
 ) {
   const original = await repository.readRejectedTraveler(scope, operationId);
-  if (!original) return null;
+  if (!original || shouldYieldRecovery?.()) return null;
   const authority = await refreshAuthority(original.personId).then(
     (value) => ({ value, refreshed: true as const }),
     (error: unknown) => ({ error, refreshed: false as const }),
   );
+  if (shouldYieldRecovery?.()) return null;
   // This query follows the authority snapshot: if the old CAS became obsolete,
   // the owning Trip lock on receipt lookup drains any earlier attempt first.
   const receipt = await transport.receipt(scope, operationId);
@@ -185,6 +187,6 @@ export async function reconcileRejectedPersonCreate(
     return null;
   }
   if (!authority.refreshed) throw authority.error;
-  if (!authority.value) return null;
+  if (!authority.value || shouldYieldRecovery?.()) return null;
   return (await repository.requeueRejectedTraveler(scope, original, authority.value))?.operationId ?? null;
 }

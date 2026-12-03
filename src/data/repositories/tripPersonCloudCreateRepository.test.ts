@@ -2042,6 +2042,21 @@ it("supersedes only a stale, unaccepted v2 command with a durable operation for 
   const bundle = await f.buildCollection(3);
   await f.core.install(await f.core.beginRefresh(f.scope, 3), bundle.manifest, bundle.pages);
 
+  let pendingWrite = false;
+  const heldAuthority = vi.fn(async () => {
+    const result = await authority();
+    pendingWrite = true;
+    return result;
+  });
+  const receiptReads = receipt.mock.calls.length;
+  expect(await reconcileRejectedPersonCreate(
+    f.repo, { receipt }, f.scope, input.operationId, heldAuthority, () => pendingWrite,
+  )).toBeNull();
+  expect(heldAuthority).toHaveBeenCalledExactlyOnceWith(input.personId);
+  expect(receipt).toHaveBeenCalledTimes(receiptReads);
+  expect(retained()).toEqual(before);
+  expect(f.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations").get()).toMatchObject({ count: 1 });
+
   receipt.mockRejectedValueOnce(new ApiClientError("Unavailable", "http", 503));
   await expect(reconcile()).rejects.toMatchObject({ status: 503 });
   expect(retained()).toEqual(before);
