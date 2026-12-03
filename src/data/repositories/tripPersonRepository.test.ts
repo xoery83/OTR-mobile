@@ -502,9 +502,12 @@ describe("canonical Trip Person read boundary", () => {
     expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_SYNC_BLOCKED", "LOCAL_SYNC_BLOCKED"]);
     expect(await createTripPersonRepository(database, activeUser).listLocalPendingPersonIds(tripA))
       .toEqual([memberA, memberB]);
+    const repo = createTripPersonRepository(database, activeUser);
+    expect(await repo.listLocalPendingPersonIds(tripA, { ignoreTerminal: true })).toEqual([]);
 
     sqlite.prepare("UPDATE sync_operations SET owner_user_id=? WHERE id='first'").run(userB);
     expect((await read(tripA)).map(p => p.localState)).toEqual([undefined, "LOCAL_PENDING"]);
+    expect(await repo.listLocalPendingPersonIds(tripA, { ignoreTerminal: true })).toEqual([memberB]);
   });
 
   it("accepts legacy DTO omission and old non-strict parsers strip additive fields", () => {

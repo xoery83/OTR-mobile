@@ -29,6 +29,20 @@ it("withholds Whole Group instead of silently dropping local-only named traveler
   expect(p1SharedParticipantsReady(c, persons)).toBe(false);
   expect(persons[1].displayName).toBe("Private local name");
 });
+it("keeps ordinary Everyone independent of a terminal local Person while retaining named dependencies", () => {
+  const c = command({ mode: "WHOLE_GROUP", people: [], selfPersonId: null });
+  c.command = "CREATE_ITEM";
+  c.payload = { ...c.payload as object, family: "P3", acl: { visibility: "GROUP", people: [] } };
+  const blocked = { ...persons[1], localState: "LOCAL_SYNC_BLOCKED" as const };
+  expect(p1SharedParticipantsReady(c, [persons[0], blocked])).toBe(true);
+  expect(p1SharedParticipantsReady(c, persons)).toBe(false);
+  expect(p1SharedParticipantsReady(c, [blocked])).toBe(false);
+  c.payload = { ...c.payload as object, acl: { visibility: "SELECTED_PERSONS", people: [local] } };
+  expect(p1SharedParticipantsReady(c, [persons[0], blocked])).toBe(false);
+  c.payload = { ...c.payload as object, participation: { mode: "SELECTED_MEMBERS", people: [local], selfPersonId: null } };
+  expect(p1SharedParticipantsReady(c, [persons[0], blocked])).toBe(false);
+});
+
 it("requires every selected identity already shared and exact Trip scoped", () => {
   expect(
     p1SharedParticipantsReady(

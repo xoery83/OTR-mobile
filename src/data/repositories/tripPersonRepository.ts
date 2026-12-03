@@ -13,17 +13,36 @@ const localPersonIntent = `op.owner_user_id=?
              AND m.participation_revision IS NULL`;
 const hasLocalPersonIntent = `EXISTS (SELECT 1 FROM sync_operations op WHERE ${localPersonIntent})`;
 
+const blockedPersonOperations = `WITH RECURSIVE blocked_operations(id) AS (
+           SELECT id FROM sync_operations
+           WHERE owner_user_id=? AND trip_id=? AND status IN ('FAILED','CONFLICT')
+           UNION
+           SELECT child.id FROM sync_operations child
+           JOIN blocked_operations parent ON child.dependency_operation_id=parent.id
+           WHERE child.owner_user_id=? AND child.trip_id=? AND child.entity_type='TRIP_PERSON'
+             AND child.status<>'COMPLETED'
+         )`;
+
 export function createTripPersonRepository(
   database: Pick<SQLite.SQLiteDatabase, "getAllAsync">,
   getActiveUserId: () => Promise<AccountUserId>,
 ) {
   return {
-    async listLocalPendingPersonIds(tripId: TripId): Promise<string[]> {
+    async listLocalPendingPersonIds(
+      tripId: TripId,
+      options?: { ignoreTerminal?: true },
+    ): Promise<string[]> {
       const scope = await captureAccountRequestContext(tripId, getActiveUserId);
       // A negative dependency comes from an owned local intent, even before Ledger hydrates.
+      const ownedIntent = options?.ignoreTerminal
+        ? `EXISTS (SELECT 1 FROM sync_operations op WHERE ${localPersonIntent}
+           AND NOT EXISTS (SELECT 1 FROM blocked_operations blocked WHERE blocked.id=op.id))`
+        : hasLocalPersonIntent;
       const rows = await database.getAllAsync<{ personId: string }>(
-        `SELECT m.id AS personId FROM ledger_members m
-         WHERE ${hasLocalPersonIntent} AND m.journey_id=? ORDER BY m.id`,
+        `${options?.ignoreTerminal ? blockedPersonOperations : ""}
+         SELECT m.id AS personId FROM ledger_members m
+         WHERE ${ownedIntent} AND m.journey_id=? ORDER BY m.id`,
+        ...(options?.ignoreTerminal ? [scope.accountId, scope.tripId, scope.accountId, scope.tripId] : []),
         scope.accountId,
         localPersonCreateKind,
         personCloudCreateKind,
@@ -46,15 +65,7 @@ export function createTripPersonRepository(
         localState: TripPerson["localState"] | null;
         connection: string | null;
       }>(
-        `WITH RECURSIVE blocked_operations(id) AS (
-           SELECT id FROM sync_operations
-           WHERE owner_user_id=? AND trip_id=? AND status IN ('FAILED','CONFLICT')
-           UNION
-           SELECT child.id FROM sync_operations child
-           JOIN blocked_operations parent ON child.dependency_operation_id=parent.id
-           WHERE child.owner_user_id=? AND child.trip_id=? AND child.entity_type='TRIP_PERSON'
-             AND child.status<>'COMPLETED'
-         )
+        `${blockedPersonOperations}
          SELECT m.journey_id AS tripId, m.id AS personId,
            m.display_name AS displayName,
            m.participation_active AS participationActive,
