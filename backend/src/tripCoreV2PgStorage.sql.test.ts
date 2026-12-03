@@ -118,14 +118,29 @@ it.skipIf(!fixture)(
         "UPDATE public.trip_core_activation_gate SET runtime_enabled=true,enabled_commands=ARRAY['CREATE_SPARSE_FLIGHT'],enabled_families=ARRAY['P2'],enabled_admission_modes=ARRAY['MANUAL']",
       );
       await lease.query("SET SESSION AUTHORIZATION otr_trip_core_v2_gateway");
+      const clockReads: { sql: string; instant: unknown }[] = [];
       const storage = createCorePgStorage(
-        { withLease: async (work) => work(lease) },
+        {
+          withLease: (work) => work({
+            ...lease,
+            async query(sql, params) {
+              const result = await lease.query(sql, params);
+              if (sql.includes("transaction_timestamp()"))
+                clockReads.push({ sql, instant: result.rows[0]?.instant });
+              return result;
+            },
+          }),
+        },
         hash,
       );
       const first = await executeCoreCommandV2(storage, account, trip, command, hash);
       expect(first.projection).toBe("FULL");
       if (first.projection !== "FULL") throw new Error("REDACTED_UNEXPECTED");
       expect(first.receipt.errorCode).toBeNull();
+      expect(clockReads).toEqual([{
+        sql: expect.stringContaining("set_config('otr.core.operation'"),
+        instant: first.receipt.committedAt.replace(/Z$/, "+00:00"),
+      }]);
       expect(
         await readCorePgOperation(storage, account, trip, command.operationId, hash),
       ).toEqual(first);

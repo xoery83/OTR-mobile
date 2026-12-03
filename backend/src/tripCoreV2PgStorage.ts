@@ -526,6 +526,7 @@ function createCorePgStorageOnLease(
       const identity = (
         await lease.query(
           `SELECT session_user AS principal,current_user AS role,
+            to_jsonb(transaction_timestamp()) AS instant,
             set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),set_config('otr.core.operation',$3,true),
             CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.manual_compat',$4,true) END
             WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
@@ -568,9 +569,8 @@ function createCorePgStorageOnLease(
           },
         } : {}),
         async authoritativeClock() {
-          const clock = (
-            await lease.query("SELECT to_jsonb(transaction_timestamp()) AS instant")
-          ).rows[0]?.instant;
+          // PostgreSQL keeps this instant fixed for the lifetime of the transaction.
+          const clock = identity.instant;
           if (typeof clock !== "string") throw new Error("CORE_CLOCK_UNAVAILABLE");
           return clock.replace(/\+00:00$/, "Z");
         },
