@@ -10,7 +10,7 @@
 - A never-dispatched v2 Person whose exact predecessor was replaced may now receive its own deterministic v3 operation after a verified predecessor receipt and current manager authorization. The original child bytes and dependency remain durable. Scoped SQLite and worker tests cover the queue wake, cold reopen, two successive replacements, and rejection of previously attempted children. The live Person v3 rollout remains separately gated.
 - The QA807 physical iPad opened the same cached stable invitation QR after an offline cold start and confirmed the Copy Link action. The ordinary issue and close have original v3 Shared DEV receipts. The native offline PNG save action was exercised. Physical Photos asset readback remains open.
 
-- **Delivery.** Verified Main `604c088a` includes stable Trip invitation management and the relative Import HTTP fixture fix. Shared DEV runs the invitation update with its original role permissions. Both physical QA devices read back Build 803. The physical iPad completed the scoped offline recovery scenarios below using its ordinary UI through Device Hub. Concurrent physical-device changes stay open.
+- **Delivery.** Verified Main `a7fc363c` includes PRs #138 and #139. Shared DEV still runs its prior Capture and managed MCP pair. The invitation update and physical iPad offline recovery evidence below remain valid for those checkpoints. The original Import draft is on QA Build 813, bundle `com.xoery.otrmobile.ipadqa.account64`. CoreDevice verified that build is still installed. Multi-round collaboration using different accounts on two devices is still open.
 - **R05.** Build 705 ordinary mixed Guest adoption has the original PUBLISHED receipt, authorized target readback and Native cold reopen. The separate synthetic Build 691 operation still has one exact sealed stage, its matching grant and zero terminal receipt or evidence. The latest read also found no target Profile, Trip or Core state. Preserve the original UNKNOWN, staged bytes and identity for receipt-only recovery.
 - **R03/R07/R08.** In the original authorized fixture, the recipient Claim and Owner Confirm, positive recipient cold read, delegated Organizer Person addition and Owner demotion and revocation each have scoped evidence. After demotion the recipient still read the Trip and the delegated write was rejected with zero created Person. The original revoked account cold startup hid cached Trip content and Quick Add in the Build 790 regression. The historical 503 log entries still lack an exact client request binding. The separate older Organizer decision and the older recipient Submit `f9018770…` remain distinct UNKNOWN operations. Preserve both original IDs and use receipt-only recovery.
 - **R13–R15 and R10/N25.** Reuse the scoped R13 Rename and R14 Unlink receipts and Build 691 cold readback. R15 and R10/N25 remain closed.
@@ -23,8 +23,22 @@ failures with the request ID already returned by HTTP. Configured-host tests
 cover issuer, Consent, request-body failure and client abort. A loopback
 startup test verifies the field reaches the HTTP request's log. Credential
 refusals still return 401. Early configuration closure and the standalone
-Consent route keep their existing logs. Shared DEV needs the compatible
-Capture and MCP bundles together. Live consumer correlation remains open.
+Consent route keep their existing logs. PR #138 merged at `87818b86`. The
+compatible Capture and managed MCP bundles passed the same-image smoke with
+synthetic dependencies and their rollback inputs are preserved. The paired
+Shared DEV rollout and real Primary Guide correlation remain open.
+
+## Core command transaction time · 3 December 2026 NZDT
+
+PR #139 reads the original PostgreSQL transaction time in the existing role
+and scope binding query. This removes one SQL round trip per new Core
+command while preserving permission checks, lock order and receipt timing.
+Typecheck, lint, 83 focused tests, and a disposable PGlite storage-path probe
+passed. An independent review passed 100 tests and verified the exact
+SQL, UTC handling and wrong-role denial. The Docker fixture was unavailable.
+The new Capture can be reconstructed from the sealed #138 Capture and passed
+a local synthetic smoke. The #138 pair stays pinned for its own rollout.
+Shared DEV latency for #139 remains unmeasured.
 
 ## Shared sync field validation · 3 December 2026 NZDT
 
