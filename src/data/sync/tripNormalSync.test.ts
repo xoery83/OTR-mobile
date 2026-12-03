@@ -899,19 +899,22 @@ it.each([false, true])("keeps an older rejected Person first only when the newer
   }
 });
 
-it.each([false, true])(
-  "prioritizes an independent write before a completed Trip readback only when it is idle (pending %s)",
-  async (pending) => {
+it.each(["none", "Core", "Person v1", "Person v2", "Person v3", "malformed Person", "incomplete Person", "foreign Trip Person", "blob Person", "unaccepted Trip"] as const)(
+  "prioritizes an independent write before an idle completed Trip readback with child %s",
+  async (child) => {
     const db = new DatabaseSync(":memory:");
     try {
       const f = fixture();
-      const tripId = randomUUID(), operationId = randomUUID(), personId = randomUUID();
+      const existingPerson = child === "Person v2" || child === "Person v3";
+      const tripId = existingPerson || child === "unaccepted Trip" ? f.tripId : randomUUID();
+      const operationId = randomUUID(), personId = randomUUID();
       const write = {
         id: operationId, trip_id: tripId, entity_id: personId, idempotency_key: operationId,
         entity_type: "TRIP_PERSON", operation_type: "TRIP_PERSON_CLOUD_CREATE", status: "PENDING",
         payload_json: JSON.stringify({
-          version: 2, tripId, operationId, personId, expectedEpoch: randomUUID(),
-          expectedAccessRevision: 1, displayName: "QA Traveler", dataOwnership: "CLOUD_SHARED_AUTHORED",
+          ...(child === "Person v3" ? { version: 3 } : { version: 2, expectedAccessRevision: 1 }),
+          tripId, operationId, personId, expectedEpoch: randomUUID(),
+          displayName: "QA Traveler", dataOwnership: "CLOUD_SHARED_AUTHORED",
         }),
       };
       db.exec(`
@@ -923,8 +926,27 @@ it.each([false, true])(
         f.accountId, f.tripId, f.operationId, "2026-12-02T00:00:00.000Z",
       );
       const insert = db.prepare("INSERT INTO sync_operations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-      insert.run(f.operationId, f.accountId, f.tripId, f.tripId, f.operationId, "TRIP", "CREATE_TRIP", "COMPLETED", f.create.payload_json);
-      if (pending) insert.run(personId, f.accountId, f.tripId, personId, personId, "TRIP_CORE_V2", "CORE_V2_COMMAND", "RETRYABLE", "{}");
+      insert.run(f.operationId, f.accountId, f.tripId, f.tripId, f.operationId, "TRIP", "CREATE_TRIP",
+        child === "unaccepted Trip" ? "PENDING" : "COMPLETED", f.create.payload_json);
+      if (existingPerson || child === "unaccepted Trip") {
+        insert.run(write.id, f.accountId, f.tripId, personId, write.id,
+          write.entity_type, write.operation_type, write.status, write.payload_json);
+      } else if (child === "Core") {
+        insert.run(personId, f.accountId, f.tripId, personId, personId,
+          "TRIP_CORE_V2", "CORE_V2_COMMAND", "RETRYABLE", "{}");
+      } else if (child !== "none") {
+        insert.run(personId, f.accountId, f.tripId, personId, personId,
+          "TRIP_PERSON", "TRIP_PERSON_CLOUD_CREATE", "PENDING",
+          child === "Person v1" ? JSON.stringify({
+            version: 1, tripCreateOperationId: f.operationId, tripId: f.tripId,
+            operationId: personId, personId, displayName: "QA Traveler",
+            dataOwnership: "CLOUD_SHARED_AUTHORED",
+          })
+            : child === "incomplete Person" ? '{"version":2}'
+            : child === "foreign Trip Person" ? JSON.stringify({ ...JSON.parse(write.payload_json), operationId: personId })
+            : child === "blob Person" ? Buffer.from(write.payload_json)
+            : '{"version":');
+      }
       f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string, ...args: string[]) => {
         if (query === serverParentQueueSql) return [write];
         if (query.includes("FROM local_trip_containers trip JOIN sync_operations"))
@@ -938,7 +960,7 @@ it.each([false, true])(
       expect(f.deps.recoverTripReadback).toHaveBeenCalledWith(f.tripId, f.operationId);
       const writeAt = f.deps.runPerson.mock.invocationCallOrder[0]!;
       const readAt = f.deps.recoverTripReadback.mock.invocationCallOrder[0]!;
-      expect(writeAt < readAt).toBe(!pending);
+      expect(writeAt < readAt).toBe(child === "none" || existingPerson);
     } finally {
       db.close();
     }
@@ -952,7 +974,7 @@ it("finishes the active cold read then yields the remaining idle Trips to a late
   f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string) =>
     query.includes("FROM local_trip_containers trip JOIN sync_operations")
       ? [
-          { ...f.create, status: "COMPLETED", background_only: 1 },
+          { ...f.create, status: "COMPLETED", pending_children_json: "[]" },
           {
             ...f.create,
             id: otherOperationId,
@@ -960,7 +982,7 @@ it("finishes the active cold read then yields the remaining idle Trips to a late
             entity_id: otherTripId,
             idempotency_key: otherOperationId,
             status: "COMPLETED",
-            background_only: 1,
+            pending_children_json: "[]",
             payload_json: JSON.stringify({ ...JSON.parse(f.create.payload_json), tripId: otherTripId }),
           },
         ]
