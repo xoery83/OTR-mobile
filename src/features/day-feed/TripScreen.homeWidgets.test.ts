@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
   moveCapture: false,
   preventRemove: null as null | ((event: any) => void),
   focusEffect: null as unknown,
+  focusCleanups: [] as (() => void)[],
   dispatch: vi.fn(),
   platform: "ios",
   platformVersion: "25.0",
@@ -216,9 +217,12 @@ vi.mock("@/ui/useBottomShellHeight", () => ({
 vi.mock("expo-router", () => ({
   usePathname: () => state.pathname,
   useNavigation: () => state.navigation,
-  useFocusEffect: (callback: () => void) => {
+  useFocusEffect: (callback: () => void | (() => void)) => {
     state.focusEffect = callback;
-    if (state.mount && state.focused) state.effects.push(callback);
+    if (state.mount && state.focused) state.effects.push(() => {
+      const cleanup = callback();
+      if (typeof cleanup === "function") state.focusCleanups.push(cleanup);
+    });
   },
   useLocalSearchParams: () => ({
     tripId: state.routeTrip ?? state.view.tripId,
@@ -363,6 +367,7 @@ beforeEach(() => {
   state.localMetadata = null;
   state.quickActions = null;
   state.focused = true;
+  state.focusCleanups = [];
   state.navigation = {
     setOptions: state.setOptions,
     isFocused: () => state.focused,
@@ -2168,6 +2173,115 @@ it("shows the qualified Day read while the optional Home snapshot is still loadi
   expect(find(settled, DayFeed)?.dates).toEqual([state.view.date, "2027-02-08"]);
   expect(find(settled, DayFeedCalendarSheet)?.dates).toEqual([state.view.date, "2027-02-08"]);
 });
+
+it.each([
+  "current",
+  "older Home",
+  "empty Home",
+  "stale",
+  "foreign",
+  "generation",
+  "no certificate",
+  "local unavailable",
+])(
+  "keeps scoped Day dates when the calendar opens before the optional Home read: %s",
+  async (source) => {
+    state.routeMode = "day";
+    state.hostedDayCalendarEnabled = true;
+    state.discovery = [
+      {
+        id: reference,
+        name: "Undated QA",
+        localStatus: source === "older Home" ? null : "SYNCED",
+        startDate: source === "older Home" ? "2027-02-20" : null,
+        endDate: null,
+      },
+    ];
+    const nextDate = "2027-02-08";
+    const operationalDate = "2027-02-09";
+    const supersededDate = "2027-02-10";
+    const pendingDate = "2027-02-11";
+    const snapshotStartDate = "2027-02-12";
+    const read = state.result;
+    const projection = read.observed.projection;
+    projection.generation = source === "generation" ? 4 : 5;
+    projection.accountId = source === "foreign" ? "another-account" : actor;
+    projection.source = {
+      epoch: source === "no certificate" ? null : "epoch",
+      revision: "3",
+      accessRevision: 2,
+      actorPersonBindingHash: "binding-sha",
+      manifestSha256: "manifest-sha",
+    };
+    if (source === "stale") read.observed.sourceStatus = "HISTORICAL_ACCEPTED_PROJECTION";
+    read.localManualStatus = source === "local unavailable" ? "UNAVAILABLE" : "AVAILABLE";
+    read.localManual =
+      source === "local unavailable"
+        ? null
+        : {
+            ...localRead(),
+            items: [
+              {
+                ...localRead().items[0],
+                itemId: "changed",
+                schedule: { start: { localDate: pendingDate } },
+              },
+            ],
+            hasPendingItem: (id: string) => id === "changed",
+          };
+    projection.items = [
+      {
+        ...localRead().items[0],
+        itemId: "accepted",
+        family: "P5",
+        schedule: { origin: { time: { localDate: nextDate } } },
+        details: { operationalFacts: [{ time: { localDate: operationalDate } }] },
+      },
+      {
+        ...localRead().items[0],
+        itemId: "changed",
+        schedule: { start: { localDate: supersededDate } },
+      },
+    ];
+    const homeArrives = source === "older Home" || source === "empty Home";
+    if (source === "older Home")
+      state.snapshot.trip = {
+        id: reference,
+        name: "Snapshot Trip",
+        startDate: snapshotStartDate,
+        endDate: null,
+      };
+    state.snapshot.candidateDays =
+      source === "older Home" ? [state.view.date, supersededDate] : [];
+    let release: ((value: unknown) => void) | undefined;
+    state.snapshotRead.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const day = find(await loaded(), DayFeed);
+    find(day.presentation.header, DayFeedIntroduction).onOpenCalendar();
+    expect(find(render(), DayFeedCalendarSheet).visible).toBe(true);
+    if (!homeArrives) {
+      state.focused = false;
+      expect(state.focusCleanups).not.toHaveLength(0);
+      state.focusCleanups.splice(0).forEach((cleanup) => cleanup());
+    }
+    release?.(state.snapshot);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const expected = [
+      state.view.date,
+      ...(source === "current" || homeArrives ? [nextDate, operationalDate] : []),
+      ...(source === "local unavailable" ? [] : [pendingDate]),
+      ...(source === "older Home" ? [snapshotStartDate] : []),
+    ];
+    const updated = render();
+    expect(find(updated, DayFeed)?.dates).toEqual(expected);
+    expect(find(updated, DayFeedCalendarSheet)?.dates).toEqual(expected);
+  },
+);
 
 it("refreshes the open Trip Home after metadata discovery for the current Account", async () => {
   await loaded();
