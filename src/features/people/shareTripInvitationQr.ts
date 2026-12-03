@@ -22,7 +22,6 @@ export async function shareTripInvitationQr(
       mimeType: "image/svg+xml", UTI: "public.svg-image",
     });
   } finally {
-    if (file.exists) file.delete();
     if (directory.exists) directory.delete();
   }
 }

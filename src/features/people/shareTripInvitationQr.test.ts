@@ -5,7 +5,6 @@ import { shareTripInvitationQr } from "./shareTripInvitationQr";
 const mock = vi.hoisted(() => ({
   create: vi.fn(),
   write: vi.fn(),
-  deleteFile: vi.fn(),
   deleteDirectory: vi.fn(),
   available: vi.fn(),
   share: vi.fn(),
@@ -20,10 +19,8 @@ vi.mock("expo-file-system", () => ({
     delete = mock.deleteDirectory;
   },
   File: class {
-    get exists() { return mock.write.mock.calls.length > 0; }
     uri = "file:///test-cache/trip-invitation-test-export/trip-invitation.svg";
     write = mock.write;
-    delete = mock.deleteFile;
   },
 }));
 vi.mock("expo-sharing", () => ({ isAvailableAsync: mock.available, shareAsync: mock.share }));
@@ -47,7 +44,6 @@ it("exports the displayed QR modules with a four-module border and no raw link t
     "file:///test-cache/trip-invitation-test-export/trip-invitation.svg",
     { mimeType: "image/svg+xml", UTI: "public.svg-image" },
   );
-  expect(mock.deleteFile).toHaveBeenCalledOnce();
   expect(mock.deleteDirectory).toHaveBeenCalledOnce();
 });
 
@@ -66,6 +62,5 @@ it("deletes the temporary file even if the share service rejects", async () => {
   mock.share.mockRejectedValueOnce(Error("SHARE_FAILED"));
   await expect(shareTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => true))
     .rejects.toThrow("SHARE_FAILED");
-  expect(mock.deleteFile).toHaveBeenCalledOnce();
   expect(mock.deleteDirectory).toHaveBeenCalledOnce();
 });
