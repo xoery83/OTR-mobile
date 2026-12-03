@@ -1,5 +1,12 @@
 ## Native sync validation · 3 December 2026 NZDT
 
+- On the registered Shared DEV test Trip, both Ledger Expense creates have
+  original receipts and one edit reached canonical revision 2. The installed
+  reader rejects the newer exact-key query, leaving the edit receipt unresolved.
+  The Native adapter can use the existing scoped read to verify a positive
+  receipt on an older server. An absent or uncertain older read cannot
+  authorize another write. The original edit still needs Native verification.
+
 - After a temporary Auth refresh failure, ordinary Shared DEV Trip work
   keeps its existing queue wake while the device is online. Dispatch still
   requires a current session. The read-side wake is limited to already
