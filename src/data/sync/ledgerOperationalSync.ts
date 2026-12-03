@@ -127,16 +127,17 @@ async function scheduleQueueWake() {
     const deadlines = new Map<QueueName, { at: number; generation: number }>();
     let queueDelay: number | null = null;
     for (const { queue, read } of activities) {
+      const previous = queueDeadlines.get(queue);
+      const retainedDelay = previous?.generation === generation ? Math.max(0, previous.at - now) : null;
       let delay: number | null = null;
       if (read.status === "rejected") {
         // One queue's failed read cannot replace another queue's known deadline.
-        const previous = queueDeadlines.get(queue);
-        if (previous?.generation === generation) delay = Math.max(0, previous.at - now);
+        delay = retainedDelay;
       } else if (read.value) {
         const { actionableNow, nextActionableAt } = read.value;
         delay = nextActionableAt === null ? null : Math.max(0, nextActionableAt - now);
         if (actionableNow > 0)
-          delay = workSignaledDuringRun ? 0 : Math.min(60_000, delay ?? 60_000);
+          delay = workSignaledDuringRun ? 0 : Math.min(60_000, delay ?? Infinity, retainedDelay ?? Infinity);
       }
       if (delay === null) continue;
       deadlines.set(queue, { at: now + delay, generation });
@@ -156,20 +157,28 @@ async function scheduleQueueWake() {
     if (!running) workSignaledDuringRun = false;
     clearQueueTimer();
     if (delay === null) return;
+    const queueWakeAt = queueDelay === null ? Infinity : now + queueDelay;
     queueTimer = setTimeout(() => {
       queueTimer = null;
       if (paused || generation !== getAccountGeneration()) return;
-      if (readRetry && readRetry.at <= Date.now()) {
-        const retry = readRetry;
-        readRetry = null;
-        void retry.run().catch(() => undefined).finally(() => {
-          if (
-            !running && !paused &&
-            generation === getAccountGeneration() &&
-            deferredIdleReadGeneration === generation
-          ) void scheduleQueueWake();
-        });
-      } else void runLedgerOperationalSync().catch(() => undefined);
+      const firedAt = Date.now();
+      const retry = readRetry?.generation === generation && readRetry.at <= firedAt ? readRetry : null;
+      if (retry) readRetry = null;
+      if (!retry || queueWakeAt <= firedAt) {
+        void runLedgerOperationalSync().catch(() => undefined);
+      } else {
+        // Keep the known write wake armed while queue activity is refreshed.
+        if (Number.isFinite(queueWakeAt)) {
+          queueTimer = setTimeout(() => {
+            queueTimer = null;
+            if (!paused && generation === getAccountGeneration())
+              void runLedgerOperationalSync().catch(() => undefined);
+          }, queueWakeAt - firedAt);
+        }
+        void scheduleQueueWake();
+      }
+      if (retry && !paused && generation === getAccountGeneration())
+        void retry.run().catch(() => undefined);
     }, delay);
   } catch {
     // No active account or unavailable SQLite: lifecycle recovery will retry.
