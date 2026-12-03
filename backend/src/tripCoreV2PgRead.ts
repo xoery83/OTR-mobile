@@ -267,12 +267,11 @@ export function createCorePgReader(
       if (itemId !== undefined) coreUuid.parse(itemId);
       if (!gateMode?.sustainedDev) throw new Error("CORE_ADVISORY_ACCESS_UNAVAILABLE");
       return connection.withLease(async (lease) => {
-        await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
-          await setCoreReadIdentity(lease, actorAccountId, tripId);
           await lease.query(
-            "SELECT set_config('otr.core.manual_compat','READ',true),set_config('statement_timeout','5000ms',true),set_config('lock_timeout','1000ms',true)",
+            "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'",
           );
+          await setCoreReadIdentity(lease, actorAccountId, tripId, true);
           // This read also checks ordinary actor/Trip scope, including removal.
           const lifecycle = await readCoreLifecycleState(lease, actorAccountId, tripId);
           let access: { item: { family: string; revision: number } | null } | null = null;
