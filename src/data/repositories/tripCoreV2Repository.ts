@@ -28,6 +28,7 @@ import {
   coreUuid,
   coreHash,
   coreTableSchemas,
+  itinerary_eventsSchema,
   type CoreTable,
 } from "../../domain/trip/tripCoreV2";
 import {
@@ -1015,7 +1016,7 @@ export function createTripCoreV2Repository(
     announceLedgerQueueWorkAvailable();
     return commands.map(({ operationId }) => operationId);
   }
-  async function p1DocumentLinkStateWithinTransaction(
+  async function itemDocumentLinkStateWithinTransaction(
     ctx: AccountRequestContext,
     itemId: string,
   ) {
@@ -1028,7 +1029,7 @@ export function createTripCoreV2Repository(
         row.trip_id === ctx.tripId &&
         row.owner_account_id === ctx.accountId &&
         row.business_contract_version === 2 &&
-        row.experience_family === "P1" &&
+        itinerary_eventsSchema.shape.experience_family.safeParse(row.experience_family).success &&
         !row.hidden_at &&
         coreCanManage(graph, actor, "ITEM", row),
     );
@@ -1045,6 +1046,7 @@ export function createTripCoreV2Repository(
         typeof row.media_type !== "string" ||
         typeof row.sha256 !== "string" ||
         !coreHash.safeParse(row.sha256).success ||
+        typeof row.byte_size !== "number" ||
         row.trip_id !== ctx.tripId ||
         row.owner_account_id !== ctx.accountId ||
         row.visibility !== "PRIVATE" ||
@@ -1060,6 +1062,8 @@ export function createTripCoreV2Repository(
         id: row.id,
         title: row.title,
         mediaType: row.media_type,
+        sha256: row.sha256,
+        byteCount: row.byte_size,
         revision: Number(row.revision),
         recordedAt: String(row.created_at),
       }];
@@ -1073,12 +1077,12 @@ export function createTripCoreV2Repository(
     );
     return { itemRevision: Number(item.semantic_revision), candidates, pendingItem };
   }
-  async function readP1DocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
+  async function readItemDocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
     return withAccountApplyGate(async () => {
-      let state!: Awaited<ReturnType<typeof p1DocumentLinkStateWithinTransaction>>;
+      let state!: Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>;
       await database.withTransactionAsync(async () => {
-        state = await p1DocumentLinkStateWithinTransaction(ctx, itemId);
+        state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
       });
       await assertContext(ctx);
       if (!state) return null;
@@ -1092,19 +1096,20 @@ export function createTripCoreV2Repository(
       };
     });
   }
-  async function enqueueP1DocumentLink(
+  async function enqueueItemDocumentLink(
     ctx: AccountRequestContext,
     itemId: string,
     documentId: string,
     expected: { itemRevision: number; documentRevision: number },
+    isCurrent: () => boolean,
   ) {
     coreUuid.parse(itemId);
     coreUuid.parse(documentId);
     return withAccountApplyGate(async () => {
       let result: { operationId: string; enqueued: boolean } | undefined;
       await database.withTransactionAsync(async () => {
-        const state = await p1DocumentLinkStateWithinTransaction(ctx, itemId);
-        if (!state) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        const state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
+        if (!isCurrent() || !state) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const prior = state.pendingItem.find(({ command }) =>
           command.command === "RECONCILE_ITEM_DOCUMENTS" &&
           (command.payload as { add: string[] }).add.includes(documentId),
@@ -1135,6 +1140,7 @@ export function createTripCoreV2Repository(
           admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
           payload: { add: [documentId], remove: [] },
         });
+        if (!isCurrent()) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         result = { operationId: saved.operationId, enqueued: true };
       });
       await assertContext(ctx);
@@ -3107,8 +3113,8 @@ export function createTripCoreV2Repository(
     readDocumentActions,
     enqueueDocumentRename,
     enqueueDocumentUnlink,
-    readP1DocumentLinkChoices,
-    enqueueP1DocumentLink,
+    readItemDocumentLinkChoices,
+    enqueueItemDocumentLink,
     commitManualBatch,
     manualInstructionEligibility,
     manualInstructionCorrectionPreclaimEligibility,

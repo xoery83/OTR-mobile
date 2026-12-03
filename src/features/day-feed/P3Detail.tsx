@@ -1,5 +1,6 @@
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
+import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
 import { createP3SourceScanPort } from "@/native/p3FormScan";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
@@ -52,6 +53,9 @@ export function P3Detail() {
   const [state, setState] = useState<P3DetailState | null>(null);
   const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
+  const documentLinks = useItemDocumentLinks(tripId, itemId, generation, revision, () =>
+    setRevision((value) => value + 1),
+  );
   const [failed, setFailed] = useState(false);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
@@ -144,6 +148,7 @@ export function P3Detail() {
     ? {
         ...visible.presentation,
         pending: !localOnly && visible.presentation.pending,
+        addAttachment: documentLinks.open,
         addExpense: () =>
           router.push({
             pathname: "/trip-item-expense",
@@ -226,6 +231,7 @@ export function P3Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible ? documentLinks.pending : null}
           {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
           {visible ? (
             <LocalItemImportOriginals
@@ -238,6 +244,7 @@ export function P3Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
+      {visible ? documentLinks.dialog : null}
     </>
   );
 }

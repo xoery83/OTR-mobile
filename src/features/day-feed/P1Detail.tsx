@@ -24,7 +24,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { P1Row } from "./P1Row";
-import { useP1DocumentLinks } from "./P1DocumentLinkPicker";
+import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
 import { P1PlanEditor } from "./P1PlanEditor";
 import { useTripView } from "./TripViewContext";
 
@@ -50,7 +50,7 @@ export function P1Detail() {
   const [state, setState] = useState<P1DetailState | null>(null);
   const [localOnly, setLocalOnly] = useState(false);
   const [revision, setRevision] = useState(0);
-  const documentLinks = useP1DocumentLinks(tripId, itemId, generation, revision, () =>
+  const documentLinks = useItemDocumentLinks(tripId, itemId, generation, revision, () =>
     setRevision((value) => value + 1),
   );
   const [failed, setFailed] = useState(false);

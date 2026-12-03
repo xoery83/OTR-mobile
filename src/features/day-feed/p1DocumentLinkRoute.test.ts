@@ -48,7 +48,7 @@ vi.mock("@/components/SheetHost", () => ({
 vi.mock("@/features/day-feed/P1DocumentLinkPicker", () => ({
   DocumentLinkChoices: "document-choices",
 }));
-vi.mock("@/data/operations/p1DocumentLinks", () => ({ readP1DocumentLinkPicker: vi.fn() }));
+vi.mock("@/data/operations/p1DocumentLinks", () => ({ readItemDocumentLinkPicker: vi.fn() }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("@/ui/controls", () => ({ UiText: "text" }));
 
@@ -72,7 +72,7 @@ it("unlocks the original sheet when queuing finishes covered and closes after fo
   const selected = { id: "document", revision: 2 };
   state.values = [{ save }, selected, false];
   render().props.action.onPress();
-  expect(save).toHaveBeenCalledExactlyOnceWith(selected);
+  expect(save).toHaveBeenCalledExactlyOnceWith(selected, expect.any(Function));
   expect(readP1DocumentLink(state.id)?.busy).toBe(true);
   state.focused = false;
   finish();

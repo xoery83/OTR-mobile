@@ -1,5 +1,6 @@
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
+import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
 import { useCallback, useState, useSyncExternalStore } from "react";
@@ -49,6 +50,9 @@ export function P5Detail() {
   const openHostedEdit = useHostedDetailItineraryEdit("P5", tripId, itemId, generation);
   const [state, setState] = useState<P5DetailState | null>(null);
   const [revision, setRevision] = useState(0);
+  const documentLinks = useItemDocumentLinks(tripId, itemId, generation, revision, () =>
+    setRevision((value) => value + 1),
+  );
   const [failed, setFailed] = useState(false);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
@@ -115,6 +119,7 @@ export function P5Detail() {
     ? {
         ...visible.presentation.facts,
         pending: visible.presentation.pending,
+        onAddAttachment: documentLinks.open,
         onAddExpense: () =>
           router.push({
             pathname: "/trip-item-expense",
@@ -195,6 +200,7 @@ export function P5Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible ? documentLinks.pending : null}
           {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
           {visible ? (
             <LocalItemImportOriginals
@@ -207,6 +213,7 @@ export function P5Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
+      {visible ? documentLinks.dialog : null}
     </>
   );
 }
