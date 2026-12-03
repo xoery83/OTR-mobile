@@ -107,7 +107,7 @@ it("requires a dedicated TLS primary and destroys a finished fresh session", asy
   expect(f.config.ssl).toMatchObject({ rejectUnauthorized: true });
   expect(f.destroy).toHaveBeenCalled();
 });
-it.each([false, true])("resets a queued Core session and retires it when the queue drains (reset failure: %s)", async (resetFailure) => {
+it.each([false, true])("resets a queued Core session before dispatch and retires it on reset failure (reset failure: %s)", async (resetFailure) => {
   const connection = createCorePgConnection(config, true);
   let unblock!: () => void;
   const held = new Promise<void>((resolve) => { unblock = resolve; });
@@ -135,10 +135,41 @@ it.each([false, true])("resets a queued Core session and retires it when the que
     expect(f.queries.slice(-4)).toEqual(["COMMIT", "DISCARD ALL", "BEGIN", "COMMIT"]);
   }
   expect(f.connect).toHaveBeenCalledOnce();
-  expect(f.destroy).toHaveBeenCalledOnce();
+  expect(f.destroy).toHaveBeenCalledTimes(resetFailure ? 1 : 0);
   await connection.withLease(finish);
-  expect(f.connect).toHaveBeenCalledTimes(2);
-  expect(f.destroy).toHaveBeenCalledTimes(2);
+  expect(f.connect).toHaveBeenCalledTimes(resetFailure ? 2 : 1);
+  await connection.close();
+  expect(f.destroy).toHaveBeenCalledTimes(resetFailure ? 2 : 1);
+});
+
+it("reuses the clean sustained Core connection across an empty queue and retires it after 15 seconds idle", async () => {
+  vi.useFakeTimers();
+  const connection = createCorePgConnection(config, true);
+  const run = (actor: string) => connection.withLease(async (lease) => {
+    await lease.query("BEGIN");
+    await lease.query("SELECT set_config('otr.core.actor',$1,true)", [actor]);
+    await lease.query("COMMIT");
+  });
+  try {
+    const firstActor = randomUUID();
+    const nextActor = randomUUID();
+    await run(firstActor);
+    await vi.advanceTimersByTimeAsync(14_999);
+    await run(nextActor);
+    expect(f.connect).toHaveBeenCalledOnce();
+    expect(f.queries.slice(-4)).toEqual(["DISCARD ALL", "BEGIN", "SELECT set_config('otr.core.actor',$1,true)", "COMMIT"]);
+    expect(f.queryCalls.filter(({ sql }) => sql.includes("set_config"))).toEqual([
+      expect.objectContaining({ parameters: [firstActor] }),
+      expect.objectContaining({ parameters: [nextActor] }),
+    ]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.destroy).toHaveBeenCalledOnce();
+    await run(nextActor);
+    expect(f.connect).toHaveBeenCalledTimes(2);
+  } finally {
+    await connection.close();
+    vi.useRealTimers();
+  }
 });
 
 it("rejects pooled addresses, foreign principals, replicas and unfinished transactions", async () => {
