@@ -1,13 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { encodeTripInvitationQr, tripInvitationQrSvg } from "./encodeTripInvitationQr";
+import { encodeTripInvitationQr, tripInvitationQrBitmap } from "./encodeTripInvitationQr";
 import { shareTripInvitationQr } from "./shareTripInvitationQr";
 
 const mock = vi.hoisted(() => ({
-  create: vi.fn(),
-  write: vi.fn(),
-  deleteDirectory: vi.fn(),
-  available: vi.fn(),
-  share: vi.fn(),
+  create: vi.fn(), write: vi.fn(), copy: vi.fn(), deleteFile: vi.fn(), deleteDirectory: vi.fn(),
+  available: vi.fn(), share: vi.fn(), save: vi.fn(),
 }));
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => "test-export" }));
@@ -19,46 +16,70 @@ vi.mock("expo-file-system", () => ({
     delete = mock.deleteDirectory;
   },
   File: class {
-    uri = "file:///test-cache/trip-invitation-test-export/trip-invitation.svg";
+    uri: string;
+    constructor(directoryOrUri: unknown, name?: string) {
+      this.uri = name ? `file:///test-cache/trip-invitation-test-export/${name}` : String(directoryOrUri);
+    }
+    exists = true;
     write = mock.write;
+    copy = mock.copy;
+    delete = mock.deleteFile;
   },
 }));
 vi.mock("expo-sharing", () => ({ isAvailableAsync: mock.available, shareAsync: mock.share }));
+vi.mock("expo-image-manipulator", () => ({
+  SaveFormat: { PNG: "png" },
+  ImageManipulator: { manipulate: () => ({ renderAsync: async () => ({ saveAsync: mock.save }) }) },
+}));
 
 beforeEach(() => {
   vi.resetAllMocks();
   mock.available.mockResolvedValue(true);
   mock.share.mockResolvedValue(undefined);
+  mock.save.mockResolvedValue({ uri: "file:///test-cache/rendered.png" });
 });
 
-it("exports the displayed QR modules with a four-module border and no raw link text", async () => {
-  const url = "https://example.test/invite#test-secret";
-  const qr = encodeTripInvitationQr(url);
-  const svg = tripInvitationQrSvg(qr);
-  expect(svg).toContain(`viewBox="0 0 ${qr.modules + 8} ${qr.modules + 8}"`);
-  expect(svg).toContain('<path d="M4 4h7v1h-7z');
-  expect(svg).not.toContain(url);
+it("exports a PNG rendered from the QR bitmap with its four-module border", async () => {
+  const qr = encodeTripInvitationQr("https://example.test/invite#test-secret");
+  const bmp = tripInvitationQrBitmap(qr);
+  const side = (qr.modules + 8) * 8;
+  const header = new DataView(bmp.buffer);
+  expect([...bmp.slice(0, 2)]).toEqual([0x42, 0x4d]);
+  expect(header.getInt32(18, true)).toBe(side);
+  expect(header.getInt32(22, true)).toBe(-side);
+  expect(bmp[54]).toBe(255);
+  expect(bmp[54 + (32 * side + 32) * 3]).toBe(0);
   await shareTripInvitationQr(qr, () => true);
-  expect(mock.write).toHaveBeenCalledExactlyOnceWith(svg);
+  expect(mock.write).toHaveBeenCalledExactlyOnceWith(bmp);
+  expect(mock.save).toHaveBeenCalledExactlyOnceWith({ format: "png" });
+  expect(mock.copy).toHaveBeenCalledOnce();
   expect(mock.share).toHaveBeenCalledExactlyOnceWith(
-    "file:///test-cache/trip-invitation-test-export/trip-invitation.svg",
-    { mimeType: "image/svg+xml", UTI: "public.svg-image" },
+    "file:///test-cache/trip-invitation-test-export/trip-invitation.png",
+    { mimeType: "image/png", UTI: "public.png" },
   );
+  expect(mock.deleteFile).toHaveBeenCalledOnce();
   expect(mock.deleteDirectory).toHaveBeenCalledOnce();
 });
 
-it("does not create a file if the owning invitation changes while opening the share service", async () => {
-  mock.available.mockImplementationOnce(async () => {
-    current = false;
-    return true;
-  });
+it("does not create a file if the invitation changes while opening the share service", async () => {
   let current = true;
+  mock.available.mockImplementationOnce(async () => { current = false; return true; });
   await shareTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => current);
   expect(mock.create).not.toHaveBeenCalled();
   expect(mock.share).not.toHaveBeenCalled();
 });
 
-it("deletes the temporary file even if the share service rejects", async () => {
+it("deletes both temporary outputs if the invitation changes during conversion", async () => {
+  let current = true;
+  mock.save.mockImplementationOnce(async () => { current = false; return { uri: "file:///test-cache/rendered.png" }; });
+  await shareTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => current);
+  expect(mock.copy).not.toHaveBeenCalled();
+  expect(mock.share).not.toHaveBeenCalled();
+  expect(mock.deleteFile).toHaveBeenCalledOnce();
+  expect(mock.deleteDirectory).toHaveBeenCalledOnce();
+});
+
+it("deletes the temporary directory even if the share service rejects", async () => {
   mock.share.mockRejectedValueOnce(Error("SHARE_FAILED"));
   await expect(shareTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => true))
     .rejects.toThrow("SHARE_FAILED");
