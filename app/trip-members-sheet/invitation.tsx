@@ -131,7 +131,7 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
     // The timer retires the code. This also covers rendering before a delayed timer fires.
     (qr.expiresAt === null || qr.expiresAt > Date.now()) && generation === controller.context.generation ? qr : null;
 
-  function requestQr(create: boolean) {
+  function requestQr(create: boolean, fromCache = false) {
     if (!canPresent()) return;
     const ticket = presentation.current;
     const show = async (url: string, deadline: string | null, identity?: { inviteId: string; issueOperationId: string }) => {
@@ -142,18 +142,19 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
         setQr({ code: encodeTripInvitationQr(url), inviteId: currentInviteId, issueOperationId: identity?.issueOperationId, expiresAt: expiry, cacheGeneration: controller.getSnapshot().cacheGeneration });
       }
       setShowQr(true);
+      if (fromCache) openedFromCache.current = true;
     };
     if (create) void controller.issueAndShare(() => canPresent() && canManage(), show);
+    else if (fromCache) controller.previewCached(canPresent, show);
     else void controller.share(canPresent, show);
   }
 
   useEffect(() => {
     if (!cached || phase !== "READY" || openedFromCache.current) return;
-    openedFromCache.current = true;
-    requestQr(false);
+    requestQr(false, true);
     // This is a one-time opening of the already-cached invitation for this sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cached, phase]);
+  }, [cached, phase, inviteId, cacheGeneration]);
 
   function copyLink() {
     setCopied(false);

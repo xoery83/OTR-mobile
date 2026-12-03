@@ -146,11 +146,20 @@ it("shows the standing QR and copies the same cached link before network readbac
     subscribe: () => () => undefined,
   };
   const f = await fixture(stable, false);
+  const preview = vi.fn(async () => undefined);
+  const unsubscribe = f.controller.subscribe(() => {
+    if (f.controller.getSnapshot().cached && f.controller.getSnapshot().phase === "READY")
+      f.controller.previewCached(() => true, preview);
+  });
   const load = f.controller.load();
   try {
     await vi.waitFor(() => expect(f.controller.getSnapshot()).toMatchObject({
       phase: "READY", cached: true, expiresAt: null, inviteId: invite.inviteId,
     }));
+    await vi.waitFor(() => expect(preview).toHaveBeenCalledExactlyOnceWith(invite.url, null, {
+      inviteId: invite.inviteId, issueOperationId: invite.issueOperationId,
+    }));
+    unsubscribe();
     const copy = vi.fn(async () => undefined);
     await f.controller.share(() => true, copy);
     await f.controller.share(() => true, copy);
