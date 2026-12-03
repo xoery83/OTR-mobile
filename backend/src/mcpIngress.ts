@@ -1,5 +1,17 @@
 import { mcpProviderCallbackPath } from "../../src/data/auth/mcpBrowserProvider";
 
+export type McpAuthorizationStage = "jwt" | "issuer" | "consent" | "binding";
+export type McpFailureStage =
+  | McpAuthorizationStage
+  | "authorize"
+  | "challenge"
+  | "request_body"
+  | "transport";
+export type McpIngressHandler = (
+  request: Request,
+  onUnavailable?: (stage: McpFailureStage) => void,
+) => Promise<Response | null>;
+
 const paths = [
   "/mcp",
   "/mcp/approve",

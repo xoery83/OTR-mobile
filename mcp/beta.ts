@@ -1,4 +1,5 @@
 import type { RiskAdmission } from "../backend/src/mcpRiskAdmission";
+import type { McpAuthorizationStage, McpFailureStage } from "../backend/src/mcpIngress";
 import {
   assessBetaRisk,
   assessRiskPlan,
@@ -221,7 +222,11 @@ const discoveryRequest = z.object({
 });
 
 export function createBetaMcpHandler(
-  options: McpOptions & {
+  options: Omit<McpOptions, "authorize"> & {
+    authorize?: (
+      request: Request,
+      onStage?: (stage: McpAuthorizationStage) => void,
+    ) => ReturnType<NonNullable<McpOptions["authorize"]>>;
     evidence?: (event: BetaEvidence) => void;
     acceptanceCaptureReady?: (event: BetaEvidence) => boolean;
     preserveCompletedWriteReceipt?: boolean;
@@ -1098,7 +1103,10 @@ export function createBetaMcpHandler(
     }
     return server;
   };
-  const handler = async (request: Request): Promise<Response> => {
+  const handler = async (
+    request: Request,
+    onUnavailable?: (stage: McpFailureStage) => void,
+  ): Promise<Response> => {
     const meta = options.oauth?.handle(request);
     if (meta) return meta;
     const reply = (status: number, code: string) =>
@@ -1121,21 +1129,27 @@ export function createBetaMcpHandler(
     const boundary = createRequestBoundary(55000, request.signal);
     let server: McpServer | undefined;
     let retainedBoundary = false;
+    let stage: McpFailureStage = "authorize";
     try {
-      const verified = await boundary.run(async () => options.authorize?.(request));
+      const verified = await boundary.run(async () => options.authorize?.(request, (next) => {
+        stage = next;
+      }));
       const auth = verified &&
         verified.resource === options.resource &&
         verified.clientId &&
         verified.expiresAt > Date.now() &&
         verified.scopes.includes("otr.trips.read") ? verified : undefined;
+      stage = "request_body";
       const discovery = !auth && request.method === "POST" ? options.discoveryIdentity?.(request) : undefined;
       const transportIdentity = auth ?? (
         discovery?.resource === options.resource && discovery.clientId && discovery.expiresAt > Date.now() &&
         discoveryRequest.safeParse(await readBoundedJson(new Response(request.clone().body), 16384, boundary)
           .catch(() => undefined)).success ? discovery : undefined
       );
-      if (!transportIdentity)
+      if (!transportIdentity) {
+        stage = "challenge";
         return (await options.unapproved?.(request, boundary.signal)) ?? reply(401, "AUTH_REQUIRED");
+      }
       const bytes =
         request.method === "POST"
           ? await readBoundedBytes(request, 1048576, boundary)
@@ -1149,6 +1163,7 @@ export function createBetaMcpHandler(
         ...(wireBytes ? { body: Buffer.from(wireBytes) } : {}),
         signal: boundary.signal,
       });
+      stage = "transport";
       const dispatch = async () => {
         if (auth && options.evidence && bytes) {
           try {
@@ -1242,6 +1257,7 @@ export function createBetaMcpHandler(
       // A verified pending session can load descriptors. It has no business-call context.
       return await (auth ? requestScope.run({ auth, boundary }, dispatch) : dispatch());
     } catch {
+      onUnavailable?.(stage);
       return reply(boundary.signal.aborted ? 504 : 503, "MCP_REQUEST_UNAVAILABLE");
     } finally {
       await server?.close();

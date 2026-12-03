@@ -16,6 +16,16 @@
 - **R13–R15 and R10/N25.** Reuse the scoped R13 Rename and R14 Unlink receipts and Build 691 cold readback. R15 and R10/N25 remain closed.
 - **R22/R23.** Main passed 188 targeted tests, including closed-admission reads of original v1 and v2 Tasks. Shared DEV has the DeepSeek v2 registry, original USD price and structured Capture bundle. The December 3 SECURITY-only window installed the revoked-grant rotation guard. The operator exited during module loading because its bundle omitted `pg`. Independent readback found both audit IDs absent, zero new holds, scope revision 32 inactive, the temporary grant revoked and the original container healthy. The corrected bundle imported successfully in the same image with network disabled. The QA813 iPad draft remains unsubmitted. Real metered Universal Import and P2–P5 Form Assist still require end-to-end verification. Preserve original UNKNOWN Task and receipt identity. Beta and TestFlight remain NO GO.
 
+## Managed MCP failure correlation · 3 December 2026 NZDT
+
+The Backend request log records the stage of managed `MCP_REQUEST_UNAVAILABLE`
+failures with the request ID already returned by HTTP. Configured-host tests
+cover issuer, Consent, request-body failure and client abort. A loopback
+startup test verifies the field reaches the HTTP request's log. Credential
+refusals still return 401. Early configuration closure and the standalone
+Consent route keep their existing logs. Shared DEV needs the compatible
+Capture and MCP bundles together. Live consumer correlation remains open.
+
 ## Shared sync field validation · 3 December 2026 NZDT
 
 - The registered Shared DEV test Trip resumed its original Create. Twelve People completed with twelve original v2 receipts and an independent Core collection read. The original P1 text Import and local-only linked document were accepted and cold reopened. A new P6 manual address label has its original APPLIED receipt and cold reopen. The original reported P6 on the older QA Trip is also independently bound to two APPLIED place edits. The last receipt `e679717c…` and the current Core item at semantic revision 5 match the authored label previously read on both physical devices. The separate `authored_address` and `accepted_address` values are null. No further write or R15 action was needed.

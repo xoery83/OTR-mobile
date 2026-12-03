@@ -481,7 +481,7 @@ it("logs bounded MCP ingress route/method without reading bodies or changing cor
     const id = response.headers.get("X-Request-Id");
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(log.mock.calls.at(-1)?.[0]).toEqual({ requestId: id, route, method: loggedMethod, status: 401, durationMs: 0 });
-    expect(mcpHttp).toHaveBeenLastCalledWith(request);
+    expect(mcpHttp).toHaveBeenLastCalledWith(request, expect.any(Function));
     expect(request.headers.get("X-Request-Id")).toBe("opaque-input-id");
     expect(request.bodyUsed).toBe(false);
     expect(clone).not.toHaveBeenCalled();

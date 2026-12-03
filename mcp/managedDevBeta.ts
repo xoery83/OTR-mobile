@@ -9,7 +9,7 @@ import {
 } from "./managedNativeConsent";
 import type { createDevBackendHandler, BackendDependencies } from "../backend/src/app";
 import { createMcpConsentPage } from "../backend/src/mcpConsentPage";
-import { mcpIngressBodyLimit } from "../backend/src/mcpIngress";
+import { mcpIngressBodyLimit, type McpIngressHandler } from "../backend/src/mcpIngress";
 import { mcpBetaConsentConfigSchema } from "../src/data/auth/mcpOAuthConsentRepository";
 import { isSupabaseDevPublicKey } from "../src/data/auth/devSupabasePublicKey";
 import { mcpConsentPolicyPinSchema } from "../src/data/auth/mcpOAuthConsentContract";
@@ -68,7 +68,7 @@ export function createManagedDevConfiguredHost(
   buildBackend: typeof createDevBackendHandler,
   consentJavascript: Uint8Array,
   nativeConsent?: ManagedNativeConsent,
-) {
+): McpIngressHandler {
   const { oneRename, standingWrites: rawStandingWrites, ...browserConfig } = JSON.parse(rawConfig);
   const standing = z.strictObject({ confirmationSecret: z.string().min(32) })
     .optional().parse(rawStandingWrites);
@@ -171,7 +171,7 @@ export function createManagedDevConfiguredHost(
     });
   const consent = createMcpConsentPage(config, consentJavascript);
   const origin = new URL(managedDevBetaResource);
-  return async (request: Request): Promise<Response | null> => {
+  return async (request, onUnavailable) => {
     const url = new URL(request.url);
     if (mcpIngressBodyLimit(url.pathname, request.method, true) === null) return null;
     if (url.host !== origin.host) return new Response(null, { status: 404 });
@@ -189,6 +189,6 @@ export function createManagedDevConfiguredHost(
     }
     if (url.pathname === "/oauth/consent" && request.method === "POST")
       return native.confirmation(external);
-    return consent(external) ?? handler(external);
+    return consent(external) ?? handler(external, onUnavailable);
   };
 }
