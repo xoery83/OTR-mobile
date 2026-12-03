@@ -1641,11 +1641,13 @@ it.each(["field patch", "full snapshot"])(
   async (shape) => {
     const f = await manualSparseFixture("missingReceipt", true, true);
     const query = f.lease.query;
-    let selector: unknown;
+    const managerCalls: (readonly unknown[] | undefined)[] = [];
     f.lease.query = async (sql, params) => {
-      if (sql.includes("set_config('otr.core.p2_field_patch'")) selector = params?.[6];
       if (sql.includes("public.trip_core_lock_item_manage")) {
-        return { rows: [{ trip_core_lock_item_manage: selector === "1" }] };
+        expect(sql).toContain("WITH command_context AS MATERIALIZED");
+        expect(sql).toContain("set_config('otr.core.p2_field_patch',$7,true)");
+        managerCalls.push(params);
+        return { rows: [{ trip_core_lock_item_manage: params?.[6] === "1" }] };
       }
       return query(sql, params);
     };
@@ -1657,7 +1659,10 @@ it.each(["field patch", "full snapshot"])(
     });
     if (shape === "field patch") await expect(f.verify(edit)).resolves.toBeUndefined();
     else await expect(f.verify(edit)).rejects.toThrow("MANUAL_FLIGHT_CREATE_RECEIPT_REQUIRED");
-    expect(selector).toBe(shape === "field patch" ? "1" : "");
+    expect(managerCalls).toEqual([[
+      edit.command, "P2", "MANUAL", id, edit.operationId, "",
+      shape === "field patch" ? "1" : "", actor, trip,
+    ]]);
     expect(f.queries.some(q => q.sql.includes("canonical_intent_text,intent_sha256,receipt_sha256,body,outcome"))).toBe(false);
   },
 );
