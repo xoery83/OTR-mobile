@@ -98,7 +98,10 @@ export function sourcePdfTimingStart() {
 
 export function recordCoreLeaseWait(sample: CoreLeaseWait) {
   const active = timing.getStore();
-  if (active?.action === "core-command" && sample.waitMs > (active.coreLeaseWait?.waitMs ?? 0)) {
+  if (
+    (active?.action === "core-command" || active?.action === "core-receipt") &&
+    sample.waitMs > (active.coreLeaseWait?.waitMs ?? 0)
+  ) {
     active.coreLeaseWait = sample;
   }
 }
