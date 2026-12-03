@@ -63,6 +63,8 @@ function fixture() {
     query: vi.fn(async (sql: string, _parameters?: readonly unknown[]) => {
       if (sql.startsWith("SELECT session_user AS principal,current_user AS role"))
         return { rows: [identity] };
+      if (sql.startsWith("SELECT epoch, public.trip_core_finite_scope_allowed"))
+        return { rows: [{ ...state, allowed: gate.runtime_enabled }] };
       if (sql.includes("trip_core_finite_scope_allowed"))
         return { rows: [{ allowed: gate.runtime_enabled }] };
       if (sql.includes("trip_core_lock_actor_scope")) return { rows: [{ actor }] };
@@ -364,6 +366,28 @@ it("finite capabilities require current linked actor and owning read state, neve
     (await f.reader.capabilities(f.actor.accountId, f.actor.tripId)).activationState,
   ).toBe("CLOSED");
 });
+it("checks current scope again after locking the actor and closes before reading capabilities", async () => {
+  const f = fixture();
+  f.actor.personId = randomUUID();
+  const query = f.lease.query.getMockImplementation()!;
+  f.lease.query.mockImplementation(async (sql, params) => {
+    if (sql.startsWith("SELECT epoch, public.trip_core_finite_scope_allowed"))
+      return { rows: [{ epoch: randomUUID(), allowed: false }] };
+    return query(sql, params);
+  });
+  const caps = await f.reader.capabilities(f.actor.accountId, f.actor.tripId);
+  expect(caps.activationState).toBe("CLOSED");
+  expect(caps.enabledCommands).toEqual([]);
+  expect(f.lease.query.mock.calls.map(([sql]) => sql)).toEqual([
+    "BEGIN ISOLATION LEVEL REPEATABLE READ",
+    expect.stringContaining("session_user AS principal"),
+    expect.stringContaining("SELECT public.trip_core_finite_scope_allowed"),
+    expect.stringContaining("trip_core_lock_actor_scope"),
+    expect.stringContaining("SELECT epoch, public.trip_core_finite_scope_allowed"),
+    "COMMIT",
+  ]);
+});
+
 it("expired read scope rejects before graph access and leaves cached data untouched", async () => {
   const f = fixture();
   f.gate.runtime_enabled = false;
@@ -421,8 +445,8 @@ it("binds Source capability reads to one transaction-local operation and validat
   let selected = "";
   const query = vi.fn(async (sql: string, values?: readonly unknown[]) => {
     if (sql.includes("set_config('otr.core.operation'")) {
-      selected = String(values?.[0]);
-      return { rows: [] };
+      selected = String(values?.[3] ?? "");
+      return base(sql, values);
     }
     if (sql.includes("trip_sustained_import_p1_capabilities"))
       return {
@@ -602,7 +626,7 @@ it("sets identical read transaction budgets in one round trip before Actor or gr
   const sql = f.lease.query.mock.calls.map(([text]) => text);
   expect(sql[0]).toBe("BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'");
   expect(sql[1]).toContain("WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'");
-  expect(f.lease.query.mock.calls[1]?.[1]).toEqual([f.actor.accountId, f.actor.tripId, false]);
+  expect(f.lease.query.mock.calls[1]?.[1]).toEqual([f.actor.accountId, f.actor.tripId, false, null]);
   expect(sql.at(-1)).toBe("COMMIT");
 });
 

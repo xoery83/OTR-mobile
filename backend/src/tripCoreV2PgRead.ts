@@ -61,14 +61,16 @@ export async function setCoreReadIdentity(
   actorAccountId: string,
   tripId: string,
   sustainedRead = false,
+  operationId?: string,
 ) {
   const identity = (
     await lease.query(
       `SELECT session_user AS principal,current_user AS role,
         set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),
-        CASE WHEN $3::boolean THEN set_config('otr.core.manual_compat','READ',true) END
+        CASE WHEN $3::boolean THEN set_config('otr.core.manual_compat','READ',true) END,
+        CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.operation',$4,true) END
         WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
-      [actorAccountId, tripId, sustainedRead],
+      [actorAccountId, tripId, sustainedRead, operationId ?? null],
     )
   ).rows[0];
   if (
@@ -494,45 +496,25 @@ export function createCorePgReader(
         try {
           await lease.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
           began = true;
-          const identity = (
-            await lease.query("SELECT session_user AS principal,current_user AS role")
-          ).rows[0];
-          if (
-            identity?.principal !== "otr_trip_core_v2_gateway" ||
-            identity.role !== "otr_trip_core_v2_gateway"
-          )
-            throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
-          await lease.query(
-            "SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true)",
-            [actorAccountId, tripId],
-          );
-          if (operationId !== undefined)
-            await lease.query("SELECT set_config('otr.core.operation',$1,true)", [
-              operationId,
-            ]);
-          if (gateMode?.sustainedDev)
-            await lease.query("SELECT set_config('otr.core.manual_compat','READ',true)");
-          const allowed = async () =>
-            (
-              await lease.query(
-                "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
-                [actorAccountId, tripId],
-              )
-            ).rows[0]?.allowed === true;
-          let enabled = await allowed();
+          await setCoreReadIdentity(lease, actorAccountId, tripId, gateMode?.sustainedDev, operationId);
+          let enabled = (
+            await lease.query(
+              "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
+              [actorAccountId, tripId],
+            )
+          ).rows[0]?.allowed === true;
           if (enabled) {
             const actor = await lockCorePgActor(lease, actorAccountId, tripId);
-            const state = (
-              await lease.query(
-                "SELECT epoch FROM public.trip_core_read_state WHERE trip_id=$1::uuid",
-                [tripId],
-              )
-            ).rows[0];
-            enabled =
-              actor.active &&
-              actor.personId !== null &&
-              coreUuid.safeParse(state?.epoch).success &&
-              (await allowed());
+            enabled = false;
+            if (actor.active && actor.personId !== null) {
+              const state = (
+                await lease.query(
+                  "SELECT epoch, public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed FROM public.trip_core_read_state WHERE trip_id=$2::uuid",
+                  [actorAccountId, tripId],
+                )
+              ).rows[0];
+              enabled = coreUuid.safeParse(state?.epoch).success && state?.allowed === true;
+            }
           }
           const gate = enabled
             ? await readCoreGate(
