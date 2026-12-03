@@ -1137,14 +1137,8 @@ function createCorePgStorageOnLease(
           ]);
           if (mutation) await persist(lease, locked!, mutation);
           const id = randomUUID();
-          const insertReceipt =
-            "INSERT INTO public.trip_core_command_receipts(id,trip_id,actor_account_id,operation_id,intent_version,command_version,receipt_version,intent_sha256,canonical_intent_text,receipt_sha256,body,outcome,committed_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,2,2,2,$5,$6,$7,$8::jsonb,$9,$10::timestamptz)";
           await lease.query(
-            mutation
-              ? `WITH receipt AS (${insertReceipt} RETURNING trip_id)
-                 INSERT INTO public.trip_core_read_state(trip_id) SELECT trip_id FROM receipt
-                 ON CONFLICT(trip_id) DO UPDATE SET revision=trip_core_read_state.revision+1`
-              : insertReceipt,
+            "INSERT INTO public.trip_core_command_receipts(id,trip_id,actor_account_id,operation_id,intent_version,command_version,receipt_version,intent_sha256,canonical_intent_text,receipt_sha256,body,outcome,committed_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,2,2,2,$5,$6,$7,$8::jsonb,$9,$10::timestamptz)",
             [
               id,
               actor.tripId,
@@ -1158,6 +1152,11 @@ function createCorePgStorageOnLease(
               receipt.committedAt,
             ],
           );
+          if (mutation)
+            await lease.query(
+              "INSERT INTO public.trip_core_read_state(trip_id) VALUES($1::uuid) ON CONFLICT(trip_id) DO UPDATE SET revision=trip_core_read_state.revision+1",
+              [actor.tripId],
+            );
           await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
           if (mutation) locked = mutation.graph;
           return id;
