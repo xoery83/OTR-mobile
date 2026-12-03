@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { advanceAccountGeneration } from "../auth/accountGeneration";
 import { coreDateBoundary } from "@/domain/trip/tripCoreV2Temporal";
 import { coreDefaults, corePlaceSchema } from "@/domain/trip/tripCoreV2";
-import { cloudSourceP1QueueSql, createNormalTripSyncWake } from "./tripNormalSync";
+import { cloudSourceP1QueueSql, createNormalTripSyncWake, serverParentQueueSql } from "./tripNormalSync";
 function fixture() {
   const accountId = randomUUID(),
     tripId = randomUUID(),
@@ -839,6 +839,52 @@ it("dispatches the explicit server-parent Person unchanged through the owning ru
   await f.run();
   expect(f.deps.runPerson).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  "prioritizes an independent write before a completed Trip readback only when it is idle (pending %s)",
+  async (pending) => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const f = fixture();
+      const tripId = randomUUID(), operationId = randomUUID(), personId = randomUUID();
+      const write = {
+        id: operationId, trip_id: tripId, entity_id: personId, idempotency_key: operationId,
+        entity_type: "TRIP_PERSON", operation_type: "TRIP_PERSON_CLOUD_CREATE", status: "PENDING",
+        payload_json: JSON.stringify({
+          version: 2, tripId, operationId, personId, expectedEpoch: randomUUID(),
+          expectedAccessRevision: 1, displayName: "QA Traveler", dataOwnership: "CLOUD_SHARED_AUTHORED",
+        }),
+      };
+      db.exec(`
+        CREATE TABLE local_trip_containers(account_id, id, create_operation_id, created_at);
+        CREATE TABLE sync_operations(id, owner_user_id, trip_id, entity_id, idempotency_key, entity_type, operation_type, status, payload_json);
+        CREATE TABLE trip_core_scopes(account_id, trip_id, revoked);
+      `);
+      db.prepare("INSERT INTO local_trip_containers VALUES (?, ?, ?, ?)").run(
+        f.accountId, f.tripId, f.operationId, "2026-12-02T00:00:00.000Z",
+      );
+      const insert = db.prepare("INSERT INTO sync_operations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      insert.run(f.operationId, f.accountId, f.tripId, f.tripId, f.operationId, "TRIP", "CREATE_TRIP", "COMPLETED", f.create.payload_json);
+      if (pending) insert.run(personId, f.accountId, f.tripId, personId, personId, "TRIP_CORE_V2", "CORE_V2_COMMAND", "RETRYABLE", "{}");
+      f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string, ...args: string[]) => {
+        if (query === serverParentQueueSql) return [write];
+        if (query.includes("FROM local_trip_containers trip JOIN sync_operations"))
+          return db.prepare(query).all(...args);
+        return [];
+      });
+
+      await f.run();
+
+      expect(f.deps.runPerson).toHaveBeenCalledExactlyOnceWith({ accountId: f.accountId, tripId, operationId });
+      expect(f.deps.recoverTripReadback).toHaveBeenCalledWith(f.tripId, f.operationId);
+      const writeAt = f.deps.runPerson.mock.invocationCallOrder[0]!;
+      const readAt = f.deps.recoverTripReadback.mock.invocationCallOrder[0]!;
+      expect(writeAt < readAt).toBe(!pending);
+    } finally {
+      db.close();
+    }
+  },
+);
 
 it("uses completed server-parent Metadata only as a readback anchor without repeating a business submission", async () => {
   const f = fixture(),

@@ -52,6 +52,7 @@ type Row = {
   status?: string;
   claim_owner?: string | null;
   last_attempt_at?: string | null;
+  background_only?: 0 | 1;
 };
 export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
  LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
@@ -380,7 +381,13 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       if (!deps.enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
     };
     const creates = await deps.database.getAllAsync<Row>(
-      `SELECT op.* FROM local_trip_containers trip JOIN sync_operations op
+      `SELECT op.*, (op.status='COMPLETED' AND NOT EXISTS(
+         SELECT 1 FROM sync_operations child
+         WHERE child.owner_user_id=op.owner_user_id AND child.trip_id=op.trip_id
+           AND child.operation_type IN ('UPDATE_TRIP_METADATA','TRIP_METADATA_DEFERRED','TRIP_PERSON_CLOUD_CREATE','CORE_V2_COMMAND')
+           AND child.status NOT IN ('COMPLETED','FAILED','CONFLICT')
+       )) AS background_only
+       FROM local_trip_containers trip JOIN sync_operations op
        ON op.id=trip.create_operation_id AND op.owner_user_id=trip.account_id AND op.trip_id=trip.id
        WHERE trip.account_id=? AND trip.created_at>=? AND op.entity_type='TRIP' AND op.operation_type='CREATE_TRIP'
        AND NOT EXISTS(SELECT 1 FROM trip_core_scopes authority
@@ -419,7 +426,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           (error instanceof ApiClientError && error.code === "CORE_ACCESS_REVOKED"))
         revokedTrips.add(operation.trip_id);
     };
-    for (const row of creates) {
+    const runLocalTrip = async (row: Row) => {
+      if (revokedTrips.has(row.trip_id)) return;
       // Unknown/V1 history remains retained, not silently upgraded or an all-queue parse failure.
       let request;
       try {
@@ -428,7 +436,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
           operationId: row.id,
         });
       } catch {
-        continue;
+        return;
       }
       if (
         !request.success ||
@@ -436,8 +444,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         row.entity_id !== row.trip_id ||
         row.idempotency_key !== row.id
       )
-        continue;
-      tripIds.push(row.trip_id);
+        return;
+      if (!tripIds.includes(row.trip_id)) tripIds.push(row.trip_id);
       const target = {
         accountId: scope.accountId,
         tripId: row.trip_id,
@@ -457,7 +465,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         } catch (error) {
           await guard();
           recordOperationFailure(row, error);
-          if (row.status !== "COMPLETED" || revokedTrips.has(row.trip_id)) continue;
+          if (row.status !== "COMPLETED" || revokedTrips.has(row.trip_id)) return;
           parentReadbackReady = false;
         }
         await guard();
@@ -618,6 +626,9 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await guard();
         recordOperationFailure(row, error);
       }
+    };
+    for (const row of creates) {
+      if (!row.background_only) await runLocalTrip(row);
     }
     // Reuse original explicit Metadata/Person operations without inventing local Create lineage.
     const parentRows = await deps.database.getAllAsync<Row>(
@@ -745,6 +756,10 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         await guard();
         recordOperationFailure(operation, error);
       }
+    }
+    // Idle completed roots still refresh, after this cycle's independently queued writes.
+    for (const row of creates) {
+      if (row.background_only) await runLocalTrip(row);
     }
     return { status: "ready" as const, runnerCalls, blockedTripIds, tripIds };
   };
