@@ -117,7 +117,7 @@ export function createTripInvitationSharingCache(
           if (old && old.revision > next.revision) return;
           if (old?.needs_refresh && old.revision === next.revision) return;
           if (next.status === "OPEN" && old?.retired_invite_id === next.inviteId) return;
-          const url = next.status === "OPEN" ? shareTripInvitationUrl(
+          const url = "token" in next ? shareTripInvitationUrl(
             { tripId: next.tripId, inviteId: next.inviteId, token: next.token },
             process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT,
           ) : null;

@@ -204,9 +204,10 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
       <UiText>{t(phase === "LOADING" || phase === "BUSY" ? "people.directedInvite.loading" :
         phase === "UNKNOWN" ? "people.directedInvite.unknown" :
         phase === "OTHER_ORIGINAL" ? "people.tripLink.otherOriginal" :
+        phase === "MANAGE" ? "people.tripLink.managerView" :
         phase === "UNAVAILABLE" ? "people.directedInvite.unavailable" : "people.tripLink.description")}</UiText>
       {shareFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.shareFailed")}</UiText> : null}
-      {phase === "READY" && expiresAt ? (
+      {(phase === "READY" || phase === "MANAGE") && expiresAt ? (
         <UiText>{t("people.tripLink.expiry", { date: formatUiDate(new Date(expiresAt), { dateStyle: "medium", timeStyle: "short" }) })}</UiText>
       ) : null}
       {phase === "EMPTY" && canManage() ? (
@@ -225,15 +226,15 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
           {copied ? <UiText accessibilityRole="alert">{t("people.tripLink.copied")}</UiText> : null}
           <UiButton label={t("people.tripLink.showQr")} variant="secondary"
             onPress={() => requestQr(false)} />
-          {canManage() ? (
-            <>
-              <UiText>{t("people.tripLink.replaceHint")}</UiText>
-              <UiButton label={t("people.tripLink.replace")} variant="secondary"
-                onPress={() => { retireQr(); void controller.rotate(canManage, openShareSheet); }} />
-              <UiButton label={t("people.tripLink.close")} variant="secondary"
-                onPress={() => { retireQr(); void controller.close(canManage); }} />
-            </>
-          ) : null}
+        </>
+      ) : null}
+      {(phase === "READY" || phase === "MANAGE") && canManage() ? (
+        <>
+          <UiText>{t("people.tripLink.replaceHint")}</UiText>
+          <UiButton label={t("people.tripLink.replace")} variant="secondary"
+            onPress={() => { retireQr(); void controller.rotate(canManage, openShareSheet); }} />
+          <UiButton label={t("people.tripLink.close")} variant="secondary"
+            onPress={() => { retireQr(); void controller.close(canManage); }} />
         </>
       ) : null}
       {phase === "UNAVAILABLE" ? <UiButton label={t("people.directedInvite.reload")} variant="secondary" onPress={() => { if (isCurrent()) void controller.load(); }} /> : null}

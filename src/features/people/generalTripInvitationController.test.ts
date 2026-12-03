@@ -290,3 +290,26 @@ it("opens one stable invite and caches authoritative delivery before presenting 
   expect(f.controller.getSnapshot()).toMatchObject({ phase: "READY", cached: true, expiresAt: null });
   f.controller.dispose();
 });
+
+it("lets a current manager close another manager’s invitation without exposing its link", async () => {
+  const identity = { inviteId: randomUUID(), issueOperationId: randomUUID() };
+  const f = await fixture({
+    read: async () => ({ ...identity, status: "OPEN", revision: 2, expiresAt: null, maxUses: 2, url: null }),
+    markAcceptedForRefresh: async () => undefined,
+    refresh: async () => "AVAILABLE",
+    subscribe: () => () => undefined,
+  });
+  expect(f.controller.getSnapshot()).toMatchObject({ phase: "MANAGE", cached: false, inviteId: identity.inviteId });
+  const show = vi.fn(async () => undefined);
+  f.controller.previewCached(() => true, show);
+  await f.controller.share(() => true, show);
+  await f.controller.issueAndShare(() => true, show);
+  await f.controller.close(() => false);
+  expect(show).not.toHaveBeenCalled();
+  expect(f.delivery).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  await f.controller.close(() => true);
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.execute.mock.calls[0][1]).toMatchObject({ kind: "CLOSE", lifetime: "TRIP", inviteId: identity.inviteId });
+  f.controller.dispose();
+});

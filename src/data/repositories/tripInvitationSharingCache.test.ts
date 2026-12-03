@@ -2,17 +2,18 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
-import { tripInvitationCacheMigration } from "@/data/db/migrations/tripInvitationCache";
+import { tripInvitationCacheMigration, tripInvitationManagementCacheMigration } from "@/data/db/migrations/tripInvitationCache";
 import { createTripInvitationSharingCache } from "./tripInvitationSharingCache";
 
 const connections: DatabaseSync[] = [];
 afterEach(() => { for (const conn of connections.splice(0)) conn.close(); });
 
-function fixture() {
+function fixture(latest = true) {
   const sqlite = new DatabaseSync(":memory:");
   connections.push(sqlite);
   sqlite.exec(`CREATE TABLE trip_core_scopes (account_id TEXT, trip_id TEXT, revoked INTEGER);
     ${tripInvitationCacheMigration.sql}`);
+  if (latest) sqlite.exec(tripInvitationManagementCacheMigration.sql);
   const db = {
     getFirstAsync: async <T>(sql: string, ...params: SQLInputValue[]) =>
       (sqlite.prepare(sql).get(...params) as T | undefined) ?? null,
@@ -128,4 +129,32 @@ it.each([true, false])("discards an older read of the retired link even with a l
     await cache.apply(scope, { ...f.open, inviteId: acceptedInviteId, issueOperationId: operationId, revision: 5 });
     expect(await f.cache().read(scope)).toMatchObject({ status: "OPEN", inviteId: acceptedInviteId });
   }
+});
+
+it("retains the current invitation for another manager and discards the obsolete cached URL", async () => {
+  const f = fixture(), scope = f.context();
+  await f.cache().apply(scope, f.open);
+  const replacement = {
+    ...f.open, inviteId: randomUUID(), issueOperationId: randomUUID(), revision: 2,
+  };
+  const { token: _token, ...metadata } = replacement;
+  await f.cache().apply(scope, { ...metadata, managementOnly: true });
+  await f.cache().apply(scope, f.open);
+  expect(await f.cache().read(scope)).toMatchObject({
+    inviteId: replacement.inviteId, revision: 2, status: "OPEN", url: null,
+  });
+});
+
+it("preserves an existing URL and a pending close tombstone when the device upgrades", async () => {
+  const f = fixture(false), scope = f.context();
+  const cache = f.cache();
+  await cache.apply(scope, f.open);
+  const pending = { ...scope, tripId: randomUUID() }, oldInviteId = randomUUID();
+  await cache.markAcceptedForRefresh(pending, oldInviteId, randomUUID(), oldInviteId, true);
+  const rows = () => f.sqlite.prepare("SELECT * FROM trip_invitation_sharing_cache ORDER BY trip_id").all();
+  const before = rows();
+  f.sqlite.exec(tripInvitationManagementCacheMigration.sql);
+  expect(rows()).toEqual(before);
+  expect(await f.cache().read(pending)).toBeNull();
+  expect(await f.cache().read(scope)).toMatchObject({ inviteId: f.open.inviteId, url: expect.any(String) });
 });

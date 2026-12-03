@@ -11,8 +11,11 @@ const base = z.object({
   maxUses: z.number().int().min(1).max(2147483647).nullable(),
 });
 
-export const tripInvitationSnapshot = z.discriminatedUnion("status", [
+export const tripInvitationStateVersionHeader = "OTR-Trip-Invite-State";
+
+export const tripInvitationSnapshot = z.union([
   base.extend({ status: z.literal("OPEN"), token: z.string().min(1).max(1024) }).strict(),
+  base.extend({ status: z.literal("OPEN"), managementOnly: z.literal(true) }).strict(),
   base.extend({ status: z.enum(["CLOSED", "EXPIRED"]) }).strict(),
 ]);
 

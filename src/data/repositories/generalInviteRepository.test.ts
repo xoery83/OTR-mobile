@@ -21,7 +21,8 @@ async function fixture() {
   const delivery = vi.fn<GeneralInviteAuthority["delivery"]>(async () => ({ accountId: context.accountId, tripId: context.tripId,
     operationId: original.operationId, inviteId: receipt.inviteId, token, expiresAt: receipt.expiresAt }));
   const lifecycle = vi.fn<NonNullable<GeneralInviteAuthority["lifecycle"]>>(async () => ({ status: "DENIED" }));
-  const port = { issue, recover, delivery, lifecycle };
+  const current = vi.fn<NonNullable<GeneralInviteAuthority["current"]>>(async () => null);
+  const port = { issue, recover, delivery, lifecycle, current };
   const wire = vi.fn<typeof fetch>(async (url, init) => tripGeneralInviteBoundary(new Request(url, init), { id: context.accountId, accountClass: "NORMAL_ACCOUNT" }, port));
   const authority = createGeneralInviteRepository(account, { baseUrl: "https://api.example.test", fetchImplementation: wire },
     async () => ({ userId: accountId, token: "synthetic-unit-normal" }));
@@ -317,4 +318,20 @@ it("recovers a lost replacement using the original operation and only shares on 
   await reopened.share(() => true, share);
   expect(share).toHaveBeenCalledOnce();
   expect(new URL(share.mock.calls[0][0]).searchParams.get("inviteId")).toBe(replacement.inviteId);
+});
+
+it("requests compatible management metadata on the existing authenticated GET", async () => {
+  const f = await fixture();
+  const snapshot = {
+    accountId: f.context.accountId, tripId: f.context.tripId, inviteId: f.receipt.inviteId,
+    issueOperationId: f.original.operationId, status: "OPEN" as const, revision: 2,
+    expiresAt: null, maxUses: 1, managementOnly: true as const,
+  };
+  f.port.current.mockResolvedValueOnce(snapshot);
+  expect(await f.authority.current(f.context)).toEqual(snapshot);
+  const [, init] = f.wire.mock.calls[0];
+  expect(init?.method).toBe("GET");
+  expect(new Headers(init?.headers).get("OTR-Trip-Invite-State")).toBe("2");
+  expect(f.port.issue).not.toHaveBeenCalled();
+  expect(f.port.delivery).not.toHaveBeenCalled();
 });

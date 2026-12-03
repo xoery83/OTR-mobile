@@ -79,6 +79,10 @@ the new current revision, not Journey `valuation_policy` metadata.
 The cross-module sections remain a working draft. Ledger 2.0 Stage 1 Dev schema
 and Stage 2 local SQLite lineage are now implemented; see ADRs 0008 and 0009.
 
+## Local Trip invitation sharing state
+
+SQLite keeps one invitation descriptor per Account and Trip. Only a server-authorized delivery contains a share URL. A current manager’s metadata-only snapshot can advance the Trip invitation revision and retire a superseded local URL. The schema 86 migration preserves existing rows, pending confirmations and retired invitation IDs.
+
 ## Common Sync Fields
 
 Every syncable object should consider:
