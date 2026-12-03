@@ -235,8 +235,9 @@ export async function loadDevTripCreateRuntime(
       ? (grant: Parameters<typeof createMcpL3LifecyclePort>[1]) =>
           createMcpL3LifecyclePort(metadataConnection, grant)
       : undefined;
+    const personConnection = createPersonPgConnection(config.personPg, true);
     const person = createTripPersonCloudCreatePgPort(
-      createPersonPgConnection(config.personPg),
+      personConnection,
       { existingOwnerV2: true },
     );
     let closed = false;
@@ -360,6 +361,7 @@ export async function loadDevTripCreateRuntime(
       tripPersonCloudCreatePort,
       async close() {
         closed = true;
+        await personConnection.close();
         await rawCoreConnection.close();
         await managedMcpApprovalConnection?.close();
         sustained.close();

@@ -3063,12 +3063,17 @@ export function createDevBackendHandler({
         )
       ) {
         route = "/v2/trips/:tripId/people/:resource";
-        const actor = await authenticateNormalAccount(request, gateway);
-        response = await tripPersonCloudCreateBoundary(
-          request,
-          actor.id,
-          (a, t) => gateway.canReadTrip(a, t),
-          tripPersonCloudCreatePort,
+        response = await runSourcePdfTimings(
+          requestId, request.method === "POST" ? "person-write" : "person-receipt-read",
+          async () => {
+            const actor = await measureSourcePdfPhase("auth", () => authenticateNormalAccount(request, gateway));
+            return tripPersonCloudCreateBoundary(
+              request,
+              actor.id,
+              (a, t) => measureSourcePdfPhase("trip_access", () => gateway.canReadTrip(a, t)),
+              tripPersonCloudCreatePort,
+            );
+          },
         );
       } else if (/^\/v2\/capture-inputs\/[^/]+\/material$/.test(url.pathname)) {
         route = "/v2/capture-inputs/:inputId/material";
