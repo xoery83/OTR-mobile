@@ -698,3 +698,89 @@ it("creates private local metadata and reuses the existing many-to-many Item rel
     { item_id: second, document_id: document },
   ]);
 });
+
+it.each(["P2", "P3", "P4", "P5", "P6"])(
+  "links a private attachment to an existing %s without rewriting its business fields",
+  (family) => {
+    const g = emptyCoreGraph();
+    const item = randomUUID();
+    const document = randomUUID();
+    const place = corePlaceSchema.parse(
+      Object.fromEntries(Object.keys(corePlaceSchema.shape).map((key) => [key, null])),
+    );
+    const root = {
+      family,
+      core: { title: "Synthetic Item" },
+      ...coreDefaults("member"),
+    };
+    const point = { time: coreDateBoundary("2026-12-14"), place };
+    const request =
+      family === "P2"
+        ? command(g, "CREATE_SPARSE_FLIGHT", item, {
+            flightNumberLiteral: "NZ5069",
+            departureDate: "2026-12-14",
+            ...coreDefaults("member"),
+          })
+        : family === "P5"
+          ? command(g, "CREATE_ITEM", item, {
+              ...root,
+              endpoints: { origin: point, destination: point },
+              service: {
+                service_key: "main",
+                transport_subtype: "BUS",
+                attribution: "UNSPECIFIED",
+                operator_namespace: "NAME",
+                operator_issuer: "",
+                operator_value: "",
+                operator_literal: "",
+                service_number: "",
+                service_literal: "",
+                codeshare_operating_key: null,
+              },
+            })
+          : command(g, "CREATE_ITEM", item, {
+              ...root,
+              schedule: {
+                start: point.time,
+                ...(family === "P3" ? { end: coreDateBoundary("2026-12-15") } : {}),
+              },
+            });
+    const existing = applyCoreCommand(g, request, actor, now).graph;
+    const before = applyCoreCommand(
+      existing,
+      command(existing, "CREATE_DOCUMENT_METADATA", document, {
+        title: "Local evidence",
+        media_type: "text/plain",
+        byte_size: 10,
+        sha256: "a".repeat(64),
+      }, "DOCUMENT"),
+      actor,
+      now,
+    ).graph;
+    const link = command(
+      before,
+      "RECONCILE_ITEM_DOCUMENTS",
+      item,
+      { add: [document], remove: [] },
+      "ITEM",
+      [{ kind: "DOCUMENT", id: document, revision: 1 }],
+    );
+    const after = applyCoreCommand(before, link, actor, now).graph;
+    expect(after).toEqual({
+      ...before,
+      itinerary_events: [
+        { ...before.itinerary_events[0], semantic_revision: 2 },
+      ],
+      trip_item_document_links: [
+        expect.objectContaining({
+          item_id: item,
+          document_id: document,
+          linked_by: actor.accountId,
+          trip_id: trip,
+          active: true,
+        }),
+      ],
+    });
+    expect(() => applyCoreCommand(after, link, actor, now)).toThrow("REVISION_CONFLICT");
+  },
+);

@@ -1,5 +1,6 @@
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
+import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
 import { flightAirportTargets, openFlightAirport } from "./flightAirportActions";
@@ -113,6 +114,14 @@ export function P2Detail() {
       ? state
       : null;
   const segment = visible ? flightSegmentFromRead(visible.item) : null;
+  const documentLinks = useItemDocumentLinks(
+    tripId,
+    itemId,
+    generation,
+    revision,
+    () => setRevision((value) => value + 1),
+    Boolean(segment && !visible?.journey),
+  );
   const mode = visible?.item.participation.mode;
   const participation: ReadParticipation | undefined =
     visible && (mode === "WHOLE_GROUP" || mode === "SELF" || mode === "SELECTED_MEMBERS")
@@ -228,6 +237,7 @@ export function P2Detail() {
                 ...(typeof visible.item.description === "string"
                   ? { note: visible.item.description }
                   : {}),
+                addAttachment: documentLinks.open,
                 addExpense: () =>
                   router.push({
                     pathname: "/trip-item-expense",
@@ -256,6 +266,7 @@ export function P2Detail() {
           )}
           {visible && !visible.journey ? (
             <>
+              {documentLinks.pending}
               <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} />
               <LocalItemImportOriginals
                 includeManual
@@ -268,6 +279,7 @@ export function P2Detail() {
           ) : null}
         </ScrollView>
       </NavigationContentFrame>
+      {visible && !visible.journey ? documentLinks.dialog : null}
     </>
   );
 }

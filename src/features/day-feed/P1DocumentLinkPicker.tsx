@@ -5,7 +5,7 @@ import { useRoute } from "expo-router/react-navigation";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { readP1DocumentLinkPicker } from "@/data/operations/p1DocumentLinks";
+import { readItemDocumentLinkPicker } from "@/data/operations/p1DocumentLinks";
 import { coreDocumentDisplayTitle } from "@/features/documents/documentListPresentation";
 import { UiText } from "@/ui/controls";
 import { UiChoiceChip } from "@/ui/forms";
@@ -16,7 +16,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 import { hostedP1DocumentLinkEnabled, notifyP1DocumentLink, releaseP1DocumentLink, stageP1DocumentLink } from "./p1DocumentLinkSheet";
 
-type Picker = NonNullable<Awaited<ReturnType<typeof readP1DocumentLinkPicker>>>;
+type Picker = NonNullable<Awaited<ReturnType<typeof readItemDocumentLinkPicker>>>;
 
 export function DocumentLinkChoices({ picker, selected, disabled, failed, onSelect }: {
   picker: Picker;
@@ -43,19 +43,20 @@ export function DocumentLinkChoices({ picker, selected, disabled, failed, onSele
   </>;
 }
 
-export function useP1DocumentLinks(
+export function useItemDocumentLinks(
   tripId: string,
   itemId: string,
   generation: number,
   revision: number,
   onQueued: () => void,
+  enabled = true,
 ) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const key = `${generation}:${tripId}:${itemId}`;
   const root = useNavigation("/");
   const route = useRoute();
-  const lease = useRef<object | null>(null);
+  const key = `${route.key}:${generation}:${tripId}:${itemId}:${enabled}`;
+  const lease = useRef<{ key: string } | null>(null);
   const liveRevision = useRef(revision);
   const invocation = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
@@ -63,16 +64,16 @@ export function useP1DocumentLinks(
     notifyP1DocumentLink(invocation.current);
   }, [revision]);
   useLayoutEffect(() => {
-    lease.current = {};
+    lease.current = { key };
     return () => {
       lease.current = null;
       releaseP1DocumentLink(invocation.current);
     };
-  }, [key, route.key]);
+  }, [key]);
   const [choices, setChoices] = useState<{ key: string; revision: number; picker: Picker } | null>(
     null,
   );
-  const [opened, setOpened] = useState<{ key: string; picker: Picker } | null>(null);
+  const [opened, setOpened] = useState<typeof choices>(null);
   const [selected, setSelected] = useState<Picker["candidates"][number] | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -90,8 +91,9 @@ export function useP1DocumentLinks(
   );
   useFocusEffect(
     useCallback(() => {
+      if (!enabled) return;
       let active = true;
-      void readP1DocumentLinkPicker(tripId, itemId, generation)
+      void readItemDocumentLinkPicker(tripId, itemId, generation)
         .then((picker) => {
           if (active && generation === getAccountGeneration())
             setChoices(picker ? { key, revision, picker } : null);
@@ -102,31 +104,34 @@ export function useP1DocumentLinks(
       return () => {
         active = false;
       };
-    }, [tripId, itemId, generation, key, revision]),
+    }, [tripId, itemId, generation, key, revision, enabled]),
   );
 
   const current = (scope: typeof focus.current) =>
     scope !== null &&
     focus.current === scope &&
     scope.key === key &&
+    lease.current?.key === key &&
     generation === getAccountGeneration();
   const close = () => {
     if (!busy.current) setOpened(null);
   };
   async function save() {
     const token = focus.current;
-    if (!current(token) || busy.current || !opened || !selected) return;
+    if (busy.current || !opened || !selected) return;
+    const stillCurrent = () => current(token) && liveRevision.current === opened.revision;
+    if (!stillCurrent()) return;
     busy.current = true;
     setSaving(true);
     setFailed(false);
     try {
-      await opened.picker.save(selected);
+      await opened.picker.save(selected, stillCurrent);
       if (current(token)) {
         setOpened(null);
         onQueued();
       }
     } catch {
-      if (current(token)) setFailed(true);
+      if (stillCurrent()) setFailed(true);
     } finally {
       busy.current = false;
       setSaving(false);
@@ -134,7 +139,7 @@ export function useP1DocumentLinks(
   }
 
   const picker = choices?.key === key && choices.revision === revision ? choices.picker : null;
-  const modal = opened?.key === key ? opened.picker : null;
+  const modal = opened?.key === key && opened.revision === revision ? opened.picker : null;
   const openHosted = () => {
     const state = root.getState();
     const token = lease.current;
@@ -176,7 +181,7 @@ export function useP1DocumentLinks(
           if (hostedP1DocumentLinkEnabled && openHosted()) return;
           setSelected(null);
           setFailed(false);
-          setOpened({ key, picker });
+          setOpened({ key, revision, picker });
         }
       : undefined,
     pending: picker?.pendingLink ? (

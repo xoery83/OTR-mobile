@@ -3636,19 +3636,35 @@ it("claim-bound CORRECT actual minted postimage drift rolls the whole claim back
   expect(correctionDurableState(f)).toEqual(before);
 });
 
-it("queues one selected private Trip document for a certified P1 and preserves its operation across restart", async () => {
+it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip document for a certified %s and preserves its operation across restart", async (family) => {
   const folder = mkdtempSync(join(tmpdir(), "otr-core-p1-link-"));
   folders.push(folder);
   const path = join(folder, "core.db");
   const f = fixture(path);
   const ctx = await f.repo.captureContext(trip);
-  const plan = {
+  const plan = family === "P2" ? sparse() : {
     ...sparse(),
     command: "CREATE_ITEM",
     payload: {
-      family: "P1",
+      family,
       core: { title: "Day plan" },
-      schedule: { start: coreDateBoundary("2026-12-14") },
+      ...(family === "P5" ? {
+        endpoints: {
+          origin: { time: coreDateBoundary("2026-12-14"), place: ordinaryPlace(1) },
+          destination: { time: coreDateBoundary("2026-12-15"), place: ordinaryPlace(2) },
+        },
+        service: {
+          service_key: "segment.1", transport_subtype: "TRAIN", attribution: "UNSPECIFIED",
+          operator_namespace: "NAME", operator_issuer: "SUPPLIER",
+          operator_value: "Synthetic Rail", operator_literal: "Synthetic Rail",
+          service_number: "1", service_literal: "Rail 1", codeshare_operating_key: null,
+        },
+      } : {
+        schedule: {
+          start: coreDateBoundary("2026-12-14"),
+          ...(family === "P3" || family === "P4" ? { end: coreDateBoundary("2026-12-15") } : {}),
+        },
+      }),
       ...coreDefaults("member"),
     },
   };
@@ -3669,35 +3685,47 @@ it("queues one selected private Trip document for a certified P1 and preserves i
   const itemGraph = applyCoreCommand(emptyCoreGraph(), plan, actor, stamp).graph;
   const accepted = applyCoreCommand(itemGraph, createDocument, actor, stamp).graph;
   const bundle = await collection(true, accepted, true);
-  expect(await f.repo.readP1DocumentLinkChoices(ctx, item)).toBeNull();
+  expect(await f.repo.readItemDocumentLinkChoices(ctx, item)).toBeNull();
   await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
-  expect(await f.repo.readP1DocumentLinkChoices(ctx, item)).toEqual({
+  expect(await f.repo.readItemDocumentLinkChoices(ctx, item)).toEqual({
     itemRevision: 1,
     candidates: [
       {
         id: document, title: "Booking.pdf", mediaType: "application/pdf",
-        revision: 1, recordedAt: expect.any(String),
+        revision: 1, recordedAt: expect.any(String), sha256: digest, byteCount: 16,
       },
     ],
     pendingLink: false,
   });
   const opened = { itemRevision: 1, documentRevision: 1 };
-  await expect(f.repo.enqueueP1DocumentLink(ctx, item, document, { ...opened, itemRevision: 2 }))
+  const isCurrent = () => true;
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, document, { ...opened, itemRevision: 2 }, isCurrent))
     .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
-  await expect(f.repo.enqueueP1DocumentLink(ctx, item, randomUUID(), opened))
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, randomUUID(), opened, isCurrent))
     .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
-  const first = await f.repo.enqueueP1DocumentLink(ctx, item, document, opened);
+  const closesDuringSave = vi.fn()
+    .mockReturnValueOnce(true)
+    .mockImplementationOnce(() => {
+      expect(f.sql.prepare("SELECT COUNT(*) AS n FROM trip_core_pending_intents").get()?.n).toBe(1);
+      return false;
+    });
+  await expect(f.repo.enqueueItemDocumentLink(ctx, item, document, opened, closesDuringSave))
+    .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  expect(closesDuringSave).toHaveBeenCalledTimes(2);
+  expect(f.sql.prepare("SELECT COUNT(*) AS n FROM trip_core_pending_intents").get()?.n).toBe(0);
+  expect(f.sql.prepare("SELECT COUNT(*) AS n FROM sync_operations").get()?.n).toBe(0);
+  const first = await f.repo.enqueueItemDocumentLink(ctx, item, document, opened, isCurrent);
   expect(first.enqueued).toBe(true);
   f.sql.close();
 
   const cold = fixture(path, false);
   const openedAgain = await cold.repo.captureContext(trip);
-  expect(await cold.repo.readP1DocumentLinkChoices(openedAgain, item)).toEqual({
+  expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 1,
     candidates: [],
     pendingLink: true,
   });
-  expect(await cold.repo.enqueueP1DocumentLink(openedAgain, item, document, opened)).toEqual({
+  expect(await cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent)).toEqual({
     operationId: first.operationId,
     enqueued: false,
   });
@@ -3714,7 +3742,7 @@ it("queues one selected private Trip document for a certified P1 and preserves i
   });
   expect(cold.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()?.count).toBe(1);
   const foreignTrip = await cold.repo.captureContext(randomUUID());
-  await expect(cold.repo.enqueueP1DocumentLink(foreignTrip, item, document, opened))
+  await expect(cold.repo.enqueueItemDocumentLink(foreignTrip, item, document, opened, isCurrent))
     .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
 
   let serverGraph = accepted;
@@ -3752,15 +3780,15 @@ it("queues one selected private Trip document for a certified P1 and preserves i
   expect(await cold.repo.retainedReceipt(openedAgain, entry.command)).toEqual(receipt.receipt);
   expect((await cold.repo.acceptedSnapshot(openedAgain))?.graph.trip_item_document_links)
     .toMatchObject([{ item_id: item, document_id: document, active: true }]);
-  expect(await cold.repo.readP1DocumentLinkChoices(openedAgain, item)).toEqual({
+  expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 2,
     candidates: [],
     pendingLink: false,
   });
-  await expect(cold.repo.enqueueP1DocumentLink(openedAgain, item, document, opened))
+  await expect(cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent))
     .rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
   advanceAccountGeneration();
-  await expect(cold.repo.enqueueP1DocumentLink(openedAgain, item, document, opened))
+  await expect(cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent))
     .rejects.toThrow("Account changed");
 });
 

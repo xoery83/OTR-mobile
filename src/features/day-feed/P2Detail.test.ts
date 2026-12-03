@@ -7,6 +7,14 @@ import type { useHostedDetailItineraryEdit } from "./useHostedDetailItineraryEdi
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHostedEdit }));
 vi.mock("./LinkedItemExpenses", () => ({ LinkedItemExpenses: () => null }));
 vi.mock("./LocalItemImportOriginals", () => ({ LocalItemImportOriginals: () => null }));
+vi.mock("./P1DocumentLinkPicker", () => ({
+  useItemDocumentLinks: (...args: Parameters<
+    typeof import("./P1DocumentLinkPicker").useItemDocumentLinks
+  >) => {
+    state.attachmentPickerEnabled(args[5]);
+    return { open: args[5] && state.attachmentEligible ? state.openAttachment : undefined };
+  },
+}));
 vi.mock("./useDetailCloudRefresh", () => ({ useDetailCloudRefresh: vi.fn() }));
 const state = vi.hoisted(() => ({
   hooks: [] as any[],
@@ -22,6 +30,9 @@ const state = vi.hoisted(() => ({
   outcome: vi.fn(),
   push: vi.fn(),
   setParams: vi.fn(),
+  attachmentEligible: false,
+  attachmentPickerEnabled: vi.fn(),
+  openAttachment: vi.fn(),
   openHostedEdit: vi.fn<ReturnType<typeof useHostedDetailItineraryEdit>>(),
 }));
 vi.mock("./useMinuteClock", () => ({
@@ -147,6 +158,7 @@ beforeEach(() => {
   state.effects = [];
   state.generation = 1;
   state.flightOnly = undefined;
+  state.attachmentEligible = false;
   state.segmentOpening.current = true;
   vi.clearAllMocks();
   state.read.mockResolvedValue(item());
@@ -265,11 +277,14 @@ it("uses one group edit entry and opens every member in its own existing flight 
     { ...item(), itemId: "flight-2", details: { flightNumberLiteral: "NZ101" } },
     { ...item(), itemId: "flight-3", details: { flightNumberLiteral: "NZ102" } },
   ] };
+  state.attachmentEligible = true;
   state.journey.mockResolvedValue(group);
   render();
   let blur = state.effects.shift()();
   await settle();
   expect(render()).toContain("Flight journey");
+  expect(state.attachmentPickerEnabled).toHaveBeenLastCalledWith(false);
+  expect(state.nodes.find((node) => node.label === "Add attachment")).toBeUndefined();
   const [edit] = state.nodes.filter((node) => node.icon === "square.and.pencil");
   expect(edit.accessibilityLabel).toBe("Edit flight journey");
   const rows = state.nodes.filter((node) => node.label?.includes("NZ"));
@@ -298,6 +313,9 @@ it("uses one group edit entry and opens every member in its own existing flight 
   state.effects.at(-1)();
   await settle();
   expect(render()).not.toContain("NZ102");
+  expect(state.attachmentPickerEnabled).toHaveBeenLastCalledWith(true);
   expect(state.nodes.find((node) => node.icon === "square.and.pencil").accessibilityLabel).toBe("Edit flight");
   expect(state.journey).toHaveBeenCalledTimes(groupReads);
+  state.nodes.find((node) => node.label === "Add attachment")?.onPress();
+  expect(state.openAttachment).toHaveBeenCalledOnce();
 });
