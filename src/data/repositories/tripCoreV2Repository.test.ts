@@ -15,6 +15,7 @@ import {
 import {
   createCoreV2SyncWorker,
   createCoreV2SyncCoordinator,
+  type CoreSyncTransport,
 } from "../sync/tripCoreV2SyncWorker";
 import {
   createSyncOperationRepository,
@@ -817,7 +818,7 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
     const q = sparse(),
       ctx = await f.repo.captureContext(trip);
     await f.repo.enqueue(ctx, q);
-    const transport = {
+    const transport: CoreSyncTransport = {
       capabilities: async () => ({
         ...coreClosedCapabilities,
         activationState: "ENABLED",
@@ -825,11 +826,14 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
         enabledFamilies: ["P2"],
         enabledAdmissionModes: ["MANUAL"],
       }),
-      receipt: async () =>
+      receipt: vi.fn(async () =>
         stored
           ? executeCoreCommandV2(storage, account, trip, q, hash, () => stamp)
-          : null,
-      submit: async () => {
+          : null),
+      submit: async (_context, command, beforeFetch) => {
+        expect(command).toEqual(q);
+        await beforeFetch?.(() => {});
+        expect((await f.repo.pending(ctx, q.operationId))[0].state).toBe("IN_FLIGHT");
         dispatches++;
         await executeCoreCommandV2(storage, account, trip, q, hash, () => stamp);
         throw new ApiClientError("lost response", "network");
@@ -847,6 +851,7 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       trip,
     ).run("AUTHENTICATED_ONLINE");
     expect(dispatches).toBe(1);
+    expect(transport.receipt).not.toHaveBeenCalled();
     expect(server.itinerary_events).toHaveLength(1);
     f.sql.close();
     f = fixture(path, false);
@@ -872,6 +877,9 @@ describe("Core SQLite54 account partition and durable offline foundation", () =>
       trip,
     ).run("AUTHENTICATED_ONLINE");
     expect(dispatches).toBe(1);
+    expect(transport.receipt).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountId: account, tripId: trip }), q.operationId,
+    );
     expect(f.sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe(
       "COMPLETED",
     );

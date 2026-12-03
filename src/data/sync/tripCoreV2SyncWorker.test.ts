@@ -416,6 +416,48 @@ it("identifies command submission errors even when the client calls them read er
   expect(f.transport.submit).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  { lastAttemptAt: null, state: "BLOCKED", failureCategory: null, skip: true },
+  { lastAttemptAt: "2026-12-03T00:00:00Z", state: "BLOCKED", failureCategory: null, skip: false },
+  { lastAttemptAt: undefined, state: "BLOCKED", failureCategory: null, skip: false },
+  { lastAttemptAt: null, state: "IN_FLIGHT", failureCategory: null, skip: false },
+  { lastAttemptAt: null, state: "BLOCKED", failureCategory: "UNKNOWN", skip: false },
+] as const)("uses preclaim history and durable intent state for the first manual create: %j", async (input) => {
+  const f = await fixture();
+  const context = await f.repo.captureContext(trip);
+  const [intent] = await f.repo.pending(context);
+  vi.spyOn(f.repo, "pending").mockResolvedValue([{ ...intent, state: input.state, reconciled_revision: null }]);
+  const operation = {
+    ...f.operation,
+    status: "PENDING" as const,
+    claimOwner: "claim",
+    attemptCount: 0,
+    lastAttemptAt: input.lastAttemptAt,
+    failureCategory: input.failureCategory,
+  };
+  const receipt = { operationId: op };
+  const projection = { projection: "FULL", domainReceiptId: randomUUID(), receipt } as const;
+  vi.mocked(f.transport.capabilities).mockResolvedValue({
+    ...coreClosedCapabilities,
+    activationState: "ENABLED",
+    enabledCommands: ["CREATE_SPARSE_FLIGHT"],
+    enabledAdmissionModes: ["MANUAL"],
+    enabledFamilies: ["P2"],
+  });
+  if (input.skip) {
+    vi.mocked(f.transport.submit).mockImplementation(async (_ctx, command, beforeFetch) => {
+      expect(command).toEqual(intent.command);
+      await beforeFetch?.(() => {});
+      expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
+      return projection as never;
+    });
+  } else vi.mocked(f.transport.receipt).mockResolvedValue(projection as never);
+  await f.worker.push(operation);
+  expect(f.transport.receipt).toHaveBeenCalledTimes(input.skip ? 0 : 1);
+  expect(f.transport.submit).toHaveBeenCalledTimes(input.skip ? 1 : 0);
+  expect(f.applyReceipt).toHaveBeenCalledOnce();
+});
+
 it("negotiates Reviewed Source against its exact durable operation", async () => {
   const f = await sourceFixture("P1");
   vi.mocked(f.transport.receipt).mockResolvedValue(null);

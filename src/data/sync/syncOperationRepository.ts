@@ -54,6 +54,7 @@ export type SyncOperation = {
   status: SyncOperationStatus;
   attemptCount: number;
   failureCategory?: SyncFailureCategory | null;
+  lastAttemptAt?: string | null;
   nextAttemptAt: string | null;
   dependencyOperationId?: string | null;
   claimOwner?: string | null;
@@ -251,6 +252,7 @@ export function createSyncOperationRepository(
           owner_user_id AS ownerUserId,
           status,
           attempt_count AS attemptCount,
+          last_attempt_at AS lastAttemptAt,
           CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE failure_category END AS failureCategory,
           next_attempt_at AS nextAttemptAt,
           dependency_operation_id AS dependencyOperationId,
@@ -298,6 +300,7 @@ export function createSyncOperationRepository(
           AND idempotency_key=? AND base_version IS ? AND payload_json=?
           AND dependency_operation_id IS ? AND status=? AND attempt_count=?
           AND next_attempt_at IS ? AND updated_at=?
+          ${expected.lastAttemptAt === null ? "AND last_attempt_at IS NULL" : ""}
           AND (CASE WHEN ${coreOutcomeUnknown} THEN 'UNKNOWN' ELSE failure_category END) IS ?`
         : "";
       const snapshotParams = expected ? [
