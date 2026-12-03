@@ -80,7 +80,7 @@ it.skipIf(!fixture)(
       query(sql, params = []) {
         if (pending) throw new Error("CONCURRENT_SQL_TEST_QUERY");
         const bound = sql.replace(/\$(\d+)/g, (_, n) => literal(params[Number(n) - 1]));
-        const statement = /^SELECT\b/i.test(bound)
+        const statement = /^(?:SELECT|WITH)\b/i.test(bound)
           ? `SELECT coalesce(jsonb_agg(q),'[]'::jsonb) FROM (${bound}) q;`
           : bound + ";";
         return new Promise((resolve, reject) => {

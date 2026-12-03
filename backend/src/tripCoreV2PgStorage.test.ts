@@ -146,6 +146,41 @@ it("rejects the wrong Gateway before exposing the transaction callback", async (
     withCorePgStorageTransaction({ withLease: (fn) => fn(f.lease) }, hash, work),
   ).rejects.toThrow("CORE_PRINCIPAL_UNAVAILABLE");
   expect(work).not.toHaveBeenCalled();
+  expect(f.queries.some(({ sql }) => sql.includes("trip_import_scope_lock"))).toBe(false);
+  expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
+});
+it("binds the same Actor and Trip to both locks in one command round trip between scope and operation checks", async () => {
+  const f = fixture();
+  const scope = commandScope();
+  await f.storage.withLockedCommand(scope, async (tx) => {
+    expect(tx.actor).toMatchObject({ accountId: actor, tripId: trip });
+  });
+  const locks = f.queries.filter(({ sql }) =>
+    sql.includes("trip_import_scope_lock") || sql.includes("trip_core_lock_actor_scope"),
+  );
+  expect(locks).toHaveLength(1);
+  expect(locks[0].sql).toMatch(/WITH source_scope AS MATERIALIZED \(\s*SELECT public\.trip_import_scope_lock\(\$1::uuid,\$2::uuid\)\s*\)\s*SELECT public\.trip_core_lock_actor_scope\(\$1::uuid,\$2::uuid\) AS actor FROM source_scope/);
+  expect(locks[0].params).toEqual([actor, trip]);
+  const scopes = f.queries.filter(({ sql }) => sql.includes("trip_core_finite_scope_allowed"));
+  expect(scopes).toHaveLength(2);
+  const operation = f.queries.find(({ params }) =>
+    params?.[0] === `otr-core2-operation:${actor}:${scope.operationId}`,
+  )!;
+  expect(f.queries.indexOf(scopes[0])).toBeLessThan(f.queries.indexOf(locks[0]));
+  expect(f.queries.indexOf(locks[0])).toBeLessThan(f.queries.indexOf(operation));
+  expect(f.queries.indexOf(operation)).toBeLessThan(f.queries.indexOf(scopes[1]));
+  expect(f.queries.at(-1)?.sql).toBe("COMMIT");
+});
+it("rolls back when the owning Actor scope rejects after the Source lock", async () => {
+  const f = fixture(), query = f.lease.query, work = vi.fn();
+  f.lease.query = async (sql, params) => {
+    const result = await query(sql, params);
+    if (sql.includes("trip_core_lock_actor_scope"))
+      throw new Error("CORE_SCOPE_MISMATCH");
+    return result;
+  };
+  await expect(f.storage.withLockedCommand(commandScope(), work)).rejects.toThrow("CORE_SCOPE_MISMATCH");
+  expect(work).not.toHaveBeenCalled();
   expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
 });
 it("rolls back when a SET fails after the combined BEGIN reaches PostgreSQL", async () => {

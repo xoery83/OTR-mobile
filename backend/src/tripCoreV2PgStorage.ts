@@ -189,10 +189,16 @@ export async function lockCorePgActor(
   lease: CorePgLease,
   actor: string,
   trip: string,
+  lockImportScopeFirst = false,
 ): Promise<CoreActor> {
   const row = (
     await lease.query(
-      "SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor",
+      lockImportScopeFirst
+        ? `WITH source_scope AS MATERIALIZED (
+             SELECT public.trip_import_scope_lock($1::uuid,$2::uuid)
+           )
+           SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor FROM source_scope`
+        : "SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor",
       [actor, trip],
     )
   ).rows[0]?.actor as CoreActor | undefined;
@@ -549,11 +555,12 @@ function createCorePgStorageOnLease(
       };
       await finiteScope();
       // Join the established Source/C locks before membership rows to avoid reversed lock order.
-      await lease.query("SELECT public.trip_import_scope_lock($1::uuid,$2::uuid)", [
+      const actor = await lockCorePgActor(
+        lease,
         scope.actorAccountId,
         scope.tripId,
-      ]);
-      const actor = await lockCorePgActor(lease, scope.actorAccountId, scope.tripId);
+        true,
+      );
       await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
         "otr-core2-operation:" + scope.actorAccountId + ":" + scope.operationId,
       ]);
