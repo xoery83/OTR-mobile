@@ -185,6 +185,12 @@ export async function readCorePgGraph(
   }
   return validateCoreGraph(graph, trip);
 }
+export function assertBoundCorePgActor(row: CoreActor | undefined, actor: string, trip: string): CoreActor {
+  if (!row || row.accountId !== actor || row.tripId !== trip)
+    throw new Error("CORE_PERSON_BINDING_INVALID");
+  return row;
+}
+
 export async function lockCorePgActor(
   lease: CorePgLease,
   actor: string,
@@ -202,9 +208,7 @@ export async function lockCorePgActor(
       [actor, trip],
     )
   ).rows[0]?.actor as CoreActor | undefined;
-  if (!row || row.accountId !== actor || row.tripId !== trip)
-    throw new Error("CORE_PERSON_BINDING_INVALID");
-  return row;
+  return assertBoundCorePgActor(row, actor, trip);
 }
 async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMutation) {
   for (const table of Object.keys(coreTableSchemas) as CoreTable[]) {
