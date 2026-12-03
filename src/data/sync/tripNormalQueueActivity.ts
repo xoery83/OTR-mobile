@@ -28,7 +28,10 @@ import {
 } from "@/domain/trip/tripCoreV2Commands";
 import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
 import { createTripPersonRepository } from "../repositories/tripPersonRepository";
-import { hasAcceptedPersonQueueDependency } from "../repositories/tripPersonCloudCreateRepository";
+import {
+  hasAcceptedPersonQueueDependency,
+  readUnsentTravelerWithReplacedDependency,
+} from "../repositories/tripPersonCloudCreateRepository";
 import { manualP1ParticipantsReady } from "./p1SharedParticipantQualification";
 import { createTripCoreV2Repository, type CoreDatabase } from "../repositories/tripCoreV2Repository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
@@ -293,10 +296,10 @@ export async function getNormalTripQueueActivity(
         ? personCloudCreateWireSchema.parse(JSON.parse(op.payload_json))
         : null;
       if (person?.version === 2) {
-        if (!(await hasAcceptedPersonQueueDependency(
-          database, { accountId: scope.accountId, tripId: op.trip_id }, person,
-          op.dependency_operation_id,
-        ))) continue;
+        const target = { accountId: scope.accountId, tripId: op.trip_id };
+        if (!(await hasAcceptedPersonQueueDependency(database, target, person, op.dependency_operation_id)) &&
+            !(op.status === "DEPENDENCY_BLOCKED" &&
+              await readUnsentTravelerWithReplacedDependency(database, target, op.id))) continue;
       } else {
         const dependency = await database.getFirstAsync<{ status: string }>(
           "SELECT status FROM sync_operations WHERE id=? AND owner_user_id=? AND trip_id=?",
