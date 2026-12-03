@@ -479,6 +479,9 @@ Status labels:
 
 ## Members
 
+The current Trip invitation read at `GET /v2/trips/:tripId/general-invite-operations/delivery` is scoped to the authenticated manager and Trip. With `OTR-Trip-Invite-State: 2`, a current manager who did not issue the open invitation receives its identity, revision, and effective deadline with `managementOnly: true`. The issuer continues to receive the share token after the existing delivery checks. Older clients retain their prior denial for another manager’s active invitation. Close and reset keep using the existing manager authorization, expected invitation ID and original-operation receipts.
+
+
 `GET /trips/:id/members` - `NEEDS_CHANGE`
 
 - Legacy uses RPC `get_journey_members_for_current_user`.

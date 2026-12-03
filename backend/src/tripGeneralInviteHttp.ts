@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { tripInvitationSnapshot } from "../../src/domain/auth/tripInvitationSnapshot";
+import { tripInvitationSnapshot, tripInvitationStateVersionHeader } from "../../src/domain/auth/tripInvitationSnapshot";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { createRequestBoundary, readBoundedJson } from "../../src/data/api/requestBoundary";
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
@@ -32,6 +32,8 @@ export async function tripGeneralInviteBoundary(
       );
       if (request.signal.aborted || (value && (value.accountId !== user.id || value.tripId !== trip.data)))
         return failure(503, "STABLE_INVITE_UNAVAILABLE");
+      if (value && "managementOnly" in value && request.headers.get(tripInvitationStateVersionHeader) !== "2")
+        return failure(403, "STABLE_INVITE_FORBIDDEN");
       return response(200, value);
     } catch (error) {
       const code = error instanceof Error && "code" in error ? error.code : undefined;

@@ -16,7 +16,7 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
   "uses current organizers and a verified General link from the %s schema without prior co-travel or a Trip Create receipt",
   async (preimage) => {
     const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
-    const { db, admin, owner, founder, trip, connection } = f;
+    const { db, admin, owner, founder, traveler, trip, connection } = f;
     const [claimant, unrelated, person, requestId] = Array.from({ length: 4 }, randomUUID);
     const ownerScope = { actorAccountId: owner, tripId: trip };
     const claimantScope = { actorAccountId: claimant, tripId: trip };
@@ -294,10 +294,10 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       await db.exec(stableInstall);
       const snapshot = async (actor = owner) => connection.withLease(async lease =>
         (await lease.query("SELECT public.trip_claim_stable_invite_snapshot($1,$2) AS result", [actor, trip])).rows[0].result);
-      const mutate = async (operationId: string, action: string, inviteId: string | null = null, maxUses: number | null = null) =>
+      const mutate = async (operationId: string, action: string, inviteId: string | null = null, maxUses: number | null = null, actor = owner) =>
         connection.withLease(async lease => (await lease.query(
           "SELECT public.trip_claim_stable_invite_mutate($1,$2,$3,$4,$5,$6) AS result",
-          [owner, trip, operationId, action, inviteId, maxUses],
+          [actor, trip, operationId, action, inviteId, maxUses],
         )).rows[0].result);
       expect(await snapshot()).toBeNull();
       await expect(snapshot(unrelated)).rejects.toMatchObject({ code: "42501" });
@@ -374,14 +374,34 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       expect(reopened).toMatchObject({ status: "OPEN", expiresAt: null, maxUses: 2, issueOperationId: reopenedId });
       expect(reopened.inviteId).not.toBe(initial.inviteId);
       expect(await issuer.delivery(ownerScope, openId)).toBeNull();
+      await expect(snapshot(traveler)).rejects.toMatchObject({ code: "42501" });
+      await admin();
+      await db.exec("UPDATE public.trip_core_activation_gate SET organizer_enabled=true");
+      const [currentAccess] = (await db.query<{ access_revision: number }>(
+        "SELECT access_revision FROM public.trip_core_read_state WHERE trip_id=$1", [trip],
+      )).rows;
+      await f.gateway();
+      expect(await f.execute(owner, f.makeCommand(true, Number(currentAccess.access_revision))))
+        .toMatchObject({ outcome: "APPLIED" });
+      await expect(snapshot(traveler)).rejects.toMatchObject({ code: "42501" });
+      await admin();
+      await db.exec(await sql("tripClaimStableInviteManager.sql"));
+      expect(await snapshot(traveler)).toEqual({
+        accountId: traveler, tripId: trip, inviteId: reopened.inviteId, issueOperationId: reopenedId,
+        status: "OPEN", revision: reopened.revision, expiresAt: null, maxUses: 2, managementOnly: true,
+      });
+      await expect(snapshot(unrelated)).rejects.toMatchObject({ code: "42501" });
       const resetId = randomUUID();
       await expect(mutate(resetId, "RESET", reopened.inviteId)).rejects.toMatchObject({ code: "23505" });
-      const reset = await mutate(resetId, "RESET", reopened.inviteId, 2);
+      const reset = await mutate(resetId, "RESET", reopened.inviteId, 2, traveler);
       expect(reset).toMatchObject({ operationId: resetId, inviteId: reopened.inviteId, outcome: "GENERAL_INVITE_ROTATED" });
-      expect(await mutate(resetId, "RESET", reopened.inviteId, 2)).toEqual(reset);
+      expect(await mutate(resetId, "RESET", reopened.inviteId, 2, traveler)).toEqual(reset);
       expect(await issuer.delivery(ownerScope, reopenedId)).toBeNull();
 
-      const resetLink = await snapshot() as { inviteId: string; token: string; revision: number };
+      const resetLink = await snapshot(traveler) as { inviteId: string; token: string; revision: number };
+      expect(resetLink.token).toEqual(expect.any(String));
+      expect(await snapshot()).toMatchObject({ inviteId: resetLink.inviteId, status: "OPEN", managementOnly: true });
+      expect(await snapshot()).not.toHaveProperty("token");
       expect(resetLink).toMatchObject({ maxUses: 2 });
       const closeId = randomUUID();
       const stableClosed = await mutate(closeId, "CLOSE", resetLink.inviteId);

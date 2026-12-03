@@ -1,3 +1,9 @@
+## Native Beta checkpoint · 3 December 2026 NZDT
+
+- Stable Trip invitations are on Main and Shared DEV. The simulator verified the original cached link after cold launch, PNG in Photos, and formal replacement and close receipts. Both physical QA devices read back Build 802. On iPad the XCTest runner timed out while enabling automation mode before it reached the Trip. Full physical offline recovery and concurrent changes remain open.
+- Current managers can use the same close and reset contract with the original expected invitation ID. The candidate management read returns account-scoped metadata without the issuer’s token. The earlier client retains the previous response. This SQL/Runtime follow-up requires independent review and an installed Shared DEV readback.
+- The Shared DEV DeepSeek read returned only provider/schema v1 and inactive expired scope revision 30. The reviewed structured Provider v2 configuration is pending deployment. Keep original UNKNOWN Task and receipt identity.
+
 ## Native sync validation · 3 December 2026 NZDT
 
 - On the registered Shared DEV test Trip, both Ledger Expense creates have

@@ -85,6 +85,16 @@ it("only delivers a current private snapshot to its authenticated Account and Tr
   const foreign = await tripGeneralInviteBoundary(get(), f.user, port);
   expect(foreign.status).toBe(503);
   expect(await foreign.text()).not.toContain(marker);
+  const { token: _token, ...metadata } = state;
+  const management = { ...metadata, managementOnly: true as const };
+  current.mockResolvedValueOnce(management);
+  expect((await tripGeneralInviteBoundary(get(), f.user, port)).status).toBe(403);
+  current.mockResolvedValueOnce(management);
+  const upgraded = await tripGeneralInviteBoundary(new Request(get(), {
+    headers: { "OTR-Trip-Invite-State": "2" },
+  }), f.user, port);
+  expect(upgraded.status).toBe(200);
+  expect(await upgraded.json()).toEqual(management);
   current.mockRejectedValueOnce(Object.assign(Error(marker), { code: "42501" }));
   const denied = await tripGeneralInviteBoundary(get(), f.user, port);
   expect(denied.status).toBe(403);

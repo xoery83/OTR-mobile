@@ -5,7 +5,7 @@ import { assertAccountRequestContext, type AccountRequestContext } from "@/data/
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
   generalInviteReceiptForOriginal, generalInviteLifecycleSchema, generalInviteLifecycleResultSchema,
   generalInviteCommandSchema, generalInviteOperationReceiptForOriginal, type GeneralInviteCommand, type GeneralInviteIssue, type GeneralInviteLifecycle } from "@/data/api/generalInviteContracts";
-import { tripInvitationSnapshot } from "@/domain/auth/tripInvitationSnapshot";
+import { tripInvitationSnapshot, tripInvitationStateVersionHeader } from "@/domain/auth/tripInvitationSnapshot";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 
 export function isRetryableGeneralInviteDeliveryError(error: unknown) {
@@ -67,7 +67,8 @@ export function createGeneralInviteRepository(account: () => Promise<string>,
     },
     async current(contextInput: AccountRequestContext) {
       const { context, client, path } = await scoped(contextInput);
-      const value = await client.get(`${path}/delivery`, tripInvitationSnapshot.nullable());
+      const value = await client.get(`${path}/delivery`, tripInvitationSnapshot.nullable(),
+        { [tripInvitationStateVersionHeader]: "2" });
       await assertAccountRequestContext(context, account);
       if (value && (value.accountId !== context.accountId || value.tripId !== context.tripId))
         throw Error("STABLE_INVITE_SNAPSHOT_SCOPE_MISMATCH");

@@ -12,7 +12,7 @@ type Attempts = Pick<ReturnType<typeof createMemberClaimAttemptRepository>,
 type ShareIdentity = { inviteId: string; issueOperationId: string };
 type PresentLink = (url: string, expiresAt: string | null, identity?: ShareIdentity) => Promise<unknown>;
 type Shareable = NonNullable<ReturnType<typeof shareableGeneralInviteReceipt>>;
-type Phase = "LOADING" | "EMPTY" | "BUSY" | "READY" | "UNKNOWN" | "OTHER_ORIGINAL" | "UNAVAILABLE";
+type Phase = "LOADING" | "EMPTY" | "BUSY" | "MANAGE" | "READY" | "UNKNOWN" | "OTHER_ORIGINAL" | "UNAVAILABLE";
 type StableSnapshot = Awaited<ReturnType<ReturnType<typeof createTripInvitationSharingCache>["read"]>>;
 type StablePort = Readonly<{
   read(): Promise<StableSnapshot>;
@@ -59,10 +59,10 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
   }
   function installStablePresentation() {
     model.update({
-      phase: stableSnapshot?.status === "OPEN" && stableSnapshot.url ? "READY" : "EMPTY",
+      phase: stableSnapshot?.status === "OPEN" ? (stableSnapshot.url ? "READY" : "MANAGE") : "EMPTY",
       inviteId: stableSnapshot?.inviteId ?? null,
       expiresAt: stableSnapshot?.expiresAt ?? null,
-      cached: stableSnapshot?.status === "OPEN",
+      cached: stableSnapshot?.status === "OPEN" && stableSnapshot.url !== null,
     });
   }
   const unsubscribeStable = ports.stable?.subscribe(() => {
@@ -243,14 +243,16 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     close(isCurrent: () => boolean) {
       const saved = ready;
       const inviteId = stableSnapshot?.inviteId ?? saved?.receipt.inviteId;
-      if (model.getSnapshot().phase !== "READY" || !inviteId) return;
+      const { phase } = model.getSnapshot();
+      if ((phase !== "READY" && phase !== "MANAGE") || !inviteId) return;
       return run(() => dispatch({ operationId: createUuid(), kind: "CLOSE", inviteId,
         ...(stableSnapshot ? { lifetime: "TRIP" } as const : {}) }, isCurrent));
     },
     rotate(isCurrent: () => boolean, openShareSheet: PresentLink) {
       const saved = ready;
       const inviteId = stableSnapshot?.inviteId ?? saved?.receipt.inviteId;
-      if (model.getSnapshot().phase !== "READY" || !inviteId) return;
+      const { phase } = model.getSnapshot();
+      if ((phase !== "READY" && phase !== "MANAGE") || !inviteId) return;
       return run(() => dispatch({ operationId: createUuid(), kind: "ROTATE", inviteId,
         ...(stableSnapshot ? { lifetime: "TRIP" } as const : {}),
         expiresAt: null, maxUses: stableSnapshot ? stableSnapshot.maxUses : saved?.receipt.maxUses ?? null }, isCurrent, openShareSheet));
