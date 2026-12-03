@@ -1,4 +1,4 @@
-## Native Beta checkpoint · 3 December 2026 NZDT
+## Native Beta checkpoint · 4 December 2026 NZDT
 
 - Person v3 readiness requires its ordinary capability probe to finish the dedicated Gateway read-only transaction. The real lease adapter now reports availability only after COMMIT and keeps SQL errors fail-closed. The additive SQL install and fresh physical dual-device acceptance remain open. Historical Hh/Kk stay outside the write scope.
 - QA807 and QA808 used the same physical iPad, Wi-Fi and synthetic Trip. Original cloud acceptance took 19.125 s and 9.546 s respectively, with one sample each. QA808's last local attempt was 53.180 s after Save. After a matching Person POST acknowledgement, the worker now performs one extra original receipt GET if the independent read returns the owning service's temporary-unavailable error. The existing retry and recovery rules still apply if confirmation cannot be obtained. Physical confirmation timing and dual-device STALE convergence remain open.
@@ -10,11 +10,11 @@
 - A never-dispatched v2 Person whose exact predecessor was replaced may now receive its own deterministic v3 operation after a verified predecessor receipt and current manager authorization. The original child bytes and dependency remain durable. Scoped SQLite and worker tests cover the queue wake, cold reopen, two successive replacements, and rejection of previously attempted children. The live Person v3 rollout remains separately gated.
 - The QA807 physical iPad opened the same cached stable invitation QR after an offline cold start and confirmed the Copy Link action. The ordinary issue and close have original v3 Shared DEV receipts. The native offline PNG save action was exercised. Physical Photos asset readback remains open.
 
-- **Delivery.** Verified Main `a7fc363c` includes PRs #138 and #139. Shared DEV still runs its prior Capture and managed MCP pair. The invitation update and physical iPad offline recovery evidence below remain valid for those checkpoints. The original Import draft is on QA Build 813, bundle `com.xoery.otrmobile.ipadqa.account64`. CoreDevice verified that build is still installed. Multi-round collaboration using different accounts on two devices is still open.
+- **Delivery.** Verified Main `41086e97` includes PRs #138, #139 and #141. Shared DEV is back on the original Capture and managed MCP pair after December 4 verification. The physical iPad remains on QA Build 813, bundle `com.xoery.otrmobile.ipadqa.account64`. The scoped invitation and offline recovery evidence below remains valid. Multi-round collaboration using different accounts on two devices is still open.
 - **R05.** Build 705 ordinary mixed Guest adoption has the original PUBLISHED receipt, authorized target readback and Native cold reopen. The separate synthetic Build 691 operation still has one exact sealed stage, its matching grant and zero terminal receipt or evidence. The latest read also found no target Profile, Trip or Core state. Preserve the original UNKNOWN, staged bytes and identity for receipt-only recovery.
 - **R03/R07/R08.** In the original authorized fixture, the recipient Claim and Owner Confirm, positive recipient cold read, delegated Organizer Person addition and Owner demotion and revocation each have scoped evidence. After demotion the recipient still read the Trip and the delegated write was rejected with zero created Person. The original revoked account cold startup hid cached Trip content and Quick Add in the Build 790 regression. The historical 503 log entries still lack an exact client request binding. The separate older Organizer decision and the older recipient Submit `f9018770…` remain distinct UNKNOWN operations. Preserve both original IDs and use receipt-only recovery.
 - **R13–R15 and R10/N25.** Reuse the scoped R13 Rename and R14 Unlink receipts and Build 691 cold readback. R15 and R10/N25 remain closed.
-- **R22/R23.** Main passed 188 targeted tests, including closed-admission reads of original v1 and v2 Tasks. Shared DEV has the DeepSeek v2 registry, original USD price and structured Capture bundle. The December 3 SECURITY-only window installed the revoked-grant rotation guard. The operator exited during module loading because its bundle omitted `pg`. Independent readback found both audit IDs absent, zero new holds, scope revision 32 inactive, the temporary grant revoked and the original container healthy. The corrected bundle imported successfully in the same image with network disabled. The QA813 iPad draft remains unsubmitted. Real metered Universal Import and P2–P5 Form Assist still require end-to-end verification. Preserve original UNKNOWN Task and receipt identity. Beta and TestFlight remain NO GO.
+- **R22/R23.** The physical iPad submitted the retained original draft once. The server retained schema-v2 Task `f403558b-21af-868a-8759-bdc9e0d0e0cc` and one original Attempt at `NOT_STARTED / START_PENDING`. The independent read found zero Provider calls, holds, admissions, usage events and saved items for the test. The temporary scope closed, the temporary administrative authorization was withdrawn and the original container was restored. Isolated PostgreSQL reproduced the installed CP14 validator rejecting the ordinary grant revision zero. PR #141 permits zero only for the bound metered reserve route. The isolated patched reserve produced one of each expected ledger record, recovered the same row for the same envelope and rolled back all fixture writes. Shared DEV installation and real end-to-end Import and Form Assist acceptance remain open. Preserve the original Attempt and use its receipt-only recovery. Beta and TestFlight remain NO GO.
 
 ## Managed MCP failure correlation · 3 December 2026 NZDT
 
@@ -25,8 +25,11 @@ startup test verifies the field reaches the HTTP request's log. Credential
 refusals still return 401. Early configuration closure and the standalone
 Consent route keep their existing logs. PR #138 merged at `87818b86`. The
 compatible Capture and managed MCP bundles passed the same-image smoke with
-synthetic dependencies and their rollback inputs are preserved. The paired
-Shared DEV rollout and real Primary Guide correlation remain open.
+synthetic dependencies and their rollback inputs are preserved. On December 4 the paired rollout reached the real Primary Guide. The existing
+connection returned `OTR_CONSENT_REQUIRED` before the Guide ran. Automatic
+rollback restored both original mounts, with health 200, anonymous MCP 401,
+and the Writer released. Existing Primary consent and a successful Guide read
+remain open.
 
 ## Core command transaction time · 3 December 2026 NZDT
 
