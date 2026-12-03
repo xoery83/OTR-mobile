@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createTripParentReceiptPgReader, createTripPgStorage } from "./tripCreatePgStorage";
 import { tripMetadataV2Boundary } from "./tripMetadataV2";
 import { createTripMetadataV2PgStorage } from "./tripMetadataV2PgStorage";
+import { createTripPersonCloudCreatePgPort } from "./tripPersonCloudCreatePg";
 import { runSourcePdfTimings } from "./sourcePdfTiming";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -18,6 +19,8 @@ const f = vi.hoisted(() => ({
   recovery: false,
   constructorFailure: false,
   discardFailure: false,
+  personAdditiveAvailable: false,
+  personCapabilityFailure: false,
   parentResult: null as unknown,
   metadataResult: null as unknown,
   metadataReceipt: null as unknown,
@@ -48,6 +51,10 @@ vi.mock("pg", () => ({
       f.queries.push(sql);
       f.queryCalls.push({ sql, parameters });
       if (f.discardFailure && sql === "DISCARD ALL") throw Error("reset failed");
+      if (sql.includes("has_function_privilege(to_regprocedure")) {
+        if (f.personCapabilityFailure) throw Error("capability query failed");
+        return { rows: [{ available: f.personAdditiveAvailable }] };
+      }
       if (sql.includes("trip_create_parent_result")) {
         if (f.parentSqlState) throw Object.assign(Error("PRIVATE_SQL_PARAMS"), { code: f.parentSqlState });
         return { rows: [{ result: f.parentByActor.get(String(parameters[0])) ?? f.parentResult }] };
@@ -76,6 +83,8 @@ beforeEach(() => {
   f.recovery = false;
   f.constructorFailure = false;
   f.discardFailure = false;
+  f.personAdditiveAvailable = false;
+  f.personCapabilityFailure = false;
   f.parentResult = null;
   f.metadataResult = null;
   f.metadataReceipt = null;
@@ -156,6 +165,34 @@ it("Person uses only its reserved principal through the verified TLS primary dri
   await expect(
     createPersonPgConnection(config).withLease(async () => undefined),
   ).rejects.toThrow("CORE_PRINCIPAL_UNAVAILABLE");
+});
+
+it("advertises Person v3 only from a completed read-only capability transaction", async () => {
+  f.principal = "otr_trip_person_command_gateway";
+  f.personAdditiveAvailable = true;
+  const { additive } = createTripPersonCloudCreatePgPort(
+    createPersonPgConnection(config),
+    { existingOwnerV2: true },
+  );
+
+  await expect(additive!.available()).resolves.toBe(true);
+  expect(f.queries.slice(1)).toEqual([
+    "BEGIN READ ONLY",
+    expect.stringContaining("has_function_privilege"),
+    "COMMIT",
+  ]);
+
+  f.personAdditiveAvailable = false;
+  await expect(additive!.available()).resolves.toBe(false);
+  expect(f.queries.at(-1)).toBe("COMMIT");
+
+  f.personCapabilityFailure = true;
+  await expect(additive!.available()).resolves.toBe(false);
+  expect(f.queries.at(-1)).toBe("ROLLBACK");
+
+  f.personCapabilityFailure = false;
+  f.personAdditiveAvailable = true;
+  await expect(additive!.available()).resolves.toBe(true);
 });
 
 it("serves concurrent Core requests FIFO through fresh isolated sessions", async () => {
