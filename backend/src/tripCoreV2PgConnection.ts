@@ -26,13 +26,13 @@ const configSchema = z.strictObject({
 export type CorePgConfig = z.input<typeof configSchema>;
 export function createCorePgConnection(
   input: CorePgConfig,
-  reuseWhileQueued = false,
+  reuse = false,
 ): CorePgConnection & { close(): Promise<void> } {
   // Sealed Source admission revalidates evidence; the 90s Import request covers FIFO + lease.
   return createOwningPgConnection(input, "otr_trip_core_v2_gateway", {
     idleMs: 5000,
     leaseMs: 60000,
-    reuse: reuseWhileQueued ? "queued" : false,
+    reuse,
   });
 }
 export function createSourcePgConnection(input: CorePgConfig, reuse = false) {
@@ -95,7 +95,7 @@ function createOwningPgConnection(
     | "otr_trip_metadata_gateway"
     | "otr_mcp_operation_approval_gateway"
     | "otr_external_integration_call_gateway",
-  budget: { idleMs: number; leaseMs: number; connectMs?: number; reuse?: boolean | "queued" } = {
+  budget: { idleMs: number; leaseMs: number; connectMs?: number; reuse?: boolean } = {
     idleMs: 5000,
     leaseMs: 30000,
   },
@@ -335,13 +335,10 @@ function createOwningPgConnection(
       } finally {
         held.phase = "RETIRE";
         if (timeout) clearTimeout(timeout);
-        const keepForWaiter = budget.reuse === "queued" && waiters.size > 0;
-        if ((budget.reuse === true || keepForWaiter) && !closed && reusable && !isRetired()) {
+        if (budget.reuse && !closed && reusable && !isRetired()) {
           idle = session;
-          if (budget.reuse === true) {
-            idleTimer = setTimeout(discardIdle, 15000);
-            idleTimer.unref();
-          }
+          idleTimer = setTimeout(discardIdle, 15000);
+          idleTimer.unref();
         } else await retire();
         if (holder === held) holder = undefined;
         release();
