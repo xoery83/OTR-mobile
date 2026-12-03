@@ -3,7 +3,8 @@ import { createTripParentReceiptPgReader, createTripPgStorage } from "./tripCrea
 import { tripMetadataV2Boundary } from "./tripMetadataV2";
 import { createTripMetadataV2PgStorage } from "./tripMetadataV2PgStorage";
 import { createTripPersonCloudCreatePgPort } from "./tripPersonCloudCreatePg";
-import { runSourcePdfTimings } from "./sourcePdfTiming";
+import { runSourcePdfTimings, type CorePgStep } from "./sourcePdfTiming";
+import { withCorePgStorageTransaction } from "./tripCoreV2PgStorage";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createCorePgConnection,
@@ -67,7 +68,9 @@ vi.mock("pg", () => ({
       return {
         rows: sql.includes("pg_is_in_recovery")
           ? [{ principal: f.principal, role: f.principal, recovery: f.recovery }]
-          : [],
+          : sql === "SELECT session_user AS principal,current_user AS role"
+            ? [{ principal: f.principal, role: f.principal }]
+            : [],
       };
     }
   },
@@ -974,5 +977,49 @@ it("attributes a successful Core command wait to the holder at enqueue", async (
     await connection.close();
     log.mockRestore();
     vi.useRealTimers();
+  }
+});
+
+it("reports only fixed SQL step timings for existing Core command diagnostics", async () => {
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const connection = createCorePgConnection(config);
+  const requestId = randomUUID();
+  const privateValue = randomUUID();
+  const sql = "SELECT $1::text AS secret_sql_column";
+  const run = () => withCorePgStorageTransaction(connection, async () => "", async ({ lease }) => {
+    await lease.query(sql, [privateValue], "target_lookup");
+    await lease.query(sql, [privateValue], "target_lookup");
+    await lease.query(sql, [privateValue], privateValue as CorePgStep);
+  });
+  try {
+    await run();
+    expect(log).not.toHaveBeenCalled();
+    await runSourcePdfTimings(requestId, "core-command", run);
+    const row = JSON.parse(String(log.mock.calls[0][0]));
+    const step = (count: number) =>
+      ({ count, totalMs: expect.any(Number), maxMs: expect.any(Number) });
+    expect(row.corePgSteps).toEqual({
+      session_identity: step(1), transaction_begin: step(1), transaction_principal: step(1),
+      target_lookup: step(2), other: step(1), commit: step(1),
+    });
+    expect(row.phases.pg_sql_setup.count).toBe(6);
+    expect(f.queryCalls).toContainEqual({ sql, parameters: [privateValue] });
+    expect(JSON.stringify(row)).not.toMatch(new RegExp(privateValue + "|secret_sql_column"));
+
+    await runSourcePdfTimings(requestId, "core-receipt", run);
+    expect(JSON.parse(String(log.mock.calls[1][0])).corePgSteps).toBeUndefined();
+
+    await expect(runSourcePdfTimings(requestId, "core-command", () =>
+      withCorePgStorageTransaction(connection, async () => "", async () => {
+        throw Error(privateValue);
+      }),
+    )).rejects.toThrow(privateValue);
+    const rollback = JSON.parse(String(log.mock.calls[2][0]));
+    expect(rollback.corePgSteps.rollback).toEqual(step(1));
+    expect(rollback.corePgSteps.commit).toBeUndefined();
+    expect(JSON.stringify(rollback)).not.toContain(privateValue);
+  } finally {
+    log.mockRestore();
+    await connection.close();
   }
 });

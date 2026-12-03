@@ -15,6 +15,7 @@ export async function readCoreLifecycleState(
       await lease.query(
         "SELECT public.trip_core_item_lifecycle_states($1::uuid,$2::uuid) AS result",
         [actor, trip],
+        "lifecycle_read",
       )
     ).rows[0]?.result,
   );

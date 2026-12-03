@@ -53,6 +53,7 @@ export async function readCoreGate(
         ? "SELECT runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes FROM public.trip_sustained_core_capabilities($1::uuid,$2::uuid)"
         : `SELECT ${projection} FROM public.trip_core_activation_gate WHERE singleton`,
       mode?.sustainedDev ? [actor, trip] : undefined,
+      "capability_read",
     )
   ).rows[0];
 }
@@ -66,6 +67,7 @@ export async function readReviewedP1Gate(
     await lease.query(
       "SELECT runtime_enabled,enabled_commands,enabled_families,enabled_admission_modes FROM public.trip_sustained_import_p1_capabilities($1::uuid,$2::uuid)",
       [actor, trip],
+      "capability_read",
     )
   ).rows[0];
 }
