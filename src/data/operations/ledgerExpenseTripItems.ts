@@ -215,9 +215,11 @@ export async function openExpenseItemRelations(
   if (scope.generation !== generation) return null;
   const state = await repository.readExpenseItemChoices(scope, itemId);
   if (!state) return null;
+  const { itemRevision, accessRevision } = state;
   return {
     ...state,
-    change: (choice: (typeof state.choices)[number]) =>
-      repository.enqueueExpenseItemRelation(scope, itemId, { ...state, ...choice }),
+    change: itemRevision === undefined || accessRevision === undefined ? null :
+      (choice: (typeof state.choices)[number]) =>
+        repository.enqueueExpenseItemRelation(scope, itemId, { itemRevision, accessRevision, ...choice }),
   };
 }

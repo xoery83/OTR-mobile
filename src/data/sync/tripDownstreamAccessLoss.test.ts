@@ -21,7 +21,7 @@ function fixture(status: number, snapshot: CoreAcceptedSnapshot | null = null) {
     refresh: vi.fn(async () => {
       throw Error("UNEXPECTED_COLLECTION_APPLY");
     }),
-    materializeDeferredExpenseItemRelations: vi.fn(async () => undefined),
+    materializeDeferredExpenseItemRelations: vi.fn(async () => false),
   };
   const transport = {
     collection: vi.fn(async () => {
@@ -113,9 +113,9 @@ it.each(["network", "timeout"] as const)(
   },
 );
 
-it.each([false, true])(
-  "resumes linked expenses from a verified downstream collection (unchanged=%s)",
-  async (unchanged) => {
+it.each([[false, false], [true, false], [true, true]])(
+  "resumes linked expenses from a verified downstream collection (unchanged=%s, deferred changed=%s)",
+  async (unchanged, deferredChanged) => {
     const f = fixture(200);
     const epoch = randomUUID();
     const collection = await makeCoreReadCollection([], {
@@ -146,8 +146,10 @@ it.each([false, true])(
     f.core.acceptedSnapshot.mockResolvedValue(snapshot);
     if (!unchanged) f.core.acceptedSnapshot.mockResolvedValueOnce(null);
     f.core.refresh.mockResolvedValue(undefined as never);
+    f.core.materializeDeferredExpenseItemRelations.mockResolvedValue(deferredChanged);
     const transport = { collection: async () => collection };
-    await expect(refreshCoreDownstream(f.core, f.context, transport)).resolves.toBe(!unchanged);
+    await expect(refreshCoreDownstream(f.core, f.context, transport))
+      .resolves.toBe(!unchanged || deferredChanged);
     expect(f.core.materializeDeferredExpenseItemRelations)
       .toHaveBeenCalledExactlyOnceWith(f.context, f.context.tripId);
     expect(f.core.acceptedSnapshot.mock.invocationCallOrder.at(-1))
