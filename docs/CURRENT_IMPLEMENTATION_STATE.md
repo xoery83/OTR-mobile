@@ -358,6 +358,17 @@ iPhone's reported location operation has not been reconciled against its receipt
   explicit Add and popup calendar independently of interpretation.
   Device and saved itinerary readback are still pending.
 
+## R23 Guest speech permission fallback · 3 December 2026 NZDT
+
+The existing synthetic iOS simulator running QA793 declined the actual
+system Speech Recognition prompt through the normal Guest Import composer.
+XCTest verified the original manual draft survived the permission error, the
+voice control returned to idle, and manual edits still worked. A separate
+read-only SQLite check confirmed zero new batches, accepted inputs, Tasks and
+sync Operations in the test window. No Provider was used. Cancel after
+listening, physical microphone refusal and the metered Import flows still
+require their respective device and service tests.
+
 ## Import live speech language and text selection · 2 December 2026 NZDT
 
 The Import editor retains the native caret and text-selection fix. The
