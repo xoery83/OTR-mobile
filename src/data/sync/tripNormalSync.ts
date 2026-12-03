@@ -54,6 +54,7 @@ type Row = {
   last_attempt_at?: string | null;
   background_only?: 0 | 1;
 };
+// Explicit stale receipt reconciliation can wait for ordinary dispatch in this queue.
 export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
  LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
  WHERE op.owner_user_id=? AND (
@@ -76,8 +77,11 @@ export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
      AND successor.trip_id=op.trip_id AND successor.entity_type=op.entity_type
      AND successor.entity_id=op.entity_id AND successor.operation_type=op.operation_type
      AND CASE WHEN json_valid(successor.payload_json) THEN json_extract(successor.payload_json,'$.version')=3 ELSE 0 END)))
- ORDER BY CASE WHEN op.status='COMPLETED' OR op.operation_type='TRIP_NORMAL_READBACK' THEN 1 ELSE 0 END,
-   op.created_at,op.id`;
+ ORDER BY CASE
+   WHEN op.status='COMPLETED' OR op.operation_type='TRIP_NORMAL_READBACK' THEN 2
+   WHEN op.status='CONFLICT' THEN 1
+   ELSE 0
+ END, op.created_at,op.id`;
 export function serverParentQueueKind(
   operation: Row,
 ): "metadata" | "person" | "readback" | "deferred" | null {
