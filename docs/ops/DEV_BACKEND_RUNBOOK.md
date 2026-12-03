@@ -160,6 +160,16 @@ staged rotation for Auth to reconcile. Automatic sends stay fenced until Auth
 has reconciled that attempt. Use the real Admin Gateway and verify effective
 grants separately. See [scoped authority and review boundary](../adr/2026-11-10-dev-execution-autonomy.md).
 
+An operator that runs from a private bind mount must bundle its JavaScript
+dependencies, including the existing `pg` driver. Verify the exact staged
+bundle and SHA-256 in the same deployment image before opening administrative
+authority. Use Node's import-only evaluation with the bundle as a read-only
+mount, network disabled and no credentials. Keep the same runtime flags as the
+formal launcher and confirm `NODE_PG_FORCE_NATIVE` is absent. Its presence
+selects the optional native driver. Import the module without passing its file
+as the Node script argument so the protected command entry point stays idle.
+A service health or mount smoke test does not exercise operator imports.
+
 Escalate new or expanded privilege or security policy, Production or
 real-user impact, destructive or nonrecoverable operations, material product
 decisions, and new or unbounded third-party costs. Ordinary technical
