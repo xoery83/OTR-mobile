@@ -4,7 +4,7 @@ import {
   managedNativeAuthorization,
   type ManagedNativeConsent,
 } from "./managedNativeConsent";
-import type { BackendDependencies } from "../backend/src/app";
+import { createDevBackendHandler, type BackendDependencies } from "../backend/src/app";
 import { adaptLegacyTripRead, betaCapabilities, betaRequest, createBetaMcpHandler, parseBetaCall } from "./beta";
 import {
   createBetaPrincipalVerifier,
@@ -593,6 +593,55 @@ it("uses the same signed native session for live user and private Consent and st
     for (const { _meta } of listed) {
       for (const scheme of _meta?.securitySchemes ?? []) expect(scheme.scopes).toEqual(["openid"]);
     }
+
+    const log = vi.fn();
+    const http = createDevBackendHandler({
+      gateway: nativeOptions.dependencies.gateway,
+      mcpHttp: host,
+      managedNativeConsent: adapter,
+      log,
+    });
+    getUser.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const issuerFailure = await http(call());
+    expect(issuerFailure.status).toBe(503);
+    expect(await issuerFailure.json()).toEqual({ error: { code: "MCP_REQUEST_UNAVAILABLE" } });
+    expect(log).toHaveBeenLastCalledWith(expect.objectContaining({
+      requestId: issuerFailure.headers.get("X-Request-Id"), route: "/mcp", method: "POST",
+      status: 503, mcpFailureStage: "issuer",
+    }));
+
+    vi.mocked(adapter.readBinding).mockRejectedValueOnce(new Error("PRIVATE_CONSENT_TEXT"));
+    const consentFailure = await http(call());
+    expect(consentFailure.status).toBe(503);
+    expect(log).toHaveBeenLastCalledWith(expect.objectContaining({
+      requestId: consentFailure.headers.get("X-Request-Id"), status: 503, mcpFailureStage: "consent",
+    }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_CONSENT_TEXT");
+
+    const canceled = new AbortController();
+    getUser.mockImplementationOnce(async () => {
+      canceled.abort();
+      throw new Error("PRIVATE_FAILURE");
+    });
+    const aborted = await http(new Request(call(), { signal: canceled.signal }));
+    expect(aborted.status).toBe(504);
+    expect(log).toHaveBeenLastCalledWith(expect.objectContaining({
+      requestId: aborted.headers.get("X-Request-Id"), status: 504, mcpFailureStage: "issuer",
+    }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_FAILURE");
+
+    const oversized = new Request(call(), { body: "x".repeat(1048577) });
+    const bodyFailure = await http(oversized);
+    expect(bodyFailure.status).toBe(503);
+    expect(log).toHaveBeenLastCalledWith(expect.objectContaining({
+      requestId: bodyFailure.headers.get("X-Request-Id"), status: 503, mcpFailureStage: "request_body",
+    }));
+
+    const denied = await http(call("invalid", "initialize"));
+    expect(denied.status).toBe(401);
+    const [denialLog] = log.mock.calls.at(-1)!;
+    expect(denialLog.requestId).toBe(denied.headers.get("X-Request-Id"));
+    expect(denialLog).not.toHaveProperty("mcpFailureStage");
   } finally {
     vi.unstubAllGlobals();
   }

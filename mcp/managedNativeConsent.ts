@@ -7,6 +7,7 @@ import {
 } from "../backend/src/authAccountQualification";
 import { createMcpBetaAccountBinding } from "../backend/src/mcpBetaAccountBinding";
 import type { ManagedConsentQuery } from "../backend/src/managedWriteAdmission";
+import type { McpAuthorizationStage } from "../backend/src/mcpIngress";
 import { createRequestBoundary, readBoundedJson } from "../src/data/api/requestBoundary";
 import { isMcpOidcScopeSet, type McpConsentPolicyPin } from "../src/data/auth/mcpOAuthConsentContract";
 import {
@@ -359,12 +360,17 @@ export function managedNativeAuthorization(options: {
         boundary.close();
       }
     },
-    async authorize(request: Request) {
+    async authorize(request: Request, onStage?: (stage: McpAuthorizationStage) => void) {
       const token = bearerToken(request),
         signal = request.signal;
       if (!token) return null;
-      let stage: "jwt" | "issuer" | "consent" | "binding" = "jwt";
+      let stage: McpAuthorizationStage = "jwt";
+      const enter = (next: McpAuthorizationStage) => {
+        stage = next;
+        onStage?.(next);
+      };
       try {
+        enter("jwt");
         const { payload, protectedHeader } = await jwtVerify(
           token,
           options.key as Parameters<typeof jwtVerify>[1],
@@ -390,10 +396,10 @@ export function managedNativeAuthorization(options: {
           sessionId: c.session_id,
           expiresAt: c.exp * 1000,
         };
-        stage = "issuer";
+        enter("issuer");
         const verifiedAccount = await liveAccount(token, session, signal);
         if (!verifiedAccount) return null;
-        stage = "consent";
+        enter("consent");
         const consent = await approved(session, signal);
         if (!consent) {
           pending.set(request, session);
@@ -413,7 +419,7 @@ export function managedNativeAuthorization(options: {
             ? ["otr.trips.read", "otr.trips.write"]
             : ["otr.trips.read"],
         };
-        stage = "binding";
+        enter("binding");
         let ingressAccount: typeof verifiedAccount | null = verifiedAccount;
         const bind = createMcpBetaAccountBinding(
           options.dependencies,

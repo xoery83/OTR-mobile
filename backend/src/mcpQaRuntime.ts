@@ -14,7 +14,7 @@ import { createMcpConsentPage } from "./mcpConsentPage";
 import { isSupabaseDevPublicKey } from "@/data/auth/devSupabasePublicKey";
 import { createDevBackendHandler, type BackendDependencies, type DevBackendGateway } from "./app";
 import type { CoreHttpConnection } from "./tripCoreV2Http";
-import { mcpIngressBodyLimit } from "./mcpIngress";
+import { mcpIngressBodyLimit, type McpIngressHandler } from "./mcpIngress";
 
 const qaAccount = "1f3d7935-1bdc-4952-8d7f-0f72077368c1";
 const issuer = "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1";
@@ -184,7 +184,7 @@ type ManagedDevModule = {
     buildBackend: typeof createDevBackendHandler,
     consentJavascript: Uint8Array,
     nativeConsent?: unknown,
-  ): (request: Request) => Promise<Response | null>;
+  ): McpIngressHandler;
 };
 type RuntimeIo = {
   c02Module?(): Promise<C02ModulePort>;

@@ -13,7 +13,7 @@ import type { AiBinding, AiFamily } from "../../src/domain/intelligence/aiFormCo
 import type { UniversalV3Execution } from "./universalV3Execution";
 import { universalV3IntakeBoundary, universalV3IntakePath, type UniversalV3Intake } from "./universalV3Intake";
 import { sourcePngPreparationBoundary, type SourcePngPreparationForRequest } from "./sourcePngPreparationHttp";
-import { mcpIngressBodyLimit } from "./mcpIngress";
+import { mcpIngressBodyLimit, type McpFailureStage, type McpIngressHandler } from "./mcpIngress";
 import { guestAdoptionBodyLimit, guestAdoptionHttpBoundary } from "./guestAdoptionHttp";
 import type { GuestAdoptionRuntime } from "./guestAdoptionRuntime";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
@@ -677,6 +677,7 @@ export type SafeLogEvent = {
   requestId: string;
   route: string;
   method?: string;
+  mcpFailureStage?: McpFailureStage;
   generalInvite?: GeneralInviteLog;
   claimResolution?: ClaimResolutionLog;
   status: number;
@@ -698,7 +699,7 @@ export type BackendDependencies = {
   ) => TripLifecyclePort;
   managedWriteAdmission?: ManagedWriteAdmission;
   sourcePngPreparationForRequest?: SourcePngPreparationForRequest;
-  mcpHttp?: (request: Request) => Promise<Response | null>;
+  mcpHttp?: McpIngressHandler;
   sourcePdfV2Port?: Parameters<typeof sourcePdfV2Boundary>[3];
   sourcePdfV2ForRequest?: (
     request: Request,
@@ -2770,6 +2771,7 @@ export function createDevBackendHandler({
     const requestId = randomUUID();
     let route = "unknown";
     let mcpMethod: string | undefined;
+    let mcpFailureStage: McpFailureStage | undefined;
     let generalInvite: GeneralInviteLog | undefined;
     let claimResolution: ClaimResolutionLog | undefined;
     let response: Response;
@@ -2788,7 +2790,9 @@ export function createDevBackendHandler({
           ? "/mcp/operation-approvals/:operation" : url.pathname;
         mcpMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"]
           .includes(request.method) ? request.method : "OTHER";
-        response = (await mcpHttp(request)) ?? new Response(null, { status: 404 });
+        response = (await mcpHttp(request, (stage) => {
+          mcpFailureStage = stage;
+        })) ?? new Response(null, { status: 404 });
       } else if (guestAdoptionBodyLimit(url.pathname) !== null) {
         route = "/v1/auth/guest-adoptions/:operation";
         const actor = await authenticateNormalAccount(request, gateway);
@@ -3463,6 +3467,7 @@ export function createDevBackendHandler({
       requestId,
       route,
       ...(mcpMethod ? { method: mcpMethod } : {}),
+      ...(mcpFailureStage && response.status >= 500 ? { mcpFailureStage } : {}),
       ...(generalInvite ? { generalInvite } : {}),
       ...(claimResolution ? { claimResolution } : {}),
       status: response.status,

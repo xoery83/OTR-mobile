@@ -182,7 +182,7 @@ export function startDevBackend(
   ).catch(() => { console.info("MCP_QA_RUNTIME_CLOSED"); return undefined; });
   const handle = createDevBackendHandler({
     ...dependencies,
-    mcpHttp: async (request) => (await mcpReady)?.(request) ?? null,
+    mcpHttp: async (request, onUnavailable) => (await mcpReady)?.(request, onUnavailable) ?? null,
   });
 
   const server = createServer(async (incoming, outgoing) => {
