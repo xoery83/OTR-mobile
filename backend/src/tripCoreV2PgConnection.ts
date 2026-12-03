@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import { Client } from "pg";
 import { z } from "zod";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
-import { measureSourcePdfPhase, sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
+import { measureSourcePdfPhase, recordCoreLeaseWait, sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
 const configSchema = z.strictObject({
   host: z
     .string()
@@ -145,6 +145,12 @@ function createOwningPgConnection(
           (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway"))) ||
       waiters.size >= 4
     ) throw annotate(new Error("CORE_CONNECTION_BUSY"), started);
+    const queuedBehind = principal === "otr_trip_core_v2_gateway" && holder?.context ? {
+      waitersAhead: waiters.size,
+      holderRequestId: holder.context.requestId,
+      holderAction: holder.context.action,
+      holderPhase: holder.phase,
+    } : undefined;
     await new Promise<void>((resolve, reject) => {
       const wake = () => {
         clearTimeout(timer);
@@ -156,6 +162,7 @@ function createOwningPgConnection(
       }, 15_000);
       waiters.add(wake);
     });
+    if (queuedBehind) recordCoreLeaseWait({ ...queuedBehind, waitMs: boundedMs(Date.now() - started) });
   }
   function release() {
     const next = waiters.values().next().value;
