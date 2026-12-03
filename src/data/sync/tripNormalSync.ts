@@ -371,7 +371,7 @@ type Deps = {
 // One wake composes existing exact-target runners; no timer, retry loop or historical replay.
 export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope) {
   const adopted = normalTripSyncScopeSchema.parse(input);
-  return async (authState: string) => {
+  return async (authState: string, shouldYieldIdleReads?: () => boolean) => {
     if (!deps.enabled() || authState !== "AUTHENTICATED_ONLINE")
       return { status: "closed" as const, runnerCalls: 0 };
     const scope = await captureAccountScope(deps.account);
@@ -757,9 +757,11 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         recordOperationFailure(operation, error);
       }
     }
-    // Idle completed roots still refresh, after this cycle's independently queued writes.
+    // Let the next scheduled wake pick up writes enqueued during this one.
     for (const row of creates) {
-      if (row.background_only) await runLocalTrip(row);
+      if (!row.background_only) continue;
+      if (shouldYieldIdleReads?.()) break;
+      await runLocalTrip(row);
     }
     return { status: "ready" as const, runnerCalls, blockedTripIds, tripIds };
   };

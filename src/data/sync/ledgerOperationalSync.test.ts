@@ -131,7 +131,10 @@ describe("Ledger mutation sync kick", () => {
     };
     await setIntelligenceSchedulingAdapter(ai as never);
     await runLedgerOperationalSync();
-    expect(mocks.qaRun).toHaveBeenCalledExactlyOnceWith({ manualRetry: false });
+    expect(mocks.qaRun).toHaveBeenCalledExactlyOnceWith({
+      manualRetry: false,
+      shouldYieldIdleReads: expect.any(Function),
+    });
     expect(runLedgerExpenseSync).toHaveBeenCalledOnce();
     expect(runLedgerReceiptSync).toHaveBeenCalledOnce();
     expect(ai.resume).not.toHaveBeenCalled();
@@ -622,6 +625,54 @@ describe("Ledger mutation sync kick", () => {
     await pauseLedgerOperationalSync();
     vi.useRealTimers();
   });
+  it.each([
+    { actionableNow: 0, dueRead: false },
+    { actionableNow: 1, dueRead: false },
+    { actionableNow: 0, dueRead: true },
+  ])("resumes yielded idle Trip reads with $actionableNow actionable writes and dueRead=$dueRead", async ({ actionableNow, dueRead }) => {
+    vi.useFakeTimers();
+    mocks.generalEnabled = true;
+    let releaseRead!: () => void;
+    const idleRead = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const observedYield: boolean[] = [];
+    const readRetry = vi.fn(async () => undefined);
+    mocks.qaRun.mockImplementationOnce(async ({ shouldYieldIdleReads }) => {
+      observedYield.push(shouldYieldIdleReads());
+      await idleRead;
+      observedYield.push(shouldYieldIdleReads());
+    });
+    try {
+      const first = runLedgerOperationalSync();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(observedYield).toEqual([false]);
+
+      for (const listener of mocks.queueListeners) {
+        listener();
+        listener();
+      }
+      if (dueRead) {
+        scheduleOperationalReadRetry({ at: Date.now() + 1, generation: 7, run: readRetry });
+        await vi.advanceTimersByTimeAsync(0);
+        vi.setSystemTime(Date.now() + 1);
+      }
+      mocks.qaActivity.mockResolvedValueOnce({ actionableNow, nextActionableAt: null });
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+
+      releaseRead();
+      await first;
+      await vi.advanceTimersByTimeAsync(2);
+      expect(observedYield).toEqual([false, true]);
+      expect(readRetry).toHaveBeenCalledTimes(dueRead ? 1 : 0);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseRead();
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
   it("uses one existing timer for an idle read retry and cancels it on Account pause", async () => {
     vi.useFakeTimers();
     const retry = vi.fn(async () => undefined);
