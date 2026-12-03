@@ -11,6 +11,20 @@ A signed-in user with permission can create a flight or edit a permitted flight
 in an existing synchronized Trip on any device. An offline Trip still submits
 its original Trip creation before submitting its dependent flight items.
 
+## Stable Trip invitation links
+
+The Trip invitation link is a stable way to request organizer approval. An
+authorized manager can open, close, or reset it. An open invitation remains
+available until seven days after the Trip ends. A Trip without an end date
+stays open until a manager closes it. Resetting or reopening creates a new link
+and invalidates its predecessor.
+
+A device that already has an authorized, still-valid invitation can show the
+QR code, copy its link, or export it as a PNG while offline. The device uses
+the last known sharing state and stops sharing a link known to have expired
+or been revoked. The server verifies each membership request and the existing
+reviewer still decides who joins.
+
 ## Authorized DayHeader presentation (2026-10-27)
 
 Owner approved four tap-to-cycle DayHeader styles with one device-local preference

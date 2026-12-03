@@ -18,6 +18,7 @@ import {
   manageClaimGeneralInviteOnTransaction,
   recoverClaimGeneralInviteOnTransaction,
   readClaimGeneralInviteDeliveryOnTransaction,
+  readStableTripInvitationOnTransaction,
   readClaimCreatePersonContextOnTransaction,
   type ClaimResolutionStorage,
   type ClaimResolutionTransaction,
@@ -36,7 +37,7 @@ const receiptRow = z.strictObject({
   trip: coreUuid, request: coreUuid.nullable(), digest: hash, body: z.unknown(),
 });
 class ResolutionConflict extends Error {}
-class ResolutionDenied extends Error {}
+class ResolutionDenied extends Error { readonly code = "42501"; }
 
 export function composeGeneralInvitePg(connection: CorePgConnection, enabled = false, assertOpen = () => {}): GeneralInviteAuthority | undefined {
   if (!enabled) return undefined;
@@ -54,6 +55,7 @@ export function composeGeneralInvitePg(connection: CorePgConnection, enabled = f
     lifecycle: (scope, input) => mutate(() => storage.atomic(scope, tx => manageClaimGeneralInviteOnTransaction(tx, scope, input))),
     recover: (scope, operationId) => storage.atomic(scope, tx => recoverClaimGeneralInviteOnTransaction(tx, scope, operationId)),
     delivery: (scope, operationId) => storage.atomic(scope, tx => readClaimGeneralInviteDeliveryOnTransaction(tx, scope, operationId)),
+    current: scope => storage.atomic(scope, tx => readStableTripInvitationOnTransaction(tx, scope)),
   };
 }
 

@@ -282,6 +282,122 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       await admin();
       expect((await db.query("SELECT revision,access_revision FROM public.trip_core_read_state WHERE trip_id=$1", [trip])).rows)
         .toEqual([beforeLifecycle]);
+
+      // Install the additive stable lifecycle after legacy receipt and claim verification.
+      await db.exec("ALTER TABLE public.trips ADD COLUMN end_date date");
+      const stableInstall = await sql("tripClaimStableInvite.sql");
+      const stableRollback = await sql("tripClaimStableInviteRollback.sql");
+      await db.exec(stableInstall);
+      await db.exec(stableRollback);
+      expect((await db.query("SELECT to_regclass('public.trip_claim_stable_invites') AS stable")).rows)
+        .toEqual([{ stable: null }]);
+      await db.exec(stableInstall);
+      const snapshot = async (actor = owner) => connection.withLease(async lease =>
+        (await lease.query("SELECT public.trip_claim_stable_invite_snapshot($1,$2) AS result", [actor, trip])).rows[0].result);
+      const mutate = async (operationId: string, action: string, inviteId: string | null = null, maxUses: number | null = null) =>
+        connection.withLease(async lease => (await lease.query(
+          "SELECT public.trip_claim_stable_invite_mutate($1,$2,$3,$4,$5,$6) AS result",
+          [owner, trip, operationId, action, inviteId, maxUses],
+        )).rows[0].result);
+      expect(await snapshot()).toBeNull();
+      await expect(snapshot(unrelated)).rejects.toMatchObject({ code: "42501" });
+
+      const openId = randomUUID();
+      const opened = await mutate(openId, "OPEN");
+      expect(opened).toMatchObject({ operationId: openId, receiptVersion: 3,
+        outcome: "GENERAL_INVITE_ISSUED", expiresAt: "9999-12-31T23:59:59+00:00" });
+      const initial = await snapshot() as { inviteId: string; token: string; revision: number };
+      expect(initial).toMatchObject({ accountId: owner, tripId: trip, status: "OPEN",
+        expiresAt: null, maxUses: null, issueOperationId: openId });
+      expect(await mutate(openId, "OPEN")).toEqual(opened);
+      await expect(mutate(randomUUID(), "OPEN", initial.inviteId)).rejects.toMatchObject({ code: "23505" });
+      const stableRequest = { requestId: randomUUID(), inviteId: initial.inviteId,
+        purpose: "PERSON_CLAIM" as const, token: initial.token };
+      const originalBinding = await origin.verify(unrelatedScope, stableRequest);
+      expect(originalBinding).not.toBeNull();
+      const stableSelection = { requestId: stableRequest.requestId, inviteId: stableRequest.inviteId, requestedPersonId: otherPerson };
+      const stablePreview = await claims.previewPendingClaim(unrelatedScope, stableSelection);
+      if (!stablePreview) throw Error("STABLE_CLAIM_PREVIEW_REQUIRED");
+      const submitted = await claims.submitPendingClaim(unrelatedScope, { ...submit, ...stableSelection,
+        operationId: randomUUID(), expectedPreviewDigest: stablePreview.previewDigest });
+      expect(submitted).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
+
+      await admin();
+      await db.exec("UPDATE public.trips SET end_date=(clock_timestamp() AT TIME ZONE 'UTC')::date+4");
+      const scheduled = await snapshot() as { inviteId: string; token: string; revision: number; expiresAt: string };
+      expect(scheduled).toMatchObject({ inviteId: initial.inviteId, token: initial.token, revision: initial.revision + 2 });
+      await admin();
+      const cutoff = (await db.query("SELECT (((end_date+8)::timestamp AT TIME ZONE 'UTC')::text) AS value FROM public.trips WHERE id=$1", [trip])).rows[0];
+      expect(Date.parse(scheduled.expiresAt)).toBe(Date.parse(String((cutoff as {value:string}).value)));
+      expect(await origin.verify(unrelatedScope, stableRequest)).toEqual(originalBinding);
+      expect(await claims.readRequestView(ownerScope, stableRequest.requestId)).toMatchObject({ eligibleActions: expect.arrayContaining(["CONFIRM"]) });
+      expect(await issuer.recover(ownerScope, openId)).toEqual({ status: "FOUND", receipt: opened });
+      expect(await mutate(openId, "OPEN")).toEqual(opened);
+      const nextApplicant = randomUUID(), nextPerson = randomUUID(), nextRequestId = randomUUID();
+      await admin();
+      await db.query("INSERT INTO auth.users(id) VALUES ($1)", [nextApplicant]);
+      await db.query("INSERT INTO public.profiles(id) VALUES ($1),($2) ON CONFLICT DO NOTHING", [unrelated, nextApplicant]);
+      await db.query("INSERT INTO public.journey_members(id,trip_id,display_name,role,status) VALUES ($1,$2,'Another traveler','group_member','unlinked')", [nextPerson, trip]);
+      const nextScope = { actorAccountId: nextApplicant, tripId: trip };
+      expect(await origin.verify(nextScope, { ...stableRequest, requestId: nextRequestId })).not.toBeNull();
+      const secondStableSelection = { requestId: nextRequestId, inviteId: initial.inviteId, requestedPersonId: nextPerson };
+      const secondStablePreview = await claims.previewPendingClaim(nextScope, secondStableSelection);
+      if (!secondStablePreview) throw Error("STABLE_SECOND_CLAIM_PREVIEW_REQUIRED");
+      expect(await claims.submitPendingClaim(nextScope, { ...submit, ...secondStableSelection,
+        operationId: randomUUID(), expectedPreviewDigest: secondStablePreview.previewDigest }))
+        .toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" } });
+      for (const id of [stableRequest.requestId, nextRequestId]) {
+        expect(await claims.resolveClaimRequest(ownerScope, { ...confirm, requestId: id, operationId: randomUUID() }))
+          .toMatchObject({ status: "RECORDED", receipt: { outcome: "LINKED" } });
+      }
+      await admin();
+      expect((await db.query("SELECT used_count,is_active FROM public.journey_invites WHERE id=$1", [initial.inviteId])).rows)
+        .toEqual([{ used_count: 2, is_active: true }]);
+
+      // Place the previous cutoff in the past to test a boundary without a timer.
+      await admin();
+      await db.query("UPDATE public.trip_claim_stable_invites SET effective_deadline=clock_timestamp()-interval '1 second' WHERE invite_id=$1", [initial.inviteId]);
+      const projectedExpired = await snapshot();
+      expect(projectedExpired).toMatchObject({ status: "EXPIRED", revision: scheduled.revision + 1 });
+      expect(projectedExpired).not.toHaveProperty("token");
+      expect(await issuer.delivery(ownerScope, openId)).toBeNull();
+      expect(await origin.verify(unrelatedScope, stableRequest)).toBeNull();
+      await admin();
+      await db.exec("UPDATE public.trips SET end_date=NULL");
+      expect(await snapshot()).toEqual(projectedExpired);
+
+      const reopenedId = randomUUID();
+      const reopen = await mutate(reopenedId, "OPEN", initial.inviteId, 2);
+      expect(reopen).toMatchObject({ operationId: reopenedId, outcome: "GENERAL_INVITE_ISSUED" });
+      await expect(mutate(reopenedId, "OPEN", null, 2)).rejects.toMatchObject({ code: "23505" });
+      const reopened = await snapshot() as { inviteId: string; token: string; revision: number };
+      expect(reopened).toMatchObject({ status: "OPEN", expiresAt: null, maxUses: 2, issueOperationId: reopenedId });
+      expect(reopened.inviteId).not.toBe(initial.inviteId);
+      expect(await issuer.delivery(ownerScope, openId)).toBeNull();
+      const resetId = randomUUID();
+      await expect(mutate(resetId, "RESET", reopened.inviteId)).rejects.toMatchObject({ code: "23505" });
+      const reset = await mutate(resetId, "RESET", reopened.inviteId, 2);
+      expect(reset).toMatchObject({ operationId: resetId, inviteId: reopened.inviteId, outcome: "GENERAL_INVITE_ROTATED" });
+      expect(await mutate(resetId, "RESET", reopened.inviteId, 2)).toEqual(reset);
+      expect(await issuer.delivery(ownerScope, reopenedId)).toBeNull();
+
+      const resetLink = await snapshot() as { inviteId: string; token: string; revision: number };
+      expect(resetLink).toMatchObject({ maxUses: 2 });
+      const closeId = randomUUID();
+      const stableClosed = await mutate(closeId, "CLOSE", resetLink.inviteId);
+      expect(stableClosed).toMatchObject({ operationId: closeId, outcome: "GENERAL_INVITE_CLOSED" });
+      expect(await mutate(closeId, "CLOSE", resetLink.inviteId)).toEqual(stableClosed);
+      expect(await snapshot()).not.toHaveProperty("token");
+      expect(await snapshot()).toMatchObject({ status: "CLOSED", revision: resetLink.revision + 2 });
+
+      await admin();
+      await expect(db.exec(stableRollback)).rejects.toThrow("GENERAL_STABLE_INVITE_FORWARD_REPAIR_REQUIRED");
+      await db.exec("ROLLBACK");
+
+      // The original legacy signed result is still intact and inaccessible after its own exhaustion.
+      expect(await issuer.recover(ownerScope, input.operationId)).toEqual({ status: "FOUND", receipt: issuedReceipt });
+      expect(await issuer.delivery(ownerScope, input.operationId)).toBeNull();
+
     } finally {
       await f.db.close();
     }

@@ -58,6 +58,10 @@ import {
   assertAccountRequestContext,
 } from "../auth/accountRequestContext";
 
+import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
+import { createTripInvitationSharingCache } from "../repositories/tripInvitationSharingCache";
+import { refreshTripInvitation } from "./tripInvitationReadback";
+
 const coldReadbackSeen = new Set<string>();
 // Host installs this single wake beside existing queue notifications. Default is CLOSED.
 export function createNativeNormalTripSyncRunner(
@@ -84,6 +88,14 @@ export function createNativeNormalTripSyncRunner(
     await assertAccountRequestContext(account, requireActiveUserId);
     const repository = await readLocalTripRepository();
     await assertAccountRequestContext(account, requireActiveUserId);
+    const invitationCache = createTripInvitationSharingCache(database, requireActiveUserId);
+    const invitePort = createGeneralInviteRepository(requireActiveUserId);
+    void invitationCache.openTrips(account).then(async tripIds => {
+      for (const tripId of tripIds) {
+        if (!enabled()) break;
+        await refreshTripInvitation(invitationCache, invitePort.current, { ...account, tripId });
+      }
+    }).catch(() => { /* Optional readback cannot block the normal trip queue. */ });
     const core = createTripCoreV2Repository(
       database,
       requireActiveUserId,

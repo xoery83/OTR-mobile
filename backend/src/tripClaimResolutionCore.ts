@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
-  generalInviteLifecycleSchema, generalInviteLifecycleReceiptForOriginal, generalInviteRecoverySchema,
+  generalInviteIssueSchema, generalInviteReceiptForOriginal, generalInviteLifecycleSchema,
+  generalInviteLifecycleReceiptForOriginal, generalInviteRecoverySchema,
 } from "../../src/data/api/generalInviteContracts";
 import { z } from "zod";
+import { tripInvitationSnapshot } from "../../src/domain/auth/tripInvitationSnapshot";
 import { coreText, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   claimResolutionCommandSchema, claimResolutionScopeSchema, claimRequestSnapshotSchema,
@@ -353,33 +355,46 @@ export async function readClaimResolutionPendingRequestsOnTransaction(
   return value;
 }
 
-const generalInviteReceiptSchema = z.strictObject({ receiptVersion: z.literal(3), operationId: coreUuid,
-  actorAccountId: coreUuid, tripId: coreUuid, inviteId: coreUuid, intentDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  sourceFingerprint: z.string().regex(/^[a-f0-9]{64}$/), purpose: z.literal("PERSON_CLAIM"), outcome: z.literal("GENERAL_INVITE_ISSUED"),
-  expiresAt: z.iso.datetime({ offset: true }), maxUses: z.number().int().min(1).max(2147483647).nullable(), acceptedAt: z.iso.datetime({ offset: true }) });
-
 export async function issueClaimGeneralInviteOnTransaction(tx: ClaimResolutionTransaction, scopeInput: unknown, input: unknown) {
-  const scope = claimResolutionScopeSchema.parse(scopeInput), uuid = claimResolutionScopeSchema.shape.tripId;
-  const body = z.strictObject({ operationId: uuid, expiresAt: z.iso.datetime({ offset: true }).nullable(), maxUses: z.number().int().min(1).max(2147483647).nullable() }).parse(input);
+  const scope = claimResolutionScopeSchema.parse(scopeInput);
+  const body = generalInviteIssueSchema.parse(input);
+  const stable = body.lifetime === "TRIP";
   const rows = (await tx.lease.query(
-    "SELECT public.trip_claim_general_invite_issue($1::uuid,$2::uuid,$3::uuid,$4::timestamptz,$5::integer) AS result",
-    [scope.actorAccountId, scope.tripId, body.operationId, body.expiresAt, body.maxUses],
+    stable
+      ? "SELECT public.trip_claim_stable_invite_mutate($1::uuid,$2::uuid,$3::uuid,'OPEN',$4::uuid,$5::integer) AS result"
+      : "SELECT public.trip_claim_general_invite_issue($1::uuid,$2::uuid,$3::uuid,$4::timestamptz,$5::integer) AS result",
+    [scope.actorAccountId, scope.tripId, body.operationId, stable ? body.expectedInviteId : body.expiresAt, body.maxUses],
   )).rows;
   if (rows.length !== 1 || !("result" in rows[0])) throw Error("GENERAL_INVITE_RECEIPT_UNAVAILABLE");
-  const receipt = generalInviteReceiptSchema.parse(rows[0].result);
-  if (receipt.operationId !== body.operationId || receipt.actorAccountId !== scope.actorAccountId || receipt.tripId !== scope.tripId || receipt.maxUses !== body.maxUses ||
-    (body.expiresAt !== null && Date.parse(receipt.expiresAt) !== Date.parse(body.expiresAt))) throw Error("GENERAL_INVITE_RECEIPT_BINDING");
-  return receipt;
+  return generalInviteReceiptForOriginal(scope, body, rows[0].result);
+}
+
+export async function readStableTripInvitationOnTransaction(tx: ClaimResolutionTransaction, scopeInput: unknown) {
+  const scope = claimResolutionScopeSchema.parse(scopeInput);
+  const rows = (await tx.lease.query(
+    "SELECT public.trip_claim_stable_invite_snapshot($1::uuid,$2::uuid) AS result",
+    [scope.actorAccountId, scope.tripId],
+  )).rows;
+  if (rows.length !== 1 || !("result" in rows[0])) throw Error("STABLE_INVITE_SNAPSHOT_UNAVAILABLE");
+  const value = tripInvitationSnapshot.nullable().parse(rows[0].result);
+  if (value && (value.accountId !== scope.actorAccountId || value.tripId !== scope.tripId))
+    throw Error("STABLE_INVITE_SNAPSHOT_SCOPE_MISMATCH");
+  return value;
 }
 
 export async function manageClaimGeneralInviteOnTransaction(tx: ClaimResolutionTransaction, scopeInput: unknown, input: unknown) {
   const scope = claimResolutionScopeSchema.parse(scopeInput);
   const command = generalInviteLifecycleSchema.parse(input);
-  const rows = (await tx.lease.query(
+  const base = [scope.actorAccountId, scope.tripId, command.operationId];
+  const rows = (await (command.lifetime === "TRIP" ? tx.lease.query(
+    "SELECT public.trip_claim_stable_invite_mutate($1::uuid,$2::uuid,$3::uuid,$4::text,$5::uuid,$6::integer) AS result",
+    [...base, command.kind === "ROTATE" ? "RESET" : "CLOSE", command.inviteId,
+      command.kind === "ROTATE" ? command.maxUses : null],
+  ) : tx.lease.query(
     "SELECT public.trip_claim_general_invite_lifecycle($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::timestamptz,$7::integer) AS result",
-    [scope.actorAccountId, scope.tripId, command.operationId, command.inviteId, command.kind,
+    [...base, command.inviteId, command.kind,
       command.kind === "ROTATE" ? command.expiresAt : null, command.kind === "ROTATE" ? command.maxUses : null],
-  )).rows;
+  ))).rows;
   if (rows.length !== 1 || !("result" in rows[0])) throw Error("GENERAL_INVITE_LIFECYCLE_UNAVAILABLE");
   return generalInviteLifecycleReceiptForOriginal(scope, command, rows[0].result);
 }

@@ -1,16 +1,23 @@
 import { z } from "zod";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
+import type { TripInvitationSnapshot } from "./tripInvitationSnapshot";
 import type { ClaimResolutionScope } from "./claimResolutionContracts";
 
 const time = z.iso.datetime({ offset: true });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const generalInviteIssueSchema = z.strictObject({
+const issueFields = z.strictObject({
   operationId: coreUuid, expiresAt: time.nullable(), maxUses: z.number().int().min(1).max(2147483647).nullable(),
+  lifetime: z.literal("TRIP").optional(),
 });
+export const generalInviteIssueSchema = issueFields.extend({
+  expectedInviteId: coreUuid.nullable().optional(),
+}).refine(value => value.lifetime === "TRIP"
+  ? value.expiresAt === null && value.expectedInviteId !== undefined
+  : value.expectedInviteId === undefined);
 export const generalInviteReceiptSchema = z.strictObject({
   receiptVersion: z.literal(3), operationId: coreUuid, actorAccountId: coreUuid, tripId: coreUuid, inviteId: coreUuid,
   intentDigest: digest, sourceFingerprint: digest, purpose: z.literal("PERSON_CLAIM"), outcome: z.literal("GENERAL_INVITE_ISSUED"),
-  expiresAt: time, maxUses: generalInviteIssueSchema.shape.maxUses, acceptedAt: time,
+  expiresAt: time, maxUses: issueFields.shape.maxUses, acceptedAt: time,
 });
 export const generalInviteResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("RECORDED"), receipt: generalInviteReceiptSchema }),
@@ -18,8 +25,9 @@ export const generalInviteResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("CLOSED") }), z.strictObject({ status: z.literal("UNAVAILABLE") }),
 ]);
 export const generalInviteLifecycleSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("CLOSE"), operationId: coreUuid, inviteId: coreUuid }),
-  generalInviteIssueSchema.extend({ kind: z.literal("ROTATE"), inviteId: coreUuid }),
+  z.strictObject({ kind: z.literal("CLOSE"), operationId: coreUuid, inviteId: coreUuid, lifetime: issueFields.shape.lifetime }),
+  issueFields.extend({ kind: z.literal("ROTATE"), inviteId: coreUuid })
+    .refine(value => value.lifetime !== "TRIP" || value.expiresAt === null),
 ]);
 const lifecycleBase = generalInviteReceiptSchema.omit({ outcome: true, expiresAt: true, maxUses: true });
 const closedReceipt = lifecycleBase.extend({ outcome: z.literal("GENERAL_INVITE_CLOSED") });
@@ -84,5 +92,6 @@ export interface GeneralInviteAuthority {
   issue(scope: ClaimResolutionScope, input: GeneralInviteIssue): Promise<z.infer<typeof generalInviteResultSchema>>;
   lifecycle?(scope: ClaimResolutionScope, input: GeneralInviteLifecycle): Promise<z.infer<typeof generalInviteLifecycleResultSchema>>;
   recover(scope: ClaimResolutionScope, operationId: string): Promise<z.infer<typeof generalInviteRecoverySchema>>;
+  current?(scope: ClaimResolutionScope): Promise<TripInvitationSnapshot | null>;
   delivery(scope: ClaimResolutionScope, operationId: string): Promise<z.infer<typeof generalInviteDeliverySchema> | null>;
 }

@@ -5,6 +5,7 @@ import { assertAccountRequestContext, type AccountRequestContext } from "@/data/
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
   generalInviteReceiptForOriginal, generalInviteLifecycleSchema, generalInviteLifecycleResultSchema,
   generalInviteCommandSchema, generalInviteOperationReceiptForOriginal, type GeneralInviteCommand, type GeneralInviteIssue, type GeneralInviteLifecycle } from "@/data/api/generalInviteContracts";
+import { tripInvitationSnapshot } from "@/domain/auth/tripInvitationSnapshot";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 
 export function isRetryableGeneralInviteDeliveryError(error: unknown) {
@@ -63,6 +64,14 @@ export function createGeneralInviteRepository(account: () => Promise<string>,
       return { ...value, receipt: generalInviteOperationReceiptForOriginal(
         { actorAccountId: context.accountId, tripId: context.tripId }, original, value.receipt,
       ) };
+    },
+    async current(contextInput: AccountRequestContext) {
+      const { context, client, path } = await scoped(contextInput);
+      const value = await client.get(`${path}/delivery`, tripInvitationSnapshot.nullable());
+      await assertAccountRequestContext(context, account);
+      if (value && (value.accountId !== context.accountId || value.tripId !== context.tripId))
+        throw Error("STABLE_INVITE_SNAPSHOT_SCOPE_MISMATCH");
+      return value;
     },
     // Sensitive token is transient for explicit Native Share only; no receipt/checkpoint caching.
     async delivery(contextInput: AccountRequestContext, input: GeneralInviteIssue, receipt: unknown) {

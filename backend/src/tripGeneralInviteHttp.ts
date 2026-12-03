@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tripInvitationSnapshot } from "../../src/domain/auth/tripInvitationSnapshot";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { createRequestBoundary, readBoundedJson } from "../../src/data/api/requestBoundary";
 import { generalInviteIssueSchema, generalInviteResultSchema, generalInviteRecoverySchema, generalInviteDeliverySchema,
@@ -10,7 +11,7 @@ const response = (status: number, body: unknown) => Response.json(body, { status
 const failure = (status: number, code: string) => response(status, { error: { code } });
 
 export type GeneralInviteLog = {
-  action: "ISSUE" | "CLOSE" | "ROTATE" | "recovery" | "delivery";
+  action: "ISSUE" | "CLOSE" | "ROTATE" | "recovery" | "delivery" | "current";
   failure?: "unclassified" | "schema" | "55P03" | "57014" | "40P01";
 };
 
@@ -23,6 +24,22 @@ export async function tripGeneralInviteBoundary(
   const url = new URL(request.url), path = /^\/v2\/trips\/([^/]+)\/general-invite-operations(?:\/(recovery|delivery))?$/.exec(url.pathname);
   const trip = coreUuid.safeParse(path?.[1]);
   if (!path || !trip.success || url.search) return failure(400, "GENERAL_INVITE_INVALID");
+  if (request.method === "GET" && path[2] === "delivery") {
+    if (!authority?.current) return failure(405, "METHOD_NOT_ALLOWED");
+    try {
+      const value = tripInvitationSnapshot.nullable().parse(
+        await authority.current({ actorAccountId: user.id, tripId: trip.data }),
+      );
+      if (request.signal.aborted || (value && (value.accountId !== user.id || value.tripId !== trip.data)))
+        return failure(503, "STABLE_INVITE_UNAVAILABLE");
+      return response(200, value);
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      return code === "42501" ? failure(403, "STABLE_INVITE_FORBIDDEN") : failure(503, "STABLE_INVITE_UNAVAILABLE");
+    } finally {
+      observe?.({ action: "current" });
+    }
+  }
   if (request.method !== "POST") return failure(405, "METHOD_NOT_ALLOWED");
   if (!authority) return path[2] === "delivery" ? failure(503, "GENERAL_INVITE_CLOSED") : response(503, { status: "CLOSED" });
   const scope = { actorAccountId: user.id, tripId: trip.data };
