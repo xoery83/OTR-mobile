@@ -873,8 +873,19 @@ function createCorePgStorageOnLease(
             }
             if (!manualCreate) throw new Error("MANUAL_FLIGHT_CREATE_RECEIPT_REQUIRED");
           }
-          await lease.query(
-            "SELECT set_config('otr.core.command',$1,true),set_config('otr.core.family',$2,true),set_config('otr.core.admission',$3,true),set_config('otr.core.target_item',$4,true),set_config('otr.core.operation',$5,true),set_config('otr.core.source_intent',$6,true),set_config('otr.core.p2_field_patch',$7,true)",
+          const commandContext = `SELECT set_config('otr.core.command',$1,true),
+            set_config('otr.core.family',$2,true),set_config('otr.core.admission',$3,true),
+            set_config('otr.core.target_item',$4,true) AS item,
+            set_config('otr.core.operation',$5,true),set_config('otr.core.source_intent',$6,true),
+            set_config('otr.core.p2_field_patch',$7,true)`;
+          const lockItem = normal && gateMode?.betaLifecycle && !localMetadata && !documentLink;
+          // The owning function verifies the scoped GUCs and locks the row itself.
+          const eligibility = await lease.query(
+            lockItem
+              ? `WITH command_context AS MATERIALIZED (${commandContext})
+                 SELECT public.trip_core_lock_item_manage($8::uuid,$9::uuid,item::uuid) AS trip_core_lock_item_manage
+                 FROM command_context`
+              : commandContext,
             [
               command.command,
               finiteFamily,
@@ -883,21 +894,17 @@ function createCorePgStorageOnLease(
               command.operationId,
               command.admission.sourceIntentId ?? "",
               ordinaryFlightPatch ? "1" : "",
+              ...(lockItem ? [actor.accountId, actor.tripId] : []),
             ],
           );
-          if (normal && gateMode?.betaLifecycle && !localMetadata && !documentLink) {
-            const eligibility = await lease.query(
-              "SELECT public.trip_core_lock_item_manage($1::uuid,$2::uuid,$3::uuid)",
-              [actor.accountId, actor.tripId, itemId],
-            );
-            if (
-              command.command === "SET_AUTHORED_FLIGHT_DETAILS" &&
-              eligibility.rows[0]?.trip_core_lock_item_manage !== true
-            )
-              throw new Error(ordinaryFlightPatch
-                ? "MANUAL_FLIGHT_EDIT_UNAVAILABLE"
-                : "MANUAL_FLIGHT_CREATE_RECEIPT_REQUIRED");
-          }
+          if (
+            lockItem &&
+            command.command === "SET_AUTHORED_FLIGHT_DETAILS" &&
+            eligibility.rows[0]?.trip_core_lock_item_manage !== true
+          )
+            throw new Error(ordinaryFlightPatch
+              ? "MANUAL_FLIGHT_EDIT_UNAVAILABLE"
+              : "MANUAL_FLIGHT_CREATE_RECEIPT_REQUIRED");
           if (collision) throw new Error("REVISION_CONFLICT");
           if (command.command === "SET_ORDINARY_ORDER") {
             const bindings = (
