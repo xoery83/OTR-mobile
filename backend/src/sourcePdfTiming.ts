@@ -9,6 +9,13 @@ type Phase = {
   errorCodes?: Record<string, number>;
 };
 type RemoteSample = { operation: string; elapsedMs: number };
+type CoreLeaseWait = {
+  waitMs: number;
+  waitersAhead: number;
+  holderRequestId: string;
+  holderAction: string;
+  holderPhase: string;
+};
 const pgCommandPhases = new Set([
   "pg_sql_setup",
   "pg_sql_end",
@@ -62,6 +69,7 @@ const timing = new AsyncLocalStorage<{
   phases: Map<string, Phase>;
   pgCommandsByStage: Record<string, number>;
   slowestRemote: RemoteSample[];
+  coreLeaseWait?: CoreLeaseWait;
 }>();
 
 // Server-generated correlation only; never copy caller identifiers or request values.
@@ -74,6 +82,13 @@ export function sourcePdfRequestDiagnostic() {
 
 export function sourcePdfTimingStart() {
   return timing.getStore() ? performance.now() : undefined;
+}
+
+export function recordCoreLeaseWait(sample: CoreLeaseWait) {
+  const active = timing.getStore();
+  if (active?.action === "core-command" && sample.waitMs > (active.coreLeaseWait?.waitMs ?? 0)) {
+    active.coreLeaseWait = sample;
+  }
 }
 
 export function recordSourcePdfTiming(
@@ -246,6 +261,7 @@ export async function runSourcePdfTimings<T>(
               status,
               totalMs: Math.round(performance.now() - start),
               phases,
+              coreLeaseWait: active.coreLeaseWait,
               ...(action === "start-resume" ||
               action === "material-intake" ||
               action === "run-wake"

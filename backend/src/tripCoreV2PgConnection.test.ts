@@ -903,3 +903,45 @@ it("reports the actual held request across another request's saturated lease que
     await expect(runSourcePdfTimings(waiterId, "core-capabilities", () => connection.withLease(async () => {}))).rejects.toMatchObject({ message: "CORE_CONNECTION_BUSY", coreLeaseDiagnostic: { holderRequestId, holderAction: "core-command", holderPhase: "APPLICATION", waiterCount: 4 } });
   } finally { release(); await first; await queued; await connection.close(); log.mockRestore(); }
 });
+
+it("attributes a successful Core command wait to the holder at enqueue", async () => {
+  vi.useFakeTimers();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const connection = createCorePgConnection(config);
+  const holderRequestId = randomUUID(), commandRequestId = randomUUID();
+  let release!: () => void, started!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const work = async (lease: Parameters<Parameters<typeof connection.withLease>[0]>[0]) => {
+    await lease.query("BEGIN");
+    await lease.query("COMMIT");
+  };
+  const holder = runSourcePdfTimings(holderRequestId, "core-read", () => connection.withLease(async lease => {
+    await lease.query("BEGIN");
+    started();
+    await held;
+    await lease.query("COMMIT");
+  }));
+  await ready;
+  const earlier = connection.withLease(work);
+  const command = runSourcePdfTimings(commandRequestId, "core-command", async () => {
+    await connection.withLease(work);
+    return new Response(null, { status: 200 });
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(4000);
+    release();
+    expect((await command).status).toBe(200);
+    const rows = log.mock.calls.map(([entry]) => JSON.parse(String(entry)));
+    expect(rows.find(row => row.requestId === commandRequestId)?.coreLeaseWait).toEqual({
+      waitMs: 4000, waitersAhead: 1, holderRequestId, holderAction: "core-read", holderPhase: "APPLICATION",
+    });
+    expect(rows.find(row => row.requestId === holderRequestId)?.coreLeaseWait).toBeUndefined();
+  } finally {
+    release();
+    await Promise.allSettled([holder, earlier, command]);
+    await connection.close();
+    log.mockRestore();
+    vi.useRealTimers();
+  }
+});
