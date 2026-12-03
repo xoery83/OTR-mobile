@@ -420,10 +420,10 @@ export function withCorePgStorageTransaction<T>(
       },
     };
     try {
-      await lease.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+      // A later SET may fail after BEGIN has reached PostgreSQL.
       began = true;
       await lease.query(
-        "SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
+        "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
       );
       await assertCorePgPrincipal(lease);
       const result = await work(Object.freeze({ storage, lease: scopedLease }));
@@ -523,15 +523,20 @@ function createCorePgStorageOnLease(
       coreUuid.parse(scope.actorAccountId);
       coreUuid.parse(scope.tripId);
       coreUuid.parse(scope.operationId);
-      await assertCorePgPrincipal(lease);
-      await lease.query(
-        "SELECT set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),set_config('otr.core.operation',$3,true)",
-        [scope.actorAccountId, scope.tripId, scope.operationId],
-      );
-      if (gateMode?.sustainedDev && scope.manualCompatibility)
-        await lease.query("SELECT set_config('otr.core.manual_compat',$1,true)", [
-          scope.manualCompatibility,
-        ]);
+      const identity = (
+        await lease.query(
+          `SELECT session_user AS principal,current_user AS role,
+            set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),set_config('otr.core.operation',$3,true),
+            CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.manual_compat',$4,true) END
+            WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
+          [scope.actorAccountId, scope.tripId, scope.operationId,
+            (gateMode?.sustainedDev && scope.manualCompatibility) || null],
+        )
+      ).rows[0];
+      if (
+        identity?.principal !== "otr_trip_core_v2_gateway" ||
+        identity.role !== "otr_trip_core_v2_gateway"
+      ) throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
       const finiteScope = async () => {
         const allowed = (
           await lease.query(
@@ -1132,8 +1137,14 @@ function createCorePgStorageOnLease(
           ]);
           if (mutation) await persist(lease, locked!, mutation);
           const id = randomUUID();
+          const insertReceipt =
+            "INSERT INTO public.trip_core_command_receipts(id,trip_id,actor_account_id,operation_id,intent_version,command_version,receipt_version,intent_sha256,canonical_intent_text,receipt_sha256,body,outcome,committed_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,2,2,2,$5,$6,$7,$8::jsonb,$9,$10::timestamptz)";
           await lease.query(
-            "INSERT INTO public.trip_core_command_receipts(id,trip_id,actor_account_id,operation_id,intent_version,command_version,receipt_version,intent_sha256,canonical_intent_text,receipt_sha256,body,outcome,committed_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,2,2,2,$5,$6,$7,$8::jsonb,$9,$10::timestamptz)",
+            mutation
+              ? `WITH receipt AS (${insertReceipt} RETURNING trip_id)
+                 INSERT INTO public.trip_core_read_state(trip_id) SELECT trip_id FROM receipt
+                 ON CONFLICT(trip_id) DO UPDATE SET revision=trip_core_read_state.revision+1`
+              : insertReceipt,
             [
               id,
               actor.tripId,
@@ -1147,11 +1158,6 @@ function createCorePgStorageOnLease(
               receipt.committedAt,
             ],
           );
-          if (mutation)
-            await lease.query(
-              "INSERT INTO public.trip_core_read_state(trip_id) VALUES($1::uuid) ON CONFLICT(trip_id) DO UPDATE SET revision=trip_core_read_state.revision+1",
-              [actor.tripId],
-            );
           await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
           if (mutation) locked = mutation.graph;
           return id;
