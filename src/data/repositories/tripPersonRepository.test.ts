@@ -489,11 +489,11 @@ describe("canonical Trip Person read boundary", () => {
       { id: memberB, displayName: "Second traveler" },
     ]));
     sqlite.prepare("UPDATE ledger_members SET status='local' WHERE journey_id=?").run(tripA);
-    const insert = sqlite.prepare(`INSERT INTO sync_operations(id,owner_user_id,trip_id,entity_type,
+    const insert = () => sqlite.prepare(`INSERT INTO sync_operations(id,owner_user_id,trip_id,entity_type,
       entity_id,operation_type,idempotency_key,payload_json,status,created_at,updated_at,dependency_operation_id)
       VALUES (?,?,?,'TRIP_PERSON',?,'TRIP_PERSON_CLOUD_CREATE',?,'{}',?,?,?,?)`);
-    insert.run("first", userA, tripA, memberA, "first", "RETRYABLE", now, now, null);
-    insert.run("second", userA, tripA, memberB, "second", "DEPENDENCY_BLOCKED", now, now, "first");
+    insert().run("first", userA, tripA, memberA, "first", "RETRYABLE", now, now, null);
+    insert().run("second", userA, tripA, memberB, "second", "DEPENDENCY_BLOCKED", now, now, "first");
     expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_PENDING", "LOCAL_PENDING"]);
 
     sqlite.prepare("UPDATE sync_operations SET status='CONFLICT' WHERE id='first'").run();
@@ -504,6 +504,16 @@ describe("canonical Trip Person read boundary", () => {
       .toEqual([memberA, memberB]);
     const repo = createTripPersonRepository(database, activeUser);
     expect(await repo.listLocalPendingPersonIds(tripA, { ignoreTerminal: true })).toEqual([]);
+
+    insert().run("replacement", userA, tripA, memberA, "replacement", "PENDING", now, now, null);
+    expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_PENDING", "LOCAL_SYNC_BLOCKED"]);
+    expect(await repo.listLocalPendingPersonIds(tripA, { ignoreTerminal: true })).toEqual([memberA]);
+    sqlite.prepare("DELETE FROM sync_operations WHERE id=?").run("replacement");
+    insert().run("older-local", userA, tripA, memberA, "older-local", "COMPLETED", now, now, null);
+    expect((await read(tripA)).map(p => p.localState)).toEqual(["LOCAL_SYNC_BLOCKED", "LOCAL_SYNC_BLOCKED"]);
+    expect(await repo.listLocalPendingPersonIds(tripA, { ignoreTerminal: true })).toEqual([]);
+    sqlite.prepare("DELETE FROM sync_operations WHERE id=?").run("older-local");
+
 
     sqlite.prepare("UPDATE sync_operations SET owner_user_id=? WHERE id='first'").run(userB);
     expect((await read(tripA)).map(p => p.localState)).toEqual([undefined, "LOCAL_PENDING"]);
