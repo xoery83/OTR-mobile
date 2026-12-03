@@ -2,8 +2,120 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
+import { commandDigest } from "./externalIntegrationPersistence";
 
 const fixture = process.env.OTR_R22_PGLITE_ENTRY;
+
+it.skipIf(!fixture)("accepts revision zero only for the bound ordinary Universal reserve command", async () => {
+  const { PGlite } = await import(pathToFileURL(fixture!).href);
+  const db = new PGlite();
+  const [source, patch] = await Promise.all([
+    readFile(new URL("../../supabase/migrations/20261006000100_external_integration_persistence.sql", import.meta.url), "utf8"),
+    readFile(new URL("../sql/dev-v3-account-budget/ordinary-grant-revision.sql", import.meta.url), "utf8"),
+  ]);
+  const declaration = (name: string) => {
+    const sql = source.match(new RegExp(`^create function public\\.${name}\\([\\s\\S]*?\\$\\$;`, "im"))?.[0];
+    if (!sql) throw Error("FIXTURE_FUNCTION_MISSING " + name);
+    return sql;
+  };
+  const gateway = "otr_external_integration_call_gateway";
+  const [actor, trip, otherTrip] = Array.from({ length: 3 }, randomUUID);
+  const call = (options: {
+    revision?: number | string;
+    principal?: string;
+    kind?: string;
+    taskClass?: string;
+    boundTrip?: string;
+    costGuard?: string;
+    publicationFence?: number;
+  } = {}) => db.transaction(async (tx: typeof db) => {
+    const principal = options.principal ?? gateway;
+    const kind = options.kind ?? "flight_activation_reserve_call";
+    const body = {
+      version: 1,
+      environment: "DEV",
+      account_id: actor,
+      request_id: randomUUID(),
+      grant_revision: options.revision ?? 0,
+      publication_fence: options.publicationFence ?? 1,
+      row: { trip_id: trip, task_class: options.taskClass ?? "UNIVERSAL_IMPORT_V1" },
+    };
+    const requestSha = commandDigest(body);
+    const context = {
+      version: 1,
+      principal_kind: "TRUSTED_WORKLOAD",
+      verified_actor_id: actor,
+      verified_account_id: actor,
+      verified_client_identity: null,
+      verified_external_subject: null,
+      verified_environment: "DEV",
+      auth_source: "SUPABASE_DEV_USER",
+      auth_config_version: 1,
+      auth_session_reference: "vault:isolated-fixture",
+      verified_at: new Date(Date.now() - 1000).toISOString(),
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      revoked: false,
+      request_id: body.request_id,
+      request_sha256: requestSha,
+      gateway_identity: principal,
+      command_kind: kind,
+    };
+    await tx.exec(`SET LOCAL SESSION AUTHORIZATION ${principal}`);
+    await tx.query("SELECT set_config('otr.universal_v3_account_scope',$1,true),set_config('otr.ai_cost_guard',$2,true)",
+      [`${actor}/${options.boundTrip ?? trip}`, options.costGuard ?? "on"]);
+    return tx.query("SELECT public.cp14_context($1::jsonb,$2::jsonb,$3,array[$4::text],null)", [
+      JSON.stringify(context), JSON.stringify({ ...body, request_sha256: requestSha }), kind, principal,
+    ]);
+  }).finally(() => db.exec("SET SESSION AUTHORIZATION postgres"));
+  const snapshot = async () => (await db.query(`SELECT oid::int,proowner::int,proacl::text,proconfig::text,
+    pg_get_functiondef(oid) AS definition FROM pg_proc
+    WHERE oid='public.cp14_context(jsonb,jsonb,text,text[],text)'::regprocedure`)).rows[0];
+  const install = (hash: string) => db.transaction(async (tx: typeof db) => {
+    await tx.query("SELECT set_config('otr.maintenance.v3_grant_context_preimage',$1,true)", [hash]);
+    await tx.exec(patch);
+  });
+  try {
+    await db.exec(`
+      CREATE ROLE ${gateway};
+      GRANT USAGE ON SCHEMA public TO ${gateway};
+      CREATE TABLE public.external_integration_admin_grants(actor_id uuid,environment text,permission text,revoked_at timestamptz,expires_at timestamptz);
+      GRANT SELECT ON public.external_integration_admin_grants TO ${gateway};
+      CREATE FUNCTION public.cp14_bind_request(jsonb,jsonb) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+      ${declaration("cp14_keys")}
+      ${declaration("cp14_canonical")}
+      CREATE FUNCTION public.cp14_hash(jsonb) RETURNS text LANGUAGE sql AS $$
+        SELECT encode(sha256(convert_to(public.cp14_canonical($1),'UTF8')),'hex')
+      $$;
+      ${declaration("cp14_context")}
+      REVOKE ALL ON FUNCTION public.cp14_context(jsonb,jsonb,text,text[],text) FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION public.cp14_context(jsonb,jsonb,text,text[],text) TO ${gateway};
+    `);
+    const before = await snapshot();
+    await expect(call()).rejects.toThrow("CP14_INVALID_COMMAND");
+    await call({ revision: 1 });
+    await expect(install("stale")).rejects.toThrow("V3_GRANT_CONTEXT_PREIMAGE_DRIFT");
+    expect(await snapshot()).toEqual(before);
+    await install(createHash("sha256").update(before.definition).digest("hex"));
+    const { definition, ...after } = await snapshot();
+    expect({ ...after, definition: before.definition }).toEqual(before);
+    await call();
+    await call({ revision: 1 });
+    for (const options of [
+      { kind: "external_integration_mark_dispatch" },
+      { taskClass: "FLIGHT_IMPORT_V1" },
+      { costGuard: "off" },
+      { principal: "postgres" },
+      { boundTrip: otherTrip },
+      { publicationFence: 0 },
+      { revision: "0" },
+      { revision: -1 },
+    ]) {
+      await expect(call(options)).rejects.toThrow();
+    }
+  } finally {
+    await db.close();
+  }
+}, 20000);
 
 it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract on isolated PostgreSQL", async () => {
   const { PGlite } = await import(pathToFileURL(fixture!).href);

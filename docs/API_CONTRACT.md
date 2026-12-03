@@ -91,6 +91,11 @@ and model-task ledger. Recovery reads original Tasks and receipts even after
 closing admission. After a default hold exists, restore compatible readers
 and keep the additive CP15 compatibility change; never delete ledger history.
 
+The protected reserve command accepts revision zero only from the metered
+Universal Import call gateway with its verified Account and Trip binding.
+The existing reserve transaction checks the active scope, Trip authorization,
+and budget before creating a hold. Other commands retain positive revisions.
+
 ## Unified Import structured output — Owner-approved implementation target
 
 Universal and FORM_ASSIST share their provider output and backend validation.
