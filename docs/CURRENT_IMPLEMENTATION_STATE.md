@@ -1,31 +1,16 @@
 ## Native Beta checkpoint · 3 December 2026 NZDT
 
-- Stable Trip invitations are on Main and Shared DEV. The simulator verified the original cached link after cold launch, PNG in Photos, and formal replacement and close receipts. Both physical QA devices read back Build 802. On iPad the XCTest runner timed out while enabling automation mode before it reached the Trip. Full physical offline recovery and concurrent changes remain open.
-- Current managers can use the same close and reset contract with the original expected invitation ID. The candidate management read returns account-scoped metadata without the issuer’s token. The earlier client retains the previous response. This SQL/Runtime follow-up requires independent review and an installed Shared DEV readback.
-- The Shared DEV DeepSeek read returned only provider/schema v1 and inactive expired scope revision 30. The reviewed structured Provider v2 configuration is pending deployment. Keep original UNKNOWN Task and receipt identity.
+- **Delivery.** Verified Main `604c088a` includes stable Trip invitation management and the relative Import HTTP fixture fix. Shared DEV runs the invitation update with its original role permissions. Both physical QA devices read back Build 803. A wired iPad launch succeeded. The iPad automation session previously timed out before the Trip opened. Full physical offline recovery and concurrent changes stay open.
+- **R05.** Build 705 ordinary mixed Guest adoption has the original PUBLISHED receipt, authorized target readback and Native cold reopen. The separate synthetic Build 691 operation still has one exact sealed stage, its matching grant and zero terminal receipt or evidence. The latest read also found no target Profile, Trip or Core state. Preserve the original UNKNOWN, staged bytes and identity for receipt-only recovery.
+- **R03/R07/R08.** In the original authorized fixture, the recipient Claim and Owner Confirm, positive recipient cold read, delegated Organizer Person addition and Owner demotion and revocation each have scoped evidence. After demotion the recipient still read the Trip and the delegated write was rejected with zero created Person. The original revoked account cold startup hid cached Trip content and Quick Add in the Build 790 regression. The historical 503 log entries still lack an exact client request binding. The separate older Organizer decision UNKNOWN stays scoped to its original operation.
+- **R13–R15 and R10/N25.** Reuse the scoped R13 Rename and R14 Unlink receipts and Build 691 cold readback. R15 and R10/N25 remain closed.
+- **R22/R23.** Main passes 188 targeted tests. The exact Capture bundle cold-read version 1 and 2 Tasks while admission was closed in local SQLite. Shared DEV still has the v1 Provider registry and inactive expired scope revision 30. The approved structured Provider rollout awaits a renewed protected CONFIG and SECURITY operator window. Original UNKNOWN Tasks retain their operation and receipt identity. Beta and TestFlight remain NO GO.
 
-## Native sync validation · 3 December 2026 NZDT
+## Shared sync field validation · 3 December 2026 NZDT
 
-- On the registered Shared DEV test Trip, both Ledger Expense creates have
-  original receipts and one edit reached canonical revision 2. The installed
-  reader rejects the newer exact-key query, leaving the edit receipt unresolved.
-  The Native adapter can use the existing scoped read to verify a positive
-  receipt on an older server. An absent or uncertain older read cannot
-  authorize another write. The original edit still needs Native verification.
-
-- After a temporary Auth refresh failure, ordinary Shared DEV Trip work
-  keeps its existing queue wake while the device is online. Dispatch still
-  requires a current session. The read-side wake is limited to already
-  eligible local work and respects future queue deadlines. A registered
-  simulator creates and cold reopens a new Trip while its cached session is
-  offline. That operation remains unsent and awaits formal DEV acceptance.
-
-- Typed Ledger Expense conflict resolution reads the scoped exact-key
-  journal before POST. A confirmed original result installs the immutable
-  receipt without another write. An incomplete or inaccessible journal
-  remains pending. Only exact absence allows the unchanged request to run.
-  Deploy the additive Backend reader before installing the updated client.
-  Shared DEV receipt recovery remains to be verified.
+- The registered Shared DEV test Trip resumed its original Create. Twelve People completed with twelve original v2 receipts and an independent Core collection read. The original P1 text Import and local-only linked document were accepted and cold reopened. The P6 manual address label has the original APPLIED edit receipt and cold reopen.
+- Both Ledger Expense creates have original APPLIED receipts. The original Expense edit recovered via the older compatible scoped reader during its scheduled wake, with the same operation, key and canonical revision 2. Attempt count stayed at 6. Multi-person rapid edits and offline replay remain open. The additive exact-key Backend reader remains a separate deployment path.
+- Shared Trip wake preserves correctly scoped pending work after a temporary Auth refresh failure. An online dispatch still requires the current Account session. Fully offline creation and cold reopen have Native proof; two-device concurrent create and edit and eventual synchronization still require physical acceptance.
 
 - Existing server-created Trip metadata can keep editing its retained local
   draft while the previous edit is awaiting confirmation. A later edit uses
