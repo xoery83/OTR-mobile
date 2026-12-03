@@ -91,6 +91,10 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
     return () => { listener.remove(); retireQr(); };
   }, [retireQr]));
   useEffect(() => subscribeAccountGeneration(retireQr), [retireQr]);
+  useEffect(() => controller.subscribe(() => {
+    const phase = controller.getSnapshot().phase;
+    if (phase !== "BUSY" && phase !== "READY") retireQr();
+  }), [controller, retireQr]);
   useEffect(() => {
     if (!qr) return;
     const timer = setTimeout(retireQr,
