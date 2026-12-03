@@ -5,6 +5,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { TripMembersRoster } from "@/features/day-feed/TripMembersSheet";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
+import { useCachedTripInvitation } from "@/features/people/useCachedTripInvitation";
 import { TripMemberManagement } from "@/features/people/TripMemberManagement";
 import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
@@ -20,6 +21,7 @@ export default function TripMembersSheetIndex() {
   const { requestCloseWithAction, isExitPending } = useSheetMotion();
   const [managed, setManaged] = useState<{ invocation?: string; personId: string; displayName: string } | null>(null);
   const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
+  const cachedInvitation = useCachedTripInvitation(entry?.tripId);
   const managementEnabled = Boolean(entry?.tripId && entry.memberManagement);
   const managedPerson = managed?.invocation === invocation ? managed : null;
   useEffect(() => () => {
@@ -42,9 +44,9 @@ export default function TripMembersSheetIndex() {
           person={managedPerson} isCurrent={current}
           onClose={() => setManaged(null)} />
       ) : null}
-      {entry?.onInvitePerson ? (
+      {entry?.onInvitePerson || cachedInvitation ? (
         <UiFormRow label={t("people.tripLink.title")} value="" onPress={() => {
-          if (current() && read()?.onInvitePerson)
+          if (current() && (read()?.onInvitePerson || cachedInvitation))
             router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
         }} />
       ) : null}

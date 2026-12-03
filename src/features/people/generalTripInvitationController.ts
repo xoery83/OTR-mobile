@@ -168,6 +168,18 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     if (shareFailed && ready?.receipt.operationId === receipt.operationId) model.update({ shareFailed: true });
   }
 
+  async function presentCachedLink(isCurrent: () => boolean, present: PresentLink) {
+    const cacheGeneration = model.getSnapshot().cacheGeneration;
+    const local = await ports.stable?.read();
+    await model.guard();
+    if (local?.status === "OPEN" && local.url && isCurrent() &&
+        cacheGeneration === model.getSnapshot().cacheGeneration &&
+        (local.expiresAt === null || Date.parse(local.expiresAt) > Date.now()))
+      await present(local.url, local.expiresAt, {
+        inviteId: local.inviteId, issueOperationId: local.issueOperationId,
+      });
+  }
+
   async function dispatch(original: GeneralInviteCommand, isCurrent: () => boolean,
     openShareSheet?: PresentLink) {
     if (!isCurrent()) { await restore(); return; }
@@ -258,18 +270,19 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
         await restore();
       });
     },
+    previewCached(isCurrent: () => boolean, show: PresentLink) {
+      const canShow = () => {
+        const current = model.getSnapshot();
+        return current.phase === "READY" && current.cached && isCurrent();
+      };
+      if (canShow()) void presentCachedLink(canShow, show).catch(() => { /* Sheet or Account changed. */ });
+    },
     share(isCurrent: () => boolean, openShareSheet: PresentLink) {
       if (model.getSnapshot().phase !== "READY") return;
       if (stableSnapshot && ports.stable) {
         return run(async () => {
           try {
-            const cacheGeneration = model.getSnapshot().cacheGeneration;
-            const local = await ports.stable?.read();
-            await model.guard();
-            if (local?.status === "OPEN" && local.url && isCurrent() &&
-                cacheGeneration === model.getSnapshot().cacheGeneration &&
-                (local.expiresAt === null || Date.parse(local.expiresAt) > Date.now()))
-              await openShareSheet(local.url, local.expiresAt, { inviteId: local.inviteId, issueOperationId: local.issueOperationId });
+            await presentCachedLink(isCurrent, openShareSheet);
           } finally {
             await restore();
           }
