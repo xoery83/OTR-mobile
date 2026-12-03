@@ -52,7 +52,7 @@ type Row = {
   status?: string;
   claim_owner?: string | null;
   last_attempt_at?: string | null;
-  background_only?: 0 | 1;
+  pending_children_json?: string | null;
 };
 // Keep a rejected predecessor ahead of its dependents so one wake can recover the chain.
 export const serverParentQueueSql = `SELECT op.* FROM sync_operations op
@@ -389,13 +389,23 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       await assertAccountRequestContext(scope, deps.account);
       if (!deps.enabled()) throw Error("TRIP_SYNC_PORT_CLOSED");
     };
+    // Existing-Trip Person commands use the server-parent runner, even on a locally created Trip.
     const creates = await deps.database.getAllAsync<Row>(
-      `SELECT op.*, (op.status='COMPLETED' AND NOT EXISTS(
-         SELECT 1 FROM sync_operations child
+      `SELECT op.*, CASE WHEN op.status='COMPLETED' THEN (
+         SELECT json_group_array(CASE
+           WHEN child.entity_type='TRIP_PERSON' AND child.operation_type='TRIP_PERSON_CLOUD_CREATE'
+             AND typeof(child.id)='text' AND typeof(child.idempotency_key)='text'
+             AND typeof(child.entity_id)='text' AND typeof(child.trip_id)='text'
+             AND typeof(child.payload_json)='text'
+           THEN json_object('id',child.id,'idempotency_key',child.idempotency_key,
+             'entity_id',child.entity_id,'entity_type',child.entity_type,
+             'trip_id',child.trip_id,'operation_type',child.operation_type,'payload_json',child.payload_json)
+           ELSE NULL END)
+         FROM sync_operations child
          WHERE child.owner_user_id=op.owner_user_id AND child.trip_id=op.trip_id
            AND child.operation_type IN ('UPDATE_TRIP_METADATA','TRIP_METADATA_DEFERRED','TRIP_PERSON_CLOUD_CREATE','CORE_V2_COMMAND')
            AND child.status NOT IN ('COMPLETED','FAILED','CONFLICT')
-       )) AS background_only
+       ) END AS pending_children_json
        FROM local_trip_containers trip JOIN sync_operations op
        ON op.id=trip.create_operation_id AND op.owner_user_id=trip.account_id AND op.trip_id=trip.id
        WHERE trip.account_id=? AND trip.created_at>=? AND op.entity_type='TRIP' AND op.operation_type='CREATE_TRIP'
@@ -636,8 +646,20 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
         recordOperationFailure(row, error);
       }
     };
+    const idleRoots: Row[] = [];
     for (const row of creates) {
-      if (!row.background_only) await runLocalTrip(row);
+      const children = row.pending_children_json
+        ? JSON.parse(row.pending_children_json) as (Row | null)[]
+        : null;
+      if (children?.every((child) => {
+        if (!child || serverParentQueueKind(child) !== "person") return false;
+        const { version } = JSON.parse(child.payload_json);
+        return version === 2 || version === 3;
+      })) {
+        idleRoots.push(row);
+      } else {
+        await runLocalTrip(row);
+      }
     }
     // Reuse original explicit Metadata/Person operations without inventing local Create lineage.
     const parentRows = await deps.database.getAllAsync<Row>(
@@ -767,8 +789,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
       }
     }
     // Let the next scheduled wake pick up writes enqueued during this one.
-    for (const row of creates) {
-      if (!row.background_only) continue;
+    for (const row of idleRoots) {
       if (shouldYieldIdleReads?.()) break;
       await runLocalTrip(row);
     }
