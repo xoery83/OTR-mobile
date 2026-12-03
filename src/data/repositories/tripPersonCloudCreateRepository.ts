@@ -576,6 +576,87 @@ export async function hasAcceptedPersonQueueDependency(
     predecessor.request.expectedAccessRevision + 1 === request.expectedAccessRevision);
 }
 
+type PersonV2Command = Extract<PersonCloudCreateCommand, { version: 2 }>;
+
+async function additivePersonReplacement(
+  scope: Pick<AccountRequestContext, "accountId" | "tripId">,
+  original: PersonV2Command,
+) {
+  const digest = await tripCoreSha256Hex(new TextEncoder().encode(json([
+    "otr.person-create-replacement/1", scope.accountId, scope.tripId, original.personId, original.operationId,
+  ])));
+  const operationId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  return personCloudCreateAdditiveSchema.parse({
+    version: 3, operationId, tripId: original.tripId, personId: original.personId,
+    dataOwnership: original.dataOwnership, displayName: original.displayName, expectedEpoch: original.expectedEpoch,
+  });
+}
+
+export async function readUnsentTravelerWithReplacedDependency(
+  database: Pick<LedgerReadDatabase, "getFirstAsync">,
+  scope: Pick<AccountRequestContext, "accountId" | "tripId">,
+  operationId: string,
+) {
+  const row = await database.getFirstAsync<{
+    childPayload: string; childPerson: string; parentPayload: string; parentId: string; parentPerson: string;
+  }>(
+    `SELECT child.payload_json AS childPayload, child.entity_id AS childPerson,
+            parent.payload_json AS parentPayload, parent.id AS parentId, parent.entity_id AS parentPerson
+     FROM sync_operations child JOIN sync_operations parent
+       ON parent.id=child.dependency_operation_id AND parent.owner_user_id=child.owner_user_id
+       AND parent.trip_id=child.trip_id AND parent.entity_type=child.entity_type
+       AND parent.operation_type=child.operation_type AND parent.idempotency_key=parent.id
+     WHERE child.id=? AND child.owner_user_id=? AND child.trip_id=?
+       AND child.entity_type='TRIP_PERSON' AND child.operation_type=? AND child.idempotency_key=child.id
+       AND child.status='DEPENDENCY_BLOCKED' AND child.last_error_code='PERSON_CREATE_DEPENDENCY'
+       AND child.attempt_count=0 AND child.last_attempt_at IS NULL AND child.last_request_id IS NULL
+       AND child.first_failed_at IS NULL AND child.next_attempt_at IS NULL
+       AND child.claim_owner IS NULL AND child.lease_expires_at IS NULL
+       AND child.id<>parent.id AND child.entity_id<>parent.entity_id
+       AND json_valid(child.payload_json) AND json_valid(parent.payload_json)
+       AND ((parent.status='CONFLICT' AND parent.last_error_code='PERSON_CREATE_STALE' AND parent.last_attempt_at IS NOT NULL)
+         OR (parent.status='DEPENDENCY_BLOCKED' AND parent.last_error_code='PERSON_CREATE_DEPENDENCY'
+           AND parent.attempt_count=0 AND parent.last_attempt_at IS NULL AND parent.last_request_id IS NULL))
+       AND parent.claim_owner IS NULL AND parent.lease_expires_at IS NULL
+       AND NOT EXISTS(SELECT 1 FROM sync_operations other WHERE other.owner_user_id=child.owner_user_id
+         AND other.trip_id=child.trip_id AND other.entity_type=child.entity_type
+         AND other.operation_type=child.operation_type AND other.entity_id=child.entity_id AND other.id<>child.id)
+       AND NOT EXISTS(SELECT 1 FROM trip_person_cloud_create_receipts receipt
+         WHERE receipt.account_id=child.owner_user_id AND receipt.trip_id=child.trip_id
+         AND (receipt.person_id=child.entity_id OR receipt.operation_id=parent.id))`,
+    operationId, scope.accountId, scope.tripId, personCloudCreateKind,
+  );
+  if (!row) return null;
+  const child = personCloudCreateV2Schema.safeParse(JSON.parse(row.childPayload));
+  const parent = personCloudCreateV2Schema.safeParse(JSON.parse(row.parentPayload));
+  if (!child.success || !parent.success ||
+      child.data.operationId !== operationId || parent.data.operationId !== row.parentId ||
+      child.data.tripId !== scope.tripId || parent.data.tripId !== scope.tripId ||
+      child.data.personId !== row.childPerson || parent.data.personId !== row.parentPerson ||
+      json(child.data) !== row.childPayload || json(parent.data) !== row.parentPayload ||
+      parent.data.expectedEpoch !== child.data.expectedEpoch ||
+      parent.data.expectedAccessRevision + 1 !== child.data.expectedAccessRevision) return null;
+  const expected = await additivePersonReplacement(scope, parent.data);
+  const verified = await database.getFirstAsync<{ receipt: string }>(
+    `SELECT receipt.receipt_json AS receipt
+     FROM sync_operations successor JOIN trip_person_cloud_create_receipts receipt
+       ON receipt.account_id=successor.owner_user_id AND receipt.trip_id=successor.trip_id
+       AND receipt.operation_id=successor.id AND receipt.person_id=successor.entity_id
+       AND receipt.request_json=successor.payload_json
+     WHERE successor.id=? AND successor.owner_user_id=? AND successor.trip_id=?
+       AND successor.entity_id=? AND successor.idempotency_key=successor.id
+       AND successor.entity_type='TRIP_PERSON' AND successor.operation_type=? AND successor.status='COMPLETED'
+       AND successor.dependency_operation_id IS NULL AND successor.payload_json=?
+       AND json_valid(receipt.receipt_json)`,
+    expected.operationId, scope.accountId, scope.tripId, expected.personId, personCloudCreateKind, json(expected),
+  );
+  if (!verified) return null;
+  const receipt = personCloudCreateWireReceiptSchema.safeParse(JSON.parse(verified.receipt));
+  return receipt.success && receipt.data.receiptVersion === 3 &&
+    receipt.data.actorAccountId === scope.accountId && json(receipt.data.request) === json(expected)
+    ? child.data : null;
+}
+
 export function createTripPersonCloudCreateRepository(
   database: LedgerReadDatabase,
   account: () => Promise<string>,
@@ -615,27 +696,29 @@ export function createTripPersonCloudCreateRepository(
       await assertDispatchScope(scope);
       return request;
     },
-    async requeueRejectedTraveler(
+    async readUnsentTravelerWithReplacedDependency(scope: AccountRequestContext, operationId: string) {
+      await assertDispatchScope(scope);
+      const request = await readUnsentTravelerWithReplacedDependency(database, scope, operationId);
+      await assertDispatchScope(scope);
+      return request;
+    },
+    async retainTravelerReplacement(
       scope: AccountRequestContext,
-      original: Extract<PersonCloudCreateCommand, { version: 2 }>,
+      original: PersonV2Command,
       authority: ExistingTravelerAuthority,
+      mode: "STALE" | "UNSENT_DEPENDENT" = "STALE",
     ) {
       const { certificate } = authority;
       if (authority.retainedRole || !authority.additive || certificate.epoch !== original.expectedEpoch ||
-          certificate.access_revision <= original.expectedAccessRevision ||
+          (mode === "STALE" && certificate.access_revision <= original.expectedAccessRevision) ||
           original.personId === authority.personId) return null;
-      const digest = await tripCoreSha256Hex(new TextEncoder().encode(json([
-        "otr.person-create-replacement/1", scope.accountId, scope.tripId, original.personId, original.operationId,
-      ])));
-      const operationId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
-      const request = personCloudCreateAdditiveSchema.parse({
-        version: 3, operationId, tripId: original.tripId, personId: original.personId,
-        dataOwnership: original.dataOwnership, displayName: original.displayName, expectedEpoch: original.expectedEpoch,
-      });
+      const request = await additivePersonReplacement(scope, original);
       let retained = false;
       await withAccountApplyGate(() => database.withTransactionAsync(async () => {
         await assertDispatchScope(scope);
-        const current = await readRejectedTraveler(scope, original.operationId);
+        const current = mode === "UNSENT_DEPENDENT"
+          ? await readUnsentTravelerWithReplacedDependency(database, scope, original.operationId)
+          : await readRejectedTraveler(scope, original.operationId);
         if (!current || json(current) !== json(original)) return;
         const successor = await readRetainedTraveler(database, scope, account, request);
         if (successor) {
@@ -1220,6 +1303,7 @@ export function createTripPersonCloudCreateRepository(
           await assertDispatchScope(scope);
         }),
       );
+      if (receipt.receiptVersion === 3) announceLedgerQueueWorkAvailable();
     },
   };
 }

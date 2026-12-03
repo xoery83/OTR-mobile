@@ -17,6 +17,7 @@ import {
   createPersonCloudSyncWorker,
   createPersonCloudTransport,
   reconcileRejectedPersonCreate,
+  resumePersonCloudCreate,
 } from "./tripPersonCloudCreateSync";
 import { createSyncEngine } from "./syncEngine";
 import { personCloudCreateKind } from "@/domain/trip/tripPersonCloudCreate";
@@ -239,18 +240,20 @@ export function createNativeNormalTripSyncRunner(
           await assertAccountRequestContext(account, requireActiveUserId);
           if (!enabled()) throw Error("PERSON_PORT_CLOSED");
           const transport = createPersonCloudTransport(requireActiveUserId, enabled, people.assertDispatchScope);
+          const readAuthority = (personId: string) =>
+            readExistingTravelerAuthority(database, context, requireActiveUserId, {
+              refreshMissing: false, reuseReceipt: false, excludePersonId: personId, preferAdditive: true,
+            });
           const operationId = target.reconcileRejected
             ? await reconcileRejectedPersonCreate(people, transport, context, target.operationId, async (personId) => {
               await core.refresh(context, createCoreV2Transport(requireActiveUserId, tripCoreSha256Hex, {
                 timeoutMs: 60_000,
               }));
               if (target.shouldYieldRecovery?.()) return null;
-              return readExistingTravelerAuthority(database, context, requireActiveUserId, {
-                refreshMissing: false, reuseReceipt: false, excludePersonId: personId, preferAdditive: true,
-              });
+              return readAuthority(personId);
             }, target.shouldYieldRecovery)
-            : target.operationId;
-          if (!operationId || !(await people.resume(context, operationId))) return;
+            : await resumePersonCloudCreate(people, context, target.operationId, readAuthority);
+          if (!operationId || (target.reconcileRejected && !(await people.resume(context, operationId)))) return;
           const result = await createSyncEngine(
             createSyncOperationRepository(
               database,

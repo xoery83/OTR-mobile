@@ -162,7 +162,7 @@ export function createPersonCloudSyncWorker(
 // Search the old result even when the rejection cannot be safely superseded.
 export async function reconcileRejectedPersonCreate(
   repository: Pick<ReturnType<typeof createTripPersonCloudCreateRepository>,
-    "readRejectedTraveler" | "requeueRejectedTraveler" | "accept">,
+    "readRejectedTraveler" | "retainTravelerReplacement" | "accept">,
   transport: Pick<PersonCloudTransport, "receipt">,
   scope: AccountRequestContext,
   operationId: string,
@@ -188,5 +188,21 @@ export async function reconcileRejectedPersonCreate(
   }
   if (!authority.refreshed) throw authority.error;
   if (!authority.value || shouldYieldRecovery?.()) return null;
-  return (await repository.requeueRejectedTraveler(scope, original, authority.value))?.operationId ?? null;
+  return (await repository.retainTravelerReplacement(scope, original, authority.value))?.operationId ?? null;
+}
+
+export async function resumePersonCloudCreate(
+  repository: Pick<ReturnType<typeof createTripPersonCloudCreateRepository>,
+    "resume" | "readUnsentTravelerWithReplacedDependency" | "retainTravelerReplacement">,
+  scope: AccountRequestContext,
+  operationId: string,
+  readAuthority: (personId: string) => Promise<ExistingTravelerAuthority | null>,
+) {
+  if (await repository.resume(scope, operationId)) return operationId;
+  const original = await repository.readUnsentTravelerWithReplacedDependency(scope, operationId);
+  if (!original) return null;
+  const authority = await readAuthority(original.personId);
+  if (!authority) return null;
+  const successor = await repository.retainTravelerReplacement(scope, original, authority, "UNSENT_DEPENDENT");
+  return successor?.operationId ?? null;
 }
