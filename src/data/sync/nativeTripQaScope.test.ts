@@ -455,7 +455,7 @@ it("reuses the existing scoped lifecycle for an explicit bounded normal profile 
     expect.any(Function),
     false,
   );
-  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE");
+  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE", undefined);
   expect(state.createFactory).not.toHaveBeenCalled();
   expect(state.editFactory).not.toHaveBeenCalled();
 });
@@ -562,7 +562,7 @@ it("sustained adoption has no Trip targets or expiring dispatch window", async (
     accountId: a,
     journeyIds: [trip],
   });
-  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE");
+  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE", undefined);
   expect(state.createFactory).not.toHaveBeenCalled();
   expect(state.editFactory).not.toHaveBeenCalled();
 });
@@ -613,7 +613,7 @@ it("refreshes expired session with the existing provider before normal dispatch 
   });
   state.normal.mockResolvedValue({ tripIds: [trip] });
   expect(await runNativeTripQaSync()).toMatchObject({ journeyIds: [trip] });
-  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE");
+  expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE", undefined);
   state.activity.mockResolvedValue({
     actionableNow: 1,
     nextActionableAt: null,
@@ -970,5 +970,5 @@ it("keeps a bounded wake for ordinary pending Trip work during a temporary sessi
   });
   state.token.mockResolvedValue({ token: "refreshed", userId: a });
   await runNativeTripQaSync();
-  expect(state.normal).toHaveBeenCalledExactlyOnceWith("AUTHENTICATED_ONLINE");
+  expect(state.normal).toHaveBeenCalledExactlyOnceWith("AUTHENTICATED_ONLINE", undefined);
 });

@@ -432,7 +432,10 @@ export async function readNativeTripQaDiagnostic() {
   return { gate, creates, operations, lastApiFailure: readLastApiFailure() };
 }
 
-export async function runNativeTripQaSync(input: { manualRetry?: boolean } = {}) {
+export async function runNativeTripQaSync(input: {
+  manualRetry?: boolean;
+  shouldYieldIdleReads?: () => boolean;
+} = {}) {
   if (!hasNativeTripQaScope() && !isGeneralAccountCloudSyncEnabled()) return null;
   const actor = await captureAccountScope(requireActiveUserId);
   const parsed = readConfiguration(actor.accountId);
@@ -495,7 +498,7 @@ export async function runNativeTripQaSync(input: { manualRetry?: boolean } = {})
       },
       enabled,
       input.manualRetry === true,
-    )(stateFromSessionAndNetwork(session, true));
+    )(stateFromSessionAndNetwork(session, true), input.shouldYieldIdleReads);
     await assertAccountRequestContext(actor, requireActiveUserId);
     if (!enabled()) return null;
     return {

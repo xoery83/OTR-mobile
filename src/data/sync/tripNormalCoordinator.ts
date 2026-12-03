@@ -70,7 +70,7 @@ export function createNativeNormalTripSyncRunner(
   manualRetry = false,
   instructionSubmissionEnabled: () => boolean = () => false,
 ) {
-  return async (authState: string) => {
+  return async (authState: string, shouldYieldIdleReads?: () => boolean) => {
     if (!enabled() || authState !== "AUTHENTICATED_ONLINE")
       return { status: "closed" as const, runnerCalls: 0 };
     const [
@@ -601,6 +601,6 @@ export function createNativeNormalTripSyncRunner(
         },
       },
       input,
-    )(authState);
+    )(authState, shouldYieldIdleReads);
   };
 }

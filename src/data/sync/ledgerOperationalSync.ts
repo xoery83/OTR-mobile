@@ -82,6 +82,7 @@ let paused = false;
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
 let queueDeadlines = new Map<QueueName, { at: number; generation: number }>();
 let workSignaledDuringRun = false;
+let deferredIdleReadGeneration: number | null = null;
 let queueScheduleVersion = 0;
 let readRetry: { at: number; generation: number; run(): Promise<unknown> } | null = null;
 
@@ -144,13 +145,15 @@ async function scheduleQueueWake() {
     queueDeadlines = deadlines;
     if (readRetry?.generation !== generation) readRetry = null;
     const readDelay = readRetry ? Math.max(0, readRetry.at - now) : null;
-    const delay =
-      queueDelay === null
+    const resumeIdleReads = deferredIdleReadGeneration === generation;
+    const delay = resumeIdleReads
+      ? 0
+      : queueDelay === null
         ? readDelay
         : readDelay === null
           ? queueDelay
           : Math.min(queueDelay, readDelay);
-    workSignaledDuringRun = false;
+    if (!running) workSignaledDuringRun = false;
     clearQueueTimer();
     if (delay === null) return;
     queueTimer = setTimeout(() => {
@@ -159,7 +162,13 @@ async function scheduleQueueWake() {
       if (readRetry && readRetry.at <= Date.now()) {
         const retry = readRetry;
         readRetry = null;
-        void retry.run().catch(() => undefined);
+        void retry.run().catch(() => undefined).finally(() => {
+          if (
+            !running && !paused &&
+            generation === getAccountGeneration() &&
+            deferredIdleReadGeneration === generation
+          ) void scheduleQueueWake();
+        });
       } else void runLedgerOperationalSync().catch(() => undefined);
     }, delay);
   } catch {
@@ -227,6 +236,7 @@ export function runLedgerOperationalSync(
     clearQueueTimer();
     const now = Date.now();
     const generation = getAccountGeneration();
+    deferredIdleReadGeneration = null;
     for (const [queue, deadline] of queueDeadlines) {
       if (deadline.generation !== generation || deadline.at <= now) queueDeadlines.delete(queue);
     }
@@ -250,7 +260,15 @@ async function runOperationalCycle(origin: LedgerOperationalSyncOrigin) {
   }
   if (isGeneralAccountCloudSyncEnabled()) {
     try {
-      const normal = await runNativeTripQaSync({ manualRetry: origin === "DATA_HEALTH" });
+      const normal = await runNativeTripQaSync({
+        manualRetry: origin === "DATA_HEALTH",
+        shouldYieldIdleReads: origin === "NORMAL" ? () => {
+          if (!current() || !workSignaledDuringRun) return false;
+          // An idle pass was deferred even if this cycle drains the work signal.
+          deferredIdleReadGeneration = generation;
+          return true;
+        } : undefined,
+      });
       if (current() && normal) notifyLedgerReadCompletion(normal);
     } catch {
       // A failed Trip lane must not suppress other independently authorized work.
@@ -372,6 +390,7 @@ export async function pauseLedgerOperationalSync() {
   clearQueueTimer();
   queueDeadlines.clear();
   workSignaledDuringRun = false;
+  deferredIdleReadGeneration = null;
   readRetry = null;
   await running;
 }

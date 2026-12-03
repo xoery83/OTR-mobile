@@ -886,6 +886,47 @@ it.each([false, true])(
   },
 );
 
+it("finishes the active cold read then yields the remaining idle Trips to a later wake", async () => {
+  const f = fixture();
+  const otherTripId = randomUUID();
+  const otherOperationId = randomUUID();
+  f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string) =>
+    query.includes("FROM local_trip_containers trip JOIN sync_operations")
+      ? [
+          { ...f.create, status: "COMPLETED", background_only: 1 },
+          {
+            ...f.create,
+            id: otherOperationId,
+            trip_id: otherTripId,
+            entity_id: otherTripId,
+            idempotency_key: otherOperationId,
+            status: "COMPLETED",
+            background_only: 1,
+            payload_json: JSON.stringify({ ...JSON.parse(f.create.payload_json), tripId: otherTripId }),
+          },
+        ]
+      : [],
+  );
+  let workArrived = false;
+  f.deps.recoverTripReadback.mockImplementationOnce(async () => {
+    workArrived = true;
+  });
+  const wake = createNormalTripSyncWake(f.deps, {
+    accountId: f.accountId,
+    newTripsFrom: "2026-10-24T00:00:00.000Z",
+  });
+
+  await wake("AUTHENTICATED_ONLINE", () => workArrived);
+
+  expect(f.deps.recoverP1Readback).toHaveBeenCalledExactlyOnceWith(f.tripId);
+  expect(f.deps.recoverTripReadback).toHaveBeenCalledExactlyOnceWith(f.tripId, f.operationId);
+  expect(f.deps.runCreate).toHaveBeenCalledOnce();
+
+  workArrived = false;
+  await wake("AUTHENTICATED_ONLINE", () => workArrived);
+  expect(f.deps.recoverTripReadback).toHaveBeenLastCalledWith(otherTripId, otherOperationId);
+});
+
 it("uses completed server-parent Metadata only as a readback anchor without repeating a business submission", async () => {
   const f = fixture(),
     operationId = randomUUID();
