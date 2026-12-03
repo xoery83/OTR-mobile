@@ -129,12 +129,19 @@ function createAdditivePersonPort(connection: CorePgConnection): NonNullable<Tri
     async available() {
       try {
         return await connection.withLease(async (lease) => {
-          const result = await lease.query(
-            `SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE
-                 AND has_function_privilege(to_regprocedure($2), 'EXECUTE') IS TRUE AS available`,
-            [additiveCommandSignature, `${additiveResult}(uuid,uuid,uuid)`],
-          );
-          return result.rows[0]?.available === true;
+          try {
+            await lease.query("BEGIN READ ONLY");
+            const result = await lease.query(
+              `SELECT has_function_privilege(to_regprocedure($1), 'EXECUTE') IS TRUE
+                   AND has_function_privilege(to_regprocedure($2), 'EXECUTE') IS TRUE AS available`,
+              [additiveCommandSignature, `${additiveResult}(uuid,uuid,uuid)`],
+            );
+            await lease.query("COMMIT");
+            return result.rows[0]?.available === true;
+          } catch (error) {
+            await lease.query("ROLLBACK").catch(() => lease.retire());
+            throw error;
+          }
         });
       } catch {
         return false;
