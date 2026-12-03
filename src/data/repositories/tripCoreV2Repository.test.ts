@@ -213,7 +213,9 @@ describe("new Expense requested from an Item", () => {
       f.sql.prepare(`INSERT INTO ledger_actor_context
         (user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'owner','{}',?)`)
         .run(account, trip, person, stamp);
-      const ledger = createLedgerExpenseRepository(f.database, async () => account);
+      const ledger = createLedgerExpenseRepository(
+        f.database, async () => account, f.repo.readNewExpenseItemSourceWithinTransaction,
+      );
       const source = { itemId: item, generation: getAccountGeneration() };
       const draft = randomUUID();
       const command = intent();
@@ -409,7 +411,9 @@ describe("new Expense requested from an Item", () => {
 
   it("rejects a foreign, missing or stale Item before inserting any Expense or action", async () => {
     const f = fixture();
-    const ledger = createLedgerExpenseRepository(f.database, async () => account);
+    const ledger = createLedgerExpenseRepository(
+      f.database, async () => account, f.repo.readNewExpenseItemSourceWithinTransaction,
+    );
     await expect(ledger.createExpense(intent(), [], randomUUID(), {
       generation: getAccountGeneration(), itemId: item,
     })).rejects.toThrow("CORE_EXPENSE_SOURCE_UNAVAILABLE");
