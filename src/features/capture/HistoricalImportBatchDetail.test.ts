@@ -209,3 +209,16 @@ it("offers an original status check when suggestions are available but the outco
   mock.buttons.get("Check import status")?.();
   expect(props.onReview).not.toHaveBeenCalled();
 });
+
+it("shows a fully verified historical batch as saved after reopening", () => {
+  mock.readback = {
+    state: "REVIEW_READY",
+    items: [saved],
+    observations: { original: "VERIFIED" },
+    planned: { abstained: 0, needsReview: 0 },
+  };
+  const result = render();
+  expect(result).toContain("Saved to your trip");
+  expect(result).toContain("Results · 1 confirmed");
+  expect(result).not.toContain("overall outcome unknown");
+});
