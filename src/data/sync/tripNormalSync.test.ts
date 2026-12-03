@@ -840,7 +840,7 @@ it("dispatches the explicit server-parent Person unchanged through the owning ru
   expect(f.deps.runPerson).not.toHaveBeenCalled();
 });
 
-it("runs a ready Person write before an older rejected Person on the same Trip", async () => {
+it.each([false, true])("keeps an older rejected Person first only when the newer write depends on it (%s)", async (hasDependency) => {
   const db = new DatabaseSync(":memory:");
   try {
     const f = fixture();
@@ -860,16 +860,17 @@ it("runs a ready Person write before an older rejected Person on the same Trip",
       CREATE TABLE trip_core_scopes(account_id, trip_id, revoked);
       CREATE TABLE sync_operations(
         id, owner_user_id, trip_id, entity_id, idempotency_key, entity_type,
-        operation_type, status, payload_json, created_at, last_error_code, last_attempt_at
+        operation_type, status, payload_json, created_at, last_error_code, last_attempt_at, dependency_operation_id
       );
     `);
-    const insert = db.prepare("INSERT INTO sync_operations VALUES (?, ?, ?, ?, ?, 'TRIP_PERSON', 'TRIP_PERSON_CLOUD_CREATE', ?, ?, ?, ?, ?)");
+    const insert = db.prepare("INSERT INTO sync_operations VALUES (?, ?, ?, ?, ?, 'TRIP_PERSON', 'TRIP_PERSON_CLOUD_CREATE', ?, ?, ?, ?, ?, ?)");
     for (const row of [stale, fresh]) {
       const rejected = row === stale;
       insert.run(
         row.operationId, f.accountId, f.tripId, row.personId, row.operationId, row.status,
         row.payload, row.createdAt, rejected ? "PERSON_CREATE_STALE" : null,
         rejected ? row.createdAt : null,
+        !rejected && hasDependency ? stale.operationId : null,
       );
     }
     f.deps.database.getAllAsync.mockReset().mockImplementation(async (query: string, ...args: string[]) =>
@@ -882,10 +883,13 @@ it("runs a ready Person write before an older rejected Person on the same Trip",
 
     await f.run();
 
-    expect(f.deps.runPerson.mock.calls).toEqual([
-      [{ ...target, operationId: fresh.operationId }],
-      [{ ...target, operationId: stale.operationId, reconcileRejected: true }],
-    ]);
+    const freshTarget = { ...target, operationId: fresh.operationId };
+    const staleTarget = { ...target, operationId: stale.operationId, reconcileRejected: true };
+    if (hasDependency) {
+      expect(f.deps.runPerson).toHaveBeenCalledExactlyOnceWith(staleTarget);
+    } else {
+      expect(f.deps.runPerson.mock.calls).toEqual([[freshTarget], [staleTarget]]);
+    }
     expect(db.prepare("SELECT id, payload_json, status FROM sync_operations ORDER BY created_at").all()).toEqual([
       { id: stale.operationId, payload_json: stale.payload, status: stale.status },
       { id: fresh.operationId, payload_json: fresh.payload, status: fresh.status },
