@@ -165,6 +165,14 @@ export function HistoricalImportBatchDetail({
   const failures = rejected.size;
   const verifiedCount = items.filter(({ action }) => action).length;
   const uncertain = readback?.state === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN");
+  const allVerified =
+    readback?.state === "REVIEW_READY" &&
+    verifiedCount > 0 &&
+    observations.length > 0 &&
+    observations.every((outcome) => outcome === "VERIFIED") &&
+    !reviewCount &&
+    !notCreated &&
+    !failures;
   const needsReview = reviewCount > 0 && request === "loaded";
   const awaitingReviewCheck = request === "loaded" && readback?.hasSuggestions &&
     !needsReview && !verifiedCount && !uncertain && !notCreated && !failures &&
@@ -172,7 +180,7 @@ export function HistoricalImportBatchDetail({
   const status = needsReview && !uncertain && !verifiedCount
     ? "capture.results.awaitingReview"
     : verifiedCount
-    ? "capture.history.partial"
+    ? allVerified ? "capture.ux.savedResults" : "capture.history.partial"
     : checking
       ? analysisProgress === "suggestions" ? "capture.history.checkingSuggestions" : "capture.history.checkingResults"
       : request === "failed"
