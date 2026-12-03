@@ -11,6 +11,7 @@ import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { createGeneralTripInvitationController } from "@/features/people/generalTripInvitationController";
 import { encodeTripInvitationQr } from "@/features/people/encodeTripInvitationQr";
 import { shareTripInvitationQr } from "@/features/people/shareTripInvitationQr";
+import { useCachedTripInvitation } from "@/features/people/useCachedTripInvitation";
 import { TripInvitationQr } from "@/features/people/TripInvitationQr";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
@@ -26,7 +27,8 @@ export default function TripInvitationLinkRoute() {
   const { isExitPending } = useSheetMotion();
   const read = () => tripMembersInvocations.read(invocation);
   const entry = useSyncExternalStore(tripMembersInvocations.subscribe, read);
-  const tripId = entry?.onInvitePerson ? entry.tripId : undefined;
+  const cachedInvitation = useCachedTripInvitation(entry?.tripId);
+  const tripId = entry?.onInvitePerson || cachedInvitation ? entry?.tripId : undefined;
   const [loaded, setLoaded] = useState<{ tripId: string; invocation?: string; controller: Controller } | null>(null);
   const [failed, setFailed] = useState(false);
   function hasRosterPredecessor() {
@@ -36,7 +38,8 @@ export default function TripInvitationLinkRoute() {
   }
   function current() {
     const now = read();
-    return hasRosterPredecessor() && navigation.isFocused() && !isExitPending() && !!now?.onInvitePerson && now.tripId === tripId;
+    return hasRosterPredecessor() && navigation.isFocused() && !isExitPending() &&
+      (Boolean(now?.onInvitePerson) || cachedInvitation) && now?.tripId === tripId;
   }
   useEffect(() => {
     if (!tripId) return;
@@ -61,7 +64,7 @@ export default function TripInvitationLinkRoute() {
   return (
     <SheetRoutePanel title={t("people.tripLink.title")} onBack={hasRosterPredecessor() ? () => { router.back(); } : undefined}>
       {tripId && loaded?.tripId === tripId && loaded.invocation === invocation ? (
-        <InvitationLinkContent controller={loaded.controller} isCurrent={current} />
+        <InvitationLinkContent controller={loaded.controller} isCurrent={current} canManage={() => current() && !!read()?.onInvitePerson} />
       ) : (
         <UiSection><UiText>{t(!tripId || failed ? "people.directedInvite.unavailable" : "people.directedInvite.loading")}</UiText></UiSection>
       )}
@@ -69,7 +72,9 @@ export default function TripInvitationLinkRoute() {
   );
 }
 
-function InvitationLinkContent({ controller, isCurrent }: { controller: Controller; isCurrent(): boolean }) {
+function InvitationLinkContent({ controller, isCurrent, canManage }: {
+  controller: Controller; isCurrent(): boolean; canManage(): boolean;
+}) {
   const { phase, inviteId, expiresAt, cached, cacheGeneration, shareFailed } = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [qr, setQr] = useState<{
     code: ReturnType<typeof encodeTripInvitationQr>; inviteId: string; issueOperationId?: string; expiresAt: number | null; cacheGeneration: number;
@@ -124,7 +129,6 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
   const activeQr = (phase === "READY" || phase === "BUSY") && qr && qr.inviteId === inviteId && qr.cacheGeneration === cacheGeneration &&
     qr.expiresAt === (expiresAt === null ? null : Date.parse(expiresAt)) &&
     // The timer retires the code. This also covers rendering before a delayed timer fires.
-    // eslint-disable-next-line react-hooks/purity
     (qr.expiresAt === null || qr.expiresAt > Date.now()) && generation === controller.context.generation ? qr : null;
 
   function requestQr(create: boolean) {
@@ -139,7 +143,7 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
       }
       setShowQr(true);
     };
-    if (create) void controller.issueAndShare(canPresent, show);
+    if (create) void controller.issueAndShare(() => canPresent() && canManage(), show);
     else void controller.share(canPresent, show);
   }
 
@@ -204,10 +208,10 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
       {phase === "READY" && expiresAt ? (
         <UiText>{t("people.tripLink.expiry", { date: formatUiDate(new Date(expiresAt), { dateStyle: "medium", timeStyle: "short" }) })}</UiText>
       ) : null}
-      {phase === "EMPTY" ? (
+      {phase === "EMPTY" && canManage() ? (
         <>
           <UiButton label={t("people.tripLink.create")}
-            onPress={() => { void controller.issueAndShare(isCurrent, openShareSheet); }} />
+            onPress={() => { void controller.issueAndShare(canManage, openShareSheet); }} />
           <UiButton label={t("people.tripLink.createQr")} variant="secondary"
             onPress={() => requestQr(true)} />
         </>
@@ -220,11 +224,15 @@ function InvitationLinkContent({ controller, isCurrent }: { controller: Controll
           {copied ? <UiText accessibilityRole="alert">{t("people.tripLink.copied")}</UiText> : null}
           <UiButton label={t("people.tripLink.showQr")} variant="secondary"
             onPress={() => requestQr(false)} />
-          <UiText>{t("people.tripLink.replaceHint")}</UiText>
-          <UiButton label={t("people.tripLink.replace")} variant="secondary"
-            onPress={() => { retireQr(); void controller.rotate(isCurrent, openShareSheet); }} />
-          <UiButton label={t("people.tripLink.close")} variant="secondary"
-            onPress={() => { retireQr(); void controller.close(isCurrent); }} />
+          {canManage() ? (
+            <>
+              <UiText>{t("people.tripLink.replaceHint")}</UiText>
+              <UiButton label={t("people.tripLink.replace")} variant="secondary"
+                onPress={() => { retireQr(); void controller.rotate(canManage, openShareSheet); }} />
+              <UiButton label={t("people.tripLink.close")} variant="secondary"
+                onPress={() => { retireQr(); void controller.close(canManage); }} />
+            </>
+          ) : null}
         </>
       ) : null}
       {phase === "UNAVAILABLE" ? <UiButton label={t("people.directedInvite.reload")} variant="secondary" onPress={() => { if (isCurrent()) void controller.load(); }} /> : null}
