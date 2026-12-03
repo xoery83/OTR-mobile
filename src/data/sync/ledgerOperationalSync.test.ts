@@ -673,6 +673,58 @@ describe("Ledger mutation sync kick", () => {
     }
   });
 
+  it("keeps an independent Trip write deadline while a discovery retry is still reading", async () => {
+    vi.useFakeTimers();
+    mocks.generalEnabled = true;
+    let finishRead!: () => void;
+    const heldRead = new Promise<void>((resolve) => { finishRead = resolve; });
+    const retry = vi.fn(() => heldRead);
+    const start = Date.now();
+    mocks.qaActivity.mockImplementation(async () => ({
+      actionableNow: 0,
+      nextActionableAt: mocks.qaRun.mock.calls.length === 1 ? start + 2_000 : null,
+    }));
+    try {
+      await runLedgerOperationalSync();
+      scheduleOperationalReadRetry({ at: start + 1_000, generation: 7, run: retry });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(retry).toHaveBeenCalledOnce();
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      expect(retry).toHaveBeenCalledOnce();
+    } finally {
+      finishRead();
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it("dispatches the due write before a discovery retry at the same deadline", async () => {
+    vi.useFakeTimers();
+    mocks.generalEnabled = true;
+    const start = Date.now();
+    const observed: number[] = [];
+    const retry = vi.fn(async () => { observed.push(mocks.qaRun.mock.calls.length); });
+    mocks.qaActivity.mockImplementation(async () => ({
+      actionableNow: 0,
+      nextActionableAt: mocks.qaRun.mock.calls.length === 1 ? start + 1_000 : null,
+    }));
+    try {
+      await runLedgerOperationalSync();
+      scheduleOperationalReadRetry({ at: start + 1_000, generation: 7, run: retry });
+      await vi.advanceTimersByTimeAsync(1_001);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      expect(observed).toEqual([2]);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
   it("uses one existing timer for an idle read retry and cancels it on Account pause", async () => {
     vi.useFakeTimers();
     const retry = vi.fn(async () => undefined);

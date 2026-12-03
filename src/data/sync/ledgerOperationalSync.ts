@@ -127,16 +127,17 @@ async function scheduleQueueWake() {
     const deadlines = new Map<QueueName, { at: number; generation: number }>();
     let queueDelay: number | null = null;
     for (const { queue, read } of activities) {
+      const previous = queueDeadlines.get(queue);
+      const retainedDelay = previous?.generation === generation ? Math.max(0, previous.at - now) : null;
       let delay: number | null = null;
       if (read.status === "rejected") {
         // One queue's failed read cannot replace another queue's known deadline.
-        const previous = queueDeadlines.get(queue);
-        if (previous?.generation === generation) delay = Math.max(0, previous.at - now);
+        delay = retainedDelay;
       } else if (read.value) {
         const { actionableNow, nextActionableAt } = read.value;
         delay = nextActionableAt === null ? null : Math.max(0, nextActionableAt - now);
         if (actionableNow > 0)
-          delay = workSignaledDuringRun ? 0 : Math.min(60_000, delay ?? 60_000);
+          delay = workSignaledDuringRun ? 0 : Math.min(60_000, delay ?? Infinity, retainedDelay ?? Infinity);
       }
       if (delay === null) continue;
       deadlines.set(queue, { at: now + delay, generation });
@@ -156,19 +157,17 @@ async function scheduleQueueWake() {
     if (!running) workSignaledDuringRun = false;
     clearQueueTimer();
     if (delay === null) return;
+    const queueWakeAt = queueDelay === null ? Infinity : now + queueDelay;
     queueTimer = setTimeout(() => {
       queueTimer = null;
       if (paused || generation !== getAccountGeneration()) return;
-      if (readRetry && readRetry.at <= Date.now()) {
+      const firedAt = Date.now();
+      if (readRetry && readRetry.at <= firedAt && queueWakeAt > firedAt) {
         const retry = readRetry;
         readRetry = null;
-        void retry.run().catch(() => undefined).finally(() => {
-          if (
-            !running && !paused &&
-            generation === getAccountGeneration() &&
-            deferredIdleReadGeneration === generation
-          ) void scheduleQueueWake();
-        });
+        // A discovery read must not consume the next durable write wake.
+        void scheduleQueueWake();
+        void retry.run().catch(() => undefined);
       } else void runLedgerOperationalSync().catch(() => undefined);
     }, delay);
   } catch {
