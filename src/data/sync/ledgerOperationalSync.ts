@@ -164,11 +164,19 @@ async function scheduleQueueWake() {
       const firedAt = Date.now();
       const retry = readRetry?.generation === generation && readRetry.at <= firedAt ? readRetry : null;
       if (retry) readRetry = null;
-      if (!retry || queueWakeAt <= firedAt)
+      if (!retry || queueWakeAt <= firedAt) {
         void runLedgerOperationalSync().catch(() => undefined);
-      else
-        // A discovery read must not consume the next durable write wake.
+      } else {
+        // Keep the known write wake armed while queue activity is refreshed.
+        if (Number.isFinite(queueWakeAt)) {
+          queueTimer = setTimeout(() => {
+            queueTimer = null;
+            if (!paused && generation === getAccountGeneration())
+              void runLedgerOperationalSync().catch(() => undefined);
+          }, queueWakeAt - firedAt);
+        }
         void scheduleQueueWake();
+      }
       if (retry && !paused && generation === getAccountGeneration())
         void retry.run().catch(() => undefined);
     }, delay);

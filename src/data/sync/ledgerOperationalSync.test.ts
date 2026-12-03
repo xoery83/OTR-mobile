@@ -703,6 +703,38 @@ describe("Ledger mutation sync kick", () => {
     }
   });
 
+  it("keeps the known Ledger wake when a post-discovery Trip activity census is held", async () => {
+    vi.useFakeTimers();
+    mocks.generalEnabled = true;
+    let releaseCensus!: () => void;
+    const heldTripCensus = new Promise<void>((resolve) => { releaseCensus = resolve; });
+    const retry = vi.fn(async () => undefined);
+    const start = Date.now();
+    mocks.qaActivity.mockImplementation(async () => {
+      if (Date.now() >= start + 1_000) await heldTripCensus;
+      return { actionableNow: 0, nextActionableAt: null };
+    });
+    mocks.getQueueActivity.mockResolvedValue({
+      unresolvedCount: 1,
+      actionableNow: 0,
+      nextActionableAt: start + 2_000,
+    });
+    vi.mocked(runLedgerExpenseSync).mockClear();
+    try {
+      await runLedgerOperationalSync();
+      scheduleOperationalReadRetry({ at: start + 1_000, generation: 7, run: retry });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(retry).toHaveBeenCalledOnce();
+      expect(runLedgerExpenseSync).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(runLedgerExpenseSync).toHaveBeenCalledTimes(2);
+    } finally {
+      releaseCensus();
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
   it("dispatches the due write before a discovery retry at the same deadline", async () => {
     vi.useFakeTimers();
     mocks.generalEnabled = true;
