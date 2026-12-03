@@ -118,8 +118,9 @@ function ItemOriginals({
     setOpening(true);
     setFailed(false);
     setOriginalText(null);
+    let original: Awaited<ReturnType<Reader["original"]>> = null;
     try {
-      const original = await reader.original(document.id);
+      original = await reader.original(document.id);
       if (!active()) return;
       if (!original) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
       if (original.document.mediaType === "text/plain") {
@@ -137,7 +138,8 @@ function ItemOriginals({
       }
     } catch {
       if (active()) {
-        setDocuments((entries) => entries.filter(({ id }) => id !== document.id));
+        if (!original)
+          setDocuments((entries) => entries.filter(({ id }) => id !== document.id));
         setFailed(true);
       }
     } finally {
