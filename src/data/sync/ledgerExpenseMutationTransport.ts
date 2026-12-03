@@ -1,3 +1,4 @@
+import type { ZodType } from "zod";
 import { ApiClientError, createApiClient } from "@/data/api/client";
 import { createAuthenticatedApiClient } from "@/data/api/authenticatedClient";
 import {
@@ -67,6 +68,35 @@ async function client(dependencies: Dependencies, context?: AccountRequestContex
   )(session.accessToken);
 }
 
+async function readExpenseReceipt<T extends { state: string }>(
+  dependencies: Dependencies,
+  scope: AccountRequestContext,
+  path: string,
+  schema: ZodType<T>,
+  exactKey: boolean,
+): Promise<T> {
+  const get = async (suffix: string) => {
+    try {
+      return await (await client(dependencies, scope)).get(path + suffix, schema);
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 403)
+        throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
+      throw error;
+    }
+  };
+  try {
+    return await get(exactKey ? "&exactKey=1" : "");
+  } catch (error) {
+    if (!exactKey || !(error instanceof ApiClientError) ||
+        error.status !== 400 || error.code !== "INVALID_PAYLOAD") throw error;
+    // Older journal reads can verify a positive receipt, but cannot authorize another write.
+    const retained = await get("");
+    if (retained.state === "NO_COMMITTED_RESULT")
+      throw new Error("Exact Expense receipt lookup is unavailable.", { cause: error });
+    return retained;
+  }
+}
+
 export function createLedgerExpenseMutationTransport(dependencies: Dependencies = {}) {
   return {
     async readConflictChain(journeyId: string, serverId: string) {
@@ -85,18 +115,11 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
       const key = encodeURIComponent(input.idempotencyKey);
       const kind = input.valuation ? "VALUATION" : "EXPENSE";
       const target = input.targetId ? `&targetId=${encodeURIComponent(input.targetId)}` : "";
-      try {
-        return await (await client(dependencies, input.scope)).get(
-          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=${kind}${target}${input.exactKey ? "&exactKey=1" : ""}`,
-          expenseTypedOperationReadSchema,
-        );
-      } catch (error) {
-        if (error instanceof ApiClientError && error.status === 403)
-          throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
-        if (input.exactKey && error instanceof ApiClientError && error.status === 400 && error.code === "INVALID_PAYLOAD")
-          throw new Error("Exact Expense receipt lookup is unavailable.", { cause: error });
-        throw error;
-      }
+      return readExpenseReceipt(
+        dependencies, input.scope,
+        `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=${kind}${target}`,
+        expenseTypedOperationReadSchema, input.exactKey === true,
+      );
     },
     async readResolutionOperation(input: {
       scope: AccountRequestContext;
@@ -105,18 +128,11 @@ export function createLedgerExpenseMutationTransport(dependencies: Dependencies 
     }) {
       const key = encodeURIComponent(input.idempotencyKey);
       const target = encodeURIComponent(input.targetId);
-      try {
-        return await (await client(dependencies, input.scope)).get(
-          `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=EXPENSE_RESOLUTION&targetId=${target}&exactKey=1`,
-          expenseResolutionOperationReadSchema,
-        );
-      } catch (error) {
-        if (error instanceof ApiClientError && error.status === 403)
-          throw new ApiClientError("Expense receipt access was denied.", "http", 403, "TRIP_READ_FORBIDDEN");
-        if (error instanceof ApiClientError && error.status === 400 && error.code === "INVALID_PAYLOAD")
-          throw new Error("Exact Expense resolution receipt lookup is unavailable.", { cause: error });
-        throw error;
-      }
+      return readExpenseReceipt(
+        dependencies, input.scope,
+        `/v2/trips/${input.scope.tripId}/ledger/operations/${key}?kind=EXPENSE_RESOLUTION&targetId=${target}`,
+        expenseResolutionOperationReadSchema, true,
+      );
     },
     async executeCommand(input: {
       journeyId: string;
