@@ -178,10 +178,19 @@ export function createCoreV2SyncWorker(
       const correction = command.command === "CORRECT_INSTRUCTION" && command.target.kind === "INSTRUCTION" && command.admission.mode === "MANUAL";
       let outcomeUnknown = operation.failureCategory === "UNKNOWN" ||
         (!correction && intent.state === "IN_FLIGHT");
+      const newManualDocumentMetadata =
+        command.command === "CREATE_DOCUMENT_METADATA" &&
+        command.admission.mode === "MANUAL" &&
+        command.target.kind === "DOCUMENT" &&
+        operation.dependencyOperationId == null &&
+        command.baseVector.length === 1 &&
+        command.baseVector.some((base) =>
+          base.kind === "DOCUMENT" && base.id === command.target.id && base.revision === null,
+        );
       // The queue claimed this exact pre-attempt snapshot. A previously claimed
       // row keeps lastAttemptAt even if interruption left its attempt count at zero.
       const firstManualCreate =
-        isNormalManualCreate(command) &&
+        (isNormalManualCreate(command) || newManualDocumentMetadata) &&
         !!operation.claimOwner &&
         operation.status === "PENDING" &&
         operation.attemptCount === 0 &&
