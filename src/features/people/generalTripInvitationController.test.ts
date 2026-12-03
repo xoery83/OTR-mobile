@@ -67,6 +67,7 @@ it("creates and presents a code from the same expiring link as the Share action"
   expect(share).toHaveBeenCalledExactlyOnceWith(url, f.expiresAt);
   expect(f.execute).toHaveBeenCalledOnce();
   expect(f.delivery).toHaveBeenCalledTimes(2);
+  expect(f.controller.getSnapshot()).toMatchObject({ phase: "READY", inviteId: f.inviteId, expiresAt: f.expiresAt });
   expect(JSON.stringify(f.controller.getSnapshot())).not.toContain(f.token);
 });
 
