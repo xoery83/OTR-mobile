@@ -4,11 +4,16 @@ import {
   type DisplayedRateBinding,
 } from "@/domain/ledger/rateAcceptance";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { assertAccountRequestContext, withAccountApplyGate } from "../auth/accountRequestContext";
+import {
+  assertAccountRequestContext,
+  withAccountApplyGate,
+  type AccountRequestContext,
+} from "../auth/accountRequestContext";
 import {
   deferredExpenseItemKind,
   deferredExpenseItemSchema,
   retainNewExpenseItemRelation,
+  type NewExpenseItemOrigin,
   type NewExpenseItemSource,
 } from "./deferredExpenseItemRelation";
 import {
@@ -332,6 +337,10 @@ export async function readLedgerExpenseLinkChoices(
 export function createLedgerExpenseRepository(
   database: LedgerExpenseDatabase,
   getActiveUserId: () => Promise<string> = defaultGetActiveUserId,
+  readNewExpenseItemSourceWithinTransaction?: (
+    context: AccountRequestContext,
+    itemId: string,
+  ) => Promise<NewExpenseItemOrigin | null>,
 ): LedgerExpenseRepository {
   return {
     async createExpense(command, receipts = [], expenseDraftId, sourceItem) {
@@ -418,12 +427,9 @@ export function createLedgerExpenseRepository(
         );
         assertCommand(expense);
         let savedOperationId: string | null = null;
-        const core = sourceItem && await import("./tripCoreV2Repository");
-        const hash = sourceItem && await import("./tripCoreSha256");
         await database.withTransactionAsync(async () => {
-          const origin = scope && sourceItem && core && hash
-            ? await core.createTripCoreV2Repository(database, getActiveUserId, hash.tripCoreSha256Hex)
-                .readNewExpenseItemSourceWithinTransaction(scope, sourceItem.itemId)
+          const origin = scope && sourceItem
+            ? await readNewExpenseItemSourceWithinTransaction?.(scope, sourceItem.itemId)
             : undefined;
           if (sourceItem && !origin) throw Error("CORE_EXPENSE_SOURCE_UNAVAILABLE");
           await insertExpenseAggregate(database, expense, "CREATED", null, userId);
