@@ -107,6 +107,40 @@ it("requires a dedicated TLS primary and destroys a finished fresh session", asy
   expect(f.config.ssl).toMatchObject({ rejectUnauthorized: true });
   expect(f.destroy).toHaveBeenCalled();
 });
+it.each([false, true])("resets a queued Core session and retires it when the queue drains (reset failure: %s)", async (resetFailure) => {
+  const connection = createCorePgConnection(config, true);
+  let unblock!: () => void;
+  const held = new Promise<void>((resolve) => { unblock = resolve; });
+  const finish = async (lease: Parameters<Parameters<typeof connection.withLease>[0]>[0]) => {
+    await lease.query("BEGIN");
+    await lease.query("COMMIT");
+  };
+  const first = connection.withLease(async (lease) => {
+    await lease.query("BEGIN");
+    await lease.query("SET LOCAL ROLE otr_trip_core_v2_writer");
+    await held;
+    await lease.query("COMMIT");
+  });
+  f.discardFailure = resetFailure;
+  const next = vi.fn(finish);
+  const queued = connection.withLease(next);
+  unblock();
+  await first;
+  if (resetFailure) {
+    await expect(queued).rejects.toThrow("reset failed");
+    expect(next).not.toHaveBeenCalled();
+  } else {
+    await queued;
+    expect(next).toHaveBeenCalledOnce();
+    expect(f.queries.slice(-4)).toEqual(["COMMIT", "DISCARD ALL", "BEGIN", "COMMIT"]);
+  }
+  expect(f.connect).toHaveBeenCalledOnce();
+  expect(f.destroy).toHaveBeenCalledOnce();
+  await connection.withLease(finish);
+  expect(f.connect).toHaveBeenCalledTimes(2);
+  expect(f.destroy).toHaveBeenCalledTimes(2);
+});
+
 it("rejects pooled addresses, foreign principals, replicas and unfinished transactions", async () => {
   expect(() => createCorePgConnection({ ...config, port: 6543 })).toThrow();
   expect(() =>

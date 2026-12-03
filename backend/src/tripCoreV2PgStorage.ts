@@ -234,9 +234,14 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
           [...fields.map((k) => row[k]), row[tripColumn]],
         );
       }
+    const newParticipants: CoreRow[] = [];
     for (const [key, row] of current) {
       const previous = old.get(key);
       if (previous && json(previous) === json(row)) continue;
+      if (table === "trip_item_participants" && !previous) {
+        newParticipants.push(row);
+        continue;
+      }
       const fields = columns(table).filter(
           (k) =>
             !(
@@ -283,6 +288,17 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
           values,
         );
       }
+    }
+    if (newParticipants.length) {
+      await lease.query(
+        'INSERT INTO public."trip_item_participants" ("trip_id","item_id","person_id","active") SELECT * FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::boolean[])',
+        [
+          newParticipants.map((row) => row.trip_id),
+          newParticipants.map((row) => row.item_id),
+          newParticipants.map((row) => row.person_id),
+          newParticipants.map((row) => row.active),
+        ],
+      );
     }
   }
 }

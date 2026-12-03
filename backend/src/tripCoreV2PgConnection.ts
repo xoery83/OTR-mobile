@@ -24,13 +24,15 @@ const configSchema = z.strictObject({
   ca: z.string().min(1).optional(),
 });
 export type CorePgConfig = z.input<typeof configSchema>;
-// Dormant until a separately accepted dedicated primary principal is provisioned.
-// Each operation owns a fresh session; no role/GUC/aborted transaction can leak to another actor.
-export function createCorePgConnection(input: CorePgConfig): CorePgConnection & { close(): Promise<void> } {
+export function createCorePgConnection(
+  input: CorePgConfig,
+  reuseWhileQueued = false,
+): CorePgConnection & { close(): Promise<void> } {
   // Sealed Source admission revalidates evidence; the 90s Import request covers FIFO + lease.
   return createOwningPgConnection(input, "otr_trip_core_v2_gateway", {
     idleMs: 5000,
     leaseMs: 60000,
+    reuse: reuseWhileQueued ? "queued" : false,
   });
 }
 export function createSourcePgConnection(input: CorePgConfig, reuse = false) {
@@ -93,7 +95,7 @@ function createOwningPgConnection(
     | "otr_trip_metadata_gateway"
     | "otr_mcp_operation_approval_gateway"
     | "otr_external_integration_call_gateway",
-  budget: { idleMs: number; leaseMs: number; connectMs?: number; reuse?: boolean } = {
+  budget: { idleMs: number; leaseMs: number; connectMs?: number; reuse?: boolean | "queued" } = {
     idleMs: 5000,
     leaseMs: 30000,
   },
@@ -131,7 +133,7 @@ function createOwningPgConnection(
     return closingIdle;
   }
   const waiters = new Set<() => void>();
-  // The Core principal has one connection: bound contention without reusing actor sessions.
+  // The Core principal has one connection. Keep contention bounded and reset any reused session.
   async function acquire(queuedAdmission = false, started = Date.now()) {
     if (!occupied) {
       occupied = true;
@@ -326,10 +328,13 @@ function createOwningPgConnection(
       } finally {
         held.phase = "RETIRE";
         if (timeout) clearTimeout(timeout);
-        if (budget.reuse && !closed && reusable && !isRetired()) {
+        const keepForWaiter = budget.reuse === "queued" && waiters.size > 0;
+        if ((budget.reuse === true || keepForWaiter) && !closed && reusable && !isRetired()) {
           idle = session;
-          idleTimer = setTimeout(discardIdle, 15000);
-          idleTimer.unref();
+          if (budget.reuse === true) {
+            idleTimer = setTimeout(discardIdle, 15000);
+            idleTimer.unref();
+          }
         } else await retire();
         if (holder === held) holder = undefined;
         release();

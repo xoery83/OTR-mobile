@@ -1416,6 +1416,38 @@ it.each(["insert", "update", "rekey"])(
     expect(writes[0].params).toContain(update ? "12" : "");
   },
 );
+it("inserts all new participant relations in one statement before committing", async () => {
+  const f = await manualSparseFixture();
+  const c = validateCoreCommand(command());
+  const graph = emptyCoreGraph();
+  const otherItem = randomUUID();
+  const people = Array.from({ length: 14 }, () => randomUUID());
+  graph.trip_item_participants.push(
+    ...people.map((person_id, index) => ({
+      trip_id: trip,
+      item_id: index < 13 ? id : otherItem,
+      person_id,
+      active: index < 13,
+    })),
+  );
+  await f.storage.withLockedCommand(
+    { actorAccountId: actor, tripId: trip, operationId: operation, baseVector: [] },
+    async (tx) => {
+      await tx.readLockedGraph(c);
+      await tx.commit({ graph, changed: [] }, coreReceiptSchema.parse(f.receipt), JSON.stringify(c));
+    },
+  );
+  const writes = f.queries.filter((q) => q.sql.startsWith('INSERT INTO public."trip_item_participants"'));
+  expect(writes).toHaveLength(1);
+  expect(writes[0].params).toEqual([
+    people.map(() => trip),
+    [...people.slice(0, 13).map(() => id), otherItem],
+    people,
+    [...people.slice(0, 13).map(() => true), false],
+  ]);
+  expect(f.queries.indexOf(writes[0])).toBeLessThan(f.queries.findIndex((q) => q.sql === "COMMIT"));
+});
+
 it("explicit v1 transport SQL keeps identity_state instead of silently dropping it", async () => {
   const f = await manualSparseFixture();
   const graph = emptyCoreGraph();

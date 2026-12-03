@@ -160,7 +160,7 @@ export async function loadDevTripCreateRuntime(
     await file.close();
   }
   if (config.version === 3) {
-    const rawCoreConnection = createCorePgConnection(config.corePg);
+    const rawCoreConnection = createCorePgConnection(config.corePg, true);
     const managedConfig = environment.OTR_DEV_MCP_MANAGED_DEV_CONFIG;
     const managedMcpApprovalConnection =
       managedConfig !== undefined && config.mcpApprovalPg
