@@ -306,6 +306,22 @@ async function runOperationalCycle(origin: LedgerOperationalSyncOrigin) {
       ? [runCurrent(() => intelligenceScheduling?.run())]
       : []),
   ]);
+  if (current() && isGeneralAccountCloudSyncEnabled()) {
+    try {
+      const [{ createTripCoreV2Repository }, { tripCoreSha256Hex }, database, accountId] =
+        await Promise.all([
+          import("../repositories/tripCoreV2Repository"),
+          import("../repositories/tripCoreSha256"),
+          openDatabase(),
+          requireActiveUserId(),
+        ]);
+      if (current())
+        await createTripCoreV2Repository(database, requireActiveUserId, tripCoreSha256Hex)
+          .materializeDeferredExpenseItemRelations({ accountId, generation });
+    } catch {
+      // Ordinary lifecycle and receipt wakes can re-evaluate the same durable local requests.
+    }
+  }
   if (!current()) return;
   try {
     const database = await openDatabase();

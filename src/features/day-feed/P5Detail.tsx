@@ -1,3 +1,4 @@
+import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
@@ -121,16 +122,15 @@ export function P5Detail() {
         pending: visible.presentation.pending,
         onAddAttachment: documentLinks.open,
         onAddExpense: () =>
-          router.push({
-            pathname: "/trip-item-expense",
-            params: {
-              journeyId: tripId,
-              returnTo: "source",
-              suggestedTitle: visible.presentation.title,
-              suggestedDate: date ?? visible.presentation.facts.origin.date,
-              mode: "manual",
-            },
-          }),
+          router.push(
+            tripItemExpenseDestination(
+              tripId,
+              itemId,
+              generation,
+              visible.presentation.title,
+              date ?? visible.presentation.facts.origin.date,
+            ),
+          ),
       }
     : null;
   const refreshSavedItem = (id: string) => {

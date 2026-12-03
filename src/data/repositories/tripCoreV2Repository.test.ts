@@ -1,4 +1,10 @@
-import { advanceAccountGeneration } from "../auth/accountGeneration";
+import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
+import { advanceAccountGeneration, getAccountGeneration } from "../auth/accountGeneration";
+import type { ExpenseCommandRequest } from "../api/ledgerMutationContracts";
+import { createLedgerExpenseRepository, type LedgerExpenseCommand } from "./ledgerExpenseRepository";
+import { createLedgerExpenseSyncWorker } from "../sync/ledgerExpenseSyncWorker";
+import { createSyncEngine } from "../sync/syncEngine";
+import { deferredExpenseItemKind, deferredExpenseItemSchema } from "./deferredExpenseItemRelation";
 import { isManualAcceptedEditCommand, normalManualQueueCommand } from "../sync/tripNormalSync";
 import { coreAccessLossSchema } from "../../domain/trip/tripCoreMemberAccess";
 import { subscribeLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
@@ -164,6 +170,257 @@ async function collection(
     localDocumentMetadata,
   );
 }
+describe("new Expense requested from an Item", () => {
+  const intent = (title = "Train food"): LedgerExpenseCommand => ({
+    journeyId: trip, creatorMemberId: person, payerMemberId: person,
+    title, category: "food", occurredAt: stamp, economicDate: "2026-10-12",
+    original: { minor: 100, currency: "NZD", scale: 2 },
+    participants: [{ memberId: person, displayNameSnapshot: "A", householdIdSnapshot: null }],
+    splits: [{ memberId: person, method: "EQUAL_PERSON", originalMinor: 100,
+      settlementMinor: 100, weightUnits: null, percentageUnits: null, roundingAdjustmentMinor: 0 }],
+    valuation: { id: randomUUID(), policy: "SAME_CURRENCY",
+      original: { minor: 100, currency: "NZD", scale: 2 },
+      settlement: { minor: 100, currency: "NZD", scale: 2 },
+      rateSnapshotId: null, paymentRecordId: null, reason: null },
+    status: "ACCEPTED",
+  });
+
+  it.each([
+    "accepted Item", "pending own Item", "cancelled Item", "Ledger rejected", "Expense deleted", "Pending Item expense deleted",
+    "CONFLICT", "REJECTED", "NO_CHANGE",
+  ] as const)(
+    "retains one local intent for %s and promotes the original Link after exact receipts across restart",
+    async (origin) => {
+    const dir = mkdtempSync(join(tmpdir(), "expense-source-"));
+    try {
+      const path = join(dir, "scope.sqlite");
+      const f = fixture(path);
+      const ctx = await f.repo.captureContext(trip);
+      const create = {
+        ...sparse(), command: "CREATE_ITEM",
+        payload: { family: "P1", core: { title: "QA P1" },
+          schedule: { start: coreDateBoundary("2026-11-02") }, ...coreDefaults("organizer") },
+      };
+      const graph = applyCoreCommand(emptyCoreGraph(), create, actor, stamp).graph;
+      const sourceOutcome = origin === "CONFLICT" || origin === "REJECTED" || origin === "NO_CHANGE"
+        ? origin : null;
+      const acceptedItem = origin !== "pending own Item" && origin !== "Pending Item expense deleted" &&
+        sourceOutcome === null;
+      const empty = emptyCoreGraph();
+      const snapshot = await collection(true, acceptedItem ? graph : empty);
+      await f.repo.install(await f.repo.beginRefresh(ctx, 1), snapshot.manifest, snapshot.pages);
+      if (!acceptedItem) await f.repo.enqueue(ctx, create);
+      f.sql.prepare(`INSERT INTO ledger_actor_context
+        (user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'owner','{}',?)`)
+        .run(account, trip, person, stamp);
+      const ledger = createLedgerExpenseRepository(f.database, async () => account);
+      const source = { itemId: item, generation: getAccountGeneration() };
+      const draft = randomUUID();
+      const command = intent();
+      const receiptAsset = {
+        id: randomUUID(), mimeType: "application/pdf" as const,
+        sizeBytes: 8, sha256: "a".repeat(64), localUri: "file:///expense/receipt.pdf",
+      };
+      const [saved, repeated] = await Promise.all([
+        ledger.createExpense(command, [receiptAsset], draft, source),
+        ledger.createExpense(command, [receiptAsset], draft, source),
+      ]);
+      expect(repeated.id).toBe(saved.id);
+      const action = f.sql.prepare("SELECT * FROM sync_operations WHERE operation_type=?")
+        .get(deferredExpenseItemKind)!;
+      const pending = deferredExpenseItemSchema.parse(JSON.parse(String(action.payload_json)));
+      const createId = saved.operationResult?.operationId;
+      if (!createId) throw Error("Expected original Ledger CREATE operation");
+      expect(pending).toMatchObject({
+        itemId: item, expenseCreateOperationId: createId,
+        itemCreate: acceptedItem ? null : { operationId: create.operationId },
+      });
+      expect(action).toMatchObject({ status: "DEPENDENCY_BLOCKED", dependency_operation_id: null });
+      expect(f.sql.prepare("SELECT count(*) AS count FROM ledger_expenses").get()).toEqual({ count: 1 });
+      expect(f.sql.prepare("SELECT id,expense_id,sha256 FROM ledger_receipt_assets").all()).toEqual([
+        { id: receiptAsset.id, expense_id: draft, sha256: receiptAsset.sha256 },
+      ]);
+      expect(f.sql.prepare("SELECT COUNT(*) AS count FROM ledger_asset_operations WHERE asset_id=?")
+        .get(receiptAsset.id)).toEqual({ count: 2 });
+      await f.repo.materializeDeferredExpenseItemRelations(ctx);
+      expect((await f.repo.pending(ctx, pending.linkOperationId))
+        .some(({ command }) => command.operationId === pending.linkOperationId)).toBe(false);
+      await expect(ledger.createExpense(command, [receiptAsset], draft, { ...source, itemId: randomUUID() }))
+        .rejects.toThrow("CORE_EXPENSE_SOURCE_CHANGED");
+
+      if (sourceOutcome) {
+        const result = await executeCoreCommandV2({
+          withLockedCommand: async (_scope, work) => work({
+            actor, readReceipt: async () => null, hasLegacyOperation: async () => false,
+            canReadReceipt: async () => true, enabledCommands: async () => ["CREATE_ITEM"],
+            readLockedGraph: async () => empty, verifyAdmission: async () => undefined,
+            lifecycleGraphHash: async () => undefined, commit: async () => randomUUID(),
+          }),
+        }, account, trip, create, hash, () => stamp);
+        if (result.projection !== "FULL") throw Error("FULL_REQUIRED");
+        const { receiptSha256: _hash, ...body } = result.receipt;
+        const terminal = {
+          ...body, outcome: sourceOutcome, errorCode: sourceOutcome === "NO_CHANGE" ? null : "CONFLICT",
+          targetVector: body.targetVector.map((entry) => ({ ...entry, committedRevision: null })),
+          result: { ...body.result, created: [], changed: [] },
+          audit: { ...body.audit, before: [], after: [] },
+        };
+        await f.repo.applyReceipt(ctx, {
+          ...terminal, receiptSha256: await coreHashValue("otr-trip-core-receipt-v2", terminal, hash),
+        });
+        await f.repo.materializeDeferredExpenseItemRelations(ctx, randomUUID());
+        expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(action.id!))
+          .toEqual({ status: "DEPENDENCY_BLOCKED" });
+        await f.repo.materializeDeferredExpenseItemRelations(ctx, trip);
+        expect(f.sql.prepare("SELECT status,last_error_code FROM sync_operations WHERE id=?").get(action.id!))
+          .toEqual({ status: "CONFLICT", last_error_code: "CORE_EXPENSE_SOURCE_CREATE_REJECTED" });
+        expect(await ledger.getOperationResult(createId)).toMatchObject({ state: "PENDING_SYNC" });
+        expect(f.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE id=?")
+          .get(pending.linkOperationId)).toEqual({ count: 0 });
+        return;
+      }
+
+      const serverId = randomUUID();
+      const executeCommand = vi.fn(async ({ command: wire }: { command: ExpenseCommandRequest }) => ({
+        serverId, revision: 1, updatedAt: stamp, idempotentReplay: false,
+        entity: { ...command, id: serverId, revision: 1, description: null, createdAt: stamp,
+          updatedAt: stamp, deletedAt: null, businessStatus: "ACCEPTED" as const,
+          settlementParticipation: "INCLUDED" as const, paymentRecords: [], auditEvents: [],
+          valuation: command.valuation && { ...command.valuation, id: randomUUID() } },
+        receipt: { operationId: wire.envelope.commandId, commandId: wire.envelope.commandId,
+          idempotencyKey: wire.envelope.idempotencyKey, intentSequence: wire.envelope.intentSequence,
+          expenseId: serverId, commandType: "CREATE" as const,
+          disposition: origin === "Ledger rejected" ? "KEPT_SERVER" as const : "APPLIED" as const,
+          canonicalRevision: 1 },
+      }));
+      await createSyncEngine(
+        createSyncOperationRepository(f.database, async () => account),
+        createLedgerExpenseSyncWorker(ledger, {
+          executeCommand, createExpense: vi.fn(), updateExpense: vi.fn(), deleteExpense: vi.fn(), restoreExpense: vi.fn(),
+        }),
+        undefined, (op) => op.id === createId,
+      ).run("AUTHENTICATED_ONLINE");
+      expect(executeCommand).toHaveBeenCalledOnce();
+      expect((await ledger.getOperationResult(createId))?.state).toBe("SERVER_CONFIRMED");
+      expect((await f.repo.pending(ctx, pending.linkOperationId))
+        .some(({ command }) => command.operationId === pending.linkOperationId)).toBe(false);
+      if (origin === "Expense deleted" || origin === "Pending Item expense deleted") {
+        const deletion = await ledger.tombstoneExpense(draft, "Explicitly delete this Expense");
+        const deleteId = deletion.operationId;
+        if (!deleteId) throw Error("Expected original Ledger DELETE operation");
+        await f.repo.materializeDeferredExpenseItemRelations(ctx, trip);
+        expect(f.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(action.id!))
+          .toEqual({ status: "DEPENDENCY_BLOCKED" });
+        const applied = await executeCommand.mock.results[0]!.value;
+        const deleteTransport = vi.fn(async ({ command: wire }: { command: ExpenseCommandRequest }) => ({
+          ...applied, revision: 2,
+          entity: { ...applied.entity, revision: 2, businessStatus: "DELETED" as const, deletedAt: stamp },
+          receipt: { ...applied.receipt, operationId: wire.envelope.commandId,
+            commandId: wire.envelope.commandId, idempotencyKey: wire.envelope.idempotencyKey,
+            intentSequence: wire.envelope.intentSequence, commandType: "DELETE" as const, canonicalRevision: 2 },
+        }));
+        await createSyncEngine(
+          createSyncOperationRepository(f.database, async () => account),
+          createLedgerExpenseSyncWorker(ledger, {
+            executeCommand: deleteTransport, createExpense: vi.fn(), updateExpense: vi.fn(),
+            deleteExpense: vi.fn(), restoreExpense: vi.fn(),
+          }),
+          undefined, (op) => op.id === deleteId,
+        ).run("AUTHENTICATED_ONLINE");
+        expect((await ledger.getOperationResult(deleteId))?.state).toBe("SERVER_CONFIRMED");
+        await f.repo.materializeDeferredExpenseItemRelations(ctx, trip);
+        expect(f.sql.prepare("SELECT status,last_error_code FROM sync_operations WHERE id=?").get(action.id!))
+          .toEqual({ status: "CONFLICT", last_error_code: "LEDGER_EXPENSE_DELETED" });
+        expect(f.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE id=?")
+          .get(pending.linkOperationId)).toEqual({ count: 0 });
+        return;
+      }
+      if (origin === "cancelled Item" || origin === "Ledger rejected") {
+        if (origin === "cancelled Item") {
+          graph.itinerary_events[0].status = "cancelled";
+          const cancelled = await collection(true, graph, false, {
+            epoch: snapshot.manifest.epoch, revision: 2, accessRevision: 1, generatedAt: stamp,
+          });
+          await f.repo.install(await f.repo.beginRefresh(ctx, 1), cancelled.manifest, cancelled.pages);
+        }
+        await f.repo.materializeDeferredExpenseItemRelations(ctx);
+        expect(f.sql.prepare("SELECT status,last_error_code FROM sync_operations WHERE id=?").get(action.id!))
+          .toEqual({ status: "CONFLICT", last_error_code: origin === "cancelled Item"
+            ? "CORE_EXPENSE_SOURCE_UNAVAILABLE" : "LEDGER_EXPENSE_CREATE_REJECTED" });
+        expect((await f.repo.pending(ctx, pending.linkOperationId))
+          .some(({ command }) => command.operationId === pending.linkOperationId)).toBe(false);
+        expect((await ledger.getExpense(draft))?.serverId).toBe(serverId);
+        return;
+      }
+      if (!acceptedItem) {
+        const independentlyVisible = await collection(true, graph, false, {
+          epoch: snapshot.manifest.epoch, revision: 2, accessRevision: 1, generatedAt: stamp,
+        });
+        await f.repo.install(
+          await f.repo.beginRefresh(ctx, 1), independentlyVisible.manifest, independentlyVisible.pages,
+        );
+        await f.repo.materializeDeferredExpenseItemRelations(ctx);
+        expect((await f.repo.pending(ctx, pending.linkOperationId))
+          .some(({ command }) => command.operationId === pending.linkOperationId)).toBe(false);
+        const result = await executeCoreCommandV2({
+          withLockedCommand: async (_scope, work) => work({
+            actor, readReceipt: async () => null, hasLegacyOperation: async () => false,
+            canReadReceipt: async () => true, enabledCommands: async () => ["CREATE_ITEM"],
+            readLockedGraph: async () => empty, verifyAdmission: async () => undefined,
+            lifecycleGraphHash: async () => undefined, commit: async () => randomUUID(),
+          }),
+        }, account, trip, create, hash, () => stamp);
+        if (result.projection !== "FULL") throw Error("FULL_REQUIRED");
+        expect(result.receipt.outcome).toBe("APPLIED");
+        await f.repo.applyReceipt(ctx, result.receipt);
+        await createSyncOperationRepository(f.database, async () => account)
+          .markCompleted(create.operationId);
+        f.sql.prepare("UPDATE sync_operations SET entity_id=? WHERE id=?")
+          .run(randomUUID(), create.operationId);
+        await f.repo.materializeDeferredExpenseItemRelations(ctx, trip);
+        expect(f.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE id=?")
+          .get(pending.linkOperationId)).toEqual({ count: 0 });
+        f.sql.prepare("UPDATE sync_operations SET entity_id=? WHERE id=?").run(item, create.operationId);
+        // The existing Ledger maintenance deletes aged completed Core queue bookkeeping.
+        expect(f.sql.prepare("DELETE FROM sync_operations WHERE id=? AND status='COMPLETED'")
+          .run(create.operationId).changes).toBe(1);
+      }
+      f.sql.close();
+      const cold = fixture(path, false);
+      await Promise.all([
+        cold.repo.materializeDeferredExpenseItemRelations(ctx),
+        cold.repo.materializeDeferredExpenseItemRelations(ctx),
+      ]);
+      const link = (await cold.repo.pending(ctx, pending.linkOperationId))
+        .find(({ command }) => command.operationId === pending.linkOperationId);
+      expect(link?.command).toMatchObject({
+        command: "LINK_EXPENSE", operationId: pending.linkOperationId,
+        target: { kind: "EXPENSE_LINK", id: pending.linkId },
+        tripId: trip, payload: { expenseId: serverId, targetId: item, expectedExpenseRevision: 1 },
+      });
+      expect(cold.sql.prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE id=?")
+        .get(pending.linkOperationId)).toEqual({ count: 1 });
+      expect(cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(action.id!))
+        .toEqual({ status: "COMPLETED" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a foreign, missing or stale Item before inserting any Expense or action", async () => {
+    const f = fixture();
+    const ledger = createLedgerExpenseRepository(f.database, async () => account);
+    await expect(ledger.createExpense(intent(), [], randomUUID(), {
+      generation: getAccountGeneration(), itemId: item,
+    })).rejects.toThrow("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+    await expect(ledger.createExpense(intent(), [], randomUUID(), {
+      generation: getAccountGeneration() - 1, itemId: item,
+    })).rejects.toThrow("Account changed");
+    expect(f.sql.prepare("SELECT count(*) AS count FROM ledger_expenses").get()).toEqual({ count: 0 });
+    expect(f.sql.prepare("SELECT count(*) AS count FROM sync_operations").get()).toEqual({ count: 0 });
+  });
+});
+
 it("queues expense relations with fresh CAS, and uses the owning Item rather than the link as the sync target proof", async () => {
   const f = fixture();
   const ctx = await f.repo.captureContext(trip);

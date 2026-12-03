@@ -1,3 +1,4 @@
+import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
@@ -172,18 +173,15 @@ export function P1Detail() {
               actions={{
                 addAttachment: documentLinks.open,
                 addExpense: () =>
-                  router.push({
-                    pathname: "/trip-item-expense",
-                    params: {
-                      journeyId: tripId,
-                      returnTo: "source",
-                      suggestedTitle: visible.presentation.display.title,
-                      suggestedDate:
-                        visible.presentation.display.clocks.start?.local_date ??
-                        undefined,
-                      mode: "manual",
-                    },
-                  }),
+                  router.push(
+                    tripItemExpenseDestination(
+                      tripId,
+                      itemId,
+                      generation,
+                      visible.presentation.display.title,
+                      visible.presentation.display.clocks.start?.local_date ?? undefined,
+                    ),
+                  ),
               }}
               depth="I"
               showHeader={false}

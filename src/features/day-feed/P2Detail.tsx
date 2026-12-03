@@ -1,3 +1,4 @@
+import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
@@ -239,19 +240,17 @@ export function P2Detail() {
                   : {}),
                 addAttachment: documentLinks.open,
                 addExpense: () =>
-                  router.push({
-                    pathname: "/trip-item-expense",
-                    params: {
-                      journeyId: tripId,
-                      returnTo: "source",
-                      suggestedTitle:
-                        typeof visible.item.title === "string"
-                          ? visible.item.title
-                          : segment.flightNumberLiteral,
-                      suggestedDate: segment.departureDate,
-                      mode: "manual",
-                    },
-                  }),
+                  router.push(
+                    tripItemExpenseDestination(
+                      tripId,
+                      itemId,
+                      generation,
+                      typeof visible.item.title === "string"
+                        ? visible.item.title
+                        : segment.flightNumberLiteral,
+                      segment.departureDate,
+                    ),
+                  ),
               }}
             />
           ) : failed ? (

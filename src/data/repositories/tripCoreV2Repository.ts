@@ -62,6 +62,14 @@ import {
 import { announceLedgerQueueWorkAvailable } from "../sync/ledgerQueueActivity";
 import { readLocalManualSnapshotWithinTransaction } from "./tripLocalManualReadRepository";
 import { readLedgerExpenseLinkChoices } from "./ledgerExpenseRepository";
+import {
+  deferredExpenseItemKind,
+  deferredExpenseItemSchema,
+  type NewExpenseItemOrigin,
+} from "./deferredExpenseItemRelation";
+import { expenseCommandRequestSchema, expenseOperationReceiptSchema } from "@/data/api/ledgerMutationContracts";
+import { ledgerExpenseSchema } from "@/data/api/ledgerReadContracts";
+import { sameExpenseValue } from "@/domain/ledger/expenseIntent";
 // Private negative replay fence. Never hydrate from a DTO or persisted claim.
 const correctionModuleIncarnation = createUuid();
 export type CoreCorrectionClaim = Readonly<{
@@ -745,6 +753,68 @@ export function createTripCoreV2Repository(
     announceLedgerQueueWorkAvailable();
     return result!;
   }
+  async function readNewExpenseItemSourceWithinTransaction(
+    ctx: AccountRequestContext,
+    itemId: string,
+  ): Promise<NewExpenseItemOrigin | null> {
+    coreUuid.parse(itemId);
+    const accepted = await acceptedWithinTransaction(ctx);
+    const ledgerActor = await database.getFirstAsync<{ member_id: string }>(
+      `SELECT member_id FROM ledger_actor_context WHERE journey_id=? AND user_id=?
+       AND role IN ('owner','group_member')`,
+      ctx.tripId, ctx.accountId,
+    );
+    if (!ledgerActor) return null;
+    const item = acceptedEditableCoreItem(accepted, ctx, itemId);
+    if (accepted && item?.business_contract_version === 2 &&
+        typeof item.title === "string" && accepted.actor.personId === ledgerActor.member_id)
+      return { title: item.title, epoch: accepted.certificate.epoch, itemCreate: null };
+    if (accepted?.graph.itinerary_events.some(({ id }) => id === itemId)) return null;
+
+    const original = await database.getFirstAsync<{
+      operation_id: string;
+      intent_sha256: string;
+    }>(
+      `SELECT i.operation_id,i.intent_sha256 FROM trip_core_pending_intents i
+       JOIN sync_operations op ON op.id=i.queue_operation_id AND op.owner_user_id=i.account_id
+         AND op.trip_id=i.trip_id AND op.entity_id=? AND op.id=i.operation_id
+       WHERE i.account_id=? AND i.trip_id=? AND i.reconciled_revision IS NULL
+         AND i.state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')
+         AND json_extract(i.canonical_intent_text,'$.command') IN ('CREATE_ITEM','CREATE_SPARSE_FLIGHT')
+         AND json_extract(i.canonical_intent_text,'$.admission.mode')='MANUAL'`,
+      itemId, ctx.accountId, ctx.tripId,
+    );
+    if (!original) return null;
+    const projected = await readLocalManualSnapshotWithinTransaction(
+      database, getAccountId, { manualReadSnapshot }, ctx, accepted,
+    );
+    const projectedItem = projected?.graph.itinerary_events.find(({ id }) => id === itemId);
+    if (
+      !projected || !projectedItem || projected.actor.personId !== ledgerActor.member_id ||
+      projectedItem.owner_account_id !== ctx.accountId || projectedItem.trip_id !== ctx.tripId ||
+      projectedItem.business_contract_version !== 2 || projectedItem.hidden_at !== null ||
+      projectedItem.status === "skipped" || projectedItem.status === "cancelled" ||
+      typeof projectedItem.title !== "string" ||
+      !coreCanManage(projected.graph, projected.actor, "ITEM", projectedItem) ||
+      !projected.operations.some(({ operationId, sha256 }) =>
+        operationId === original.operation_id && sha256 === original.intent_sha256)
+    ) return null;
+    return {
+      title: projectedItem.title,
+      epoch: accepted?.certificate.epoch ?? null,
+      itemCreate: { operationId: original.operation_id, intentSha256: original.intent_sha256 },
+    };
+  }
+  async function readNewExpenseItemSource(ctx: AccountRequestContext, itemId: string) {
+    return withAccountApplyGate(async () => {
+      let result: NewExpenseItemOrigin | null = null;
+      await database.withTransactionAsync(async () => {
+        result = await readNewExpenseItemSourceWithinTransaction(ctx, itemId);
+        await assertContext(ctx);
+      });
+      return result as NewExpenseItemOrigin | null;
+    });
+  }
   async function expenseChoicesWithinTransaction(ctx: AccountRequestContext, itemId: string) {
     const snapshot = await acceptedWithinTransaction(ctx);
     const item = acceptedEditableCoreItem(snapshot, ctx, itemId);
@@ -791,6 +861,30 @@ export function createTripCoreV2Repository(
       return result;
     });
   }
+  async function enqueueExpenseRelationWithinTransaction(
+    ctx: AccountRequestContext,
+    itemId: string,
+    itemRevision: number,
+    expense: { expenseId: string; expenseRevision: number; linkId: string | null },
+    linkId: string,
+    operationId: string,
+  ) {
+    return enqueueWithinTransaction(ctx, {
+      contractVersion: 2,
+      intentVersion: 2,
+      operationId,
+      tripId: ctx.tripId,
+      command: expense.linkId ? "UNLINK_EXPENSE" : "LINK_EXPENSE",
+      target: { kind: "EXPENSE_LINK", id: linkId },
+      baseVector: [
+        { kind: "EXPENSE_LINK", id: linkId, revision: expense.linkId ? 1 : null },
+        { kind: "ITEM", id: itemId, revision: itemRevision },
+      ],
+      admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+      payload: { expenseId: expense.expenseId, targetKind: "ITEM", targetId: itemId,
+        expectedExpenseRevision: expense.expenseRevision },
+    });
+  }
   async function enqueueExpenseItemRelation(
     ctx: AccountRequestContext,
     itemId: string,
@@ -812,27 +906,225 @@ export function createTripCoreV2Repository(
           throw Error("CORE_EXPENSE_LINK_STALE");
         if (state.pending) throw Error("CORE_EXPENSE_LINK_PENDING");
         const linkId = expense.linkId ?? createUuid();
-        const saved = await enqueueWithinTransaction(ctx, {
-          contractVersion: 2,
-          intentVersion: 2,
-          operationId: createUuid(),
-          tripId: ctx.tripId,
-          command: expense.linkId ? "UNLINK_EXPENSE" : "LINK_EXPENSE",
-          target: { kind: "EXPENSE_LINK", id: linkId },
-          baseVector: [
-            { kind: "EXPENSE_LINK", id: linkId, revision: expense.linkId ? 1 : null },
-            { kind: "ITEM", id: itemId, revision: state.itemRevision },
-          ],
-          admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
-          payload: { expenseId: expense.expenseId, targetKind: "ITEM", targetId: itemId,
-            expectedExpenseRevision: expense.expenseRevision },
-        });
+        const saved = await enqueueExpenseRelationWithinTransaction(
+          ctx, itemId, state.itemRevision, expense, linkId, createUuid(),
+        );
         operationId = saved.operationId;
       });
       await assertContext(ctx);
       if (!operationId) throw Error("CORE_EXPENSE_LINK_UNAVAILABLE");
       return operationId;
     }, () => announceLedgerQueueWorkAvailable());
+  }
+  async function hasConfirmedDeferredExpenseDelete(
+    ctx: AccountRequestContext, localExpenseId: string, serverExpenseId: string,
+  ) {
+    const row = await database.getFirstAsync<{
+      operation_id: string; idempotency_key: string; receipt_json: string;
+      canonical_json: string; current_json: string; bound_request_json: string;
+    }>(
+      `SELECT p.id AS operation_id,p.idempotency_key,r.receipt_json,r.canonical_json,
+              b.canonical_json AS current_json,c.bound_request_json
+       FROM ledger_expense_canonical_baselines b
+       JOIN ledger_expenses e ON e.id=b.expense_id AND e.server_id=b.server_id
+         AND e.journey_id=? AND e.server_revision=b.revision AND e.business_status='DELETED'
+         AND e.deleted_at IS NOT NULL AND e.sync_status='SYNCED'
+       JOIN ledger_expense_commands c ON c.account_id=b.account_id AND c.expense_id=b.expense_id
+         AND c.bound_request_json IS NOT NULL
+       JOIN sync_operations p ON p.id=c.operation_id AND p.owner_user_id=c.account_id
+         AND p.entity_id=c.expense_id AND p.trip_id=e.journey_id AND p.entity_type='ledger_expense'
+         AND p.operation_type='LEDGER_DELETE_EXPENSE' AND p.status='COMPLETED'
+       JOIN ledger_expense_operation_receipts r ON r.account_id=c.account_id AND r.operation_id=c.operation_id
+         AND r.expense_id=b.server_id AND json_extract(r.receipt_json,'$.canonicalRevision')=b.revision
+       WHERE b.account_id=? AND b.expense_id=? AND b.server_id=?
+       ORDER BY c.intent_sequence DESC LIMIT 1`,
+      ctx.tripId, ctx.accountId, localExpenseId, serverExpenseId,
+    );
+    if (!row) return false;
+    const { envelope } = expenseCommandRequestSchema.parse(JSON.parse(row.bound_request_json));
+    const receipt = expenseOperationReceiptSchema.parse(JSON.parse(row.receipt_json));
+    const canonical = ledgerExpenseSchema.parse(JSON.parse(row.canonical_json));
+    const current = ledgerExpenseSchema.parse(JSON.parse(row.current_json));
+    return (
+      envelope.commandId === row.operation_id && envelope.idempotencyKey === row.idempotency_key &&
+      envelope.patchOrIntent.type === "DELETE" && receipt.commandType === "DELETE" &&
+      receipt.disposition === "APPLIED" && receipt.operationId === row.operation_id &&
+      receipt.commandId === envelope.commandId && receipt.idempotencyKey === envelope.idempotencyKey &&
+      receipt.intentSequence === envelope.intentSequence && receipt.expenseId === serverExpenseId &&
+      [canonical, current].every(({ id, journeyId, revision, businessStatus, deletedAt }) =>
+        id === serverExpenseId && journeyId === ctx.tripId && revision === receipt.canonicalRevision &&
+        businessStatus === "DELETED" && deletedAt !== null && deletedAt === canonical.deletedAt)
+    );
+  }
+  async function materializeDeferredExpenseItemRelations(
+    account: Pick<AccountRequestContext, "accountId" | "generation">,
+    tripId?: string,
+  ) {
+    if (tripId !== undefined) coreUuid.parse(tripId);
+    await assertAccountRequestContext(account, getAccountId);
+    const actions = await database.getAllAsync<{ id: string; trip_id: string }>(
+      `SELECT id,trip_id FROM sync_operations
+       WHERE owner_user_id=? AND entity_type='TRIP_LOCAL_ACTION' AND operation_type=?
+         AND status='DEPENDENCY_BLOCKED' AND attempt_count=0 AND idempotency_key=id
+         AND (? IS NULL OR trip_id=?)
+       ORDER BY created_at,id`,
+      account.accountId, deferredExpenseItemKind, tripId ?? null, tripId ?? null,
+    );
+    for (const action of actions) {
+      await assertAccountRequestContext(account, getAccountId);
+      const ctx = { ...account, tripId: action.trip_id };
+      await withAccountApplyGate(async () => {
+        let enqueued = false;
+        await database.withTransactionAsync(async () => {
+          await assertContext(ctx);
+          const row = await database.getFirstAsync<{
+            payload_json: string; operation_id: string; idempotency_key: string; ledger_status: string;
+            local_expense_id: string;
+            receipt_json: string | null; canonical_json: string | null; receipt_expense_id: string | null;
+            bound_request_json: string | null; conflict_intent_json: string | null;
+          }>(
+            `SELECT a.payload_json,p.id AS operation_id,p.idempotency_key,p.status AS ledger_status,
+                    p.entity_id AS local_expense_id,
+                    r.receipt_json,r.canonical_json,cmd.bound_request_json,r.expense_id AS receipt_expense_id,
+                    (SELECT submitted_snapshot_json FROM ledger_expense_conflicts c
+                     WHERE c.operation_id=p.id AND c.journey_id=p.trip_id AND c.expense_id=p.entity_id
+                       AND c.status='OPEN' ORDER BY c.created_at DESC LIMIT 1) AS conflict_intent_json
+             FROM sync_operations a
+             JOIN sync_operations p ON p.id=json_extract(a.payload_json,'$.expenseCreateOperationId')
+               AND p.owner_user_id=a.owner_user_id AND p.trip_id=a.trip_id AND p.entity_id=a.entity_id
+               AND p.entity_type='ledger_expense' AND p.operation_type='LEDGER_CREATE_EXPENSE'
+             JOIN ledger_expense_commands cmd ON cmd.account_id=p.owner_user_id
+               AND cmd.operation_id=p.id AND cmd.expense_id=p.entity_id
+             LEFT JOIN ledger_expense_operation_receipts r ON r.account_id=cmd.account_id AND r.operation_id=cmd.operation_id
+             WHERE a.id=? AND a.owner_user_id=? AND a.trip_id=? AND a.entity_type='TRIP_LOCAL_ACTION'
+               AND a.operation_type=? AND a.status='DEPENDENCY_BLOCKED' AND a.attempt_count=0 AND a.idempotency_key=a.id`,
+            action.id, ctx.accountId, ctx.tripId, deferredExpenseItemKind,
+          );
+          if (!row) return;
+          const source = deferredExpenseItemSchema.parse(JSON.parse(row.payload_json));
+          const settle = async (code: string | null) => {
+            await database.runAsync(
+              `UPDATE sync_operations SET status=?,last_error_code=?,updated_at=? WHERE id=?
+               AND owner_user_id=? AND trip_id=? AND status='DEPENDENCY_BLOCKED'`,
+              code ? "CONFLICT" : "COMPLETED", code, clock(), action.id, ctx.accountId, ctx.tripId,
+            );
+            await assertContext(ctx);
+          };
+          let snapshot: CoreAcceptedSnapshot | null;
+          try {
+            snapshot = await acceptedWithinTransaction(ctx);
+          } catch (error) {
+            if (!(error instanceof Error) || error.message !== "CORE_ACCESS_REVOKED") throw error;
+            return settle("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+          }
+          if (snapshot && source.epoch !== null && snapshot.certificate.epoch !== source.epoch)
+            return settle("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+          const item = acceptedEditableCoreItem(snapshot, ctx, source.itemId);
+          if (snapshot && item?.business_contract_version !== 2 &&
+              (!source.itemCreate || snapshot.graph.itinerary_events.some(({ id }) => id === source.itemId)))
+            return settle("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+
+          let itemCreateReady = source.itemCreate === null;
+          if (source.itemCreate) {
+            const original = await database.getFirstAsync<{
+              canonical_intent_text: string;
+              reconciled_revision: number | null;
+              intent_state: string;
+              queue_status: string | null;
+            }>(
+              `SELECT i.canonical_intent_text,i.reconciled_revision,i.state AS intent_state,p.status AS queue_status
+               FROM trip_core_pending_intents i LEFT JOIN sync_operations p ON p.id=i.queue_operation_id
+               WHERE i.account_id=? AND i.trip_id=? AND i.operation_id=? AND i.queue_operation_id=i.operation_id
+                 AND i.intent_sha256=? AND i.state IN ('APPLIED','CONFLICT','REVIEW')
+                 AND (p.id IS NULL OR (p.owner_user_id=i.account_id AND p.trip_id=i.trip_id
+                   AND p.payload_json=i.canonical_intent_text AND p.idempotency_key=p.id AND p.entity_id=?
+                   AND p.entity_type='TRIP_CORE_V2' AND p.operation_type='CORE_V2_COMMAND'))`,
+              ctx.accountId, ctx.tripId, source.itemCreate.operationId, source.itemCreate.intentSha256, source.itemId,
+            );
+            if (original) {
+              const command = validateCoreCommand(JSON.parse(original.canonical_intent_text));
+              if (
+                command.operationId === source.itemCreate.operationId && command.target.kind === "ITEM" &&
+                command.target.id === source.itemId && command.admission.mode === "MANUAL" &&
+                ["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(command.command) &&
+                command.baseVector.length === 1 && command.baseVector[0].kind === "ITEM" &&
+                command.baseVector[0].id === source.itemId && command.baseVector[0].revision === null
+              ) {
+                // The immutable command and receipt outlive completed queue bookkeeping.
+                const proof = await retainedReceipt(ctx, command);
+                if (proof?.intentSha256 === source.itemCreate.intentSha256 && proof.command === command.command) {
+                  if (
+                    (proof.outcome === "CONFLICT" && original.intent_state === "CONFLICT") ||
+                    (proof.outcome === "REJECTED" && original.intent_state === "REVIEW") ||
+                    (proof.outcome === "NO_CHANGE" && original.intent_state === "APPLIED")
+                  ) return settle("CORE_EXPENSE_SOURCE_CREATE_REJECTED");
+                  if (
+                    proof.outcome === "APPLIED" && original.intent_state === "APPLIED" &&
+                    (original.queue_status === null || original.queue_status === "COMPLETED") &&
+                    proof.targetVector.some(({ kind, id, baseRevision, committedRevision }) =>
+                      kind === "ITEM" && id === source.itemId && baseRevision === null && committedRevision === 1) &&
+                    proof.result.created.some(({ kind, id }) => kind === "ITEM" && id === source.itemId)
+                  ) {
+                    itemCreateReady = item?.business_contract_version === 2;
+                    if (!itemCreateReady && snapshot && original.reconciled_revision !== null &&
+                        Number(snapshot.certificate.revision) > original.reconciled_revision)
+                      return settle("CORE_EXPENSE_SOURCE_UNAVAILABLE");
+                  }
+                }
+              }
+            }
+          }
+          if (!row.bound_request_json) return;
+          const { envelope } = expenseCommandRequestSchema.parse(JSON.parse(row.bound_request_json));
+          if (
+            envelope.commandId !== row.operation_id || envelope.idempotencyKey !== row.idempotency_key ||
+            envelope.patchOrIntent.type !== "CREATE" || envelope.observedServerRevision !== 0 ||
+            envelope.predecessorOperationId !== null
+          ) return;
+          if (row.ledger_status === "CONFLICT" && row.conflict_intent_json &&
+              sameExpenseValue(JSON.parse(row.conflict_intent_json), envelope.patchOrIntent))
+            return settle("LEDGER_EXPENSE_CREATE_REJECTED");
+          if (row.ledger_status !== "COMPLETED" || !row.receipt_json || !row.canonical_json) return;
+          const receipt = expenseOperationReceiptSchema.parse(JSON.parse(row.receipt_json));
+          const canonical = ledgerExpenseSchema.parse(JSON.parse(row.canonical_json));
+          if (
+            receipt.operationId !== row.operation_id || receipt.commandId !== row.operation_id ||
+            receipt.idempotencyKey !== row.idempotency_key || receipt.intentSequence !== envelope.intentSequence ||
+            receipt.commandType !== "CREATE" || receipt.expenseId !== canonical.id ||
+            receipt.expenseId !== row.receipt_expense_id || receipt.canonicalRevision !== canonical.revision ||
+            canonical.journeyId !== ctx.tripId
+          ) return;
+          if (receipt.disposition !== "APPLIED") return settle("LEDGER_EXPENSE_CREATE_REJECTED");
+          const state = snapshot && itemCreateReady
+            ? await expenseChoicesWithinTransaction(ctx, source.itemId)
+            : null;
+          const expense = state?.choices.find(({ expenseId, expenseRevision }) =>
+            expenseId === receipt.expenseId && expenseRevision >= receipt.canonicalRevision);
+          if (!state || !expense) {
+            if (itemCreateReady && snapshot?.graph.expense_links.some((link) =>
+              link.journey_id === ctx.tripId && link.type === "ITINERARY_EVENT" &&
+              link.target_id === source.itemId && link.expense_id === receipt.expenseId))
+              return settle(null);
+            if (await hasConfirmedDeferredExpenseDelete(ctx, row.local_expense_id, receipt.expenseId))
+              return settle("LEDGER_EXPENSE_DELETED");
+            return;
+          }
+          if (!expense.linkId) {
+            if (state.pending) return;
+            await enqueueExpenseRelationWithinTransaction(
+              ctx, source.itemId, state.itemRevision, expense, source.linkId, source.linkOperationId,
+            );
+            enqueued = true;
+          }
+          await settle(null);
+        });
+        return enqueued;
+      }, (enqueued) => {
+        if (enqueued) announceLedgerQueueWorkAvailable();
+      }).catch(() => {
+        // One unavailable/stale Trip must not prevent another durable relation from advancing.
+      });
+    }
   }
   async function readDocumentActions(ctx: AccountRequestContext, documentId: string) {
     const snapshot = await acceptedSnapshot(ctx);
@@ -3180,6 +3472,9 @@ export function createTripCoreV2Repository(
     resume,
     enqueue,
     enqueueConfirmedItemDocuments,
+    readNewExpenseItemSource,
+    readNewExpenseItemSourceWithinTransaction,
+    materializeDeferredExpenseItemRelations,
     readExpenseItemChoices,
     enqueueExpenseItemRelation,
     readDocumentActions,

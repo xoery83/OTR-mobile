@@ -1,3 +1,4 @@
+import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useItemDocumentLinks } from "./P1DocumentLinkPicker";
@@ -150,16 +151,15 @@ export function P3Detail() {
         pending: !localOnly && visible.presentation.pending,
         addAttachment: documentLinks.open,
         addExpense: () =>
-          router.push({
-            pathname: "/trip-item-expense",
-            params: {
-              journeyId: tripId,
-              returnTo: "source",
-              suggestedTitle: visible.presentation.title,
-              suggestedDate: date ?? visible.presentation.start,
-              mode: "manual",
-            },
-          }),
+          router.push(
+            tripItemExpenseDestination(
+              tripId,
+              itemId,
+              generation,
+              visible.presentation.title,
+              date ?? visible.presentation.start,
+            ),
+          ),
         ...(targets
           ? {
               map: () => openMap(targets.map),

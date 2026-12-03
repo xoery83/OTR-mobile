@@ -242,6 +242,13 @@ describe("New Expense receipt draft", () => {
     expect(mocks.remove).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps an Item-origin Expense source with its original prepared receipt", async () => {
+    const source = { itemId: "a0000000-0000-4000-8000-000000000001", generation: 4 };
+    await saveExpenseWithReceiptDraft({} as never, [draft], "expense-draft", source);
+    expect(mocks.createExpense).toHaveBeenCalledExactlyOnceWith({}, [prepared], "expense-draft", source);
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(draft);
+  });
+
   it("prepares all three before Save and preserves all sources if preparation fails", async () => {
     const drafts = Array.from({ length: 3 }, (_, index) => ({
       ...draft,

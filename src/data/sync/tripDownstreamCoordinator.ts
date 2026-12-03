@@ -22,7 +22,8 @@ export async function refreshCoreDownstream(
   core: Pick<
     ReturnType<typeof createTripCoreV2Repository>,
     "acceptedSnapshot" | "refresh"
-  > & Partial<Pick<ReturnType<typeof createTripCoreV2Repository>, "canReconcileExpenseReceipt">>,
+  > & Partial<Pick<ReturnType<typeof createTripCoreV2Repository>,
+    "canReconcileExpenseReceipt" | "materializeDeferredExpenseItemRelations">>,
   context: AccountRequestContext,
   transport: CoreReadTransport,
   readAccessLoss?: ReturnType<typeof createMemberAccessLossAdapter>,
@@ -44,13 +45,17 @@ export async function refreshCoreDownstream(
       (error.status === 403 || error.status === 404 || (before && error.status === 503))
     ) {
       const loss = await readAccessLoss(context);
-      if (loss.status === "ACCESS_REVOKED") return "ACCESS_REVOKED" as const;
+      if (loss.status === "ACCESS_REVOKED") {
+        await core.materializeDeferredExpenseItemRelations?.(context, context.tripId)
+          .catch(() => undefined);
+        return "ACCESS_REVOKED" as const;
+      }
     }
     throw error;
   }
   const m = result.manifest,
     c = before?.certificate;
-  if (
+  const unchanged =
     before && c &&
     c.epoch === m.epoch &&
     coreRevision.parse(JSON.parse(c.revision)) === m.revision &&
@@ -59,13 +64,16 @@ export async function refreshCoreDownstream(
     c.actor_person_binding_hash === m.actorPersonBindingHash &&
     c.ordinary_order_version === (m.ordinaryOrderVersion ?? 0) &&
     (c.flight_journey_version ?? 0) === (m.flightJourneyVersion ?? 0) &&
-    !(await core.canReconcileExpenseReceipt?.(context, before.graph))
-  )
-    return false;
-  await core.refresh(context, { collection: async () => result });
-  if (!(await core.acceptedSnapshot(context)))
-    throw Error("CORE_DOWNSTREAM_CERTIFICATE_MISSING");
-  return true;
+    !(await core.canReconcileExpenseReceipt?.(context, before.graph));
+  if (!unchanged) {
+    await core.refresh(context, { collection: async () => result });
+    if (!(await core.acceptedSnapshot(context)))
+      throw Error("CORE_DOWNSTREAM_CERTIFICATE_MISSING");
+  }
+  // A verified collection can arrive after the original Ledger CREATE has completed.
+  await core.materializeDeferredExpenseItemRelations?.(context, context.tripId)
+    .catch(() => undefined);
+  return !unchanged;
 }
 
 export type TripDiscoveryReadObservation = Readonly<{

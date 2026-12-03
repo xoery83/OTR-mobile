@@ -1,5 +1,7 @@
 import { coreAccessLossSchema } from "@/domain/trip/tripCoreMemberAccess";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { emptyCoreGraph } from "@/domain/trip/tripCoreV2Mutation";
+import { makeCoreReadCollection } from "@/domain/trip/tripCoreV2Read";
 import { expect, it, vi } from "vitest";
 import { ApiClientError } from "../api/client";
 import { getAccountGeneration } from "../auth/accountGeneration";
@@ -19,6 +21,7 @@ function fixture(status: number, snapshot: CoreAcceptedSnapshot | null = null) {
     refresh: vi.fn(async () => {
       throw Error("UNEXPECTED_COLLECTION_APPLY");
     }),
+    materializeDeferredExpenseItemRelations: vi.fn(async () => undefined),
   };
   const transport = {
     collection: vi.fn(async () => {
@@ -48,6 +51,8 @@ it.each([403, 404, 503])(
     ).resolves.toBe("ACCESS_REVOKED");
     expect(loss).toHaveBeenCalledExactlyOnceWith(f.context);
     expect(f.core.refresh).not.toHaveBeenCalled();
+    expect(f.core.materializeDeferredExpenseItemRelations)
+      .toHaveBeenCalledExactlyOnceWith(f.context, f.context.tripId);
   },
 );
 
@@ -59,6 +64,7 @@ it.each([404, 503])("an unconfirmed %s preserves the original read failure", asy
   );
   expect(loss).toHaveBeenCalledExactlyOnceWith(f.context);
   expect(f.core.refresh).not.toHaveBeenCalled();
+  expect(f.core.materializeDeferredExpenseItemRelations).not.toHaveBeenCalled();
 });
 
 it.each([401, 409, 503, 0])(
@@ -104,5 +110,48 @@ it.each(["network", "timeout"] as const)(
       refreshCoreDownstream(f.core, f.context, f.transport, loss),
     ).rejects.toBe(error);
     expect(loss).not.toHaveBeenCalled();
+  },
+);
+
+it.each([false, true])(
+  "resumes linked expenses from a verified downstream collection (unchanged=%s)",
+  async (unchanged) => {
+    const f = fixture(200);
+    const epoch = randomUUID();
+    const collection = await makeCoreReadCollection([], {
+      actorAccountId: f.context.accountId,
+      tripId: f.context.tripId,
+      epoch,
+      revision: 2,
+      accessRevision: 1,
+      participatingRosterHash: "a".repeat(64),
+      actorPersonBindingHash: "b".repeat(64),
+      generatedAt: "2026-12-04T00:00:00.000Z",
+    }, async (bytes) => createHash("sha256").update(bytes).digest("hex"));
+    const snapshot: CoreAcceptedSnapshot = {
+      graph: emptyCoreGraph(),
+      actor: { ...f.context, personId: null, personIds: [], active: true, canManageShared: false },
+      participatingPersonIds: [],
+      certificate: {
+        epoch,
+        revision: "2",
+        access_revision: 1,
+        applied_generation: f.context.generation,
+        roster_hash: collection.manifest.participatingRosterHash,
+        actor_person_binding_hash: collection.manifest.actorPersonBindingHash,
+        manifest_sha256: collection.manifest.manifestSha256,
+        ordinary_order_version: 0,
+      },
+    };
+    f.core.acceptedSnapshot.mockResolvedValue(snapshot);
+    if (!unchanged) f.core.acceptedSnapshot.mockResolvedValueOnce(null);
+    f.core.refresh.mockResolvedValue(undefined as never);
+    const transport = { collection: async () => collection };
+    await expect(refreshCoreDownstream(f.core, f.context, transport)).resolves.toBe(!unchanged);
+    expect(f.core.materializeDeferredExpenseItemRelations)
+      .toHaveBeenCalledExactlyOnceWith(f.context, f.context.tripId);
+    expect(f.core.acceptedSnapshot.mock.invocationCallOrder.at(-1))
+      .toBeLessThan(f.core.materializeDeferredExpenseItemRelations.mock.invocationCallOrder[0]);
+    expect(f.core.refresh).toHaveBeenCalledTimes(unchanged ? 0 : 1);
   },
 );

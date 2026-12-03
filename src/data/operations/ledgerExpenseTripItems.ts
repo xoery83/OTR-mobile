@@ -4,7 +4,7 @@ import {
   assertAccountRequestContext,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
-import { requireAdoptedUserId } from "../auth/authRepository";
+import { readAdoptedLocalSession, requireAdoptedUserId } from "../auth/authRepository";
 import { readInitializedDatabase } from "../db/database";
 import { getDefaultLedgerExpenseRepository } from "../repositories/defaultLedgerExpenseRepository";
 import {
@@ -179,6 +179,26 @@ function observeTripRelations<Row extends { id: string }>(
       stop();
     },
   };
+}
+
+export async function readNewExpenseItemSource(itemId: string, tripId: string, generation: number) {
+  if (!coreUuid.safeParse(itemId).success || !coreUuid.safeParse(tripId).success)
+    return null;
+  if (!(await readAdoptedLocalSession())?.identity?.userId ||
+      generation !== getAccountGeneration()) return null;
+  const repository = createTripCoreV2Repository(
+    await readInitializedDatabase(), requireAdoptedUserId, tripCoreSha256Hex,
+  );
+  const scope = await repository.captureContext(tripId);
+  if (scope.generation !== generation) return null;
+  try {
+    const source = await repository.readNewExpenseItemSource(scope, itemId);
+    return source && { itemId, generation, title: source.title };
+  } catch (error) {
+    if (error instanceof Error &&
+        ["CORE_ACCESS_REVOKED", "CORE_READ_VERSION_MISMATCH"].includes(error.message)) return null;
+    throw error;
+  }
 }
 
 export async function openExpenseItemRelations(
