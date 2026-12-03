@@ -162,13 +162,15 @@ async function scheduleQueueWake() {
       queueTimer = null;
       if (paused || generation !== getAccountGeneration()) return;
       const firedAt = Date.now();
-      if (readRetry && readRetry.at <= firedAt && queueWakeAt > firedAt) {
-        const retry = readRetry;
-        readRetry = null;
+      const retry = readRetry?.generation === generation && readRetry.at <= firedAt ? readRetry : null;
+      if (retry) readRetry = null;
+      if (!retry || queueWakeAt <= firedAt)
+        void runLedgerOperationalSync().catch(() => undefined);
+      else
         // A discovery read must not consume the next durable write wake.
         void scheduleQueueWake();
+      if (retry && !paused && generation === getAccountGeneration())
         void retry.run().catch(() => undefined);
-      } else void runLedgerOperationalSync().catch(() => undefined);
     }, delay);
   } catch {
     // No active account or unavailable SQLite: lifecycle recovery will retry.

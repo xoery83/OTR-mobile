@@ -709,6 +709,9 @@ describe("Ledger mutation sync kick", () => {
     const start = Date.now();
     const observed: number[] = [];
     const retry = vi.fn(async () => { observed.push(mocks.qaRun.mock.calls.length); });
+    let finishWrite!: () => void;
+    const heldWrite = new Promise<void>((resolve) => { finishWrite = resolve; });
+    mocks.qaRun.mockResolvedValueOnce(null).mockImplementationOnce(() => heldWrite);
     mocks.qaActivity.mockImplementation(async () => ({
       actionableNow: 0,
       nextActionableAt: mocks.qaRun.mock.calls.length === 1 ? start + 1_000 : null,
@@ -720,6 +723,7 @@ describe("Ledger mutation sync kick", () => {
       expect(mocks.qaRun).toHaveBeenCalledTimes(2);
       expect(observed).toEqual([2]);
     } finally {
+      finishWrite();
       await pauseLedgerOperationalSync();
       vi.useRealTimers();
     }
