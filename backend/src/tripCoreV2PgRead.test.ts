@@ -151,7 +151,7 @@ it.each([false, true])("reads Beta capabilities without the Trip graph (sustaine
     if (sql.startsWith("SELECT session_user")) return { rows: [f.identity] };
     if (sql.includes(scopeFunction)) {
       scopeChecks += 1;
-      return { rows: [{ allowed: scopeChecks !== 2 || !denyFinalCheck }] };
+      return { rows: [{ allowed: scopeChecks !== 2 || !denyFinalCheck, actor }] };
     }
     if (sql.includes("trip_core_lock_actor_scope")) return { rows: [{ actor }] };
     if (sql.includes("FROM public.trip_core_read_state"))
@@ -226,7 +226,7 @@ it("reads the complete roster and bound member command input without projecting 
   const query = vi.fn<CorePgLease["query"]>(async (sql) => {
     if (sql.includes("trip_sustained_core_read_scope_allowed")) {
       scopeChecks += 1;
-      return { rows: [{ allowed: !denyFinalScope || scopeChecks !== 2 }] };
+      return { rows: [{ allowed: !denyFinalScope || scopeChecks !== 2, actor: f.actor }] };
     }
     if (sql.includes("trip_core_read_roster"))
       return { rows: [{ result: [{
@@ -499,7 +499,7 @@ function memberReadFixture() {
   const base = f.lease.query.getMockImplementation()!;
   f.lease.query.mockImplementation(async (sql) => {
     if (sql.includes("trip_sustained_core_read_scope_allowed"))
-      return { rows: [{ allowed: scope.allowed }] } as any;
+      return { rows: [{ allowed: scope.allowed, actor: f.actor }] } as any;
     if (sql.includes("to_jsonb(facts)"))
       return {
         rows: Object.entries(f.graph).flatMap(([table, rows]) =>
@@ -554,6 +554,14 @@ it("sustained linked member reads GROUP items without gaining PRIVATE documents,
   ).pages.flatMap((p) => p.records);
   expect(records.filter((r) => r.kind === "ITEM").map((r) => r.id)).toEqual([group]);
   expect(records.some((r) => r.kind === "DOCUMENT")).toBe(false);
+  const qualifiedReads = f.lease.query.mock.calls.filter(([sql]) =>
+    sql.includes("trip_sustained_core_read_scope_allowed") || sql.includes("trip_core_lock_actor_scope"));
+  expect(qualifiedReads).toHaveLength(2);
+  expect(qualifiedReads[0]?.[0]).toContain("CASE WHEN allowed IS TRUE");
+  expect(qualifiedReads[0]?.[1]).toEqual([f.actor.accountId, f.actor.tripId]);
+  expect(qualifiedReads[1]?.[0]).toBe(
+    "SELECT public.trip_sustained_core_read_scope_allowed($1::uuid,$2::uuid) AS allowed",
+  );
   expect(
     (await f.reader.capabilities(f.actor.accountId, f.actor.tripId)).activationState,
   ).toBe("CLOSED");
@@ -581,13 +589,26 @@ it("member read-only scope does not replace the current actor denial", async () 
   );
 });
 
+it("rejects the wrong actor bound by the combined scope read", async () => {
+  const f = memberReadFixture();
+  const base = f.lease.query.getMockImplementation()!;
+  f.lease.query.mockImplementation(async (sql) => {
+    if (sql.includes("WITH checked AS MATERIALIZED"))
+      return { rows: [{ allowed: true, actor: { ...f.actor, tripId: randomUUID() } }] };
+    return base(sql);
+  });
+  await expect(f.reader.collection(f.actor.accountId, f.actor.tripId)).rejects.toThrow("CORE_PERSON_BINDING_INVALID");
+  expect(f.lease.query.mock.calls.some(([sql]) => sql.includes("FROM public.trip_core_read_state"))).toBe(false);
+  expect(f.lease.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+});
+
 it("member read scope is requalified before returning a snapshot", async () => {
   const f = memberReadFixture(),
     base = f.lease.query.getMockImplementation()!;
   let reads = 0;
   f.lease.query.mockImplementation(async (sql) => {
     if (sql.includes("trip_sustained_core_read_scope_allowed"))
-      return { rows: [{ allowed: ++reads === 1 }] } as any;
+      return { rows: [{ allowed: ++reads === 1, actor: f.actor }] } as any;
     return base(sql);
   });
   await expect(f.reader.collection(f.actor.accountId, f.actor.tripId)).rejects.toThrow(
@@ -850,7 +871,7 @@ it.each(["collection", "authorizedVersion"] as const)(
     f.lease.query.mockImplementation(async (sql) => {
       if (sql.startsWith("SET LOCAL ROLE ")) role = sql.slice("SET LOCAL ROLE ".length);
       if (sql.includes("trip_sustained_core_read_scope_allowed"))
-        return { rows: [{ allowed: true }] } as any;
+        return { rows: [{ allowed: true, actor: f.actor }] } as any;
       if (sql.includes("trip_sustained_core_capabilities")) {
         if (role !== "otr_trip_core_v2_gateway")
           throw Object.assign(Error("DENIED"), { code: "42501" });

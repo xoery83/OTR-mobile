@@ -35,6 +35,7 @@ import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
 import { measureSourcePdfPhase } from "./sourcePdfTiming";
 import { buildCoreActorCollection } from "./tripCoreV2Collection";
 import {
+  assertBoundCorePgActor,
   lockCorePgActor,
   readCorePgGraph,
   type CorePgConnection,
@@ -106,6 +107,23 @@ export async function requireCoreReadActor(lease: CorePgLease, actorAccountId: s
   return actor;
 }
 
+async function requireSustainedCollectionActor(lease: CorePgLease, actorAccountId: string, tripId: string) {
+  // Scope may acquire locks of its own. The actor lock runs only after it returns true.
+  const row = (await lease.query(
+    `WITH checked AS MATERIALIZED (
+       SELECT public.trip_sustained_core_read_scope_allowed($1::uuid,$2::uuid) AS allowed
+     )
+     SELECT allowed, CASE WHEN allowed IS TRUE
+       THEN public.trip_core_lock_actor_scope($1::uuid,$2::uuid) END AS actor
+     FROM checked`,
+    [actorAccountId, tripId],
+  )).rows[0];
+  if (row?.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
+  const actor = assertBoundCorePgActor(row.actor as CoreActor | undefined, actorAccountId, tripId);
+  if (!actor.active) throw new Error("NOT_VISIBLE");
+  return actor;
+}
+
 const advisoryItemSchema = itinerary_eventsSchema.pick({
   id: true, trip_id: true, owner_account_id: true, visibility: true, participation_mode: true,
   experience_family: true, semantic_revision: true,
@@ -136,7 +154,9 @@ export function createCorePgReader(
           "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
         );
         await setCoreReadIdentity(lease, actorAccountId, tripId, gateMode?.sustainedDev);
-        const actor = await requireCoreReadActor(lease, actorAccountId, tripId, gateMode);
+        const actor = gateMode?.sustainedDev
+          ? await requireSustainedCollectionActor(lease, actorAccountId, tripId)
+          : await requireCoreReadActor(lease, actorAccountId, tripId, gateMode);
         const row = (
           await lease.query(
             "SELECT epoch,revision::float8 AS revision,access_revision::float8 AS access_revision FROM public.trip_core_read_state WHERE trip_id=$1::uuid",
