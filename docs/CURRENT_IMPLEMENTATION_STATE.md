@@ -18,12 +18,13 @@
 
 ## Managed MCP failure correlation · 3 December 2026 NZDT
 
-The managed MCP handler reports its active failure stage to the existing Backend
-request log for 503 and 504 responses. The stage shares the request ID already
-returned by HTTP. Issuer, Consent and client-abort regressions exercise the
-configured managed host. Credential refusals retain 401, and request or error
-text stays out of the log. Shared DEV needs the compatible Capture and MCP
-bundles together to emit this field. Live consumer correlation remains open.
+The Backend request log records the stage of managed `MCP_REQUEST_UNAVAILABLE`
+failures with the request ID already returned by HTTP. Configured-host tests
+cover issuer, Consent, request-body failure and client abort. A loopback
+startup test verifies the field reaches the HTTP request's log. Credential
+refusals still return 401. Early configuration closure and the standalone
+Consent route keep their existing logs. Shared DEV needs the compatible
+Capture and MCP bundles together. Live consumer correlation remains open.
 
 ## Shared sync field validation · 3 December 2026 NZDT
 

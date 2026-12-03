@@ -156,6 +156,27 @@ it("serves public invitation links through the DEV host without buffering reques
   expect(fixtures.validateAccessToken).not.toHaveBeenCalled();
 });
 
+it("forwards the managed MCP failure stage to the same HTTP request log", async () => {
+  const port: NonNullable<BackendDependencies["mcpHttp"]> = async (_request, onUnavailable) => {
+    onUnavailable?.("issuer");
+    return Response.json({ error: { code: "MCP_REQUEST_UNAVAILABLE" } }, { status: 503 });
+  };
+  fixtures.mcpRuntime.mockResolvedValue(port);
+  const { startDevBackend } = await import("./serverStartup");
+  const base = await address(startDevBackend());
+
+  const response = await fetch(base + "/mcp");
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: { code: "MCP_REQUEST_UNAVAILABLE" } });
+  const requestId = response.headers.get("X-Request-Id");
+  expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(vi.mocked(console.info).mock.calls
+    .map(([message]) => message)
+    .filter((message): message is string => typeof message === "string" && message.startsWith("{"))
+    .map((message) => JSON.parse(message))).toContainEqual(expect.objectContaining({
+      event: "request", requestId, route: "/mcp", method: "GET", status: 503, mcpFailureStage: "issuer",
+    }));
+});
 it("bounds anonymous chunked MCP before buffering/SDK and forbids bodies on public GET surfaces", async () => {
   const port = vi.fn(async () => new Response("unit"));
   fixtures.mcpRuntime.mockResolvedValue(port);
