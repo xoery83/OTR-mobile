@@ -1835,7 +1835,13 @@ function buildLocalExpense(
     occurredAt: command.occurredAt,
     economicDate: command.economicDate ?? null,
     original: command.original,
-    participants: command.participants,
+    participants: command.participants.map((participant) => ({
+      ...participant,
+      // Match the canonical create fallback for a Person with no cached name.
+      displayNameSnapshot: participant.displayNameSnapshot.trim()
+        ? participant.displayNameSnapshot
+        : participant.memberId,
+    })),
     splits: command.splits,
     valuation: command.valuation,
     paymentRecords: [],
