@@ -938,7 +938,7 @@ it("reports the actual held request across another request's saturated lease que
   } finally { release(); await first; await queued; await connection.close(); log.mockRestore(); }
 });
 
-it("attributes a successful Core command wait to the holder at enqueue", async () => {
+it.each(["core-command", "core-receipt"] as const)("attributes a completed %s wait to the holder at enqueue", async (action) => {
   vi.useFakeTimers();
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const connection = createCorePgConnection(config);
@@ -958,14 +958,15 @@ it("attributes a successful Core command wait to the holder at enqueue", async (
   }));
   await ready;
   const earlier = connection.withLease(work);
-  const command = runSourcePdfTimings(commandRequestId, "core-command", async () => {
+  const status = action === "core-receipt" ? 404 : 200;
+  const command = runSourcePdfTimings(commandRequestId, action, async () => {
     await connection.withLease(work);
-    return new Response(null, { status: 200 });
+    return new Response(null, { status });
   });
   try {
     await vi.advanceTimersByTimeAsync(4000);
     release();
-    expect((await command).status).toBe(200);
+    expect((await command).status).toBe(status);
     const rows = log.mock.calls.map(([entry]) => JSON.parse(String(entry)));
     expect(rows.find(row => row.requestId === commandRequestId)?.coreLeaseWait).toEqual({
       waitMs: 4000, waitersAhead: 1, holderRequestId, holderAction: "core-read", holderPhase: "APPLICATION",

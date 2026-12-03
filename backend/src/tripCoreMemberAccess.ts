@@ -49,10 +49,10 @@ export function createCoreMemberAccessPort(
     return connection.withLease(async (lease) => {
       let began = false;
       try {
-        await lease.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+        // A later SET can fail after PostgreSQL has already processed BEGIN.
         began = true;
         await lease.query(
-          "SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL idle_in_transaction_session_timeout='5000ms'",
+          "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL idle_in_transaction_session_timeout='5000ms'",
         );
         const out = await lease.query(
           "SELECT public.trip_core_member_access($1::uuid,$2::uuid,$3::text,$4::jsonb) AS result",
