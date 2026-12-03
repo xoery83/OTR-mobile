@@ -42,13 +42,17 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
     const database = join(root, "task.sqlite");
     let sql = new DatabaseSync(database);
     let lifecycleSpy: ReturnType<typeof vi.spyOn> | undefined;
+    const inline = outcome === "structured inline relative";
+    if (inline) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-02T23:30:00.000Z"));
+    }
     try {
       const actor = randomUUID(),
         reader = randomUUID(),
         trip = randomUUID();
       const analysis = randomUUID(),
         fileId = randomUUID();
-      const inline = outcome === "structured inline relative";
       const chinese = outcome === "structured Chinese activity";
       const reviewedActivity = inline
         ? { title: "Rail museum", date: "2026-12-04", dateQuote: "tomorrow", time: "21:05", timeQuote: "9:05 PM" }
@@ -419,8 +423,9 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
           expect(sql.prepare("SELECT v3_manifest_json FROM universal_material_intake").get()?.v3_manifest_json)
             .not.toContain("interpretationProfile");
         }
-        if (inline) sql.prepare("UPDATE universal_material_intake SET v3_accepted_at=?")
-          .run("2026-12-02T23:30:00.000Z");
+        if (inline)
+          expect(sql.prepare("SELECT v3_accepted_at FROM universal_material_intake").get()?.v3_accepted_at)
+            .toBe("2026-12-02T23:30:00.000Z");
         expect((await upload()).status).toBe(204);
         await vi.waitFor(() =>
           expect(sql.prepare("SELECT status FROM sync_operations").get()?.status).toBe("COMPLETED"));
@@ -625,6 +630,7 @@ it.each(["review without usage", "unknown", "delayed Analyze", "expired retained
       );
       expect(send).toHaveBeenCalledTimes(1);
     } finally {
+      if (inline) vi.useRealTimers();
       lifecycleSpy?.mockRestore();
       sql.close();
       await rm(root, { recursive: true, force: true });
