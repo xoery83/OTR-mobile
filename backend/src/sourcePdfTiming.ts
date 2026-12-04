@@ -26,7 +26,7 @@ const pgCommandPhases = new Set([
 ]);
 const corePgSteps = [
   "session_reset", "session_identity", "transaction_begin", "transaction_principal",
-  "scope_bind", "scope_before", "scope_after", "source_actor_lock", "operation_lock",
+  "scope_bind", "scope_before", "scope_after", "operation_lock",
   "receipt_lookup", "legacy_receipt_lookup", "writer_role", "gateway_role",
   "target_lock", "target_lookup", "trip_lock", "graph_read", "actor_bind",
   "capability_read", "command_scope", "lifecycle_read", "expense_relations", "collection_metadata",

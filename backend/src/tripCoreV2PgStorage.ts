@@ -198,18 +198,11 @@ export async function lockCorePgActor(
   lease: CorePgLease,
   actor: string,
   trip: string,
-  lockImportScopeFirst = false,
 ): Promise<CoreActor> {
   const row = (
     await lease.query(
-      lockImportScopeFirst
-        ? `WITH source_scope AS MATERIALIZED (
-             SELECT public.trip_import_scope_lock($1::uuid,$2::uuid)
-           )
-           SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor FROM source_scope`
-        : "SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor",
+      "SELECT public.trip_core_lock_actor_scope($1::uuid,$2::uuid) AS actor",
       [actor, trip],
-      lockImportScopeFirst ? "source_actor_lock" : undefined,
     )
   ).rows[0]?.actor as CoreActor | undefined;
   return assertBoundCorePgActor(row, actor, trip);
@@ -558,26 +551,30 @@ function createCorePgStorageOnLease(
                 THEN set_config('otr.core.manual_compat',$4,true)
               END AS bound_compat
             WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'
+          ), checked AS MATERIALIZED (
+            SELECT principal,role,instant,bound_actor,bound_trip,
+              public.trip_core_finite_scope_allowed(bound_actor::uuid,bound_trip::uuid) AS allowed
+            FROM scope_identity
+          ), source_scope AS MATERIALIZED (
+            SELECT bound_actor,bound_trip,
+              public.trip_import_scope_lock(bound_actor::uuid,bound_trip::uuid) AS held
+            FROM checked WHERE allowed IS TRUE
           )
-          SELECT principal,role,instant,
-            public.trip_core_finite_scope_allowed(bound_actor::uuid,bound_trip::uuid) AS allowed
-          FROM scope_identity`,
+          SELECT checked.principal,checked.role,checked.instant,checked.allowed,
+            CASE WHEN source_scope.bound_actor IS NOT NULL
+              THEN public.trip_core_lock_actor_scope(source_scope.bound_actor::uuid,source_scope.bound_trip::uuid)
+            END AS actor
+          FROM checked LEFT JOIN source_scope USING (bound_actor,bound_trip)`,
           [scope.actorAccountId, scope.tripId, scope.operationId,
             (gateMode?.sustainedDev && scope.manualCompatibility) || null],
           "scope_before",
         )
       ).rows[0];
-      if (
-        identity?.principal !== "otr_trip_core_v2_gateway" ||
-        identity.role !== "otr_trip_core_v2_gateway"
-      ) throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
-      if (identity.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
-      // Join the established Source/C locks before membership rows to avoid reversed lock order.
-      const actor = await lockCorePgActor(
-        lease,
-        scope.actorAccountId,
-        scope.tripId,
-        true,
+      requireCorePgPrincipal(identity);
+      if (identity?.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
+      // The materialized Source/C lock runs before the owning membership lock.
+      const actor = assertBoundCorePgActor(
+        identity.actor as CoreActor | undefined, scope.actorAccountId, scope.tripId,
       );
       await lease.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
         "otr-core2-operation:" + scope.actorAccountId + ":" + scope.operationId,
