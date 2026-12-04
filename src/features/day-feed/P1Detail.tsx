@@ -123,6 +123,18 @@ export function P1Detail() {
       {...presentation}
     />
   ) : null;
+  const addExpense = visible
+    ? () =>
+        router.push(
+          tripItemExpenseDestination(
+            tripId,
+            itemId,
+            generation,
+            visible.presentation.display.title,
+            visible.presentation.display.clocks.start?.local_date ?? undefined,
+          ),
+        )
+    : undefined;
   return (
     <>
       <Stack.Screen
@@ -170,23 +182,20 @@ export function P1Detail() {
                 ...visible.presentation.facts,
                 pending: !localOnly && visible.presentation.facts.pending,
               }}
-              actions={{
-                addAttachment: documentLinks.open,
-                addExpense: () =>
-                  router.push(
-                    tripItemExpenseDestination(
-                      tripId,
-                      itemId,
-                      generation,
-                      visible.presentation.display.title,
-                      visible.presentation.display.clocks.start?.local_date ?? undefined,
-                    ),
-                  ),
-              }}
               depth="I"
               showHeader={false}
+              sharedSections
               onDepth={() => router.back()}
-            />
+            >
+              <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={addExpense} />
+              <LocalItemImportOriginals
+                tripId={tripId}
+                itemId={itemId}
+                generation={generation}
+                revision={revision}
+                section={{ onAdd: documentLinks.open, pending: documentLinks.pending }}
+              />
+            </P1Row>
           ) : failed ? (
             <UiText accessibilityRole="alert" style={styles.meta}>
               {t("dayFeed.unavailable")}
@@ -194,16 +203,6 @@ export function P1Detail() {
           ) : (
             <DayReadSkeleton />
           )}
-          {visible ? documentLinks.pending : null}
-          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
-          {visible ? (
-            <LocalItemImportOriginals
-              tripId={tripId}
-              itemId={itemId}
-              generation={generation}
-              revision={revision}
-            />
-          ) : null}
         </ScrollView>
       </NavigationContentFrame>
       {visible ? documentLinks.dialog : null}
@@ -213,7 +212,7 @@ export function P1Detail() {
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    content: { paddingBottom: visual.space.section },
+    content: { alignSelf: "center", width: "100%", maxWidth: 680, paddingBottom: visual.space.section },
     meta: {
       ...visual.type.meta,
       color: colors.textSecondary,

@@ -5,8 +5,18 @@ import { P2Detail } from "./P2Detail";
 import { lightPalette } from "@/ui/palette";
 import type { useHostedDetailItineraryEdit } from "./useHostedDetailItineraryEdit";
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHostedEdit }));
-vi.mock("./LinkedItemExpenses", () => ({ LinkedItemExpenses: () => null }));
-vi.mock("./LocalItemImportOriginals", () => ({ LocalItemImportOriginals: () => null }));
+vi.mock("./LinkedItemExpenses", () => ({
+  LinkedItemExpenses: (props: any) => {
+    state.nodes.push({ ...props, expenseSection: true });
+    return null;
+  },
+}));
+vi.mock("./LocalItemImportOriginals", () => ({
+  LocalItemImportOriginals: (props: any) => {
+    state.nodes.push({ ...props, attachmentSection: true });
+    return null;
+  },
+}));
 vi.mock("./P1DocumentLinkPicker", () => ({
   useItemDocumentLinks: (...args: Parameters<
     typeof import("./P1DocumentLinkPicker").useItemDocumentLinks
@@ -81,6 +91,7 @@ vi.mock("@/components/navigationChrome", () => ({
   NavigationContentFrame: (p: any) => p.children,
 }));
 vi.mock("@/ui/controls", () => ({
+  UiSection: (p: any) => p.children,
   UiText: (p: any) => createElement("span", null, p.children),
   UiButton: (p: any) => {
     state.nodes.push({ ...p, action: true });
@@ -205,15 +216,13 @@ it("does not publish a late read from a previous account or cancelled screen", a
   expect(state.nodes.find((node) => node.icon === "square.and.pencil")).toBeUndefined();
 });
 
-it("Add expense carries the real Trip and departure date while unsupported actions stay disabled", async () => {
+it("passes the shared expense section the original Trip and departure date without old action tiles", async () => {
   render();
   state.effects.shift()();
   await settle();
   render();
-  const actions = state.nodes.filter((n) => n.action);
-  expect(actions).toHaveLength(3);
-  expect(actions.filter((n) => n.disabled)).toHaveLength(2);
-  actions.find((n) => !n.disabled).onPress();
+  expect(state.nodes.filter((n) => n.action)).toHaveLength(0);
+  state.nodes.find((n) => n.expenseSection).onAdd();
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/trip-item-expense",
     params: {
@@ -318,6 +327,6 @@ it("uses one group edit entry and opens every member in its own existing flight 
   expect(state.attachmentPickerEnabled).toHaveBeenLastCalledWith(true);
   expect(state.nodes.find((node) => node.icon === "square.and.pencil").accessibilityLabel).toBe("Edit flight");
   expect(state.journey).toHaveBeenCalledTimes(groupReads);
-  state.nodes.find((node) => node.label === "Add attachment")?.onPress();
+  state.nodes.find((node) => node.attachmentSection).section.onAdd();
   expect(state.openAttachment).toHaveBeenCalledOnce();
 });

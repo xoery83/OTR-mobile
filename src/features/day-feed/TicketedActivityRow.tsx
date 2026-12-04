@@ -190,9 +190,11 @@ export function TicketedActivityContent({
   withinMarker,
   ending = false,
   onInsert,
+  sharedSections = false,
 }: Pick<DayRowRendererProps, "context" | "depth" | "onDepth" | "withinMarker"> & {
   facts: TicketedActivityFacts;
   ending?: boolean;
+  sharedSections?: boolean;
   onInsert?(side: "BEFORE" | "AFTER"): void;
 }) {
   useUiLocale();
@@ -326,7 +328,7 @@ export function TicketedActivityContent({
     facts.end?.date ||
     facts.end?.time ||
     venue ? (
-      <BookingCard title={t("p6.schedule")}>
+      <BookingCard title={t("p6.schedule")} icon="calendar">
         {facts.start.time ? (
           <Text style={styles.body}>
             {t("p6.start")} · {facts.start.time}
@@ -446,7 +448,7 @@ export function TicketedActivityContent({
           </BookingCard>
         ) : null}
         {!past ? photoCard : null}
-        {facts.expenseSummary || facts.expenseCount ? (
+        {facts.expenseSummary || (!sharedSections && facts.expenseCount) ? (
           <BookingCard title={t("fidelity.expensesTitle")}>
             {facts.expenseSummary ? (
               <>
@@ -483,14 +485,14 @@ export function TicketedActivityContent({
             onPress={facts.onUpdateFromDocument}
           />
         ) : null}
-        <ImmersiveActions
+        {sharedSections ? (facts.onAddPhoto ? <UiButton label={t("fidelity.addPhoto")} variant="text" onPress={facts.onAddPhoto} /> : null) : <ImmersiveActions
           actions={{
             addPhoto: facts.onAddPhoto,
             addAttachment: facts.onAddAttachment,
             addExpense: facts.onAddExpense,
             linkExpense: facts.onLinkExpense,
           }}
-        />
+        />}
       </View>
     );
   return (

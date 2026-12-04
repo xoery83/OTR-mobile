@@ -117,7 +117,6 @@ export function P6Detail() {
     ? {
         ...visible.presentation.facts,
         pending: visible.presentation.pending,
-        onAddAttachment: documentLinks.open,
         onAddExpense: () =>
           router.push(
             tripItemExpenseDestination(
@@ -187,6 +186,7 @@ export function P6Detail() {
             <TicketedActivityContent
               facts={facts!}
               depth="I"
+              sharedSections
               context={context}
               onDepth={() => {}}
             />
@@ -197,14 +197,14 @@ export function P6Detail() {
           ) : (
             <DayReadSkeleton />
           )}
-          {visible ? documentLinks.pending : null}
-          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
+          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={facts?.onAddExpense} /> : null}
           {visible ? (
             <LocalItemImportOriginals
               tripId={tripId}
               itemId={itemId}
               generation={generation}
               revision={revision}
+              section={{ onAdd: documentLinks.open, pending: documentLinks.pending }}
             />
           ) : null}
         </ScrollView>
@@ -217,6 +217,7 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     content: {
+      alignSelf: "center", width: "100%", maxWidth: 680,
       paddingHorizontal: visual.space.feedGutter,
       paddingBottom: visual.space.section,
     },

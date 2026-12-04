@@ -1,11 +1,13 @@
-import { useCallback, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { router, useFocusEffect } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { t } from "@/ui/locale";
+import { formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { coreDocumentDisplayTitle } from "@/features/documents/documentListPresentation";
+import { coreDocumentDisplayTitle, documentFormat, documentFormatLabel } from "@/features/documents/documentListPresentation";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
 type ImportReader = Awaited<ReturnType<typeof localItemImportOriginals>>;
 type Document = Pick<
@@ -23,6 +25,7 @@ export function LocalItemImportOriginals(props: {
   revision?: number;
   documentId?: string;
   includeManual?: boolean;
+  section?: { onAdd?: () => void; pending?: ReactNode };
 }) {
   const { tripId, itemId, generation, revision } = props;
   return (
@@ -39,10 +42,14 @@ function ItemOriginals({
   generation,
   documentId,
   includeManual,
+  section,
 }: Parameters<typeof LocalItemImportOriginals>[0]) {
   useUiLocale();
   const current = useRef<symbol | null>(null);
-  const [documents, setDocuments] = useState<Document[]>([]);
+  const immersive = section !== undefined;
+  const [documents, setDocuments] = useState<(Document & { canPreview: boolean; core: boolean })[]>([]);
+  const [manageableIds, setManageableIds] = useState<string[]>([]);
+  const [managing, setManaging] = useState(false);
   const [reader, setReader] = useState<Reader | null>(null);
   const [originalText, setOriginalText] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -74,25 +81,35 @@ function ItemOriginals({
                   .catch(() => null)
               : null;
           const [imported, authored] = await Promise.all([
-            scoped?.list().catch(() => []) ?? [],
+            (immersive
+              ? scoped?.metadata().catch(() => [])
+              : scoped?.list().then(rows => rows.map(row => ({ ...row, localAvailable: true }))).catch(() => [])) ?? [],
             manual?.list().catch(() => []) ?? [],
           ]);
-          const owned = new Set(authored.map(({ id }) => id));
-          const available = [...imported.filter(({ id }) => !owned.has(id)), ...authored];
+          const importedIds = new Set(imported.map(({ id }) => id));
+          const local = immersive ? authored.filter(({ id }) => !importedIds.has(id)) : authored;
+          const owned = new Set(local.map(({ id }) => id));
+          const preview = isImportOriginalPreviewAvailable();
+          const available = [
+            ...imported.filter(({ id }) => !owned.has(id)).map(row => ({ ...row, core: true })),
+            ...local.map(row => ({ ...row, core: false })),
+          ].filter(({ id }) => !documentId || id === documentId).map(row => ({
+            ...row,
+            canPreview: row.localAvailable && (row.mediaType === "text/plain" || preview),
+          }));
           if (!active()) return;
           setReader({
             original: async (id) =>
-              (owned.has(id) ? await manual?.original(id) : await scoped?.original(id)) ??
-              null,
+              (owned.has(id) ? await manual?.original(id) : await scoped?.original(id)) ?? null,
           });
-          const preview = isImportOriginalPreviewAvailable();
-          setDocuments(
-            available.filter(
-              ({ id, mediaType }) =>
-                (!documentId || id === documentId) &&
-                (mediaType === "text/plain" || preview),
-            ),
-          );
+          setDocuments(immersive ? available : available.filter(row => row.canPreview));
+          if (immersive && scoped) {
+            const allowed = await Promise.all(imported.map(async ({ id }) => {
+              const actions = await scoped.documentActions(id).catch(() => null);
+              return actions && (!actions.renamePending || actions.links.length) ? id : null;
+            }));
+            if (active()) setManageableIds(allowed.flatMap(id => id ? [id] : []));
+          }
         } catch {
           if (active()) setDocuments([]);
         }
@@ -101,11 +118,13 @@ function ItemOriginals({
         current.current = null;
         setReader(null);
         setDocuments([]);
+        setManageableIds([]);
+        setManaging(false);
         setOriginalText(null);
         setOpening(false);
         setFailed(false);
       };
-    }, [tripId, itemId, generation, documentId, includeManual]),
+    }, [tripId, itemId, generation, documentId, includeManual, immersive]),
   );
 
   async function open(document: Document) {
@@ -138,8 +157,9 @@ function ItemOriginals({
       }
     } catch {
       if (active()) {
-        if (!original)
-          setDocuments((entries) => entries.filter(({ id }) => id !== document.id));
+        if (!original) setDocuments(entries => immersive
+          ? entries.map(entry => entry.id === document.id ? { ...entry, canPreview: false } : entry)
+          : entries.filter(({ id }) => id !== document.id));
         setFailed(true);
       }
     } finally {
@@ -147,34 +167,67 @@ function ItemOriginals({
     }
   }
 
-  if (generation !== getAccountGeneration() || (!documents.length && !failed))
-    return null;
-  return (
-    <UiSection title={t("fidelity.attachmentsTitle")}>
-      {documents.map((document) => (
-        <UiButton
-          key={document.id}
-          label={coreDocumentDisplayTitle(document, t("capture.ai.submittedText"))}
-          variant="text"
-          disabled={opening}
-          onPress={() => void open(document)}
-        />
-      ))}
+  if (generation !== getAccountGeneration()) return null;
+  const notices = (
+    <>
       {originalText !== null ? (
         <>
           <UiText>{originalText}</UiText>
-          <UiButton
-            variant="text"
-            label={t("common.close")}
-            onPress={() => setOriginalText(null)}
-          />
+          <UiButton variant="text" label={t("common.close")} onPress={() => setOriginalText(null)} />
         </>
       ) : null}
-      {failed ? (
-        <UiText accessibilityRole="alert">
-          {t("importDocuments.originalUnavailable")}
-        </UiText>
-      ) : null}
+      {failed ? <UiText accessibilityRole="alert">{t("importDocuments.originalUnavailable")}</UiText> : null}
+    </>
+  );
+  const title = (document: Document) => coreDocumentDisplayTitle(document, t("capture.ai.submittedText"));
+  if (section) {
+    const manageable = documents.filter(({ id }) => manageableIds.includes(id));
+    const active = () => current.current !== null && generation === getAccountGeneration();
+    const openDetails = (documentId: string) => {
+      if (!active()) return;
+      setManaging(false);
+      router.push({ pathname: "/document-detail", params: {
+        origin: "CORE", tripId, documentId,
+      } });
+    };
+    if (!documents.length && !section.onAdd && !section.pending && !failed) return null;
+    return (
+      <ImmersiveSectionCard title={t("fidelity.attachmentsTitle")} icon="paperclip" count={documents.length}
+        manage={manageable.length ? { label: t("fidelity.manageAttachments"), onPress: () => {
+          if (active()) setManaging(true);
+        } } : undefined}>
+        {documents.map(document => {
+          const format = documentFormat(document);
+          const kind = t(documentFormatLabel[format]);
+          const size = t("documents.byteSize", { count: formatUiNumber(document.byteCount) });
+          return (
+            <ImmersiveSectionRow key={document.id} title={title(document)}
+              meta={[kind, size, !document.canPreview && t("documents.originalUnavailable")].filter(Boolean).join(" · ")}
+              icon={format === "IMAGE" ? "photo" : format === "PDF" ? "doc.richtext" : "doc"}
+              onPress={document.canPreview ? () => void open(document)
+                : document.core ? () => openDetails(document.id) : undefined} disabled={opening} />
+          );
+        })}
+        {notices}
+        {section.pending}
+        {section.onAdd ? <ImmersiveSectionRow title={t("fidelity.addAttachment")} icon="plus.circle" action onPress={section.onAdd} /> : null}
+        {managing && manageable.length ? (
+          <SheetActionOverlay title={t("fidelity.manageAttachments")} busy={false} onClose={() => setManaging(false)}>
+            {manageable.map(document => (
+              <ImmersiveSectionRow key={document.id} title={title(document)} icon="doc" onPress={() => openDetails(document.id)} />
+            ))}
+          </SheetActionOverlay>
+        ) : null}
+      </ImmersiveSectionCard>
+    );
+  }
+  if (!documents.length && !failed) return null;
+  return (
+    <UiSection title={t("fidelity.attachmentsTitle")}>
+      {documents.map(document => (
+        <UiButton key={document.id} label={title(document)} variant="text" disabled={opening} onPress={() => void open(document)} />
+      ))}
+      {notices}
     </UiSection>
   );
 }

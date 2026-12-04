@@ -5,23 +5,28 @@ import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledg
 import { router, useFocusEffect, useNavigation } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import {
+  readNewExpenseItemSource,
   observeLedgerItemExpenses,
   openExpenseItemRelations,
   type readLedgerItemExpenses,
 } from "@/data/operations/ledgerExpenseTripItems";
-import { formatLedgerMoney } from "@/features/ledger/format";
-import { UiButton, UiSection, UiText } from "@/ui/controls";
+import { formatLedgerDate, formatLedgerMoney } from "@/features/ledger/format";
+import { UiText } from "@/ui/controls";
 import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
-type Scope = { tripId: string; itemId: string; generation: number };
+import { isValidMoney } from "@/domain/ledger/money";
+import { MoneyText } from "@/features/ledger/MoneyText";
+import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
+
+type Scope = { tripId: string; itemId: string; generation: number; onAdd?: () => void };
 
 export function LinkedItemExpenses(props: Scope) {
   return <LinkedExpenses key={JSON.stringify([props.tripId, props.itemId, props.generation])} {...props} />;
 }
 
-function LinkedExpenses({ tripId, itemId, generation }: Scope) {
+function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
   useUiLocale();
   const navigation = useNavigation();
   const [links, setLinks] = useState<{
@@ -31,6 +36,8 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof openExpenseItemRelations>>>(null);
   const [showChoices, setShowChoices] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [canAdd, setCanAdd] = useState(false);
+  const hasAdd = Boolean(onAdd);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const current = () => navigation.isFocused() && generation === getAccountGeneration();
@@ -40,6 +47,10 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
     const refresh = () => {
       const latest = ++revision;
       setChoices(null);
+      setCanAdd(false);
+      if (hasAdd) void readNewExpenseItemSource(itemId, tripId, generation).then(source => {
+        if (active && latest === revision && generation === getAccountGeneration()) setCanAdd(Boolean(source));
+      }).catch(() => undefined);
       void openExpenseItemRelations(itemId, tripId, generation).then((state) => {
         if (!active || latest !== revision || generation !== getAccountGeneration()) return;
         setChoices(state);
@@ -63,9 +74,9 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
       stop();
       observer.dispose();
     };
-  }, [tripId, itemId, generation]));
+  }, [tripId, itemId, generation, hasAdd]));
 
-  if ((!links && !choices && !showChoices) || generation !== getAccountGeneration()) return null;
+  if (generation !== getAccountGeneration()) return null;
   const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
     if (!choices?.change || choices.pending || busy.current || !current()) return;
     busy.current = true;
@@ -84,30 +95,54 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
       setSaving(false);
     }
   };
+  const rows = links?.rows ?? [];
+  const first = rows[0]?.original;
+  const canManage = Boolean(choices?.change && !choices.pending && choices.choices.length);
+  const canLinkExisting = canManage && Boolean(choices?.choices.some(choice => !choice.linkId));
+  const total = first && rows.length > 1 && rows.every(({ original }) =>
+    isValidMoney(original) && original.currency === first.currency && original.scale === first.scale,
+  ) ? { ...first, minor: Number(rows.reduce((minor, row) => minor + BigInt(row.original.minor), 0n)) } : null;
+  const showManagement = () => {
+    if (!current()) return;
+    setFailed(false);
+    setShowChoices(true);
+  };
+  const add = () => {
+    if (!onAdd || !canAdd || !current()) return;
+    if (rows.length || !canLinkExisting) {
+      onAdd();
+      return;
+    }
+    Alert.alert(t("fidelity.expensesTitle"), undefined, [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("fidelity.linkExpense"), onPress: showManagement },
+      { text: t("fidelity.addExpense"), onPress: () => { if (current()) onAdd(); } },
+    ]);
+  };
+  if (!rows.length && !canAdd && !canLinkExisting && !choices?.pending && !choices?.waitingForExpense && !choices?.needsReview) return null;
   return (
-    <UiSection title={t("expense.linkedExpenses")}>
-      {links?.rows.map(({ id, title, original }) => (
-        <UiFormRow
-          key={id}
-          label={title}
-          value={formatLedgerMoney(original.minor, original.currency, original.scale)}
+    <ImmersiveSectionCard title={t("fidelity.expensesTitle")} icon="wallet.bifold" count={rows.length}
+      manage={rows.length && canManage ? { label: t("expense.manageItemLinks"), onPress: showManagement } : undefined}>
+      {rows.map(({ id, title, original, date }) => (
+        <ImmersiveSectionRow key={id} title={title} meta={date ? formatLedgerDate(date) : undefined}
+          icon="receipt" amount={<MoneyText {...original} />} amountLabel={formatLedgerMoney(original.minor, original.currency, original.scale)}
           onPress={() => {
-            void links.resolve(id).then((current) => {
-              if (!current || !navigation.isFocused() || generation !== getAccountGeneration()) return;
-              router.push({ pathname: "/trip-expense/[id]", params: { id: current.id } });
+            void links?.resolve(id).then((entry) => {
+              if (!entry || !current()) return;
+              router.push({ pathname: "/trip-expense/[id]", params: { id: entry.id } });
             }).catch(() => undefined);
           }}
         />
       ))}
+      {total && isValidMoney(total) ? (
+        <ImmersiveSectionRow title={t("fidelity.totalLinkedExpenses")} amount={<MoneyText {...total} />} />
+      ) : null}
       {choices?.pending || choices?.waitingForExpense ? <UiText>{t("tripCreate.itemPending")}</UiText> : null}
       {choices?.needsReview ? <UiText>{t("tripCreate.itemNeedsAttention")}</UiText> : null}
-      {choices?.change && !choices.pending ? (
-        <UiButton variant="secondary" label={t("expense.manageItemLinks")} onPress={() => {
-          if (current()) {
-            setFailed(false);
-            setShowChoices(true);
-          }
-        }} />
+      {canAdd ? (
+        <ImmersiveSectionRow title={t("fidelity.addExpense")} icon="plus.circle" action onPress={add} />
+      ) : !rows.length && canLinkExisting ? (
+        <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="plus.circle" action onPress={showManagement} />
       ) : null}
       {showChoices && current() ? (
         <SheetActionOverlay title={t("expense.manageItemLinks")} busy={saving} onClose={() => setShowChoices(false)}>
@@ -126,6 +161,6 @@ function LinkedExpenses({ tripId, itemId, generation }: Scope) {
             {choices && !choices.choices.length ? <UiText>{t("expense.noItemLinkChoices")}</UiText> : null}
         </SheetActionOverlay>
       ) : null}
-    </UiSection>
+    </ImmersiveSectionCard>
   );
 }

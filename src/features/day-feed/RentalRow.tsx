@@ -187,6 +187,7 @@ export function RentalContent({
   pending,
   note,
   onInsert,
+  sharedSections = false,
   nativeNavigation = false,
 }: Pick<DayRowRendererProps, "depth" | "context" | "onDepth" | "withinMarker"> & {
   title: string;
@@ -196,6 +197,7 @@ export function RentalContent({
   pending?: boolean;
   note?: string;
   nativeNavigation?: boolean;
+  sharedSections?: boolean;
   onInsert?(side: "BEFORE" | "AFTER"): void;
 }) {
   useUiLocale();
@@ -375,7 +377,7 @@ export function RentalContent({
             ) : null}
           </BookingCard>
         ) : null}
-        <BookingCard title={t("p4.both")}>
+        <BookingCard title={t("fidelity.rentalDetails")} icon="car">
           {endpoints}
           {instructions}
         </BookingCard>
@@ -472,7 +474,7 @@ export function RentalContent({
             onPress={facts.onUpdateFromDocument}
           />
         ) : null}
-        <ImmersiveActions
+        {sharedSections ? (facts.onAddPhoto ? <UiButton label={t("fidelity.addPhoto")} variant="text" onPress={facts.onAddPhoto} /> : null) : <ImmersiveActions
           linkExpenseFirst
           actions={{
             linkExpense: facts.onLinkExpense,
@@ -480,7 +482,7 @@ export function RentalContent({
             addPhoto: facts.onAddPhoto,
             addAttachment: facts.onAddAttachment,
           }}
-        />
+        />}
         {mapUnavailable ? (
           <Text accessibilityRole="alert" style={styles.meta}>
             {t("p4.mapUnavailable")}

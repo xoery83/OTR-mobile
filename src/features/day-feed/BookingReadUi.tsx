@@ -1,4 +1,5 @@
 import { ImmersiveActions } from "./ImmersiveActions";
+import { ImmersiveSectionBody, ImmersiveSectionCard, type ImmersiveIcon } from "./ImmersiveSectionCard";
 import type { ReactNode } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -15,20 +16,14 @@ import {
   type BookingAssociations,
   type ReadDocument,
 } from "./bookingReadPresentation";
-export function BookingCard({
-  title,
-  children,
-}: {
+export function BookingCard({ title, icon, children }: {
   title?: string;
+  icon?: ImmersiveIcon;
   children: ReactNode;
 }) {
-  const s = useThemedStyles(bookingReadStyles);
-  return (
-    <View style={s.card}>
-      {title ? <UiText style={s.section}>{title}</UiText> : null}
-      {children}
-    </View>
-  );
+  return <ImmersiveSectionCard title={title} icon={icon}>
+    {title ? <ImmersiveSectionBody>{children}</ImmersiveSectionBody> : children}
+  </ImmersiveSectionCard>;
 }
 export function BookingGlyph({
   kind,
@@ -167,9 +162,11 @@ export function BookingTags({
 export function BookingCommonFooter({
   facts,
   gallery = false,
+  sharedSections = false,
 }: {
   facts: BookingAssociations;
   gallery?: boolean;
+  sharedSections?: boolean;
 }) {
   useUiLocale();
   const s = useThemedStyles(bookingReadStyles),
@@ -217,7 +214,7 @@ export function BookingCommonFooter({
           />
         </BookingCard>
       ) : null}
-      {documents.length ? (
+      {!sharedSections && documents.length ? (
         <BookingCard title={t("fidelity.attachmentsTitle")}>
           <UiButton
             variant="text"
@@ -232,7 +229,7 @@ export function BookingCommonFooter({
           />
         </BookingCard>
       ) : null}
-      {expenses.length ? (
+      {!sharedSections && expenses.length ? (
         <BookingCard title={t("fidelity.expensesTitle")}>
           <UiButton
             variant="text"
@@ -245,28 +242,14 @@ export function BookingCommonFooter({
           />
         </BookingCard>
       ) : null}
-      <ImmersiveActions actions={facts} />
+      {sharedSections ? (facts.addPhoto ? (
+        <UiButton label={t("fidelity.addPhoto")} variant="text" onPress={facts.addPhoto} />
+      ) : null) : <ImmersiveActions actions={facts} />}
     </>
   );
 }
 export const bookingReadStyles = (c: UiColors) =>
   StyleSheet.create({
-    card: {
-      backgroundColor: c.surface,
-      borderRadius: visual.radius.association,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.separator,
-      paddingVertical: 17,
-      paddingHorizontal: 18,
-      gap: 10,
-      marginBottom: 11,
-    },
-    section: {
-      ...visual.type.eyebrow,
-      color: c.textSecondary,
-      textTransform: "none",
-      letterSpacing: 0,
-    },
     body: { fontSize: 15, lineHeight: 22.5, color: c.textPrimary },
     meta: { ...visual.type.feedNote, lineHeight: 16.8, color: c.textSecondary },
     tags: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },

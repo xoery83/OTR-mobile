@@ -25,6 +25,7 @@ export function UiEmptyMessage({ children }: { children: string }) {
 }
 export function UiButton({
   label,
+  accessibilityLabel = label,
   onPress,
   variant = "primary",
   disabled = false,
@@ -32,6 +33,7 @@ export function UiButton({
   icon,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: "primary" | "secondary" | "text" | "destructive";
   disabled?: boolean;
@@ -42,7 +44,7 @@ export function UiButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

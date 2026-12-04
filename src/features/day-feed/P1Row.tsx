@@ -1,3 +1,4 @@
+import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCard";
 import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { useRef, type ReactNode } from "react";
@@ -94,6 +95,7 @@ export function P1Row({
   onInsert,
   hideDivider = false,
   showHeader = true,
+  sharedSections = false,
   moveGesture,
   wrapMoveClock,
 }: {
@@ -112,6 +114,7 @@ export function P1Row({
   onInsert?(side: "BEFORE" | "AFTER"): void;
   hideDivider?: boolean;
   showHeader?: boolean;
+  sharedSections?: boolean;
   wrapMoveClock?: (role: "PRIMARY" | "SECONDARY", content: ReactNode) => ReactNode;
   moveGesture?: {
     start(point: { x: number; y: number }): void;
@@ -269,7 +272,9 @@ export function P1Row({
               <Text style={styles.meta}>{t(`dayFeed.status.${event.status}`)}</Text>
             ) : null}
           </View>
-          <View style={[styles.card, styles.timeFacts]}>
+          <ImmersiveSectionCard title={t("fidelity.details")} icon="calendar">
+            <ImmersiveSectionBody>
+            <View style={styles.timeFacts}>
             {[clocks.start, clocks.end]
               .filter((b) => b?.local_date || b?.local_time)
               .map((b) => (
@@ -296,8 +301,8 @@ export function P1Row({
               ))}
           </View>
           {location || address ? (
-            <View style={styles.card}>
-              <Text style={styles.section}>{t("fidelity.place")}</Text>
+            <View>
+              <Text style={styles.rowSection}>{t("fidelity.place")}</Text>
               {location ? <Text style={styles.body}>{location}</Text> : null}
               {address && address !== location ? (
                 <Text style={styles.meta}>{address}</Text>
@@ -320,21 +325,21 @@ export function P1Row({
               </View>
             </View>
           ) : null}
+            </ImmersiveSectionBody>
+          </ImmersiveSectionCard>
           {people ? (
-            <View style={styles.card}>
-              <Text style={styles.section}>{t("tripCreate.planParticipants")}</Text>
+            <ImmersiveSectionCard title={t("tripCreate.planParticipants")}>
               <ReadFactTag label={people} onPress={activeActions?.participants} />
-            </View>
+            </ImmersiveSectionCard>
           ) : null}
           {facts?.note?.trim() ? (
-            <View style={styles.card}>
-              <Text style={styles.section}>{t("fidelity.note")}</Text>
+            <ImmersiveSectionCard title={t("fidelity.note")}>
               <Text style={styles.noteFull}>{facts.note}</Text>
-            </View>
+            </ImmersiveSectionCard>
           ) : null}
           {(["photos", "attachments", "expenses"] as const).map((kind) =>
-            count[kind] !== null && count[kind]! > 0 ? (
-              <View key={kind} style={styles.card}>
+            (!sharedSections || kind === "photos") && count[kind] !== null && count[kind]! > 0 ? (
+              <ImmersiveSectionCard key={kind}>
                 <View style={styles.cardHead}>
                   <Text style={styles.section}>{t(`fidelity.${kind}Title`)}</Text>
                   {count[kind]! > 0 && activeActions?.[kind] ? (
@@ -350,10 +355,12 @@ export function P1Row({
                     <Text style={styles.body}>{count[kind]}</Text>
                   )}
                 </View>
-              </View>
+              </ImmersiveSectionCard>
             ) : null,
           )}
-          <ImmersiveActions actions={activeActions} />
+          {sharedSections ? (activeActions?.addPhoto ? (
+            <UiButton label={t("fidelity.addPhoto")} variant="text" onPress={activeActions.addPhoto} />
+          ) : null) : <ImmersiveActions actions={activeActions} />}
           {children}
         </View>
       </View>
@@ -534,20 +541,10 @@ const createStyles = (c: UiColors) =>
       justifyContent: "center",
     },
     immersive: { backgroundColor: c.background },
-    immersiveBody: { paddingHorizontal: 18, paddingBottom: 54 },
+    immersiveBody: { paddingHorizontal: visual.space.feedGutter, paddingBottom: visual.space.section },
     immersiveHeading: { paddingVertical: 28, gap: 12 },
     kicker: { ...visual.type.feedNote, fontWeight: "700", color: c.accent },
     immersiveTitle: { ...visual.type.immersiveTitle, color: c.textPrimary },
-    card: {
-      backgroundColor: c.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.separator,
-      borderRadius: visual.radius.association,
-      paddingVertical: 17,
-      paddingHorizontal: 18,
-      marginBottom: 11,
-      gap: 10,
-    },
     timeFacts: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
     timeFact: { flex: 1, minWidth: 120, gap: 6 },
     largeClock: { ...visual.type.metric, fontSize: 23, color: c.textPrimary },
@@ -564,6 +561,7 @@ const createStyles = (c: UiColors) =>
       justifyContent: "center",
     },
     section: { ...visual.type.eyebrow, letterSpacing: 0, color: c.textSecondary },
+    rowSection: { ...visual.type.row, color: c.textPrimary, marginVertical: visual.space.heading },
     body: { fontSize: 15, lineHeight: 22.5, color: c.textPrimary },
     placeActions: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
     noteFull: {
