@@ -41,8 +41,9 @@ export async function refreshCoreDownstream(
       readAccessLoss &&
       error instanceof ApiClientError &&
       error.kind === "http" &&
-      // A closed collection capability can hide a revocation for an already cached Trip.
-      (error.status === 403 || error.status === 404 || (before && error.status === 503))
+      // An ambiguous 503 can hide revocation. An explicit busy queue has no access result.
+      (error.status === 403 || error.status === 404 ||
+        (before && error.status === 503 && error.code !== "CORE_CONNECTION_BUSY"))
     ) {
       const loss = await readAccessLoss(context);
       if (loss.status === "ACCESS_REVOKED") {

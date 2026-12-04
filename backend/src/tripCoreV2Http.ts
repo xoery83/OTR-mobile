@@ -688,6 +688,8 @@ export async function coreHttpBoundary(
       ].includes(code)
     )
       return failure(409, "OWNING_ADMISSION_PENDING");
+    if (path === "collection" && request.method === "GET" && code === "CORE_CONNECTION_BUSY")
+      return failure(503, "CORE_CONNECTION_BUSY");
     if (["CORE_CAPABILITY_CLOSED", "CAPABILITY_CLOSED"].includes(code))
       return failure(503, "CORE_CAPABILITY_CLOSED");
     if (code === "MCP_WRITE_ADMISSION_DENIED") return failure(401, code);

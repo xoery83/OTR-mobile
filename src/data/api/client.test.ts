@@ -296,6 +296,28 @@ describe("bounded API metadata-only diagnostics", () => {
       log.mockRestore();
     }
   });
+  it.each([
+    ["GET", "collection", 503, "CORE_CONNECTION_BUSY"],
+    ["GET", "collection", 403, undefined],
+    ["GET", "access-loss", 503, undefined],
+    ["POST", "collection", 503, undefined],
+  ] as const)("preserves bounded busy only for the exact collection read (%s %s %s)", async (
+    method, endpoint, status, code,
+  ) => {
+    const client = createApiClient({
+      baseUrl: "https://api.example.com",
+      maxResponseBytes: 1024,
+      fetchImplementation: async () => new Response(JSON.stringify({
+        error: { code: "CORE_CONNECTION_BUSY", message: "PRIVATE_BODY" },
+      }), { status }),
+    });
+    const path = "/v2/trips/10000000-0000-4000-8000-000000000001/core/" + endpoint;
+    const result = method === "GET"
+      ? client.get(path, responseSchema)
+      : client.post(path, {}, responseSchema);
+    await expect(result).rejects.toMatchObject({ kind: "http", status, code, details: undefined });
+    expect(readLastApiFailure()).toMatchObject({ status, code });
+  });
   it("records actual missing-stream code without choosing a fetch replacement", async () => {
     const client = createApiClient({
       baseUrl: "https://api.example.com",
