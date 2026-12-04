@@ -106,19 +106,21 @@ export async function readLedgerItemExpenses(itemId: string, tripId: string, gen
   );
   const scope = await core.captureContext(tripId);
   if (scope.generation !== generation) return [];
-  const linked = selectItemExpenseIds(await core.acceptedSnapshot(scope), scope, itemId);
-  if (!linked.size) return [];
-  await assertAccountRequestContext(scope, requireAdoptedUserId);
   const ledger = await getDefaultLedgerExpenseRepository();
-  const expenses = await ledger.listExpensesForJourney(tripId);
-  const current = selectItemExpenseIds(await core.acceptedSnapshot(scope), scope, itemId);
-  await assertAccountRequestContext(scope, requireAdoptedUserId);
-  const seen = new Set<string>();
-  return expenses.flatMap(({ id, serverId, journeyId, title, original, economicDate, occurredAt, deletedAt, status }) => {
-    if (!serverId || journeyId !== tripId || deletedAt || status !== "ACCEPTED" ||
-        !linked.has(serverId) || !current.has(serverId) || seen.has(serverId)) return [];
-    seen.add(serverId);
-    return [{ id, title, original, date: economicDate ?? occurredAt }];
+  return core.readItemExpensePresentation(scope, itemId, async (snapshot, pendingIds) => {
+    const linked = selectItemExpenseIds(snapshot, scope, itemId);
+    const pending = new Set(pendingIds);
+    if (!linked.size && !pending.size) return [];
+    const expenses = await ledger.listExpensesForJourney(tripId);
+    await assertAccountRequestContext(scope, requireAdoptedUserId);
+    const seen = new Set<string>();
+    return expenses.flatMap(({ id, serverId, journeyId, title, original, economicDate, occurredAt, deletedAt, status }) => {
+      const identity = serverId ?? id;
+      if (journeyId !== tripId || deletedAt || status !== "ACCEPTED" || seen.has(identity) ||
+          (!pending.has(id) && !(serverId && linked.has(serverId)))) return [];
+      seen.add(identity);
+      return [{ id, title, original, date: economicDate ?? occurredAt }];
+    });
   });
 }
 
@@ -129,7 +131,7 @@ export function observeLedgerItemExpenses(
   publish: (expenses: Awaited<ReturnType<typeof readLedgerItemExpenses>>) => void,
 ) {
   return observeTripRelations(tripId, generation, publish,
-    () => readLedgerItemExpenses(itemId, tripId, generation));
+    () => readLedgerItemExpenses(itemId, tripId, generation), false);
 }
 
 export function observeLedgerExpenseTripItems(
@@ -146,6 +148,7 @@ export function observeLedgerExpenseTripItems(
 function observeTripRelations<Row extends { id: string }>(
   tripId: string, generation: number,
   publish: (rows: Row[]) => void, read: () => Promise<Row[]>,
+  clearBeforeRead = true,
 ) {
   let active = true;
   let revision = 0;
@@ -154,12 +157,14 @@ function observeTripRelations<Row extends { id: string }>(
     active && revision === expected && getAccountGeneration() === generation;
   const refresh = () => {
     const expected = ++revision;
-    publish([]);
+    if (clearBeforeRead) publish([]);
     void read()
       .then((items) => {
         if (current(expected)) publish(items);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (current(expected)) publish([]);
+      });
   };
   const stop = subscribeLedgerOperationalSyncCompletion((event) => {
     if (event.generation === generation && event.journeyIds.includes(tripId)) refresh();

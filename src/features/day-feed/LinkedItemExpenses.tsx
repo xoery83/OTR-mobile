@@ -46,17 +46,18 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
     let revision = 0;
     const refresh = () => {
       const latest = ++revision;
-      setChoices(null);
-      setCanAdd(false);
       if (hasAdd) void readNewExpenseItemSource(itemId, tripId, generation).then(source => {
         if (active && latest === revision && generation === getAccountGeneration()) setCanAdd(Boolean(source));
-      }).catch(() => undefined);
+      }).catch(() => {
+        if (active && latest === revision && generation === getAccountGeneration()) setCanAdd(false);
+      });
       void openExpenseItemRelations(itemId, tripId, generation).then((state) => {
         if (!active || latest !== revision || generation !== getAccountGeneration()) return;
         setChoices(state);
         if (!state?.change) setShowChoices(false);
       }).catch(() => {
         if (active && latest === revision && generation === getAccountGeneration()) {
+          setChoices(null);
           setShowChoices(false);
         }
       });
@@ -137,7 +138,7 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
       {total && isValidMoney(total) ? (
         <ImmersiveSectionRow title={t("fidelity.totalLinkedExpenses")} amount={<MoneyText {...total} />} />
       ) : null}
-      {choices?.pending || choices?.waitingForExpense ? <UiText>{t("tripCreate.itemPending")}</UiText> : null}
+      {choices?.pending || choices?.waitingForExpense ? <UiText>{t("expense.itemLinkSyncing")}</UiText> : null}
       {choices?.needsReview ? <UiText>{t("tripCreate.itemNeedsAttention")}</UiText> : null}
       {canAdd ? (
         <ImmersiveSectionRow title={t("fidelity.addExpense")} icon="plus.circle" action onPress={add} />

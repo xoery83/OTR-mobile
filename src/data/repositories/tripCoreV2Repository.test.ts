@@ -241,6 +241,7 @@ describe("new Expense requested from an Item", () => {
       expect(await f.repo.readExpenseItemChoices(ctx, item)).toMatchObject({
         waitingForExpense: true, pending: null, needsReview: false,
       });
+      expect(await f.repo.readItemExpensePresentation(ctx, item, (_snapshot, ids) => ids)).toEqual([saved.id]);
       expect(await f.repo.readExpenseItemChoices(ctx, randomUUID())).toBeNull();
       if (origin === "accepted Item") {
         const updatePayload = f.sql.prepare("UPDATE sync_operations SET payload_json=? WHERE id=?");
@@ -3916,6 +3917,36 @@ it("claim-bound CORRECT actual minted postimage drift rolls the whole claim back
   expect(correctionDurableState(f)).toEqual(before);
 });
 
+it("keeps the attachment entry available while a certified P1 Create is recovering its original receipt", async () => {
+  const f = fixture();
+  const ctx = await f.repo.captureContext(trip);
+  const create = {
+    ...sparse(), command: "CREATE_ITEM" as const,
+    payload: {
+      family: "P1", core: { title: "Plan" }, schedule: { start: coreDateBoundary("2026-12-14") },
+      ...coreDefaults("member"),
+    },
+  };
+  const graph = applyCoreCommand(emptyCoreGraph(), create, actor, stamp).graph;
+  const bundle = await collection(true, graph, true);
+  await f.repo.enqueue(ctx, create);
+  await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+  f.sql.prepare("UPDATE trip_core_pending_intents SET state='IN_FLIGHT' WHERE operation_id=?")
+    .run(create.operationId);
+  expect(await f.repo.readItemDocumentLinkChoices(ctx, item)).toMatchObject({
+    itemRevision: 1, canAddOriginal: true, pendingLink: false,
+  });
+  const sha256 = "a".repeat(64), document = localImportDocumentId(account, trip, sha256);
+  await f.repo.enqueueItemDocumentLink(ctx, item, document, { itemRevision: 1 }, () => true, {
+    title: "Offline.pdf", mediaType: "application/pdf", byteCount: 16, sha256,
+  });
+  expect((await f.repo.readItemDocumentPresentation(ctx, item)).pending).toEqual([
+    expect.objectContaining({ id: document, title: "Offline.pdf", sha256 }),
+  ]);
+  const before = f.sql.prepare("SELECT state FROM trip_core_pending_intents WHERE operation_id=?");
+  expect(before.get(create.operationId)).toMatchObject({ state: "IN_FLIGHT" });
+});
+
 it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip document for a certified %s and preserves its operation across restart", async (family) => {
   const folder = mkdtempSync(join(tmpdir(), "otr-core-p1-link-"));
   folders.push(folder);
@@ -3997,10 +4028,16 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   expect(f.sql.prepare("SELECT COUNT(*) AS n FROM sync_operations").get()?.n).toBe(0);
   const first = await f.repo.enqueueItemDocumentLink(ctx, item, document, opened, isCurrent);
   expect(first.enqueued).toBe(true);
+  expect((await f.repo.readItemDocumentPresentation(ctx, item)).pending).toEqual([
+    expect.objectContaining({ id: document, title: "Booking.pdf", sha256: digest }),
+  ]);
   f.sql.close();
 
   const cold = fixture(path, false);
   const openedAgain = await cold.repo.captureContext(trip);
+  expect((await cold.repo.readItemDocumentPresentation(openedAgain, item)).pending).toEqual([
+    expect.objectContaining({ id: document, title: "Booking.pdf" }),
+  ]);
   expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 1,
     candidates: [],

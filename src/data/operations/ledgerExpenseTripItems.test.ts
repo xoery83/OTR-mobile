@@ -12,6 +12,7 @@ import {
 const port = vi.hoisted(() => ({
   captureContext: vi.fn(),
   acceptedSnapshot: vi.fn(),
+  readPendingNewItemExpenseIds: vi.fn(),
   getExpense: vi.fn(),
   listExpensesForJourney: vi.fn(),
   assertScope: vi.fn(),
@@ -22,7 +23,12 @@ vi.mock("./ledgerActivity", () => ({
   subscribeLedgerOperationalSyncCompletion: port.subscribe,
 }));
 vi.mock("../repositories/tripCoreV2Repository", () => ({
-  createTripCoreV2Repository: () => port,
+  createTripCoreV2Repository: () => ({
+    ...port,
+    readItemExpensePresentation: async (
+      context: unknown, item: string, read: (snapshot: CoreAcceptedSnapshot | null, pendingIds: string[]) => unknown,
+    ) => read(await port.acceptedSnapshot(context), await port.readPendingNewItemExpenseIds(context, item)),
+  }),
 }));
 vi.mock("../repositories/defaultLedgerExpenseRepository", () => ({
   getDefaultLedgerExpenseRepository: async () => port,
@@ -80,6 +86,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   port.captureContext.mockResolvedValue(scope);
   port.acceptedSnapshot.mockResolvedValue(fixture());
+  port.readPendingNewItemExpenseIds.mockResolvedValue([]);
   port.getExpense.mockResolvedValue({
     id: "local-expense", serverId: expenseServerId, journeyId: tripId, deletedAt: null,
   });
@@ -219,6 +226,20 @@ it("joins authorized accepted relationships to scoped ledger rows once by server
     { id: "local-two", title: "local-two", date: "2026-12-04", original: { minor: 1260, currency: "NZD", scale: 2 } },
   ]);
 });
+it("shows an expense before server acceptance and keeps one row when the original link is accepted", async () => {
+  const snapshot = reverseFixture();
+  const expense = { ...linkedExpense("new-expense", "new-server-expense", 350), serverId: null };
+  port.listExpensesForJourney.mockResolvedValue([expense]);
+  port.readPendingNewItemExpenseIds.mockResolvedValue([expense.id]);
+  await expect(readLedgerItemExpenses(linkedItem, tripId, 4)).resolves.toMatchObject([{ id: expense.id }]);
+
+  snapshot.graph.expense_links.push({
+    expense_id: "new-server-expense", target_id: linkedItem, type: "ITINERARY_EVENT", journey_id: tripId,
+  });
+  port.listExpensesForJourney.mockResolvedValue([{ ...expense, serverId: "new-server-expense" }]);
+  port.readPendingNewItemExpenseIds.mockResolvedValue([]);
+  await expect(readLedgerItemExpenses(linkedItem, tripId, 4)).resolves.toMatchObject([{ id: expense.id }]);
+});
 it("clears linked expenses on same Trip invalidation and denies old taps", async () => {
   reverseFixture();
   port.subscribe.mockReturnValue(vi.fn());
@@ -227,10 +248,10 @@ it("clears linked expenses on same Trip invalidation and denies old taps", async
   const pending = Promise.withResolvers<CoreAcceptedSnapshot>();
   port.acceptedSnapshot.mockReturnValueOnce(pending.promise);
   const click = observer.resolve("local-one");
-  await vi.waitFor(() => expect(port.acceptedSnapshot).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expect(port.acceptedSnapshot).toHaveBeenCalledTimes(2));
   port.acceptedSnapshot.mockResolvedValue(null);
   port.subscribe.mock.calls[0][0]({ generation: 4, journeyIds: [tripId] });
-  expect(publish.mock.lastCall?.[0]).toEqual([]);
+  await vi.waitFor(() => expect(publish.mock.lastCall?.[0]).toEqual([]));
   pending.resolve(fixture());
   await expect(click).resolves.toBeUndefined();
   observer.dispose();
