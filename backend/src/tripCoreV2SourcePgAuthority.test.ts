@@ -54,7 +54,7 @@ async function fixture() {
   );
   const binding = flight.airportBindings[0];
   const pointer = `otr-core/airport-registry/${encodeURIComponent(binding.registryVersion)}/${binding.registrySha256}`;
-  const read = (ref = pointer) =>
+  const read = (ref: string | null = pointer, after: unknown[] = []) =>
     authority.canReadAudit(
       lease,
       {
@@ -66,7 +66,7 @@ async function fixture() {
         personIds: [],
       },
       {
-        audit: { evidenceRefs: [], authorizationRefs: [ref], before: [], after: [] },
+        audit: { evidenceRefs: [], authorizationRefs: ref ? [ref] : [], before: [], after },
       } as unknown as CoreReceipt,
     );
   return { rows, flight, read, pointer };
@@ -84,4 +84,32 @@ it("still rejects a malformed Flight snapshot", async () => {
   f.rows.splice(0, 2);
   f.rows[0].candidate_json = { ...f.flight, version: 3 } as never;
   await expect(f.read()).rejects.toThrow();
+});
+it("treats a manually reviewed Apple place as Item metadata while preserving Source checks", async () => {
+  const f = await fixture();
+  const selection = {
+    source: "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1",
+    acceptance: "USER_CONFIRMED_SAVE",
+    provider: "apple",
+    input_revision: "1",
+    provider_place_id: "synthetic-map-id",
+    provider_country_code: "NZ",
+    reviewed_at: "2026-12-04T22:04:30.000Z",
+  };
+  const snapshot = { spatial_provenance_refs: selection };
+  await expect(f.read(null, [snapshot])).resolves.toBe(true);
+  await expect(f.read(f.pointer, [snapshot])).resolves.toBe(true);
+  await expect(f.read("unknown-source-evidence", [snapshot])).resolves.toBe(false);
+  await expect(f.read(null, [{ spatial_provenance_refs: { ...selection, extra: "private-source" } }]))
+    .resolves.toBe(false);
+  await expect(f.read(null, [{ spatial_provenance_refs: selection, source_representation_id: id(9) }]))
+    .resolves.toBe(false);
+  await expect(f.read(null, [{ spatial_provenance_refs: {
+    source: "APPLE_USER_SELECTED_DRAFT",
+    acceptance: "UNACCEPTED_PROVIDER_DRAFT",
+    provider: "apple",
+    input_revision: "1",
+    provider_place_id: "📍".repeat(300),
+    provider_country_code: "New Zealand",
+  } }])).resolves.toBe(true);
 });
