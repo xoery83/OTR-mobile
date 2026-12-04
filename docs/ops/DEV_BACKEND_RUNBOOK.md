@@ -98,9 +98,9 @@ For the first Shared DEV capacity stage, use the existing sustained version 3
 Trip runtime mount and set `coreCapacity` to `{"connections":8,"waiters":32}`.
 Deploy this configuration only with matching reviewed PostgreSQL role and
 sustained-scope definitions. Legacy mounts without the field continue to parse.
-Core, People, the existing Claim/Guest/Consent consumers and relevant Documents
-paths share those eight slots. Do not allocate eight slots to each of those
-routes. Keep the existing wait timeout, scope rechecks, transaction locking,
+Core, People roster reads, the existing Claim/Invite/Guest/Consent consumers
+and relevant Documents paths share those eight slots. Person writes and their
+receipts use the separate one-connection Person adapter. Keep the existing wait timeout, scope rechecks, transaction locking,
 receipt recovery and session reset.
 
 The live starting census found one Backend instance, PostgreSQL maximum 60,
