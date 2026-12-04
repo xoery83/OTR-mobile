@@ -614,16 +614,27 @@ export function createFormalManualFlightPersistence(
     },
     async save(
       draft: ManualFlightDraft,
-      fields: ManualFlightFields,
+      input: ManualFlightFields | { participation: NonNullable<ManualFlightFields["participation"]> },
       isCurrent: () => boolean,
       originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
     ) {
       const ctx = await core.captureContext(draft.tripId);
       if (ctx.accountId !== draft.accountId) throw Error("LOCAL_MANUAL_ACCOUNT_CHANGED");
-      const normalized = json(fields);
+      const participationOnly = !("flightNumberLiteral" in input);
+      if (participationOnly && (draft.expectedRevision === undefined || originals?.length))
+        throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+      const normalized = json(input);
       return core.commitManualBatch(ctx, async () => {
         if (!isCurrent()) throw Error("LOCAL_MANUAL_INTENT_CLOSED");
         const snapshot = await current(ctx);
+        const existing = participationOnly ? detailsFor(snapshot, draft.itemId) : null;
+        if (existing && typeof existing.origin.time.local_date !== "string")
+          throw Error("MANUAL_FLIGHT_READ_CHANGED");
+        const fields: ManualFlightFields = "flightNumberLiteral" in input ? input : {
+          ...existing!,
+          departureDate: existing!.origin.time.local_date!,
+          participation: input.participation,
+        };
         const bindSelf = (value: unknown) => {
           const participation = coreParticipationSchema.parse(value);
           return snapshot.cert && participation.mode === "SELF" && participation.selfPersonId === null
@@ -666,7 +677,7 @@ export function createFormalManualFlightPersistence(
           }
           if (details && !Object.hasOwn(details.payload as object, "patch") && json(details.payload) !== json(supplied))
             throw Error("LOCAL_MANUAL_DRAFT_FROZEN");
-          if (!opened?.attempt &&
+          if (!opened?.attempt && !participationOnly &&
               draft.expectedRevision !== undefined &&
               (!details || Object.hasOwn(details.payload as object, "patch")) &&
               fieldPatch(detailsFor(snapshot, draft.itemId), supplied, fields))
@@ -747,7 +758,9 @@ export function createFormalManualFlightPersistence(
           selfPersonId: row.self_person_id,
         });
         const participationChanged = json(participation) !== json(originalParticipation);
-        const payloads = cloudEdit
+        const payloads = participationOnly
+          ? participationChanged ? [{ command: "SET_ITEM_PARTICIPATION", payload: { participation } }] : []
+          : cloudEdit
           ? [
               ...(patch ? [{ command: "SET_AUTHORED_FLIGHT_DETAILS", payload: { patch } }] : []),
               ...(participationChanged
@@ -821,7 +834,7 @@ export function createFormalManualFlightPersistence(
           result: async () => {
             const after = await current(ctx);
             await editable(after, ctx, draft.itemId);
-            const storedDetails = cloudEdit
+            const storedDetails = participationOnly || cloudEdit
               ? detailsFor({ ...snapshot, graph }, draft.itemId)
               : structuredClone(details);
             for (const side of ["origin", "destination"] as const) {

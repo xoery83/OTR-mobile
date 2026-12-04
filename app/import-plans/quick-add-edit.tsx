@@ -254,7 +254,7 @@ function HostedQuickAddEditor() {
   const presentation: DetailEditorPresentation = {
     embedded: true,
     registerDismissHandler,
-    onClose: afterClose => setApproved({ kind: intent.current, afterClose }),
+    onClose: afterClose => setApproved({ kind: standalone ? "close" : intent.current, afterClose }),
     onSaved: id => {
       savedId.current = id;
       setApproved({ kind: "saved", id });

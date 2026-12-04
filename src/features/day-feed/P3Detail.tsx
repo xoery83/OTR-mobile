@@ -1,3 +1,4 @@
+import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
@@ -145,9 +146,27 @@ export function P3Detail() {
   const openMap = (url: string) => {
     void Linking.openURL(url).catch(() => Alert.alert(t("p3.mapUnavailable")));
   };
+  const refreshSavedItem = (id: string) => {
+    if (generation !== getAccountGeneration()) return;
+    reportManualOutcome(tripId, generation, id);
+    setRevision((value) => value + 1);
+  };
+  const editParticipants = visible?.editor ? () => {
+    const editor = visible.editor!;
+    openHostedEdit(presentation => (
+      <DirectParticipantsEditor
+        {...presentation}
+        selection={{ value: editor.draft.fields.participation, options: editor.draft.participantOptions }}
+        save={participation => editor.repository.saveParticipation(editor.draft, participation)}
+      />
+    ), refreshSavedItem);
+  } : undefined;
   const presentation = visible
     ? {
         ...visible.presentation,
+        participation: visible.presentation.participation && {
+          ...visible.presentation.participation, onOpen: editParticipants,
+        },
         pending: !localOnly && visible.presentation.pending,
         addExpense: () =>
           router.push(
@@ -167,11 +186,6 @@ export function P3Detail() {
           : {}),
       }
     : null;
-  const refreshSavedItem = (id: string) => {
-    if (generation !== getAccountGeneration()) return;
-    reportManualOutcome(tripId, generation, id);
-    setRevision((value) => value + 1);
-  };
   const renderEditor = (presentation: DetailEditorPresentation) => visible?.editor ? (
     <P3StayEditor
       sourceScan={localOnly ? undefined : createP3SourceScanPort()}

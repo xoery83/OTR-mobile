@@ -1,3 +1,4 @@
+import { readItemParticipation, type ReadParticipation } from "./bookingReadPresentation";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import type { readTripDayFeed } from "@/data/repositories/tripDayFeedRepository";
 import type {
@@ -14,6 +15,7 @@ export type P4DetailState = {
     title: string;
     pending: boolean;
     note?: string;
+    participation?: ReadParticipation;
     facts: NonNullable<ReturnType<typeof rentalFactsFromItem>>;
   };
   editor: { repository: ManualRentalRepository; draft: ManualRentalDraft } | null;
@@ -72,6 +74,7 @@ export async function loadP4Detail(
   const presentation = {
     title: String(item.title),
     facts,
+    participation: readItemParticipation(item.participation),
     pending: item.localState === "PENDING",
     ...(typeof item.description === "string" ? { note: item.description } : {}),
   };

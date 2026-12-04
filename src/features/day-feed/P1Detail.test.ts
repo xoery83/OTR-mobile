@@ -16,8 +16,11 @@ const state = vi.hoisted(() => ({
   principal: vi.fn(),
   read: vi.fn(),
   repository: vi.fn(),
+  openHosted: vi.fn(),
+  participantPress: undefined as (() => void) | undefined,
 }));
-vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => () => {} }));
+vi.mock("./DirectParticipantsEditor", () => ({ DirectParticipantsEditor: () => null }));
+vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHosted }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (initial: unknown) => {
@@ -39,7 +42,10 @@ vi.mock("react", async (original) => ({
 vi.mock("react-native", () => ({
   View: (p: any) => createElement("div", null, p.children),
   ScrollView: (p: any) => createElement("div", null, p.children),
-  Pressable: (p: any) => createElement("button", null, p.children),
+  Pressable: (p: any) => {
+    if (p.accessibilityLabel === t("tripCreate.planParticipants")) state.participantPress = p.onPress;
+    return createElement("button", null, p.children);
+  },
   useWindowDimensions: () => ({ fontScale: 1 }),
   StyleSheet: { create: (s: any) => s, hairlineWidth: 1 },
 }));
@@ -150,6 +156,8 @@ beforeEach(() => {
     observed: null,
     localManual: { scope, items: [record()] },
   });
+  state.openHosted.mockReset();
+  state.participantPress = undefined;
   state.repository.mockReset().mockRejectedValue(Error("read only"));
 });
 it("normal Guest P1 detail renders retained pending facts without a cloud-waiting dot", async () => {
@@ -240,4 +248,29 @@ it("Import Results gets an explicit native return action without changing normal
   expect(state.returnAction).toBeTypeOf("function");
   state.returnAction!();
   expect(state.back).toHaveBeenCalled();
+});
+
+it("the Immersive Participants card opens the direct picker only with its admitted draft", async () => {
+  render();
+  state.focus!();
+  await settle();
+  render();
+  expect(state.participantPress).toBeUndefined();
+
+  const draft = {
+    itemId,
+    fields: { participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null } },
+    participantOptions: [],
+  };
+  const save = vi.fn();
+  state.repository.mockResolvedValue({ read: vi.fn().mockResolvedValue(draft), saveParticipation: save });
+  state.focus!();
+  await settle();
+  render();
+  state.participantPress?.();
+  expect(state.openHosted).toHaveBeenCalledOnce();
+  const [editor] = state.openHosted.mock.calls[0];
+  const element = editor({ embedded: true, onClose: vi.fn(), onSaved: vi.fn() });
+  expect(element.props.selection.value).toEqual(draft.fields.participation);
+  expect(save).not.toHaveBeenCalled();
 });

@@ -15,6 +15,7 @@ import {
   readableDocuments,
   type BookingAssociations,
   type ReadDocument,
+  type ReadParticipation,
 } from "./bookingReadPresentation";
 export function BookingCard({ title, icon, children }: {
   title?: string;
@@ -159,6 +160,14 @@ export function BookingTags({
     </View>
   );
 }
+export function ImmersiveParticipantsCard({ participation }: { participation?: ReadParticipation }) {
+  const label = participationLabel(participation);
+  return label ? (
+    <ImmersiveSectionCard title={t("tripCreate.planParticipants")} onPress={participation?.onOpen} accessibilityValue={label}>
+      <ImmersiveSectionBody><ReadFactTag label={label} /></ImmersiveSectionBody>
+    </ImmersiveSectionCard>
+  ) : null;
+}
 export function BookingCommonFooter({
   facts,
   gallery = false,
@@ -176,7 +185,7 @@ export function BookingCommonFooter({
     expenses = [...new Set(facts.expenseIds)];
   return (
     <>
-      {people ? (
+      {sharedSections ? <ImmersiveParticipantsCard participation={facts.participation} /> : people ? (
         <BookingCard title={t("tripCreate.planParticipants")}>
           <ReadFactTag label={people} onPress={facts.participation?.onOpen} />
         </BookingCard>

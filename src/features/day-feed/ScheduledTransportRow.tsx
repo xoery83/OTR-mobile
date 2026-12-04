@@ -1,3 +1,4 @@
+import type { ReadParticipation } from "./bookingReadPresentation";
 import { useState } from "react";
 import {
   Image,
@@ -14,7 +15,7 @@ import {
   transportMapUrl,
   transportPlaceLabel as endpointLabel,
 } from "./transportReadPresentation";
-import { BookingCard, BookingGlyph, BookingInsert } from "./BookingReadUi";
+import { ImmersiveParticipantsCard, BookingCard, BookingGlyph, BookingInsert } from "./BookingReadUi";
 import { ImmersiveActions } from "./ImmersiveActions";
 import type { CorePlaceView } from "@/domain/trip/tripCoreV2Day";
 import { MoneyText } from "@/features/ledger/MoneyText";
@@ -249,10 +250,12 @@ export function ScheduledTransportContent({
   arrival: arrivalProjection = false,
   onInsert,
   sharedSections = false,
+  participation,
 }: Pick<DayRowRendererProps, "depth" | "context" | "onDepth" | "withinMarker"> & {
   facts: ScheduledTransportFacts;
   arrival?: boolean;
   sharedSections?: boolean;
+  participation?: ReadParticipation;
   onInsert?(side: "BEFORE" | "AFTER"): void;
 }) {
   useUiLocale();
@@ -527,7 +530,7 @@ export function ScheduledTransportContent({
             ) : null}
           </BookingCard>
         ) : null}
-        {participants.length ? (
+        {participation ? <ImmersiveParticipantsCard participation={participation} /> : participants.length ? (
           <BookingCard title={t("tripCreate.planParticipants")}>
             <View style={styles.tags}>
               {participants.map((name, index) => (

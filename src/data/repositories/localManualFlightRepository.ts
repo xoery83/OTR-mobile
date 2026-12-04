@@ -274,6 +274,15 @@ export function createLocalManualFlightRepository(
         throw new Error("MANUAL_FLIGHT_READ_CHANGED");
       return item;
     },
+    async saveParticipation(
+      draft: ManualFlightDraft,
+      participation: NonNullable<ManualFlightFields["participation"]>,
+      current: () => boolean,
+    ) {
+      if (!formal || draft.persistence !== "FORMAL_MANUAL" || draft.expectedRevision === undefined)
+        throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
+      return formal.save(draft, { participation }, current);
+    },
     async save(
       draft: ManualFlightDraft,
       fields: ManualFlightFields,

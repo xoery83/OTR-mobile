@@ -1221,6 +1221,32 @@ it("changes participation on an accepted sparse P2 without rewriting its flight 
   expect((await repo.readForForm(tripId, itemId)).schedule).toEqual(before.schedule);
 });
 
+it("direct P2 participants retain the precise admitted authored segment and original flight intent", async () => {
+  const f = fixture();
+  const { tripId, itemId } = await acceptedFormalFlight(f, true);
+  const repo = createLocalManualFlightRepository(f.core, f.account, randomUUID, {
+    database: f.db,
+    scope: accountId => ({
+      accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true,
+    }),
+  });
+  const before = await repo.readForForm(tripId, itemId);
+  const edit = await repo.createDraft(tripId, itemId, Number(before.itemRevision));
+  const participation = { mode: "WHOLE_GROUP" as const, people: [], selfPersonId: null };
+  const ctx = await f.core.captureContext(tripId);
+  await expect(repo.saveParticipation(edit, participation, () => false)).rejects.toThrow("INTENT_CLOSED");
+  expect(await f.core.pending(ctx)).toHaveLength(0);
+  const saved = await repo.saveParticipation(edit, participation, () => true);
+  expect(await repo.saveParticipation(edit, participation, () => true)).toEqual(saved);
+  expect((await f.core.pending(ctx)).map(({ command }) => command)).toMatchObject([{
+    operationId: edit.operationId, command: "SET_ITEM_PARTICIPATION", target: { id: itemId },
+    payload: { participation },
+  }]);
+  const after = await repo.readForForm(tripId, itemId);
+  expect(after.schedule).toEqual(before.schedule);
+  expect(after.details).toEqual(before.details);
+});
+
 it("existing Trip without an active linked Person cannot enter normal P2 creation", async () => {
   const author = fixture();
   const { tripId, bundle } = await acceptedFormalFlight(author);

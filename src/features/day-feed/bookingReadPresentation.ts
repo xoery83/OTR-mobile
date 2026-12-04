@@ -113,6 +113,11 @@ export function readableDocuments(
   }
   return [...docs.values()];
 }
+export function readItemParticipation(value?: { mode: unknown; personIds: readonly unknown[] }): ReadParticipation | undefined {
+  if (value?.mode !== "WHOLE_GROUP" && value?.mode !== "SELF" && value?.mode !== "SELECTED_MEMBERS")
+    return undefined;
+  return { mode: value.mode, personIds: value.personIds.filter((id): id is string => typeof id === "string") };
+}
 export function participationLabel(value?: ReadParticipation) {
   if (!value) return null;
   if (value.mode === "WHOLE_GROUP") return t("tripCreate.planEveryone");

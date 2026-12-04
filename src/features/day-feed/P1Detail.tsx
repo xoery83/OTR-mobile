@@ -1,3 +1,4 @@
+import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
@@ -115,6 +116,16 @@ export function P1Detail() {
     reportManualOutcome(tripId, generation, id);
     setRevision((value) => value + 1);
   };
+  const editParticipants = visible?.editor ? () => {
+    const editor = visible.editor!;
+    openHostedEdit(presentation => (
+      <DirectParticipantsEditor
+        {...presentation}
+        selection={{ value: editor.draft.fields.participation, options: editor.draft.participantOptions }}
+        save={participation => editor.repository.saveParticipation(editor.draft, participation)}
+      />
+    ), refreshSavedItem);
+  } : undefined;
   const renderEditor = (presentation: DetailEditorPresentation) => visible?.editor ? (
     <P1PlanEditor
       tripId={tripId}
@@ -182,6 +193,7 @@ export function P1Detail() {
                 ...visible.presentation.facts,
                 pending: !localOnly && visible.presentation.facts.pending,
               }}
+              actions={editParticipants ? { participants: editParticipants } : undefined}
               depth="I"
               showHeader={false}
               sharedSections

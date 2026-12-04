@@ -9,17 +9,18 @@ import { visual } from "@/ui/visual";
 
 export type ImmersiveIcon = ComponentProps<typeof AppIcon>["name"];
 
-export function ImmersiveSectionCard({ title, icon, count, manage, children }: {
+export function ImmersiveSectionCard({ title, icon, count, manage, onPress, accessibilityValue, children }: {
   title?: string;
   icon?: ImmersiveIcon;
   count?: number;
   manage?: { label: string; onPress: () => void };
+  onPress?: () => void;
+  accessibilityValue?: string;
   children: ReactNode;
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
-  return (
-    <View style={styles.card}>
+  const content = (
       <UiSection>
         {title ? (
           <View style={styles.heading}>
@@ -33,8 +34,12 @@ export function ImmersiveSectionCard({ title, icon, count, manage, children }: {
         ) : null}
         {children}
       </UiSection>
-    </View>
   );
+  return onPress ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityValue={accessibilityValue ? { text: accessibilityValue } : undefined} style={styles.card} onPress={onPress}>
+      {content}
+    </Pressable>
+  ) : <View style={styles.card}>{content}</View>;
 }
 
 export function ImmersiveSectionRow({ title, meta, icon, amount, amountLabel, onPress, action, disabled }: {

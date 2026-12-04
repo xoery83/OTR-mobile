@@ -1,3 +1,5 @@
+import { ImmersiveParticipantsCard } from "./BookingReadUi";
+import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
@@ -109,6 +111,21 @@ export function P4Detail() {
   const context = visible
     ? rentalTemporalContext(visible.presentation.facts, role, clock.instant, currentDate)
     : "UNKNOWN";
+  const refreshSavedItem = (id: string) => {
+    if (generation !== getAccountGeneration()) return;
+    reportManualOutcome(tripId, generation, id);
+    setRevision((value) => value + 1);
+  };
+  const editParticipants = visible?.editor ? () => {
+    const editor = visible.editor!;
+    openHostedEdit(presentation => (
+      <DirectParticipantsEditor
+        {...presentation}
+        selection={{ value: editor.draft.fields.participation, options: editor.draft.participantOptions }}
+        save={participation => editor.repository.saveParticipation(editor.draft, participation)}
+      />
+    ), refreshSavedItem);
+  } : undefined;
   const facts = visible
     ? {
         ...visible.presentation.facts,
@@ -124,11 +141,6 @@ export function P4Detail() {
           ),
       }
     : null;
-  const refreshSavedItem = (id: string) => {
-    if (generation !== getAccountGeneration()) return;
-    reportManualOutcome(tripId, generation, id);
-    setRevision((value) => value + 1);
-  };
   const renderEditor = (presentation: DetailEditorPresentation) => visible?.editor ? (
     <P4RentalEditor
       tripId={tripId}
@@ -198,6 +210,9 @@ export function P4Detail() {
           ) : (
             <DayReadSkeleton />
           )}
+          {visible?.presentation.participation ? (
+            <ImmersiveParticipantsCard participation={{ ...visible.presentation.participation, onOpen: editParticipants }} />
+          ) : null}
           {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={facts?.onAddExpense} /> : null}
           {visible ? (
             <LocalItemImportOriginals

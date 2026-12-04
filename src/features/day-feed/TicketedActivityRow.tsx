@@ -1,3 +1,4 @@
+import type { ReadParticipation } from "./bookingReadPresentation";
 import { useState } from "react";
 import {
   Image,
@@ -20,7 +21,7 @@ import { visual } from "@/ui/visual";
 import type { DayRowRendererProps } from "./rendererContribution";
 import { timeRailWidth } from "./visualTokens";
 import { transportMapUrl } from "./transportReadPresentation";
-import { BookingCard, BookingGlyph, BookingInsert } from "./BookingReadUi";
+import { ImmersiveParticipantsCard, BookingCard, BookingGlyph, BookingInsert } from "./BookingReadUi";
 import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
 
@@ -191,10 +192,12 @@ export function TicketedActivityContent({
   ending = false,
   onInsert,
   sharedSections = false,
+  participation,
 }: Pick<DayRowRendererProps, "context" | "depth" | "onDepth" | "withinMarker"> & {
   facts: TicketedActivityFacts;
   ending?: boolean;
   sharedSections?: boolean;
+  participation?: ReadParticipation;
   onInsert?(side: "BEFORE" | "AFTER"): void;
 }) {
   useUiLocale();
@@ -426,7 +429,7 @@ export function TicketedActivityContent({
             />
           </BookingCard>
         ) : null}
-        {participantNames.length ? (
+        {participation ? <ImmersiveParticipantsCard participation={participation} /> : participantNames.length ? (
           <BookingCard title={t("tripCreate.planParticipants")}>
             <View style={styles.tags}>
               {participantNames.map((name, i) => (
