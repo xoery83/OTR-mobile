@@ -1,6 +1,6 @@
 ## Native Beta checkpoint · 5 December 2026 NZDT
 
-- **QA840 Main delivery.** Main `c736aa25` includes the restored Edit Trip (#216) and source-controlled Trip.XO branding (#217). The exact signed build was verified on the physical iPad and three existing simulators. The populated Edit Trip form and nested dates picker were checked on iPad. The branded splash was observed on iOS 27.0 and 27.2. The physical iPhone was last read back at QA839.
+- **QA840 Main delivery.** Main `c736aa25` includes the restored Edit Trip (#216) and source-controlled Trip.XO branding (#217). The signed physical and simulator builds from that commit were verified on the iPad and three existing simulators. The populated Edit Trip form and nested dates picker were checked on iPad. The branded splash was observed on iOS 27.0 and 27.2. The physical iPhone was last read back at QA839.
 
 - **QA841 invitation PNG.** [#218](https://github.com/xoery83/OTR-mobile/pull/218) merged at `e328f57f`. The dedicated Recipient simulator used an existing invitation, showed the iOS Add Only permission dialog and confirmed the save in the app. Independent Photos readback found one new 552 × 552 PNG, byte-identical to the earlier decoded save of the same link. Twenty-three targeted tests, typecheck, scoped lint, UI Guard and independent review passed. Physical direct save and offline coverage remain open. This change needs no Shared DEV deployment.
 
