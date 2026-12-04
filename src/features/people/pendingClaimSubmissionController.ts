@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { ApiClientError } from "@/data/api/client";
 import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { directedInvitationDetailSchema } from "@/domain/auth/directedInviteReadContracts";
 import { claimGeneralInitialPersonsSchema } from "@/domain/auth/claimOriginContracts";
@@ -86,9 +87,15 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     await model.fail({ phase: "UNAVAILABLE", invitation: null, preview: null });
   }
   async function readPreview(requestId: string, personId: string) {
-    const preview = pendingClaimPreviewSchema.nullable().parse(await ports.reader.preview(context, {
-      requestId, inviteId, requestedPersonId: personId,
-    }));
+    const selection = { requestId, inviteId, requestedPersonId: personId };
+    const result = await ports.reader.preview(context, selection).catch(async error => {
+      if (!(error instanceof ApiClientError) || error.status !== 503 ||
+          error.code !== "CLAIM_RESOLUTION_UNAVAILABLE") throw error;
+      // This read has no operation ID and cannot create an application.
+      await model.guard();
+      return ports.reader.preview(context, selection);
+    });
+    const preview = pendingClaimPreviewSchema.nullable().parse(result);
     await model.guard();
     if (!preview) return null;
     if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId ||
