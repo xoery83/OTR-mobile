@@ -495,7 +495,7 @@ beforeEach(() => {
   guestCurrency.readSetup.mockReset().mockResolvedValue(null);
   vi.mocked(readLocalTripPrincipal)
     .mockReset()
-    .mockResolvedValue({ kind: "ACCOUNT", accountId: "test-account" });
+    .mockResolvedValue({ kind: "ACCOUNT", accountId: "10000000-0000-4000-8000-000000000001" });
   vi.unstubAllEnvs();
   vi.mocked(readLocalSession).mockReset();
   vi.mocked(readCommittedLocalSession)
@@ -565,6 +565,7 @@ it("fences a deferred A save before mutation, clears stale account UI, and lets 
   props.mode = "CREATE";
   render();
   await flush();
+  render();
   input("createTripV2.name", "A private draft");
   render();
   const old = deferred<TripRepository>();
@@ -2104,6 +2105,55 @@ it("opens a genuine Guest principal without a formal Session and skips Account d
   expect(state.nodes.find((node) => node.frame)?.frame.title).toBe("Guest local trip");
 });
 
+it.each([true, false])(
+  "takes previously signed-out Create directly to Sign In without opening the form (hosted %s)",
+  async (hosted) => {
+    vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "SIGNED_OUT" });
+    vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
+    const repo = repository();
+    state.repo.mockResolvedValue(repo);
+    props.mode = "CREATE";
+    if (hosted)
+      props.hostedCreate = { registerClose: () => () => {}, isCurrent: () => true };
+
+    const open = vi.mocked(hosted ? router.replace : router.push);
+    open.mockClear();
+    expect(render()).not.toContain("createTripV2.name");
+    await flush();
+    state.forceEffects = true;
+    expect(render()).toContain("tripCreate.signIn");
+    expect(render()).not.toContain("createTripV2.name");
+    expect(open).toHaveBeenCalledExactlyOnceWith("/foundation");
+    expect(props.onBackToTrips).toHaveBeenCalledTimes(hosted ? 0 : 1);
+    expect(button("createTripV2.create")).toBeUndefined();
+    state.forceEffects = false;
+    expect(repo.createTrip).not.toHaveBeenCalled();
+  },
+);
+
+it("allows Create with a committed offline Account and no fresh network sign-in", async () => {
+  const accountId = "10000000-0000-4000-8000-000000000001";
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "ACCOUNT", accountId });
+  vi.mocked(readCommittedLocalSession).mockResolvedValue({
+    accessToken: "expired",
+    accessTokenExpiresAt: "2020-01-01T00:00:00Z",
+    identity: { userId: accountId, displayName: "Offline Account" },
+  } as never);
+  vi.mocked(router.push).mockClear();
+  const repo = repository();
+  state.repo.mockResolvedValue(repo);
+  props.mode = "CREATE";
+  render();
+  await flush();
+  render();
+  input("createTripV2.name", "Offline trip");
+  render();
+  button("createTripV2.create").onPress();
+  await flush();
+  expect(repo.createTrip).toHaveBeenCalledOnce();
+  expect(router.push).not.toHaveBeenCalled();
+});
+
 it("Guest normal Create retains a structured local intent without borrowing an Account QA format", async () => {
   vi.mocked(readLocalTripPrincipal).mockResolvedValue({
     kind: "GUEST",
@@ -3329,7 +3379,7 @@ it.each(["cancel", "failure", "generation"])(
 );
 
 vi.mock("expo-router", () => ({
-  router: { push: vi.fn() },
+  router: { push: vi.fn(), replace: vi.fn() },
   useNavigation: () => ({
     isFocused: () => state.focused && !state.coverAboveHome,
     getState: () => ({
