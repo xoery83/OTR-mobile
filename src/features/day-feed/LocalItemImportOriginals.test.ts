@@ -7,7 +7,7 @@ import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 const harness = vi.hoisted(() => ({
   hooks: [] as unknown[],
   cursor: 0,
-  focus: undefined as (() => () => void) | undefined,
+  focus: [] as (() => () => void)[],
   list: vi.fn(),
   metadata: vi.fn(),
   actions: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: () => nu
 vi.mock("./ImmersiveSectionCard", () => ({ ImmersiveSectionCard: () => null, ImmersiveSectionRow: () => null }));
 vi.mock("expo-router", () => ({
   router: { push: harness.push },
-  useFocusEffect: (callback: () => () => void) => { harness.focus = callback; },
+  useFocusEffect: (callback: () => () => void) => { harness.focus.push(callback); },
 }));
 vi.mock("@/ui/controls", () => ({
   UiButton: () => null,
@@ -76,6 +76,7 @@ function nodes(value: unknown): Node[] {
 }
 function render(section?: Parameters<typeof LocalItemImportOriginals>[0]["section"]) {
   harness.cursor = 0;
+  harness.focus = [];
   const ItemOriginals = wrapper.type as (props: typeof wrapper.props) => ReactNode;
   return nodes(ItemOriginals({ ...wrapper.props, section }));
 }
@@ -89,8 +90,8 @@ beforeEach(async () => {
   harness.original.mockReset().mockResolvedValue({ document, bytes: new Uint8Array([1]) });
   harness.preview.mockReset().mockResolvedValue(undefined);
   render();
-  expect(harness.focus).toBeDefined();
-  harness.focus?.();
+  expect(harness.focus).toHaveLength(2);
+  harness.focus.forEach(effect => effect());
   await vi.waitFor(() => expect(attachment()).toBeDefined());
 });
 
@@ -126,7 +127,7 @@ it("keeps the accepted attachment visible and routes to its existing recovery pa
   const section = { onAdd: vi.fn() };
   const rows = () => render(section).filter(node => node.type === ImmersiveSectionRow);
   rows();
-  harness.focus?.();
+  harness.focus.forEach(effect => effect());
   await vi.waitFor(() => expect(rows()).toHaveLength(2));
   rows()[0].props.onPress?.();
   await vi.waitFor(() => expect(render(section).find(node => node.props.accessibilityRole === "alert")).toBeDefined());
@@ -137,4 +138,41 @@ it("keeps the accepted attachment visible and routes to its existing recovery pa
     origin: "CORE", tripId: "trip", documentId: document.id,
   } });
   expect(harness.preview).not.toHaveBeenCalled();
+});
+
+it("keeps the existing attachment mounted while a background read is in flight", async () => {
+  harness.hooks = [];
+  const oldRead = [{ ...document, localAvailable: true }];
+  harness.metadata.mockResolvedValue(oldRead);
+  harness.actions.mockResolvedValue(null);
+  const section = { onAdd: vi.fn() };
+  const rows = () => render(section).filter(node => node.type === ImmersiveSectionRow);
+  rows();
+  const [focus, refresh] = harness.focus;
+  const stop = focus();
+  const cancelRead = refresh();
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  const next = Promise.withResolvers<typeof oldRead>();
+  harness.metadata.mockReturnValue(next.promise);
+  cancelRead();
+  const cancelNext = harness.focus[1]();
+  expect(rows()).toHaveLength(2);
+  next.resolve([]);
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  cancelNext();
+  stop();
+});
+
+it("invalidates an in-flight preview when the attachment read revision changes", async () => {
+  const pending = Promise.withResolvers<{ document: typeof document; bytes: Uint8Array }>();
+  harness.original.mockReturnValueOnce(pending.promise);
+  attachment()?.props.onPress?.();
+  await vi.waitFor(() => expect(harness.original).toHaveBeenCalledWith(document.id));
+
+  const refreshed = harness.focus[1]();
+  pending.resolve({ document, bytes: new Uint8Array([1]) });
+  await vi.waitFor(() => expect(harness.list).toHaveBeenCalledTimes(2));
+  expect(harness.preview).not.toHaveBeenCalled();
+  expect(attachment()).toBeDefined();
+  refreshed();
 });

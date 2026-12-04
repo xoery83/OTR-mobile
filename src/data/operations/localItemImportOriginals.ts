@@ -147,12 +147,13 @@ export async function localItemImportOriginals(
   };
   const documents = async (metadataOnly = false) => {
     await assertAccountRequestContext(scope, requireAdoptedUserId);
-    return localItemImportDocuments(
-      scope,
-      await repository.acceptedSnapshot(scope),
-      itemId,
-      metadataOnly,
-    );
+    if (!itemId)
+      return localItemImportDocuments(scope, await repository.acceptedSnapshot(scope), undefined, metadataOnly);
+    const { accepted: snapshot, pending } = await repository.readItemDocumentPresentation(scope, itemId);
+    const accepted = localItemImportDocuments(scope, snapshot, itemId, metadataOnly);
+    const ids = new Set(accepted.map(({ id }) => id));
+    return [...accepted, ...pending.filter(({ id, sha256, byteCount }) =>
+      !ids.has(id) && hasImportOriginal(scope.accountId, sha256, byteCount))];
   };
   const retainedFilename = async (document: { id: string; sha256: string; byteCount: number }) => {
     const original = await database.getFirstAsync<{ title: string }>(
@@ -190,7 +191,7 @@ export async function localItemImportOriginals(
       return available;
     },
     async metadata() {
-      if (!(await repository.acceptedSnapshot(scope)))
+      if (!itemId && !(await repository.acceptedSnapshot(scope)))
         throw Error("DOCUMENTS_LOCAL_STATE_UNKNOWN");
       const rows = await documents(true);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
@@ -474,7 +475,7 @@ export async function localItemImportOriginals(
       if (payload.byteCount !== document.byteCount || payload.sha256 !== document.sha256)
         throw Error("IMPORT_ORIGINAL_MISMATCH");
       const current = (await documents()).find((row) => row.id === id);
-      if (current?.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
+      if (!current || current.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
         throw Error("IMPORT_ORIGINAL_SCOPE_CHANGED");
       await retainImportOriginal(scope.accountId, document.sha256, payload.bytes);
       await assertAccountRequestContext(scope, requireAdoptedUserId);
@@ -490,7 +491,7 @@ export async function localItemImportOriginals(
       if (!bytes) return null;
       const filename = await retainedFilename(document);
       const current = (await documents()).find((entry) => entry.id === id);
-      if (current?.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
+      if (!current || current.sha256 !== document.sha256 || current.byteCount !== document.byteCount)
         return null;
       return {
         document: {

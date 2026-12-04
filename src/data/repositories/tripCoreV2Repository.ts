@@ -49,6 +49,7 @@ import {
   coreCanManage,
   type CoreActor,
   type CoreGraph,
+  type CoreRow,
 } from "../../domain/trip/tripCoreV2Mutation";
 import { coreMirrorKey, validateCoreGraph } from "../../domain/trip/tripCoreV2Graph";
 import { acceptedEditableCoreItem, projectCoreItem } from "../../domain/trip/tripCoreV2Views";
@@ -756,9 +757,10 @@ export function createTripCoreV2Repository(
   async function readNewExpenseItemSourceWithinTransaction(
     ctx: AccountRequestContext,
     itemId: string,
+    snapshot?: CoreAcceptedSnapshot | null,
   ): Promise<NewExpenseItemOrigin | null> {
     coreUuid.parse(itemId);
-    const accepted = await acceptedWithinTransaction(ctx);
+    const accepted = snapshot === undefined ? await acceptedWithinTransaction(ctx) : snapshot;
     const ledgerActor = await database.getFirstAsync<{ member_id: string }>(
       `SELECT member_id FROM ledger_actor_context WHERE journey_id=? AND user_id=?
        AND role IN ('owner','group_member')`,
@@ -813,6 +815,46 @@ export function createTripCoreV2Repository(
         await assertContext(ctx);
       });
       return result as NewExpenseItemOrigin | null;
+    });
+  }
+  async function readItemExpensePresentation<T>(
+    ctx: AccountRequestContext,
+    itemId: string,
+    select: (accepted: CoreAcceptedSnapshot | null, pendingExpenseIds: string[]) => T | Promise<T>,
+  ) {
+    coreUuid.parse(itemId);
+    return withAccountApplyGate(async () => {
+      let result!: T;
+      await database.withTransactionAsync(async () => {
+        const accepted = await acceptedWithinTransaction(ctx);
+        const rows = await database.getAllAsync<{ id: string; epoch: string | null }>(
+          `SELECT e.id, json_extract(a.payload_json,'$.epoch') AS epoch
+           FROM sync_operations a
+           JOIN ledger_expenses e ON e.id=a.entity_id AND e.journey_id=a.trip_id
+           LEFT JOIN sync_operations p ON p.id=json_extract(a.payload_json,'$.expenseCreateOperationId')
+             AND p.owner_user_id=a.owner_user_id AND p.trip_id=a.trip_id AND p.entity_id=e.id
+             AND p.entity_type='ledger_expense' AND p.operation_type='LEDGER_CREATE_EXPENSE'
+           LEFT JOIN trip_core_pending_intents i ON i.operation_id=json_extract(a.payload_json,'$.linkOperationId')
+             AND i.account_id=a.owner_user_id AND i.trip_id=a.trip_id AND i.queue_operation_id=i.operation_id
+             AND json_extract(i.canonical_intent_text,'$.command')='LINK_EXPENSE'
+             AND json_extract(i.canonical_intent_text,'$.payload.targetId')=?
+             AND json_extract(i.canonical_intent_text,'$.payload.expenseId')=e.server_id
+             AND i.reconciled_revision IS NULL AND i.state IN ('BLOCKED','PENDING','IN_FLIGHT','APPLIED')
+           WHERE a.owner_user_id=? AND a.trip_id=? AND a.entity_type='TRIP_LOCAL_ACTION'
+             AND a.operation_type=? AND a.attempt_count=0 AND a.idempotency_key=a.id
+             AND json_extract(a.payload_json,'$.itemId')=?
+             AND ((a.status='DEPENDENCY_BLOCKED' AND p.status NOT IN ('CONFLICT','FAILED'))
+               OR (a.status='COMPLETED' AND i.operation_id IS NOT NULL))`,
+          itemId, ctx.accountId, ctx.tripId, deferredExpenseItemKind, itemId,
+        );
+        const source = rows.length ? await readNewExpenseItemSourceWithinTransaction(ctx, itemId, accepted) : null;
+        const ids = source
+          ? rows.filter(({ epoch }) => epoch === null || epoch === source.epoch).map(({ id }) => id)
+          : [];
+        result = await select(accepted, ids);
+        await assertContext(ctx);
+      });
+      return result;
     });
   }
   async function expenseChoicesWithinTransaction(ctx: AccountRequestContext, itemId: string) {
@@ -1343,8 +1385,9 @@ export function createTripCoreV2Repository(
   async function itemDocumentLinkStateWithinTransaction(
     ctx: AccountRequestContext,
     itemId: string,
+    snapshot?: CoreAcceptedSnapshot | null,
   ) {
-    const accepted = await acceptedWithinTransaction(ctx);
+    const accepted = snapshot === undefined ? await acceptedWithinTransaction(ctx) : snapshot;
     if (!accepted) return null;
     const { graph, actor } = accepted;
     const item = graph.itinerary_events.find(
@@ -1397,6 +1440,8 @@ export function createTripCoreV2Repository(
       ({ command, state }) =>
         command.target.kind === "ITEM" &&
         command.target.id === itemId &&
+        !(command.admission.mode === "MANUAL" &&
+          ["CREATE_ITEM", "CREATE_SPARSE_FLIGHT"].includes(command.command)) &&
         state !== "CONFLICT" &&
         state !== "REVIEW",
     );
@@ -1405,6 +1450,45 @@ export function createTripCoreV2Repository(
       documents: graph.trip_operational_documents,
       retained,
     };
+  }
+  async function readItemDocumentPresentation(ctx: AccountRequestContext, itemId: string) {
+    coreUuid.parse(itemId);
+    return withAccountApplyGate(async () => {
+      let accepted!: CoreAcceptedSnapshot | null;
+      let state!: Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>;
+      await database.withTransactionAsync(async () => {
+        accepted = await acceptedWithinTransaction(ctx);
+        state = await itemDocumentLinkStateWithinTransaction(ctx, itemId, accepted);
+      });
+      await assertContext(ctx);
+      if (!state) return { accepted, pending: [] };
+      const { pendingItem, documents, retained } = state;
+      const links = new Set(pendingItem.flatMap(({ command }) =>
+        command.command === "RECONCILE_ITEM_DOCUMENTS" && command.admission.mode === "MANUAL"
+          ? (command.payload as { add: string[] }).add : [],
+      ));
+      const pending = [...links].flatMap((id) => {
+        const existing = documents.find(row => row.id === id);
+        const metadata = retained.find(({ command, state }) =>
+          command.target.id === id && command.command === "CREATE_DOCUMENT_METADATA" &&
+          command.admission.mode === "MANUAL" && state !== "CONFLICT" && state !== "REVIEW",
+        );
+        if (existing && (existing.trip_id !== ctx.tripId || existing.owner_account_id !== ctx.accountId ||
+            existing.visibility !== "PRIVATE" || existing.custody !== "LOCAL_ONLY" || existing.hidden_at))
+          return [];
+        const value = existing ?? metadata?.command.payload as CoreRow | undefined;
+        if (!value || typeof value.title !== "string" || typeof value.media_type !== "string" ||
+            typeof value.sha256 !== "string" || typeof value.byte_size !== "number" ||
+            id !== localImportDocumentId(ctx.accountId, ctx.tripId, value.sha256)) return [];
+        return [{
+          id, title: value.title, sha256: value.sha256, byteCount: value.byte_size,
+          mediaType: value.media_type, originalFilename: value.title,
+          recordedAt: metadata?.created_at ?? null,
+          titleChanged: false, linkedItemCount: 1, canOpenOriginal: true, visibility: "PRIVATE" as const,
+        }];
+      });
+      return { accepted, pending };
+    });
   }
   async function readItemDocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
@@ -3505,6 +3589,7 @@ export function createTripCoreV2Repository(
     enqueue,
     enqueueConfirmedItemDocuments,
     readNewExpenseItemSource,
+    readItemExpensePresentation,
     readNewExpenseItemSourceWithinTransaction,
     materializeDeferredExpenseItemRelations,
     readExpenseItemChoices,
@@ -3513,6 +3598,7 @@ export function createTripCoreV2Repository(
     enqueueDocumentRename,
     enqueueDocumentUnlink,
     readItemDocumentLinkChoices,
+    readItemDocumentPresentation,
     enqueueItemDocumentLink,
     commitManualBatch,
     manualInstructionEligibility,

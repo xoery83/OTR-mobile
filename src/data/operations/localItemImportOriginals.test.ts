@@ -48,6 +48,7 @@ vi.mock("../repositories/tripCoreV2Repository", () => ({
       tripId,
     }),
     acceptedSnapshot: async () => h.snapshot,
+    readItemDocumentPresentation: async () => ({ accepted: h.snapshot, pending: [] }),
     pending: h.pending,
     retainedReceipt: async () => null,
   }),

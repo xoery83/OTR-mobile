@@ -149,7 +149,7 @@ export function useItemDocumentLinks(
     }
   }
 
-  const picker = choices?.key === key && choices.revision === revision ? choices.picker : null;
+  const picker = choices?.key === key ? choices.picker : null;
   const modal = opened?.key === key && opened.revision === revision ? opened.picker : null;
   const openHosted = () => {
     const state = root.getState();

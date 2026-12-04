@@ -27,10 +27,10 @@ export function LocalItemImportOriginals(props: {
   includeManual?: boolean;
   section?: { onAdd?: () => void; pending?: ReactNode };
 }) {
-  const { tripId, itemId, generation, revision } = props;
+  const { tripId, itemId, generation } = props;
   return (
     <ItemOriginals
-      key={`${tripId}:${itemId}:${generation}:${revision ?? ""}:${props.documentId ?? ""}`}
+      key={`${tripId}:${itemId}:${generation}:${props.documentId ?? ""}`}
       {...props}
     />
   );
@@ -40,12 +40,14 @@ function ItemOriginals({
   tripId,
   itemId,
   generation,
+  revision,
   documentId,
   includeManual,
   section,
 }: Parameters<typeof LocalItemImportOriginals>[0]) {
   useUiLocale();
   const current = useRef<symbol | null>(null);
+  const previewScope = useRef<symbol | null>(null);
   const immersive = section !== undefined;
   const [documents, setDocuments] = useState<(Document & { canPreview: boolean; core: boolean })[]>([]);
   const [manageableIds, setManageableIds] = useState<string[]>([]);
@@ -59,8 +61,28 @@ function ItemOriginals({
     useCallback(() => {
       const token = Symbol();
       current.current = token;
+      return () => {
+        current.current = null;
+        setReader(null);
+        setDocuments([]);
+        setManageableIds([]);
+        setManaging(false);
+        setOriginalText(null);
+        setOpening(false);
+        setFailed(false);
+      };
+    }, []),
+  );
+  useFocusEffect(
+    useCallback(() => {
+      const token = current.current;
+      previewScope.current = Symbol();
+      setOriginalText(null);
+      setOpening(false);
+      setFailed(false);
+      let reading = true;
       const active = () =>
-        current.current === token && generation === getAccountGeneration();
+        reading && token !== null && current.current === token && generation === getAccountGeneration();
       void (async () => {
         try {
           const [{ localItemImportOriginals }, { isImportOriginalPreviewAvailable }] =
@@ -109,29 +131,31 @@ function ItemOriginals({
               return actions && (!actions.renamePending || actions.links.length) ? id : null;
             }));
             if (active()) setManageableIds(allowed.flatMap(id => id ? [id] : []));
-          }
+          } else setManageableIds([]);
         } catch {
-          if (active()) setDocuments([]);
+          if (active()) {
+            setDocuments([]);
+            setManageableIds([]);
+          }
         }
       })();
       return () => {
-        current.current = null;
-        setReader(null);
-        setDocuments([]);
-        setManageableIds([]);
-        setManaging(false);
-        setOriginalText(null);
-        setOpening(false);
-        setFailed(false);
+        reading = false;
+        previewScope.current = null;
       };
-    }, [tripId, itemId, generation, documentId, includeManual, immersive]),
+      // The caller invalidates item and attachment reads after a committed change.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tripId, itemId, generation, documentId, includeManual, immersive, revision]),
   );
 
   async function open(document: Document) {
     const token = current.current;
+    const preview = previewScope.current;
     const active = () =>
       token !== null &&
       current.current === token &&
+      preview !== null &&
+      previewScope.current === preview &&
       generation === getAccountGeneration();
     if (!active() || !reader || opening) return;
     setOpening(true);
