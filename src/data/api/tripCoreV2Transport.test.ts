@@ -1,5 +1,7 @@
+import { CoreCommandLockRolledBackError } from "../../../backend/src/tripCoreV2PgStorage";
+import type { CoreHttpConnection } from "../../../backend/src/tripCoreV2Http";
 import { createSustainedDevTripPorts } from "../../../backend/src/tripSustainedRuntime";
-import { coreClosedCapabilities } from "../../domain/trip/tripCoreV2Commands";
+import { coreClosedCapabilities, coreCommandLockRolledBackCode } from "../../domain/trip/tripCoreV2Commands";
 import { sourcePlanReadFixture } from "../repositories/__fixtures__/sourcePlanRead";
 import { publicationFixture } from "../../../backend/src/__fixtures__/tripCoreV2CandidatePublication";
 import { candidatePublicationRequestHash } from "../../domain/trip/tripCoreV2CandidatePublication";
@@ -379,3 +381,57 @@ it("sends only the validated operation capability context; Manual URL is unchang
     [actor, trip, operation],
   ]);
 });
+
+
+it.each(["confirmed", "generic", "mismatched request"] as const)(
+  "clears only the authenticated and matching command rollback: %s",
+  async (scenario) => {
+    const host = createDevBackendHandler({
+      gateway: {
+        validateAccessToken: async (value: string) =>
+          value === "valid" ? { id: actor, accountClass: "NORMAL_ACCOUNT" } : null,
+        canReadTrip: async () => true,
+      } as unknown as DevBackendGateway,
+      coreConnection: {
+        hash,
+        commands: {
+          withLockedCommand: async () => {
+            if (scenario === "generic") throw Object.assign(Error("lock timeout"), { code: "55P03" });
+            throw new CoreCommandLockRolledBackError(Error("lock timeout"));
+          },
+        },
+      } as unknown as CoreHttpConnection,
+    });
+    const transport = createCoreV2Transport(
+      async () => actor, hash, {
+        baseUrl: "http://core.local",
+        fetchImplementation: async (input, init) => {
+          const response = await host(new Request(input, init));
+          if (scenario === "mismatched request") response.headers.set("X-Request-Id", randomUUID());
+          return response;
+        },
+      },
+      token,
+    );
+    const context = await captureAccountRequestContext(trip, async () => actor);
+    const target = randomUUID();
+    const before = vi.fn();
+    const rejected = vi.fn();
+    await expect(transport.submit(context, {
+      contractVersion: 2,
+      intentVersion: 2,
+      operationId: randomUUID(),
+      tripId: trip,
+      command: "SET_ITEM_TEXT",
+      target: { kind: "ITEM", id: target },
+      baseVector: [{ kind: "ITEM", id: target, revision: 1 }],
+      admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+      payload: { description: "test" },
+    }, before, rejected)).rejects.toMatchObject({
+      status: 503,
+      code: scenario === "confirmed" ? coreCommandLockRolledBackCode : undefined,
+    });
+    expect(before).toHaveBeenCalledOnce();
+    expect(rejected).toHaveBeenCalledTimes(scenario === "confirmed" ? 1 : 0);
+  },
+);

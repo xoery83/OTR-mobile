@@ -46,7 +46,7 @@ export type CoreSyncTransport = {
     context: AccountRequestContext,
     command: CoreCommand,
     beforeFetch?: (assertCurrent: () => void) => Promise<void>,
-    afterAuthRejection?: (assertCurrent: () => void) => Promise<void>,
+    afterConfirmedRejection?: (assertCurrent: () => void) => Promise<void>,
   ): Promise<CoreReceiptProjection>;
 };
 type Repository = ReturnType<typeof createTripCoreV2Repository>;

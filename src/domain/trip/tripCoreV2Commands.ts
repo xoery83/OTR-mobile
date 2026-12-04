@@ -282,6 +282,8 @@ const typedId = z.strictObject({
   id: f.coreUuid,
 });
 const lifecycle = { graphHash: f.coreHash };
+export const coreCommandLockRolledBackCode = "CORE_COMMAND_LOCK_ROLLED_BACK";
+
 export const corePayloadSchemas = {
   SET_ORDINARY_ORDER: ordinaryOrderPayload,
   SET_FLIGHT_JOURNEY: z.strictObject({ itemIds: f.flightJourneyMembersSchema }),

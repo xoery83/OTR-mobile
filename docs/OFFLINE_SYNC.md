@@ -54,6 +54,16 @@ User action
   -> backend response reconciles local/server ids and versions
 ```
 
+### Core command lock contention
+
+An authenticated command response with HTTP 503 and
+`CORE_COMMAND_LOCK_ROLLED_BACK` proves the database rejected the transaction on
+a PostgreSQL lock timeout and acknowledged its rollback before commit started.
+The client matches the response request ID, clears only the original in-flight
+claim and uses the existing retry schedule for the same immutable operation,
+intent and CAS base. A later attempt still checks the original receipt first.
+A generic 503, a missing proof or an unconfirmed commit remains receipt-only.
+
 ## Local Source Of Truth
 
 The UI reads from local repositories backed by SQLite. Network state affects sync status, not whether the user can view cached trip data.
