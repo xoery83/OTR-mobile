@@ -63,6 +63,13 @@ describe("New Expense compact presentation", () => {
     );
   });
 
+  it("keeps the entry error below the save toolbar and outside the form scroll", () => {
+    const source = readFileSync(new URL("./LedgerExpenseEntryScreen.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(
+      /<Stack\.Toolbar placement="right">[\s\S]*?<\/Stack\.Toolbar>\s*\{error \? \(\s*<UiText\s+accessibilityRole="alert"\s+accessibilityLiveRegion="polite"[\s\S]*?>\s*\{systemMessage\(error\)\}\s*<\/UiText>\s*\) : null\}\s*<ScrollView/,
+    );
+  });
+
   it("uses local compact dates without changing the stored key", () => {
     expect(compactExpenseDate("2026-09-28", new Date(2026, 0, 1))).not.toContain("2026");
     expect(compactExpenseDate("2025-09-28", new Date(2026, 0, 1))).toContain("2025");
