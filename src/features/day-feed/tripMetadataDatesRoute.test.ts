@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import TripMetadataSheetRoute from "../../../app/trip-metadata-sheet";
 import TripMetadataDatesRoute from "../../../app/trip-metadata-sheet/dates";
+import TripMetadataSheetLayout from "../../../app/trip-metadata-sheet/_layout";
+import { lightPalette } from "@/ui/palette";
 
 const state = vi.hoisted(() => ({
   nav: {
@@ -10,6 +12,7 @@ const state = vi.hoisted(() => ({
     routes: [{ name: "index", key: "settings" }, { name: "dates", key: "date-child" }],
   },
   focused: true,
+  segments: ["trip-metadata-sheet", "dates"],
   beforeRemove: undefined as (() => void) | undefined,
   open: true,
   exitPending: false,
@@ -27,6 +30,7 @@ vi.mock("react", async original => ({
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
 vi.mock("expo-router", () => ({
+  useSegments: () => state.segments,
   useLocalSearchParams: () => ({ invocation: "owner", selection: "range", editorKey: "settings" }),
   useNavigation: () => ({
     getState: () => state.nav,
@@ -46,6 +50,7 @@ vi.mock("@/components/SheetHost", () => ({
     isExitPending: () => state.exitPending,
   }),
 }));
+vi.mock("@/components/SheetRouteLayout", () => ({ SheetRouteLayout: "layout" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "panel" }));
 vi.mock("@/features/day-feed/TripCalendarRangeField", () => ({ TripCalendarRangePicker: "picker" }));
 vi.mock("@/features/day-feed/tripMetadataSheet", () => ({
@@ -56,6 +61,7 @@ vi.mock("@/features/day-feed/tripMetadataSheet", () => ({
     release: state.release,
   },
 }));
+vi.mock("@/ui/theme", () => ({ useUiTheme: () => lightPalette }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 
@@ -64,8 +70,9 @@ const selected = { start: "2026-12-19", end: "2027-01-01" };
 function render() {
   const picker = TripMetadataDatesRoute();
   return picker.props as {
+    emphasizeSummary?: boolean;
     onDone(range: typeof selected): void;
-    children(confirm: () => void, content: null): ReactElement<{ onBack(): void }>;
+    children(confirm: () => void, content: null): ReactElement<{ onBack(): void; bodyStyle: { backgroundColor: string } }>;
   };
 }
 function acceptPop() {
@@ -80,6 +87,7 @@ beforeEach(() => {
   };
   state.open = true;
   state.focused = true;
+  state.segments = ["trip-metadata-sheet", "dates"];
   state.beforeRemove = undefined;
   state.close.mockClear();
   state.exitPending = false;
@@ -87,6 +95,16 @@ beforeEach(() => {
   state.onChange.mockClear();
   state.onClose.mockClear();
   state.release.mockClear();
+});
+
+it("applies the form background through the calendar safe area and leaves other children alone", () => {
+  const { emphasizeSummary, children } = render();
+  expect(emphasizeSummary).toBe(true);
+  expect(children(() => {}, null).props.bodyStyle.backgroundColor).toBe(lightPalette.background);
+  expect(TripMetadataSheetLayout().props.safeAreaBackgroundColor).toBe(lightPalette.background);
+
+  state.segments = ["trip-metadata-sheet", "destinations"];
+  expect(TripMetadataSheetLayout().props.safeAreaBackgroundColor).toBeUndefined();
 });
 
 it("applies Done once after the exact date route returned to its editor", () => {

@@ -376,6 +376,18 @@ it("preserves the query and existing tags if a selected area label exceeds persi
   expect(state.nodes.find((node) => node.onChangeText).value).toBe("Sydney");
 });
 
+it("shows optional destinations only before entering a destination in Edit Trip", () => {
+  context = { tripId: "trip", editorId: "edit" };
+  expect(render()).toContain("createTripV2.destinations");
+  input("Sydney");
+  expect(render()).toContain("tripForm.destinations");
+  items = [{ localId: "destination", text: "Sydney", source: "MANUAL" }];
+  input("");
+  expect(render()).toContain("tripForm.destinations");
+  items = [];
+  expect(render()).toContain("createTripV2.destinations");
+});
+
 it("binds Edit autocomplete to the actual Trip and editor while keeping destination-only intent", async () => {
   context = {
     tripId: "f97c6ad1-5328-4a23-af39-8fa8bf280008",

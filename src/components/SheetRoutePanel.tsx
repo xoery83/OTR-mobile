@@ -1,12 +1,12 @@
 import { useEffect, type ComponentProps, type ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SheetNavigationHeader, useSheetContentSize } from "./SheetNavigationHeader";
 import { SheetBackSwipeEdge, SheetScrollView } from "./SheetScrollView";
 import { useSheetMotion } from "./SheetHost";
 import { useSheetRouteLayout } from "./sheetRouteContext";
 
 export function SheetRoutePanel({
-  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, children, overlay,
+  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, children, overlay, bodyStyle,
 }: {
   title: string;
   onBack?: () => void;
@@ -19,6 +19,7 @@ export function SheetRoutePanel({
   compact?: boolean;
   children: ReactNode;
   overlay?: ReactNode;
+  bodyStyle?: StyleProp<ViewStyle>;
 }) {
   const { requestClose } = useSheetMotion();
   const { reportContentHeight, reportHeaderHeight } = useSheetRouteLayout();
@@ -40,7 +41,7 @@ export function SheetRoutePanel({
         nativeBackGesture={false}
       />
       {ownsScroll ? (
-        <View style={styles.panel}>
+        <View style={[styles.panel, bodyStyle]}>
           {children}
           {swipeBack ? <SheetBackSwipeEdge onBack={swipeBack} /> : null}
         </View>
@@ -53,6 +54,7 @@ export function SheetRoutePanel({
           onSwipeRight={swipeBack}
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={onContentSizeChange}
+          style={bodyStyle}
           contentContainerStyle={styles.readingColumn}
         >
           {children}

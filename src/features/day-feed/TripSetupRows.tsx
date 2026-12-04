@@ -26,9 +26,11 @@ export type TripSetupMetadata = {
 export function TripCurrencyRow({
   setup,
   onOpen,
+  presentation = "row",
 }: {
   setup: TripPreparationSetup | null;
   onOpen?: () => void;
+  presentation?: "row" | "field";
 }) {
   useUiLocale();
   const currency = setup?.currency;
@@ -38,20 +40,21 @@ export function TripCurrencyRow({
     currency.permission === "OWNER" &&
     currency.lock === "NOT_OBSERVED" &&
     !!onOpen;
+  const statusLabel = currency?.state === "AVAILABLE" && currency.lock === "FINALIZED"
+    ? "tripForm.currencyLocked"
+    : canChange
+      ? "tripForm.currencyChange"
+      : "tripForm.currencyReadOnly";
   return (
     <UiFormRow
+      variant={presentation}
       label={t("tripForm.currency")}
       value={
-        available
-          ? t(
-              currency.lock === "FINALIZED"
-                ? "tripForm.currencyLocked"
-                : canChange
-                  ? "tripForm.currencyChange"
-                  : "tripForm.currencyReadOnly",
-              { code: currency.code },
-            )
-          : t("tripForm.currencyUnknown")
+        !available
+          ? t("tripForm.currencyUnknown")
+          : presentation === "field" && canChange
+            ? currency.code
+            : t(statusLabel, { code: currency.code })
       }
       stacked
       disabled={!canChange}

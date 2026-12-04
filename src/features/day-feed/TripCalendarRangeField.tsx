@@ -173,9 +173,11 @@ export function TripCalendarRangePicker({
   initialNavigationDate,
   onDone,
   hosted = false,
+  emphasizeSummary = false,
   children,
 }: TripCalendarRangePickerProps & {
   hosted?: boolean;
+  emphasizeSummary?: boolean;
   onDone(range: TripDateRange): void;
   children(confirm: () => void, content: ReactNode): ReactNode;
 }) {
@@ -215,7 +217,9 @@ export function TripCalendarRangePicker({
         <UiText style={styles.meta}>
           {t(draft.start && !draft.end ? "tripForm.chooseEnd" : "tripForm.chooseStart")}
         </UiText>
-        <UiText style={styles.label}>{tripRangeLabel(draft)}</UiText>
+        <UiText style={[styles.label, emphasizeSummary && styles.summary]}>
+          {tripRangeLabel(draft)}
+        </UiText>
       </View>
       <FlatList
         {...dismissal}
@@ -407,6 +411,12 @@ const createStyles = (c: UiColors) =>
   StyleSheet.create({
     sheet: { flex: 1, backgroundColor: c.background },
     content: { padding: visual.space.page, gap: visual.space.card },
+    summary: {
+      backgroundColor: c.controlTrack,
+      borderRadius: visual.radius.card,
+      overflow: "hidden",
+      padding: visual.space.card,
+    },
     month: { paddingHorizontal: visual.space.page, gap: visual.space.card },
     week: { flexDirection: "row" },
     weekday: {

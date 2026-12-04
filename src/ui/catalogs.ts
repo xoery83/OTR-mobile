@@ -920,6 +920,7 @@ export const en = {
     "Names were kept. Clear the last entered names before reducing the number of fields.",
   "tripForm.peopleHint":
     "Listed travelers may not have joined with an account yet.",
+  "tripForm.destinations": "Destinations",
   "tripForm.dates": "Travel dates (optional)",
   "tripForm.dateTitle": "Travel dates",
   "tripForm.chooseStart": "Choose a start date, then an end date.",
@@ -4743,6 +4744,7 @@ export const zhHans: Record<MessageKey, string> = {
     "姓名已保留。请先清空末尾已填写的姓名，再减少姓名栏数量。",
   "tripForm.peopleHint":
     "名单中的同行人可能尚未使用账号加入。",
+  "tripForm.destinations": "目的地",
   "tripForm.dates": "旅行日期（可选）",
   "tripForm.dateTitle": "旅行日期",
   "tripForm.chooseStart": "先选择开始日期，再选择结束日期。",

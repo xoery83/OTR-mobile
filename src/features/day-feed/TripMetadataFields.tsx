@@ -58,6 +58,7 @@ export function TripMetadataFields({
       )}
       <TripCalendarRangeField
         presentation="field"
+        label={t(range.start || range.end ? "tripForm.dateTitle" : "tripForm.dates")}
         value={range}
         onChange={onRange}
         disabled={disabled}

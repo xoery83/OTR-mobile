@@ -61,10 +61,11 @@ export function useSheetScrollDismissal(enabled = true): ScrollViewProps {
   };
 }
 
-export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose }: {
+export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor }: {
   children: ReactNode;
   height: SheetHostHeight;
   headerHeight: number;
+  safeAreaBackgroundColor?: string;
   interceptClose?(): boolean;
   confirmClose(): boolean | Promise<boolean>;
   onClose(action?: () => void): boolean;
@@ -203,7 +204,7 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
               accessibilityViewIsModal
               onAccessibilityEscape={requestClose}
               edges={["left", "right", "bottom"]}
-              style={styles.safeContent}
+              style={[styles.safeContent, { backgroundColor: safeAreaBackgroundColor }]}
             >
               <SheetMotionContext.Provider value={{ requestClose, requestCloseWithAction, drag, exitPending, isExitPending, getExitAttempt, mode: height.mode }}>
                 {children}
