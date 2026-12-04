@@ -57,6 +57,20 @@ export type CorePgReadAuthority = {
     sourceEvidenceRefs?: readonly string[];
   }>;
 };
+const bindCoreReadIdentity = `SELECT session_user AS principal,current_user AS role,
+  set_config('otr.core.actor',$1,true) AS bound_actor,
+  set_config('otr.core.trip',$2,true) AS bound_trip,
+  CASE WHEN $3::boolean THEN set_config('otr.core.manual_compat','READ',true) END AS bound_compat,
+  CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.operation',$4,true) END AS bound_operation
+  WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`;
+
+function assertCoreReadIdentity(identity?: Record<string, unknown>) {
+  if (
+    identity?.principal !== "otr_trip_core_v2_gateway" ||
+    identity.role !== "otr_trip_core_v2_gateway"
+  ) throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
+}
+
 export async function setCoreReadIdentity(
   lease: CorePgLease,
   actorAccountId: string,
@@ -64,21 +78,10 @@ export async function setCoreReadIdentity(
   sustainedRead = false,
   operationId?: string,
 ) {
-  const identity = (
-    await lease.query(
-      `SELECT session_user AS principal,current_user AS role,
-        set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),
-        CASE WHEN $3::boolean THEN set_config('otr.core.manual_compat','READ',true) END,
-        CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.operation',$4,true) END
-        WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
-      [actorAccountId, tripId, sustainedRead, operationId ?? null],
-    )
-  ).rows[0];
-  if (
-    identity?.principal !== "otr_trip_core_v2_gateway" ||
-    identity.role !== "otr_trip_core_v2_gateway"
-  )
-    throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
+  const { rows } = await lease.query(bindCoreReadIdentity, [
+    actorAccountId, tripId, sustainedRead, operationId ?? null,
+  ]);
+  assertCoreReadIdentity(rows[0]);
 }
 
 export async function assertCoreReadScope(lease: CorePgLease, actorAccountId: string, tripId: string, gateMode?: CoreGateMode) {
@@ -110,14 +113,18 @@ export async function requireCoreReadActor(lease: CorePgLease, actorAccountId: s
 async function requireSustainedCollectionActor(lease: CorePgLease, actorAccountId: string, tripId: string) {
   // Scope may acquire locks of its own. The actor lock runs only after it returns true.
   const row = (await lease.query(
-    `WITH checked AS MATERIALIZED (
-       SELECT public.trip_sustained_core_read_scope_allowed($1::uuid,$2::uuid) AS allowed
+    `WITH identity AS MATERIALIZED (${bindCoreReadIdentity}),
+     checked AS MATERIALIZED (
+       SELECT principal,role,bound_actor,bound_trip,
+         public.trip_sustained_core_read_scope_allowed(bound_actor::uuid,bound_trip::uuid) AS allowed
+       FROM identity
      )
-     SELECT allowed, CASE WHEN allowed IS TRUE
-       THEN public.trip_core_lock_actor_scope($1::uuid,$2::uuid) END AS actor
+     SELECT principal,role,allowed,CASE WHEN allowed IS TRUE
+       THEN public.trip_core_lock_actor_scope(bound_actor::uuid,bound_trip::uuid) END AS actor
      FROM checked`,
-    [actorAccountId, tripId],
+    [actorAccountId, tripId, true, null],
   )).rows[0];
+  assertCoreReadIdentity(row);
   if (row?.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
   const actor = assertBoundCorePgActor(row.actor as CoreActor | undefined, actorAccountId, tripId);
   if (!actor.active) throw new Error("NOT_VISIBLE");
@@ -153,7 +160,8 @@ export function createCorePgReader(
         await lease.query(
           "BEGIN ISOLATION LEVEL REPEATABLE READ; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
         );
-        await setCoreReadIdentity(lease, actorAccountId, tripId, gateMode?.sustainedDev);
+        if (!gateMode?.sustainedDev)
+          await setCoreReadIdentity(lease, actorAccountId, tripId);
         const actor = gateMode?.sustainedDev
           ? await requireSustainedCollectionActor(lease, actorAccountId, tripId)
           : await requireCoreReadActor(lease, actorAccountId, tripId, gateMode);
