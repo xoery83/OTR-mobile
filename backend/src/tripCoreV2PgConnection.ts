@@ -33,6 +33,8 @@ export function createCorePgConnection(
     idleMs: 5000,
     leaseMs: 60000,
     reuse,
+    // Ordinary Core reads in Shared DEV often arrive 28–38s after the previous transaction.
+    reuseIdleMs: 45_000,
   });
 }
 export function createSourcePgConnection(input: CorePgConfig, reuse = false) {
@@ -95,7 +97,13 @@ function createOwningPgConnection(
     | "otr_trip_metadata_gateway"
     | "otr_mcp_operation_approval_gateway"
     | "otr_external_integration_call_gateway",
-  budget: { idleMs: number; leaseMs: number; connectMs?: number; reuse?: boolean } = {
+  budget: {
+    idleMs: number;
+    leaseMs: number;
+    connectMs?: number;
+    reuse?: boolean;
+    reuseIdleMs?: number;
+  } = {
     idleMs: 5000,
     leaseMs: 30000,
   },
@@ -366,7 +374,7 @@ function createOwningPgConnection(
         if (timeout) clearTimeout(timeout);
         if (budget.reuse && !closed && reusable && !isRetired()) {
           idle = session;
-          idleTimer = setTimeout(discardIdle, 15000);
+          idleTimer = setTimeout(discardIdle, budget.reuseIdleMs ?? 15_000);
           idleTimer.unref();
         } else await retire();
         if (holder === held) holder = undefined;

@@ -161,7 +161,7 @@ it.each([false, true])("resets a queued Core session before dispatch and retires
   expect(f.destroy).toHaveBeenCalledTimes(resetFailure ? 2 : 1);
 });
 
-it("reuses the clean sustained Core connection across an empty queue and retires it after 15 seconds idle", async () => {
+it("reuses the clean sustained Core connection across an empty queue and retires it after 45 seconds idle", async () => {
   vi.useFakeTimers();
   const connection = createCorePgConnection(config, true);
   const run = (actor: string) => connection.withLease(async (lease) => {
@@ -173,7 +173,7 @@ it("reuses the clean sustained Core connection across an empty queue and retires
     const firstActor = randomUUID();
     const nextActor = randomUUID();
     await run(firstActor);
-    await vi.advanceTimersByTimeAsync(14_999);
+    await vi.advanceTimersByTimeAsync(38_000);
     await run(nextActor);
     expect(f.connect).toHaveBeenCalledOnce();
     expect(f.queries.slice(-4)).toEqual(["DISCARD ALL", "BEGIN", "SELECT set_config('otr.core.actor',$1,true)", "COMMIT"]);
@@ -181,7 +181,9 @@ it("reuses the clean sustained Core connection across an empty queue and retires
       expect.objectContaining({ parameters: [firstActor] }),
       expect.objectContaining({ parameters: [nextActor] }),
     ]);
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(f.destroy).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(f.destroy).toHaveBeenCalledOnce();
     await run(nextActor);
     expect(f.connect).toHaveBeenCalledTimes(2);
