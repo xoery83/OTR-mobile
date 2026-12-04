@@ -215,6 +215,23 @@ function LocalTripContent({
     [remoteSelected, setRemoteSelected] = useState<TripListSummary | null>(null),
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
+  const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
+  const openedCreateSignIn = useRef(false);
+  const openCreateSignIn = useCallback(() => {
+    if (!navigation.isFocused() || generation !== getAccountGeneration() ||
+        (hostedCreate && !hostedCreate.isCurrent()))
+      return;
+    if (hostedCreate) router.replace("/foundation");
+    else {
+      onBackToTrips();
+      router.push("/foundation");
+    }
+    return true;
+  }, [generation, hostedCreate, navigation, onBackToTrips]);
+  useFocusEffect(useCallback(() => {
+    if (mode === "CREATE" && createAccess === "SIGN_IN" && !openedCreateSignIn.current)
+      openedCreateSignIn.current = openCreateSignIn() === true;
+  }, [createAccess, mode, openCreateSignIn]));
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
@@ -580,6 +597,10 @@ function LocalTripContent({
           ? `ACCOUNT:${principal.accountId}`
           : null;
       setGuest(isGuest);
+      if (mode === "CREATE")
+        setCreateAccess(principal?.kind === "SIGNED_OUT"
+          ? "SIGN_IN"
+          : principalScope ? "ALLOWED" : "UNAVAILABLE");
       if (!session?.identity && !isGuest) {
         setMetadataEditable(false);
         setAccountRestore(null);
@@ -931,6 +952,7 @@ function LocalTripContent({
   );
   const save = async () => {
     if (
+      createAccess !== "ALLOWED" ||
       busy.current ||
       hostedCreateCommitted.current ||
       (hostedCreate && (!hostedCreate.isCurrent() || createCalendarOpen.current || createNameEditorOpen.current)) ||
@@ -1753,7 +1775,7 @@ function LocalTripContent({
   const createFieldsDisabled = saving || createFrozen || createCommitted;
   const createDisabled = createFieldsDisabled || destinationBusy ||
     status !== "READY" || !name.trim() || name.trim().length > 256;
-  const createFields = mode === "CREATE" ? (
+  const createFields = mode === "CREATE" && createAccess === "ALLOWED" ? (
     <>
       {guest === false && adoptedTripChoices?.scope.generation === generation
         ? adoptedTripChoices.entries.map((entry) => (
@@ -1839,13 +1861,26 @@ function LocalTripContent({
         </Text>
       ) : null}
     </>
+  ) : createAccess === "SIGN_IN" ? (
+    <>
+      <Text style={styles.status}>{t("tripCreate.signIn")}</Text>
+      <UiButton label={t("navigation.signIn")} onPress={openCreateSignIn} />
+    </>
+  ) : mode === "CREATE" ? (
+    <Text style={styles.status}>
+      {t(createAccess === "UNAVAILABLE" || status === "UNAVAILABLE"
+        ? "tripCreate.unavailable"
+        : "dayFeed.loading")}
+    </Text>
   ) : null;
   if (mode === "CREATE" && hostedCreate) {
     return (
       <SheetRoutePanel
         title={t("createTripV2.title")}
         leadingDisabled={saving || createFrozen}
-        action={{ label: t("createTripV2.create"), disabled: createDisabled, onPress: () => void save() }}
+        action={createAccess === "ALLOWED"
+          ? { label: t("createTripV2.create"), disabled: createDisabled, onPress: () => void save() }
+          : undefined}
         preferNativeScroll
       >
         <TripCreatePickerFields generation={generation}>
@@ -2288,11 +2323,9 @@ function LocalTripContent({
                   leftLabel={t("common.cancel")}
                   onLeft={closeCreate}
                   leftDisabled={saving || createFrozen}
-                  rightLabel={t("createTripV2.create")}
+                  rightLabel={createAccess === "ALLOWED" ? t("createTripV2.create") : undefined}
                   rightDisabled={createDisabled}
-                  onRight={() => {
-                    void save();
-                  }}
+                  onRight={createAccess === "ALLOWED" ? () => void save() : undefined}
                 />
                 <KeyboardAvoidingView
                   style={styles.modal}
