@@ -260,13 +260,14 @@ it("starts the finite standing Consent at approval and preserves it across same-
 });
 
 it.each([
-  { aborted: false, invalid: false, category: "OTHER" },
-  { aborted: true, invalid: false, category: "OTHER" },
-  { aborted: false, invalid: true, category: "CORE_CONNECTION_BUSY" },
-])("logs only bounded lease metadata on consent read failure ($category, aborted=$aborted)", async ({ aborted, invalid, category }) => {
+  { aborted: false, invalid: false, waitMs: 15_000, waiters: 64, category: "OTHER" },
+  { aborted: true, invalid: false, waitMs: 15_000, waiters: 32, category: "OTHER" },
+  { aborted: false, invalid: true, waitMs: 120_001, waiters: 32, category: "CORE_CONNECTION_BUSY" },
+  { aborted: false, invalid: true, waitMs: 15_000, waiters: 65, category: "CORE_CONNECTION_BUSY" },
+])("logs only bounded lease metadata on consent read failure ($category, aborted=$aborted)", async ({ aborted, invalid, waitMs, waiters, category }) => {
   const signal = new AbortController();
   const error = Object.assign(new Error(invalid ? "CORE_CONNECTION_BUSY" : "PRIVATE_SQL_TOKEN_ACCOUNT"), {
-    coreLeaseDiagnostic: { waitMs: invalid ? 120_001 : 15_000, holderAgeMs: 20_000, holderPhase: "SQL", waiterCount: 2, sql: "PRIVATE_SQL" },
+    coreLeaseDiagnostic: { waitMs, holderAgeMs: 20_000, holderPhase: "SQL", waiterCount: waiters, sql: "PRIVATE_SQL" },
   });
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   try {
@@ -283,7 +284,7 @@ it.each([
     expect(log).toHaveBeenCalledTimes(1);
     const entry = JSON.parse(log.mock.calls[0][0]);
     expect(entry).toEqual({ event: "mcp_managed_consent_read_unavailable", stage: "lease", category, aborted,
-      ...(invalid ? {} : { waitMs: 15_000, holderAgeMs: 20_000, holderPhase: "SQL", waiterCount: 2 }), durationMs: expect.any(Number) });
+      ...(invalid ? {} : { waitMs, holderAgeMs: 20_000, holderPhase: "SQL", waiterCount: waiters }), durationMs: expect.any(Number) });
     expect(JSON.stringify(entry)).not.toContain("PRIVATE");
   } finally { log.mockRestore(); }
 });

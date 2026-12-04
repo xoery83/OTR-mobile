@@ -31,9 +31,10 @@ const configSchema = z.strictObject({
   ca: z.string().min(1).optional(),
 });
 export type CorePgConfig = z.input<typeof configSchema>;
+export const corePgMaxWaiters = 64;
 export const corePgCapacitySchema = z.strictObject({
   connections: z.number().int().min(1).max(12),
-  waiters: z.number().int().min(4).max(64),
+  waiters: z.number().int().min(4).max(corePgMaxWaiters),
 });
 export function createCorePgConnection(
   input: CorePgConfig,
