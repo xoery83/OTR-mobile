@@ -60,7 +60,7 @@ export type CorePgLease = {
   queryTransactionSetup?(sql: string): Promise<{ rows: CoreRow[] }>;
 };
 export type CorePgConnection = {
-  withLease<T>(work: (lease: CorePgLease) => Promise<T>): Promise<T>;
+  withLease<T>(work: (lease: CorePgLease) => Promise<T>, options?: { signal?: AbortSignal }): Promise<T>;
 };
 export type CorePgAdmission = {
   audit?(

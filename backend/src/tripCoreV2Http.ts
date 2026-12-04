@@ -498,6 +498,7 @@ export async function coreHttpBoundary(
         orderVersion === "1" ? 1 : undefined,
         request.headers.get("X-OTR-Core-Local-Document") === "1",
         request.headers.get("X-OTR-Core-Flight-Journey") === "1" ? 1 : undefined,
+        request.signal,
       );
       await validateCoreReadCollection(
         result.manifest,

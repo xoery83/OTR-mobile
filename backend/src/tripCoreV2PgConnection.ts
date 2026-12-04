@@ -56,7 +56,7 @@ export function createTripPgConnection(input: CorePgConfig) {
   const connection = createOwningPgConnection(input, "otr_trip_create_gateway");
   return Object.assign(connection, {
     withReadLease<T>(work: (lease: CorePgLease) => Promise<T>) {
-      return connection.withLease(work, true);
+      return connection.withLease(work, { queuedAdmission: true });
     },
   });
 }
@@ -65,10 +65,10 @@ export function createTripMetadataPgConnection(input: CorePgConfig) {
   const connection = createOwningPgConnection(input, "otr_trip_metadata_gateway");
   return Object.assign(connection, {
     withReadLease<T>(work: (lease: CorePgLease) => Promise<T>) {
-      return connection.withLease(work, true);
+      return connection.withLease(work, { queuedAdmission: true });
     },
     withManagedUpdateLease<T>(work: (lease: CorePgLease) => Promise<T>) {
-      return connection.withLease(work, true);
+      return connection.withLease(work, { queuedAdmission: true });
     },
   });
 }
@@ -134,7 +134,8 @@ function createOwningPgConnection(
   }
   const waiters = new Set<() => void>();
   // The Core principal has one connection. Keep contention bounded and reset any reused session.
-  async function acquire(queuedAdmission = false, started = Date.now()) {
+  async function acquire(queuedAdmission: boolean, started: number, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (!occupied) {
       occupied = true;
       return;
@@ -152,24 +153,32 @@ function createOwningPgConnection(
       holderPhase: holder.phase,
     } : undefined;
     await new Promise<void>((resolve, reject) => {
-      const wake = () => {
+      const cleanup = () => {
         clearTimeout(timer);
+        waiters.delete(wake);
+        signal?.removeEventListener("abort", cancel);
+      };
+      const wake = () => {
+        cleanup();
         resolve();
       };
+      const cancel = () => {
+        cleanup();
+        reject(signal?.reason);
+      };
       const timer = setTimeout(() => {
-        waiters.delete(wake);
+        cleanup();
         reject(annotate(new Error("CORE_CONNECTION_BUSY"), started));
       }, 15_000);
       waiters.add(wake);
+      signal?.addEventListener("abort", cancel, { once: true });
     });
     if (queuedBehind) recordCoreLeaseWait({ ...queuedBehind, waitMs: boundedMs(Date.now() - started) });
   }
   function release() {
     const next = waiters.values().next().value;
-    if (next) {
-      waiters.delete(next);
-      next();
-    } else occupied = false;
+    if (next) next();
+    else occupied = false;
   }
   return {
     discardIdle,
@@ -177,10 +186,17 @@ function createOwningPgConnection(
       closed = true;
       await discardIdle();
     },
-    async withLease<T>(work: (lease: CorePgLease) => Promise<T>, queuedAdmission = false) {
+    async withLease<T>(
+      work: (lease: CorePgLease) => Promise<T>,
+      { queuedAdmission = false, signal }: { queuedAdmission?: boolean; signal?: AbortSignal } = {},
+    ) {
       if (closed) throw new Error("CORE_CONNECTION_RETIRED");
       const queuedAt = Date.now();
-      await measureSourcePdfPhase("pg_lease_wait", () => acquire(queuedAdmission, queuedAt));
+      await measureSourcePdfPhase("pg_lease_wait", () => acquire(queuedAdmission, queuedAt, signal));
+      if (signal?.aborted) {
+        release();
+        signal.throwIfAborted();
+      }
       const waitMs = boundedMs(Date.now() - queuedAt);
       const held: NonNullable<typeof holder> = { started: Date.now(), phase: "RETIRE", context: sourcePdfRequestDiagnostic() };
       holder = held;
@@ -270,6 +286,7 @@ function createOwningPgConnection(
             )
               throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
           }
+          signal?.throwIfAborted();
           held.phase = "APPLICATION";
           const lease = {
             retire() {

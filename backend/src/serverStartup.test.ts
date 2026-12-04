@@ -307,6 +307,37 @@ it("normal no-options startup keeps optional ports CLOSED and health unchanged",
     environment: "development",
   });
 });
+it("signals a queued Core collection read when its HTTP client disconnects", async () => {
+  const { startDevBackend } = await import("./serverStartup");
+  let reached!: () => void, canceled!: () => void;
+  const waiting = new Promise<void>(resolve => { reached = resolve; });
+  const disconnected = new Promise<void>(resolve => { canceled = resolve; });
+  const withLease = vi.fn(async (_work: unknown, options?: { signal?: AbortSignal }) => {
+    reached();
+    const signal = options?.signal;
+    if (!signal) throw new Error("Expected the client signal");
+    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    canceled();
+    throw signal.reason;
+  });
+  const coreConnection = createCorePgHttpConnection({ withLease }, async bytes =>
+    createHash("sha256").update(bytes).digest("hex"),
+  );
+  const url = await address(startDevBackend({ coreConnection }));
+  const controller = new AbortController();
+  const response = fetch(`${url}/v2/trips/${input.tripId}/core/collection`, {
+    headers: { Authorization: "Bearer valid" },
+    signal: controller.signal,
+  });
+  await waiting;
+  controller.abort();
+  await Promise.all([
+    expect(response).rejects.toMatchObject({ name: "AbortError" }),
+    disconnected,
+  ]);
+  expect(withLease).toHaveBeenCalledOnce();
+});
+
 it("explicit supplied ports reach existing HTTP boundaries with one authenticated actor", async () => {
   const { startDevBackend } = await import("./serverStartup");
   const tripCreatePort = {

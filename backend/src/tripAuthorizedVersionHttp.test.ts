@@ -30,7 +30,7 @@ it("returns only the authenticated Actor-scoped DTO and selected projection mode
   );
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(dto);
-  expect(f.read).toHaveBeenCalledWith(actor, trip, 1, false);
+  expect(f.read).toHaveBeenCalledWith(actor, trip, 1, false, undefined);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
 });
 it("denies foreign Trip before requesting its version; missing port remains closed", async () => {
@@ -80,5 +80,5 @@ it("uses the same LOCAL_ONLY projection as the normal Import collection", async 
   const f = port();
   const response = await coreHttpBoundary(request({"X-OTR-Core-Local-Document":"1"}),actor,async () => true,f.connection);
   expect(response.status).toBe(200);
-  expect(f.read).toHaveBeenCalledWith(actor,trip,undefined,true);
+  expect(f.read).toHaveBeenCalledWith(actor, trip, undefined, true, undefined);
 });
