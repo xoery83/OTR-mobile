@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import { ApiClientError } from "@/data/api/client";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { createGeneralClaimIntake } from "@/data/repositories/generalClaimIntake";
 import { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
-import { resolutionIntentDigest } from "@/data/repositories/claimResolutionRepository";
+import { createClaimResolutionRepository, resolutionIntentDigest } from "@/data/repositories/claimResolutionRepository";
 import type { ClaimResolutionCommand } from "@/data/api/claimResolutionContracts";
 import { createPendingClaimSubmissionController } from "./pendingClaimSubmissionController";
 
@@ -142,7 +143,7 @@ it("looks up the exact submitted invitation after its verified receipt is archiv
   expect(f.execute).toHaveBeenCalledOnce();
 });
 
-it("verifies a shared Trip invitation before showing its roster and submits only the explicitly selected Person", async () => {
+it.each([false, true])("submits the selected Person after verifying the Trip invitation (preview retried: %s)", async retry => {
   const f = await fixture();
   const requestId = randomUUID();
   const verified = {
@@ -168,8 +169,10 @@ it("verifies a shared Trip invitation before showing its roster and submits only
   expect(c.getSnapshot()).toMatchObject({ phase: "READY", invitation: null, preview: null, selectedGeneralPersonId: f.personId });
   expect(f.preview).not.toHaveBeenCalled();
   expect(f.execute).not.toHaveBeenCalled();
+  if (retry) f.preview.mockRejectedValueOnce(new ApiClientError("Unavailable", "http", 503, "CLAIM_RESOLUTION_UNAVAILABLE"));
   await c.submit();
-  expect(f.preview).toHaveBeenCalledExactlyOnceWith(f.context, { requestId, inviteId: f.inviteId, requestedPersonId: f.personId });
+  const selection = { requestId, inviteId: f.inviteId, requestedPersonId: f.personId };
+  expect(f.preview.mock.calls).toEqual(retry ? [[f.context, selection], [f.context, selection]] : [[f.context, selection]]);
   expect(f.execute.mock.calls[0][1]).toMatchObject({ requestId, requestedPersonId: f.personId, explicitConsent: true });
   expect(c.getSnapshot().phase).toBe("RECORDED");
   const reopen = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, { requestId, verify, people });
@@ -178,6 +181,61 @@ it("verifies a shared Trip invitation before showing its roster and submits only
   expect(verify).toHaveBeenCalledOnce();
   expect(f.execute).toHaveBeenCalledOnce();
 });
+
+it.each(["closed", "twice unavailable", "account changed"] as const)(
+  "does not dispatch a claim if its preview is %s",
+  async failure => {
+    const f = await fixture(), c = f.open();
+    const unavailable = new ApiClientError("Unavailable", "http", 503, "CLAIM_RESOLUTION_UNAVAILABLE");
+    f.preview.mockImplementationOnce(async () => {
+      if (failure === "account changed") f.switch();
+      if (failure === "closed") throw new ApiClientError("Closed", "http", 503, "CLAIM_RESOLUTION_CLOSED");
+      throw unavailable;
+    });
+    if (failure === "twice unavailable") f.preview.mockRejectedValueOnce(unavailable);
+    await c.load();
+    await c.submit();
+    expect(f.preview).toHaveBeenCalledTimes(failure === "twice unavailable" ? 2 : 1);
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.recover).not.toHaveBeenCalled();
+    expect(f.rows.size).toBe(0);
+  },
+);
+
+it.each(["retry", "disposed", "different code", "generation changed"] as const)(
+  "uses the bounded preview response to decide whether to retry (%s)",
+  async mode => {
+    const f = await fixture();
+    const baseUrl = "https://api.example.test";
+    const wire = vi.fn<typeof fetch>();
+    const reader = createClaimResolutionRepository(f.ports.account, { baseUrl, fetchImplementation: wire },
+      async () => ({ userId: await f.ports.account(), token: "synthetic-only" }));
+    const c = createPendingClaimSubmissionController(f.context, f.inviteId, { ...f.ports, reader });
+    wire.mockImplementationOnce(async () => {
+      if (mode === "disposed") c.dispose();
+      if (mode === "generation changed") advanceAccountGeneration();
+      return Response.json({
+        error: { code: mode === "different code" ? "OTHER_UNAVAILABLE" : "CLAIM_RESOLUTION_UNAVAILABLE" },
+      }, { status: 503 });
+    }).mockImplementationOnce(async (_url, init) =>
+      Response.json(await f.preview(f.context, JSON.parse(String(init?.body)))));
+
+    await c.load();
+    expect(wire).toHaveBeenCalledTimes(mode === "retry" ? 2 : 1);
+    for (const [url, init] of wire.mock.calls) {
+      expect(String(url)).toBe(`${baseUrl}/v2/trips/${f.context.tripId}/claim-requests/preview`);
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("Idempotency-Key")).toBeNull();
+    }
+    if (mode === "retry") {
+      expect(wire.mock.calls[1][1]?.body).toBe(wire.mock.calls[0][1]?.body);
+      expect(c.getSnapshot().phase).toBe("READY");
+    }
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.recover).not.toHaveBeenCalled();
+    expect(f.rows.size).toBe(0);
+  },
+);
 
 it("does not expose the shared Trip roster if verification returns a different request", async () => {
   const f = await fixture(), people = vi.fn();
