@@ -2,6 +2,41 @@
 
 Date: 2026-09-09
 
+## Owner direction for Beta and Production — 2026-12-04
+
+Beta feature development and qualification continue on Shared DEV. The Backend
+is in Hetzner Falkenstein and Supabase PostgreSQL is in Sydney. Core stays at
+eight connections and 32 waiters. The measured database round trip is about
+293 ms and is part of the DEV performance baseline. Continue shared
+improvements to query round trips, connection reuse, transaction hold times and
+avoidable serialization. Keep the Beta focus on Main integration, Native UI,
+collaboration, Local-first Sync, Auth, Import, MCP, Documents and Trip Home
+Widgets.
+
+Start a separate Production Deployment workstream after Beta features are
+substantially complete and Main has a release candidate. Keep Shared DEV for
+development and testing. Provision independent PROD infrastructure with the
+Backend and Supabase in the same region or regions with measured low latency.
+Oregon is a priority candidate. The Owner confirms the provider and region and
+approves any paid provisioning and Production deployment.
+
+Preparation can inventory the existing [deployment workflow](ops/DEV_BACKEND_RUNBOOK.md),
+[Backend environment template](../.env.backend.example),
+[client environment template](../.env.example), [database migrations](../supabase/migrations)
+and [reviewed DEV forward SQL](../supabase/dev-forward). Validate which schema,
+functions, triggers, RLS, Auth, Storage and configuration belong in the formal
+bootstrap. Isolate DEV and PROD accounts, credentials, business data, AI
+configuration and background jobs. Provision PROD without historical QA data,
+test accounts, temporary flags or special QA constraints by default. Plan any
+transfer of the Owner's real travel data separately.
+
+After approved rollout, verify schema and business contract parity, measure
+same-region RTT and representative business timing, then qualify multi-account
+concurrency, permission boundaries, sync, Import, MCP and login. Verify the
+Production domain, TLS, OAuth, backups and rollback. Reuse existing evidence for
+unaffected paths. The Production-configured TestFlight build comes after these
+checks, with release subject to the Owner's approval.
+
 ## Accepted R3 Hosted DEV state — 2026-10-08
 
 Owner accepted DEV `tuqigdxrvrerfewsxqgm` with `otr-r3-dev-v1` plus installed
