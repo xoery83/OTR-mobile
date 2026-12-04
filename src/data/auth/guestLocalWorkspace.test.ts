@@ -2309,18 +2309,25 @@ async function useRegisteredSchema76() {
   });
 }
 
-async function useRegisteredGuestSchema(version: 80 | 83 = 80) {
+const guestSchemaNames = {
+  80: "account_private_profile_local",
+  83: "manual_form_local_documents",
+  85: "trip_invitation_sharing_cache",
+  86: "trip_invitation_management_cache",
+} as const;
+
+async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames = 80) {
   const actual = await vi.importActual<typeof import("../db/migrations")>("../db/migrations");
   const registered = actual.migrations.filter(({ id }) => id <= version);
   expect(registered.at(-1)).toMatchObject({
     id: version,
-    name: version === 80 ? "account_private_profile_local" : "manual_form_local_documents",
+    name: guestSchemaNames[version],
   });
   const previous = migrations.splice(0, migrations.length, ...registered);
   cleanups.push(() => { migrations.splice(0, migrations.length, ...previous); });
 }
 
-it.each([76, 80, 83] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83, 85, 86] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
   else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");
@@ -2360,7 +2367,7 @@ it.each([76, 80, 83] as const)("installs and cold-restores a normal local Sessio
     f.opened[0].sql.prepare("SELECT id, name FROM schema_migrations ORDER BY id").all(),
   ).toEqual(migrations.map(({ id, name }) => ({ id, name })));
   const blockers = (await workspace.readCensus(completeExternalInventory(workspace))).blockers;
-  if (version === 76) expect(blockers).toContain("SQLITE_SCHEMA_UNSUPPORTED");
+  if (version === 76 || version >= 85) expect(blockers).toContain("SQLITE_SCHEMA_UNSUPPORTED");
   else expect(blockers).not.toContain("SQLITE_SCHEMA_UNSUPPORTED");
 
   const accountId = randomUUID();
@@ -2387,6 +2394,27 @@ it.each([76, 80, 83] as const)("installs and cold-restores a normal local Sessio
     accountId,
   });
 });
+
+it.each(["retained cache", "wrong registration", "wrong layout"] as const)(
+  "keeps schema86 Guest installation blocked for %s", async (condition) => {
+    await useRegisteredGuestSchema(86);
+    const f = fixture(), opener = f.newOpener(), workspace = await opener();
+    const { sql } = f.opened[0];
+    if (condition === "retained cache") {
+      sql.prepare(`INSERT INTO trip_invitation_sharing_cache
+        (account_id, trip_id, revision, status, invite_id, issue_operation_id, url)
+        VALUES (?, ?, 0, 'OPEN', ?, ?, 'https://example.test/invite')`)
+        .run(f.guestId, randomUUID(), randomUUID(), randomUUID());
+    }
+    if (condition === "wrong registration")
+      sql.exec("UPDATE schema_migrations SET name='unqualified' WHERE id=85");
+    if (condition === "wrong layout")
+      sql.exec("ALTER TABLE trip_invitation_sharing_cache ADD COLUMN unknown TEXT");
+    const before = sql.prepare("SELECT * FROM trip_invitation_sharing_cache").all();
+    await expect(workspace.prepareEmptySessionInstall()).rejects.toThrow("PREFLIGHT_REQUIRED");
+    expect(sql.prepare("SELECT * FROM trip_invitation_sharing_cache").all()).toEqual(before);
+  },
+);
 
 it("rebuilds a composer-only writer freeze from the durable target at Guest startup", async () => {
   const { createAuthRepository } = await import("./authSessionRepository");
