@@ -37,6 +37,12 @@ npx expo run:ios --configuration Release --device
 
 Installing Debug or Release over the same bundle identifier preserves the app container and SQLite database. Do not uninstall the app between persistence checks.
 
+## Verifying a shared QA build
+
+- Build the reviewed candidate from the exact verified Main commit using the shared build-storage entry point. Record the source commit, build number, signed bundle identifier, and any QA-only profile or transport configuration. Confirmed product assets and changes ship from Main, including assets consumed by Expo prebuild.
+- Before installation, compare the candidate against the accepted changes covered by that build. Check the generated config when the change affects a native resource. Record the embedded source commit and the embedded bundle digest with the installer.
+- After an in-place update, read the installed bundle identifier and build number back from each intended device. Open the normal UI for the changed flows and record the device and outcome. Keep installation, UI acceptance and Shared DEV acceptance distinct in the current-state handoff.
+
 ## Metro And Network Notes
 
 - Keep the iPhone connected by USB for the most reliable first deployment and Metro connection.
