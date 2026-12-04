@@ -90,7 +90,7 @@ export function UniversalCaptureResults({
   onHistoryChange?(open: boolean): void;
   isCurrent(): boolean;
 }) {
-  const state = useUniversalCapture(model, isCurrent);
+  const state = useUniversalCapture(model, isCurrent, historical);
   const historyStyles = useThemedStyles(styles);
   const { localFirstSelected, busy, canStart, unavailable, localFirst, start } = state;
   const submittedStart = useRef(false);
@@ -244,6 +244,9 @@ export function UniversalCaptureResults({
           formatUnavailable={state.formatUnavailable}
           isCurrent={isCurrent}
         />
+        {historical && state.canResumeUnstarted ? (
+          <UiButton label={t("capture.ai.process")} variant="secondary" onPress={state.resumeUnstarted} />
+        ) : null}
         {processingDetails || (historical && (state.unavailable || unknown)) ? (
           <UiSection title={t("capture.activityStatus.analysis")}>
             <UiButton

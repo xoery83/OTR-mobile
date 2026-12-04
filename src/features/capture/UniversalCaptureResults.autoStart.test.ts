@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { Children, isValidElement, type ReactNode } from "react";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import { UniversalCaptureResults, type ImportProgressAction } from "./UniversalCaptureResults";
 
@@ -10,6 +11,7 @@ const h = vi.hoisted(() => ({
   start: vi.fn(),
   recover: vi.fn(),
   continueUpload: vi.fn(),
+  resumeUnstarted: vi.fn(),
   onProgressAction: vi.fn<(action: ImportProgressAction | null) => void>(),
   submitStarted: false,
   current: true,
@@ -62,10 +64,11 @@ const model = {
   batch: { batchId: "original", jobId: "job", context: { tripPrior: { id: "trip" } } },
 } as CaptureJobReadModel;
 const current = () => h.current;
+let rendered: ReactNode;
 function draw(historical = false) {
   h.cursor = 0;
   h.effects = [];
-  UniversalCaptureResults({ model, isCurrent: current, historical, onProgressAction: h.onProgressAction });
+  rendered = UniversalCaptureResults({ model, isCurrent: current, historical, onProgressAction: h.onProgressAction });
   return h.effects.map((effect) => effect());
 }
 beforeEach(() => {
@@ -83,6 +86,7 @@ beforeEach(() => {
     start: h.start,
     recover: h.recover,
     continueUpload: h.continueUpload,
+    resumeUnstarted: h.resumeUnstarted,
   };
 });
 it.each(["NEEDS_ACTION", "WAITING_INPUT"])(
@@ -107,12 +111,29 @@ it.each(["PROCESSING", "OUTCOME_UNKNOWN", "REVIEW_READY"])(
     expect(h.start).not.toHaveBeenCalled();
   },
 );
-it("keeps historical Activity read-only even with a retained Submit and no Task", async () => {
+it("keeps historical Activity read-only without an owning no-intake check", async () => {
   h.state.localFirst = null;
   draw(true);
   await Promise.resolve();
   expect(h.read).not.toHaveBeenCalled();
   expect(h.start).not.toHaveBeenCalled();
+  expect(resumeButton()).toBeUndefined();
+});
+function resumeButton() {
+  return isValidElement<{ children: ReactNode }>(rendered)
+    ? Children.toArray(rendered.props.children).find((child) =>
+        isValidElement<{ label?: string; onPress(): void }>(child) &&
+        child.props.label === "Analyze saved materials")
+    : undefined;
+}
+it("offers explicit Analyze for one eligible historical Submit without auto-starting", () => {
+  h.state.canResumeUnstarted = true;
+  draw(true);
+  expect(h.start).not.toHaveBeenCalled();
+  const button = resumeButton();
+  expect(isValidElement<{ onPress(): void }>(button)).toBe(true);
+  if (isValidElement<{ onPress(): void }>(button)) button.props.onPress();
+  expect(h.resumeUnstarted).toHaveBeenCalledOnce();
 });
 it("never starts Analyze from a composer without a retained Submit", async () => {
   h.read.mockResolvedValue(null);

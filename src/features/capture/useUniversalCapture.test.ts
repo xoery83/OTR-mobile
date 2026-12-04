@@ -123,7 +123,7 @@ vi.mock("@/data/api/sourcePngPreparationTransport", () => ({
 vi.mock("@/data/repositories/defaultLocalCaptureInboxRepository", () => ({
   captureStorageDependencies: { sha256: h.hash },
 }));
-function Harness(batchId = "batch-a", current = () => true, assignedTripId?: string, hasTripPrior = !assignedTripId) {
+function Harness(batchId = "batch-a", current = () => true, assignedTripId?: string, hasTripPrior = !assignedTripId, historical = false) {
   h.cursor = 0;
   h.layout = [];
   h.effects = [];
@@ -139,6 +139,7 @@ function Harness(batchId = "batch-a", current = () => true, assignedTripId?: str
       },
     } as unknown as CaptureJobReadModel,
     current,
+    historical,
   );
   h.layout.forEach((effect) => effect());
   h.effects.forEach((effect) => effect());
@@ -686,6 +687,99 @@ it("only an explicit continuation hands retained V3 intake back to the upload pa
   await Harness("original-batch").continueUpload();
   expect(h.stageV3).toHaveBeenCalledOnce();
 });
+
+const history = () => Harness("original-batch", undefined, undefined, true, true);
+
+it.each(["empty", "hosted execution", "hosted intake", "legacy owner", "403", "503", "scope changed"])(
+  "starts only the original historical Batch when fresh owning reads prove it empty (%s)",
+  async (boundary) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+    const proof = { state: "NEEDS_ACTION" };
+    const execution = vi.fn().mockResolvedValue(proof);
+    const intake = vi.fn().mockRejectedValue(new ApiClientError(
+      "missing", "http", 404, "UNIVERSAL_V3_INTAKE_UNAVAILABLE",
+    ));
+    const capability = vi.fn().mockResolvedValue({ localFirst: true, existing: null });
+    h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });
+    h.stageV3.mockResolvedValue(undefined);
+    h.transport.mockReturnValue({
+      localFirstCapability: capability,
+      readLocalFirstExecution: execution,
+      readLocalFirst: intake,
+    });
+    history();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.stageV3).not.toHaveBeenCalled();
+    expect(history().canResumeUnstarted).toBe(true);
+
+    if (boundary === "hosted execution") execution.mockResolvedValue({ state: "OUTCOME_UNKNOWN", taskId: "old-task" });
+    if (boundary === "hosted intake") intake.mockResolvedValue({ missingFiles: [] });
+    if (boundary === "legacy owner") h.legacyContext.mockResolvedValue({ taskId: "old-legacy" });
+    if (boundary === "403" || boundary === "503") h.legacyContext.mockRejectedValue(
+      new ApiClientError("read unavailable", "http", Number(boundary), "TASK_NOT_FOUND"),
+    );
+    if (boundary === "scope changed") intake.mockImplementation(async () => {
+      h.generation++;
+      throw new ApiClientError("stale", "http", 404, "UNIVERSAL_V3_INTAKE_UNAVAILABLE");
+    });
+
+    const attempt = history().resumeUnstarted;
+    await Promise.all([attempt(), attempt()]);
+    await attempt();
+    expect(capability.mock.calls.map(([, id]) => id)).toEqual(["original-batch", "original-batch"]);
+    expect(execution.mock.calls.every(([, id]) => id === "original-batch")).toBe(true);
+    expect(h.start).not.toHaveBeenCalled();
+    expect(h.resumeExisting).not.toHaveBeenCalled();
+    expect(history().canResumeUnstarted).toBe(false);
+    if (boundary === "empty") {
+      expect(h.legacyContext.mock.calls.map(([, id]) => id)).toEqual(["original-batch", "original-batch"]);
+      expect(h.stageV3).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ accountId: "qa", tripId: "trip" }),
+        expect.objectContaining({ batch: expect.objectContaining({ batchId: "original-batch" }) }),
+        expect.objectContaining({ resumeRetained: false }),
+      );
+    } else {
+      expect(h.stageV3).not.toHaveBeenCalled();
+    }
+  },
+);
+
+it("does not offer Analyze when a hosted draft has unbound NEEDS_ACTION without a Task", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  const status = { state: "NEEDS_ACTION" };
+  const intake = vi.fn().mockResolvedValue({ missingFiles: [] });
+  h.readSubmission.mockResolvedValue({ analysisOwner: "LOCAL_FIRST", confirmed: false });
+  h.transport.mockReturnValue({
+    localFirstCapability: async () => ({ localFirst: true, existing: null }),
+    readLocalFirstExecution: async () => status,
+    readLocalFirst: intake,
+  });
+  Harness("original-batch");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(intake).not.toHaveBeenCalled();
+  history();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(history()).toMatchObject({ localFirst: status, canResumeUnstarted: false });
+  expect(intake).toHaveBeenCalledExactlyOnceWith(expect.anything(), "original-batch");
+  expect(h.legacyContext).not.toHaveBeenCalled();
+  expect(h.stageV3).not.toHaveBeenCalled();
+});
+
+it.each([null, { confirmed: true, analysisOwner: "LOCAL_FIRST" }, { confirmed: false }])(
+  "leaves history passive without an unconfirmed, locally owned Submit (%j)",
+  async (submission) => {
+    vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+    h.readSubmission.mockResolvedValue(submission);
+    h.transport.mockReturnValue({
+      localFirstCapability: async () => ({ localFirst: true, existing: null }),
+      readLocalFirstExecution: async () => ({ state: "NEEDS_ACTION" }),
+    });
+    history();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(history().canResumeUnstarted).toBe(false);
+    expect(h.stageV3).not.toHaveBeenCalled();
+  },
+);
 
 it("honors an explicit V3 Analyze once when tapped during the passive status read", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
