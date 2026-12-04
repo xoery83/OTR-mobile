@@ -157,6 +157,34 @@ it("distinguishes an unmarked local owner from an explicitly unlinked traveler",
   expect(setup.connections).toBe("UNKNOWN");
 });
 
+it.each(["accepted", "older access revision", "revoked", "another account"])(
+  "uses only accepted, scoped Core links for display when the Ledger observation lags (%s)",
+  async (scope) => {
+    const f = fixture();
+    const cacheAccount = scope === "another account" ? "other" : "actor";
+    f.sql.exec(`
+      INSERT INTO trip_core_scopes (account_id,trip_id,refresh_generation,access_revision,revoked)
+      VALUES ('${cacheAccount}','${tripId}',3,2,${Number(scope === "revoked")});
+      INSERT INTO trip_core_read_certificates
+        (account_id,trip_id,epoch,revision,access_revision,applied_generation,actor_person_binding_hash,
+         roster_hash,manifest_sha256,business_version,read_version,temporal_version,complete)
+      VALUES ('${cacheAccount}','${tripId}','epoch','4',${scope === "older access revision" ? 1 : 2},3,
+        'actor','roster','manifest',2,2,1,1);
+      INSERT INTO trip_core_person_bindings (account_id,trip_id,person_id,linked_account_id,active,participating)
+      VALUES ('${cacheAccount}','${tripId}','owner','${cacheAccount}',1,1),
+        ('${cacheAccount}','${tripId}','named','tina',1,1),
+        ('${cacheAccount}','${tripId}','blank','another-member',1,1);
+    `);
+    const { members } = await f.read();
+    if (members.state !== "AVAILABLE") throw new Error("Expected real roster");
+    expect(members.canManageTravelers).toBeUndefined();
+    const expected = scope === "accepted" ? "CONNECTED" : "NOT_CONNECTED";
+    expect(members.people.find(person => person.personId === "named")?.connection).toBe(expected);
+    expect(members.people.find(person => person.personId === "blank")?.connection)
+      .toBe(scope === "accepted" ? "CONNECTED" : undefined);
+  },
+);
+
 it("matches the Actor by Member ID, never a matching name or Person role", async () => {
   const f = fixture();
   f.sql.exec(
@@ -333,7 +361,7 @@ it.each(["organizer", "traveler", "wrong Person", "account changed"] as const)(
     }
     expect(travelerAuthority).toHaveBeenCalledExactlyOnceWith(
       expect.anything(), expect.objectContaining({ accountId: "actor", tripId }), expect.any(Function),
-      { refreshMissing: false, reuseReceipt: false },
+      { refreshMissing: false, reuseReceipt: false, preferAdditive: true },
     );
   },
 );

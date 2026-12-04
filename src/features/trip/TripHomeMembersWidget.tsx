@@ -133,7 +133,7 @@ function TripHomeMembersContent({ roster, rows, reviewCount, onOpenReview, onOpe
 }) {
   const styles = useThemedStyles(createStyles);
   const name = (person: Person) => (person.isCurrentActor ? roster.selfDisplayName?.trim() : undefined) ||
-    person.displayName.trim() || t("ui.you");
+    person.displayName.trim() || t(person.isCurrentActor ? "ui.you" : "common.traveller");
   return (
     <UiSection title={t("tripHome.members.title")}>
       <View style={styles.content}>
