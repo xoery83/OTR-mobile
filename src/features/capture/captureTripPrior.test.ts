@@ -139,3 +139,91 @@ it.each([
     await expect(result).resolves.toEqual([expect.objectContaining({ id: prior.id, name: prior.name })]);
   else await expect(result).rejects.toBe(error);
 });
+
+it("picker uses its warm local catalog without discovery and excludes retained revoked Trips", async () => {
+  const f = fixture(false, Number.MAX_SAFE_INTEGER);
+  vi.mocked(requireActiveUserId).mockImplementation(f.getAccount);
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED", "true");
+  const catalog = createTripDiscoveryRepository(f.db, f.getAccount);
+  vi.mocked(readLocalTripDiscoveryRepository).mockResolvedValue(catalog);
+  const scope = await captureAccountScope(f.getAccount);
+  const visible = {
+    id: randomUUID(), name: "Accessible cached Trip", destination: null,
+    startDate: "2026-12-04", endDate: "2026-12-06", createdAt: null,
+  };
+  const revokedId = randomUUID();
+  await catalog.replaceSnapshot(scope, [
+    visible, { ...visible, id: revokedId, name: "Former Trip" },
+  ]);
+  await f.db.runAsync(
+    "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,2,1)",
+    scope.accountId, revokedId,
+  );
+
+  expect(await listCaptureTripPriors(scope, { refresh: "if-empty" })).toEqual([{
+    id: visible.id, name: visible.name, startDate: visible.startDate,
+    endDate: visible.endDate, createdAt: null,
+  }]);
+  expect(refreshTripDiscoveryCache).not.toHaveBeenCalled();
+  await f.switchTo(randomUUID());
+  await expect(listCaptureTripPriors(scope, { refresh: "if-empty" })).rejects.toThrow();
+  expect(refreshTripDiscoveryCache).not.toHaveBeenCalled();
+});
+
+it("picker discovers an empty catalog and rereads the original account", async () => {
+  const f = fixture(false, Number.MAX_SAFE_INTEGER);
+  vi.mocked(requireActiveUserId).mockImplementation(f.getAccount);
+  vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED", "true");
+  const catalog = createTripDiscoveryRepository(f.db, f.getAccount);
+  vi.mocked(readLocalTripDiscoveryRepository).mockResolvedValue(catalog);
+  const scope = await captureAccountScope(f.getAccount);
+  const discovered = {
+    id: randomUUID(), name: "First discovered Trip", destination: null,
+    startDate: null, endDate: null, createdAt: null,
+  };
+  vi.mocked(refreshTripDiscoveryCache).mockImplementationOnce(async () => {
+    await catalog.replaceSnapshot(scope, [discovered]);
+    return 1;
+  });
+  expect(await listCaptureTripPriors(scope, { refresh: "if-empty" })).toEqual([{
+    id: discovered.id, name: discovered.name, startDate: null, endDate: null, createdAt: null,
+  }]);
+  expect(refreshTripDiscoveryCache).toHaveBeenCalledOnce();
+});
+
+it.each(["before discovery", "during discovery"] as const)(
+  "picker never returns old-scope rows when the account switches %s",
+  async (change) => {
+    const f = fixture(false, Number.MAX_SAFE_INTEGER);
+    vi.mocked(requireActiveUserId).mockImplementation(f.getAccount);
+    vi.stubEnv("EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED", "true");
+    const catalog = createTripDiscoveryRepository(f.db, f.getAccount);
+    vi.mocked(readLocalTripDiscoveryRepository).mockResolvedValue(catalog);
+    const scope = await captureAccountScope(f.getAccount);
+    let reached!: () => void;
+    let resume!: () => void;
+    const reachedBarrier = new Promise<void>((resolve) => { reached = resolve; });
+    const hold = new Promise<void>((resolve) => { resume = resolve; });
+    if (change === "before discovery") {
+      vi.spyOn(catalog, "readMerged").mockImplementationOnce(async () => {
+        reached();
+        await hold;
+        return { cachedAt: null, trips: [] };
+      });
+    } else {
+      vi.mocked(refreshTripDiscoveryCache).mockImplementationOnce(async () => {
+        reached();
+        await hold;
+        return 0;
+      });
+    }
+
+    const pending = listCaptureTripPriors(scope, { refresh: "if-empty" });
+    const rejected = expect(pending).rejects.toThrow("Account changed");
+    await reachedBarrier;
+    await f.switchTo(randomUUID());
+    resume();
+    await rejected;
+    expect(refreshTripDiscoveryCache).toHaveBeenCalledTimes(change === "before discovery" ? 0 : 1);
+  },
+);

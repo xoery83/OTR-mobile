@@ -47,7 +47,7 @@ function TripChoices({ invocation, picker }: {
 
   useEffect(() => {
     let live = true;
-    void listCaptureTripPriors({ accountId, generation }).then(
+    void listCaptureTripPriors({ accountId, generation }, { refresh: "if-empty" }).then(
       rows => { if (live && readDocumentsTripPicker(invocation) === picker) setTrips(rows); },
       () => { if (live && readDocumentsTripPicker(invocation) === picker) setError(true); },
     );

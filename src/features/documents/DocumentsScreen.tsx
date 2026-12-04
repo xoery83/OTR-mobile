@@ -336,7 +336,7 @@ function DocumentsWorkspace({
     setChooseError(false);
     setChoices([]);
     try {
-      const rows = await listCaptureTripPriors({ accountId, generation });
+      const rows = await listCaptureTripPriors({ accountId, generation }, { refresh: "if-empty" });
       if (active()) setChoices(rows);
     } catch {
       if (active()) setChooseError(true);
