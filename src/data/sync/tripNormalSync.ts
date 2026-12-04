@@ -1,3 +1,4 @@
+import { readTripPersonManagementIntent, tripPersonManageKind } from "./tripPersonManagementIntent";
 import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMetadata";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { readTripMetadataConfirmation } from "../repositories/tripMetadataConfirmation";
@@ -67,13 +68,14 @@ export const serverParentQueueSql = `SELECT op.*, CASE
  LEFT JOIN local_trip_containers trip ON trip.account_id=op.owner_user_id AND trip.id=op.trip_id
  WHERE op.owner_user_id=? AND (
    (op.created_at>=? AND trip.id IS NULL)
+   OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_MANAGE')
    OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE'
      AND CASE WHEN json_valid(op.payload_json) THEN json_extract(op.payload_json,'$.version') IN (2,3) ELSE 0 END)
  )
  AND NOT EXISTS(SELECT 1 FROM trip_core_scopes authority
    WHERE authority.account_id=op.owner_user_id AND authority.trip_id=op.trip_id AND authority.revoked=1)
  AND ((op.entity_type='TRIP' AND op.operation_type='UPDATE_TRIP_METADATA')
- OR (op.entity_type='TRIP_PERSON' AND op.operation_type='TRIP_PERSON_CLOUD_CREATE')
+ OR (op.entity_type='TRIP_PERSON' AND op.operation_type IN ('TRIP_PERSON_CLOUD_CREATE','TRIP_PERSON_MANAGE'))
  OR (op.entity_type='TRIP_READBACK' AND op.operation_type='TRIP_NORMAL_READBACK')
  OR (op.entity_type='TRIP_LOCAL_ACTION' AND op.operation_type='TRIP_METADATA_DEFERRED'))
  AND (op.status IN ('PENDING','RETRYABLE','DEPENDENCY_BLOCKED','PROCESSING')
@@ -91,9 +93,15 @@ export const serverParentQueueSql = `SELECT op.*, CASE
  END, op.created_at,op.id`;
 export function serverParentQueueKind(
   operation: Row,
-): "metadata" | "person" | "readback" | "deferred" | null {
+): "metadata" | "person" | "personManage" | "readback" | "deferred" | null {
   if (operation.id !== operation.idempotency_key) return null;
   try {
+    if (operation.entity_type === "TRIP_PERSON" && operation.operation_type === tripPersonManageKind) {
+      readTripPersonManagementIntent(operation.payload_json, {
+        operationId: operation.id, tripId: operation.trip_id, personId: operation.entity_id,
+      });
+      return "personManage";
+    }
     const raw = JSON.parse(operation.payload_json);
     if (
       operation.entity_type === "TRIP" &&
@@ -367,6 +375,7 @@ type Deps = {
     reconcileRejected?: true;
     shouldYieldRecovery?: () => boolean;
   }): Promise<unknown>;
+  runPersonManagement?(target: TripCreateTarget): Promise<unknown>;
   isManualItem(
     tripId: string,
     itemId: string,
@@ -676,7 +685,8 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
     const recoveredParents = new Set<string>();
     for (const operation of parentRows) {
       const kind = serverParentQueueKind(operation);
-      if (!kind || revokedTrips.has(operation.trip_id)) continue;
+      if (!kind || revokedTrips.has(operation.trip_id) ||
+          (kind === "personManage" && !deps.runPersonManagement)) continue;
       // Readback can restore an earlier accepted base after a later write fails.
       const readOnly = kind === "readback" || (kind === "metadata" && operation.status === "COMPLETED");
       if (!readOnly && !operationCanRun(operation)) continue;
@@ -699,6 +709,7 @@ export function createNormalTripSyncWake(deps: Deps, input: NormalTripSyncScope)
                 ? { shouldYieldRecovery: shouldYieldIdleReads } : {}),
             }
           : target);
+        else if (kind === "personManage") await deps.runPersonManagement!(target);
         else if (kind === "metadata" && operation.status !== "COMPLETED")
           await deps.runMetadata(target);
         await guard();

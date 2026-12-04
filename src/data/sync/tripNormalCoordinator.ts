@@ -1,3 +1,6 @@
+import { createTripPersonManagementRepository } from "../repositories/tripPersonManagementRepository";
+import { createTripPersonManagementTransport, createTripPersonManagementWorker } from "./tripPersonManagementSync";
+import { tripPersonManageKind } from "./tripPersonManagementIntent";
 import { coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
 
 import { createTripInstructionCorrectionLifecycle } from "./tripInstructionCorrectionLifecycle";
@@ -230,6 +233,32 @@ export function createNativeNormalTripSyncRunner(
           );
           await assertAccountRequestContext(account, requireActiveUserId);
           if (row) await recoverReadback(tripId, row.create_operation_id);
+        },
+        runPersonManagement: async (target) => {
+          await assertAccountRequestContext(account, requireActiveUserId);
+          if (!enabled()) throw Error("PERSON_MANAGEMENT_PORT_CLOSED");
+          const people = createTripPersonManagementRepository(database, requireActiveUserId);
+          const transport = createTripPersonManagementTransport(requireActiveUserId, enabled, people.assertDispatchScope);
+          const result = await createSyncEngine(
+            createSyncOperationRepository(database, requireActiveUserId, undefined, target),
+            createTripPersonManagementWorker(people, transport),
+            undefined,
+            (operation) => operation.id === target.operationId &&
+              operation.entityType === "TRIP_PERSON" && operation.operationType === tripPersonManageKind,
+          ).run("AUTHENTICATED_ONLINE");
+          await assertAccountRequestContext(account, requireActiveUserId);
+          const completed = result.processedCount > 0 && enabled() &&
+            await database.getFirstAsync(
+              `SELECT 1 FROM sync_operations
+               WHERE owner_user_id=? AND trip_id=? AND id=? AND operation_type=? AND status='COMPLETED'`,
+              account.accountId, target.tripId, target.operationId, tripPersonManageKind,
+            );
+          if (completed) {
+            const context = { ...account, tripId: target.tripId };
+            void core.refresh(context, createCoreV2Transport(requireActiveUserId, tripCoreSha256Hex))
+              .catch(() => { /* The accepted receipt survives until the next ordinary refresh. */ });
+          }
+          return result;
         },
         runPerson: async (target) => {
           const context = { ...account, tripId: target.tripId };

@@ -3,6 +3,7 @@ import type { CorePgConnection } from "./tripCoreV2PgStorage";
 import {
   directedInviteRecipientsSchema,
   directedInvitationDetailSchema,
+  directedOutgoingInvitationsSchema,
   directedIncomingInvitationsSchema,
 } from "../../src/data/api/directedInviteReadContracts";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
@@ -13,7 +14,7 @@ export function composeDirectedInviteReader(
   options: Readonly<{ enabled: boolean }>,
 ): DirectedInviteReadPort | undefined {
   if (options.enabled !== true) return undefined;
-  async function read(method: "recipients" | "invitation" | "incoming", actor: string, id: string | null) {
+  async function read(method: "recipients" | "invitation" | "incoming" | "outgoing", actor: string, id: string | null) {
     coreUuid.parse(actor);
     if (method === "incoming") {
       if (id !== null) throw Error("DIRECTED_INVITE_READ_OBJECT_INVALID");
@@ -33,9 +34,11 @@ export function composeDirectedInviteReader(
         const value = raw === null ? null : method === "incoming"
           ? directedIncomingInvitationsSchema.parse(raw) : method === "recipients"
           ? directedInviteRecipientsSchema.parse(raw)
+          : method === "outgoing" ? directedOutgoingInvitationsSchema.parse(raw)
           : directedInvitationDetailSchema.parse(raw);
         if (value && (value.accountId !== actor ||
           (method === "recipients" && directedInviteRecipientsSchema.parse(value).tripId !== id) ||
+          (method === "outgoing" && directedOutgoingInvitationsSchema.parse(value).tripId !== id) ||
           (method === "invitation" && directedInvitationDetailSchema.parse(value).invitation.inviteId !== id)))
           throw Error("DIRECTED_INVITE_READ_SCOPE_MISMATCH");
         committing = true;
@@ -56,6 +59,10 @@ export function composeDirectedInviteReader(
     async recipients(scope) {
       const value = await read("recipients", scope.accountId, scope.tripId);
       return value === null ? null : directedInviteRecipientsSchema.parse(value);
+    },
+    async outgoing(scope) {
+      const value = await read("outgoing", scope.accountId, scope.tripId);
+      return value === null ? null : directedOutgoingInvitationsSchema.parse(value);
     },
     async invitation(scope) {
       const value = await read("invitation", scope.accountId, scope.inviteId);

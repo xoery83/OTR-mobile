@@ -58,7 +58,7 @@ describe("SQLite migrations", () => {
       "trip_canonical_event_read_only_mirror",
     );
     expect(migrations.map(({ id }) => id)).toEqual(
-      Array.from({ length: 86 }, (_, i) => i + 1),
+      Array.from({ length: 87 }, (_, i) => i + 1),
     );
     await runMigrations(database);
     await runMigrations(database);
@@ -79,7 +79,7 @@ describe("SQLite migrations", () => {
       expect.stringContaining("schema_migrations"),
     ]);
     expect(appliedMigrationIds).toEqual(
-      new Set(Array.from({ length: 86 }, (_, i) => i + 1)),
+      new Set(Array.from({ length: 87 }, (_, i) => i + 1)),
     );
   });
 
@@ -215,7 +215,7 @@ describe("SQLite migrations", () => {
       const priorData = existing();
       sqlite.exec("PRAGMA foreign_keys=ON");
       await runMigrations(adapter());
-      expect(applied).toEqual(Array.from({ length: 43 }, (_, i) => 44 + i));
+      expect(applied).toEqual(Array.from({ length: 44 }, (_, i) => 44 + i));
       expect(existing()).toBe(priorData);
       expect(mirror()).toBe(mirrorBefore!);
       expect(coreDocument()).toBe(coreDocumentBefore!);
@@ -244,14 +244,14 @@ describe("SQLite migrations", () => {
       expect(before.find((row) => row.id === 77)).toMatchObject({
         id: 77, name: "trip_core_local_document_metadata",
       });
-      expect(before.at(-1)).toMatchObject({ id: 86, name: "trip_invitation_management_cache" });
+      expect(before.at(-1)).toMatchObject({ id: 87, name: "trip_person_management_context" });
       expect(before.map((row) => row.id)).toEqual(
-        Array.from({ length: 86 }, (_, i) => i + 1),
+        Array.from({ length: 87 }, (_, i) => i + 1),
       );
       sqlite.close();
       sqlite = new DatabaseSync(path);
       await runMigrations(adapter());
-      expect(applied).toEqual(Array.from({ length: 43 }, (_, i) => 44 + i));
+      expect(applied).toEqual(Array.from({ length: 44 }, (_, i) => 44 + i));
       expect(existing()).toBe(priorData);
       expect(mirror()).toBe(mirrorBefore!);
       expect(coreDocument()).toBe(coreDocumentBefore!);
@@ -305,7 +305,7 @@ describe("SQLite migrations", () => {
       "ledger_my_spending_facts",
     );
     const latest = migrations.at(-1)!;
-    expect(latest.id).toBe(86);
+    expect(latest.id).toBe(87);
     expect(migrations.find((migration) => migration.id === 39)?.sql).toContain(
       "original_mime_type",
     );
@@ -793,9 +793,9 @@ it.each([0, 55])(
       expect(applied.filter((id) => id >= 56 && id <= 62)).toEqual([
         56, 57, 58, 59, 60, 61, 62,
       ]);
-      expect(applied.at(-1)).toBe(86);
+      expect(applied.at(-1)).toBe(87);
       if (priorVersion === 55)
-        expect(applied).toEqual(Array.from({ length: 31 }, (_, i) => 56 + i));
+        expect(applied).toEqual(Array.from({ length: 32 }, (_, i) => 56 + i));
       const state = () => ({
         versions: sql
           .prepare(

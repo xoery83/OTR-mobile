@@ -1787,3 +1787,13 @@ use `/mcp/operation-approvals/:operation`. Method is a standard HTTP method or O
 The log excludes queries, approval identifiers, credentials and payloads. It does not read the request body.
 This changes no response, correlation assignment, authorization or request admission.
 It supplies future metadata only and cannot attribute historical failed requests.
+
+
+## Trip People management
+
+See [the Person management contract](../backend/sql/person-management/README.md)
+for the ordinary scoped context, rename, removal and immutable operation receipt.
+The outgoing directed invitation reader returns authorized, account-scoped
+recipient-target references and actual expiry/state. It does not return claim
+tokens or recipient contact data. Existing Claim cancellation and linked member
+access operation contracts continue to apply.

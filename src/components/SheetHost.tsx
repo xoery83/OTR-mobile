@@ -10,7 +10,7 @@ import { visual } from "@/ui/visual";
 import { createSheetDrag, createSheetScrollDismissal, type SheetDrag } from "./sheetDrag";
 
 export type SheetHostHeight =
-  | { mode: "content"; measuredHeight?: number }
+  | { mode: "content"; measuredHeight?: number; fitToContent?: boolean }
   | { mode: "immersive" };
 
 const SheetMotionContext = createContext<{
@@ -194,7 +194,9 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
             pointerEvents={measuring || exitPending ? "none" : "auto"}
             style={[
               styles.sheet,
-              contentHeight === undefined ? styles.fill : [styles.content, { height: contentHeight }],
+              contentHeight === undefined ? styles.fill : [
+                height.mode === "content" && !height.fitToContent && styles.content, { height: contentHeight },
+              ],
               (measuring || layoutHeight === 0) && styles.measuring,
               { transform: [{ translateY }] },
             ]}

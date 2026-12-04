@@ -41,6 +41,7 @@ import {
   tripPersonCloudCreateBoundary,
   type TripPersonCloudCreatePort,
 } from "./tripPersonCloudCreateHttp";
+import { tripPersonManagementBoundary } from "./tripPersonManagement";
 import { tripMemberClaimBoundary } from "./tripMemberClaimHttp";
 import type { MemberClaimAuthorityPort } from "./tripMemberClaimAuthority";
 import {
@@ -3048,10 +3049,11 @@ export function createDevBackendHandler({
           (event) => { claimResolution = event; },
         );
       } else if (
-        /^\/v2\/trips\/[^/]+\/directed-invite-recipients$/.test(url.pathname) ||
+        /^\/v2\/trips\/[^/]+\/(?:directed-invite-recipients|directed-invitations)$/.test(url.pathname) ||
         /^\/v1\/account\/directed-invitations(?:\/[^/]+)?$/.test(url.pathname)
       ) {
-        route = url.pathname.startsWith("/v2/trips/") ? "/v2/trips/:tripId/directed-invite-recipients" : "/v1/account/directed-invitations/:inviteId";
+        route = url.pathname.endsWith("/directed-invite-recipients") ? "/v2/trips/:tripId/directed-invite-recipients"
+          : url.pathname.startsWith("/v2/trips/") ? "/v2/trips/:tripId/directed-invitations" : "/v1/account/directed-invitations/:inviteId";
         const actor = await authenticateNormalAccount(request, gateway);
         response = await tripDirectedInviteReadBoundary(request, actor, directedInviteReadPort);
       } else if (
@@ -3060,6 +3062,10 @@ export function createDevBackendHandler({
         route = "/v2/trips/:tripId/member-claim-operations/:resource";
         const actor = await authenticateNormalAccount(request, gateway);
         response = await tripMemberClaimBoundary(request, actor, memberClaimPort);
+      } else if (/^\/v2\/trips\/[^/]+\/people\/[^/]+\/management(?:\/operations\/[^/]+)?$/.test(url.pathname)) {
+        route = "/v2/trips/:tripId/people/:personId/management";
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await tripPersonManagementBoundary(request, actor.id, tripPersonCloudCreatePort?.management);
       } else if (
         !(request.method === "GET" && url.pathname.endsWith("/people")) &&
         /^\/v2\/trips\/[^/]+\/(?:people|person-create-operations\/[^/]+)$/.test(

@@ -1,22 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
-import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { ActionSheetRow, PersonActionSheet } from "./PersonActionSheet";
+import type { PersonPresentation } from "./PersonRow";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import { createUuid } from "@/domain/localId";
-import { UiButton, UiText } from "@/ui/controls";
-import { t } from "@/ui/locale";
+import { UiText } from "@/ui/controls";
+import { UiTextInput } from "@/ui/forms";
+import { readPersonManagementContext, savePersonManagement,
+  type LocalTripPersonManagementContext } from "@/data/repositories/tripPersonManagementRepository";
+import { formatUiDate, t } from "@/ui/locale";
+import { executeOutgoingPersonInvitation, type OutgoingPersonInvite } from "./useOutgoingPersonInvitations";
 import { useUiLocale } from "@/ui/useUiLocale";
 
-type Member = { personId: string; displayName: string };
+
 type MemberAccess = Awaited<ReturnType<typeof readNativeDirectedInvitePorts>>["memberAccess"];
 type Actions = Awaited<ReturnType<MemberAccess["readActions"]>>;
 type Action = Parameters<NonNullable<Actions>["execute"]>[1];
 
-export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
+function invitationDetail(invite: OutgoingPersonInvite) {
+  // ui-foundation-exception: string -- Intl.DateTimeFormat field widths.
+  return formatUiDate(new Date(invite.expiresAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+}
+
+export function TripMemberManagement({ tripId, person, isCurrent, onClose, canManageLinkedMembers, canEditUnlinked, onPeopleChanged, outgoing, cancellation, refreshInvitations, onInvite }: {
   tripId: string;
-  person: Member | null;
+  person: PersonPresentation | null;
+  canManageLinkedMembers?: boolean;
+  canEditUnlinked?: boolean;
+  onPeopleChanged?(): void;
+  outgoing?: OutgoingPersonInvite[];
+  cancellation?: Pick<OutgoingPersonInvite, "inviteId" | "personId">;
+  refreshInvitations?(): Promise<void>;
+  onInvite?(): void;
   isCurrent(): boolean;
   onClose(): void;
 }) {
@@ -27,7 +44,13 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
   const [actions, setActions] = useState<Actions | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [editor, setEditor] = useState<string | null>(null);
+  const [personChangeFailed, setPersonChangeFailed] = useState(false);
+  const [personManagement, setPersonManagement] = useState<LocalTripPersonManagementContext | null>(null);
   const [message, setMessage] = useState<{ awaitingReceipt: boolean } | null>(null);
+  const linked = Boolean(person?.connection === "CONNECTED" && !person.localState && !person.isCurrentActor && canManageLinkedMembers);
+  const unlinked = Boolean(person?.connection === "NOT_CONNECTED" && !person.localState &&
+    !person.isCurrentActor && canEditUnlinked);
   const current = () => active.current && generation === getAccountGeneration() && isCurrent();
   async function portsAndContext() {
     const { account, memberAccess } = await readNativeDirectedInvitePorts();
@@ -40,6 +63,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
     return () => { active.current = false; };
   }, []);
   useEffect(() => {
+    if (person && !linked) return;
     let listening = true;
     void (async () => {
       try {
@@ -58,7 +82,61 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
     return () => { listening = false; };
     // Only a new target opens a new qualification read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [person?.personId]);
+  }, [person?.personId, linked]);
+
+  useEffect(() => {
+    if (!unlinked || !person) return;
+    let listening = true;
+    void readPersonManagementContext(tripId, person.personId)
+      .then(value => { if (listening && current()) setPersonManagement(value); })
+      .catch(() => undefined);
+    return () => { listening = false; };
+    // This action sheet is keyed by the owning scope and selected person.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlinked, person?.personId, tripId]);
+
+  async function savePerson(input: { command: "RENAME"; displayName: string } | { command: "REMOVE" }) {
+    if (running.current || !current() || !unlinked || !personManagement ||
+        (input.command === "REMOVE" && !personManagement.canRemove)) return;
+    running.current = true;
+    setBusy(true);
+    setPersonChangeFailed(false);
+    try {
+      await savePersonManagement(personManagement, input);
+      if (!current()) return;
+      onPeopleChanged?.();
+      onClose();
+    } catch {
+      if (current()) setPersonChangeFailed(true);
+    } finally {
+      running.current = false;
+      if (current()) setBusy(false);
+    }
+  }
+
+  async function changeInvitation(target: Pick<OutgoingPersonInvite, "inviteId" | "personId">,
+    action: "SHARE" | "CANCEL") {
+    if (running.current || !current() || target.personId !== person?.personId) return;
+    running.current = true;
+    setBusy(true);
+    setPersonChangeFailed(false);
+    try {
+      await executeOutgoingPersonInvitation(tripId, target, action, current);
+      if (!current()) return;
+      if (action === "CANCEL") {
+        await refreshInvitations?.();
+        if (current()) onClose();
+      }
+    } catch {
+      if (current()) {
+        setPersonChangeFailed(true);
+        if (action === "CANCEL") void refreshInvitations?.();
+      }
+    } finally {
+      running.current = false;
+      if (current()) setBusy(false);
+    }
+  }
 
   function permitted(action: Action) {
     if (action === "REMOVE") return actions?.canRemove;
@@ -66,7 +144,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
     return actions?.canDemoteOrganizer;
   }
   async function change(action?: Action) {
-    if (running.current || !current() || (action && (!person || pending || !permitted(action)))) return;
+    if (running.current || !current() || (action && (!person || !linked || pending || !permitted(action)))) return;
     running.current = true;
     setBusy(true);
     setMessage(null);
@@ -86,7 +164,10 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
       await memberAccess.archive(context, receipt.operationId);
       if (!current()) return;
       setPending(false);
-      if (accepted) onClose();
+      if (accepted) {
+        onPeopleChanged?.();
+        onClose();
+      }
       else {
         setActions(null);
         setMessage({ awaitingReceipt: false });
@@ -113,35 +194,93 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose }: {
   if (generation !== getAccountGeneration()) return null;
   const notice = message?.awaitingReceipt ? t("people.checkingMemberChange") : t("people.managementFailed");
   const recovery = pending ? (
-    <UiButton variant="secondary" label={t("people.checkMemberChange")}
+    <ActionSheetRow icon="arrow.clockwise" label={t("people.checkMemberChange")}
       disabled={busy} onPress={() => void change()} />
   ) : null;
   if (!person) return recovery ? <>
     {message ? <UiText accessibilityRole="alert">{notice}</UiText> : null}
     {recovery}
   </> : null;
+  const invitations = !person.isCurrentActor && !person.localState && person.connection === "NOT_CONNECTED"
+    ? (outgoing ?? []).filter(invite => invite.status === "PENDING") : [];
+  const actionsByInvite = invitations.map(invite => ({
+    invite, detail: invitations.length > 1 ? invitationDetail(invite) : undefined,
+  }));
+  const identifiableInvites = actionsByInvite.filter(item =>
+    actionsByInvite.every(other => other === item || other.detail !== item.detail));
   return (
-    <SheetActionOverlay title={t("people.manageMember")} busy={busy} onClose={onClose}>
-      <UiText>{person.displayName}</UiText>
+    <PersonActionSheet person={person} busy={busy} onClose={onClose}>
+      {personChangeFailed ? <UiText accessibilityRole="alert">{t("people.personChangeFailed")}</UiText> : null}
+      {editor !== null ? <>
+        <UiTextInput value={editor} onChangeText={setEditor} maxLength={256} editable={!busy}
+          accessibilityLabel={t("people.editPerson")} autoFocus />
+        <ActionSheetRow icon="checkmark" label={t("ui.save")}
+          disabled={busy || !editor.trim() || editor.trim() === personManagement?.displayName}
+          onPress={() => void savePerson({ command: "RENAME", displayName: editor.trim() })} />
+        <ActionSheetRow icon="xmark" label={t("common.cancel")} disabled={busy}
+          onPress={() => { setEditor(null); setPersonChangeFailed(false); }} />
+      </> : <>
+      {onInvite && !person.isCurrentActor && !person.localState && person.connection === "NOT_CONNECTED" &&
+          !invitations.length ? (
+        <ActionSheetRow icon="person.badge.plus"
+          label={t(person.invitation === "EXPIRED" ? "people.inviteAgain" : "people.inviteToTrip")} disabled={busy}
+          onPress={() => { if (current()) onInvite(); }} />
+      ) : null}
+      {identifiableInvites.map(({ invite, detail }) => (
+        <ActionSheetRow key={invite.inviteId} icon="square.and.arrow.up"
+          label={t("people.shareInvitation")} detail={detail} disabled={busy}
+          onPress={() => void changeInvitation(invite, "SHARE")} />
+      ))}
+      {identifiableInvites.length < invitations.length ? (
+        <UiText>{t("people.matchingInvitations")}</UiText>
+      ) : null}
       {message ? <UiText accessibilityRole="alert">{notice}</UiText> : null}
       {recovery}
-      {!pending && actions === undefined ? <UiText>{t("common.loading")}</UiText> : null}
-      {!pending && actions === null && !message ? <UiText>{t("people.managementUnavailable")}</UiText> : null}
-      {!pending && actions?.canAppointOrganizer ? (
-        <UiButton label={t("people.appointOrganizer")} disabled={busy}
+      {linked && !pending && actions === undefined ? <UiText>{t("common.loading")}</UiText> : null}
+      {linked && !pending && actions === null && !message ? <UiText>{t("people.managementUnavailable")}</UiText> : null}
+      {linked && !pending && actions?.canAppointOrganizer ? (
+        <ActionSheetRow icon="checkmark.shield" label={t("people.appointOrganizer")} disabled={busy}
           onPress={() => void change("APPOINT_ORGANIZER")} />
       ) : null}
-      {!pending && actions?.canDemoteOrganizer ? (
-        <UiButton variant="secondary" label={t("people.demoteOrganizer")} disabled={busy}
+      {linked && !pending && actions?.canDemoteOrganizer ? (
+        <ActionSheetRow icon="person" label={t("people.demoteOrganizer")} disabled={busy}
           onPress={() => void change("DEMOTE_ORGANIZER")} />
       ) : null}
-      {!pending && actions?.canRemove ? (
-        <UiButton variant="destructive" label={t("people.removeMember")} disabled={busy}
-          onPress={() => Alert.alert(t("people.removeMember"), t("people.removeMemberHelp", { name: person.displayName }), [
+      {unlinked && personManagement ? (
+        <ActionSheetRow icon="pencil" label={t("people.editPerson")} disabled={busy}
+          onPress={() => { if (current()) setEditor(personManagement.displayName); }} />
+      ) : null}
+      {unlinked && personManagement?.canRemove ? (
+        <ActionSheetRow icon="trash" destructive label={t("people.deletePerson")} disabled={busy}
+          onPress={() => Alert.alert(t("people.deletePerson"), t(invitations.length ? "people.deletePersonWithInviteHelp" : "people.deletePersonHelp", {
+            name: person.displayName || t("common.traveller"),
+          }), [
+            { text: t("common.cancel"), style: "cancel" },
+            { text: t("people.deletePerson"), style: "destructive", onPress: () => void savePerson({ command: "REMOVE" }) },
+          ])} />
+      ) : null}
+      {unlinked && personManagement && !personManagement.canRemove ? (
+        <UiText>{t("people.personRemovalProtected")}</UiText>
+      ) : null}
+      {cancellation ? (
+        <ActionSheetRow icon="arrow.clockwise" label={t("people.checkInvitationChange")} disabled={busy}
+          onPress={() => void changeInvitation(cancellation, "CANCEL")} />
+      ) : identifiableInvites.filter(({ invite }) => invite.canCancel).map(({ invite, detail }) => (
+        <ActionSheetRow key={invite.inviteId} icon="xmark.circle" destructive
+          label={t("people.cancelInvitation")} disabled={busy}
+          detail={detail}
+          onPress={() => void changeInvitation(invite, "CANCEL")} />
+      ))}
+      {linked && !pending && actions?.canRemove ? (
+        <ActionSheetRow icon="person.badge.minus" destructive label={t("people.removeMember")} disabled={busy}
+          onPress={() => Alert.alert(t("people.removeMember"), t("people.removeMemberHelp", {
+            name: person.displayName || t("common.traveller"),
+          }), [
             { text: t("common.cancel"), style: "cancel" },
             { text: t("people.removeMember"), style: "destructive", onPress: () => void change("REMOVE") },
           ])} />
       ) : null}
-    </SheetActionOverlay>
+      </>}
+    </PersonActionSheet>
   );
 }

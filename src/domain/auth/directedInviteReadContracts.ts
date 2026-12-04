@@ -53,3 +53,24 @@ export const directedIncomingInvitationsSchema = z
     )
       ctx.addIssue({ code: "custom" });
   });
+
+export const directedOutgoingInvitationsSchema = z.strictObject({
+  version: z.literal(1),
+  accountId: coreUuid,
+  tripId: coreUuid,
+  observedAt: z.iso.datetime({ offset: true }),
+  invitations: z.array(z.strictObject({
+    inviteId: coreUuid,
+    personId: coreUuid,
+    status: z.enum(["PENDING", "CLAIMED", "REVOKED", "EXPIRED"]),
+    expiresAt: z.iso.datetime({ offset: true }),
+    canCancel: z.boolean(),
+  })).max(100),
+}).superRefine((value, ctx) => {
+  const seen = new Set<string>();
+  for (const invite of value.invitations) {
+    if (seen.has(invite.inviteId) || (invite.canCancel && invite.status !== "PENDING"))
+      ctx.addIssue({ code: "custom" });
+    seen.add(invite.inviteId);
+  }
+});

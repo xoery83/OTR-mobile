@@ -17,7 +17,10 @@ import {
   type PersonCloudCreateCommandReceipt,
 } from "../../src/domain/trip/tripPersonCloudCreate";
 
+import type { TripPersonManagementPort } from "./tripPersonManagement";
+
 export type TripPersonCloudCreatePort = {
+  management?: TripPersonManagementPort;
   existingOwnerV2?: true;
   additive?: {
     available(): Promise<boolean>;

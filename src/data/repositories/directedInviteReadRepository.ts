@@ -4,6 +4,7 @@ import {
   directedInviteRecipientsSchema,
   directedIncomingInvitationsSchema,
   directedInvitationDetailSchema,
+  directedOutgoingInvitationsSchema,
 } from "@/data/api/directedInviteReadContracts";
 import {
   assertAccountRequestContext,
@@ -61,6 +62,20 @@ export function createDirectedInviteReadRepository(
       await assertAccountRequestContext(context, account);
       if (result.accountId !== context.accountId || result.tripId !== context.tripId)
         throw Error("DIRECTED_INVITE_RECIPIENT_SCOPE_MISMATCH");
+      return result;
+    },
+    async outgoing(input: AccountRequestContext) {
+      const context = Object.freeze({ ...input });
+      coreUuid.parse(context.accountId);
+      coreUuid.parse(context.tripId);
+      await assertAccountRequestContext(context, account);
+      const result = await client(context).get(
+        `/v2/trips/${context.tripId}/directed-invitations`,
+        directedOutgoingInvitationsSchema,
+      );
+      await assertAccountRequestContext(context, account);
+      if (result.accountId !== context.accountId || result.tripId !== context.tripId)
+        throw Error("DIRECTED_OUTGOING_INVITATIONS_SCOPE_MISMATCH");
       return result;
     },
     async invitation(input: AccountScope, inviteId: string) {
