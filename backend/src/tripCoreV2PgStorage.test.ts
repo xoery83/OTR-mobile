@@ -52,12 +52,13 @@ function fixture(
     retire,
     async query(sql, parameters = []) {
       queries.push({ sql, params: parameters });
-      if (sql.includes("session_user AS"))
-        return { rows: [{ principal, role: principal, allowed: true }] };
       if (sql.includes("trip_core_lock_actor_scope"))
         return {
           rows: [
             {
+              principal,
+              role: principal,
+              allowed: true,
               actor: {
                 accountId: actor,
                 tripId: trip,
@@ -69,6 +70,8 @@ function fixture(
             },
           ],
         };
+      if (sql.includes("session_user AS"))
+        return { rows: [{ principal, role: principal }] };
       if (sql.includes("trip_core_finite_scope_allowed"))
         return { rows: [{ allowed: true }] };
       if (sql.includes("SELECT runtime_enabled"))
@@ -149,26 +152,23 @@ it("rejects the wrong Gateway before exposing the transaction callback", async (
   expect(f.queries.some(({ sql }) => sql.includes("trip_import_scope_lock"))).toBe(false);
   expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
 });
-it("binds the same Actor and Trip to both locks in one command round trip between scope and operation checks", async () => {
+it("binds scope and takes both ordered locks in one round trip before checking the operation", async () => {
   const f = fixture();
   const scope = commandScope();
   await f.storage.withLockedCommand(scope, async (tx) => {
     expect(tx.actor).toMatchObject({ accountId: actor, tripId: trip });
   });
-  const locks = f.queries.filter(({ sql }) =>
-    sql.includes("trip_import_scope_lock") || sql.includes("trip_core_lock_actor_scope"),
-  );
-  expect(locks).toHaveLength(1);
-  expect(locks[0].sql).toMatch(/WITH source_scope AS MATERIALIZED \(\s*SELECT public\.trip_import_scope_lock\(\$1::uuid,\$2::uuid\)\s*\)\s*SELECT public\.trip_core_lock_actor_scope\(\$1::uuid,\$2::uuid\) AS actor FROM source_scope/);
-  expect(locks[0].params).toEqual([actor, trip]);
   const scopes = f.queries.filter(({ sql }) => sql.includes("trip_core_finite_scope_allowed"));
   expect(scopes).toHaveLength(2);
+  const [initial, final] = scopes;
+  expect(initial.sql).toMatch(/checked AS MATERIALIZED[\s\S]+source_scope AS MATERIALIZED[\s\S]+trip_import_scope_lock[\s\S]+FROM checked WHERE allowed IS TRUE[\s\S]+CASE WHEN source_scope.bound_actor IS NOT NULL[\s\S]+trip_core_lock_actor_scope/);
+  expect(initial.params).toEqual([actor, trip, scope.operationId, null]);
+  expect(final.sql).not.toContain("trip_core_lock_actor_scope");
   const operation = f.queries.find(({ params }) =>
     params?.[0] === `otr-core2-operation:${actor}:${scope.operationId}`,
   )!;
-  expect(f.queries.indexOf(scopes[0])).toBeLessThan(f.queries.indexOf(locks[0]));
-  expect(f.queries.indexOf(locks[0])).toBeLessThan(f.queries.indexOf(operation));
-  expect(f.queries.indexOf(operation)).toBeLessThan(f.queries.indexOf(scopes[1]));
+  expect(f.queries.indexOf(initial)).toBeLessThan(f.queries.indexOf(operation));
+  expect(f.queries.indexOf(operation)).toBeLessThan(f.queries.indexOf(final));
   expect(f.queries.at(-1)?.sql).toBe("COMMIT");
 });
 it("rolls back when the owning Actor scope rejects after the Source lock", async () => {
@@ -409,7 +409,7 @@ it("checks dedicated principal and rolls back before any foreign actor/table acc
     executeCoreCommandV2(f.storage, actor, trip, command(), hash),
   ).rejects.toThrow("CORE_PRINCIPAL_UNAVAILABLE");
   expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
-  expect(f.queries.some((q) => q.sql.includes("trip_core_lock_actor_scope"))).toBe(false);
+  expect(f.queries.some((q) => q.sql.includes("pg_advisory_xact_lock") || q.sql.includes("SELECT id,body"))).toBe(false);
 });
 it("keeps fresh closed writes unavailable without an invented receipt or root mutation", async () => {
   const f = fixture();
@@ -478,8 +478,8 @@ it("scope expiry after receipt lookup rolls back current replay without deleting
     query = f.lease.query;
   let checks = 0;
   f.lease.query = (sql, params) =>
-    sql.includes("trip_core_finite_scope_allowed")
-      ? Promise.resolve({ rows: [{ principal: "otr_trip_core_v2_gateway", role: "otr_trip_core_v2_gateway", allowed: ++checks === 1 }] })
+    sql.includes("trip_core_finite_scope_allowed") && ++checks === 2
+      ? Promise.resolve({ rows: [{ allowed: false }] })
       : query(sql, params);
   await expect(
     f.storage.withLockedCommand(
@@ -546,6 +546,9 @@ it.each(
         return {
           rows: [
             {
+              principal: "otr_trip_core_v2_gateway",
+              role: "otr_trip_core_v2_gateway",
+              allowed: true,
               actor: {
                 accountId: actor,
                 tripId: trip,
