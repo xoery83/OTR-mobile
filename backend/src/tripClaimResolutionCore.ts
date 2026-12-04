@@ -85,8 +85,10 @@ export function createClaimResolutionCore(
     const raw = await owningEffects.source(tx, scope, input);
     if (!raw) return null;
     const fact = sourceFact.parse(raw);
-    if (Date.parse(fact.expiresAt) <= Date.parse(await tx.now())) return null;
-    return { fingerprint: fact.fingerprint, value: pendingClaimPreviewSchema.parse({ ...input, tripId: scope.tripId,
+    const checkedAt = await tx.now();
+    if (!Number.isFinite(Date.parse(checkedAt))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
+    if (Date.parse(fact.expiresAt) <= Date.parse(checkedAt)) return null;
+    return { checkedAt, fingerprint: fact.fingerprint, value: pendingClaimPreviewSchema.parse({ ...input, tripId: scope.tripId,
       claimantAccountId: scope.actorAccountId, proposedAccess: fact.access, expiresAt: fact.expiresAt,
       previewDigest: digest("otr-claim-preview-v1", { scope, input, fact }) }) };
   };
@@ -107,13 +109,13 @@ export function createClaimResolutionCore(
       let row = await tx.request(command.requestId);
       const revocationSource = row ? structuredClone(row) : null;
       const before = row?.snapshot.revision ?? null;
-      const now = await tx.now();
-      if (!Number.isFinite(Date.parse(now))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
+      let acceptedAt: string;
       if (command.kind === "SUBMIT_PENDING_CLAIM") {
         if (row) return { status: "CONFLICT" as const, currentRevision: await canRead(tx, scope, row) ? before : null };
         const p = await preview(tx, scope, { requestId: command.requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId });
         if (!p) return { status: "DENIED" as const };
         if (p.value.previewDigest !== command.expectedPreviewDigest) return { status: "CONFLICT" as const, currentRevision: null };
+        acceptedAt = p.checkedAt;
         const snapshot: Snapshot = {
           requestId: command.requestId, tripId: scope.tripId, claimantAccountId: scope.actorAccountId,
           originalPersonId: command.requestedPersonId, revision: 1, state: "PENDING_REVIEW",
@@ -127,6 +129,8 @@ export function createClaimResolutionCore(
         snapshot.consent.proposalDigest = snapshot.proposalDigest;
         row = { inviteId: command.inviteId, sourceFingerprint: p.fingerprint, snapshot };
       } else {
+        acceptedAt = await tx.now();
+        if (!Number.isFinite(Date.parse(acceptedAt))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
         if (!row) return { status: "DENIED" as const };
         // Trip is already locked: reuse one current resolver result for this decision.
         const mayResolve = command.kind === "RESOLVE_CLAIM_REQUEST" ? await tx.resolver() : false;
@@ -134,7 +138,7 @@ export function createClaimResolutionCore(
           return { status: "DENIED" as const };
         if (before !== command.expectedRevision) return { status: "CONFLICT" as const, currentRevision: before };
         const s = row.snapshot;
-        if (terminal(s) || Date.parse(s.expiresAt) <= Date.parse(now)) return { status: "DENIED" as const };
+        if (terminal(s) || Date.parse(s.expiresAt) <= Date.parse(acceptedAt)) return { status: "DENIED" as const };
         if (command.kind === "RESOLVE_CLAIM_REQUEST") {
           const decision = command.decision;
           if (decision.kind === "REJECT") s.state = "REJECTED";
@@ -185,7 +189,7 @@ export function createClaimResolutionCore(
       const receipt = claimResolutionReceiptSchema.parse({ receiptVersion: 2, operationId: command.operationId,
         actorAccountId: scope.actorAccountId, tripId: scope.tripId, requestId: command.requestId,
         intentDigest, commandKind: command.kind, beforeRevision: before, afterRevision: row.snapshot.revision,
-        outcome: row.snapshot.state, acceptedAt: now, effects: { linkedPersonId, personCreateReceipt, provisionalRevocation } });
+        outcome: row.snapshot.state, acceptedAt, effects: { linkedPersonId, personCreateReceipt, provisionalRevocation } });
       await tx.saveRequest(row, before, command.operationId);
       if (command.kind === "SUBMIT_PENDING_CLAIM" && owningEffects.issueProvisional) {
         row.snapshot.provisionalGrant = await owningEffects.issueProvisional(tx, scope, row, command.operationId);
