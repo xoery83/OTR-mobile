@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   actions: [] as any[],
   input: null as any,
   list: null as any,
-  onFocus: undefined as undefined | (() => void),
+  onFocus: undefined as undefined | (() => void | (() => void)),
   focused: true,
   scroll: vi.fn(),
   offline: false,
@@ -88,7 +88,7 @@ vi.mock("@/data/repositories/searchRecentRepository", () => ({
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => state.params,
   useNavigation: () => ({ isFocused: () => state.focused }),
-  useFocusEffect: (effect: () => void) => { state.onFocus = effect; },
+  useFocusEffect: (effect: () => void | (() => void)) => { state.onFocus = effect; },
   router: { push: state.push },
   Stack: { Screen: () => null },
 }));
@@ -487,3 +487,141 @@ it("an old periodic permission check cannot clear a newer query after an async f
   expect(state.actions.find((p) => p.label === "All (1)")).toBeDefined();
   dispose();
 });
+
+it.each([
+  "initial resolution positive",
+  "initial resolution unavailable",
+  "waiting for the replacement",
+  "deleted",
+  "family changed",
+  "different account",
+  "fresh proof denied",
+  "query changed",
+  "category changed",
+  "blurred and refocused",
+])("uses only a fresh exact-row resolution after a periodic P3 refresh: %s", async (change) => {
+  const selected = { ...result, family: "P3" };
+  const resolved = { kind: "ITEM_DETAIL_ROUTE", family: "P3", itemId: "item", tripId: "trip" };
+  state.reader.page.mockResolvedValue({ ...page, results: [selected] });
+  let finish!: (value: unknown) => void;
+  state.reader.resolve.mockReset()
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValue(change === "fresh proof denied" ? null : resolved);
+  await query();
+  const loseFocus = state.onFocus?.();
+  const stopPoll = state.effects[2]() as unknown as () => void;
+  const nextScope = change === "different account" ? { ...scope, accountId: "other" } : scope;
+  const nextProof = { ...proof, scope: nextScope, inventory: "new-inventory" };
+  const nextRow = { ...selected, title: "Museum stay", family: change === "family changed" ? "P6" : "P3" };
+  const nextPage = { ...page, scope: nextScope, inventory: nextProof.inventory,
+    results: change === "deleted" ? [] : [nextRow], proofs: [nextProof] };
+  let finishPage: ((value: unknown) => void) | undefined;
+  if (change === "waiting for the replacement")
+    state.reader.page.mockReturnValueOnce(new Promise((resolve) => { finishPage = resolve; }));
+  else state.reader.page.mockResolvedValueOnce(nextPage);
+
+  state.actions.find((p) => p.label === "Museum").onPress();
+  state.reader.validate.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  if (change === "query changed") state.input.onChangeText("Changed");
+  if (change === "category changed") {
+    render();
+    state.actions.find((p) => p.label === "Itinerary (1)").onPress();
+  }
+  if (change === "blurred and refocused") {
+    state.focused = false;
+    if (typeof loseFocus === "function") loseFocus();
+    state.focused = true;
+  }
+  finish(change === "initial resolution unavailable" ? null : resolved);
+  await vi.advanceTimersByTimeAsync(0);
+  if (finishPage) {
+    expect(state.push).not.toHaveBeenCalled();
+    finishPage(nextPage);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  const shouldOpen = change.startsWith("initial resolution") || change === "waiting for the replacement";
+  expect(state.reader.resolve.mock.calls).toEqual([
+    [selected, proof],
+    ...(shouldOpen || change === "fresh proof denied" ? [[nextRow, nextProof]] : []),
+  ]);
+  expect(state.push.mock.calls).toEqual(shouldOpen ? [[{
+    pathname: "/p3-detail", params: { tripId: "trip", itemId: "item" },
+  }]] : []);
+  stopPoll();
+});
+
+it("a second refresh during fresh P3 resolution does not re-open from a third page", async () => {
+  const selected = { ...result, family: "P3" };
+  state.reader.page.mockResolvedValue({ ...page, results: [selected] });
+  let finishFirst!: (value: unknown) => void;
+  let finishSecond!: (value: unknown) => void;
+  state.reader.resolve.mockReset()
+    .mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }))
+    .mockReturnValueOnce(new Promise((resolve) => { finishSecond = resolve; }));
+  const resolved = { kind: "ITEM_DETAIL_ROUTE", family: "P3", itemId: "item", tripId: "trip" };
+  await query();
+  const stopPoll = state.effects[2]() as unknown as () => void;
+  state.actions.find((p) => p.label === "Museum").onPress();
+  state.reader.validate.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  finishFirst(resolved);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state.reader.resolve).toHaveBeenCalledTimes(2);
+  state.reader.validate.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(2000);
+  finishSecond(resolved);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state.reader.resolve).toHaveBeenCalledTimes(2);
+  expect(state.push).not.toHaveBeenCalled();
+  stopPoll();
+});
+
+it.each([false, true])(
+  "waits for an existing passive check when the tapped P3 proof resolves unavailable first: %s",
+  async (stillValid) => {
+    const selected = { ...result, family: "P3" };
+    const nextRow = { ...selected, title: "Museum stay" };
+    const nextProof = { ...proof, inventory: "new-inventory" };
+    const nextPage = {
+      ...page, inventory: nextProof.inventory, results: [nextRow], proofs: [nextProof],
+    };
+    const resolved = {
+      kind: "ITEM_DETAIL_ROUTE", family: "P3", itemId: "item", tripId: "trip",
+    };
+    state.reader.page.mockResolvedValue({ ...page, results: [selected] });
+    let finishResolve!: (value: unknown) => void;
+    let finishValidate!: (value: boolean) => void;
+    state.reader.resolve.mockReset()
+      .mockReturnValueOnce(new Promise((resolve) => { finishResolve = resolve; }))
+      .mockResolvedValueOnce(resolved);
+    await query();
+    const stopPoll = state.effects[2]() as unknown as () => void;
+    try {
+      if (!stillValid) state.reader.page.mockResolvedValueOnce(nextPage);
+      state.reader.validate.mockReturnValueOnce(
+        new Promise((resolve) => { finishValidate = resolve; }),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(finishValidate).toBeDefined();
+      state.actions.find((p) => p.label === "Museum").onPress();
+      finishResolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.reader.page).toHaveBeenCalledTimes(1);
+      expect(state.push).not.toHaveBeenCalled();
+
+      finishValidate(stillValid);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(state.reader.page).toHaveBeenCalledTimes(stillValid ? 1 : 2);
+      expect(state.reader.resolve.mock.calls).toEqual(
+        stillValid ? [[selected, proof]] : [[selected, proof], [nextRow, nextProof]],
+      );
+      expect(state.push.mock.calls).toEqual(stillValid ? [] : [[{
+        pathname: "/p3-detail", params: { tripId: "trip", itemId: "item" },
+      }]]);
+      if (stillValid) expect(render()).toContain("Search is unavailable.");
+    } finally {
+      stopPoll();
+    }
+  },
+);
