@@ -82,7 +82,12 @@ it("observes only linked Actor and epoch/access metadata inside the owning trans
     coreAccessRevision: 4,
   });
   expect(Object.isFrozen(result)).toBe(true);
-  expect(queries[0]).toBe("BEGIN ISOLATION LEVEL READ COMMITTED");
+  expect(queries[0]?.split("; ")).toEqual([
+    "BEGIN ISOLATION LEVEL READ COMMITTED",
+    "SET LOCAL statement_timeout='5000ms'",
+    "SET LOCAL lock_timeout='1000ms'",
+    "SET LOCAL TIME ZONE 'UTC'",
+  ]);
   expect(queries.at(-1)).toBe("COMMIT");
   const actorIndex = queries.findIndex((q) => q.includes("trip_core_lock_actor_scope")),
     stateIndex = queries.findIndex((q) => q.includes("FROM public.trip_core_read_state"));
@@ -93,10 +98,12 @@ it("observes only linked Actor and epoch/access metadata inside the owning trans
   expect(f.query).toHaveBeenCalledWith(
     expect.stringContaining("trip_core_lock_actor_scope"),
     [f.user.id, f.tripId],
+    undefined,
   );
   expect(f.query).toHaveBeenCalledWith(
     expect.stringContaining("FROM public.trip_core_read_state"),
     [f.tripId],
+    undefined,
   );
   expect(
     queries.filter((q) => q.includes("trip_core_finite_scope_allowed")),

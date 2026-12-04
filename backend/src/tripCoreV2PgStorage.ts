@@ -57,6 +57,7 @@ export type CorePgLease = {
   verifiedSourceSession?: true;
   retire(): void;
   query(sql: string, parameters?: readonly unknown[], timingStep?: CorePgStep): Promise<{ rows: CoreRow[] }>;
+  queryTransactionSetup?(sql: string): Promise<{ rows: CoreRow[] }>;
 };
 export type CorePgConnection = {
   withLease<T>(work: (lease: CorePgLease) => Promise<T>): Promise<T>;
@@ -319,15 +320,16 @@ async function persist(lease: CorePgLease, before: CoreGraph, mutation: CoreMuta
     }
   }
 }
-async function assertCorePgPrincipal(lease: CorePgLease) {
-  const identity = (
-    await lease.query("SELECT session_user AS principal,current_user AS role", [], "transaction_principal")
-  ).rows[0];
+const corePgPrincipalQuery = "SELECT session_user AS principal,current_user AS role";
+function requireCorePgPrincipal(identity: CoreRow | undefined) {
   if (
     identity?.principal !== "otr_trip_core_v2_gateway" ||
     identity.role !== "otr_trip_core_v2_gateway"
   )
     throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
+}
+async function assertCorePgPrincipal(lease: CorePgLease) {
+  requireCorePgPrincipal((await lease.query(corePgPrincipalQuery, [], "transaction_principal")).rows[0]);
 }
 
 export type CorePgTransactionContext = Readonly<{
@@ -439,12 +441,14 @@ export function withCorePgStorageTransaction<T>(
     try {
       // A later SET may fail after BEGIN has reached PostgreSQL.
       began = true;
-      await lease.query(
-        "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'",
-        [],
-        "transaction_begin",
-      );
-      await assertCorePgPrincipal(lease);
+      const setup = "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'";
+      if (lease.queryTransactionSetup) {
+        const result = await lease.queryTransactionSetup(setup + "; " + corePgPrincipalQuery);
+        requireCorePgPrincipal(result.rows[0]);
+      } else {
+        await lease.query(setup, [], "transaction_begin");
+        await assertCorePgPrincipal(lease);
+      }
       const result = await work(Object.freeze({ storage, lease: scopedLease }));
       if (state.busy || state.queries) throw Error("CORE_TRANSACTION_WORK_PENDING");
       if (state.failure) throw state.failure.cause;
