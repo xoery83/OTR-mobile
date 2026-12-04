@@ -25,10 +25,78 @@ import {
 } from "./universalV3Activity";
 export type V3ActivityProgress = ReturnType<typeof projectUniversalV3Activity> & {
   resultCount?: number;
+  candidateCount?: number;
+  reviewableCount?: number;
   failedCount?: number;
   updatedAt?: string;
   unavailable?: boolean;
 };
+
+// Reuse observations from the owning Activity screen. A widget never starts its own fetch.
+type ActivityCandidates = Parameters<typeof readRetainedUniversalV3Results>[1];
+const recentActivity = new Map<string, {
+  accountId: string;
+  tripId: string;
+  jobId: string;
+  progress: V3ActivityProgress;
+  candidates: ActivityCandidates;
+}>();
+let activityGeneration: number | undefined;
+const activityListeners = new Set<(scope: { accountId: string; tripId: string; generation: number }) => void>();
+function activityKey(job: CaptureJobReadModel) {
+  return JSON.stringify([
+    job.batch.accountId,
+    job.batch.context.tripPrior?.id ?? job.assignedTripId,
+    job.batch.batchId,
+  ]);
+}
+export function retainedImportActivity(job: CaptureJobReadModel, generation: number) {
+  return generation === activityGeneration && generation === getAccountGeneration()
+    ? recentActivity.get(activityKey(job))
+    : undefined;
+}
+export function retainedActionableImportJobs(accountId: string, tripId: string, generation: number) {
+  if (generation !== activityGeneration || generation !== getAccountGeneration()) return [];
+  return [...recentActivity.values()].reverse().filter(entry =>
+    entry.accountId === accountId && entry.tripId === tripId &&
+    (entry.progress.state === "attention" || entry.progress.state === "confirmation"),
+  ).slice(0, 6).map(entry => entry.jobId);
+}
+export function subscribeRetainedImportActivity(listener: (scope: {
+  accountId: string;
+  tripId: string;
+  generation: number;
+}) => void) {
+  activityListeners.add(listener);
+  return () => { activityListeners.delete(listener); };
+}
+function observeImportActivity(job: CaptureJobReadModel, progress: V3ActivityProgress, candidates: ActivityCandidates) {
+  const generation = getAccountGeneration();
+  const tripId = job.batch.context.tripPrior?.id ?? job.assignedTripId;
+  if (!tripId) return;
+  if (activityGeneration !== generation) {
+    recentActivity.clear();
+    activityGeneration = generation;
+  }
+  const key = activityKey(job);
+  const old = recentActivity.get(key);
+  if (progress.state === "checking" && old) return;
+  if (JSON.stringify(progress) === JSON.stringify(old?.progress) &&
+      JSON.stringify(candidates) === JSON.stringify(old?.candidates)) return;
+  recentActivity.delete(key);
+  recentActivity.set(key, { accountId: job.batch.accountId, tripId, jobId: job.batch.jobId, progress, candidates });
+  if (recentActivity.size > 100) {
+    const older = recentActivity.keys().next().value;
+    if (older !== undefined) recentActivity.delete(older);
+  }
+  for (const listener of activityListeners) {
+    try {
+      listener({ accountId: job.batch.accountId, tripId, generation });
+    } catch {
+      // A secondary surface cannot interrupt the owning Activity read.
+    }
+  }
+}
 
 // Read-only V3 history. Never use the V2 context endpoint for a V3 Batch.
 export async function readV3Activities(
@@ -65,7 +133,11 @@ export async function readV3Activities(
       const state = await dependencies.execution(context, job);
       if (!current()) break;
       if (state === undefined) continue;
-      dependencies.onObservation(job.batch.batchId, projectUniversalV3Activity(state));
+      dependencies.onObservation(job.batch.batchId, {
+        ...projectUniversalV3Activity(state),
+        ...(state?.state === "REVIEW_READY" && state.candidates.length
+          ? { candidateCount: state.candidates.length } : {}),
+      });
       if (state?.state === "REVIEW_READY" && state.candidates.length)
         ready.push({ job, context, state });
     } catch {
@@ -84,7 +156,9 @@ export async function readV3Activities(
     try {
       const saves = await dependencies.saves(job, state);
       if (current())
-        dependencies.onObservation(job.batch.batchId, projectUniversalV3Activity(state, saves));
+        dependencies.onObservation(job.batch.batchId, {
+          ...projectUniversalV3Activity(state, saves), candidateCount: state.candidates.length,
+        });
     } catch {
       if (current())
         dependencies.onObservation(job.batch.batchId, {
@@ -195,6 +269,8 @@ export async function readDefaultUniversalActivities(
   if (onV3Observation) {
     const legacyIds = new Set<string>();
     const resultFacts = new Map<string, V3ActivityProgress>();
+    const verificationCandidates = new Map<string, ActivityCandidates>();
+    const jobsByBatch = new Map(jobs.map((job) => [job.batch.batchId, job]));
     await readV3Activities(jobs, {
       getAccountId: requireActiveUserId,
       isCurrent,
@@ -234,6 +310,8 @@ export async function readDefaultUniversalActivities(
               retainedLocal.observations[candidate.candidateId] === "VERIFIED",
           )
         ) {
+          verificationCandidates.set(job.batch.batchId, result.candidates.map(({candidateId, documentIds}) =>
+            ({candidateId, documentIds})));
           resultFacts.set(job.batch.batchId, {
             ...projectUniversalV3Activity(result, retainedLocal.observations),
             ...projectV3ActivityFacts(
@@ -263,12 +341,21 @@ export async function readDefaultUniversalActivities(
         if (isCurrent()) {
           const retained = await owner.resultOperations(result.candidates);
           if (isCurrent()) {
+            const plan = owner.batch(result.candidates);
+            const active = plan.filter((row) => row.disposition !== "ABSTAIN");
+            verificationCandidates.set(job.batch.batchId, active.map(({ candidate }) =>
+              ({ candidateId: candidate.candidateId, documentIds: candidate.documentIds })));
             resultFacts.set(job.batch.batchId, {
               ...projectPlannedV3Activity(
                 result,
                 observations,
-                owner.batch(result.candidates),
+                plan,
               ),
+              reviewableCount: active.filter(({ candidate }) => {
+                const state = observations[candidate.candidateId];
+                return state === "REVIEW_REQUIRED" || state === "UNCONFIRMED" ||
+                  state === "ITEM_VERIFIED_RELATION_REVIEW";
+              }).length,
               ...projectV3ActivityFacts(
                 retained.snapshot,
                 retained.operations,
@@ -279,8 +366,13 @@ export async function readDefaultUniversalActivities(
         }
         return observations;
       },
-      onObservation: (batchId, progress) =>
-        onV3Observation?.(batchId, { ...progress, ...resultFacts.get(batchId) }),
+      onObservation: (batchId, progress) => {
+        const facts = { ...progress, ...resultFacts.get(batchId) };
+        const job = jobsByBatch.get(batchId);
+        if (job && isCurrent())
+          observeImportActivity(job, facts, verificationCandidates.get(batchId) ?? []);
+        onV3Observation(batchId, facts);
+      },
     });
     legacyJobs = jobs.filter((job) => legacyIds.has(job.batch.batchId));
   }

@@ -1,0 +1,189 @@
+import { createElement, type ReactNode } from "react";
+import { createRequire } from "node:module";
+import { beforeEach, expect, it, vi } from "vitest";
+import {
+  invalidateTripInvitationReview,
+  publishTripInvitationReviews,
+  readTripInvitationReviews,
+  tripInvitationReviewVersion,
+} from "@/features/people/tripInvitationReviewProjection";
+import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
+import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
+import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
+
+const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
+  renderToStaticMarkup(node: ReactNode): string;
+};
+const state = vi.hoisted(() => ({
+  generation: 4, focused: true, cached: false, hooks: [] as unknown[], cursor: 0,
+  generationChanged: () => {}, push: vi.fn(), buttons: new Map<string, () => void>(),
+  section: undefined as string | undefined,
+  invocation: undefined as string | undefined, exit: false,
+  focusEffect: undefined as (() => void) | undefined,
+  issuedAt: undefined as number | undefined,
+}));
+vi.mock("react", async importOriginal => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useRef: (value: unknown) => state.hooks[state.cursor++] ??= { current: value },
+  useCallback: (fn: unknown) => fn,
+  useState: (value: unknown) => {
+    const i = state.cursor++;
+    if (!(i in state.hooks)) state.hooks[i] = value;
+    return [state.hooks[i], (next: unknown) => { state.hooks[i] = next; }];
+  },
+  useLayoutEffect: (fn: () => void) => fn(),
+  useEffect: () => {},
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}));
+vi.mock("expo-router", () => ({
+  router: { push: state.push }, useNavigation: () => ({ isFocused: () => state.focused }),
+  useLocalSearchParams: () => ({ invocation: state.invocation }),
+  useFocusEffect: (fn: () => void) => { state.focusEffect = fn; },
+}));
+vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "people-route-key" }) }));
+vi.mock("react-native", () => ({
+  View: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
+    createElement("div", { "aria-label": accessibilityLabel }, children),
+  StyleSheet: { create: (styles: unknown) => styles },
+}));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
+vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => state.exit }) }));
+vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
+vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
+vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
+vi.mock("@/data/auth/accountGeneration", () => ({
+  getAccountGeneration: () => state.generation,
+  subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },
+}));
+vi.mock("@/features/day-feed/TripMembersSheet", () => ({
+  TripMembersRoster: "TripMembersRoster",
+  TripMembersSheet: (props: { visible: boolean; initialSection?: string }) => {
+    state.section = props.visible ? props.initialSection ?? "members" : undefined;
+    return null;
+  },
+}));
+vi.mock("@/features/people/useCachedTripInvitation", () => ({
+  useCachedTripInvitation: () => state.cached,
+  useCachedTripInvitationState: () => state.cached ? { issuedAt: state.issuedAt } : null,
+}));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: (fn: (x: object) => unknown) => fn({}), useUiTheme: () => ({}) }));
+vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
+vi.mock("@/ui/controls", () => ({
+  UiText: ({ children }: { children: ReactNode }) => createElement("span", null, children),
+  UiSection: ({ title, children }: { title: string; children: ReactNode }) => createElement("div", null, title, children),
+  UiButton: ({ label, accessibilityLabel, onPress }: { label: string; accessibilityLabel?: string; onPress(): void }) => {
+    state.buttons.set(accessibilityLabel ?? label, onPress);
+    return createElement("button", null, label);
+  },
+}));
+
+const now = Date.parse("2026-12-04T00:00:00Z");
+function props() {
+  const context = { accountId: "a", tripId: "t", generation: state.generation };
+  return {
+    ...context, eligible: true, showInvitation: true, setupReady: true, now,
+    setup: {
+      context, currency: { state: "UNKNOWN" } as const,
+      invitations: "UNKNOWN" as const, connections: "UNKNOWN" as const,
+      members: { state: "AVAILABLE" as const, canManageTravelers: true as const, people: [
+        ...Array.from({ length: 6 }, (_, i) => ({ personId: `joined${i}`, displayName: `Joined${i}`, connection: "CONNECTED" as const, isCurrentActor: i === 5 })),
+        ...Array.from({ length: 4 }, (_, i) => ({ personId: `unlinked${i}`, displayName: `Other${i}`, connection: "NOT_CONNECTED" as const, isCurrentActor: false })),
+        { personId: "unobserved", displayName: "Unobserved", isCurrentActor: false },
+      ] },
+    },
+  };
+}
+
+function render(input: Parameters<typeof useTripHomeMembersWidget>[0]) {
+  let widget: ReturnType<typeof useTripHomeMembersWidget>;
+  const Probe = () => { widget = useTripHomeMembersWidget(input); return widget?.content; };
+  state.cursor = 0;
+  state.buttons.clear();
+  const html = renderToStaticMarkup(createElement(Probe));
+  return { widget, html };
+}
+
+beforeEach(() => {
+  state.generation += 1;
+  state.generationChanged();
+  state.hooks = [];
+  state.focused = true;
+  state.cached = false;
+  state.issuedAt = undefined;
+  state.exit = false;
+  state.push.mockClear();
+});
+
+it("opens the original stable QR child once, using its exact focused roster predecessor and permission", () => {
+  state.invocation = tripMembersInvocations.stage({
+    visible: true, tripId: "t", members: null, onClose: () => {}, initialSection: "invitation",
+  });
+  const draw = () => { state.cursor = 0; TripMembersSheetIndex(); state.focusEffect?.(); };
+  draw();
+  expect(state.push).not.toHaveBeenCalled();
+  state.cached = true;
+  state.exit = true;
+  draw();
+  expect(state.push).not.toHaveBeenCalled();
+  state.exit = false;
+  draw(); draw();
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/trip-members-sheet/invitation",
+    params: { invocation: state.invocation, rosterKey: "people-route-key" } });
+  tripMembersInvocations.release(state.invocation);
+});
+
+it("waits for scoped local setup and shows at most three unjoined people and five joined avatars", () => {
+  const input = props();
+  expect(render({ ...input, setup: null, setupReady: false }).widget).toBeUndefined();
+  expect(render({ ...input, tripId: "other" }).widget).toBeNull();
+  const { widget, html } = render(input);
+  expect(widget?.id).toBe("members");
+  expect(widget?.badge).toBeUndefined();
+  expect(html).toContain("Other2");
+  expect(html).not.toContain("Other3");
+  expect(html).not.toContain("Unobserved");
+  expect(html.match(/aria-label="Joined\d"/g)).toHaveLength(5);
+  expect(html).toContain('aria-label="Joined5"');
+  state.buttons.get("Invite Other0")?.();
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked0" } });
+});
+
+it("starts existing stable invitation through People and closes stale exact person actions", () => {
+  const input = props();
+  render(input);
+  const inviteFormerPerson = state.buttons.get("Invite Other0");
+  state.buttons.get("Invite people")?.();
+  render(input);
+  expect(state.section).toBe("invitation");
+  render({ ...input, setup: { ...input.setup, members: { ...input.setup.members, canManageTravelers: undefined } } });
+  inviteFormerPerson?.();
+  expect(state.push).not.toHaveBeenCalled();
+  expect(state.buttons.has("Invite people")).toBe(false);
+  state.cached = true;
+  render({ ...input, setup: { ...input.setup, members: { ...input.setup.members, canManageTravelers: undefined } } });
+  expect(state.buttons.has("Invite people")).toBe(true);
+});
+
+it("promotes only exact previously verified reviews and drops expiry, resolution and account invalidation", () => {
+  const input = props(), context = input.setup.context;
+  const version = tripInvitationReviewVersion(context), expiresAt = now + 3000;
+  publishTripInvitationReviews(context, version, [{ requestId: "r", expiresAt }]);
+  const { widget, html } = render({ ...input, recentAddAt: now - 1000 });
+  expect(html).toContain("1 join request");
+  expect(widget?.badge).toBe(1);
+  expect(widget?.signals).toEqual([
+    { priority: 0, at: null, expiresAt }, { priority: 1, at: now - 1000, expiresAt: now + 1799000 },
+  ]);
+  expect(render({ ...input, now: expiresAt }).widget?.badge).toBeUndefined();
+  const stale = tripInvitationReviewVersion(context);
+  invalidateTripInvitationReview(context, "r");
+  publishTripInvitationReviews(context, stale, [{ requestId: "r", expiresAt }]);
+  expect(render(input).widget?.badge).toBeUndefined();
+  expect(readTripInvitationReviews({ ...context, tripId: "other" })).toEqual([]);
+  state.generation += 1;
+  state.generationChanged();
+  expect(readTripInvitationReviews(context)).toEqual([]);
+  const retired = render({ ...input, setupReady: false });
+  expect(retired.widget).toBeNull();
+  expect(retired.html).not.toContain("Other0");
+});

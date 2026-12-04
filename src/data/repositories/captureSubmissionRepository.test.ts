@@ -796,6 +796,20 @@ it("list cursor is Account scoped and stable; reopening does not allocate identi
     f.repo.recoverSubmission(first[0].batch.submissionKey),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
+it("selects only the requested trip and active account when loading Home activity", async () => {
+  const f = fixture();
+  const trip = randomUUID();
+  const other = randomUUID();
+  const known = f.request(1, trip);
+  const unassigned = f.request(1);
+  const foreignTrip = f.request(1, other);
+  for (const row of [known, unassigned, foreignTrip]) await f.repo.register(row);
+  expect((await f.repo.list({ tripId: trip })).map(job => job.batch.jobId)).toEqual([known.jobId]);
+  await f.switchTo(b);
+  const foreignAccount = f.request(1, trip);
+  await f.repo.register(foreignAccount);
+  expect((await f.repo.list({ tripId: trip })).map(job => job.batch.jobId)).toEqual([foreignAccount.jobId]);
+});
 it.each(["metadata", "storage-class", "payload"])(
   "cold corrupted %s fails closed without recovery writes",
   async (corruption) => {

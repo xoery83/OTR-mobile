@@ -308,6 +308,7 @@ function TripContent({
     itemRevision: number;
   } | null>(null);
   const [homeSnapshot, setHomeSnapshot] = useState<SnapshotRead | null>(null);
+  const [homeSnapshotReadScope, setHomeSnapshotReadScope] = useState<string>();
   const [accessLoss, setAccessLoss] = useState<{ tripId: string; generation: number } | null>(null);
   const home = !sectionDay && params.view !== "day";
   const request = useRef(0);
@@ -504,6 +505,7 @@ function TripContent({
             setHomeSnapshot(snapshot);
           else setHomeSnapshot(null);
         } else setHomeSnapshot(null);
+        setHomeSnapshotReadScope(JSON.stringify([requested, captured]));
         if (!today && result.observed)
           setZone(
             (previous) => previous || boundaryZone(result.observed!.projection) || "",
@@ -528,6 +530,7 @@ function TripContent({
           setCalendarVisible(false);
         }
         setTrip(null);
+        setHomeSnapshotReadScope(JSON.stringify([requested, captured]));
         setStatus("UNAVAILABLE");
       }
     }
@@ -1801,6 +1804,7 @@ function TripContent({
           onChooseDay={canChooseDay ? chooseDay : undefined}
           homePerspective={homePerspective}
           widgetsForHome={widgetsForHome}
+          homeSnapshotRead={homeSnapshotReadScope === JSON.stringify([requested, generation])}
           onOpenLocalHomeItem={async (tripId, itemId, expected) => {
             if (tripId !== requested || generation !== getAccountGeneration()) return;
             await openLocalItem(itemId, expected);

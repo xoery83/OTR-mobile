@@ -64,7 +64,11 @@ vi.mock("@/ui/forms", () => ({
   },
 }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: (create: any) => create({}) }));
-vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/locale", () => ({
+  formatUiNumber: String,
+  t: (key: string, params?: { title: string; count: string }) =>
+    key === "tripHome.widgetCount" ? `${params?.title} · ${params?.count}` : key,
+}));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
@@ -91,11 +95,8 @@ const render = (widgets: any[]) => {
   state.effects.forEach((fn) => fn());
   return html;
 };
-it("has a compact product empty state without tags, pager or invented modules", () => {
-  const html = render([]);
-  expect(html).toContain("tripHome.emptyTitle");
-  expect(html).toContain("tripHome.noQualifiedWork");
-  expect(html).not.toContain("button");
+it("omits the host when no widget qualifies", () => {
+  expect(render([])).toBe("");
   expect(state.nodes.some((node) => node.onPress)).toBe(false);
   expect(state.scrollTo).not.toHaveBeenCalled();
 });
@@ -133,6 +134,18 @@ it("keeps named tag selection synchronized with manual swipe and stable qualifie
   render(pages);
   expect(state.nodes.find((p) => p.label === "Approved B").selected).toBe(true);
 });
+it("updates a badge and appends new eligible tabs without interrupting the selected widget", () => {
+  const pages = [
+    { id: "today", title: "Today", content: "Itinerary" },
+    { id: "imports", title: "Imports", content: "Local files" },
+  ];
+  render(pages);
+  state.nodes.find(p => p.label === "Today").onPress();
+  render([{ ...pages[1], badge: 2 }, { id: "members", title: "Members", content: "Roster" }, pages[0]]);
+  expect(state.nodes.flatMap(node => node.label ?? [])).toEqual(["Today", "Imports · 2", "Members"]);
+  expect(state.nodes.find(p => p.label === "Today").selected).toBe(true);
+});
+
 it("fits each selected page to its natural height and remeasures after width or text changes", () => {
   const pages = [
     { id: "rich", title: "Preparation", content: "Rich real content" },

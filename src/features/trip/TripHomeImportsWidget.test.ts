@@ -1,0 +1,94 @@
+import { describe, expect, it, vi } from "vitest";
+import { projectTripHomeImports, tripHomeImportRoutes } from "./TripHomeImportsWidget";
+import type { TripHomeImportActivity, TripHomeImportRead } from "./tripHomeImportsRead";
+import type { V3ActivityProgress } from "@/data/operations/universalActivityReader";
+
+vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() }, useNavigation: () => ({ isFocused: () => true }) }));
+vi.mock("@/data/operations/universalActivityReader", () => ({}));
+vi.mock("@/data/operations/ledgerActivity", () => ({}));
+vi.mock("./tripHomeImportsRead", () => ({}));
+vi.mock("@/ui/controls", () => ({}));
+vi.mock("@/ui/forms", () => ({}));
+vi.mock("@/ui/useUiLocale", () => ({}));
+vi.mock("@/ui/theme", () => ({}));
+vi.mock("@/components/AppIcon", () => ({}));
+vi.mock("@/ui/visual", () => ({}));
+
+const minute = 60_000;
+const now = Date.parse("2026-12-04T01:30:00Z");
+const at = (minutes: number) => new Date(now - minutes * minute).toISOString();
+function activity(id: string, age: number, recover = false): TripHomeImportActivity {
+  return {
+    job: {
+      batch: { batchId: id, jobId: id, createdAt: at(age) },
+      allInputsAccepted: !recover,
+      availableActions: { canRetryKnownFailedItem: recover, reacquireInputIds: [] },
+    } as unknown as TripHomeImportActivity["job"],
+  };
+}
+function source(jobs: TripHomeImportActivity[], docAges: number[] = []): TripHomeImportRead {
+  return {
+    accountId: "account", jobs,
+    core: docAges.map((age, index) => ({
+      id: String(index), origin: "CORE", title: "Attachment", mediaType: "image/png",
+      byteCount: 25, recordedAt: at(age), localAvailable: true, visibility: "PRIVATE",
+    })),
+    originals: [],
+  };
+}
+
+describe("Trip Home Imports", () => {
+  it("puts actionable work ahead of newer analyzing activity and keeps one deterministic batch", () => {
+    const data = source([activity("working", 2), activity("z", 800), activity("a", 800, true)]);
+    const results: Record<string, V3ActivityProgress> = {
+      working: { state: "analyzing", saved: 0 },
+      z: { state: "confirmation", saved: 0, candidateCount: 4, reviewableCount: 2 },
+    };
+    const project = (jobs: typeof data.jobs) => projectTripHomeImports({
+      ...data, jobs: jobs.map(entry => ({ ...entry, progress: results[entry.job.batch.jobId] })),
+    }, "Past", now, false);
+    expect(project(data.jobs)).toMatchObject({ batch: { job: { batch: { jobId: "a" } } }, badge: 2 });
+    expect(project([...data.jobs].reverse()).batch?.job.batch.jobId).toBe("a");
+    expect(project(data.jobs.slice(0, 2)).batch).toMatchObject({
+      state: "review", candidateCount: 4, reviewableCount: 2, savedCount: undefined,
+    });
+  });
+
+  it("expires status and upload priorities, omits unrelated old past activity and sorts real documents", () => {
+    const data = source([activity("old", 8 * 24 * 60), activity("working", 10),
+      activity("completed", 100)], [35, 24, 29, 10, 8 * 24 * 60]);
+    const progress: Record<string, V3ActivityProgress> = {
+      working: { state: "analyzing", saved: 0 },
+      completed: { state: "complete", saved: 2, resultCount: 2, updatedAt: at(30) },
+    };
+    const view = projectTripHomeImports({
+      ...data, jobs: data.jobs.map(entry => ({ ...entry, progress: progress[entry.job.batch.jobId] })),
+    }, "Past", now, false);
+    expect(view.docs.map(doc => doc.id)).toEqual(["3", "1", "2"]);
+    expect(view.signals.map(signal => signal.at)).toEqual([Date.parse(at(10)), Date.parse(at(24)), Date.parse(at(29))]);
+    expect(projectTripHomeImports(source([activity("old", 8 * 24 * 60)], [8 * 24 * 60]),
+      "Past", now, false)).toMatchObject({ batch: undefined, docs: [], signals: [], badge: 0 });
+  });
+
+  it("does not turn a Guest's accepted originals or an unverified analysis into saved plans", () => {
+    const data = source([activity("original", 1)]);
+    expect(projectTripHomeImports(data, "Upcoming", now, true).batch)
+      .toMatchObject({ state: "local", candidateCount: undefined, savedCount: undefined });
+    expect(projectTripHomeImports(data, "Upcoming", now, false).batch)
+      .toMatchObject({ state: "uncertain", candidateCount: undefined, savedCount: undefined });
+  });
+
+  it("uses the original job, documents and document viewer routes", () => {
+    expect(tripHomeImportRoutes.plans("trip", 4, "job")).toEqual({
+      pathname: "/import-plans", params: { tripId: "trip", origin: "TRIP", originGeneration: "4", jobId: "job" },
+    });
+    expect(tripHomeImportRoutes.directory("trip", "ACTIVITY")).toEqual({
+      pathname: "/documents", params: { tripId: "trip", scope: "ACTIVITY", fromTripHome: "1" },
+    });
+    const [row] = source([], [10]).core;
+    expect(tripHomeImportRoutes.document("trip", row)).toEqual({
+      pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE" },
+    });
+  });
+});

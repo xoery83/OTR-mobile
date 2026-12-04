@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   focus: [] as (() => () => void)[],
   read: vi.fn(),
   reader: vi.fn(),
+  settlementReader: vi.fn(),
+  estimate: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -63,6 +65,10 @@ vi.mock("expo-router", () => ({
   router: { push: state.push },
   useFocusEffect: (fn: () => () => void) => state.focus.push(fn),
 }));
+vi.mock("@/data/repositories/defaultLedgerSettlementRepository", () => ({
+  getDefaultLedgerSettlementRepository: () => state.settlementReader(),
+}));
+vi.mock("./loadEstimatedSettlement", () => ({ loadEstimatedSettlement: state.estimate }));
 vi.mock("@/data/repositories/tripHomeLedgerRepository", () => ({
   readTripHomeLedgerRepository: () => state.reader(),
 }));
@@ -260,7 +266,7 @@ function HookHarness({
   lifecycle: "Active" | "Past" | null;
 }) {
   const widget = useTripHomeFinanceWidget(tripId, lifecycle);
-  return widget ? createElement("output", null, widget.id) : null;
+  return widget ? createElement("output", { "data-urgent": Boolean(widget.signals?.length) }, widget.id) : null;
 }
 function hook(tripId: string | null, lifecycle: "Active" | "Past" | null) {
   state.cursor = 0;
@@ -325,4 +331,36 @@ it("keeps Group/My totals without repeated included/overall expense counts", () 
   expect(
     state.buttons.find((button) => button.label === "ledger.seeAnalysis"),
   ).toBeDefined();
+});
+
+
+it.each([
+  { authorized: true, pending: false, digest: "same", urgent: true },
+  { authorized: false, pending: false, digest: "same", urgent: false },
+  { authorized: true, pending: true, digest: "same", urgent: false },
+  { authorized: true, pending: false, digest: "changed", urgent: false },
+])("checks local Settlement authority and source before promotion ($authorized/$pending/$digest)", async ({ authorized, pending, digest, urgent }) => {
+  const data = snapshot();
+  const when = "2026-12-04T00:00:00Z";
+  rememberSettlementProjection("trip", data.memberId, true, {
+    projectionId: "home-ready", freshness: "CURRENT", balanceMinor: -1000,
+    currency: "NZD", scale: 2, sourceAsOf: when, sourceFingerprintPolicy: "SETTLEMENT_SOURCE_V1",
+    sourceFingerprint: "same", paidMinor: 0, shareMinor: 1000, confirmedSettlement: null, confirmationDiff: [],
+  }, {
+    state: "PREVIEW_READY", confirmedSettlement: null,
+    transfers: [{}], sourceAsOf: when, sourceFingerprint: "same",
+  } as unknown as NonNullable<Parameters<typeof rememberSettlementProjection>[4]>);
+  state.read.mockResolvedValueOnce(data);
+  state.settlementReader.mockResolvedValue({
+    getActorMemberId: async () => data.memberId,
+    isOrganizer: async () => true,
+    canFinalize: async () => authorized,
+    hasPendingFinancialOperations: async () => pending,
+    listFinalized: async () => [],
+  });
+  state.estimate.mockResolvedValue({ canonicalSourceFingerprint: digest });
+  hook("trip", "Past");
+  const cleanup = state.focus.pop()!();
+  await vi.waitFor(() => expect(hook("trip", "Past")).toContain(`data-urgent="${urgent}"`));
+  cleanup();
 });

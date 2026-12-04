@@ -99,7 +99,10 @@ export async function readV3UnknownCandidates(
 // Retained local evidence is presentation only; it never grants admission or dispatches work.
 export async function readRetainedUniversalV3Results(
   model: import("@/domain/capture/captureSubmission").CaptureJobReadModel,
-  candidates: readonly import("zod").z.infer<typeof import("../api/universalV3Contracts").universalV3Candidate>[],
+  candidates: readonly Pick<
+    import("zod").z.infer<typeof import("../api/universalV3Contracts").universalV3Candidate>,
+    "candidateId" | "documentIds"
+  >[],
 ) {
   const [
     { requireAdoptedUserId },
