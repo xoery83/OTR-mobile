@@ -164,6 +164,17 @@ it("starts existing stable invitation through People and closes stale exact pers
   expect(state.buttons.has("Invite people")).toBe(true);
 });
 
+it("shows an unnamed joined peer as a traveller and offers no invitation for that peer", () => {
+  const input = props();
+  const { html } = render({ ...input, setup: { ...input.setup, members: { ...input.setup.members, people: [
+    { personId: "self", displayName: "", connection: "CONNECTED", isCurrentActor: true },
+    { personId: "peer", displayName: "", connection: "CONNECTED", isCurrentActor: false },
+  ] } } });
+  expect(html).toContain('aria-label="You"');
+  expect(html).toContain('aria-label="Traveller"');
+  expect(state.buttons.has("Invite Traveller")).toBe(false);
+});
+
 it("promotes only exact previously verified reviews and drops expiry, resolution and account invalidation", () => {
   const input = props(), context = input.setup.context;
   const version = tripInvitationReviewVersion(context), expiresAt = now + 3000;

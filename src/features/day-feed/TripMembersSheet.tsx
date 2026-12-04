@@ -193,7 +193,7 @@ export function TripMembersRoster({
           ).map(person => {
             const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) ||
               person.displayName.trim();
-            const name = displayName || t("ui.you");
+            const name = displayName || t(person.isCurrentActor ? "ui.you" : "common.traveller");
             const pending = Boolean(person.localState);
             const canInvite = !person.isCurrentActor && !pending &&
               person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson);

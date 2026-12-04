@@ -104,10 +104,32 @@ export function createTripPreparationSetupRepository(
               const people = await persons.listTripPersons(tripId);
               const currentPerson = people.find((person) => person.personId === actor.memberId);
               if (currentPerson) {
-                const visible = people.filter(
-                  (person) =>
-                    person.displayName.trim() || person.personId === actor.memberId,
+                const linkedBindings = await database.getAllAsync<{ person_id: string }>(
+                  `SELECT binding.person_id
+                   FROM trip_core_person_bindings binding
+                   JOIN trip_core_read_certificates cert USING (account_id, trip_id)
+                   JOIN trip_core_scopes scope USING (account_id, trip_id)
+                   WHERE binding.account_id=? AND binding.trip_id=? AND binding.active=1
+                     AND binding.linked_account_id IS NOT NULL
+                     AND scope.revoked=0 AND cert.access_revision=scope.access_revision`,
+                  context.accountId,
+                  context.tripId,
                 );
+                const joined = new Set(linkedBindings.map(binding => binding.person_id));
+                // Accepted Core bindings can precede the Ledger connection projection after Claim.
+                const visible = people.flatMap(person => {
+                  const isCurrentActor = person.personId === actor.memberId;
+                  const connectedByCore = !person.localState && joined.has(person.personId);
+                  if (!person.displayName.trim() && !isCurrentActor && !connectedByCore) return [];
+                  const connection = connectedByCore ? "CONNECTED" as const : person.connection;
+                  return [{
+                    personId: person.personId,
+                    displayName: person.displayName,
+                    ...(person.localState ? { localState: person.localState } : {}),
+                    ...(connection ? { connection } : {}),
+                    isCurrentActor,
+                  }];
+                });
                 const managerRole = actor.role === "owner" || actor.role === "organizer";
                 const canManageTravelers = managerRole &&
                   currentPerson.connection === "CONNECTED" &&
@@ -130,13 +152,7 @@ export function createTripPreparationSetupRepository(
                     ? { canAddTravelersOffline: true as const } : {}),
                   ...(canManageTravelers && actor.role === "owner"
                     ? { canManageLinkedMembers: true as const } : {}),
-                  people: visible.map(({ personId, displayName, localState, connection }) => ({
-                    personId,
-                    displayName,
-                    ...(localState ? { localState } : {}),
-                    ...(connection ? { connection } : {}),
-                    isCurrentActor: personId === actor.memberId,
-                  })),
+                  people: visible,
                 };
               }
             } catch {
