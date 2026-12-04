@@ -24,11 +24,13 @@ export function useServerParentTripPeople({
   generation,
   setup,
   onSetup,
+  onTravelerSaved,
 }: {
   tripId: string;
   generation: number;
   setup: TripPreparationSetup | null;
   onSetup(setup: TripPreparationSetup): void;
+  onTravelerSaved?(): void;
 }) {
   const current =
     setup?.context.tripId === tripId && setup.context.generation === generation
@@ -50,10 +52,10 @@ export function useServerParentTripPeople({
     [accountId, scopeTripId, scopeGeneration, actorId, localCreator],
   );
   const alive = useRef(false);
-  const latest = useRef({ current, actorId, onSetup, qualificationKey });
+  const latest = useRef({ current, actorId, onSetup, onTravelerSaved, qualificationKey });
   useLayoutEffect(() => {
-    latest.current = { current, actorId, onSetup, qualificationKey };
-  }, [current, actorId, onSetup, qualificationKey]);
+    latest.current = { current, actorId, onSetup, onTravelerSaved, qualificationKey };
+  }, [current, actorId, onSetup, onTravelerSaved, qualificationKey]);
   useLayoutEffect(() => {
     alive.current = true;
     return () => {
@@ -94,6 +96,7 @@ export function useServerParentTripPeople({
         if (!isCurrent(origin, owner))
           throw Error("PEOPLE_CONTEXT_CHANGED");
         if (latest.current.actorId !== owner) return;
+        latest.current.onTravelerSaved?.();
         const currentSetup = latest.current.current!;
         latest.current.onSetup({
           ...currentSetup,

@@ -50,6 +50,9 @@ import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeo
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useTripHomeFinanceWidget } from "@/features/ledger/TripHomeFinanceWidget";
 import type { TripHomeWidget } from "@/features/trip/TripHomeWidgetHost";
+import { rankTripHomeWidgets } from "@/features/trip/tripHomeWidgetOrder";
+import { useTripHomeImportsWidget } from "@/features/trip/TripHomeImportsWidget";
+import { useTripHomeMembersWidget } from "@/features/trip/TripHomeMembersWidget";
 import { router, useFocusEffect, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { SheetHeader } from "@/components/SheetHeader";
@@ -134,6 +137,7 @@ const knownDate = (value: string | null) => {
 type Props = {
   serverParentPeopleEnabled?: boolean;
   refreshKey?: number;
+  homeSnapshotRead?: boolean;
   widgetsForHome?: (
     tripId: string,
     lifecycle: "Upcoming" | "Active" | "Past" | "Undated",
@@ -194,6 +198,7 @@ function LocalTripContent({
   onManualItemSaved,
   onTripMetadataSaved,
   widgetsForHome,
+  homeSnapshotRead = true,
   onOpenHomeItem,
   onOpenLocalHomeItem,
   homePerspective,
@@ -317,10 +322,14 @@ function LocalTripContent({
   const [editorDirty, setEditorDirty] = useState(false);
   const [metadataEditable, setMetadataEditable] = useState(false);
   const [setup, setSetup] = useState<TripPreparationSetup | null>(null);
-  const receiveSetup = useCallback(
-    (value: TripPreparationSetup | null) => setSetup(value),
-    [],
-  );
+  const [setupResolutionScope, setSetupResolutionScope] = useState<string>();
+  const [recentTraveler, setRecentTraveler] = useState<{ scope: string; at: number }>();
+  const [widgetClock, setWidgetClock] = useState(() => Date.now());
+  const receiveSetup = useCallback((value: TripPreparationSetup | null) => {
+    if (generation !== getAccountGeneration() || (value && value.context.tripId !== tripId)) return;
+    setSetup(value);
+    setSetupResolutionScope(JSON.stringify([tripId, generation]));
+  }, [tripId, generation]);
   const [itemStart, setItemStart] = useState("");
   const { publishQuickActions, localOutcome } = useTripView();
   const [quickActionsOwner] = useState(() => Symbol("mounted-trip-quick-actions"));
@@ -1246,40 +1255,45 @@ function LocalTripContent({
     setup.members.state === "AVAILABLE"
       ? setup.context
       : null;
-  const addAccountTraveler = peopleAuthoringContext
-    ? async (input: AddTravelerInput) => {
-        const origin = peopleAuthoringContext;
-        if (!alive.current || generation !== getAccountGeneration())
-          throw Error("PEOPLE_CONTEXT_CHANGED");
-        const result = await saveAuthoredTripTraveler(origin, input);
-        if (!alive.current || generation !== getAccountGeneration())
-          throw Error("PEOPLE_CONTEXT_CHANGED");
-        const visible = result.people.filter(
-          (person) =>
-            person.displayName.trim() || person.personId === selected!.ownerPersonId,
-        );
-        setSetup((current) =>
-          current?.context.accountId === origin.accountId &&
-          current.context.tripId === origin.tripId &&
-          current.context.generation === origin.generation
-            ? {
-                ...current,
-                members: {
-                  ...current.members,
-                  state: "AVAILABLE",
-                  people: visible.map(({ personId, displayName, localState, connection }) => ({
-                    personId,
-                    displayName,
-                    ...(localState ? { localState } : {}),
-                  ...(connection ? { connection } : {}),
-                    isCurrentActor: personId === selected!.ownerPersonId,
-                  })),
-                },
-              }
-            : current,
-        );
-      }
-    : undefined;
+  const recordTravelerSaved = useCallback(() => {
+    if (!alive.current || generation !== getAccountGeneration()) return;
+    const at = Date.now();
+    setWidgetClock(at);
+    setRecentTraveler({ scope: JSON.stringify([tripId, generation]), at });
+  }, [tripId, generation]);
+  const saveAccountTraveler = useCallback(async (input: AddTravelerInput) => {
+    const origin = peopleAuthoringContext;
+    if (!origin || !selected || !alive.current || generation !== getAccountGeneration())
+      throw Error("PEOPLE_CONTEXT_CHANGED");
+    const result = await saveAuthoredTripTraveler(origin, input);
+    if (!alive.current || generation !== getAccountGeneration())
+      throw Error("PEOPLE_CONTEXT_CHANGED");
+    recordTravelerSaved();
+    const visible = result.people.filter(
+      (person) =>
+        person.displayName.trim() || person.personId === selected.ownerPersonId,
+    );
+    setSetup((current) =>
+      current?.context.accountId === origin.accountId &&
+      current.context.tripId === origin.tripId &&
+      current.context.generation === origin.generation
+        ? {
+            ...current,
+            members: {
+              ...current.members,
+              state: "AVAILABLE",
+              people: visible.map(({ personId, displayName, localState, connection }) => ({
+                personId,
+                displayName,
+                ...(localState ? { localState } : {}),
+                ...(connection ? { connection } : {}),
+                isCurrentActor: personId === selected.ownerPersonId,
+              })),
+            },
+          }
+        : current,
+    );
+  }, [generation, peopleAuthoringContext, recordTravelerSaved, selected]);
   const addGuestTraveler = useCallback(async (input: AddTravelerInput) => {
     if (!guestPeopleContext) throw Error("PEOPLE_CONTEXT_CHANGED");
     const peopleRequest = request.current;
@@ -1291,6 +1305,7 @@ function LocalTripContent({
     const repository = await readGuestTripCurrencyRepository();
     if (!current()) throw Error("PEOPLE_CONTEXT_CHANGED");
     await repository.addTraveler(guestPeopleContext, input);
+    if (current()) recordTravelerSaved();
     const latest = await repository.readSetup(guestPeopleContext.tripId);
     if (current())
       setSetup((prior) =>
@@ -1299,7 +1314,7 @@ function LocalTripContent({
           ? latest
           : prior,
       );
-  }, [generation, guestPeopleContext]);
+  }, [generation, guestPeopleContext, recordTravelerSaved]);
   const needsServerPeople = guest === false && !peopleAuthoringContext &&
     (allowsOfflinePeople || (serverParentPeopleEnabled && (!selected || selected.serverId === selected.id)));
   const { onAddTraveler: addServerTraveler } = useServerParentTripPeople({
@@ -1307,8 +1322,12 @@ function LocalTripContent({
     generation,
     setup: needsServerPeople ? setup : null,
     onSetup: receiveSetup,
+    onTravelerSaved: recordTravelerSaved,
   });
-  const addTraveler = guestPeopleContext ? addGuestTraveler : (addAccountTraveler ?? addServerTraveler);
+  const addTraveler = guestPeopleContext ? addGuestTraveler : peopleAuthoringContext ? saveAccountTraveler : addServerTraveler;
+  useFocusEffect(useCallback(() => {
+    setWidgetClock(Date.now());
+  }, []));
   useFocusEffect(
     useCallback(() => {
       if (!selected && remoteSelected && remoteMetadataQualified && status === "READY") {
@@ -1548,21 +1567,39 @@ function LocalTripContent({
     guest === false ? (metadata?.id ?? null) : null,
     lifecycle,
   );
-  const pages = [
-    ...(preparation && (lifecycle === "Upcoming" || lifecycle === "Undated")
-      ? [preparation]
-      : []),
-    ...(metadata && lifecycle
-      ? (widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? [])
-      : []),
-    ...(finance ? [finance] : []),
-  ];
   const homeSetup =
     metadata &&
     setup?.context.tripId === metadata.id &&
     setup.context.generation === generation
       ? setup
       : null;
+  const widgetTripId = guest === null ? null : metadata?.id ?? null;
+  const widgetScope = JSON.stringify([widgetTripId, generation]);
+  const now = Math.max(widgetClock, homePerspective ? Date.parse(homePerspective.now) || 0 : 0);
+  const imports = useTripHomeImportsWidget({
+    tripId: widgetTripId, lifecycle, generation, now, refreshKey, localOnly: guest === true,
+  });
+  const members = useTripHomeMembersWidget({
+    tripId: widgetTripId, generation, setup: homeSetup,
+    setupReady: setupResolutionScope === widgetScope,
+    eligible: lifecycle === "Upcoming" || lifecycle === "Active" || lifecycle === "Undated",
+    showInvitation: guest === false, onSetup: receiveSetup, onAddTraveler: addTraveler,
+    recentAddAt: recentTraveler?.scope === widgetScope ? recentTraveler.at : undefined, now,
+  });
+  const pages = lifecycle && metadata && imports !== undefined && members !== undefined && finance !== undefined &&
+    (lifecycle !== "Past" || homeSnapshotRead)
+    ? rankTripHomeWidgets(lifecycle, [
+        ...(widgetsForHome?.(metadata.id, lifecycle, metadata.startDate) ?? []),
+        ...[preparation, finance, imports, members].flatMap(widget => widget ?? []),
+      ], now)
+    : [];
+  const nextExpiry = Math.min(...[imports, members].flatMap(widget => widget?.signals ?? [])
+    .flatMap(signal => signal.expiresAt !== undefined && signal.expiresAt > now ? [signal.expiresAt] : []));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => setWidgetClock(Date.now()), Math.max(1, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextExpiry]);
   const canEditHomeTrip = selected ? metadataEditable : remoteMetadataQualified;
   const editHomeTrip = () => void openTripEditor();
   const homeModules = metadata && guest !== null ? (
@@ -1845,6 +1882,7 @@ function LocalTripContent({
             onEdit={canEditHomeTrip ? editHomeTrip : undefined}
             onHeroHeight={onHomeHeroHeight}
             widgets={pages}
+            widgetScope={widgetScope}
             tripId={selected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
             title={selected.name}
@@ -2140,6 +2178,7 @@ function LocalTripContent({
             onHeroHeight={onHomeHeroHeight}
             modules={homeModules}
             widgets={pages}
+            widgetScope={widgetScope}
             tripId={remoteSelected.id}
             rawCoverSelection={displayCover?.selectedCoverAssetIdRaw}
             title={remoteSelected.name}

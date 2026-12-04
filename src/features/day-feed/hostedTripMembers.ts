@@ -11,6 +11,7 @@ export type TripMembersProps = {
   onAddTraveler?(input: AddTravelerInput): Promise<void>;
   onInvitePerson?(personId: string): void;
   memberManagement?: boolean;
+  initialSection?: "invitation";
 };
 
 export const hostedTripMembersEnabled: boolean = true;

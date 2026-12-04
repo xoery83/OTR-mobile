@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { TripInvitationUpdates } from "./TripInvitationUpdates";
 import { TripInvitationsNotice } from "./TripInvitationsNotice";
+import { readTripInvitationReviews } from "./tripInvitationReviewProjection";
 
 const run = vi.hoisted(() => ({
   generation: 3, slot: 0, hooks: [] as unknown[],
@@ -35,7 +36,7 @@ vi.mock("@/ui/controls", () => ({ UiText: "Text" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "Row" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
-vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => run.generation }));
+vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => run.generation, subscribeAccountGeneration: () => () => {} }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
   captureAccountScope: async () => ({ generation: run.generation, accountId: "qa-account" }),
   assertAccountRequestContext: async () => {},
@@ -122,4 +123,37 @@ it("opens authorized recipient history for a Trip not in discovery or the curren
   render().find((node) => node.type === "Row").props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/resolve", params: { tripId: oldTrip, requestId } });
   cleanup?.();
+});
+
+it("projects only indexed, authorized Pending Review requests from a complete Updates read", async () => {
+  const tripId = randomUUID(), requestId = randomUUID(), ownConsent = randomUUID();
+  const context = { tripId, generation: 3, accountId: "qa-account" };
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
+  const pending = vi.fn(async () => ({ entries: [{ requestId }, { requestId: ownConsent }], nextRequestId: null }));
+  run.ports.mockResolvedValue({
+    selection: { read: async () => null },
+    attempts: { readResolutionHistory: async () => [], readResolution: async () => null },
+    resolutionReader: {
+      pending,
+      readView: async (_: unknown, id: string) => ({
+        ...context, requestId: id, snapshot: { state: "PENDING_REVIEW", expiresAt },
+        eligibleActions: id === requestId ? ["REJECT"] : [], canConsent: id === ownConsent,
+      }),
+    },
+  });
+  run.hooks = [];
+  const render = () => {
+    run.slot = 0;
+    return TripInvitationUpdates({ generation: 3, refreshKey: 0, onVisible: vi.fn(),
+      filter: { category: "ALL", unreadOnly: false, currentTripId: tripId, query: "" } });
+  };
+  render();
+  const clean = run.focus?.();
+  await vi.waitFor(() => expect(readTripInvitationReviews(context)).toEqual([{ requestId, expiresAt: Date.parse(expiresAt) }]));
+  clean?.();
+  pending.mockRejectedValueOnce(new Error("ordinary authorization no longer readable"));
+  render();
+  const cleanDenied = run.focus?.();
+  await vi.waitFor(() => expect(readTripInvitationReviews(context)).toEqual([]));
+  cleanDenied?.();
 });

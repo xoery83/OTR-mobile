@@ -454,12 +454,13 @@ export function createCaptureSubmissionRepository(
       });
     },
     async list(
-      options: { limit?: number; before?: { createdAt: string; batchId: string } } = {},
+      options: { limit?: number; before?: { createdAt: string; batchId: string }; tripId?: string } = {},
       expectedContext?: AccountRequestContext,
     ) {
       const c = expectedContext ?? (await context());
       await assert(c);
       const limit = options.limit ?? 20;
+      const trip = options.tripId === undefined ? undefined : submissionId.parse(options.tripId);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
         throw new LocalCaptureError("INVALID_INPUT");
       if (options.before) {
@@ -469,8 +470,17 @@ export function createCaptureSubmissionRepository(
       }
       return scoped(c, async () => {
         const rows = await database.getAllAsync<{ jobId: string }>(
-          `${headers} WHERE account_id=? ${options.before ? "AND (created_at<? OR (created_at=? AND batch_id<?))" : ""} ORDER BY created_at DESC,batch_id DESC LIMIT ?`,
+          `${headers} WHERE account_id=?
+           ${trip ? `AND (json_extract(context_json,'$.tripPrior.id')=?
+             OR (json_extract(context_json,'$.tripPrior.id') IS NULL AND EXISTS (
+               SELECT 1 FROM capture_submission_inputs i JOIN local_capture_inbox c
+                 ON (c.account_id,c.id)=(i.account_id,i.capture_id)
+               WHERE (i.account_id,i.batch_id)=(capture_submission_batches.account_id,capture_submission_batches.batch_id)
+                 AND c.trip_id=?)))` : ""}
+           ${options.before ? "AND (created_at<? OR (created_at=? AND batch_id<?))" : ""}
+           ORDER BY created_at DESC,batch_id DESC LIMIT ?`,
           c.accountId,
+          ...(trip ? [trip, trip] : []),
           ...(options.before
             ? [options.before.createdAt, options.before.createdAt, options.before.batchId]
             : []),

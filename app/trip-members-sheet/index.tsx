@@ -1,5 +1,5 @@
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRoute } from "expo-router/react-navigation";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -22,6 +22,16 @@ export default function TripMembersSheetIndex() {
   const [managed, setManaged] = useState<{ invocation?: string; personId: string; displayName: string } | null>(null);
   const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
   const cachedInvitation = useCachedTripInvitation(entry?.tripId);
+  const launchedInvitation = useRef<string | undefined>(undefined);
+  const wantsInvitation = entry?.initialSection === "invitation" && Boolean(entry.onInvitePerson || cachedInvitation);
+  useFocusEffect(useCallback(() => {
+    const latest = tripMembersInvocations.read(invocation);
+    if (!wantsInvitation || !invocation || launchedInvitation.current === invocation ||
+        latest?.initialSection !== "invitation" || !(latest.onInvitePerson || cachedInvitation) ||
+        !navigation.isFocused() || isExitPending()) return;
+    launchedInvitation.current = invocation;
+    router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
+  }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey, wantsInvitation]));
   const managementEnabled = Boolean(entry?.tripId && entry.memberManagement);
   const managedPerson = managed?.invocation === invocation ? managed : null;
   useEffect(() => () => {

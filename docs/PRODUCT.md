@@ -202,6 +202,9 @@ placeholder destination is exposed yet. This does not change the long-term
 pillar direction above. See BD49 and the Shell S0 contract for this bounded
 implementation and its remaining accepted-Day Native limit.
 
+Trip Home uses the [V1.3 Widget contract](trip/OTR_TRIP_HOME_WIDGETS_V1_3_2026-12-04.md)
+for the six widget types, local ordering, and native role-scoped entry points.
+
 Within a Trip, the native return hierarchy is My Trips → Trip Home → one
 primary section. Day Feed, Ledger, and Updates use the same interactive
 horizontal swipe back to Trip Home. Trip Home uses that swipe to return to My

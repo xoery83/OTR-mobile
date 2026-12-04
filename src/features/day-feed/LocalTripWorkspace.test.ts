@@ -155,6 +155,8 @@ vi.mock("@/features/trip/TripHomeFrame", () => ({
     );
   },
 }));
+vi.mock("@/features/trip/TripHomeImportsWidget", () => ({ useTripHomeImportsWidget: () => null }));
+vi.mock("@/features/trip/TripHomeMembersWidget", () => ({ useTripHomeMembersWidget: () => null }));
 vi.mock("@/features/ledger/TripHomeFinanceWidget", () => ({
   useTripHomeFinanceWidget: () => state.finance,
 }));
@@ -442,6 +444,7 @@ const flush = async () => {
 let key: string | null;
 const props = {
   serverParentPeopleEnabled: false,
+  homeSnapshotRead: true,
   tripId: null as string | null,
   mode: "LIST" as "LIST" | "CREATE",
   hostedCreate: undefined as Parameters<typeof LocalTripWorkspace>[0]["hostedCreate"],
@@ -537,6 +540,7 @@ beforeEach(() => {
   state.personal.selection = null;
   state.personal.open.mockReset().mockResolvedValue(false);
   state.personal.select.mockReset().mockResolvedValue(undefined);
+  props.homeSnapshotRead = true;
   props.widgetsForHome.mockReset();
   props.widgetsForHome.mockReturnValue([]);
   props.tripId = null;
@@ -812,7 +816,7 @@ it("opens a remote member chooser only through the independent owning capability
   expect(repo.selectBuiltInCover).not.toHaveBeenCalled();
 });
 
-it("appends only a qualified finance page after the Past Snapshot", async () => {
+it("seeds the Past Snapshot before finance once the independent local snapshot read settles", async () => {
   state.repo.mockResolvedValue(
     repository([
       { ...trip("past", "Past"), startDate: "2026-01-01", endDate: "2026-01-02" },
@@ -823,8 +827,12 @@ it("appends only a qualified finance page after the Past Snapshot", async () => 
     { id: "journey-snapshot", title: "Snapshot", content: null },
   ]);
   state.finance = { id: "ledger-finance", title: "Spending", content: null };
+  props.homeSnapshotRead = false;
   render();
   await flush();
+  render();
+  expect(state.nodes.find(node => node.frameWidgets)?.frameWidgets).toEqual([]);
+  props.homeSnapshotRead = true;
   render();
   expect(
     state.nodes
@@ -1469,7 +1477,9 @@ it("opens the existing Members sheet from a scoped local menu only when real set
   const sheet = sheets[0].membersSheet;
   expect(sheet.visible).toBe(true);
   expect(sheet.members.people[0].displayName).toBe("Local Name");
-  expect(sheet.onAddTraveler).toBe(state.serverParentAdd);
+  const input = { operationId: "operation", personId: "person", displayName: "Traveler" };
+  await sheet.onAddTraveler(input);
+  expect(state.serverParentAdd).toHaveBeenCalledWith(input);
   props.tripId = "other";
   render();
   action.members();

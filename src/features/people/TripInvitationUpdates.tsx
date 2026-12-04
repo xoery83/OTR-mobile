@@ -9,6 +9,7 @@ import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useTripInvitations } from "./useTripInvitations";
 import { TripInvitationsNotice } from "./TripInvitationsNotice";
+import { publishTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
 import type { UpdatesFilter } from "@/domain/updates/updatesInbox";
 
 type RequestRow = {
@@ -63,8 +64,11 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         ...recipientHistory,
       ])];
       const result: RequestRow[] = [];
+      const reviews: { context: typeof scope & { tripId: string }; version: number; rows: { requestId: string; expiresAt: number }[] }[] = [];
       async function readTrip(id: string) {
         const context = { ...scope, tripId: id };
+        const review = { context, version: tripInvitationReviewVersion(context), rows: [] as { requestId: string; expiresAt: number }[] };
+        reviews.push(review);
         const ids = new Set(remembered.current.filter((row) => row.tripId === id).map((row) => row.requestId));
         const [history, original] = await Promise.all([
           ports.attempts.readResolutionHistory(context).catch(() => []),
@@ -73,13 +77,19 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         for (const requestId of history) ids.add(requestId);
         if (original?.receipt) ids.add(original.original.requestId);
         let after: string | null = null;
+        let complete = true;
+        const indexed = new Set<string>();
         do {
           if (!current()) return [];
           const page: Awaited<ReturnType<typeof ports.resolutionReader.pending>> | null =
             await ports.resolutionReader.pending(context, after).catch(() => null);
-          for (const row of page?.entries ?? []) ids.add(row.requestId);
+          if (!page) complete = false;
+          for (const row of page?.entries ?? []) {
+            ids.add(row.requestId);
+            indexed.add(row.requestId);
+          }
           const next: string | null = page?.nextRequestId ?? null;
-          if (next && after && next <= after) break;
+          if (next && after && next <= after) { complete = false; break; }
           after = next;
         } while (after);
         const found: RequestRow[] = [];
@@ -97,7 +107,15 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         for (const requestId of ids) {
           if (!current()) return [];
           const view = await ports.resolutionReader.readView(context, requestId).catch(() => null);
-          if (!view) continue;
+          if (!view) {
+            if (indexed.has(requestId)) complete = false;
+            continue;
+          }
+          if (indexed.has(requestId) && view.accountId === context.accountId && view.tripId === context.tripId &&
+              view.requestId === requestId && view.snapshot.state === "PENDING_REVIEW" && view.eligibleActions.length) {
+            const expiresAt = Date.parse(view.snapshot.expiresAt);
+            if (expiresAt > Date.now()) review.rows.push({ requestId, expiresAt });
+          }
           found.push({
             tripId: id, requestId,
             label: [names.get(id), view.proposalPreview?.displayName].filter(Boolean).join(" · "),
@@ -105,6 +123,7 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
             actionable: view.canConsent || view.eligibleActions.length > 0,
           });
         }
+        if (!complete) review.rows = [];
         return found;
       }
       for (let index = 0; index < trips.length; index += 4) {
@@ -114,6 +133,7 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
       }
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       if (current()) {
+        for (const review of reviews) publishTripInvitationReviews(review.context, review.version, review.rows);
         const prior = new Map(remembered.current.map((row) => [row.requestId, row]));
         for (const row of result) prior.set(row.requestId, row);
         remembered.current = [...prior.values()];

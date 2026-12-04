@@ -7,6 +7,7 @@ import { claimResolutionCommandSchema, claimResolutionRequestViewSchema, type Cl
 import { personCloudCreateSchema, personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
+import { invalidateTripInvitationReview } from "./tripInvitationReviewProjection";
 
 type Reader = ReturnType<typeof createClaimResolutionRepository>;
 type Attempts = ReturnType<typeof createMemberClaimAttemptRepository>;
@@ -59,6 +60,8 @@ export function createClaimResolutionController(context: AccountRequestContext, 
     await model.guard();
     if (value && (value.accountId !== context.accountId || value.tripId !== context.tripId || value.requestId !== requestId))
       throw Error("CLAIM_RESOLUTION_VIEW_SCOPE_MISMATCH");
+    if (!value || value.snapshot.state !== "PENDING_REVIEW" || !value.eligibleActions.length)
+      invalidateTripInvitationReview(model.context, requestId);
     return value;
   }
   async function refresh(minimumRevision = 0, expectedOutcome?: string) {
@@ -94,6 +97,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
     });
   }
   async function fail() {
+    invalidateTripInvitationReview(model.context, requestId);
     try {
       await model.guard();
       const original = await ports.attempts.readResolution(model.context);
@@ -190,6 +194,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       } else decision = { kind: choice };
       const command = claimResolutionCommandSchema.parse({ kind: "RESOLVE_CLAIM_REQUEST", requestId,
         operationId: createUuid(), expectedRevision: state.view.snapshot.revision, decision });
+      invalidateTripInvitationReview(model.context, requestId);
       model.update({ operationId: command.operationId });
       const result = await ports.attempts.executeResolutionOnce(model.context, command);
       await model.guard();
@@ -202,6 +207,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       await model.guard();
       if (!retained && model.getSnapshot().needsMemberReadback) { await refresh(); return; }
       if (!retained || retained.original.requestId !== requestId) throw Error("CLAIM_RESOLUTION_ORIGINAL_REQUIRED");
+      invalidateTripInvitationReview(model.context, requestId);
       if (retained.rejection && retained.rejectionSource === "INITIAL_EXECUTION") {
         await conflict(retained.original.operationId, retained.rejection.currentRevision);
         return;
@@ -219,6 +225,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       const command = claimResolutionCommandSchema.parse({ kind: "CONSENT_TO_RESOLUTION", requestId,
         operationId: createUuid(), expectedRevision: state.view.snapshot.revision,
         proposalDigest: state.view.snapshot.proposalDigest, explicitConsent: true });
+      invalidateTripInvitationReview(model.context, requestId);
       model.update({ phase: "BUSY", eligibleActions: [], operationId: command.operationId });
       const result = await ports.attempts.executeResolutionOnce(model.context, command);
       await model.guard();

@@ -1,43 +1,42 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { UiText } from "@/ui/controls";
 import { UiChoiceChip } from "@/ui/forms";
-import { t } from "@/ui/locale";
+import { formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
-export type TripHomeWidget = Readonly<{ id: string; title: string; content: ReactNode }>;
+import { reconcileTripHomeWidgets, type TripHomeWidgetSignal } from "./tripHomeWidgetOrder";
+
+export type TripHomeWidget = Readonly<{
+  id: string;
+  title: string;
+  content: ReactNode;
+  badge?: number;
+  signals?: readonly TripHomeWidgetSignal[];
+}>;
 // Caller supplies only separately approved, currently qualified pages.
-export function TripHomeWidgetHost({ widgets }: { widgets: readonly TripHomeWidget[] }) {
+export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly TripHomeWidget[] }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
-  const [selectedId, setSelectedId] = useState<string | null>(widgets[0]?.id ?? null);
+  const [storedOrder, setStoredOrder] = useState(ranked.map(widget => widget.id));
+  const [selectedId, setSelectedId] = useState<string | null>(ranked[0]?.id ?? null);
+  const { order, selected: currentId } = reconcileTripHomeWidgets(storedOrder, selectedId, ranked.map(widget => widget.id));
+  const widgets = order.flatMap(id => ranked.find(widget => widget.id === id) ?? []);
+  const index = Math.max(0, currentId === null ? -1 : order.indexOf(currentId));
+  if (storedOrder.length !== order.length || storedOrder.some((id, at) => id !== order[at])) setStoredOrder(order);
+  if (selectedId !== currentId) setSelectedId(currentId);
   const [width, setWidth] = useState(0);
   const [sizes, setSizes] = useState<
     Record<string, { width: number; fontScale: number; height: number }>
   >({});
   const scroll = useRef<ScrollView>(null);
-  const index = Math.max(
-    0,
-    widgets.findIndex((widget) => widget.id === selectedId),
-  );
-  const currentId = widgets[index]?.id ?? null;
-  if (selectedId !== currentId) setSelectedId(currentId);
   useEffect(() => {
     if (width) scroll.current?.scrollTo({ x: index * width, animated: false });
   }, [index, width]);
-  if (!widgets.length)
-    return (
-      <View style={styles.page}>
-        <UiText accessibilityRole="header" style={styles.emptyTitle}>
-          {t("tripHome.emptyTitle")}
-        </UiText>
-        <UiText style={styles.fallback}>{t("tripHome.noQualifiedWork")}</UiText>
-      </View>
-    );
+  if (!widgets.length) return null;
   if (widgets.length === 1) return <View style={styles.page}>{widgets[0].content}</View>;
   const measured = currentId ? sizes[currentId] : undefined;
   const pageHeight =
@@ -56,7 +55,9 @@ export function TripHomeWidgetHost({ widgets }: { widgets: readonly TripHomeWidg
           <UiChoiceChip
             compact
             key={widget.id}
-            label={widget.title}
+            label={widget.badge && widget.badge > 0
+              ? t("tripHome.widgetCount", { title: widget.title, count: formatUiNumber(widget.badge) })
+              : widget.title}
             selected={widget.id === currentId}
             onPress={() => {
               setSelectedId(widget.id);
@@ -123,10 +124,4 @@ const createStyles = (colors: UiColors) =>
       backgroundColor: colors.surface,
       borderRadius: visual.radius.hero,
     },
-    emptyTitle: {
-      ...visual.type.section,
-      color: colors.textPrimary,
-      marginBottom: visual.space.heading,
-    },
-    fallback: { ...visual.type.row, color: colors.textSecondary },
   });

@@ -11,6 +11,7 @@ import {
   type TripHomeLedgerSnapshot,
 } from "@/data/repositories/tripHomeLedgerRepository";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import type { TripHomeWidgetSignal } from "@/features/trip/tripHomeWidgetOrder";
 import type { TripHomeWidget } from "@/features/trip/TripHomeWidgetHost";
 import { UiButton, UiText } from "@/ui/controls";
 import { categoryLabel } from "@/ui/domainLabels";
@@ -48,29 +49,56 @@ export function financeDataForHome(
   return snapshot.expenseCount || settlement ? { ...snapshot, settlement } : null;
 }
 
+async function readActionableSettlementSignal(snapshot: TripHomeLedgerSnapshot): Promise<TripHomeWidgetSignal | undefined> {
+  const journeyId = snapshot.context.tripId;
+  const initial = readSharedSettlementProjection(journeyId);
+  const preview = initial?.preview;
+  if (!initial?.isOrganizer || initial.actorMemberId !== snapshot.memberId ||
+      initial.projection.freshness !== "CURRENT" || preview?.state !== "PREVIEW_READY" ||
+      preview.confirmedSettlement || !preview.transfers.length) return undefined;
+  const [{ getDefaultLedgerSettlementRepository }, { loadEstimatedSettlement }] = await Promise.all([
+    import("@/data/repositories/defaultLedgerSettlementRepository"), import("./loadEstimatedSettlement"),
+  ]);
+  const repo = await getDefaultLedgerSettlementRepository();
+  const [member, organizer, authorized, pending, finalized] = await Promise.all([
+    repo.getActorMemberId(journeyId), repo.isOrganizer(journeyId), repo.canFinalize(journeyId),
+    repo.hasPendingFinancialOperations(journeyId), repo.listFinalized(journeyId),
+  ]);
+  if (member !== snapshot.memberId || !organizer || !authorized || pending || finalized.length) return undefined;
+  const local = await loadEstimatedSettlement(journeyId, preview.sourceAsOf);
+  assertAccountRequestGeneration(snapshot.context);
+  return local.canonicalSourceFingerprint === preview.sourceFingerprint && readSharedSettlementProjection(journeyId) === initial
+    ? { priority: 0, at: Date.parse(preview.sourceAsOf) } : undefined;
+}
+
 // This is a read-only subscriber: startup and Ledger's existing sync owner remain authoritative.
 export function useTripHomeFinanceWidget(
   tripId: string | null,
   lifecycle: Lifecycle | null,
-): TripHomeWidget | null {
+): TripHomeWidget | null | undefined {
   useUiLocale();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
   );
   const request = useMemo(() => createLatestRequest(), []);
-  const [loaded, setLoaded] = useState<TripHomeLedgerSnapshot | null>(null);
+  const [loaded, setLoaded] = useState<{
+    key: string; snapshot: TripHomeLedgerSnapshot | null; signal?: TripHomeWidgetSignal;
+  } | null>(null);
+  const key = JSON.stringify([tripId, generation]);
   const load = useCallback(async () => {
     const ticket = request.begin();
     if (!tripId || !lifecycle) return;
     try {
       const snapshot = await (await readTripHomeLedgerRepository()).read(tripId);
+      const signal = lifecycle === "Past" && snapshot && request.isCurrent(ticket)
+        ? await readActionableSettlementSignal(snapshot).catch(() => undefined) : undefined;
       if (request.isCurrent(ticket) && generation === getAccountGeneration())
-        setLoaded(snapshot);
+        setLoaded({ key, snapshot, signal });
     } catch {
-      if (request.isCurrent(ticket)) setLoaded(null);
+      if (request.isCurrent(ticket)) setLoaded({ key, snapshot: null });
     }
-  }, [tripId, lifecycle, generation, request]);
+  }, [tripId, lifecycle, generation, key, request]);
   useFocusEffect(
     useCallback(() => {
       void load();
@@ -88,17 +116,16 @@ export function useTripHomeFinanceWidget(
       }),
     [generation, tripId, load],
   );
-  const data =
-    loaded &&
-    loaded.context.tripId === tripId &&
-    loaded.context.generation === generation &&
-    lifecycle
-      ? financeDataForHome(loaded, lifecycle)
-      : null;
+  if (!tripId || !lifecycle) return null;
+  if (loaded?.key !== key) return undefined;
+  const snapshot = loaded.snapshot;
+  const data = snapshot?.context.tripId === tripId && snapshot.context.generation === generation
+    ? financeDataForHome(snapshot, lifecycle) : null;
   return data && lifecycle
     ? {
         id: "ledger-finance",
-        title: t("ledger.spending"),
+        title: t("tripHome.finance.tab"),
+        signals: lifecycle === "Past" && loaded.signal ? [loaded.signal] : undefined,
         content: <TripHomeFinanceWidget data={data} lifecycle={lifecycle} />,
       }
     : null;
