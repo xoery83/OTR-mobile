@@ -13,6 +13,7 @@ import {
 } from "../auth/accountRequestContext";
 import {
   coreCapabilitiesSchema,
+  coreCommandLockRolledBackCode,
   validateCoreCommand,
   type CoreCommand,
 } from "../../domain/trip/tripCoreV2Commands";
@@ -383,7 +384,7 @@ export function createCoreV2Transport(
         throw error;
       }
     },
-    async submit(ctx, input: CoreCommand, beforeFetch, afterAuthRejection) {
+    async submit(ctx, input: CoreCommand, beforeFetch, afterConfirmedRejection) {
       await assertAccountRequestContext(ctx, getAccountId);
       const command = validateCoreCommand(input);
       if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
@@ -397,19 +398,34 @@ export function createCoreV2Transport(
         await beforeFetch?.(assertCurrent);
         assertCurrent();
         const response = await (options.fetchImplementation ?? fetch)(input, init);
-        if (response.status === 401 && afterAuthRejection) {
+        if ((response.status === 401 || response.status === 503) && afterConfirmedRejection) {
+          const authenticationRejected = response.status === 401;
+          const codes = authenticationRejected
+            ? z.enum(["AUTH_REQUIRED", "INVALID_SESSION"])
+            : z.literal(coreCommandLockRolledBackCode);
           const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined, assertCurrent);
           try {
             const proof = z.object({
               error: z.object({
-                code: z.enum(["AUTH_REQUIRED", "INVALID_SESSION"]),
+                code: codes,
                 requestId: coreUuid,
               }),
             }).safeParse(await readBoundedJson(response.clone(), 8192, boundary));
-            if (!proof.success || proof.data.error.requestId !== response.headers.get("x-request-id"))
+            if (proof.success && proof.data.error.requestId === response.headers.get("x-request-id")) {
+              await afterConfirmedRejection(boundary.assertCurrent);
+              if (!authenticationRejected) {
+                throw new ApiClientError(
+                  "Core command transaction rolled back.",
+                  "http",
+                  503,
+                  coreCommandLockRolledBackCode,
+                  undefined,
+                  proof.data.error.requestId,
+                );
+              }
+            } else if (authenticationRejected) {
               throw new ApiClientError("Core authentication outcome is unknown.", "http", 401);
-            // Only the owning authentication rejection proves that this fetch never reached Core.
-            await afterAuthRejection(boundary.assertCurrent);
+            }
           } catch (error) {
             void response.body?.cancel().catch(() => undefined);
             throw error;

@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { it, expect, vi } from "vitest";
 import {
+  CoreCommandLockRolledBackError,
   createCorePgStorage,
   withCorePgStorageTransaction,
   type CorePgConnection,
@@ -92,6 +93,31 @@ const commandScope = () => ({
   operationId: randomUUID(),
   baseVector: [],
 });
+it.each(["confirmed rollback", "failed rollback", "commit started"] as const)(
+  "only certifies a command lock timeout when rollback succeeded before commit: %s",
+  async (phase) => {
+    const f = fixture();
+    const timeout = Object.assign(new Error("lock timeout"), { code: "55P03" });
+    const query = f.lease.query.bind(f.lease);
+    vi.spyOn(f.lease, "query").mockImplementation(async (sql, args, step) => {
+      if (phase === "failed rollback" && sql === "ROLLBACK") throw Error("connection lost");
+      if (phase === "commit started" && sql === "COMMIT") throw timeout;
+      return query(sql, args, step);
+    });
+    const result = f.storage.withLockedCommand(commandScope(), async () => {
+      if (phase !== "commit started") throw timeout;
+      return null;
+    });
+    if (phase === "confirmed rollback") {
+      await expect(result).rejects.toBeInstanceOf(CoreCommandLockRolledBackError);
+      expect(f.queries.at(-1)?.sql).toBe("ROLLBACK");
+    } else {
+      await expect(result).rejects.toBe(timeout);
+    }
+    expect(f.retire).toHaveBeenCalledTimes(phase === "failed rollback" ? 1 : 0);
+  },
+);
+
 it("reads Managed Consent on the owning Core transaction without taking a second lease", async () => {
   const f = fixture();
   const withLease = vi.fn(async <T>(work: (lease: CorePgLease) => Promise<T>) =>

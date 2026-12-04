@@ -32,6 +32,7 @@ import { coreLifecycleGraphHash } from "../../src/domain/trip/tripCoreV2Lifecycl
 import { validateCoreReceipt } from "../../src/domain/trip/tripCoreV2Receipt";
 import {
   validateCoreCommand,
+  coreCommandLockRolledBackCode,
   isNormalImportCoreCommand,
   isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
@@ -330,6 +331,13 @@ export type CorePgTransactionContext = Readonly<{
   lease: CorePgLease;
 }>;
 
+export class CoreCommandLockRolledBackError extends Error {
+  readonly code = "55P03";
+  constructor(cause: unknown) {
+    super(coreCommandLockRolledBackCode, { cause });
+  }
+}
+
 // Backend-internal composition only; this adds no principal, capability or publisher grant.
 export function withCorePgStorageTransaction<T>(
   connection: CorePgConnection,
@@ -337,9 +345,11 @@ export function withCorePgStorageTransaction<T>(
   work: (context: CorePgTransactionContext) => Promise<T>,
   admission?: CorePgAdmission,
   gateMode?: CoreGateMode,
+  reportCommandLockRollback = false,
 ): Promise<T> {
   return connection.withLease(async (lease) => {
     let began = false;
+    let committing = false;
     const state = {
       active: true,
       queries: 0,
@@ -446,18 +456,24 @@ export function withCorePgStorageTransaction<T>(
       if (state.busy || state.queries) throw Error("CORE_TRANSACTION_WORK_PENDING");
       if (state.failure) throw state.failure.cause;
       state.active = false;
+      committing = true;
       await lease.query("COMMIT", [], "commit");
       began = false;
       return result;
     } catch (error) {
       state.active = false;
+      let rolledBack = false;
       if (began) {
         try {
           await lease.query("ROLLBACK", [], "rollback");
+          rolledBack = true;
         } catch {
           lease.retire();
         }
       }
+      if (reportCommandLockRollback && rolledBack && !committing &&
+          (error as { code?: unknown } | null)?.code === "55P03")
+        throw new CoreCommandLockRolledBackError(error);
       throw error;
     } finally {
       state.active = false;
@@ -506,6 +522,7 @@ export function createCorePgStorage(
           ),
         admission,
         gateMode,
+        true,
       );
       if (applied && onCommitted) {
         // A hint must neither hold the single PG lease nor invalidate its durable receipt.

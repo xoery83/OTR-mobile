@@ -1,5 +1,6 @@
 import { sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
 import { corePgMaxWaiters } from "./tripCoreV2PgConnection";
+import { CoreCommandLockRolledBackError } from "./tripCoreV2PgStorage";
 import {
   validateCoreOwningCommand,
   coreAccessLossSchema,
@@ -17,6 +18,7 @@ import { z } from "zod";
 import { coreTableSchemas, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   corePayloadSchemas,
+  coreCommandLockRolledBackCode,
   coreClosedCapabilities,
   coreCapabilitiesSchema,
 } from "../../src/domain/trip/tripCoreV2Commands";
@@ -583,6 +585,7 @@ export async function coreHttpBoundary(
           "CORE_CONNECTION_RETIRED",
           "CORE_PRINCIPAL_UNAVAILABLE",
           "CORE_TRANSACTION_UNFINISHED",
+          coreCommandLockRolledBackCode,
           "CORE_CAPABILITY_CLOSED",
           "CORE_READ_UNAVAILABLE",
           "NOT_VISIBLE",
@@ -610,6 +613,7 @@ export async function coreHttpBoundary(
               "53300",
               "42501",
               "57014",
+              "55P03",
               "40001",
               "40P01",
               "25P02",
@@ -690,6 +694,15 @@ export async function coreHttpBoundary(
       ].includes(code)
     )
       return failure(409, "OWNING_ADMISSION_PENDING");
+    if (path === "commands" && error instanceof CoreCommandLockRolledBackError) {
+      return reply(503, {
+        error: {
+          code: coreCommandLockRolledBackCode,
+          message: coreCommandLockRolledBackCode,
+          requestId: sourcePdfRequestDiagnostic()?.requestId,
+        },
+      });
+    }
     if (path === "collection" && request.method === "GET" && code === "CORE_CONNECTION_BUSY")
       return failure(503, "CORE_CONNECTION_BUSY");
     if (["CORE_CAPABILITY_CLOSED", "CAPABILITY_CLOSED"].includes(code))

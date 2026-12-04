@@ -1257,3 +1257,94 @@ const p6DispatchCommands = [
   "SET_ITEM_PARTICIPATION",
   "SET_ACTIVITY_DETAILS",
 ];
+
+it.each([true, false])(
+  "reuses the original claimed P1 edit only after confirmed rollback (confirmed=%s)",
+  async (confirmed) => {
+    const { createTripCoreV2Repository } = await import("../repositories/tripCoreV2Repository");
+    const { createHash } = await import("node:crypto");
+    const { createCoreV2SyncCoordinator, createCoreV2SyncWorker } = await import("./tripCoreV2SyncWorker");
+    const { createSyncOperationRepository } = await import("./syncOperationRepository");
+    const { ApiClientError } = await import("../api/client");
+    const { coreClosedCapabilities, coreCommandLockRolledBackCode } = await import("@/domain/trip/tripCoreV2Commands");
+    const { applyCoreCommand, emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
+    const { executeCoreCommandV2 } = await import("../../../backend/src/tripCoreV2Commands");
+    const f = fixture(), operationId = randomUUID(), itemId = randomUUID(), personId = randomUUID();
+    f.sql.prepare("DELETE FROM local_trip_containers WHERE id=?").run(f.tripId);
+    const account = async () => f.scope.accountId;
+    const hash = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const repo = createTripCoreV2Repository(f.db, account, hash);
+    const command = {
+      contractVersion: 2, intentVersion: 2, operationId, tripId: f.tripId,
+      command: "SET_ITEM_TEXT",
+      target: { kind: "ITEM", id: itemId },
+      baseVector: [{ kind: "ITEM", id: itemId, revision: 1 }],
+      admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
+      payload: { description: "Retain the original edit" },
+    };
+    await repo.enqueue(await repo.captureContext(f.tripId), command);
+    const actor = {
+      accountId: f.scope.accountId, tripId: f.tripId, personId, personIds: [personId],
+      active: true, canManageShared: true,
+    };
+    const stamp = new Date(f.now).toISOString();
+    const graph = applyCoreCommand(emptyCoreGraph(), {
+      ...command, command: "CREATE_ITEM", operationId: randomUUID(),
+      baseVector: [{ kind: "ITEM", id: itemId, revision: null }],
+      payload: {
+        family: "P1", core: { title: "Original" }, schedule: { start: coreDateBoundary("2026-11-02") },
+        ...coreDefaults("organizer"),
+      },
+    }, actor, stamp).graph;
+    const transport: import("./tripCoreV2SyncWorker").CoreSyncTransport = {
+      receipt: vi.fn(async () => null),
+      capabilities: vi.fn(async () => ({
+        ...coreClosedCapabilities,
+        activationState: "ENABLED",
+        enabledCommands: ["SET_ITEM_TEXT"], enabledAdmissionModes: ["MANUAL"], enabledFamilies: ["P1"],
+      })),
+      submit: vi.fn(async (_ctx, input, before, after) => {
+        await before?.(() => {});
+        if (vi.mocked(transport.submit).mock.calls.length === 1) {
+          if (confirmed) await after?.(() => {});
+          throw new ApiClientError("unavailable", "http", 503, confirmed ? coreCommandLockRolledBackCode : undefined);
+        }
+        return executeCoreCommandV2({
+          withLockedCommand: async (_scope, work) => work({
+            actor, readReceipt: async () => null, canReadReceipt: async () => true,
+            hasLegacyOperation: async () => false, enabledCommands: async () => ["SET_ITEM_TEXT"],
+            readLockedGraph: async () => graph, verifyAdmission: async () => undefined,
+            lifecycleGraphHash: async () => undefined, commit: async () => randomUUID(),
+          }),
+        }, actor.accountId, f.tripId, input, hash, () => stamp);
+      }),
+    };
+    const queue = createSyncOperationRepository(f.db, account, undefined, {
+      accountId: f.scope.accountId, tripId: f.tripId, operationId,
+    });
+    const run = createCoreV2SyncCoordinator(queue, createCoreV2SyncWorker(repo, transport, account, hash), repo, f.tripId, operationId);
+    const persisted = () => f.sql.prepare(
+      "SELECT q.id,q.entity_id,q.payload_json,q.status,q.failure_category,i.intent_sha256,i.state FROM sync_operations q JOIN trip_core_pending_intents i ON q.id=i.queue_operation_id WHERE q.id=?",
+    ).get(operationId);
+    const original = persisted();
+    await run.run("AUTHENTICATED_ONLINE");
+    expect(persisted()).toEqual({
+      ...original,
+      status: "RETRYABLE",
+      failure_category: "SERVER",
+      state: confirmed ? "BLOCKED" : "IN_FLIGHT",
+    });
+    f.sql.prepare("UPDATE sync_operations SET next_attempt_at=NULL WHERE id=?").run(operationId);
+    await run.run("AUTHENTICATED_ONLINE");
+    expect(vi.mocked(transport.receipt).mock.calls.map(([, id]) => id))
+      .toEqual([operationId, operationId]);
+    expect(vi.mocked(transport.submit).mock.calls.map(([, sent]) => sent))
+      .toEqual(confirmed ? [command, command] : [command]);
+    expect(persisted()).toEqual({
+      ...original,
+      status: confirmed ? "COMPLETED" : "RETRYABLE",
+      failure_category: confirmed ? null : "UNKNOWN",
+      state: confirmed ? "APPLIED" : "IN_FLIGHT",
+    });
+  },
+);
