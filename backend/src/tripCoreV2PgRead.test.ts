@@ -517,6 +517,74 @@ function memberReadFixture() {
   return { ...f, reader, scope };
 }
 
+it.each(["valid", "final scope denied", "foreign expense relation"] as const)(
+  "reads sustained Beta metadata through one gateway round trip (%s)",
+  async (scenario) => {
+    const f = memberReadFixture();
+    const base = f.lease.query.getMockImplementation()!;
+    const actor = f.actor.accountId;
+    const trip = f.actor.tripId;
+    let scopeChecks = 0;
+    const expense = randomUUID();
+    const metadata = {
+      expense_relations: {
+        links: scenario === "foreign expense relation" ? [{
+          id: randomUUID(),
+          expense_id: expense,
+          journey_id: randomUUID(),
+          type: "ITINERARY_EVENT",
+          target_id: randomUUID(),
+          metadata: {},
+          created_by: actor,
+          created_at: "2026-12-04T00:00:00Z",
+        }] : [],
+        authorizedExpenseIds: [expense],
+      },
+      states: { tripState: "ACTIVE", deletedItemIds: [] },
+      bindings: [{
+        person_id: f.actor.personId,
+        account_id: actor,
+        active: true,
+        participating: true,
+        revision: 1,
+      }],
+    };
+    const query = vi.fn<CorePgLease["query"]>(async (sql, parameters) => {
+      if (sql.includes("trip_sustained_core_read_scope_allowed") && ++scopeChecks === 2 && scenario === "final scope denied")
+        return { rows: [{ allowed: false }] };
+      if (sql.includes("WITH expenses AS MATERIALIZED"))
+        return { rows: [metadata] };
+      return base(sql, parameters);
+    });
+    const reader = createCorePgReader(
+      { withLease: work => work({ ...f.lease, query }) },
+      async bytes => createHash("sha256").update(bytes).digest("hex"),
+      undefined, { sustainedDev: true, betaLifecycle: true },
+    );
+    const result = reader.collection(actor, trip);
+    if (scenario === "valid")
+      expect((await result).manifest).toMatchObject({
+        actorAccountId: actor, tripId: trip, accessRevision: f.state.access_revision,
+      });
+    else
+      await expect(result).rejects.toThrow(
+        scenario === "final scope denied" ? "CORE_CAPABILITY_CLOSED" : "CROSS_TRIP_REFERENCE",
+      );
+
+    const calls = query.mock.calls;
+    const contextReads = calls.filter(([sql]) =>
+      /trip_core_read_expense_relations|trip_core_item_lifecycle_states|trip_core_read_person_bindings/.test(sql));
+    expect(contextReads).toHaveLength(1);
+    const [[statement, parameters]] = contextReads;
+    expect(statement).toContain("FROM expenses");
+    expect(statement).toContain("AS bindings FROM lifecycle");
+    expect(parameters).toEqual([actor, trip]);
+    expect(calls[calls.indexOf(contextReads[0]) - 1]?.[0]).toBe("SET LOCAL ROLE otr_trip_core_v2_gateway");
+    expect(scopeChecks).toBe(scenario === "foreign expense relation" ? 1 : 2);
+    expect(calls.at(-1)?.[0]).toBe(scenario === "valid" ? "COMMIT" : "ROLLBACK");
+  },
+);
+
 it("sustained linked member reads GROUP items without gaining PRIVATE documents, Items or write capabilities", async () => {
   const f = memberReadFixture(),
     owner = { ...f.actor, accountId: randomUUID(), canManageShared: true };

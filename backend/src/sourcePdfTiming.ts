@@ -29,7 +29,7 @@ const corePgSteps = [
   "scope_bind", "scope_before", "scope_after", "source_actor_lock", "operation_lock",
   "receipt_lookup", "legacy_receipt_lookup", "writer_role", "gateway_role",
   "target_lock", "target_lookup", "trip_lock", "graph_read", "actor_bind",
-  "capability_read", "command_scope", "lifecycle_read", "expense_relations",
+  "capability_read", "command_scope", "lifecycle_read", "expense_relations", "collection_metadata",
   "persist", "receipt_insert", "read_revision", "commit", "rollback",
 ] as const;
 export type CorePgStep = typeof corePgSteps[number];
