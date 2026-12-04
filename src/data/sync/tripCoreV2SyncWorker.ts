@@ -9,6 +9,7 @@ import {
 } from "./syncOperationRepository";
 import {
   coreCapabilitiesSchema,
+  coreCommandLockRolledBackCode,
   isNormalManualCoreCommand,
   isNormalManualCreate,
   validateCoreCommand,
@@ -16,6 +17,7 @@ import {
 import { parseCoreJson } from "../../domain/trip/tripCoreV2Json";
 import { coreHashValue } from "../../domain/trip/tripCoreV2Read";
 import { assertAccountRequestContext } from "../auth/accountRequestContext";
+import { ConfirmedRollbackError } from "../api/client";
 import type { createTripCoreV2Repository } from "../repositories/tripCoreV2Repository";
 import type { ImportHash } from "../../domain/trip/flightImportReview";
 import type { CoreReceiptProjection } from "../../domain/trip/tripCoreV2Receipt";
@@ -23,6 +25,7 @@ import type { CoreCommand } from "../../domain/trip/tripCoreV2Commands";
 import type { AccountRequestContext } from "../auth/accountRequestContext";
 import {
   createSyncEngine,
+  nextSyncAttemptAt,
   SyncDependencyError,
   type SyncWorker,
   type SyncOperationRepository,
@@ -500,7 +503,12 @@ export function createCoreV2SyncCoordinator(
   const engine = createSyncEngine(
     queue,
     worker,
-    undefined,
+    (attempt, error) => {
+      if (attempt === 1 && error instanceof ConfirmedRollbackError &&
+          error.code === coreCommandLockRolledBackCode)
+        return new Date(Date.now() + Math.round(5_000 * (1 + Math.random()))).toISOString();
+      return nextSyncAttemptAt(attempt);
+    },
     (operation) =>
       operation.operationType === "CORE_V2_COMMAND" &&
       operation.tripId === tripId &&

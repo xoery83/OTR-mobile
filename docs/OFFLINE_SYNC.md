@@ -60,8 +60,10 @@ An authenticated command response with HTTP 503 and
 `CORE_COMMAND_LOCK_ROLLED_BACK` proves the database rejected the transaction on
 a PostgreSQL lock timeout and acknowledged its rollback before commit started.
 The client matches the response request ID, clears only the original in-flight
-claim and uses the existing retry schedule for the same immutable operation,
-intent and CAS base. A later attempt still checks the original receipt first.
+claim and schedules the same immutable operation, intent and CAS base. If the
+first attempt ends in a confirmed rollback, the existing queue waits 5–10
+seconds with jitter. Any later failure uses the ordinary backoff. Each later
+attempt still checks the original receipt first.
 A generic 503, a missing proof or an unconfirmed commit remains receipt-only.
 
 ### Ledger command head preparation

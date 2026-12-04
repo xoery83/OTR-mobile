@@ -1258,14 +1258,18 @@ const p6DispatchCommands = [
   "SET_ACTIVITY_DETAILS",
 ];
 
-it.each([true, false])(
-  "reuses the original claimed P1 edit only after confirmed rollback (confirmed=%s)",
-  async (confirmed) => {
+it.each([
+  { confirmed: true, attempts: 0, delay: [5_000, 10_000] },
+  { confirmed: true, attempts: 1, delay: [30_000, 90_000] },
+  { confirmed: false, attempts: 0, delay: [15_000, 45_000] },
+])(
+  "retains the original P1 edit and uses scoped retry timing ($confirmed, $attempts attempts)",
+  async ({ confirmed, attempts, delay }) => {
     const { createTripCoreV2Repository } = await import("../repositories/tripCoreV2Repository");
     const { createHash } = await import("node:crypto");
     const { createCoreV2SyncCoordinator, createCoreV2SyncWorker } = await import("./tripCoreV2SyncWorker");
     const { createSyncOperationRepository } = await import("./syncOperationRepository");
-    const { ApiClientError } = await import("../api/client");
+    const { ApiClientError, ConfirmedRollbackError } = await import("../api/client");
     const { coreClosedCapabilities, coreCommandLockRolledBackCode } = await import("@/domain/trip/tripCoreV2Commands");
     const { applyCoreCommand, emptyCoreGraph } = await import("@/domain/trip/tripCoreV2Mutation");
     const { executeCoreCommandV2 } = await import("../../../backend/src/tripCoreV2Commands");
@@ -1283,6 +1287,7 @@ it.each([true, false])(
       payload: { description: "Retain the original edit" },
     };
     await repo.enqueue(await repo.captureContext(f.tripId), command);
+    f.sql.prepare("UPDATE sync_operations SET attempt_count=? WHERE id=?").run(attempts, operationId);
     const actor = {
       accountId: f.scope.accountId, tripId: f.tripId, personId, personIds: [personId],
       active: true, canManageShared: true,
@@ -1307,7 +1312,8 @@ it.each([true, false])(
         await before?.(() => {});
         if (vi.mocked(transport.submit).mock.calls.length === 1) {
           if (confirmed) await after?.(() => {});
-          throw new ApiClientError("unavailable", "http", 503, confirmed ? coreCommandLockRolledBackCode : undefined);
+          if (confirmed) throw new ConfirmedRollbackError("unavailable", "http", 503, coreCommandLockRolledBackCode, undefined, randomUUID());
+          throw new ApiClientError("unavailable", "http", 503, coreCommandLockRolledBackCode);
         }
         return executeCoreCommandV2({
           withLockedCommand: async (_scope, work) => work({
@@ -1327,13 +1333,18 @@ it.each([true, false])(
       "SELECT q.id,q.entity_id,q.payload_json,q.status,q.failure_category,i.intent_sha256,i.state FROM sync_operations q JOIN trip_core_pending_intents i ON q.id=i.queue_operation_id WHERE q.id=?",
     ).get(operationId);
     const original = persisted();
+    const firstAttemptAt = Date.now();
     await run.run("AUTHENTICATED_ONLINE");
+    const afterFirstAttemptAt = Date.now();
     expect(persisted()).toEqual({
       ...original,
       status: "RETRYABLE",
       failure_category: "SERVER",
       state: confirmed ? "BLOCKED" : "IN_FLIGHT",
     });
+    const deadline = f.sql.prepare("SELECT next_attempt_at FROM sync_operations WHERE id=?").get(operationId);
+    expect(Date.parse(String(deadline?.next_attempt_at))).toBeGreaterThanOrEqual(firstAttemptAt + delay[0]!);
+    expect(Date.parse(String(deadline?.next_attempt_at))).toBeLessThanOrEqual(afterFirstAttemptAt + delay[1]!);
     f.sql.prepare("UPDATE sync_operations SET next_attempt_at=NULL WHERE id=?").run(operationId);
     await run.run("AUTHENTICATED_ONLINE");
     expect(vi.mocked(transport.receipt).mock.calls.map(([, id]) => id))
