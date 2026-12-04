@@ -544,15 +544,24 @@ it("updates open People actions from current Core management authority without g
     ? before.members.people.find(person => person.isCurrentActor)
     : null;
   expect(self).toBeDefined();
+  expect(self).not.toHaveProperty("role");
   sync.readTravelerAuthority
-    .mockResolvedValueOnce({ personId: self!.personId })
-    .mockRejectedValueOnce(Error("PERSON_CREATE_FORBIDDEN"));
+    .mockImplementationOnce(async (_database, _scope, _account, options) => {
+      options.onRosterRoles([{ personId: self!.personId, role: "organizer" }]);
+      return { personId: self!.personId };
+    })
+    .mockImplementationOnce(async (_database, _scope, _account, options) => {
+      options.onRosterRoles([{ personId: self!.personId, role: "traveler" }]);
+      return null;
+    });
   TripMembersSheet({ visible: true, tripId, accountId, members: before.members, onSetup, onClose: vi.fn() });
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledOnce());
   const organizer = onSetup.mock.calls[0][0] as TripPreparationSetup;
   expect(organizer.members).toHaveProperty("canManageTravelers", true);
   expect(organizer.members).not.toHaveProperty("canManageLinkedMembers");
+  expect(organizer.members).toMatchObject({ people: expect.arrayContaining([{ ...self, role: "organizer" }]) });
   sync.callback?.({ accountId, journeyIds: [tripId], generation });
   await vi.waitFor(() => expect(onSetup).toHaveBeenCalledTimes(2));
   expect(onSetup.mock.calls[1][0].members).not.toHaveProperty("canManageTravelers");
+  expect(onSetup.mock.calls[1][0].members).toMatchObject({ people: expect.arrayContaining([{ ...self, role: "traveler" }]) });
 });
