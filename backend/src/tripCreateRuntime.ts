@@ -293,6 +293,14 @@ export async function loadDevTripCreateRuntime(
         readGuard();
         return result;
       },
+      ...(reader.outgoing ? {
+        async outgoing(scope: { accountId: string; tripId: string }) {
+          readGuard();
+          const result = await reader.outgoing!(scope);
+          readGuard();
+          return result;
+        },
+      } : {}),
       async invitation(scope) {
         readGuard();
         const result = await reader.invitation(scope);
@@ -315,6 +323,26 @@ export async function loadDevTripCreateRuntime(
     };
     const tripPersonCloudCreatePort: TripPersonCloudCreatePort = {
       ...(person.existingOwnerV2 === true ? { existingOwnerV2: true } : {}),
+      ...(person.management ? { management: {
+        async context(...args) {
+          guard();
+          const result = await person.management!.context(...args);
+          guard();
+          return result;
+        },
+        async execute(...args) {
+          guard();
+          const result = await person.management!.execute(...args);
+          guard();
+          return result;
+        },
+        async receipt(...args) {
+          guard();
+          const result = await person.management!.receipt(...args);
+          guard();
+          return result;
+        },
+      } } : {}),
       ...(person.additive ? { additive: {
         async available() {
           guard();

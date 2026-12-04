@@ -25,6 +25,7 @@ import { TripMetadataFields } from "./TripMetadataFields";
 import { TripCoverPicker } from "./TripCoverPicker";
 import { TripMembersSummary } from "./TripSetupRows";
 import { TripMembersRoster, TripMembersSheet } from "./TripMembersSheet";
+import { PersonIdentity, PersonRow, PersonStatus } from "@/features/people/PersonRow";
 
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
@@ -33,6 +34,9 @@ const sync = vi.hoisted(() => ({
   callback: undefined as undefined | ((event: {accountId: string; generation: number; journeyIds: string[]}) => void),
   read: vi.fn(),
   readTravelerAuthority: vi.fn(),
+}));
+vi.mock("@/data/repositories/tripPersonManagementRepository", () => ({
+  listPersonManagementOverlay: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/data/repositories/tripPersonCloudCreateRepository", () => ({
   readExistingTravelerAuthority: sync.readTravelerAuthority,
@@ -79,6 +83,7 @@ vi.mock("@/data/files/tripPhotoFileStore", () => ({
 }));
 vi.mock("react-native", () => ({
   View: "View",
+  Pressable: "Pressable",
   Modal: "Modal",
   ScrollView: "ScrollView",
   Alert: { alert: vi.fn() },
@@ -122,13 +127,29 @@ function nodes(node: ReactNode): Node[] {
     ? [node as Node, ...Children.toArray((node as Node).props.children).flatMap(nodes)]
     : [];
 }
+function rosterNodes(props: Parameters<typeof TripMembersRoster>[0]) {
+  const elements = nodes(TripMembersRoster(props));
+  for (const row of elements.filter(element => element.type === PersonRow)) {
+    const contents = nodes(PersonRow(row.props as Parameters<typeof PersonRow>[0]));
+    elements.push(...contents);
+    for (const identity of contents.filter(element => element.type === PersonIdentity)) {
+      const details = nodes(PersonIdentity(identity.props as Parameters<typeof PersonIdentity>[0]));
+      elements.push(...details);
+      for (const status of details.filter(element => element.type === PersonStatus)) {
+        elements.push(...nodes(PersonStatus(status.props as Parameters<typeof PersonStatus>[0])));
+      }
+    }
+  }
+  return elements;
+}
 function membersBody(props: Parameters<typeof TripMembersSheet>[0]) {
+  hooks.cursor = hooks.refCursor = 0;
   // Exercise the standalone roster here; the hosted owner is covered by hostedTripMembers.test.ts.
   const mounted = TripMembersSheet({ ...props, tripId: undefined });
   if (!mounted) return [];
   const shell = nodes((mounted.type as any)(mounted.props));
   const roster = shell.find((node) => node.type === TripMembersRoster);
-  return roster ? [...shell, ...nodes(TripMembersRoster(roster.props))] : shell;
+  return roster ? [...shell, ...rosterNodes(roster.props)] : shell;
 }
 function remount() {
   hooks.values = [];
@@ -375,7 +396,7 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   expect(labels).toContain("Creator");
   expect(labels).toEqual(expect.arrayContaining(["One", "Two", "Three"]));
   expect(labels.filter((s) => s === "tripMembers.waitingToSync")).toHaveLength(3);
-  expect(labels).toContain("ui.you");
+
   expect(body.find((n) => n.type === Modal)!.props.presentationStyle).toBe("pageSheet");
   body.find((n) => n.type === SheetHeader)!.props.onLeft();
   expect(close).toHaveBeenCalledOnce();
@@ -404,51 +425,51 @@ it("opens a real actor plus three local named people and clears the sheet on acc
 });
 
 it("uses the saved Display Name and its initial for the current traveler", () => {
-  const roster = nodes(TripMembersRoster({
+  const roster = rosterNodes({
     members: { state: "AVAILABLE", selfDisplayName: "Zoë", people: [
       { personId: randomUUID(), displayName: "", isCurrentActor: true },
       { personId: randomUUID(), displayName: "Rina", isCurrentActor: false },
     ] },
-  }));
+  });
   const names = roster.filter(node => node.type === UiText).map(node => node.props.children);
   expect(names).toEqual(expect.arrayContaining(["Zoë", "Z", "Rina", "R"]));
   expect(names).not.toContain("ui.you");
 });
 
-it.each([true, undefined] as const)("offers Manage member only to a cached Owner for a connected traveler (%s)", canManageLinkedMembers => {
+it.each([true, undefined] as const)("makes the connected person row actionable only for a current linked member manager (%s)", canManageLinkedMembers => {
   const connected = randomUUID();
   const manage = vi.fn();
-  const roster = nodes(TripMembersRoster({
+  const roster = rosterNodes({
     members: { state: "AVAILABLE", canManageLinkedMembers, people: [
       { personId: connected, displayName: "Joined", isCurrentActor: false, connection: "CONNECTED" },
       { personId: randomUUID(), displayName: "Unlinked", isCurrentActor: false, connection: "NOT_CONNECTED" },
     ] },
-    onManagePerson: manage,
-  }));
-  const buttons = roster.filter(node => node.props.label === "people.manageMember");
+    onSelect: manage,
+    canSelect: person => Boolean(canManageLinkedMembers && person.connection === "CONNECTED"),
+  });
+  const buttons = roster.filter(node => node.type === PersonRow && node.props.onActions);
   expect(buttons).toHaveLength(canManageLinkedMembers ? 1 : 0);
-  buttons[0]?.props.onPress();
+  buttons[0]?.props.onActions();
   if (canManageLinkedMembers) expect(manage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ personId: connected }));
 });
 
-it("offers the organizer a direct invite only for a confirmed unconnected traveler", () => {
+it("makes only a confirmed unconnected traveler row actionable for an invitation", () => {
   const invite = vi.fn();
   const connected = randomUUID(), unconnected = randomUUID(), pending = randomUUID();
-  const roster = nodes(TripMembersRoster({
+  const roster = rosterNodes({
     members: { state: "AVAILABLE", people: [
       { personId: connected, displayName: "A", isCurrentActor: false, connection: "CONNECTED" },
       { personId: unconnected, displayName: "B", isCurrentActor: false, connection: "NOT_CONNECTED" },
       { personId: pending, displayName: "C", isCurrentActor: false, localState: "LOCAL_PENDING" },
       { personId: randomUUID(), displayName: "D", isCurrentActor: false, localState: "LOCAL_SYNC_BLOCKED" },
     ] },
-    onInvitePerson: invite,
-  }));
-  const buttons = roster.filter(node => node.props.label === "tripMembers.invite");
-  expect(buttons.map(button => button.props.disabled)).toEqual([false, true, true]);
-  buttons[0].props.onPress();
-  buttons[1].props.onPress();
-  buttons[2].props.onPress();
-  expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
+    onSelect: invite,
+    canSelect: person => !person.localState && person.connection === "NOT_CONNECTED",
+  });
+  const buttons = roster.filter(node => node.type === PersonRow && node.props.onActions);
+  expect(buttons).toHaveLength(1);
+  buttons[0].props.onActions();
+  expect(invite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ personId: unconnected }));
   expect(roster.filter(node => node.type === UiText).map(node => node.props.children))
     .toEqual(expect.arrayContaining(["tripMembers.connected", "tripMembers.notConnected", "tripMembers.waitingToSync", "tripMembers.syncNeedsAttention"]));
 });
@@ -467,11 +488,16 @@ it.each([true, undefined] as const)("uses the cached management permission for t
     onInvitePerson: invite,
     onClose: vi.fn(),
   };
-  const buttons = membersBody(props).filter(node => node.props.label === "tripMembers.invite");
+  const buttons = membersBody(props).filter(node => node.type === PersonRow && node.props.onActions);
   expect(buttons).toHaveLength(canManageTravelers ? 1 : 0);
-  buttons[0]?.props.onPress();
-  if (canManageTravelers) expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
-  else expect(invite).not.toHaveBeenCalled();
+  buttons[0]?.props.onActions();
+  expect(invite).not.toHaveBeenCalled();
+  if (canManageTravelers) {
+    const row = membersBody(props).find(node => node.props.label === "people.inviteToTrip");
+    expect(row).toBeDefined();
+    row?.props.onPress();
+    expect(invite).toHaveBeenCalledExactlyOnceWith(unconnected);
+  }
 });
 
 it("refreshes open People actions only for synchronization of this account and Trip", async () => {

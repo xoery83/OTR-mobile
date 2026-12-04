@@ -2,12 +2,11 @@ import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SheetHeader } from "@/components/SheetHeader";
-import { UiButton, UiText } from "@/ui/controls";
+import { UiText } from "@/ui/controls";
 import { formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
-import { AppIcon } from "@/components/AppIcon";
 import { visual } from "@/ui/visual";
 import { router, useNavigation } from "expo-router";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
@@ -19,6 +18,8 @@ import {
   type TripMembersProps,
 } from "./hostedTripMembers";
 import { AddTravelerSheet } from "@/features/people/AddTravelerSheet";
+import { PersonRow, type PersonPresentation } from "@/features/people/PersonRow";
+import { ActionSheetRow, PersonActionSheet } from "@/features/people/PersonActionSheet";
 
 export function TripMembersSheet({
   accountId,
@@ -30,20 +31,22 @@ export function TripMembersSheet({
 }) {
   const { tripId, visible } = props;
   const generation = getAccountGeneration();
+  const refreshLocal = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
     if (!visible || !accountId || !tripId || !onSetup) return;
     let active = true;
     let request = 0;
-    const refresh = () => {
+    const refresh = (freshAuthority = true) => {
       const ticket = ++request;
       void readTripPreparationSetupRepository()
-        .then(repository => repository.read(tripId, { refreshTravelerAuthority: true }))
+        .then(repository => repository.read(tripId, freshAuthority ? { refreshTravelerAuthority: true } : undefined))
         .then(setup => {
           if (active && ticket === request && generation === getAccountGeneration() &&
               setup.context.tripId === tripId && setup.context.accountId === accountId &&
               setup.context.generation === generation) onSetup(setup);
         }).catch(() => undefined);
     };
+    refreshLocal.current = () => refresh(false);
     refresh();
     const stop = subscribeLedgerOperationalSyncCompletion(event => {
       if (event.accountId === accountId && event.generation === generation &&
@@ -51,6 +54,7 @@ export function TripMembersSheet({
     });
     return () => {
       active = false;
+      refreshLocal.current = () => undefined;
       stop();
     };
   }, [accountId, generation, onSetup, tripId, visible]);
@@ -58,6 +62,7 @@ export function TripMembersSheet({
   const entry = {
     ...props,
     memberManagement: Boolean(props.onInvitePerson),
+    onPeopleChanged: () => refreshLocal.current(),
     onInvitePerson: props.members?.state === "AVAILABLE" && props.members.canManageTravelers
       ? props.onInvitePerson
       : undefined,
@@ -115,6 +120,7 @@ function VisiblePeopleSheet({
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<PersonPresentation | null>(null);
   const roster = visible && members?.state === "AVAILABLE" ? members : null;
   return (
     <Modal
@@ -139,16 +145,19 @@ function VisiblePeopleSheet({
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheet}>
           <TripMembersRoster
             members={roster}
-            onInvitePerson={
-              onInvitePerson
-                ? (personId) => {
-                    onClose();
-                    onInvitePerson(personId);
-                  }
-                : undefined
-            }
+            onSelect={onInvitePerson ? setSelected : undefined}
+            canSelect={person => !person.isCurrentActor && !person.localState &&
+              person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson)}
           />
         </ScrollView>
+        {selected && onInvitePerson ? (
+          <PersonActionSheet person={selected} busy={false} onClose={() => setSelected(null)}>
+            <ActionSheetRow icon="person.badge.plus" label={t("people.inviteToTrip")} onPress={() => {
+              setSelected(null);
+              onInvitePerson(selected.personId);
+            }} />
+          </PersonActionSheet>
+        ) : null}
         {onAddTraveler ? (
           <AddTravelerSheet
             visible={adding}
@@ -160,97 +169,42 @@ function VisiblePeopleSheet({
     </Modal>
   );
 }
-export function TripMembersRoster({
-  members,
-  onInvitePerson,
-  onManagePerson,
-}: Pick<TripMembersProps, "members" | "onInvitePerson"> & {
-  onManagePerson?(person: { personId: string; displayName: string }): void;
+export function TripMembersRoster({ members, onSelect, canSelect, invitationStatus }: {
+  members: TripMembersProps["members"];
+  onSelect?(person: PersonPresentation): void;
+  canSelect?(person: PersonPresentation): boolean;
+  invitationStatus?(personId: string): PersonPresentation["invitation"];
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const colors = useUiTheme();
   const roster = members?.state === "AVAILABLE" ? members : null;
-  const frame = { roster, onInvitePerson };
+  const frame = { roster, onSelect, canSelect };
   const latest = useRef<typeof frame | null>(frame);
   useLayoutEffect(() => {
     latest.current = frame;
-    return () => {
-      latest.current = null;
-    };
+    return () => { latest.current = null; };
   });
+  if (!roster) return <View style={styles.content}><UiText style={styles.meta}>{t("tripForm.membersUnknown")}</UiText></View>;
+  const count = roster.people.length;
+  const people = t(count === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", { count: formatUiNumber(count) });
+  const connected = roster.people.filter(person => !person.localState && person.connection === "CONNECTED").length;
+  const allObserved = roster.people.every(person => person.connection || person.localState);
   return (
     <View style={styles.content}>
-      {roster ? (
-        <>
-          <UiText style={styles.meta}>
-            {t(roster.people.length === 1 ? "tripForm.peopleCount.one" : "tripForm.peopleCount.many", {
-              count: formatUiNumber(roster.people.length),
-            })}
-          </UiText>
-          {[...roster.people].sort((left, right) =>
-            Number(right.isCurrentActor) - Number(left.isCurrentActor)
-          ).map(person => {
-            const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) ||
-              person.displayName.trim();
-            const name = displayName || t(person.isCurrentActor ? "ui.you" : "common.traveller");
-            const pending = Boolean(person.localState);
-            const canInvite = !person.isCurrentActor && !pending &&
-              person.connection === "NOT_CONNECTED" && Boolean(onInvitePerson);
-            return (
-              <View key={person.personId} style={styles.person}>
-                <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  {displayName ? (
-                    <UiText style={styles.initial}>{Array.from(name)[0]?.toLocaleUpperCase()}</UiText>
-                  ) : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
-                </View>
-                <View style={styles.identity}>
-                  <UiText style={styles.name}>{name}</UiText>
-                  {person.isCurrentActor && displayName && !roster.selfDisplayName ? (
-                    <UiText style={styles.meta}>{t("ui.you")}</UiText>
-                  ) : null}
-                  {!person.isCurrentActor && (pending || person.connection) ? (
-                    <UiText style={styles.meta}>{t(person.localState === "LOCAL_SYNC_BLOCKED" ? "tripMembers.syncNeedsAttention" :
-                      pending ? "tripMembers.waitingToSync" :
-                      person.connection === "CONNECTED" ? "tripMembers.connected" : "tripMembers.notConnected")}</UiText>
-                  ) : null}
-                </View>
-                {!person.isCurrentActor && onInvitePerson && (pending || canInvite) ? (
-                  <UiButton variant="text" label={t("tripMembers.invite")} disabled={!canInvite}
-                    onPress={() => {
-                      if (latest.current === frame && canInvite) onInvitePerson(person.personId);
-                    }} />
-                ) : null}
-                {!person.isCurrentActor && !pending && person.connection === "CONNECTED" &&
-                  roster.canManageLinkedMembers && onManagePerson ? (
-                  <UiButton variant="text" label={t("people.manageMember")} onPress={() => {
-                    if (latest.current === frame) onManagePerson(person);
-                  }} />
-                ) : null}
-              </View>
-            );
-          })}
-        </>
-      ) : (
-        <UiText style={styles.meta}>{t("tripForm.membersUnknown")}</UiText>
-      )}
+      <UiText style={styles.meta}>{allObserved ? t("people.rosterCount", { people, connected: formatUiNumber(connected) }) : people}</UiText>
+      {[...roster.people].sort((left, right) => Number(right.isCurrentActor) - Number(left.isCurrentActor)).map(person => {
+        const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) || person.displayName.trim();
+        const item = { ...person, displayName, invitation: invitationStatus?.(person.personId) };
+        return <PersonRow key={person.personId} person={item}
+          onActions={onSelect && canSelect?.(item) ? () => {
+            if (latest.current === frame && canSelect(item)) onSelect(item);
+          } : undefined} />;
+      })}
     </View>
   );
 }
-const createStyles = (c: UiColors) =>
-  StyleSheet.create({
-    sheet: { flex: 1, backgroundColor: c.background },
-    content: { padding: visual.space.page, gap: visual.space.heading },
-    person: {
-      minHeight: 56, flexDirection: "row", alignItems: "center", gap: visual.space.heading,
-      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator,
-    },
-    avatar: {
-      height: 36, width: 36, borderRadius: visual.radius.pill,
-      backgroundColor: c.surface, alignItems: "center", justifyContent: "center",
-    },
-    identity: { flex: 1 },
-    initial: { ...visual.type.meta, color: c.textSecondary },
-    name: { ...visual.type.row, color: c.textPrimary },
-    meta: { ...visual.type.meta, color: c.textSecondary },
-  });
+const createStyles = (c: UiColors) => StyleSheet.create({
+  sheet: { flex: 1, backgroundColor: c.background },
+  content: { paddingHorizontal: visual.space.page, paddingTop: visual.space.heading },
+  meta: { ...visual.type.meta, color: c.textSecondary },
+});

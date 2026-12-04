@@ -77,3 +77,38 @@ it("incoming collection stays unavailable for an old provider without incoming",
     f.request("/v1/account/directed-invitations"));
   expect(response.status).toBe(503);
 });
+
+it("routes two distinct outgoing invitations for the same Person under the authenticated Trip", async () => {
+  const f = fixture();
+  const personId = randomUUID();
+  const value = { version: 1 as const, accountId: f.actor, tripId: f.trip,
+    observedAt: "2026-11-19T00:00:00Z", invitations: [f.invite, randomUUID()].map(inviteId => ({
+      inviteId, personId, status: "PENDING" as const, expiresAt: "2026-11-20T00:00:00Z", canCancel: true,
+    })) };
+  const outgoing = vi.fn(async () => value);
+  const request = f.request(`/v2/trips/${f.trip}/directed-invitations`);
+  request.headers.set("X-OTR-Actor-Account-Id", randomUUID());
+  const response = await createDevBackendHandler({ gateway: f.gateway, directedInviteReadPort: { ...f.port, outgoing } })(request);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(await response.json()).toEqual(value);
+  expect(outgoing).toHaveBeenCalledExactlyOnceWith({ accountId: f.actor, tripId: f.trip });
+  expect(f.port.invitation).not.toHaveBeenCalled();
+});
+
+it.each(["not visible", "unmounted", "foreign Trip", "wrong Account", "Guest"])(
+  "fails closed for outgoing visibility: %s", async kind => {
+    const f = fixture();
+    const request = f.request(`/v2/trips/${f.trip}/directed-invitations`);
+    const outgoing = vi.fn(async () => kind === "not visible" ? null : ({
+      version: 1 as const, accountId: kind === "wrong Account" ? randomUUID() : f.actor,
+      tripId: kind === "foreign Trip" ? randomUUID() : f.trip,
+      observedAt: "2026-11-19T00:00:00Z", invitations: [],
+    }));
+    if (kind === "Guest") f.validateAccessToken.mockResolvedValueOnce({ id: f.actor, accountClass: "GUEST" } as never);
+    const response = await createDevBackendHandler({ gateway: f.gateway,
+      directedInviteReadPort: kind === "unmounted" ? f.port : { ...f.port, outgoing } })(request);
+    expect(response.status).toBe(kind === "not visible" ? 404 : kind === "Guest" ? 403 : 503);
+    if (kind === "unmounted" || kind === "Guest") expect(outgoing).not.toHaveBeenCalled();
+  },
+);

@@ -4,6 +4,7 @@ import {
   directedInviteRecipientsSchema,
   directedIncomingInvitationsSchema,
   directedInvitationDetailSchema,
+  directedOutgoingInvitationsSchema,
 } from "../../src/data/api/directedInviteReadContracts";
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 
@@ -18,6 +19,10 @@ export type DirectedInviteReadPort = Readonly<{
     accountId: string;
     tripId: string;
   }): Promise<z.infer<typeof directedInviteRecipientsSchema> | null>;
+  outgoing?(scope: {
+    accountId: string;
+    tripId: string;
+  }): Promise<z.infer<typeof directedOutgoingInvitationsSchema> | null>;
   invitation(scope: {
     accountId: string;
     inviteId: string;
@@ -43,9 +48,10 @@ export async function tripDirectedInviteReadBoundary(
     url.pathname,
   );
   const invitation = /^\/v1\/account\/directed-invitations\/([^/]+)$/.exec(url.pathname);
+  const outgoing = /^\/v2\/trips\/([^/]+)\/directed-invitations$/.exec(url.pathname);
   const incoming = url.pathname === "/v1/account/directed-invitations";
-  const id = coreUuid.safeParse(recipients?.[1] ?? invitation?.[1]);
-  if ((!incoming && ((!recipients && !invitation) || !id.success)) || url.search)
+  const id = coreUuid.safeParse(recipients?.[1] ?? invitation?.[1] ?? outgoing?.[1]);
+  if ((!incoming && !id.success) || url.search)
     return error(400, "DIRECTED_INVITE_READ_INVALID");
   if (request.method !== "GET") return error(405, "METHOD_NOT_ALLOWED");
   if (!port || request.signal.aborted)
@@ -61,6 +67,15 @@ export async function tripDirectedInviteReadBoundary(
       return reply(200, value);
     }
     if (!id.success) return error(400, "DIRECTED_INVITE_READ_INVALID");
+    if (outgoing) {
+      if (!port.outgoing) return error(503, "DIRECTED_INVITE_READ_UNAVAILABLE");
+      const raw = await port.outgoing({ accountId: user.id, tripId: id.data });
+      if (raw === null) return error(404, "DIRECTED_INVITE_NOT_VISIBLE");
+      const value = directedOutgoingInvitationsSchema.parse(raw);
+      if (request.signal.aborted || value.accountId !== user.id || value.tripId !== id.data)
+        throw Error("DIRECTED_OUTGOING_INVITATIONS_SCOPE_MISMATCH");
+      return reply(200, value);
+    }
     if (recipients) {
       const raw = await port.recipients({ accountId: user.id, tripId: id.data });
       if (raw === null) return error(404, "DIRECTED_INVITE_NOT_VISIBLE");

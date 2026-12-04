@@ -1,3 +1,4 @@
+import { tripPersonManagementMigration } from "../db/migrations/tripPersonManagement";
 import type { adoptCaptureDraftInventory, CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { createPrivateProfileLocalStore, readGuestPrivateProfile, seedAdoptedPrivateProfile } from "./privateAccountProfileLocal";
@@ -160,19 +161,20 @@ async function countGuestTableRows(database: GuestDatabase, name: string) {
 }
 
 async function isEmptySessionGuestSchema(database: GuestDatabase, version: number) {
-  if (version === 85 || version === 86) {
+  if ([85, 86, 87].includes(version)) {
     // The invitation cache can be recognized for local login without qualifying it for Adoption.
     if (!(await isKnownGuestSqliteSchema(database, 84))) return false;
     const registered = await database.getAllAsync<{ id: number; name: string }>(
       "SELECT id, name FROM schema_migrations WHERE id > 84 ORDER BY id",
     );
-    const invitationMigrations = [
+    const localCacheMigrations = [
       tripInvitationCacheMigration,
       tripInvitationManagementCacheMigration,
+      tripPersonManagementMigration,
     ].filter(({ id }) => id <= version);
     if (
-      registered.length !== invitationMigrations.length ||
-      invitationMigrations.some(
+      registered.length !== localCacheMigrations.length ||
+      localCacheMigrations.some(
         ({ id, name }, index) => registered[index]?.id !== id || registered[index]?.name !== name,
       )
     )
@@ -189,7 +191,12 @@ async function isEmptySessionGuestSchema(database: GuestDatabase, version: numbe
       'CREATE TABLE "trip_invitation_sharing_cache"',
       "CREATE TABLE trip_invitation_sharing_cache",
     );
-    return actual === definition;
+    if (actual !== definition) return false;
+    if (version !== 87) return true;
+    const management = await database.getFirstAsync<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='trip_person_management_context'",
+    );
+    return management?.sql === tripPersonManagementMigration.sql.split(";", 1)[0].trim();
   }
   if (version !== 76) return isKnownGuestSqliteSchema(database, version);
   // Migration 76 only changes two Photo75 triggers. This is not Adoption qualification.

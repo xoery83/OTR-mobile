@@ -87,13 +87,16 @@ async function requireServerParentCreator(
   return { operationId: receipt.operationId, personId: receipt.ownerPersonId };
 }
 
+type ObservedPersonRole = { personId: string; role: "owner" | "organizer" | "traveler" | null };
+
 export async function readExistingTravelerAuthority(
   database: LedgerReadDatabase,
   scope: AccountRequestContext,
   account: () => Promise<string>,
   { allowOfflineLegacy = false, refreshMissing = true, reuseReceipt = true, localOnly = false,
-    excludePersonId, preferAdditive = false }: { allowOfflineLegacy?: boolean; refreshMissing?: boolean;
-    reuseReceipt?: boolean; localOnly?: boolean; excludePersonId?: string; preferAdditive?: boolean } = {},
+    excludePersonId, preferAdditive = false, onRosterRoles }: { allowOfflineLegacy?: boolean; refreshMissing?: boolean;
+    reuseReceipt?: boolean; localOnly?: boolean; excludePersonId?: string; preferAdditive?: boolean;
+    onRosterRoles?: (roles: ObservedPersonRole[]) => void } = {},
 ) {
   await assertAccountRequestContext(scope, account);
   const repository = createTripCoreV2Repository(database, account, tripCoreSha256Hex);
@@ -165,11 +168,6 @@ export async function readExistingTravelerAuthority(
   if (excludePersonId && roster.people.some((person) => person.personId === excludePersonId)) return null;
   if (!accepted || !currentActor) throw Error("PERSON_CREATE_CONTEXT_CHANGED");
   const actor = roster.people.find((person) => person.personId === currentActor.personId);
-  if (
-    !actor?.participationActive ||
-    !["OWNER", "ORGANIZER"].includes(actor.role ?? "")
-  )
-    throw Error("PERSON_CREATE_FORBIDDEN");
   const current = await repository.readAcceptedPeopleConnections(scope);
   if (
       !current || current.certificate.epoch !== accepted.certificate.epoch ||
@@ -179,6 +177,15 @@ export async function readExistingTravelerAuthority(
       !current.people.some(person => person.isCurrentActor && person.connected && person.personId === currentActor.personId)
   )
     throw Error("PERSON_CREATE_CONTEXT_CHANGED");
+  if (onRosterRoles) onRosterRoles(roster.people.map(({ personId, role }) => ({
+    personId,
+    role: role === "OWNER" ? "owner" : role === "ORGANIZER" ? "organizer" : role === "MEMBER" ? "traveler" : null,
+  })));
+  if (
+    !actor?.participationActive ||
+    !["OWNER", "ORGANIZER"].includes(actor.role ?? "")
+  )
+    throw Error("PERSON_CREATE_FORBIDDEN");
   return {
     personId: currentActor.personId, certificate: current.certificate, retainedRole: null,
     additive: "additivePersonV3" in roster && roster.additivePersonV3 === true,

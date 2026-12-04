@@ -82,3 +82,14 @@ it.each(["account", "duplicate", "overflow"])("incoming rejects %s output before
   await expect(f.port.incoming!({ accountId: f.actor })).rejects.toThrow();
   expect(f.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
 });
+
+it("binds the outgoing reader to the exact Trip before committing", async () => {
+  const f = fixture();
+  const result = { version: 1, accountId: f.actor, tripId: f.trip,
+    observedAt: "2026-11-18T00:00:00Z", invitations: [] };
+  f.query.mockImplementation(async sql => ({ rows: sql.startsWith("SELECT") ? [{ result }] : [] }));
+  expect(await f.port.outgoing!({ accountId: f.actor, tripId: f.trip })).toEqual(result);
+  expect(f.query.mock.calls[1][1]).toEqual(["outgoing", f.actor, f.trip]);
+  await expect(f.port.outgoing!({ accountId: f.actor, tripId: randomUUID() })).rejects.toThrow("SCOPE_MISMATCH");
+  expect(f.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
+});

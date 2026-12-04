@@ -79,7 +79,7 @@ export function createTripPersonRepository(
            m.status AS connection,
            ${localPersonSyncState} AS localState
          FROM ledger_members m
-         WHERE m.journey_id = ?
+         WHERE m.journey_id = ? AND m.status IS NOT 'removed'
            AND EXISTS (SELECT 1 FROM ledger_actor_context actor
              WHERE actor.journey_id = m.journey_id AND actor.user_id = ?)
          ORDER BY m.display_name ASC, m.id ASC`,

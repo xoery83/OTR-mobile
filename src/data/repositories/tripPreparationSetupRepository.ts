@@ -43,6 +43,7 @@ export type TripPreparationSetup = {
           displayName: string;
           localState?: TripPerson["localState"];
           isCurrentActor: boolean;
+          role?: "owner" | "organizer" | "traveler";
           connection?: TripPerson["connection"];
         }[];
       };
@@ -104,21 +105,22 @@ export function createTripPreparationSetupRepository(
               const people = await persons.listTripPersons(tripId);
               const currentPerson = people.find((person) => person.personId === actor.memberId);
               if (currentPerson) {
-                const linkedBindings = await database.getAllAsync<{ person_id: string }>(
-                  `SELECT binding.person_id
+                const bindings = await database.getAllAsync<{ person_id: string; linked: number; active: number }>(
+                  `SELECT binding.person_id,binding.active,binding.linked_account_id IS NOT NULL AS linked
                    FROM trip_core_person_bindings binding
                    JOIN trip_core_read_certificates cert USING (account_id, trip_id)
                    JOIN trip_core_scopes scope USING (account_id, trip_id)
-                   WHERE binding.account_id=? AND binding.trip_id=? AND binding.active=1
-                     AND binding.linked_account_id IS NOT NULL
+                   WHERE binding.account_id=? AND binding.trip_id=?
                      AND scope.revoked=0 AND cert.access_revision=scope.access_revision`,
                   context.accountId,
                   context.tripId,
                 );
-                const joined = new Set(linkedBindings.map(binding => binding.person_id));
+                const joined = new Set(bindings.filter(binding => binding.active && binding.linked).map(binding => binding.person_id));
+                const removed = new Set(bindings.filter(binding => binding.active === 0).map(binding => binding.person_id));
                 // Accepted Core bindings can precede the Ledger connection projection after Claim.
                 const visible = people.flatMap(person => {
                   const isCurrentActor = person.personId === actor.memberId;
+                  if (!isCurrentActor && removed.has(person.personId)) return [];
                   const connectedByCore = !person.localState && joined.has(person.personId);
                   if (!person.displayName.trim() && !isCurrentActor && !connectedByCore) return [];
                   const connection = connectedByCore ? "CONNECTED" as const : person.connection;
@@ -128,6 +130,10 @@ export function createTripPreparationSetupRepository(
                     ...(person.localState ? { localState: person.localState } : {}),
                     ...(connection ? { connection } : {}),
                     isCurrentActor,
+                    ...(isCurrentActor && person.connection === "CONNECTED" ? {
+                      role: actor.role === "owner" ? "owner" as const : actor.role === "organizer"
+                        ? "organizer" as const : "traveler" as const,
+                    } : {}),
                   }];
                 });
                 const managerRole = actor.role === "owner" || actor.role === "organizer";
@@ -163,14 +169,22 @@ export function createTripPreparationSetupRepository(
         });
         return result;
       });
-      if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE" ||
-          setup.members.canAddTravelersOffline) return setup;
+      if (!options?.refreshTravelerAuthority || setup.members.state !== "AVAILABLE") return setup;
 
       const members = { ...setup.members };
       if (!members.canManageLinkedMembers) delete members.canManageTravelers;
       try {
         const { readExistingTravelerAuthority } = await import("./tripPersonCloudCreateRepository");
-        const authority = await readExistingTravelerAuthority(database, context, account, { refreshMissing: false, reuseReceipt: false, preferAdditive: true });
+        const authority = await readExistingTravelerAuthority(database, context, account, {
+          refreshMissing: false, reuseReceipt: false, preferAdditive: true,
+          onRosterRoles: observed => {
+            const roles = new Map(observed.map(({ personId, role }) => [personId, role]));
+            members.people = members.people.map(person => {
+              const role = person.connection === "CONNECTED" ? roles.get(person.personId) : undefined;
+              return role ? { ...person, role } : person;
+            });
+          },
+        });
         if (authority && members.people.some(person =>
           person.isCurrentActor && person.personId === authority.personId)) {
           members.canManageTravelers = true;
@@ -197,11 +211,23 @@ export async function readTripPreparationSetupRepository() {
     async read(tripId: string, options?: ReadSetupOptions): Promise<TripPreparationSetup> {
       const setup = await repository.read(tripId, options);
       if (setup.members.state !== "AVAILABLE") return setup;
-      const selfDisplayName = await readLocalAccountDisplayName(setup.context.accountId);
+      const { listPersonManagementOverlay } = await import("./tripPersonManagementRepository");
+      const [selfDisplayName, changes] = await Promise.all([
+        readLocalAccountDisplayName(setup.context.accountId),
+        listPersonManagementOverlay(tripId),
+      ]);
       await assertAccountRequestContext(setup.context, requireActiveUserId);
-      return selfDisplayName
-        ? { ...setup, members: { ...setup.members, selfDisplayName } }
-        : setup;
+      const byPerson = new Map(changes.map(change => [change.personId, change]));
+      const people = setup.members.people.flatMap(person => {
+        const change = byPerson.get(person.personId);
+        if (!change || person.isCurrentActor) return [person];
+        if (change.removed && change.state !== "FAILED") return [];
+        const localState = change.state === "FAILED" ? "LOCAL_SYNC_BLOCKED" as const
+          : change.state === "PENDING" ? "LOCAL_PENDING" as const : person.localState;
+        return [{ ...person, localState,
+          displayName: change.state === "FAILED" ? person.displayName : change.displayName ?? person.displayName }];
+      });
+      return { ...setup, members: { ...setup.members, people, ...(selfDisplayName ? { selfDisplayName } : {}) } };
     },
   };
 }

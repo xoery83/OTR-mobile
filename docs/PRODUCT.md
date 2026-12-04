@@ -479,3 +479,15 @@ whole-workspace adoption. Remote processing and persistent connections use
 their owning credential and entitlement contracts. See
 [Capture product flow](architecture/OTR_CAPTURE_END_TO_END_PRODUCT_FLOW.md#approved--flow-1-first-time-guest--first-value--soft-conversion)
 and [Auth product design](auth/design-v1-20261018/01_AUTH.md).
+
+
+## People list and person actions
+
+People shows the names, known connection and invitation state, and actual Trip
+roles from the owning records. A person row opens one compact action sheet.
+Actions follow current Trip capabilities. A manager can edit an eligible
+unconnected Person. Deleting an unconnected Person retains their Ledger identity
+and historical references. Active itinerary or Claim relationships can require
+resolution before deletion. Removing a connected member uses the existing Owner
+access revocation. The Trip invitation link and the Members widget's direct Invite
+shortcut remain available to authorized users.

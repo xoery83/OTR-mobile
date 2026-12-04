@@ -79,6 +79,30 @@ it("same-name recipients remain separate explicit Account IDs", async () => {
   expect(result.recipients[0].accountId).not.toBe(result.recipients[1].accountId);
 });
 
+it.each(["valid", "foreign", "stale generation", "duplicate", "expired cancellation", "bearer secret"])(
+  "keeps outgoing status scoped and token-free (%s)", async kind => {
+    const f = await fixture();
+    const personId = f.invitation.invitation.personId;
+    const first = { inviteId: f.inviteId, personId, status: "PENDING", expiresAt: "2026-11-20T00:00:00Z", canCancel: true };
+    const second = { ...first, inviteId: kind === "duplicate" ? first.inviteId : randomUUID(),
+      status: "EXPIRED", expiresAt: "2026-11-18T00:00:00Z", canCancel: kind === "expired cancellation",
+      ...(kind === "bearer secret" && { token: "synthetic-invalid-field" }) };
+    const output = { version: 1, accountId: f.context.accountId,
+      tripId: kind === "foreign" ? randomUUID() : f.context.tripId,
+      observedAt: "2026-11-19T00:00:00Z", invitations: [first, second] };
+    f.wire.mockImplementationOnce(async () => {
+      if (kind === "stale generation") f.switch();
+      return Response.json(output);
+    });
+    if (kind === "valid") await expect(f.repo.outgoing(f.context)).resolves.toEqual(output);
+    else await expect(f.repo.outgoing(f.context)).rejects.toThrow();
+    expect(f.wire).toHaveBeenCalledExactlyOnceWith(
+      `https://api.example.test/v2/trips/${f.context.tripId}/directed-invitations`,
+      expect.objectContaining({ method: "GET", redirect: "error", body: undefined }),
+    );
+  },
+);
+
 it.each(["account", "invitation"] as const)(
   "rejects foreign %s invitation response",
   async (field) => {

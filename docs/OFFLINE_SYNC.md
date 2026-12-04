@@ -684,3 +684,15 @@ C3 Activity discovery is still deferred.
 ## CP-UX-01 local Camera capture (2026-10-15)
 
 Camera uses the existing local C3 byte retention and durable submission/recovery path. Native permission denial, cancellation, stale picker completion and Account changes must preserve the existing draft and cannot create a Batch. SQLite64 migration and source compatibility require isolated preservation/cold/replay validation before normal App startup is allowed to upgrade. No background upload, sync model or pre-submit process-death guarantee is added.
+
+
+## Local Person edits and removal
+
+The Account/Trip-scoped context cache carries the last known authoring capability
+and Person version. A successful local save enqueues the exact Person command in
+the shared queue and updates the People roster from the durable intent. A definite
+rejection restores the original projection and shows an actionable sync state.
+An ambiguous send recovers the original immutable receipt before making further
+changes to that Person. SQLite and Cloud retain the stable Person ID for Ledger
+and historical references. Account switches and revoked Trip authority invalidate
+access to the edit context.

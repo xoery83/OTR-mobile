@@ -68,6 +68,8 @@ const validationCodes = new Set([
   "INVALID_PARTICIPANTS",
   "INVALID_PAYER",
   "INVALID_PAYLOAD",
+  "PERSON_MANAGEMENT_INVALID",
+  "PERSON_MANAGEMENT_NOT_FOUND",
   "INVALID_SETTLEMENT_PARTICIPATION",
   "ORIGINAL_SPLIT_MISMATCH",
   "PARTICIPANT_OUTSIDE_JOURNEY",
@@ -78,7 +80,11 @@ const validationCodes = new Set([
   "VALUATION_ORIGINAL_MISMATCH",
   "VALUATION_REQUIRED",
 ]);
-const permissionCodes = new Set(["TRIP_READ_FORBIDDEN", "TRIP_WRITE_FORBIDDEN"]);
+const permissionCodes = new Set([
+  "TRIP_READ_FORBIDDEN",
+  "TRIP_WRITE_FORBIDDEN",
+  "PERSON_MANAGEMENT_FORBIDDEN",
+]);
 const conflictCodes = new Set([
   "CONFLICT_CHAIN_DRIFT",
   "UNVERIFIED_OBSERVED_BASE",
@@ -165,7 +171,8 @@ export function createSyncEngine(
     operation.operationType !== "CORE_V2_COMMAND" &&
     operation.operationType !== "CREATE_TRIP" &&
     operation.operationType !== "UPDATE_TRIP_METADATA" &&
-    operation.operationType !== "TRIP_PERSON_CLOUD_CREATE",
+    operation.operationType !== "TRIP_PERSON_CLOUD_CREATE" &&
+    operation.operationType !== "TRIP_PERSON_MANAGE",
   localCaptureProcessing = false,
 ) {
   return {

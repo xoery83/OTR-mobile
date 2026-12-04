@@ -98,6 +98,8 @@ export function useServerParentTripPeople({
         if (latest.current.actorId !== owner) return;
         latest.current.onTravelerSaved?.();
         const currentSetup = latest.current.current!;
+        const roles = new Map(currentSetup.members.state === "AVAILABLE"
+          ? currentSetup.members.people.map(person => [person.personId, person.role]) : []);
         latest.current.onSetup({
           ...currentSetup,
           members: {
@@ -110,6 +112,7 @@ export function useServerParentTripPeople({
                 displayName,
                 ...(localState ? { localState } : {}),
                 ...(connection ? { connection } : {}),
+                ...(roles.get(personId) ? { role: roles.get(personId) } : {}),
                 isCurrentActor: personId === owner,
               })),
           },

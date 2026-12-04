@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { TripMemberManagement } from "./TripMemberManagement";
+import { readPersonManagementContext, savePersonManagement } from "@/data/repositories/tripPersonManagementRepository";
 
 const f = vi.hoisted(() => ({
   generation: 7,
@@ -28,9 +29,15 @@ vi.mock("react", () => ({
   useEffect: (effect: () => unknown) => f.effects.push(effect),
 }));
 vi.mock("react-native", () => ({ Alert: { alert: f.alert } }));
-vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: "Sheet" }));
+vi.mock("./PersonActionSheet", () => ({ PersonActionSheet: "Sheet", ActionSheetRow: "ActionRow" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiText: "Text" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/forms", () => ({ UiTextInput: "TextInput" }));
+vi.mock("@/data/repositories/tripPersonManagementRepository", () => ({
+  readPersonManagementContext: vi.fn(),
+  savePersonManagement: vi.fn(),
+}));
+vi.mock("./useOutgoingPersonInvitations", () => ({ executeOutgoingPersonInvitation: vi.fn() }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => f.generation }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
@@ -46,7 +53,13 @@ vi.mock("@/data/auth/authRepository", () => ({
 }));
 vi.mock("@/domain/localId", () => ({ createUuid: () => "original-operation" }));
 
-const member = { personId: "member", displayName: "Traveler" };
+type SheetProps = Parameters<typeof TripMemberManagement>[0];
+const member = { personId: "member", displayName: "Traveler", connection: "CONNECTED" as const, isCurrentActor: false };
+const unlinked = { ...member, connection: "NOT_CONNECTED" as const };
+const context = { tripId: "trip", personId: unlinked.personId, displayName: "Traveler",
+  generation: 7, canRemove: true, actorAccountId: "owner", epoch: "epoch", accessRevision: 3,
+  personUpdatedAt: "2026-12-05T00:00:00.000000Z" };
+
 type Node = { props: { children?: unknown; label?: string; onPress?: () => void } };
 function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
@@ -54,11 +67,11 @@ function nodes(value: unknown): Node[] {
   const node = value as Node;
   return [node, ...nodes(node.props.children)];
 }
-function render(person: typeof member | null = member) {
+function render(person: SheetProps["person"] = member, overrides: Partial<SheetProps> = {}) {
   f.stateIndex = f.refIndex = 0;
   f.effects = [];
   return nodes(TripMemberManagement({
-    tripId: "trip", person, isCurrent: () => true, onClose: f.close,
+    tripId: "trip", person, canManageLinkedMembers: true, isCurrent: () => true, onClose: f.close, ...overrides,
   }));
 }
 const action = (label: string, person: typeof member | null = member) =>
@@ -134,4 +147,40 @@ it("checks a pending operation through the original receipt path", async () => {
   await vi.waitFor(() => expect(f.recover).toHaveBeenCalledOnce());
   expect(f.readActions).not.toHaveBeenCalled();
   expect(f.execute).not.toHaveBeenCalled();
+});
+
+
+it("confirms eligible unconnected deletion and updates the roster through the local repository", async () => {
+  vi.mocked(readPersonManagementContext).mockResolvedValue(context);
+  vi.mocked(savePersonManagement).mockResolvedValue({ operationId: "original-operation" });
+  const props = { canEditUnlinked: true, onPeopleChanged: f.refresh, onInvite: vi.fn() };
+  const item = (label: string) => render(unlinked, props).find(node => node.props.label === label);
+  render(unlinked, props);
+  f.effects.forEach(effect => effect());
+  await vi.waitFor(() => expect(item("people.deletePerson")).toBeDefined());
+  expect(item("people.editPerson")).toBeDefined();
+  expect(item("people.inviteToTrip")).toBeDefined();
+  expect(item("people.removeMember")).toBeUndefined();
+  item("people.deletePerson")?.props.onPress?.();
+  expect(savePersonManagement).not.toHaveBeenCalled();
+  f.alert.mock.calls[0][2].find((button: { style: string }) => button.style === "destructive").onPress();
+  await vi.waitFor(() => expect(f.refresh).toHaveBeenCalledOnce());
+  expect(savePersonManagement).toHaveBeenCalledExactlyOnceWith(context, { command: "REMOVE" });
+});
+
+it("offers edit and pending invite actions while protecting active references", async () => {
+  vi.mocked(readPersonManagementContext).mockResolvedValue({ ...context, canRemove: false });
+  const props = { canEditUnlinked: true, onInvite: vi.fn(), outgoing: [{
+    personId: unlinked.personId, inviteId: "invite", status: "PENDING" as const, canCancel: true,
+    expiresAt: "2026-12-10T00:00:00Z",
+  }] };
+  const person = { ...unlinked, invitation: "PENDING" as const };
+  render(person, props);
+  f.effects.forEach(effect => effect());
+  await vi.waitFor(() => {
+    const labels = render(person, props).map(node => node.props.label);
+    expect(labels).toEqual(expect.arrayContaining(["people.editPerson", "people.shareInvitation", "people.cancelInvitation"]));
+    expect(labels).not.toContain("people.deletePerson");
+    expect(labels).not.toContain("people.inviteToTrip");
+  });
 });

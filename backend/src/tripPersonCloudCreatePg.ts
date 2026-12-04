@@ -11,6 +11,8 @@ import {
 } from "./tripPersonCloudCreateHttp";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
+import { createTripPersonManagementPgPort } from "./tripPersonManagement";
+
 type PersonQuery = (
   actor: string,
   trip: string,
@@ -175,7 +177,10 @@ export function createTripPersonCloudCreatePgPort(
       classify(error, args[3]?.version === 2);
     }
   }, options.existingOwnerV2 === true);
-  if (options.existingOwnerV2) port.additive = createAdditivePersonPort(connection);
+  if (options.existingOwnerV2) {
+    port.additive = createAdditivePersonPort(connection);
+    port.management = createTripPersonManagementPgPort(connection);
+  }
   return port;
 }
 
