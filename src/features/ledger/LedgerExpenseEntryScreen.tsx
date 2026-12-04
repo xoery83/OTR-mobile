@@ -17,6 +17,7 @@ import {
 import { useUiTheme, useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { visual } from "@/ui/visual";
 import {
   useCallback,
   useEffect,
@@ -1404,6 +1405,15 @@ export function LedgerExpenseEntryScreen() {
           {saving ? t("ui.saving") : t("ui.save")}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
+      {error ? (
+        <UiText
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[styles.error, styles.entryError]}
+        >
+          {systemMessage(error)}
+        </UiText>
+      ) : null}
       <ScrollView
         pointerEvents={saving ? "none" : "auto"}
         automaticallyAdjustKeyboardInsets
@@ -1770,7 +1780,6 @@ export function LedgerExpenseEntryScreen() {
             <Text style={styles.error}>{t("ui.deleteExpense")}</Text>
           </Pressable>
         ) : null}
-        {error ? <Text style={styles.error}>{systemMessage(error)}</Text> : null}
       </ScrollView>
 
       <ExpenseAttachmentViewer
@@ -2239,6 +2248,10 @@ const createStyles = (colors: UiColors) =>
     hint: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
     suggestion: { color: colors.accent, fontSize: 14, fontWeight: "700" },
     error: { color: colors.destructive, fontSize: 15, lineHeight: 21 },
+    entryError: {
+      paddingHorizontal: visual.space.page,
+      paddingTop: visual.space.heading,
+    },
     scanSourceTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "700" },
     scanSourceOverlay: {
       flex: 1,
