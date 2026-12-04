@@ -845,6 +845,45 @@ describe("OTR Dev Backend", () => {
     );
   });
 
+  it("journals only a request-correlated Settlement GET failure stage and safe DB code", async () => {
+    const { gateway } = createGateway();
+    vi.mocked(gateway.readPersonalSettlementReview).mockRejectedValue(
+      new Error("private DB detail", {
+        cause: { stage: "settlement_review_financial_source", databaseCode: "PGRST202", tripId },
+      }),
+    );
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const handle = createDevBackendHandler({ gateway });
+      const request = () => new Request(`http://localhost/v2/trips/${tripId}/settlement-review`, {
+        headers: { Authorization: "Bearer valid-token" },
+      });
+      const response = await handle(request());
+      const body = await response.json();
+      expect(response.status).toBe(503);
+      expect(body.error.code).toBe("BACKEND_UNAVAILABLE");
+      expect(logged).toHaveBeenCalledOnce();
+      expect(JSON.parse(logged.mock.calls[0][0])).toEqual({
+        level: "error",
+        event: "settlement_review_backend_failure",
+        requestId: response.headers.get("X-Request-Id"),
+        stage: "settlement_review_financial_source",
+        databaseCode: "PGRST202",
+      });
+      expect(JSON.stringify([body, logged.mock.calls])).not.toContain(tripId);
+      expect(JSON.stringify([body, logged.mock.calls])).not.toContain("private DB detail");
+      expect(gateway.createPersonalSettlementCheckpoint).not.toHaveBeenCalled();
+
+      logged.mockClear();
+      vi.mocked(gateway.canReadTrip).mockResolvedValue(false);
+      expect((await handle(request())).status).toBe(403);
+      expect(gateway.readPersonalSettlementReview).toHaveBeenCalledOnce();
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("keeps preview non-persistent and finalizes with the preview digest", async () => {
     const { gateway } = createGateway();
     const handle = createDevBackendHandler({ gateway });
