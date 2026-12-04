@@ -541,7 +541,19 @@ export async function storeExpenseConflictMetadata(
     journeyId,
     JSON.stringify(metadata),
   );
-  // Metadata proves OPEN membership; closed lifecycle requires the full server outcome.
+  const open = new Set(metadata.openConflictIds);
+  const closedPlaceholderIds = metadata.conflictIds.filter(conflictId => !open.has(conflictId));
+  if (closedPlaceholderIds.length)
+    await database.runAsync(
+      `DELETE FROM ledger_expense_conflicts
+       WHERE journey_id=? AND expense_id=? AND status='OPEN' AND operation_id=''
+         AND base_revision=0 AND current_revision=0
+         AND conflict_id IN (SELECT value FROM json_each(?))`,
+      journeyId,
+      id,
+      JSON.stringify(closedPlaceholderIds),
+    );
+  // Keep local commands and formal outcomes for the full conflict-chain reconciliation.
   for (const conflictId of metadata.openConflictIds)
     await database.runAsync(
       `INSERT OR IGNORE INTO ledger_expense_conflicts(conflict_id,journey_id,expense_id,operation_id,base_revision,current_revision,base_snapshot_json,submitted_snapshot_json,canonical_snapshot_json,changed_groups_json,audit_summaries_json,status,created_at)

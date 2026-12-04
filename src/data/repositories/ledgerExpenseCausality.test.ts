@@ -1347,6 +1347,37 @@ describe("Feed event versus canonical lifecycle", () => {
 });
 
 describe("Formal review cache and durable decision", () => {
+  it("clears only closed remote placeholders on the peer's ordinary Ledger pull", async () => {
+    const { sqlite, api } = database();
+    const expenses = createLedgerExpenseRepository(api, async () => userId);
+    const local = await expenses.createExpense(command("peer conflict"));
+    const canonical = serverExpense("latest", 2);
+    const operationId = operationIds(sqlite, local.id)[0]!;
+    await expenses.confirmExpenseOperation(operationId, canonical);
+    const closed = "60000000-0000-4000-8000-000000000001";
+    const stillOpen = "60000000-0000-4000-8000-000000000002";
+    const sameAccountCommand = "60000000-0000-4000-8000-000000000003";
+    const ids = [closed, stillOpen, sameAccountCommand];
+    const reads = createLedgerReadRepository(api, async () => userId);
+    const pull = (cursor: string, openConflictIds: string[]) => reads.applyChanges(journeyId, {
+      cursor, hasMore: false, serverTime: canonical.updatedAt, changes: [],
+      expenseConflictChains: [{ expenseId: canonical.id, chainDigest: cursor.repeat(64), conflictIds: ids, openConflictIds }],
+    });
+    await pull("a", ids);
+    sqlite.prepare("UPDATE ledger_expense_conflicts SET operation_id=? WHERE conflict_id=?")
+      .run(operationId, sameAccountCommand);
+
+    await pull("b", [stillOpen]);
+    expect(sqlite.prepare("SELECT conflict_id,operation_id,status FROM ledger_expense_conflicts ORDER BY conflict_id").all())
+      .toEqual([
+        { conflict_id: stillOpen, operation_id: "", status: "OPEN" },
+        { conflict_id: sameAccountCommand, operation_id: operationId, status: "OPEN" },
+      ]);
+    const restarted = createLedgerExpenseConflictRepository(api, async () => userId);
+    expect(await restarted.listOpen(journeyId)).toMatchObject([{ id: local.id, conflictCount: 2 }]);
+    sqlite.close();
+  });
+
   it("discovers tombstones through empty pull, preserves the decision on restart, rejects drift and rolls back account changes", async () => {
     const { sqlite, api } = database();
     const expenses = createLedgerExpenseRepository(api, async () => userId);
