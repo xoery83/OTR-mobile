@@ -59,6 +59,8 @@ it("displays actual currency and routes only an observed eligible owner to exist
   expect(row.props.value).toBe("tripForm.currencyChange:JPY");
   row.props.onPress();
   expect(open).toHaveBeenCalledOnce();
+  const editField = TripCurrencyRow({ setup, onOpen: open, presentation: "field" });
+  expect(editField.props).toMatchObject({ value: "JPY", variant: "field", disabled: false });
   if (setup.currency.state !== "AVAILABLE") throw new Error("test setup");
   for (const changes of [
     { lock: "FINALIZED" as const },

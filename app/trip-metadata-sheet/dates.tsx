@@ -6,10 +6,13 @@ import {
 } from "@/features/day-feed/tripMetadataSheet";
 import { useHostedItineraryPickerNavigation } from "@/features/day-feed/useHostedItineraryPickerNavigation";
 import { t } from "@/ui/locale";
+import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 
 export default function TripMetadataDatesRoute() {
   useUiLocale();
+  const { background } = useUiTheme();
+  const bodyStyle = { backgroundColor: background };
   const { invocation, selection, hasEditor, pop, back } = useHostedItineraryPickerNavigation();
   const sheet = useSyncExternalStore(subscribeTripMetadataSheet, () => readTripMetadataSheet(invocation));
   const date = sheet?.open && hasEditor() ? metadataCalendar.read(selection) : undefined;
@@ -20,9 +23,9 @@ export default function TripMetadataDatesRoute() {
     });
   }, [selection]);
   const title = t("tripForm.dateTitle");
-  if (!date) return <SheetRoutePanel title={title}>{null}</SheetRoutePanel>;
+  if (!date) return <SheetRoutePanel title={title} bodyStyle={bodyStyle}>{null}</SheetRoutePanel>;
   return (
-    <TripCalendarRangePicker {...date} hosted onDone={range => {
+    <TripCalendarRangePicker {...date} hosted emphasizeSummary onDone={range => {
       const current = metadataCalendar.read(selection);
       if (!current || current.disabled || !pop() || !readTripMetadataSheet(invocation)?.open) return;
       const owner = metadataCalendar.read(selection);
@@ -35,7 +38,7 @@ export default function TripMetadataDatesRoute() {
       }
     }}>
       {(confirm, content) => (
-        <SheetRoutePanel title={title} ownsScroll onBack={back}
+        <SheetRoutePanel title={title} ownsScroll onBack={back} bodyStyle={bodyStyle}
           action={{ label: t("common.done"), onPress: confirm, disabled: date.disabled }}>
           {content}
         </SheetRoutePanel>

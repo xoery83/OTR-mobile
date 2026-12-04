@@ -86,6 +86,27 @@ beforeEach(() => {
   state.width = 390;
   state.fontScale = 1;
 });
+it("styles both populated and cleared travel-date summaries with the control surface", () => {
+  const onDone = vi.fn();
+  const render = () => {
+    state.cursor = 0;
+    return nodes(TripCalendarRangePicker({
+      value: { start: "2026-12-30", end: "2027-01-03" },
+      label: "Travel dates",
+      emphasizeSummary: true,
+      onDone,
+      children: (_, content) => content,
+    }));
+  };
+  const view = render();
+  expect(view.find((n) => n.props.children === "myTrips.dateRange")?.props.style)
+    .toContainEqual(expect.objectContaining({ backgroundColor: lightPalette.controlTrack }));
+  view.find((n) => n.type === UiButton && n.props.label === "tripForm.clearDates")!.props.onPress();
+  expect(render().find((n) => n.props.children === "myTrips.datesToBeDecided")?.props.style)
+    .toContainEqual(expect.objectContaining({ backgroundColor: lightPalette.controlTrack }));
+  expect(onDone).not.toHaveBeenCalled();
+});
+
 it("selects an interval across year boundaries with one explicit Done; Cancel and Clear stay draft-only", () => {
   const onChange = vi.fn();
   const value = { start: "2026-12-14", end: "2026-12-21" };
@@ -460,8 +481,16 @@ it("treats only an unset range as a placeholder and uses the canonical field for
   state.cursor = 0;
   const filled = nodes(TripCalendarRangeField({ value: { start: "2026-11-04", end: "" }, presentation: "field", onChange() {} }));
   expect(filled.find((node) => node.type === UiFormRow)!.props.placeholder).toBe(false);
-  const metadata = nodes(TripMetadataFields({ name: "Trip", destination: "", range: { start: "", end: "" }, disabled: false, onName() {}, onDestination() {}, onRange() {} }));
-  expect(metadata.find((node) => node.type === TripCalendarRangeField)!.props.presentation).toBe("field");
+  const metadataDateField = (range: { start: string; end: string }) =>
+    nodes(TripMetadataFields({
+      name: "Trip", destination: "", range, disabled: false,
+      onName() {}, onDestination() {}, onRange() {},
+    })).find((node) => node.type === TripCalendarRangeField)!.props;
+  expect(metadataDateField({ start: "", end: "" })).toMatchObject({
+    presentation: "field", label: "tripForm.dates",
+  });
+  expect(metadataDateField({ start: "2026-11-04", end: "" }).label).toBe("tripForm.dateTitle");
+  expect(metadataDateField({ start: "2026-11-04", end: "2026-11-07" }).label).toBe("tripForm.dateTitle");
 });
 
 it("hands the calendar to the hosted stack and releases the existing open guard on close", () => {

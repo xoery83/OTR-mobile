@@ -207,7 +207,9 @@ export function CreateTripDestinations({
   };
   return (
     <View style={styles.section}>
-      <UiText style={styles.caption}>{t("createTripV2.destinations")}</UiText>
+      <UiText style={styles.caption}>
+        {t(tripId && (items.length || query.trim()) ? "tripForm.destinations" : "createTripV2.destinations")}
+      </UiText>
       {items.length ? (
         <ScrollView
           keyboardShouldPersistTaps="handled"

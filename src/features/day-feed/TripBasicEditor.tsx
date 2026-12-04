@@ -522,9 +522,8 @@ export function TripBasicEditor({
         if (current()) setSaving(false);
       });
   };
-  const fields = (
-    <>
-    <UiSection>
+  const metadataFields = (
+    <View style={styles.metadataFields}>
       {!metadataEditable ? (
         <UiText style={styles.hint}>{t("tripHome.editor.metadataReadOnly")}</UiText>
       ) : null}
@@ -582,9 +581,12 @@ export function TripBasicEditor({
           changeDraft("end", range.end, setEnd);
         }}
       />
-    </UiSection>
+    </View>
+  );
+  const fields = (
+    <>
     {coverAvailable ? (
-      <UiSection title={t("tripHome.coverTools")}>
+      <View style={styles.metadataFields}>
         <TripCoverPicker
           openLibrary={metadataEditable && openCoverLibrary ? cover => {
             if (current() && !busy.current) {
@@ -675,9 +677,11 @@ export function TripBasicEditor({
         {coverPhotoError ? (
           <UiText accessibilityRole="alert" style={styles.error}>{t("myTrips.coverFailed")}</UiText>
         ) : null}
-      </UiSection>
+      </View>
     ) : null}
+    {metadataFields}
     <TripCurrencyRow
+      presentation="field"
       setup={currencySetup ?? setup}
       onOpen={saving || !currencyAvailable ? undefined : () => {
         if (!current() || busy.current || currencyOpen) return;
@@ -730,6 +734,7 @@ export function TripBasicEditor({
         disabled: handoffFrozen || saving || restoring || destinationBusy || !valid || !dirty,
       } : undefined}
       overlay={currencyEditor}
+      bodyStyle={styles.container}
       preferNativeScroll
     >
       <View style={styles.root}>{fields}</View>
@@ -763,6 +768,7 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
     root: { padding: visual.space.page, gap: visual.space.section },
+    metadataFields: { gap: visual.space.card },
     label: { ...visual.type.meta, color: colors.textPrimary },
     hint: { ...visual.type.meta, color: colors.textSecondary },
     error: { ...visual.type.meta, color: colors.destructive },

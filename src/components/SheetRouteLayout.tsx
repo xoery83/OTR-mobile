@@ -5,12 +5,13 @@ import { SheetHost, useSheetMotion } from "@/components/SheetHost";
 import { SheetRouteContext } from "./sheetRouteContext";
 import { useUiTheme } from "@/ui/theme";
 
-export function SheetRouteLayout({ immersive = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss }: {
+export function SheetRouteLayout({ immersive = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
   immersive?: boolean;
   interceptClose?(): boolean;
   confirmClose?(): boolean | Promise<boolean>;
   guardNativeBack?: boolean;
   onDismiss?(): void;
+  safeAreaBackgroundColor?: string;
 }) {
   const colors = useUiTheme();
   const navigation = useNavigation("/");
@@ -47,6 +48,7 @@ export function SheetRouteLayout({ immersive = false, interceptClose, confirmClo
       <SheetHost
         height={immersive ? { mode: "immersive" } : { mode: "content", measuredHeight }}
         headerHeight={headerHeight}
+        safeAreaBackgroundColor={safeAreaBackgroundColor}
         interceptClose={interceptClose}
         confirmClose={confirmClose ?? allowClose}
         onClose={close}
