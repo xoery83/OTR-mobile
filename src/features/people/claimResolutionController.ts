@@ -64,13 +64,14 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       invalidateTripInvitationReview(model.context, requestId);
     return value;
   }
-  async function refresh(minimumRevision = 0, expectedOutcome?: string) {
-    model.update({ memberReadbackVerified: false });
+  async function prepareView(minimumRevision = 0, expectedOutcome?: string): Promise<{
+    presentation: Partial<ClaimResolutionControllerState>;
+    peopleReadback?: Awaited<ReturnType<typeof certifiedPeople>>;
+  }> {
     const value = await readView();
     if (!value) {
-      model.update({ phase: "NOT_VISIBLE", view: null, people: [], eligibleActions: [],
-        needsMemberReadback: expectedOutcome === "LINKED" });
-      return;
+      return { presentation: { phase: "NOT_VISIBLE", view: null, people: [], eligibleActions: [],
+        needsMemberReadback: expectedOutcome === "LINKED" } };
     }
     if (value.snapshot.revision < minimumRevision || (value.snapshot.revision === minimumRevision &&
         expectedOutcome && value.snapshot.state !== expectedOutcome)) throw Error("CLAIM_RESOLUTION_STALE_READ");
@@ -82,19 +83,25 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       const own = read.accepted.people.filter(person => person.isCurrentActor);
       if (own.length !== 1 || own[0].personId !== personId || !own[0].connected)
         throw Error("CLAIM_RESOLUTION_MEMBER_READ_REQUIRED");
-      model.update({ phase: "READY", people: [], memberReadbackVerified: true, needsMemberReadback: false });
-      return read;
+      return {
+        presentation: { phase: "READY", view: value, people: [], memberReadbackVerified: true, needsMemberReadback: false },
+        peopleReadback: read,
+      };
     }
     if (!value.eligibleActions.length) {
-      model.update({ phase: "READY", view: value, people: [], eligibleActions: [] });
-      return;
+      return { presentation: { phase: "READY", view: value, people: [], eligibleActions: [] } };
     }
     const read = await certifiedPeople();
     const available = new Set(read.accepted.people.filter(person => !person.connected).map(person => person.personId));
     const people = read.labels.filter(person => available.has(person.personId));
-    model.update({ phase: "READY", view: value, people,
+    return { presentation: { phase: "READY", view: value, people,
       eligibleActions: value.eligibleActions.filter(action => action !== "CREATE_NEW" || !!ports.prepareNewPerson),
-    });
+    } };
+  }
+  async function refresh(minimumRevision = 0) {
+    model.update({ memberReadbackVerified: false });
+    const { presentation } = await prepareView(minimumRevision);
+    model.update(presentation);
   }
   async function fail() {
     invalidateTripInvitationReview(model.context, requestId);
@@ -116,21 +123,24 @@ export function createClaimResolutionController(context: AccountRequestContext, 
     if (!original?.receipt || original.original.operationId !== operationId) throw Error("CLAIM_RESOLUTION_RECEIPT_REQUIRED");
     const linked = original.receipt.outcome === "LINKED";
     model.update({ needsMemberReadback: linked, memberReadbackVerified: false });
-    const refreshed = await refresh(original.receipt.afterRevision, original.receipt.outcome);
+    const { presentation, peopleReadback } = await prepareView(original.receipt.afterRevision, original.receipt.outcome);
+    let memberReadbackVerified = false;
     if (linked) {
-      const read = refreshed ?? await certifiedPeople();
+      const read = peopleReadback ?? await certifiedPeople();
       const target = read.accepted.people.filter(person => person.personId === original.receipt!.effects.linkedPersonId && person.connected);
       // Consent's original command already proves this Actor is the claimant.
       // A temporarily unavailable history view must not weaken the own-Person readback check.
       const claimant = original.original.kind === "CONSENT_TO_RESOLUTION" ||
-        model.getSnapshot().view?.snapshot.claimantAccountId === context.accountId;
+        presentation.view?.snapshot.claimantAccountId === context.accountId;
       const own = read.accepted.people.filter(person => person.isCurrentActor);
       if (target.length !== 1 || (claimant && (!target[0].isCurrentActor || own.length !== 1)))
         throw Error("CLAIM_RESOLUTION_MEMBER_READ_REQUIRED");
-      model.update({ needsMemberReadback: false, memberReadbackVerified: claimant });
+      memberReadbackVerified = claimant;
     }
+    // Publish completion only after releasing the durable attempt.
     await ports.attempts.clearResolvedResolution(model.context, operationId);
     await model.guard();
+    model.update(linked ? { ...presentation, needsMemberReadback: false, memberReadbackVerified } : presentation);
   }
   async function conflict(operationId: string, currentRevision: number | null) {
     await ports.attempts.clearResolvedResolution(model.context, operationId);
