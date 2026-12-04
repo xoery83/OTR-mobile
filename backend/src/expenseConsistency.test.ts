@@ -51,6 +51,8 @@ const base: LedgerExpenseDto = {
 function service(
   options: {
     history?: LedgerExpenseDto | null;
+    revision?: number;
+    category?: string;
     amount?: number;
     deleted?: boolean;
     automatic?: boolean;
@@ -71,7 +73,7 @@ function service(
       payer_member_id: memberId,
       title: "Expense",
       description: null,
-      category: "food",
+      category: options.category ?? "food",
       occurred_at: base.occurredAt,
       economic_date: base.economicDate,
       original_amount_minor: options.amount ?? 2300,
@@ -79,7 +81,7 @@ function service(
       original_currency_scale: 2,
       business_status: options.deleted ? "DELETED" : "ACCEPTED",
       settlement_participation: options.participation ?? "INCLUDED",
-      revision: 2,
+      revision: options.revision ?? 2,
       deleted_at: options.deleted ? base.updatedAt : null,
       created_at: base.createdAt,
       updated_at: base.updatedAt,
@@ -216,6 +218,76 @@ const execute = (
 ) => executeExpenseCommand(client, userId, tripId, expenseId, "command", input, choice);
 const args = (rpc: ReturnType<typeof service>["rpc"]) =>
   rpc.mock.calls.find(([name]) => name === "ledger_execute_expense_v2")![1];
+
+it("rechecks the original receipt and prepares a durable conflict when the Ledger head wins the race", async () => {
+  const mocked = service({ revision: 1 });
+  const latest = service({ revision: 2, category: "shopping" });
+  const initialFrom = mocked.from.getMockImplementation()!;
+  const runRpc = mocked.rpc.getMockImplementation()!;
+  const input = command({ type: "UPDATE", patch: { descriptive: { category: "activity" } } });
+  const conflict = { error: { code: "REVISION_CONFLICT", conflictId: expenseId } };
+  let executions = 0;
+  mocked.rpc.mockImplementation(async (name, params) => {
+    if (name !== "ledger_execute_expense_v2") return runRpc(name, params);
+    executions++;
+    if (executions === 1) {
+      mocked.from.mockImplementation((table) => table === "expenses" ? latest.from(table) : initialFrom(table));
+      return { data: null, error: { code: "P0001", message: "REVISION_CONFLICT" } };
+    }
+    return { data: conflict, error: null };
+  });
+  await expect(execute(mocked.client, input)).rejects.toMatchObject({
+    status: 409, code: "REVISION_CONFLICT", details: conflict,
+  });
+  const executionsSeen = mocked.rpc.mock.calls.filter(([name]) => name === "ledger_execute_expense_v2");
+  expect(executionsSeen.map(([, params]) => ({
+    envelope: params.envelope_value, revision: params.prepared_revision, eligibility: params.eligibility_value,
+  }))).toEqual([
+    { envelope: input.envelope, revision: 1, eligibility: "DESCRIPTIVE_REBASE" },
+    { envelope: input.envelope, revision: 2, eligibility: "CONFLICT" },
+  ]);
+  expect(mocked.rpc.mock.calls.filter(([name]) => name === "ledger_replay_expense_v2")).toHaveLength(2);
+});
+
+it("returns the original receipt if another attempt completes during Ledger preparation", async () => {
+  const mock = service();
+  const runRpc = mock.rpc.getMockImplementation()!;
+  const receipt = { serverId: expenseId, revision: 3, entity: { ...base, revision: 3 } };
+  let rpcAborted = false;
+  mock.rpc.mockImplementation(async (name, params) => {
+    if (name === "ledger_execute_expense_v2") {
+      rpcAborted = true;
+      return { data: null, error: { code: "P0001", message: "REVISION_CONFLICT" } };
+    }
+    if (name === "ledger_replay_expense_v2" && rpcAborted) return { data: receipt, error: null };
+    return runRpc(name, params);
+  });
+  const input = command();
+  await expect(execute(mock.client, input)).resolves.toEqual(receipt);
+  const replayCalls = mock.rpc.mock.calls.filter(([name]) => name === "ledger_replay_expense_v2");
+  expect(replayCalls).toHaveLength(2);
+  expect(replayCalls[1]).toEqual(replayCalls[0]);
+  expect(mock.rpc.mock.calls.filter(([name]) => name === "ledger_execute_expense_v2")).toHaveLength(1);
+});
+
+it.each([false, true])(
+  "bounds Ledger preparation races and keeps resolution CAS explicit (resolving=%s)",
+  async (resolving) => {
+    const mocked = service();
+    const runRpc = mocked.rpc.getMockImplementation()!;
+    mocked.rpc.mockImplementation(async (name, params) =>
+      name === "ledger_execute_expense_v2"
+        ? { data: null, error: { code: "P0001", message: "REVISION_CONFLICT" } }
+        : runRpc(name, params),
+    );
+    await expect(execute(mocked.client, command(), resolving ? resolution : null)).rejects.toMatchObject({
+      status: resolving ? 409 : 503,
+      code: resolving ? "REVISION_CONFLICT" : "EXPENSE_PREPARATION_CHANGED",
+    });
+    expect(mocked.rpc.mock.calls.filter(([name]) => name === "ledger_execute_expense_v2"))
+      .toHaveLength(resolving ? 1 : 2);
+  },
+);
 
 describe("Backend typed Expense evidence gate", () => {
   it("retains the verified predecessor receipt for a conflict decision", () => {

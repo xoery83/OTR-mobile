@@ -4307,6 +4307,7 @@ export async function executeExpenseCommand(
   key: string,
   input: ExpenseCommandRequest,
   resolution: ExpenseConflictChainResolutionRequest | null = null,
+  retryChangedHead = true,
 ): Promise<unknown> {
   const envelope = input.envelope;
   if (envelope.idempotencyKey !== key)
@@ -4609,6 +4610,15 @@ export async function executeExpenseCommand(
     rate_snapshot_value: rateSnapshot,
     resolution_value: resolution,
   });
+  if (
+    !resolution && intent.type !== "CREATE" &&
+    result.error?.code === "P0001" && result.error.message === "REVISION_CONFLICT"
+  ) {
+    // This RPC raised before it could commit a mutation or conflict. Keep the original envelope.
+    if (retryChangedHead)
+      return executeExpenseCommand(service, userId, tripId, expenseId, key, input, null, false);
+    throw new BackendError(503, "EXPENSE_PREPARATION_CHANGED", "The Expense changed during preparation.");
+  }
   typedExpenseError(result.error, "expense_execute");
   if (result.data?.error)
     throw new BackendError(
