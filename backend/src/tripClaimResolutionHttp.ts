@@ -21,7 +21,7 @@ const reply = (status: number, body: unknown) =>
 const failure = (status: number, code: string) => reply(status, { error: { code } });
 
 export type ClaimResolutionLog = {
-  action: "execute" | "recovery";
+  action: "preview" | "execute" | "recovery";
   failure: ClaimResolutionFailureStage | "closed" | "disconnected" | "unavailable";
   disconnected?: true;
 };
@@ -71,9 +71,10 @@ export async function tripClaimResolutionBoundary(
     return failure(400, "CLAIM_RESOLUTION_INVALID");
   if (request.method !== (read && !preview ? "GET" : "POST"))
     return failure(405, "METHOD_NOT_ALLOWED");
+  const action = preview ? "preview" : write ? (write[2] ? "recovery" : "execute") : null;
   const report = (reason: ClaimResolutionLog["failure"]) => {
-    if (write) observe?.({
-      action: write[2] ? "recovery" : "execute",
+    if (action) observe?.({
+      action,
       failure: reason,
       ...(request.signal.aborted ? { disconnected: true } : {}),
     });
@@ -143,7 +144,10 @@ export async function tripClaimResolutionBoundary(
     }
     if (preview) {
       const value = await adapter.preview(scope, raw);
-      if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+      if (request.signal.aborted) {
+        report("disconnected");
+        return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
+      }
       return value === null
         ? failure(404, "CLAIM_REQUEST_NOT_VISIBLE")
         : reply(200, value);
@@ -176,6 +180,7 @@ export async function tripClaimResolutionBoundary(
     return reply(status, result);
   } catch (error) {
     if (error instanceof ZodError) return failure(400, "CLAIM_RESOLUTION_INVALID");
+    if (preview) report(request.signal.aborted ? "disconnected" : "unavailable");
     if (error instanceof ClaimResolutionReadUnavailable) return failure(503, error.code);
     return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
   }
