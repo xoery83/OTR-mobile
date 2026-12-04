@@ -3,7 +3,14 @@ import type { Duplex } from "node:stream";
 import { Client } from "pg";
 import { z } from "zod";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
-import { measureSourcePdfPhase, recordCoreLeaseWait, sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
+import {
+  measureSourcePdfPhase,
+  recordCoreLeaseWait,
+  recordCorePool,
+  recordSourcePdfTiming,
+  sourcePdfRequestDiagnostic,
+  sourcePdfTimingStart,
+} from "./sourcePdfTiming";
 const configSchema = z.strictObject({
   host: z
     .string()
@@ -24,15 +31,21 @@ const configSchema = z.strictObject({
   ca: z.string().min(1).optional(),
 });
 export type CorePgConfig = z.input<typeof configSchema>;
+export const corePgCapacitySchema = z.strictObject({
+  connections: z.number().int().min(1).max(12),
+  waiters: z.number().int().min(4).max(64),
+});
 export function createCorePgConnection(
   input: CorePgConfig,
   reuse = false,
+  capacity?: z.input<typeof corePgCapacitySchema>,
 ): CorePgConnection & { close(): Promise<void> } {
   // Sealed Source admission revalidates evidence; the 90s Import request covers FIFO + lease.
   return createOwningPgConnection(input, "otr_trip_core_v2_gateway", {
     idleMs: 5000,
     leaseMs: 60000,
     reuse,
+    ...(capacity && { capacity: corePgCapacitySchema.parse(capacity) }),
     // Ordinary Core reads in Shared DEV often arrive 28–38s after the previous transaction.
     reuseIdleMs: 45_000,
   });
@@ -103,16 +116,27 @@ function createOwningPgConnection(
     connectMs?: number;
     reuse?: boolean;
     reuseIdleMs?: number;
+    capacity?: z.output<typeof corePgCapacitySchema>;
   } = {
     idleMs: 5000,
     leaseMs: 30000,
   },
 ) {
   const config = configSchema.parse(input);
-  let occupied = false;
-  let holder: { started: number; phase: "SETUP" | "SQL" | "APPLICATION" | "RETIRE"; context?: ReturnType<typeof sourcePdfRequestDiagnostic> } | undefined;
+  type Holder = { started: number; phase: "SETUP" | "SQL" | "APPLICATION" | "RETIRE"; context?: ReturnType<typeof sourcePdfRequestDiagnostic> };
+  type Session = { client: Client; retire(): Promise<void>; isRetired(): boolean };
+  type Slot = {
+    occupied: boolean;
+    holder?: Holder;
+    idle?: Session;
+    closingIdle?: Promise<void>;
+    idleTimer?: ReturnType<typeof setTimeout>;
+  };
+  const slots = Array.from({ length: budget.capacity?.connections ?? 1 }, (): Slot => ({ occupied: false }));
+  // With multiple occupied slots, the next releasing request is not known at admission.
+  const currentHolder = () => slots.length === 1 ? slots[0].holder : undefined;
   const boundedMs = (value: number) => Math.min(120_000, Math.max(0, Math.trunc(value)));
-  function annotate(error: unknown, started: number, observed = holder, waitMs = boundedMs(Date.now() - started)) {
+  function annotate(error: unknown, started: number, observed = currentHolder(), waitMs = boundedMs(Date.now() - started)) {
     if (error instanceof Error && !Object.hasOwn(error, "coreLeaseDiagnostic")) {
       try {
         Object.defineProperty(error, "coreLeaseDiagnostic", { value: {
@@ -125,73 +149,96 @@ function createOwningPgConnection(
     return error;
   }
   let closed = false;
-  let idle: { client: Client; retire(): Promise<void>; isRetired(): boolean } | undefined;
-  let closingIdle: Promise<void> | undefined;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  function discardIdle() {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-    const prior = idle;
-    idle = undefined;
+  function discardSlotIdle(slot: Slot) {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = undefined;
+    const prior = slot.idle;
+    slot.idle = undefined;
     if (prior) {
-      closingIdle = prior.retire().finally(() => {
-        closingIdle = undefined;
+      slot.closingIdle = prior.retire().finally(() => {
+        slot.closingIdle = undefined;
       });
     }
-    return closingIdle;
+    return slot.closingIdle;
   }
-  const waiters = new Set<() => void>();
-  // The Core principal has one connection. Keep contention bounded and reset any reused session.
+  async function discardIdle() {
+    await Promise.all(slots.map(discardSlotIdle));
+  }
+  type Waiter = { wake(slot: Slot): void; reject(error: unknown): void };
+  const waiters = new Set<Waiter>();
+  function observePool() {
+    if (!budget.capacity) return;
+    recordCorePool({
+      limit: slots.length,
+      active: slots.filter((slot) => slot.occupied).length,
+      idle: slots.filter((slot) => !slot.occupied && slot.idle && !slot.idle.isRetired()).length,
+      waiting: waiters.size,
+    });
+  }
   async function acquire(queuedAdmission: boolean, started: number, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (!occupied) {
-      occupied = true;
-      return;
+    const ready = slots.find((slot) => !slot.occupied && slot.idle && !slot.idle.isRetired()) ??
+      slots.find((slot) => !slot.occupied);
+    if (ready) {
+      ready.occupied = true;
+      observePool();
+      return ready;
     }
+    observePool();
     if (
       (principal !== "otr_trip_core_v2_gateway" &&
         !(queuedAdmission &&
           (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway"))) ||
-      waiters.size >= 4
+      waiters.size >= (budget.capacity?.waiters ?? 4)
     ) throw annotate(new Error("CORE_CONNECTION_BUSY"), started);
+    const holder = currentHolder();
     const queuedBehind = principal === "otr_trip_core_v2_gateway" && holder?.context ? {
       waitersAhead: waiters.size,
       holderRequestId: holder.context.requestId,
       holderAction: holder.context.action,
       holderPhase: holder.phase,
     } : undefined;
-    await new Promise<void>((resolve, reject) => {
+    const slot = await new Promise<Slot>((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
-        waiters.delete(wake);
+        waiters.delete(waiter);
         signal?.removeEventListener("abort", cancel);
       };
-      const wake = () => {
-        cleanup();
-        resolve();
+      const waiter: Waiter = {
+        wake(next) {
+          cleanup();
+          resolve(next);
+        },
+        reject(error) {
+          cleanup();
+          reject(error);
+        },
       };
-      const cancel = () => {
-        cleanup();
-        reject(signal?.reason);
-      };
+      const cancel = () => waiter.reject(signal?.reason);
       const timer = setTimeout(() => {
+        // Keep the diagnostic count consistent with the released wait slot.
         cleanup();
         reject(annotate(new Error("CORE_CONNECTION_BUSY"), started));
       }, 15_000);
-      waiters.add(wake);
+      waiters.add(waiter);
+      observePool();
       signal?.addEventListener("abort", cancel, { once: true });
     });
     if (queuedBehind) recordCoreLeaseWait({ ...queuedBehind, waitMs: boundedMs(Date.now() - started) });
+    return slot;
   }
-  function release() {
+  function release(slot: Slot) {
+    slot.holder = undefined;
     const next = waiters.values().next().value;
-    if (next) next();
-    else occupied = false;
+    if (next) next.wake(slot);
+    else slot.occupied = false;
+    observePool();
   }
   return {
     discardIdle,
     async close() {
       closed = true;
+      for (const waiter of waiters) waiter.reject(new Error("CORE_CONNECTION_RETIRED"));
       await discardIdle();
     },
     async withLease<T>(
@@ -200,23 +247,24 @@ function createOwningPgConnection(
     ) {
       if (closed) throw new Error("CORE_CONNECTION_RETIRED");
       const queuedAt = Date.now();
-      await measureSourcePdfPhase("pg_lease_wait", () => acquire(queuedAdmission, queuedAt, signal));
+      const slot = await measureSourcePdfPhase("pg_lease_wait", () => acquire(queuedAdmission, queuedAt, signal));
       if (signal?.aborted) {
-        release();
+        release(slot);
         signal.throwIfAborted();
       }
+      const heldTiming = budget.capacity ? sourcePdfTimingStart() : undefined;
       const waitMs = boundedMs(Date.now() - queuedAt);
-      const held: NonNullable<typeof holder> = { started: Date.now(), phase: "RETIRE", context: sourcePdfRequestDiagnostic() };
-      holder = held;
+      const held: Holder = { started: Date.now(), phase: "RETIRE", context: sourcePdfRequestDiagnostic() };
+      slot.holder = held;
       const diagnose = (error: unknown) => annotate(error, queuedAt, held, waitMs);
-      const prior = idle;
+      const prior = slot.idle;
       const reused = prior && !prior.isRetired() ? prior : undefined;
-      clearTimeout(idleTimer);
-      idleTimer = undefined;
-      idle = undefined;
-      let session: NonNullable<typeof reused>;
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = undefined;
+      slot.idle = undefined;
+      let session: Session;
       try {
-        await closingIdle;
+        await slot.closingIdle;
         if (!reused) await prior?.retire();
         if (closed) throw new Error("CORE_CONNECTION_RETIRED");
         held.phase = "SETUP";
@@ -251,8 +299,8 @@ function createOwningPgConnection(
         diagnose(error);
         held.phase = "RETIRE";
         await reused?.retire();
-        if (holder === held) holder = undefined;
-        release();
+        release(slot);
+        recordSourcePdfTiming("pg_lease_held", heldTiming, error);
         throw error;
       }
       const { client, retire, isRetired } = session;
@@ -260,6 +308,7 @@ function createOwningPgConnection(
       let finished = false;
       let failed = false;
       let reusable = false;
+      let leaseError: unknown;
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const deadline = new Promise<never>((_, reject) => {
@@ -367,18 +416,19 @@ function createOwningPgConnection(
         };
         return await Promise.race([operation(), deadline]);
       } catch (error) {
+        leaseError = error;
         diagnose(error);
         throw error;
       } finally {
         held.phase = "RETIRE";
         if (timeout) clearTimeout(timeout);
         if (budget.reuse && !closed && reusable && !isRetired()) {
-          idle = session;
-          idleTimer = setTimeout(discardIdle, budget.reuseIdleMs ?? 15_000);
-          idleTimer.unref();
+          slot.idle = session;
+          slot.idleTimer = setTimeout(() => discardSlotIdle(slot), budget.reuseIdleMs ?? 15_000);
+          slot.idleTimer.unref();
         } else await retire();
-        if (holder === held) holder = undefined;
-        release();
+        release(slot);
+        recordSourcePdfTiming("pg_lease_held", heldTiming, leaseError);
       }
     },
   };

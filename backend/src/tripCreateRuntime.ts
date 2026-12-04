@@ -27,6 +27,7 @@ import {
   createTripPgConnection,
   createTripMetadataPgConnection,
   createCorePgConnection,
+  corePgCapacitySchema,
   createMcpOperationApprovalPgConnection,
   createPersonPgConnection,
 } from "./tripCoreV2PgConnection";
@@ -93,6 +94,7 @@ const sustainedTripCreateRuntimeSchema = z.strictObject({
   tripPg: pgConfig,
   metadataPg: pgConfig,
   corePg: pgConfig,
+  coreCapacity: corePgCapacitySchema.optional(),
   personPg: pgConfig,
   mcpApprovalPg: pgConfig.optional(),
   // Parse old private mounts. PostgreSQL policy owns ordinary adoption writes.
@@ -160,7 +162,7 @@ export async function loadDevTripCreateRuntime(
     await file.close();
   }
   if (config.version === 3) {
-    const rawCoreConnection = createCorePgConnection(config.corePg, true);
+    const rawCoreConnection = createCorePgConnection(config.corePg, true, config.coreCapacity);
     const managedConfig = environment.OTR_DEV_MCP_MANAGED_DEV_CONFIG;
     const managedMcpApprovalConnection =
       managedConfig !== undefined && config.mcpApprovalPg
