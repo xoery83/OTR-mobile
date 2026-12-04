@@ -25,16 +25,28 @@ export async function readCaptureTripPrior(tripId: string, scope: AccountScope) 
 
 export async function listCaptureTripPriors(
   scope: AccountScope,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean | "if-empty" } = {},
 ) {
   await assertAccountRequestContext(scope, requireActiveUserId);
+  const read = async () => {
+    // The shared catalog already merges local edits and excludes known revoked Trips.
+    const cached = await (await readLocalTripDiscoveryRepository()).readMerged();
+    await assertAccountRequestContext(scope, requireActiveUserId);
+    return cached.trips.map(({ id, name, startDate, endDate, createdAt }) =>
+      ({ id, name, startDate, endDate, createdAt }),
+    );
+  };
   if (
     options.refresh !== false &&
     (isGeneralAccountCloudSyncEnabled() ||
       process.env.EXPO_PUBLIC_OTR_UNIVERSAL_CONTINUOUS_ENABLED === "true")
   ) {
+    if (options.refresh === "if-empty") {
+      const cached = await read();
+      if (cached.length) return cached;
+    }
     try {
-      await refreshTripDiscoveryCache();
+      await refreshTripDiscoveryCache(scope);
     } catch (error) {
       await assertAccountRequestContext(scope, requireActiveUserId);
       if (!(error instanceof ApiClientError &&
@@ -42,10 +54,5 @@ export async function listCaptureTripPriors(
         throw error;
     }
   }
-  // The shared catalog already merges local edits and excludes known revoked Trips.
-  const cached = await (await readLocalTripDiscoveryRepository()).readMerged();
-  await assertAccountRequestContext(scope, requireActiveUserId);
-  return cached.trips.map(({ id, name, startDate, endDate, createdAt }) =>
-    ({ id, name, startDate, endDate, createdAt }),
-  );
+  return read();
 }

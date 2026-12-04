@@ -6,9 +6,6 @@ const state = vi.hoisted(() => ({ account: "A", list: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireActiveUserId: async () => state.account,
 }));
-vi.mock("@/data/repositories/tripRepository", () => ({
-  readLocalTripRepository: async () => ({ listTrips: state.list }),
-}));
 beforeEach(() => {
   state.account = "A";
   state.list.mockReset();
@@ -32,7 +29,7 @@ it("rejects a late list after an account ABA transition", async () => {
 
 vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
   readLocalTripDiscoveryRepository: async () => ({
-    readMerged: async () => ({ trips: [] }),
+    readMerged: async () => ({ trips: await state.list() }),
   }),
   refreshTripDiscoveryCache: vi.fn(async () => {
     throw Error("TEST_UNEXPECTED_NETWORK_REFRESH");

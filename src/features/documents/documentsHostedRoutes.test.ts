@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import DocumentsLayout from "../../../app/documents/_layout";
 import DocumentsRoute from "../../../app/documents";
@@ -17,6 +18,7 @@ const qa = vi.hoisted(() => ({
   exitPending: false,
   exitAttempt: 0,
   readPrior: vi.fn(),
+  listPriors: vi.fn(),
 }));
 
 vi.mock("react", async (original) => ({
@@ -52,7 +54,7 @@ vi.mock("@/components/TripChoiceRow", () => ({
 }));
 vi.mock("@/features/documents/DocumentSearchFilterFields", () => ({ DocumentSearchFilterFields: "FilterFields" }));
 vi.mock("@/features/capture/captureTripPrior", () => ({
-  listCaptureTripPriors: vi.fn(),
+  listCaptureTripPriors: qa.listPriors,
   readCaptureTripPrior: qa.readPrior,
 }));
 vi.mock("@/ui/controls", () => ({ UiEmptyMessage: "EmptyMessage", UiText: "Text" }));
@@ -176,4 +178,36 @@ it("clears Trip selection busy state during close so an interrupted close can be
   expect(qa.close).toHaveBeenCalledTimes(2);
   qa.close.mock.calls[1][0]();
   expect(picker.select).toHaveBeenCalledExactlyOnceWith(trip);
+});
+
+it.each([true, false])("requests cache-first chooser rows and only delivers to the original active owner: %s", async (ownerStillCurrent) => {
+  let ownerCurrent = true;
+  const generation = getAccountGeneration();
+  qa.invocation = openDocumentsTripPicker({
+    accountId: "a1",
+    generation,
+    isCurrent: () => ownerCurrent,
+    select: vi.fn(),
+  });
+  const setTrips = vi.fn();
+  qa.useState.mockReturnValueOnce([undefined, setTrips]).mockImplementation(
+    (initial: unknown) => [initial, vi.fn()],
+  );
+  let finish!: (value: unknown) => void;
+  qa.listPriors.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const visible = DocumentsTripPickerRoute().props.children;
+  visible.type(visible.props);
+  const effect = vi.mocked(useEffect).mock.calls.at(-1)?.[0];
+  expect(effect).toBeDefined();
+  const dispose = effect?.();
+  expect(qa.listPriors).toHaveBeenCalledExactlyOnceWith(
+    { accountId: "a1", generation }, { refresh: "if-empty" },
+  );
+
+  ownerCurrent = ownerStillCurrent;
+  const rows = [{ id: "t1", name: "Warm cached trip", startDate: null, endDate: null, createdAt: null }];
+  finish(rows);
+  await Promise.resolve();
+  expect(setTrips.mock.calls).toEqual(ownerStillCurrent ? [[rows]] : []);
+  dispose?.();
 });

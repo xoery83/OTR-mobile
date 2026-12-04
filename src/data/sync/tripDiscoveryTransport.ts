@@ -47,8 +47,10 @@ export async function refreshTripDiscovery(
   cache: {
     replaceSnapshot(scope: AccountScope, trips: TripDiscoverySummary[]): Promise<void>;
   },
+  expectedScope?: AccountScope,
 ) {
-  const scope = await captureAccountScope(account);
+  const scope = expectedScope ?? await captureAccountScope(account);
+  if (expectedScope) await assertAccountRequestContext(scope, account);
   let cursor: string | null = null;
   const seen = new Set<string>();
   const trips: TripDiscoverySummary[] = [];
