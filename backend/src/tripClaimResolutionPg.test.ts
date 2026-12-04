@@ -64,6 +64,44 @@ it("uses exact trusted scope on one lease and commits only awaited work", async 
   expect(f.lock.mock.calls[0][1]).toEqual([f.scope.actorAccountId, f.scope.tripId]);
   expect(f.statements().at(-1)).toBe("COMMIT");
 });
+it("uses one database clock after source verification when submitting a pending claim", async () => {
+  const f = fixture();
+  const input = { requestId: randomUUID(), inviteId: randomUUID(), requestedPersonId: randomUUID() };
+  const expiresAt = "2026-12-05T00:00:00Z";
+  let checkedAt = "2026-12-04T23:59:59Z";
+  const methods: string[] = [];
+  vi.mocked(f.lease.query).mockImplementation(async (sql, params) => {
+    if (!sql.includes("trip_claim_resolution_state")) return { rows: [] };
+    const method = String(params?.[0]);
+    methods.push(method);
+    const result = method === "clock" ? checkedAt : method === "receipt" || method === "request" ? null : true;
+    return { rows: [{ result }] };
+  });
+  const authority = composeClaimResolutionPg(f.connection, {
+    source: async () => {
+      methods.push("source");
+      return { fingerprint: "a".repeat(64), access: "READ", expiresAt };
+    },
+    finalize: vi.fn(),
+  }, true)!;
+  const preview = await authority.previewPendingClaim(f.scope, input);
+  const command = {
+    ...input, kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(),
+    expectedRevision: null, expectedPreviewDigest: preview!.previewDigest, explicitConsent: true as const,
+  };
+
+  methods.length = 0;
+  await expect(authority.submitPendingClaim(f.scope, command)).resolves.toMatchObject({
+    status: "RECORDED", receipt: { acceptedAt: checkedAt, operationId: command.operationId },
+  });
+  expect(methods).toEqual(["receipt", "request", "source", "clock", "saveRequest", "saveReceipt"]);
+
+  checkedAt = expiresAt;
+  methods.length = 0;
+  await expect(authority.submitPendingClaim(f.scope, { ...command, operationId: randomUUID() }))
+    .resolves.toEqual({ status: "DENIED" });
+  expect(methods).toEqual(["receipt", "request", "source", "clock"]);
+});
 it("rolls back a setup failure before locking the Trip or running work", async () => {
   const f = fixture();
   const work = vi.fn();
