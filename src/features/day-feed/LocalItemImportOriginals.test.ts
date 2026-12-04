@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { UiButton, UiText } from "@/ui/controls";
+import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 
 const harness = vi.hoisted(() => ({
@@ -8,6 +9,9 @@ const harness = vi.hoisted(() => ({
   cursor: 0,
   focus: undefined as (() => () => void) | undefined,
   list: vi.fn(),
+  metadata: vi.fn(),
+  actions: vi.fn(),
+  push: vi.fn(),
   original: vi.fn(),
   preview: vi.fn(),
   generation: 3,
@@ -32,7 +36,10 @@ vi.mock("react", async (load) => ({
     ];
   },
 }));
+vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: () => null }));
+vi.mock("./ImmersiveSectionCard", () => ({ ImmersiveSectionCard: () => null, ImmersiveSectionRow: () => null }));
 vi.mock("expo-router", () => ({
+  router: { push: harness.push },
   useFocusEffect: (callback: () => () => void) => { harness.focus = callback; },
 }));
 vi.mock("@/ui/controls", () => ({
@@ -45,7 +52,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => harness.generation,
 }));
 vi.mock("@/data/operations/localItemImportOriginals", () => ({
-  localItemImportOriginals: async () => ({ list: harness.list, original: harness.original }),
+  localItemImportOriginals: async () => ({ list: harness.list, metadata: harness.metadata, documentActions: harness.actions, original: harness.original }),
 }));
 vi.mock("@/native/importOriginalPreview", () => ({
   isImportOriginalPreviewAvailable: () => true,
@@ -57,6 +64,7 @@ const document = {
   title: "Example PDF",
   originalFilename: "example.pdf",
   mediaType: "application/pdf",
+  byteCount: 1024,
 };
 type Node = ReactElement<{ children?: ReactNode; accessibilityRole?: string; onPress?: () => void }>;
 const wrapper = LocalItemImportOriginals({ tripId: "trip", itemId: "item", generation: 3 });
@@ -66,10 +74,10 @@ function nodes(value: unknown): Node[] {
   const element = value as Node;
   return [element, ...nodes(element.props.children)];
 }
-function render() {
+function render(section?: Parameters<typeof LocalItemImportOriginals>[0]["section"]) {
   harness.cursor = 0;
   const ItemOriginals = wrapper.type as (props: typeof wrapper.props) => ReactNode;
-  return nodes(ItemOriginals(wrapper.props));
+  return nodes(ItemOriginals({ ...wrapper.props, section }));
 }
 const attachment = () => render().find(({ type }) => type === UiButton);
 const alert = () => render().find(({ type, props }) => type === UiText && props.accessibilityRole === "alert");
@@ -106,5 +114,27 @@ it("removes the row when its scoped original is no longer available", async () =
 
   await vi.waitFor(() => expect(alert()).toBeDefined());
   expect(attachment()).toBeUndefined();
+  expect(harness.preview).not.toHaveBeenCalled();
+});
+
+
+it("keeps the accepted attachment visible and routes to its existing recovery page when bytes disappear", async () => {
+  harness.hooks = [];
+  harness.metadata.mockResolvedValue([{ ...document, localAvailable: true }]);
+  harness.actions.mockResolvedValue(null);
+  harness.original.mockResolvedValue(null);
+  const section = { onAdd: vi.fn() };
+  const rows = () => render(section).filter(node => node.type === ImmersiveSectionRow);
+  rows();
+  harness.focus?.();
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  rows()[0].props.onPress?.();
+  await vi.waitFor(() => expect(render(section).find(node => node.props.accessibilityRole === "alert")).toBeDefined());
+  expect(rows()).toHaveLength(2);
+  expect(render(section).find(node => node.type === ImmersiveSectionCard)?.props).toHaveProperty("manage", undefined);
+  rows()[0].props.onPress?.();
+  expect(harness.push).toHaveBeenCalledWith({ pathname: "/document-detail", params: {
+    origin: "CORE", tripId: "trip", documentId: document.id,
+  } });
   expect(harness.preview).not.toHaveBeenCalled();
 });

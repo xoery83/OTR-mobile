@@ -248,9 +248,11 @@ export function ScheduledTransportContent({
   facts,
   arrival: arrivalProjection = false,
   onInsert,
+  sharedSections = false,
 }: Pick<DayRowRendererProps, "depth" | "context" | "onDepth" | "withinMarker"> & {
   facts: ScheduledTransportFacts;
   arrival?: boolean;
+  sharedSections?: boolean;
   onInsert?(side: "BEFORE" | "AFTER"): void;
 }) {
   useUiLocale();
@@ -455,7 +457,7 @@ export function ScheduledTransportContent({
           {dateRange ? <Text style={styles.meta}>{dateRange}</Text> : null}
         </View>
         {context === "PAST" ? photoCard : null}
-        <BookingCard>
+        <BookingCard title={t("fidelity.details")} icon="bus">
           {compactSummary}
           {context !== "TODAY" ? (
             <>
@@ -547,7 +549,7 @@ export function ScheduledTransportContent({
           </BookingCard>
         ) : null}
         {context !== "PAST" ? photoCard : null}
-        {facts.expenseSummary || facts.expenseCount ? (
+        {facts.expenseSummary || (!sharedSections && facts.expenseCount) ? (
           <BookingCard title={t("fidelity.expensesTitle")}>
             {facts.expenseSummary ? (
               <>
@@ -594,14 +596,14 @@ export function ScheduledTransportContent({
             onPress={facts.onUpdateFromDocument}
           />
         ) : null}
-        <ImmersiveActions
+        {sharedSections ? (facts.onAddPhoto ? <UiButton label={t("fidelity.addPhoto")} variant="text" onPress={facts.onAddPhoto} /> : null) : <ImmersiveActions
           actions={{
             addPhoto: facts.onAddPhoto,
             addAttachment: facts.onAddAttachment,
             addExpense: facts.onAddExpense,
             linkExpense: facts.onLinkExpense,
           }}
-        />
+        />}
       </View>
     );
   }

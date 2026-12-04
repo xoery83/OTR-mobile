@@ -114,11 +114,11 @@ export async function readLedgerItemExpenses(itemId: string, tripId: string, gen
   const current = selectItemExpenseIds(await core.acceptedSnapshot(scope), scope, itemId);
   await assertAccountRequestContext(scope, requireAdoptedUserId);
   const seen = new Set<string>();
-  return expenses.flatMap(({ id, serverId, journeyId, title, original, deletedAt, status }) => {
+  return expenses.flatMap(({ id, serverId, journeyId, title, original, economicDate, occurredAt, deletedAt, status }) => {
     if (!serverId || journeyId !== tripId || deletedAt || status !== "ACCEPTED" ||
         !linked.has(serverId) || !current.has(serverId) || seen.has(serverId)) return [];
     seen.add(serverId);
-    return [{ id, title, original }];
+    return [{ id, title, original, date: economicDate ?? occurredAt }];
   });
 }
 

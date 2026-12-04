@@ -189,6 +189,7 @@ it("returns only the most recent tapped relation when reads overlap", async () =
 const linkedItem = "bbe04c86-2720-440e-a0f4-d24724300f6f";
 const linkedExpense = (id: string, serverId: string, minor: number) => ({
   id, serverId, journeyId: tripId, title: id, status: "ACCEPTED",
+  economicDate: "2026-12-04", occurredAt: "2026-12-03T12:00:00Z",
   deletedAt: null, original: { minor, currency: "NZD", scale: 2 },
 });
 function reverseFixture() {
@@ -214,8 +215,8 @@ function reverseFixture() {
 it("joins authorized accepted relationships to scoped ledger rows once by server identity", async () => {
   reverseFixture();
   await expect(readLedgerItemExpenses(linkedItem, tripId, 4)).resolves.toEqual([
-    { id: "local-one", title: "local-one", original: { minor: 2450, currency: "NZD", scale: 2 } },
-    { id: "local-two", title: "local-two", original: { minor: 1260, currency: "NZD", scale: 2 } },
+    { id: "local-one", title: "local-one", date: "2026-12-04", original: { minor: 2450, currency: "NZD", scale: 2 } },
+    { id: "local-two", title: "local-two", date: "2026-12-04", original: { minor: 1260, currency: "NZD", scale: 2 } },
   ]);
 });
 it("clears linked expenses on same Trip invalidation and denies old taps", async () => {

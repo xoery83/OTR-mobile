@@ -55,10 +55,12 @@ export async function readManualFormDocuments(
     { readInitializedDatabase },
     { requireActiveUserId },
     { createTripCoreV2Repository },
+    { hasImportOriginal },
   ] = await Promise.all([
     import("../db/database"),
     import("../auth/authRepository"),
     import("./tripCoreV2Repository"),
+    import("../files/importOriginalFileStore"),
   ]);
   const database = await readInitializedDatabase();
   const core = createTripCoreV2Repository(
@@ -84,13 +86,8 @@ export async function readManualFormDocuments(
           itemId,
         );
         if (!candidates.length) return;
-        const snapshot = await readLocalManualSnapshotWithinTransaction(
-          database,
-          requireActiveUserId,
-          core,
-          scope,
-          await core.readAcceptedSnapshotWithinTransaction(scope),
-        );
+        const accepted = await core.readAcceptedSnapshotWithinTransaction(scope);
+        const snapshot = await readLocalManualSnapshotWithinTransaction(database, requireActiveUserId, core, scope, accepted);
         const item = snapshot?.graph.itinerary_events.find((row) => row.id === itemId);
         if (
           !snapshot ||
@@ -99,7 +96,11 @@ export async function readManualFormDocuments(
           !coreCanRead(snapshot.graph, snapshot.actor, "ITEM", item)
         )
           return;
-        rows = candidates;
+        const unlinked = new Set(accepted?.graph.trip_item_document_links.flatMap(link =>
+          link.trip_id === tripId && link.item_id === itemId && link.active === false ? [link.document_id] : [],
+        ));
+        // An accepted unlink wins over the historical local form association. The bytes stay local.
+        rows = candidates.filter(({ sha256 }) => !unlinked.has(localImportDocumentId(scope.accountId, tripId, sha256)));
       });
       await assertAccountRequestContext(scope, requireActiveUserId);
       return rows.map(({ sha256, title, media_type, byte_count }) => ({
@@ -109,6 +110,7 @@ export async function readManualFormDocuments(
         originalFilename: title,
         mediaType: media_type,
         byteCount: byte_count,
+        localAvailable: hasImportOriginal(scope.accountId, sha256, byte_count),
       }));
     });
   return {

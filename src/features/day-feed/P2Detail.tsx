@@ -150,6 +150,20 @@ export function P2Detail() {
       {...presentation}
     />
   ) : null;
+  const addExpense = visible && segment
+    ? () =>
+        router.push(
+          tripItemExpenseDestination(
+            tripId,
+            itemId,
+            generation,
+            typeof visible.item.title === "string"
+              ? visible.item.title
+              : segment.flightNumberLiteral,
+            segment.departureDate,
+          ),
+        )
+    : undefined;
   return (
     <>
       <Stack.Screen
@@ -222,6 +236,7 @@ export function P2Detail() {
             </>
           ) : visible && segment ? (
             <FlightJourneyView
+              sharedSections
               single={{
                 id: visible.item.itemId,
                 flight: { authored: segment },
@@ -238,19 +253,6 @@ export function P2Detail() {
                 ...(typeof visible.item.description === "string"
                   ? { note: visible.item.description }
                   : {}),
-                addAttachment: documentLinks.open,
-                addExpense: () =>
-                  router.push(
-                    tripItemExpenseDestination(
-                      tripId,
-                      itemId,
-                      generation,
-                      typeof visible.item.title === "string"
-                        ? visible.item.title
-                        : segment.flightNumberLiteral,
-                      segment.departureDate,
-                    ),
-                  ),
               }}
             />
           ) : failed ? (
@@ -265,14 +267,14 @@ export function P2Detail() {
           )}
           {visible && !visible.journey ? (
             <>
-              {documentLinks.pending}
-              <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} />
+              <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={addExpense} />
               <LocalItemImportOriginals
                 includeManual
                 tripId={tripId}
                 itemId={itemId}
                 generation={generation}
                 revision={revision}
+                section={{ onAdd: documentLinks.open, pending: documentLinks.pending }}
               />
             </>
           ) : null}

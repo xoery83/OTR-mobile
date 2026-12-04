@@ -24,6 +24,7 @@ vi.mock("./TripCalendarField", () => ({ calendarDate: () => "2026-10-28" }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/components/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("@/ui/controls", () => ({
+  UiSection: (p: any) => p.children,
   UiText: (p: any) => createElement("span", null, p.children),
   UiButton: (p: any) => {
     state.nodes.push({ ...p, accessibilityLabel: p.label });

@@ -149,7 +149,6 @@ export function P3Detail() {
     ? {
         ...visible.presentation,
         pending: !localOnly && visible.presentation.pending,
-        addAttachment: documentLinks.open,
         addExpense: () =>
           router.push(
             tripItemExpenseDestination(
@@ -223,7 +222,7 @@ export function P3Detail() {
           contentContainerStyle={styles.content}
         >
           {visible ? (
-            <StayReadView stay={presentation!} role={role} context={context} />
+            <StayReadView sharedSections stay={presentation!} role={role} context={context} />
           ) : failed ? (
             <UiText accessibilityRole="alert" style={styles.meta}>
               {t("dayFeed.unavailable")}
@@ -231,8 +230,7 @@ export function P3Detail() {
           ) : (
             <DayReadSkeleton />
           )}
-          {visible ? documentLinks.pending : null}
-          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} /> : null}
+          {visible ? <LinkedItemExpenses tripId={tripId} itemId={itemId} generation={generation} onAdd={presentation?.addExpense} /> : null}
           {visible ? (
             <LocalItemImportOriginals
               includeManual
@@ -240,6 +238,7 @@ export function P3Detail() {
               itemId={itemId}
               generation={generation}
               revision={revision}
+              section={{ onAdd: documentLinks.open, pending: documentLinks.pending }}
             />
           ) : null}
         </ScrollView>
@@ -252,6 +251,7 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
     content: {
+      alignSelf: "center", width: "100%", maxWidth: 680,
       paddingHorizontal: visual.space.feedGutter,
       paddingBottom: visual.space.section,
     },

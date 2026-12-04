@@ -10,6 +10,7 @@ import { visual } from "@/ui/visual";
 import type { FlightSegmentDraft } from "./manualFlightFormFields";
 import { FlightFidelityGrid } from "./FlightFidelityGrid";
 import {
+  BookingCard,
   BookingCommonFooter,
   BookingDocumentLink,
   BookingGlyph,
@@ -129,7 +130,7 @@ export function FlightJourneyView(
   props: (
     | { journey: FlightJourneyRead }
     | { single: SingleFlightLeg; facts: BookingAssociations }
-  ) & { instant?: string },
+  ) & { instant?: string; sharedSections?: boolean },
 ) {
   const clock = useMinuteClock(null);
   const journey = "journey" in props ? props.journey : null;
@@ -168,7 +169,7 @@ export function FlightJourneyView(
           </UiText>
         ) : null}
       </View>
-      <View style={s.legs}>
+      <BookingCard title={t("fidelity.details")} icon="airplane">
         {legs.map((leg, index) => {
           const context = flightAirportContext(
             leg.flight,
@@ -236,8 +237,9 @@ export function FlightJourneyView(
             </View>
           );
         })}
-      </View>
+      </BookingCard>
       <BookingCommonFooter
+        sharedSections={props.sharedSections}
         facts={{
           ...facts,
           documents: readableDocuments([
@@ -269,15 +271,6 @@ const styles = (c: UiColors) =>
     route: { ...visual.type.meta, color: c.accent },
     heading: { paddingVertical: 20, gap: 8 },
     title: { ...visual.type.immersiveTitle, color: c.textPrimary },
-    legs: {
-      backgroundColor: c.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.separator,
-      borderRadius: visual.radius.association,
-      paddingHorizontal: 12,
-      paddingVertical: 4,
-      marginBottom: 11,
-    },
     divider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: c.separator,

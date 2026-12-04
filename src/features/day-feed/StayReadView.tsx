@@ -200,10 +200,12 @@ export function StayReadView({
   stay,
   role,
   context,
+  sharedSections = false,
 }: {
   stay: StayRead;
   role: StayRole;
   context: BookingContext;
+  sharedSections?: boolean;
 }) {
   useUiLocale();
   const s = useThemedStyles(styles);
@@ -247,7 +249,7 @@ export function StayReadView({
         </UiText>
         <UiText style={s.meta}>{stayRangeLabel(stay)}</UiText>
       </View>
-      <BookingCard>
+      <BookingCard title={t("fidelity.details")} icon="bed.double">
         <View style={s.schedule}>
           {(["CHECKIN", "CHECKOUT"] as const).map((role) => {
             const clock = stayPlannedClock(stay, role);
@@ -356,7 +358,7 @@ export function StayReadView({
           ))}
         </BookingCard>
       ) : null}
-      <BookingCommonFooter facts={stay} gallery={context === "PAST"} />
+      <BookingCommonFooter sharedSections={sharedSections} facts={stay} gallery={context === "PAST"} />
     </View>
   );
 }

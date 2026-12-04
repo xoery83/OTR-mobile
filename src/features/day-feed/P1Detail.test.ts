@@ -91,6 +91,7 @@ vi.mock("@/data/repositories/tripDayFeedRepository", () => ({
   readCertifiedPlanAfterJournalMismatch: vi.fn(),
 }));
 vi.mock("@/ui/controls", () => ({
+  UiSection: (p: any) => p.children,
   UiText: (p: any) => createElement("span", null, p.children),
   UiButton: (p: any) => createElement("button", null, p.label),
 }));
