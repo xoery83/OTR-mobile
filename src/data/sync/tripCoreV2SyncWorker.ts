@@ -9,6 +9,7 @@ import {
 } from "./syncOperationRepository";
 import {
   coreCapabilitiesSchema,
+  isNormalManualCoreCommand,
   isNormalManualCreate,
   validateCoreCommand,
 } from "../../domain/trip/tripCoreV2Commands";
@@ -196,10 +197,23 @@ export function createCoreV2SyncWorker(
         command.baseVector.some((base) =>
           base.kind === "ITEM" && base.id === command.target.id && base.revision !== null,
         );
+      const newManualExpenseLink =
+        command.command === "LINK_EXPENSE" &&
+        isNormalManualCoreCommand(command) &&
+        operation.dependencyOperationId == null &&
+        command.baseVector.length === 2 &&
+        command.baseVector.some((base) =>
+          base.kind === "EXPENSE_LINK" && base.id === command.target.id && base.revision === null,
+        ) &&
+        command.baseVector.some((base) =>
+          base.kind === "ITEM" &&
+          base.id === (command.payload as { targetId: string }).targetId &&
+          base.revision !== null,
+        );
       // The queue claimed this exact pre-attempt snapshot. A previously claimed
       // row keeps lastAttemptAt even if interruption left its attempt count at zero.
       const firstManualDispatch =
-        (isNormalManualCreate(command) || newManualDocumentMetadata || standaloneManualParticipation) &&
+        (isNormalManualCreate(command) || newManualDocumentMetadata || standaloneManualParticipation || newManualExpenseLink) &&
         !!operation.claimOwner &&
         operation.status === "PENDING" &&
         operation.attemptCount === 0 &&
