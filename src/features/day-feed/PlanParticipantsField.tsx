@@ -131,6 +131,7 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
         <UiChoiceChip
           compact
           label={t("tripCreate.planEveryone")}
+          disabled={disabled}
           selected={draft.mode === "WHOLE_GROUP"}
           onPress={() =>
             setDraft({ mode: "WHOLE_GROUP", people: [], selfPersonId: null })
@@ -140,6 +141,7 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
           <UiChoiceChip
             compact
             label={t("tripCreate.planOnlyMe")}
+            disabled={disabled}
             selected={draft.mode === "SELF"}
             onPress={() =>
               setDraft({

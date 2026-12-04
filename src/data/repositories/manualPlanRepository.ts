@@ -186,6 +186,7 @@ type ManualItemRepository<F extends ManualPlanFields> = {
     itemId: string,
     expectedRevision?: number,
   ): Promise<ManualItemDraft<F>>;
+  saveParticipation(draft: ManualItemDraft<F>, participation: ManualPlanFields["participation"]): Promise<ManualPlanSaveResult>;
   save(
     draft: ManualItemDraft<F>,
     fields: F,
@@ -570,7 +571,7 @@ export function createManualItemRepository(
           ...(recoveredDraft
             ? { initialFields: structuredClone(recoveredDraft.initialFields) }
             : {}),
-          participantOptions: family === "P4" ? [] : await readManualParticipantOptionsWithinTransaction(
+          participantOptions: family === "P4" && !row ? [] : await readManualParticipantOptionsWithinTransaction(
             database,
             context,
             snapshot,
@@ -709,11 +710,16 @@ export function createManualItemRepository(
       drafts.set(bound, state);
       return bound;
     },
+    async saveParticipation(draft: ManualItemDraft, participation: ManualPlanFields["participation"]) {
+      if (draft.mode !== "EDIT") throw Error("MANUAL_PLAN_UNAVAILABLE");
+      return this.save(draft, { ...draft.fields, participation }, undefined, undefined, true);
+    },
     async save(
       draft: ManualItemDraft,
       input: ManualItemFields,
       selectedPlaceDraft?: AppleSelectedPlaceDraft | ManualPlaceAcceptance,
       originals?: readonly import("./manualFormDocuments").ManualFormOriginal[],
+      participantsOnly = false,
     ): Promise<ManualPlanSaveResult> {
       const state = drafts.get(draft);
       if (!state) throw new Error("MANUAL_PLAN_DRAFT_UNAVAILABLE");
@@ -728,10 +734,13 @@ export function createManualItemRepository(
               : manualPlanFieldsSchema
       ).parse(input);
       if (
-        family === "P4" &&
+        family === "P4" && !participantsOnly &&
         json(fields.participation) !== json(state.original.participation)
       )
         throw new Error("MANUAL_RENTAL_PARTICIPATION_UNAVAILABLE");
+      if (participantsOnly && (draft.mode !== "EDIT" || selectedPlaceDraft || originals?.length ||
+        json({ ...fields, participation: state.original.participation }) !== json(state.original)))
+        throw Error("MANUAL_PLAN_UNAVAILABLE");
       if (family === "P3") {
         for (const field of ["checkInInstruction", "checkOutInstruction"] as const) {
           if (draft.mode === "CREATE") {

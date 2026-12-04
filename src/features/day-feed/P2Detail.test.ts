@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { P2Detail } from "./P2Detail";
 import { lightPalette } from "@/ui/palette";
 import type { useHostedDetailItineraryEdit } from "./useHostedDetailItineraryEdit";
+vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({ readTripPreparationSetupRepository: vi.fn() }));
+vi.mock("./DirectParticipantsEditor", () => ({ DirectParticipantsEditor: () => null }));
 vi.mock("./useHostedDetailItineraryEdit", () => ({ useHostedDetailItineraryEdit: () => state.openHostedEdit }));
 vi.mock("./LinkedItemExpenses", () => ({
   LinkedItemExpenses: (props: any) => {

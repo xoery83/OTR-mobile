@@ -202,7 +202,7 @@ export function P1Row({
       {people ? (
         <ReadFactTag
           label={people}
-          onPress={immersive ? activeActions?.participants : undefined}
+          onPress={immersive && !sharedSections ? activeActions?.participants : undefined}
         />
       ) : null}
       {(context === "TODAY" || context === "PAST" || immersive) && !!count.expenses ? (
@@ -328,8 +328,8 @@ export function P1Row({
             </ImmersiveSectionBody>
           </ImmersiveSectionCard>
           {people ? (
-            <ImmersiveSectionCard title={t("tripCreate.planParticipants")}>
-              <ReadFactTag label={people} onPress={activeActions?.participants} />
+            <ImmersiveSectionCard title={t("tripCreate.planParticipants")} onPress={sharedSections ? activeActions?.participants : undefined}>
+              <ReadFactTag label={people} onPress={sharedSections ? undefined : activeActions?.participants} />
             </ImmersiveSectionCard>
           ) : null}
           {facts?.note?.trim() ? (

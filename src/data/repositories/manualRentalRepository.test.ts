@@ -459,6 +459,7 @@ it("rejects changed participation, stale drafts, revoked/account/ABA and foreign
 
 async function freshAcceptedFixture(
   decorate?: (graph: import("@/domain/trip/tripCoreV2Mutation").CoreGraph) => void,
+  includeActor = false,
 ) {
   const source = await fixture(),
     repository = source.repo(),
@@ -516,7 +517,7 @@ async function freshAcceptedFixture(
       accessRevision: 1,
       generatedAt: "2026-10-20T00:00:00Z",
     },
-    local.participatingPersonIds.map((id) => ({
+    [...new Set([...local.participatingPersonIds, ...(includeActor && local.actor.personId ? [local.actor.personId] : [])])].map((id) => ({
       person_id: id,
       account_id: source.originalAccount,
       active: true,
@@ -552,6 +553,27 @@ it("fresh Accepted own P4 edits via original finite MANUAL batch with no local C
   expect(f.sql.prepare("SELECT count(*) n FROM local_trip_containers").get()).toEqual({
     n: 0,
   });
+});
+
+it("updates only the accepted rental's item participants through its direct edit entry", async () => {
+  const f = await freshAcceptedFixture(undefined, true);
+  const repository = f.repo();
+  const draft = await repository.read(f.tripId, f.itemId, 1);
+  const actor = draft.participantOptions.find(option => option.isCurrentActor)!;
+  expect(actor?.personId).toBeDefined();
+  const participation = { mode: "SELECTED_MEMBERS" as const, people: [actor.personId], selfPersonId: null };
+  await expect(repository.save(draft, { ...draft.fields, participation })).rejects.toThrow("PARTICIPATION_UNAVAILABLE");
+  const saved = await repository.saveParticipation(draft, participation);
+  expect(await repository.saveParticipation(draft, participation)).toEqual(saved);
+  const pending = await f.core.pending(await f.core.captureContext(f.tripId));
+  expect(pending.map(({ command }) => command)).toMatchObject([{
+    command: "SET_ITEM_PARTICIPATION",
+    target: { id: f.itemId },
+    baseVector: [{ revision: 1 }],
+    payload: { participation },
+  }]);
+  const after = await repository.read(f.tripId, f.itemId, 2);
+  expect(after.fields).toEqual({ ...draft.fields, participation });
 });
 
 it.each(["SOURCE_INSTANT", "INTERPRETED_CIVIL"])(

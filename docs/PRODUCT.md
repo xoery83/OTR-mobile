@@ -78,6 +78,7 @@ Today / Itinerary:
 
 - Today-first view of the trip.
 - Ordered events, next stop, location, navigation, attachments, tickets, QR codes, and offline access.
+- On an editable itinerary detail, Participants opens the existing picker directly. Done saves the item’s participation through its existing local edit path. For a Flight Journey, edit participants on the individual segment. Rental participants and named booking drivers are distinct.
 
 Ledger / Expenses:
 

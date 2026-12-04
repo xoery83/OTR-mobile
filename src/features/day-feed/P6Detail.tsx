@@ -1,3 +1,4 @@
+import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
@@ -113,6 +114,21 @@ export function P6Detail() {
         ? "FUTURE"
         : "TODAY";
   const date = params.occurrence === "END" ? authored?.end?.date : authored?.start.date;
+  const refreshSavedItem = (id: string) => {
+    if (generation !== getAccountGeneration()) return;
+    reportManualOutcome(tripId, generation, id);
+    setRevision((value) => value + 1);
+  };
+  const editParticipants = visible?.editor ? () => {
+    const editor = visible.editor!;
+    openHostedEdit(presentation => (
+      <DirectParticipantsEditor
+        {...presentation}
+        selection={{ value: editor.draft.fields.participation, options: editor.draft.participantOptions }}
+        save={participation => editor.repository.saveParticipation(editor.draft, participation)}
+      />
+    ), refreshSavedItem);
+  } : undefined;
   const facts = visible
     ? {
         ...visible.presentation.facts,
@@ -129,11 +145,6 @@ export function P6Detail() {
           ),
       }
     : null;
-  const refreshSavedItem = (id: string) => {
-    if (generation !== getAccountGeneration()) return;
-    reportManualOutcome(tripId, generation, id);
-    setRevision((value) => value + 1);
-  };
   const renderEditor = (presentation: DetailEditorPresentation) => visible?.editor ? (
     <P6ActivityEditor
       tripId={tripId}
@@ -187,6 +198,9 @@ export function P6Detail() {
               facts={facts!}
               depth="I"
               sharedSections
+              participation={visible.presentation.participation && {
+                ...visible.presentation.participation, onOpen: editParticipants,
+              }}
               context={context}
               onDepth={() => {}}
             />

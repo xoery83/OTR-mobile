@@ -1,3 +1,4 @@
+import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
@@ -18,7 +19,10 @@ import {
   readLocalManualFlightRepository,
   type ManualFlightRead,
   type LocalManualFlightRepository,
+  type ManualFlightDraft,
 } from "@/data/repositories/localManualFlightRepository";
+import { readTripPreparationSetupRepository } from "@/data/repositories/tripPreparationSetupRepository";
+import type { ParticipantPickerProps } from "./participantPickerHandoff";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -54,6 +58,11 @@ export function P2Detail() {
     item: ManualFlightRead;
     editable: boolean;
     generation: number;
+    participants?: {
+      repository: LocalManualFlightRepository;
+      draft: ManualFlightDraft;
+      options: ParticipantPickerProps["options"];
+    };
     journey?: Awaited<ReturnType<LocalManualFlightRepository["readJourney"]>>;
   } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -71,6 +80,7 @@ export function P2Detail() {
       setState((previous) => previous ? {
         ...previous,
         editable: false,
+        participants: undefined,
         journey: previous.journey ? { ...previous.journey, editable: false } : previous.journey,
       } : null);
       setFailed(false);
@@ -84,15 +94,31 @@ export function P2Detail() {
             : await repository.readJourney(tripId, itemId).catch(() => null);
           if (!active || generation !== getAccountGeneration()) return;
           setState({ item, editable: false, generation, journey: journey ? { ...journey, editable: false } : journey });
-          let editable = false;
+          let draft: ManualFlightDraft | undefined;
           try {
-            await repository.createDraft(tripId, itemId, Number(item.itemRevision));
-            editable = true;
+            draft = await repository.createDraft(tripId, itemId, Number(item.itemRevision));
           } catch {
             /* The owning repository can withhold edit access while the item remains readable. */
           }
-          if (active && generation === getAccountGeneration())
-            setState({ item, editable, generation, journey });
+          if (!active || generation !== getAccountGeneration()) return;
+          const detail = { item, editable: !!draft, generation, journey };
+          setState(detail);
+          if (draft?.persistence !== "FORMAL_MANUAL" || journey) return;
+          try {
+            const accepted = await repository.acceptedParticipantOptions(tripId);
+            const setup = accepted === null
+              ? await (await readTripPreparationSetupRepository()).read(tripId)
+              : null;
+            const options = accepted ?? (setup?.context.accountId === draft.accountId &&
+              setup.context.tripId === tripId &&
+              setup.context.generation === generation && setup.members.state === "AVAILABLE"
+              ? setup.members.people.filter(person => person.isCurrentActor || person.displayName.trim())
+              : null);
+            if (active && generation === getAccountGeneration() && options)
+              setState({ ...detail, participants: { repository, draft, options } });
+          } catch {
+            // The full editor remains available if the scoped roster cannot be read.
+          }
         } catch {
           if (active && generation === getAccountGeneration()) {
             setState(null);
@@ -150,6 +176,16 @@ export function P2Detail() {
       {...presentation}
     />
   ) : null;
+  const participantEditor = visible?.participants;
+  if (participation && segment && participantEditor) {
+    participation.onOpen = () => openHostedEdit(presentation => (
+      <DirectParticipantsEditor
+        {...presentation}
+        selection={{ value: segment.participation, options: participantEditor.options }}
+        save={(value, current) => participantEditor.repository.saveParticipation(participantEditor.draft, value, current)}
+      />
+    ), refreshSavedItem);
+  }
   const addExpense = visible && segment
     ? () =>
         router.push(
