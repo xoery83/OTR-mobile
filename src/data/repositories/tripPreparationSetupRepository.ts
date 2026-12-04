@@ -130,10 +130,8 @@ export function createTripPreparationSetupRepository(
                     ...(person.localState ? { localState: person.localState } : {}),
                     ...(connection ? { connection } : {}),
                     isCurrentActor,
-                    ...(isCurrentActor && person.connection === "CONNECTED" ? {
-                      role: actor.role === "owner" ? "owner" as const : actor.role === "organizer"
-                        ? "organizer" as const : "traveler" as const,
-                    } : {}),
+                    ...(isCurrentActor && person.connection === "CONNECTED" &&
+                      (actor.role === "owner" || actor.role === "organizer") ? { role: actor.role } : {}),
                   }];
                 });
                 const managerRole = actor.role === "owner" || actor.role === "organizer";
