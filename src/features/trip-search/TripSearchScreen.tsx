@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -120,11 +119,13 @@ function SearchContent({
     [unavailable, setUnavailable] = useState(false);
   const reader = useRef<Reader | null>(null);
   const pageRef = useRef(page);
+  const passiveCheck = useRef<{ page: SearchPage; pending: Promise<void> } | null>(null);
   const [request] = useState(createLatestRequest),
     [opener] = useState(createLatestRequest);
-  useLayoutEffect(() => {
-    pageRef.current = page;
-  }, [page]);
+  const publishPage = useCallback((next: SearchPage | null) => {
+    pageRef.current = next;
+    setPage(next);
+  }, []);
   const restoreOffset = useCallback(() => {
     if (navigation.isFocused() && pageRef.current?.results.length) {
       list.current?.scrollToOffset({
@@ -134,10 +135,13 @@ function SearchContent({
     }
   }, [navigation]);
   useFocusEffect(useCallback(() => {
-    if (returnOffset.current === null) return;
-    const frame = requestAnimationFrame(restoreOffset);
-    return () => cancelAnimationFrame(frame);
-  }, [restoreOffset]));
+    const frame =
+      returnOffset.current === null ? null : requestAnimationFrame(restoreOffset);
+    return () => {
+      opener.cancel();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [opener, restoreOffset]));
   const [historyRequest] = useState(createLatestRequest);
   useEffect(() => {
     const id = historyRequest.begin();
@@ -152,19 +156,19 @@ function SearchContent({
     return () => historyRequest.cancel();
   }, [historyRequest]);
   const load = useCallback(
-    async (more = false) => {
+    async (mode: "initial" | "more" | "refresh" = "initial") => {
       if (generation !== getAccountGeneration()) return;
       if (!input.query.trim()) {
-        setPage(null);
+        publishPage(null);
         setBusy(false);
         return;
       }
       const id = request.begin(),
-        previous = more ? pageRef.current : null;
+        previous = mode === "more" ? pageRef.current : null;
       setBusy(true);
-      opener.cancel();
+      if (mode !== "refresh") opener.cancel();
       setUnavailable(false);
-      if (!more) setPage(null);
+      if (mode !== "more") publishPage(null);
       try {
         const repository = reader.current ?? (await readTripSearchRepository());
         reader.current = repository;
@@ -211,7 +215,7 @@ function SearchContent({
         const valid = await repository.validate(proofs, next);
         if (generation !== getAccountGeneration() || !request.isCurrent(id)) return;
         if (!valid) throw new Error("SEARCH_STALE");
-        setPage({
+        publishPage({
           ...next,
           proofs,
           results: [
@@ -225,14 +229,14 @@ function SearchContent({
         });
       } catch {
         if (request.isCurrent(id)) {
-          setPage(null);
+          publishPage(null);
           setUnavailable(true);
         }
       } finally {
         if (request.isCurrent(id)) setBusy(false);
       }
     },
-    [generation, input.query, input.tripId, request, opener],
+    [generation, input.query, input.tripId, request, opener, publishPage],
   );
   useEffect(() => {
     request.cancel();
@@ -247,84 +251,121 @@ function SearchContent({
   }, [load, request, opener]);
   useEffect(() => {
     let active = true;
-    let checking = false;
-    const check = async () => {
-      if (!active || checking) return;
-      checking = true;
-      const current = pageRef.current;
+    const check = async (current: SearchPage, repository: Reader) => {
       try {
-        if (
-          current &&
-          reader.current &&
-          !(await reader.current.validate(current.proofs, current))
-        ) {
-          if (!active || current !== pageRef.current) return;
-          request.cancel();
-          setPage(null);
-          void load();
-        }
+        const valid = await repository.validate(current.proofs, current);
+        if (!valid && active && current === pageRef.current)
+          await load("refresh");
       } catch {
         if (active && current === pageRef.current) {
           request.cancel();
-          setPage(null);
+          publishPage(null);
           setUnavailable(true);
         }
-      } finally {
-        checking = false;
       }
     };
-    const interval = setInterval(() => {
-      void check();
-    }, 2000);
+    const startCheck = () => {
+      const current = pageRef.current;
+      const repository = reader.current;
+      if (!active || !current || !repository || passiveCheck.current?.page === current)
+        return;
+      const pending = check(current, repository);
+      passiveCheck.current = { page: current, pending };
+      void pending.then(() => {
+        if (passiveCheck.current?.pending === pending) passiveCheck.current = null;
+      });
+    };
+    const interval = setInterval(startCheck, 2000);
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void check();
+      if (state === "active") startCheck();
     });
     return () => {
       active = false;
       clearInterval(interval);
       subscription.remove();
     };
-  }, [load, request, opener]);
+  }, [load, request, publishPage]);
   const open = async (result: SearchResult) => {
     if (generation !== getAccountGeneration()) return;
-    const current = pageRef.current,
-      proof = current?.proofs.find((p) => p.tripId === result.tripId),
-      id = opener.begin();
+    const repository = reader.current;
+    const key = JSON.stringify([input.query, input.tripId, "ALL"]);
+    const id = opener.begin();
+    const isCurrent = () =>
+      opener.isCurrent(id) &&
+      generation === getAccountGeneration() &&
+      navigation.isFocused();
+    const initialPage = pageRef.current;
     if (
-      !proof ||
-      !navigation.isFocused() ||
-      !reader.current ||
-      current?.key !== JSON.stringify([input.query, input.tripId, "ALL"])
+      !repository ||
+      initialPage?.key !== key ||
+      !initialPage.results.includes(result) ||
+      !isCurrent()
     )
       return;
-    const isCurrent = () =>
-      opener.isCurrent(id) && current === pageRef.current && navigation.isFocused();
-    try {
-      const resolved = await reader.current.resolve(result, proof);
-      if (!isCurrent()) return;
-      assertAccountRequestGeneration(proof.scope);
-      if (!resolved) {
-        setUnavailable(true);
+    let current: SearchPage = initialPage;
+    let target = result;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const proof = current.proofs.find((p) => p.tripId === target.tripId);
+      if (!proof) return;
+      try {
+        const resolved = await repository.resolve(target, proof);
+        if (!isCurrent()) return;
+        const checking = passiveCheck.current;
+        if (!resolved && attempt === 0 && checking?.page === current) {
+          await checking.pending;
+          if (!isCurrent()) return;
+        }
+        if (current === pageRef.current) {
+          assertAccountRequestGeneration(proof.scope);
+          if (!resolved) {
+            setUnavailable(true);
+            return;
+          }
+          returnOffset.current = offset.current || null;
+          Keyboard.dismiss();
+          void remember();
+          if (resolved.kind === "TRIP")
+            router.push({
+              pathname: "/search-trip",
+              params: { tripId: resolved.tripId, view: "home" },
+            });
+          else
+            router.push({
+              pathname: itemDetailRoute[resolved.family],
+              params: { tripId: resolved.tripId, itemId: resolved.itemId },
+            });
+          return;
+        }
+      } catch {
+        if (!isCurrent()) return;
+        if (current === pageRef.current) {
+          publishPage(null);
+          setUnavailable(true);
+          return;
+        }
+      }
+      if (attempt > 0) return;
+      // A passive reload can replace the page mid-tap. Resolve the same row again under its new proof.
+      const checking = passiveCheck.current;
+      if (!pageRef.current && checking?.page === current) await checking.pending;
+      const replacement: SearchPage | null = pageRef.current;
+      if (
+        !isCurrent() ||
+        replacement?.key !== key ||
+        replacement.scope.accountId !== current.scope.accountId ||
+        replacement.scope.generation !== generation
+      )
         return;
-      }
-      returnOffset.current = offset.current || null;
-      Keyboard.dismiss();
-      void remember();
-      if (resolved.kind === "TRIP")
-        router.push({
-          pathname: "/search-trip",
-          params: { tripId: resolved.tripId, view: "home" },
-        });
-      else
-        router.push({
-          pathname: itemDetailRoute[resolved.family],
-          params: { tripId: resolved.tripId, itemId: resolved.itemId },
-        });
-    } catch {
-      if (isCurrent()) {
-        setPage(null);
-        setUnavailable(true);
-      }
+      const row = replacement.results.find(
+        (candidate) =>
+          candidate.id === result.id &&
+          candidate.tripId === result.tripId &&
+          candidate.category === result.category &&
+          candidate.family === result.family,
+      );
+      if (!row) return;
+      current = replacement;
+      target = row;
     }
   };
   const visiblePage =
@@ -599,7 +640,7 @@ function SearchContent({
                 label={t("comprehensiveSearch.loadMore")}
                 disabled={busy}
                 onPress={() => {
-                  void load(true);
+                  void load("more");
                 }}
               />
             ) : null
