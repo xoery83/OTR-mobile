@@ -193,6 +193,7 @@ vi.mock("react-native", () => ({
     },
   },
   View: "View",
+  Image: "Image",
   Text: "Text",
   ScrollView: "ScrollView",
   Modal: "Modal",
@@ -869,7 +870,7 @@ it("an undated Trip opens the empty Day Feed directly on the local date", async 
   }
 });
 
-it("switches the My Trips native title only after the body heading leaves, reverses on return, and reserves shell space", async () => {
+it("shows the iOS wordmark until the My Trips body heading leaves and restores it on return", async () => {
   state.view.tripId = "";
   state.setOptions.mockClear();
   const node = await loaded();
@@ -880,16 +881,19 @@ it("switches the My Trips native title only after the body heading leaves, rever
       ?.paddingBottom,
   ).toBe(106);
   expect(scroll.scrollIndicatorInsets.bottom).toBe(90);
-  expect(state.setOptions.mock.lastCall?.[0].headerTitle({}).props.children).toBe(
-    "myTrips.appTitle",
-  );
+  const image = () => state.setOptions.mock.lastCall?.[0].headerTitle({});
+  expect(image().type).toBe("Image");
+  expect(image().props).toMatchObject({
+    accessibilityLabel: "myTrips.iosAppTitle",
+    resizeMode: "contain",
+    accessible: true,
+    accessibilityRole: "image",
+  });
   heading.onLayout({ nativeEvent: { layout: { y: 16, height: 32 } } });
   scroll.onScroll({ nativeEvent: { contentOffset: { y: 47 } } });
   state.mount = true;
   render();
-  expect(state.setOptions.mock.lastCall?.[0].headerTitle({}).props.children).toBe(
-    "myTrips.appTitle",
-  );
+  expect(image().type).toBe("Image");
   scroll.onScroll({ nativeEvent: { contentOffset: { y: 48 } } });
   state.mount = true;
   render();
@@ -899,9 +903,7 @@ it("switches the My Trips native title only after the body heading leaves, rever
   scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
   state.mount = true;
   render();
-  expect(state.setOptions.mock.lastCall?.[0].headerTitle({}).props.children).toBe(
-    "myTrips.appTitle",
-  );
+  expect(image().type).toBe("Image");
 });
 
 it("keeps status information readable after the measured Hero scrolls away and on return", async () => {

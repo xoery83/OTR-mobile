@@ -80,12 +80,14 @@ import {
 } from "react";
 import {
   AppState,
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import tripXoWordmark from "../../../assets/TripXO-TopBar.png";
 import {
   router,
   useLocalSearchParams,
@@ -348,9 +350,10 @@ function TripContent({
       ? formatDayFeedVisibleDates(dayShell.visibleDates)
       : dayName;
   const isMyTrips = !today && !requested && params.view !== "create";
+  const showTripXoWordmark = Platform.OS === "ios" && isMyTrips && !headingHidden;
   const immersiveHome = !today && home && !!requested;
   const headerTitle = isMyTrips
-    ? t(headingHidden ? "dayFeed.myTrips" : "myTrips.appTitle")
+    ? t(headingHidden ? "dayFeed.myTrips" : showTripXoWordmark ? "myTrips.iosAppTitle" : "myTrips.appTitle")
     : requested && home
       ? heroBehindStatus
         ? ""
@@ -1693,6 +1696,16 @@ function TripContent({
                   </ThemedText>
                 )
               ) : null
+            ) : showTripXoWordmark ? (
+              <Image
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel={headerTitle}
+                onLayout={onLayout}
+                source={tripXoWordmark}
+                resizeMode="contain"
+                style={styles.navWordmark}
+              />
             ) : (
               <ThemedText onLayout={onLayout} numberOfLines={1} style={styles.navTitle}>
                 {headerTitle}
@@ -1705,8 +1718,10 @@ function TripContent({
     appearance,
     params.importJobId,
     today,
+    showTripXoWordmark,
     headerTitle,
     styles.navTitle,
+    styles.navWordmark,
     styles.dateIsland,
     readingOnly,
     immersiveHome,
@@ -2302,6 +2317,7 @@ const createStyles = (c: UiColors) =>
       overflow: "hidden",
     },
     navTitle: { ...visual.type.section, color: c.textPrimary },
+    navWordmark: { width: (24 * 402) / 110, height: 24 },
     heading: { ...visual.type.metric, color: c.textPrimary },
     meta: { ...visual.type.meta, color: c.textSecondary },
   });

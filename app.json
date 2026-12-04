@@ -12,10 +12,12 @@
     },
     "ios": {
       "supportsTablet": true,
+      "icon": "./assets/TripXO-AppIcon.png",
       "buildNumber": "19",
       "bundleIdentifier": "art.xoery.otr",
       "appleTeamId": "3K49Z2Q5X7",
       "infoPlist": {
+        "CFBundleDisplayName": "Trip.XO",
         "UIViewControllerBasedStatusBarAppearance": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
@@ -66,12 +68,18 @@
       "expo-document-picker",
       "./plugins/withUserScriptSandboxing",
       "./plugins/withFormsQaEmbeddedBundle",
+      "./plugins/withTripXoSplashLayout",
       [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#ffffff",
+          "ios": {
+            "image": "./assets/TripXO-Splash.png",
+            "backgroundColor": "#006C68",
+            "enableFullScreenImage_legacy": true
+          }
         }
       ],
       "expo-font",
