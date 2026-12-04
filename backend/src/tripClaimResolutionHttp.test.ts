@@ -214,6 +214,33 @@ it("validates preview without creating a request", async () => {
   expect(f.spies.previewPendingClaim).toHaveBeenCalledOnce();
   expect(f.spies.submitPendingClaim).not.toHaveBeenCalled();
 });
+it("distinguishes a failed preview from a dispatched claim without logging private input", async () => {
+  const f = fixture();
+  const log = vi.fn();
+  const privateError = "private preview diagnostic";
+  f.spies.previewPendingClaim.mockRejectedValueOnce(Error(privateError));
+  const handler = createDevBackendHandler({
+    gateway: { validateAccessToken: async () => user } as unknown as DevBackendGateway,
+    claimResolutionPort: f.port,
+    log,
+  });
+  const response = await handler(new Request(`${path}/claim-requests/preview`, {
+    method: "POST",
+    headers: { Authorization: "Bearer synthetic-test-token" },
+    body: JSON.stringify({ requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId }),
+  }));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toEqual({ error: { code: "CLAIM_RESOLUTION_UNAVAILABLE" } });
+  expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    requestId: response.headers.get("X-Request-Id"),
+    claimResolution: { action: "preview", failure: "unavailable" },
+  }));
+  const entry = JSON.stringify(log.mock.calls);
+  for (const privateValue of [privateError, requestId, command.inviteId, command.requestedPersonId, user.id, tripId, "synthetic-test-token"])
+    expect(entry).not.toContain(privateValue);
+  expect(f.spies.submitPendingClaim).not.toHaveBeenCalled();
+  expect(f.spies.recoverOperation).not.toHaveBeenCalled();
+});
 it("recovery only reads original operation; absence202 never authorizes another execute", async () => {
   const f = fixture();
   const original = { operationId, requestId, intentDigest: "b".repeat(64) };
