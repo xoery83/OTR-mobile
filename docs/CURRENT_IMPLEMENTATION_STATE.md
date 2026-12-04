@@ -1,5 +1,9 @@
 ## Native Beta checkpoint · 5 December 2026 NZDT
 
+- **Unified QA844.** Main `797e0ad8`, including #228, was signed and installed in place on the existing QA iPad. Independent CoreDevice inventory confirmed version 844 and the launched process. The current-account preview retries once after the precise unavailable response. The targeted transport and controller checks passed. Device verification of the qualifying error and visible retry is still open.
+
+- **Claim Capture release candidate.** #226 and #227 were applied as a seven-hunk delta to the freshly verified active Capture SHA-256 `832b48cd925413f55085c620bd2238c77cae7b4202c6c0dc7ef46b44c625516d`. The candidate SHA-256 is `7f8b48c999be7c09e55b0e6e3a103ec04af6a93da170ae1e3af3eec17667679b`. No-fuzz apply and exact reverse passed. The pinned image booted in Sydney in a loopback-only fixture. Compiled synthetic probes covered the one-clock submit, original receipt recovery, expiry without writes, and the request-correlated preview 503. The candidate remains offline. The same-artifact migration package and its current Vercel metadata gate are separate.
+
 - **Claim submit database round trip.** The initial pending-claim transaction reuses the database timestamp taken after source verification for expiry and the new original receipt, removing one serial clock query. Same-operation recovery reads the stored receipt first. The database guards remain in force. Targeted adapter, HTTP and isolated stable-invitation tests pass. The QA843 historical 503 cause and deployed timing remain unverified.
 
 - **QA843 physical delivery.** Signed Main `19e372d6` upgraded the iPhone and iPad in place. Both devices read back version 843 and CoreDevice acknowledged launch. Device Hub verified the iPad opened the existing synthetic QA803AirGap1203.
