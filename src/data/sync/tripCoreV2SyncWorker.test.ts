@@ -18,22 +18,32 @@ const actor = randomUUID(),
   id = randomUUID(),
   op = randomUUID();
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-async function fixture(scenario?: "MANUAL" | "IMPORT" | "PARTICIPATION") {
-  const documentAdmission = scenario === "PARTICIPATION" ? undefined : scenario;
+async function fixture(scenario?: "MANUAL" | "IMPORT" | "PARTICIPATION" | "LINK_EXPENSE" | "UNLINK_EXPENSE" | "LEGACY_LINK") {
+  const documentAdmission = scenario === "MANUAL" || scenario === "IMPORT" ? scenario : undefined;
   const participation = scenario === "PARTICIPATION";
-  const kind = documentAdmission ? "DOCUMENT" : "ITEM";
+  const expenseRelation = scenario === "LINK_EXPENSE" || scenario === "UNLINK_EXPENSE" || scenario === "LEGACY_LINK";
+  const itemId = randomUUID();
+  const kind = expenseRelation ? "EXPENSE_LINK" : documentAdmission ? "DOCUMENT" : "ITEM";
   const command = {
     contractVersion: 2,
     intentVersion: 2,
     operationId: op,
     tripId: trip,
-    command: participation
+    command: expenseRelation ? (scenario === "UNLINK_EXPENSE" ? "UNLINK_EXPENSE" : "LINK_EXPENSE") : participation
       ? "SET_ITEM_PARTICIPATION"
       : documentAdmission ? "CREATE_DOCUMENT_METADATA" : "CREATE_SPARSE_FLIGHT",
     target: { kind, id },
-    baseVector: [{ kind, id, revision: participation ? 5 : null }],
+    baseVector: [
+      { kind, id, revision: participation ? 5 : scenario === "UNLINK_EXPENSE" ? 1 : null },
+      ...(expenseRelation ? [{ kind: "ITEM", id: itemId, revision: 5 }] : []),
+    ],
     admission: { mode: documentAdmission ?? "MANUAL", sourceIntentId: null, policyVersion: null },
-    payload: participation ? { participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null } } : documentAdmission ? {
+    payload: expenseRelation ? {
+      expenseId: randomUUID(),
+      targetKind: "ITEM",
+      targetId: itemId,
+      ...(scenario === "LEGACY_LINK" ? {} : { expectedExpenseRevision: 2 }),
+    } : participation ? { participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null } } : documentAdmission ? {
       title: "test.png",
       media_type: "image/png",
       byte_size: 100,
@@ -503,7 +513,36 @@ it("reads the original receipt before handling a fresh participation change with
   expect(f.applyReceipt).toHaveBeenCalledExactlyOnceWith(context, receipt);
 });
 
-it.each(["MANUAL", "PARTICIPATION"] as const)(
+it.each([
+  { scenario: "LINK_EXPENSE", changed: { dependencyOperationId: "predecessor" } },
+  { scenario: "LINK_EXPENSE", changed: { lastAttemptAt: "2026-12-04T00:00:00Z" } },
+  { scenario: "LINK_EXPENSE", changed: { failureCategory: "UNKNOWN" } },
+  { scenario: "UNLINK_EXPENSE", changed: {} },
+  { scenario: "LEGACY_LINK", changed: {} },
+] as const)("reconciles an original Expense relation outside the first-dispatch contract: %j", async ({ scenario, changed }) => {
+  const f = await fixture(scenario);
+  const context = await f.repo.captureContext(trip);
+  const [intent] = await f.repo.pending(context);
+  vi.spyOn(f.repo, "pending").mockResolvedValue([{ ...intent, state: "PENDING", reconciled_revision: null }]);
+  const receipt = { operationId: op };
+  vi.mocked(f.transport.receipt).mockResolvedValue({
+    projection: "FULL", domainReceiptId: randomUUID(), receipt,
+  } as never);
+  await f.worker.push({
+    ...f.operation,
+    status: "PENDING",
+    claimOwner: "claim",
+    attemptCount: 0,
+    lastAttemptAt: null,
+    failureCategory: null,
+    ...changed,
+  });
+  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(context, op);
+  expect(f.transport.submit).not.toHaveBeenCalled();
+  expect(f.applyReceipt).toHaveBeenCalledExactlyOnceWith(context, receipt);
+});
+
+it.each(["MANUAL", "PARTICIPATION", "LINK_EXPENSE"] as const)(
   "checks capabilities before first dispatch and recovers the original lost-response receipt (%s)",
   async (scenario) => {
     const f = await fixture(scenario);
@@ -525,11 +564,12 @@ it.each(["MANUAL", "PARTICIPATION"] as const)(
     vi.mocked(f.transport.capabilities).mockResolvedValue({
       ...coreClosedCapabilities,
       activationState: "ENABLED",
-      enabledCommands: [scenario === "MANUAL" ? "CREATE_DOCUMENT_METADATA" : "SET_ITEM_PARTICIPATION"],
+      enabledCommands: [scenario === "MANUAL" ? "CREATE_DOCUMENT_METADATA" : scenario === "PARTICIPATION" ? "SET_ITEM_PARTICIPATION" : scenario],
       enabledFamilies: ["P1"],
       enabledAdmissionModes: ["MANUAL"],
     });
-    vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
+    vi.mocked(f.transport.submit).mockImplementation(async (_context, command, beforeFetch) => {
+      expect(command).toEqual(intent.command);
       await beforeFetch?.(() => {});
       expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
       throw new Error("response lost");
