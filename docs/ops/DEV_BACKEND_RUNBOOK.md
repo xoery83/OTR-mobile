@@ -85,6 +85,56 @@ preimages, healthy rollback and protected runtime checks remain.
 
 ### Risk-based database migration and CP14
 
+#### Shared DEV and Beta connection capacity
+
+Inventory active replicas and all adapter instances per PostgreSQL login before
+changing capacity. Distinguish occupied application leases, physical sessions
+including reusable idle sessions, and provider-managed Auth/PostgREST/Supabase
+Storage traffic. Read PostgreSQL's live connection limits, reservations and
+aggregate activity. Container counts, role limits and provider load must be
+confirmed on each change.
+
+For the first Shared DEV capacity stage, use the existing sustained version 3
+Trip runtime mount and set `coreCapacity` to `{"connections":8,"waiters":32}`.
+Deploy this configuration only with matching reviewed PostgreSQL role and
+sustained-scope definitions. Legacy mounts without the field continue to parse.
+Core, People roster reads, the existing Claim/Invite/Guest/Consent consumers
+and relevant Documents paths share those eight slots. Person writes and their
+receipts use the separate one-connection Person adapter. Keep the existing wait timeout, scope rechecks, transaction locking,
+receipt recovery and session reset.
+
+The live starting census found one Backend instance, PostgreSQL maximum 60,
+three superuser-reserved connections and 18 client sessions. The eight dedicated
+OTR LOGIN roles each initially had a role connection limit of one. Increasing
+only Core to eight brings the initial direct OTR role ceiling to 15. The
+30–34 total application planning envelope includes provider-mediated database
+work. Provider-managed physical consumption needs its own measurement and
+reserve within this envelope. One observed idle snapshot does not establish
+peak headroom. The sum of per-replica application slots must fit each role's
+reviewed allocation, including deploy overlap. Keep the 12-slot Core option
+out of the initial deployment.
+
+Use the existing Host Writer and guarded linked DEV database path to review the
+role and sustained-scope preimages together and prepare the coordinated forward
+and rollback. Preserve all role attributes and membership outside the capacity
+change. Roll back by draining the expanded service and its idle sessions
+before reducing the role allowance. Verify ordinary access and existing
+receipts from the retained runtime. The capacity policy does not grant Host or
+database authority.
+
+Increase ordinary synthetic workload in 1, 5, 10 and 20 active-user stages,
+with 100 registered users as the Beta planning target. Hold the fixture mix and
+observation window constant. Cover Home, People, itinerary, Ledger, Documents,
+Import and MCP without repeated paid inference. Include distinct-account
+independent writes and a separate same-object conflict with exact receipts.
+Record request count and error rate, per-role active/idle/waiting, wait
+P50/P95/P99, lease and SQL time, HTTP and original sync completion time,
+database CPU/memory and connection high-water mark. The Core timing log
+reports peak sampled pool counts per instrumented request and lease-held time.
+Use PostgreSQL and host observations for physical limits and sustained peaks.
+
+#### Database change procedure
+
 Root2 uses the existing guarded linked DEV PostgreSQL transport
 ([SqlTransport](../../scripts/import/universal_scope_close.py)) under the same
 Writer. Verify the linked project `tuqigdxrvrerfewsxqgm`, database system

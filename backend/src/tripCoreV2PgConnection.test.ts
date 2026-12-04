@@ -1006,6 +1006,112 @@ it("removes an abandoned read from the saturated queue while preserving the othe
   expect(calls).toEqual(["original receipt", "original write", "another read", "replacement waiter"]);
 });
 
+it.each([1, 5, 10, 20])("accepts a burst of %i Core requests with at most eight concurrent leases", async (count) => {
+  const connection = createCorePgConnection(config, true, { connections: 8, waiters: 32 });
+  let release!: () => void;
+  let reachedPeak!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const reached = new Promise<void>((resolve) => { reachedPeak = resolve; });
+  let active = 0;
+  let peak = 0;
+  const requests = Array.from({ length: count }, (_, index) =>
+    connection.withLease(async (lease) => {
+      await lease.query("BEGIN");
+      active++;
+      peak = Math.max(peak, active);
+      if (peak === Math.min(8, count)) reachedPeak();
+      await hold;
+      await lease.query("COMMIT");
+      active--;
+      return index;
+    }),
+  );
+  await reached;
+  release();
+  try {
+    expect(await Promise.all(requests)).toEqual(Array.from({ length: count }, (_, index) => index));
+    expect(peak).toBe(Math.min(8, count));
+    expect(f.connect).toHaveBeenCalledTimes(peak);
+    expect(f.queries.filter((sql) => sql === "DISCARD ALL")).toHaveLength(count - peak);
+  } finally {
+    await connection.close();
+  }
+  expect(f.end).toHaveBeenCalledTimes(peak);
+});
+
+it("resets the reused session and logs pool depth and held time for a waiting request", async () => {
+  const connection = createCorePgConnection(config, true, { connections: 1, waiters: 32 });
+  const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+  let release!: () => void;
+  let entered!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const ready = new Promise<void>((resolve) => { entered = resolve; });
+  const first = connection.withLease(async (lease) => {
+    await lease.query("BEGIN");
+    entered();
+    await hold;
+    await lease.query("COMMIT");
+  });
+  await ready;
+  const next = runSourcePdfTimings(randomUUID(), "core-command", () =>
+    connection.withLease(async (lease) => {
+      await lease.query("BEGIN");
+      await lease.query("COMMIT");
+    }),
+  );
+  release();
+  try {
+    await Promise.all([first, next]);
+    expect(f.queries).toEqual([expect.stringContaining("pg_is_in_recovery"), "BEGIN", "COMMIT", "DISCARD ALL", "BEGIN", "COMMIT"]);
+    expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
+      corePool: { limit: 1, active: 1, idle: 1, waiting: 1 },
+      phases: { pg_lease_held: { count: 1 } },
+    });
+  } finally {
+    log.mockRestore();
+    await connection.close();
+  }
+});
+
+it("bounds the configured queue and stops an abandoned or retired waiter without issuing SQL", async () => {
+  const connection = createCorePgConnection(config, true, { connections: 2, waiters: 32 });
+  const abandon = new AbortController();
+  let release!: () => void;
+  let bothActive!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { bothActive = resolve; });
+  let active = 0;
+  const runners = Array.from({ length: 2 }, () => connection.withLease(async (lease) => {
+    await lease.query("BEGIN");
+    if (++active === 2) bothActive();
+    await hold;
+    await lease.query("ROLLBACK");
+  }));
+  await started;
+  const work = vi.fn();
+  const disconnect = new Error("client disconnected");
+  const abandoned = expect(connection.withLease(work, { signal: abandon.signal })).rejects.toBe(disconnect);
+  const queued = Array.from({ length: 31 }, () =>
+    expect(connection.withLease(work)).rejects.toThrow("CORE_CONNECTION_RETIRED"),
+  );
+  try {
+    await expect(connection.withLease(work)).rejects.toMatchObject({
+      message: "CORE_CONNECTION_BUSY",
+      coreLeaseDiagnostic: { waiterCount: 32 },
+    });
+    abandon.abort(disconnect);
+    await abandoned;
+    queued.push(expect(connection.withLease(work)).rejects.toThrow("CORE_CONNECTION_RETIRED"));
+    await connection.close();
+    await Promise.all(queued);
+    expect(work).not.toHaveBeenCalled();
+  } finally {
+    release();
+    await Promise.all(runners);
+    await connection.close();
+  }
+});
+
 it("reports the actual held request across another request's saturated lease queue", async () => {
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const connection = createCorePgConnection(config), holderRequestId = randomUUID(), waiterId = randomUUID();

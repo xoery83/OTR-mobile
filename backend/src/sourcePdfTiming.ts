@@ -81,6 +81,7 @@ const timing = new AsyncLocalStorage<{
   pgCommandsByStage: Record<string, number>;
   slowestRemote: RemoteSample[];
   coreLeaseWait?: CoreLeaseWait;
+  corePool?: { limit: number; active: number; idle: number; waiting: number };
   corePgSteps?: Record<string, CorePgStepTiming>;
 }>();
 
@@ -104,6 +105,18 @@ export function recordCoreLeaseWait(sample: CoreLeaseWait) {
   ) {
     active.coreLeaseWait = sample;
   }
+}
+
+export function recordCorePool(sample: { limit: number; active: number; idle: number; waiting: number }) {
+  const request = timing.getStore();
+  if (!request) return;
+  const previous = request.corePool;
+  request.corePool = {
+    limit: sample.limit,
+    active: Math.max(previous?.active ?? 0, sample.active),
+    idle: Math.max(previous?.idle ?? 0, sample.idle),
+    waiting: Math.max(previous?.waiting ?? 0, sample.waiting),
+  };
 }
 
 export function recordSourcePdfTiming(
@@ -288,6 +301,7 @@ export async function runSourcePdfTimings<T>(
               totalMs: Math.round(performance.now() - start),
               phases,
               coreLeaseWait: active.coreLeaseWait,
+              corePool: active.corePool,
               ...(active.corePgSteps ? {
                 corePgSteps: Object.fromEntries(
                   Object.entries(active.corePgSteps).map(([step, { count, totalMs, maxMs }]) =>

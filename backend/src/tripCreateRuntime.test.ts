@@ -26,7 +26,8 @@ const f = vi.hoisted(() => ({
   nickname: vi.fn(),
 }));
 vi.mock("node:fs/promises", () => ({ open: f.open }));
-vi.mock("./tripCoreV2PgConnection", () => ({
+vi.mock("./tripCoreV2PgConnection", async (original) => ({
+  ...(await original<typeof import("./tripCoreV2PgConnection")>()),
   createTripPgConnection: f.pg,
   createTripMetadataPgConnection: f.pg,
   createCorePgConnection: f.pg,
@@ -298,6 +299,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
     metadataPg: v.config.tripPg,
     corePg: v.config.tripPg,
     personPg: v.config.tripPg,
+    coreCapacity: { connections: 8, waiters: 32 },
   };
   f.open.mockResolvedValue({
     stat: async () => v.stat,
@@ -314,6 +316,7 @@ it("reuses the private mount for non-expiring sustained ports without minting an
   f.person.mockReturnValue(person);
   const runtime = await loadDevTripCreateRuntime(environment);
   expect(f.pg).toHaveBeenCalledTimes(4);
+  expect(f.pg).toHaveBeenCalledWith(config.corePg, true, config.coreCapacity);
   expect(runtime).not.toHaveProperty("memberClaimPort");
   expect(f.claim).not.toHaveBeenCalled();
   expect(f.core).toHaveBeenCalledWith(
