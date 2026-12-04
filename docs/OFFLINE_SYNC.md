@@ -64,6 +64,17 @@ claim and uses the existing retry schedule for the same immutable operation,
 intent and CAS base. A later attempt still checks the original receipt first.
 A generic 503, a missing proof or an unconfirmed commit remains receipt-only.
 
+### Ledger command head preparation
+
+A typed Expense update reads its authoritative revision before preparing the
+transaction. If PostgreSQL aborts the mutation because the prepared head changed,
+the server first checks the same original receipt and prepares once more using
+the same command, idempotency key and observed base. The original three-way
+comparison then produces the normal mutation or a durable conflict. If the
+second preparation races again, an explicitly retryable response leaves recovery
+on the existing receipt-first queue. Conflict resolutions keep their explicit
+head revision and chain digest.
+
 ## Local Source Of Truth
 
 The UI reads from local repositories backed by SQLite. Network state affects sync status, not whether the user can view cached trip data.
