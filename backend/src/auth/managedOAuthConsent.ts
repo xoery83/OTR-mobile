@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { corePgMaxWaiters } from "../tripCoreV2PgConnection";
 import type { ManagedConsentQuery } from "../managedWriteAdmission";
 const verifiedManagedOAuthSessionSchema = z.strictObject({
   issuer: z.literal("https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1"),
@@ -68,7 +69,7 @@ const leaseDiagnosticSchema = z.object({
   waitMs: z.number().int().min(0).max(120_000),
   holderAgeMs: z.number().int().min(0).max(120_000).optional(),
   holderPhase: z.enum(["SETUP", "SQL", "APPLICATION", "RETIRE"]).optional(),
-  waiterCount: z.number().int().min(0).max(4),
+  waiterCount: z.number().int().min(0).max(corePgMaxWaiters),
 });
 function readFailureDiagnostic(error: unknown) {
   const value = error as { message?: unknown; code?: unknown; name?: unknown; coreLeaseDiagnostic?: unknown } | null;

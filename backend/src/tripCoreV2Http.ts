@@ -1,4 +1,5 @@
 import { sourcePdfRequestDiagnostic } from "./sourcePdfTiming";
+import { corePgMaxWaiters } from "./tripCoreV2PgConnection";
 import {
   validateCoreOwningCommand,
   coreAccessLossSchema,
@@ -50,7 +51,7 @@ import { validateCoreReadCollection } from "../../src/domain/trip/tripCoreV2Read
 import type { createCorePgReader } from "./tripCoreV2PgRead";
 const leaseDiagnosticSchema = z.object({
   waitMs: z.number().int().min(0).max(120_000),
-  waiterCount: z.number().int().min(0).max(4),
+  waiterCount: z.number().int().min(0).max(corePgMaxWaiters),
   holderAgeMs: z.number().int().min(0).max(120_000).optional(),
   holderPhase: z.enum(["SETUP", "SQL", "APPLICATION", "RETIRE"]).optional(),
   holderRequestId: z.uuid().optional(),

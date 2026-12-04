@@ -621,11 +621,11 @@ it("correlates a bounded busy lease without exposing extra error properties", as
   const requestId = randomUUID(), holderRequestId = randomUUID();
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   try {
-    const fail = async () => { throw Object.assign(Error("CORE_CONNECTION_BUSY"), { coreLeaseDiagnostic: { waitMs: 15000, waiterCount: 3, holderAgeMs: 12000, holderPhase: "SQL", holderRequestId, holderAction: "core-command", token: "PRIVATE_DIAGNOSTIC" } }); };
+    const fail = async () => { throw Object.assign(Error("CORE_CONNECTION_BUSY"), { coreLeaseDiagnostic: { waitMs: 15000, waiterCount: 32, holderAgeMs: 12000, holderPhase: "SQL", holderRequestId, holderAction: "core-command", token: "PRIVATE_DIAGNOSTIC" } }); };
     const result = await runSourcePdfTimings(requestId, "core-capabilities", () => coreHttpBoundary(request("capabilities"), actor, async () => true, { hash, read: { capabilities: fail } } as unknown as CoreHttpConnection));
     expect(result?.status).toBe(503);
     const event = log.mock.calls.map(([line]) => JSON.parse(String(line))).find(e => e.event === "core_execution_failed");
-    expect(event).toMatchObject({ requestId, resource: "CAPABILITIES", lease: { holderRequestId, holderAction: "core-command", holderPhase: "SQL", waitMs: 15000 } });
+    expect(event).toMatchObject({ requestId, resource: "CAPABILITIES", lease: { holderRequestId, holderAction: "core-command", holderPhase: "SQL", waitMs: 15000, waiterCount: 32 } });
     expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_DIAGNOSTIC");
     expect(JSON.stringify(log.mock.calls)).not.toContain(actor);
   } finally { log.mockRestore(); }
