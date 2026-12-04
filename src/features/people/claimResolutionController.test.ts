@@ -157,6 +157,45 @@ it("reject keeps the same request and does not invoke member removal or Person c
   expect(f.ports.prepareNewPerson).not.toHaveBeenCalled();
   expect(c.getSnapshot().view?.snapshot.state).toBe("REJECTED");
 });
+it.each(["REJECT", "CONFIRM"] as const)("archives %s before publishing the completed decision", async choice => {
+  const f = await fixture(), c = f.open();
+  await c.load();
+  if (choice === "CONFIRM") {
+    const read = await f.ports.readPeople(f.context);
+    if (read.status !== "EXECUTED" || !read.accepted) throw Error("FIXTURE_READ_REQUIRED");
+    f.ports.readPeople.mockResolvedValue({ ...read, accepted: { ...read.accepted, people: [
+      { personId: f.personId, connected: true, isCurrentActor: false },
+    ] } });
+  }
+  c.choose(choice);
+  const archive = f.ports.attempts.clearResolvedResolution;
+  let archiveStarted!: () => void;
+  let finishArchive!: () => void;
+  const started = new Promise<void>(resolve => { archiveStarted = resolve; });
+  const allowed = new Promise<void>(resolve => { finishArchive = resolve; });
+  vi.spyOn(f.ports.attempts, "clearResolvedResolution").mockImplementationOnce(async (context, operationId) => {
+    archiveStarted();
+    await allowed;
+    await archive(context, operationId);
+  });
+  const submission = c.submit();
+  await started;
+  try {
+    expect(c.getSnapshot().phase).toBe("BUSY");
+    expect((await f.ports.attempts.readResolution(f.context))?.receipt?.outcome)
+      .toBe(choice === "REJECT" ? "REJECTED" : "LINKED");
+  } finally {
+    finishArchive();
+    await submission;
+  }
+  expect(await f.ports.attempts.readResolution(f.context)).toBeNull();
+  expect(c.getSnapshot()).toMatchObject({
+    phase: "READY",
+    view: { snapshot: { state: choice === "REJECT" ? "REJECTED" : "LINKED" } },
+  });
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.recover).not.toHaveBeenCalled();
+});
 it("cold UNKNOWN restores the exact original and checks its receipt without re-execution", async () => {
   const f = await fixture(), c = f.open();
   await c.load(); c.choose("CONFIRM");
