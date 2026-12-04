@@ -11,7 +11,7 @@ export async function readCoreExpenseRelations(
   actor: string,
   trip: string,
 ) {
-  const result = schema.parse(
+  return parseCoreExpenseRelations(
     (
       await lease.query(
         "SELECT public.trip_core_read_expense_relations($1::uuid,$2::uuid) AS result",
@@ -19,7 +19,13 @@ export async function readCoreExpenseRelations(
         "expense_relations",
       )
     ).rows[0]?.result,
+    trip,
   );
+}
+
+
+export function parseCoreExpenseRelations(value: unknown, trip: string) {
+  const result = schema.parse(value);
   if (
     new Set(result.authorizedExpenseIds).size !== result.authorizedExpenseIds.length ||
     new Set(result.links.map((row) => row.id)).size !== result.links.length ||

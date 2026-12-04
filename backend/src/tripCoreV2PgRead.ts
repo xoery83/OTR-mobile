@@ -27,8 +27,8 @@ import {
   buildTripItemPage,
   type TripItemListQuery,
 } from "./tripItemsRead";
-import { readCoreLifecycleState } from "./tripCoreLifecycleState";
-import { readCoreExpenseRelations } from "./tripCoreExpenseRelations";
+import { parseCoreLifecycleState, readCoreLifecycleState } from "./tripCoreLifecycleState";
+import { parseCoreExpenseRelations, readCoreExpenseRelations } from "./tripCoreExpenseRelations";
 import { coreLifecycleGraphHash } from "../../src/domain/trip/tripCoreV2Lifecycle";
 import { itemLifecycleBaseSchema } from "../../src/domain/trip/tripLifecycleContract";
 import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
@@ -218,13 +218,28 @@ export function createCorePgReader(
         readCorePgGraph(lease, tripId, readFlightJourney === true),
       );
       await lease.query("SET LOCAL ROLE otr_trip_core_v2_gateway");
-      const expenseRelations = gateMode?.betaLifecycle
-        ? await readCoreExpenseRelations(lease, actorAccountId, tripId)
-        : undefined;
+      const batched = gateMode?.sustainedDev && gateMode.betaLifecycle;
+      // Each materialized result feeds the next call to preserve the existing lock order.
+      const metadata = batched ? (await lease.query(
+        `WITH expenses AS MATERIALIZED (
+           SELECT $1::uuid AS actor_id,$2::uuid AS trip_id,
+             public.trip_core_read_expense_relations($1::uuid,$2::uuid) AS expense_relations
+         ), lifecycle AS MATERIALIZED (
+           SELECT expenses.*, public.trip_core_item_lifecycle_states(actor_id,trip_id) AS states
+           FROM expenses
+         )
+         SELECT expense_relations,states,
+           public.trip_core_read_person_bindings(actor_id,trip_id) AS bindings FROM lifecycle`,
+        [actorAccountId, tripId],
+        "collection_metadata",
+      )).rows[0] : undefined;
+      const expenseRelations = batched
+        ? parseCoreExpenseRelations(metadata?.expense_relations, tripId)
+        : gateMode?.betaLifecycle ? await readCoreExpenseRelations(lease, actorAccountId, tripId) : undefined;
       if (expenseRelations) graph.expense_links = expenseRelations.links;
-      const lifecycle = gateMode?.betaLifecycle
-        ? await readCoreLifecycleState(lease, actorAccountId, tripId)
-        : undefined;
+      const lifecycle = batched
+        ? parseCoreLifecycleState(metadata?.states)
+        : gateMode?.betaLifecycle ? await readCoreLifecycleState(lease, actorAccountId, tripId) : undefined;
       const excluded = new Set(
         lifecycle?.deletedItemIds.filter((id) => {
           const row = graph.itinerary_events.find((row) => row.id === id);
@@ -238,14 +253,12 @@ export function createCorePgReader(
           }),
         )
         .max(20000)
-        .parse(
-          (
-            await lease.query(
-              "SELECT public.trip_core_read_person_bindings($1::uuid,$2::uuid) AS bindings",
-              [actorAccountId, tripId],
-            )
-          ).rows[0]?.bindings,
-        );
+        .parse(batched ? metadata?.bindings : (
+          await lease.query(
+            "SELECT public.trip_core_read_person_bindings($1::uuid,$2::uuid) AS bindings",
+            [actorAccountId, tripId],
+          )
+        ).rows[0]?.bindings);
       const rights = authority
         ? await authority.authorize(lease, actor, graph)
         : {
