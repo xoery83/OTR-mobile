@@ -630,3 +630,32 @@ it("correlates a bounded busy lease without exposing extra error properties", as
     expect(JSON.stringify(log.mock.calls)).not.toContain(actor);
   } finally { log.mockRestore(); }
 });
+
+it.each([
+  ["collection", "CORE_CONNECTION_BUSY", 503, "CORE_CONNECTION_BUSY"],
+  ["collection", "CORE_CONNECTION_TIMEOUT", 503, "CORE_EXECUTION_UNAVAILABLE"],
+  ["collection", "CORE_CAPABILITY_CLOSED", 503, "CORE_CAPABILITY_CLOSED"],
+  ["collection", "NOT_VISIBLE", 404, "NOT_VISIBLE"],
+  ["capabilities", "CORE_CONNECTION_BUSY", 503, "CORE_EXECUTION_UNAVAILABLE"],
+] as const)("exposes only the exact busy collection outcome (%s, %s)", async (
+  path, cause, status, code,
+) => {
+  const read = vi.fn(async () => {
+    throw Object.assign(Error(cause), { scope: "PRIVATE_DB_DETAILS" });
+  });
+  const response = await coreHttpBoundary(request(path), actor, async () => true, {
+    hash, read: { collection: read, capabilities: read },
+  } as unknown as CoreHttpConnection);
+  expect(response?.status).toBe(status);
+  expect(await response?.json()).toEqual({ error: { code, message: code } });
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it("does not admit a denied Trip to the collection reader", async () => {
+  const collection = vi.fn();
+  const response = await coreHttpBoundary(request("collection"), actor, async () => false, {
+    hash, read: { collection },
+  } as unknown as CoreHttpConnection);
+  expect(response?.status).toBe(404);
+  expect(collection).not.toHaveBeenCalled();
+});

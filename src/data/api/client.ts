@@ -287,6 +287,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
         const missingFormExecution = response.status === 404 && method === "GET" &&
           /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\?/.test(path) &&
           /[?&]execution=1(?:&|$)/.test(path) && /[?&]form=[^&]+/.test(path);
+        const busyCoreCollection = response.status === 503 && method === "GET" &&
+          /^\/v2\/trips\/[0-9a-f-]{36}\/core\/collection$/.test(path);
         const code =
           error.success &&
           ([
@@ -307,6 +309,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
             "TASK_NOT_FOUND",
             "UNIVERSAL_ORIGINAL_BYTES_REQUIRED",
           ].includes(error.data.error.code) ||
+            (error.data.error.code === "CORE_CONNECTION_BUSY" && busyCoreCollection) ||
             (error.data.error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" && missingFormExecution) ||
             (error.data.error.code === "NOT_FOUND" && method === "GET" &&
               /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\/capability(?:\?|$)/.test(path)))
