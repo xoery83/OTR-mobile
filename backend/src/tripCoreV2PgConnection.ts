@@ -271,14 +271,19 @@ function createOwningPgConnection(
               throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
           }
           held.phase = "APPLICATION";
-          const lease: CorePgLease = {
+          const lease = {
             retire() {
               held.phase = "RETIRE";
               return retire();
             },
             ...(budget.reuse && principal === "otr_trip_source_command_gateway"
               ? { verifiedSourceSession: true as const } : {}),
-            async query(sql, parameters = [], timingStep) {
+            async query(
+              sql: string,
+              parameters: readonly unknown[] = [],
+              timingStep?: Parameters<CorePgLease["query"]>[2],
+              setupResult = false,
+            ) {
               if (isRetired() || querying || finished)
                 throw new Error("CORE_CONNECTION_RETIRED");
               querying = true;
@@ -305,6 +310,10 @@ function createOwningPgConnection(
                 );
                 if (isRetired()) throw new Error("CORE_CONNECTION_RETIRED");
                 if (sql === "COMMIT" || sql === "ROLLBACK") finished = true;
+                if (setupResult) {
+                  const last = Array.isArray(result) ? result.at(-1) : undefined;
+                  return { rows: last?.command === "SELECT" ? last.rows : [] };
+                }
                 return { rows: result.rows };
               } catch (error) {
                 diagnose(error);
@@ -319,10 +328,13 @@ function createOwningPgConnection(
                 if (!isRetired()) held.phase = "APPLICATION";
               }
             },
-          };
+          } satisfies CorePgLease;
           const result = await measureSourcePdfPhase(
             "pg_read_result",
-            () => work(lease),
+            () => work(principal === "otr_trip_core_v2_gateway" ? {
+              ...lease,
+              queryTransactionSetup: (sql) => lease.query(sql, [], "transaction_begin", true),
+            } : lease),
           );
           if (!finished || isRetired()) throw new Error("CORE_TRANSACTION_UNFINISHED");
           reusable = !failed;

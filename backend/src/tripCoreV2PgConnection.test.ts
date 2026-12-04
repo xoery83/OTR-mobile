@@ -18,6 +18,7 @@ const f = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   principal: "otr_trip_core_v2_gateway",
   recovery: false,
+  setupFault: null as null | "principal" | "role" | "result" | "missing" | "set",
   constructorFailure: false,
   discardFailure: false,
   personAdditiveAvailable: false,
@@ -52,6 +53,20 @@ vi.mock("pg", () => ({
       f.queries.push(sql);
       f.queryCalls.push({ sql, parameters });
       if (f.discardFailure && sql === "DISCARD ALL") throw Error("reset failed");
+      if (sql.startsWith("BEGIN") && sql.endsWith("SELECT session_user AS principal,current_user AS role")) {
+        if (f.setupFault === "set") throw Object.assign(Error("SET_FAILED_AFTER_BEGIN"), { code: "22023" });
+        const identity = {
+          principal: f.setupFault === "principal" ? "another_principal" : f.principal,
+          role: f.setupFault === "role" ? "another_role" : f.principal,
+        };
+        return [
+          { command: "BEGIN", rows: [{ principal: f.principal, role: f.principal }] },
+          { command: "SET", rows: [] },
+          { command: "SET", rows: [] },
+          { command: "SET", rows: [] },
+          { command: f.setupFault === "result" ? "SET" : "SELECT", rows: f.setupFault === "missing" ? [] : [identity] },
+        ];
+      }
       if (sql.includes("has_function_privilege(to_regprocedure")) {
         if (f.personCapabilityFailure) throw Error("capability query failed");
         return { rows: [{ available: f.personAdditiveAvailable }] };
@@ -84,6 +99,7 @@ const config = {
 beforeEach(() => {
   f.principal = "otr_trip_core_v2_gateway";
   f.recovery = false;
+  f.setupFault = null;
   f.constructorFailure = false;
   f.discardFailure = false;
   f.personAdditiveAvailable = false;
@@ -1000,10 +1016,10 @@ it("reports only fixed SQL step timings for existing Core command diagnostics", 
     const step = (count: number) =>
       ({ count, totalMs: expect.any(Number), maxMs: expect.any(Number) });
     expect(row.corePgSteps).toEqual({
-      session_identity: step(1), transaction_begin: step(1), transaction_principal: step(1),
+      session_identity: step(1), transaction_begin: step(1),
       target_lookup: step(2), other: step(1), commit: step(1),
     });
-    expect(row.phases.pg_sql_setup.count).toBe(6);
+    expect(row.phases.pg_sql_setup.count).toBe(5);
     expect(f.queryCalls).toContainEqual({ sql, parameters: [privateValue] });
     expect(JSON.stringify(row)).not.toMatch(new RegExp(privateValue + "|secret_sql_column"));
 
@@ -1024,3 +1040,44 @@ it("reports only fixed SQL step timings for existing Core command diagnostics", 
     await connection.close();
   }
 });
+
+it("checks the last batch result before exposing a scoped Core lease", async () => {
+  const connection = createCorePgConnection(config);
+  const work = vi.fn(async ({ lease }: Parameters<Parameters<typeof withCorePgStorageTransaction>[2]>[0]) => {
+    expect(lease.queryTransactionSetup).toBeUndefined();
+    await lease.query("SELECT 1");
+  });
+  try {
+    await withCorePgStorageTransaction(connection, async () => "", work);
+    expect(work).toHaveBeenCalledOnce();
+    expect(f.queryCalls.slice(1)).toEqual([
+      {
+        sql: "BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL statement_timeout='5000ms'; SET LOCAL lock_timeout='1000ms'; SET LOCAL TIME ZONE 'UTC'; SELECT session_user AS principal,current_user AS role",
+        parameters: [],
+      },
+      { sql: "SELECT 1", parameters: [] },
+      { sql: "COMMIT", parameters: [] },
+    ]);
+  } finally {
+    await connection.close();
+  }
+});
+
+it.each(["principal", "role", "result", "missing", "set"] as const)(
+  "blocks work and rolls back a Core setup batch failure (%s)",
+  async (fault) => {
+    f.setupFault = fault;
+    const connection = createCorePgConnection(config);
+    const work = vi.fn(async () => undefined);
+    try {
+      await expect(withCorePgStorageTransaction(connection, async () => "", work)).rejects.toThrow(
+        fault === "set" ? "SET_FAILED_AFTER_BEGIN" : "CORE_PRINCIPAL_UNAVAILABLE",
+      );
+      expect(work).not.toHaveBeenCalled();
+      expect(f.queries.at(-1)).toBe("ROLLBACK");
+      expect(f.queries).toHaveLength(3);
+    } finally {
+      await connection.close();
+    }
+  },
+);
