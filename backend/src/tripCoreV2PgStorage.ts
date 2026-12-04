@@ -548,31 +548,30 @@ function createCorePgStorageOnLease(
       coreUuid.parse(scope.operationId);
       const identity = (
         await lease.query(
-          `SELECT session_user AS principal,current_user AS role,
-            to_jsonb(transaction_timestamp()) AS instant,
-            set_config('otr.core.actor',$1,true),set_config('otr.core.trip',$2,true),set_config('otr.core.operation',$3,true),
-            CASE WHEN $4::text IS NOT NULL THEN set_config('otr.core.manual_compat',$4,true) END
-            WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'`,
+          `WITH scope_identity AS MATERIALIZED (
+            SELECT session_user AS principal,current_user AS role,
+              to_jsonb(transaction_timestamp()) AS instant,
+              set_config('otr.core.actor',$1,true) AS bound_actor,
+              set_config('otr.core.trip',$2,true) AS bound_trip,
+              set_config('otr.core.operation',$3,true) AS bound_operation,
+              CASE WHEN $4::text IS NOT NULL
+                THEN set_config('otr.core.manual_compat',$4,true)
+              END AS bound_compat
+            WHERE session_user='otr_trip_core_v2_gateway' AND current_user='otr_trip_core_v2_gateway'
+          )
+          SELECT principal,role,instant,
+            public.trip_core_finite_scope_allowed(bound_actor::uuid,bound_trip::uuid) AS allowed
+          FROM scope_identity`,
           [scope.actorAccountId, scope.tripId, scope.operationId,
             (gateMode?.sustainedDev && scope.manualCompatibility) || null],
-          "scope_bind",
+          "scope_before",
         )
       ).rows[0];
       if (
         identity?.principal !== "otr_trip_core_v2_gateway" ||
         identity.role !== "otr_trip_core_v2_gateway"
       ) throw new Error("CORE_PRINCIPAL_UNAVAILABLE");
-      const finiteScope = async (step: "scope_before" | "scope_after") => {
-        const allowed = (
-          await lease.query(
-            "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
-            [scope.actorAccountId, scope.tripId],
-            step,
-          )
-        ).rows[0]?.allowed;
-        if (allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
-      };
-      await finiteScope("scope_before");
+      if (identity.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
       // Join the established Source/C locks before membership rows to avoid reversed lock order.
       const actor = await lockCorePgActor(
         lease,
@@ -1202,7 +1201,12 @@ function createCorePgStorageOnLease(
         },
       };
       const result = await work(tx);
-      await finiteScope("scope_after");
+      const finalScope = await lease.query(
+        "SELECT public.trip_core_finite_scope_allowed($1::uuid,$2::uuid) AS allowed",
+        [scope.actorAccountId, scope.tripId],
+        "scope_after",
+      );
+      if (finalScope.rows[0]?.allowed !== true) throw new Error("CORE_CAPABILITY_CLOSED");
       return result;
     },
   };

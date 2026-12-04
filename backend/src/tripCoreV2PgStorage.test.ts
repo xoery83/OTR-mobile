@@ -53,7 +53,7 @@ function fixture(
     async query(sql, parameters = []) {
       queries.push({ sql, params: parameters });
       if (sql.includes("session_user AS"))
-        return { rows: [{ principal, role: principal }] };
+        return { rows: [{ principal, role: principal, allowed: true }] };
       if (sql.includes("trip_core_lock_actor_scope"))
         return {
           rows: [
@@ -460,7 +460,7 @@ it("expired scope denies receipt replay before any actor/receipt work", async ()
     query = f.lease.query;
   f.lease.query = (sql, params) =>
     sql.includes("trip_core_finite_scope_allowed")
-      ? Promise.resolve({ rows: [{ allowed: false }] })
+      ? Promise.resolve({ rows: [{ principal: "otr_trip_core_v2_gateway", role: "otr_trip_core_v2_gateway", allowed: false }] })
       : query(sql, params);
   await expect(
     executeCoreCommandV2(f.storage, actor, trip, command(), hash),
@@ -479,7 +479,7 @@ it("scope expiry after receipt lookup rolls back current replay without deleting
   let checks = 0;
   f.lease.query = (sql, params) =>
     sql.includes("trip_core_finite_scope_allowed")
-      ? Promise.resolve({ rows: [{ allowed: ++checks === 1 }] })
+      ? Promise.resolve({ rows: [{ principal: "otr_trip_core_v2_gateway", role: "otr_trip_core_v2_gateway", allowed: ++checks === 1 }] })
       : query(sql, params);
   await expect(
     f.storage.withLockedCommand(
@@ -1127,7 +1127,8 @@ it("selects manual compatibility before scope only for a sustained manual transa
     q.sql.includes("trip_core_finite_scope_allowed"),
   );
   expect(marker).toBeGreaterThanOrEqual(0);
-  expect(marker).toBeLessThan(scope);
+  expect(marker).toBe(scope);
+  expect(f.queries[marker].sql).toMatch(/WITH scope_identity AS MATERIALIZED.*set_config\('otr\.core\.manual_compat'[,\s\S]+trip_core_finite_scope_allowed\(bound_actor::uuid,bound_trip::uuid\) AS allowed\s+FROM scope_identity/s);
   expect(f.queries[marker].params).toEqual([actor, trip, expect.any(String), "MANUAL"]);
   expect(
     f.queries.some((q) => q.sql.includes("trip_sustained_import_p1_capabilities")),
