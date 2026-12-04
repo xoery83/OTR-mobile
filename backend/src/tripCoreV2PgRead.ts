@@ -152,6 +152,7 @@ export function createCorePgReader(
     actorAccountId: string,
     tripId: string,
     read: (lease: CorePgLease, actor: CoreActor, state: z.infer<typeof readStateSchema>) => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
     coreUuid.parse(actorAccountId);
     coreUuid.parse(tripId);
@@ -186,7 +187,7 @@ export function createCorePgReader(
         }
         throw error;
       }
-    });
+    }, { signal });
   }
 
   async function snapshot(
@@ -197,6 +198,7 @@ export function createCorePgReader(
     includeDeleted = false,
     includeCapabilities = false,
     flightJourneyVersion?: 1,
+    signal?: AbortSignal,
   ) {
     return withCoreReadState(actorAccountId, tripId, async (lease, actor, state) => {
       const readFlightJourney =
@@ -299,7 +301,7 @@ export function createCorePgReader(
           )
         : undefined;
       return { actor, graph, collection, rights, bindings, lifecycle, gate };
-    });
+    }, signal);
   }
   return {
     async advisoryAccess(actorAccountId: string, tripId: string, itemId?: string) {
@@ -653,6 +655,7 @@ export function createCorePgReader(
       ordinaryOrderVersion?: 1,
       localDocumentMetadata = false,
       flightJourneyVersion?: 1,
+      signal?: AbortSignal,
     ) {
       return (
         await snapshot(
@@ -663,6 +666,7 @@ export function createCorePgReader(
           false,
           false,
           flightJourneyVersion,
+          signal,
         )
       ).collection;
     },

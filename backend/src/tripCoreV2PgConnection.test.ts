@@ -940,6 +940,70 @@ it("captures SQL failure phase without copying query text or parameters", async 
     .toEqual(["holderAgeMs", "holderPhase", "waitMs", "waiterCount"]);
 });
 
+it("does not connect for a read abandoned before lease admission", async () => {
+  const connection = createCorePgConnection(config);
+  const signal = AbortSignal.abort();
+  const read = vi.fn();
+  await expect(connection.withLease(read, { signal })).rejects.toBe(signal.reason);
+  expect(f.connect).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  await connection.close();
+});
+
+it("does not start the read transaction when the client disconnects during connection setup", async () => {
+  const connection = createCorePgConnection(config);
+  const controller = new AbortController();
+  const disconnect = new DOMException("Client disconnected", "AbortError");
+  f.connect.mockImplementationOnce(() => controller.abort(disconnect));
+  const read = vi.fn();
+  await expect(connection.withLease(read, { signal: controller.signal })).rejects.toBe(disconnect);
+  expect(read).not.toHaveBeenCalled();
+  await connection.withLease(async lease => {
+    await lease.query("BEGIN");
+    await lease.query("COMMIT");
+  });
+  expect(f.connect).toHaveBeenCalledTimes(2);
+  await connection.close();
+});
+
+it("removes an abandoned read from the saturated queue while preserving the other waiters' order", async () => {
+  const connection = createCorePgConnection(config);
+  const controller = new AbortController();
+  let release!: () => void, started!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const holding = new Promise<void>(resolve => { started = resolve; });
+  const calls: string[] = [];
+  const active = connection.withLease(async lease => {
+    await lease.query("BEGIN");
+    started();
+    await hold;
+    await lease.query("COMMIT");
+  });
+  await holding;
+  const work = (label: string) => connection.withLease(async lease => {
+    calls.push(label);
+    await lease.query("BEGIN");
+    await lease.query("COMMIT");
+  });
+  const read = vi.fn();
+  const abandoned = connection.withLease(read, { signal: controller.signal });
+  const ongoing = [work("original receipt"), work("original write"), work("another read")];
+  try {
+    await expect(work("excess")).rejects.toThrow("CORE_CONNECTION_BUSY");
+    controller.abort();
+    await expect(abandoned).rejects.toBe(controller.signal.reason);
+    ongoing.push(work("replacement waiter"));
+    expect(calls).toEqual([]);
+  } finally {
+    release();
+    await active;
+    await Promise.all(ongoing);
+    await connection.close();
+  }
+  expect(read).not.toHaveBeenCalled();
+  expect(calls).toEqual(["original receipt", "original write", "another read", "replacement waiter"]);
+});
+
 it("reports the actual held request across another request's saturated lease queue", async () => {
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const connection = createCorePgConnection(config), holderRequestId = randomUUID(), waiterId = randomUUID();
