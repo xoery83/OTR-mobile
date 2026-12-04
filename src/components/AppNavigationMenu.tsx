@@ -41,7 +41,7 @@ export function AppNavigationMenu({
   nativeToolbar = false,
   onVisibilityChange,
 }: {
-  identity: AppNavigationMenuIdentity;
+  identity?: AppNavigationMenuIdentity;
   onIdentityPress: () => void;
   sections: AppNavigationMenuItem[][];
   nativeToolbar?: boolean;
@@ -126,39 +126,41 @@ export function AppNavigationMenu({
               bounces={false}
               contentContainerStyle={styles.menuContent}
             >
-              <Pressable
-                accessibilityLabel={[identity.primary, identity.secondary]
-                  .filter(Boolean)
-                  .join(", ")}
-                accessibilityHint={t("navigation.openAccount")}
-                accessibilityRole="button"
-                onPress={() => {
-                  show(false);
-                  onIdentityPress();
-                }}
-                style={styles.identity}
-              >
-                {identity.initial ? (
-                  <Text style={styles.identityInitial} accessible={false}>{identity.initial}</Text>
-                ) : <AppIcon color={colors.accent} name="person.crop.circle" size={24} />}
-                <View style={styles.identityCopy}>
-                  <Text
-                    accessibilityRole="header"
-                    numberOfLines={2}
-                    style={styles.identityPrimary}
-                  >
-                    {identity.primary}
-                  </Text>
-                  {identity.secondary ? (
-                    <Text numberOfLines={1} style={styles.identitySecondary}>
-                      {identity.secondary}
+              {identity ? (
+                <Pressable
+                  accessibilityLabel={[identity.primary, identity.secondary]
+                    .filter(Boolean)
+                    .join(", ")}
+                  accessibilityHint={t("navigation.openAccount")}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    show(false);
+                    onIdentityPress();
+                  }}
+                  style={styles.identity}
+                >
+                  {identity.initial ? (
+                    <Text style={styles.identityInitial} accessible={false}>{identity.initial}</Text>
+                  ) : <AppIcon color={colors.accent} name="person.crop.circle" size={24} />}
+                  <View style={styles.identityCopy}>
+                    <Text
+                      accessibilityRole="header"
+                      numberOfLines={2}
+                      style={styles.identityPrimary}
+                    >
+                      {identity.primary}
                     </Text>
-                  ) : null}
-                </View>
-                <AppIcon color={colors.textSecondary} name="chevron.right" size={14} />
-              </Pressable>
+                    {identity.secondary ? (
+                      <Text numberOfLines={1} style={styles.identitySecondary}>
+                        {identity.secondary}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <AppIcon color={colors.textSecondary} name="chevron.right" size={14} />
+                </Pressable>
+              ) : null}
               {sections.map((items, sectionIndex) => (
-                <View key={sectionIndex} style={styles.section}>
+                <View key={sectionIndex} style={identity || sectionIndex > 0 ? styles.section : undefined}>
                   {items.map((item) => {
                     const color = item.disabled
                       ? colors.disabled

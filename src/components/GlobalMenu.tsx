@@ -117,7 +117,10 @@ export function GlobalMenu({
     identity: AccountIdentity | null;
     profileName?: string | null;
   } | null>(null);
-  const identity = identityRead?.generation === generation ? identityRead.identity : null;
+  const currentIdentityRead = identityRead?.generation === generation ? identityRead : null;
+  const identity = currentIdentityRead?.identity;
+  const authActionIsCurrent = () => currentReturn.current === returnLease &&
+    generation === getAccountGeneration();
   const [actor, setActor] = useState<{
     generation: number;
     journeyId: string | null;
@@ -137,8 +140,15 @@ export function GlobalMenu({
     void readCommittedLocalSession()
       .then(async (session) => {
         if (!current()) return;
-        setIdentityRead({ generation, identity: session?.identity ?? null });
-        if (!session?.identity) return;
+        if (!session) {
+          setIdentityRead({ generation, identity: null });
+          return;
+        }
+        if (!session.identity) {
+          setIdentityRead(null);
+          return;
+        }
+        setIdentityRead({ generation, identity: session.identity });
         const identity = session.identity;
         void readLocalAccountDisplayName(identity.userId).then(profileName => {
           if (current()) setIdentityRead({ generation, identity, profileName });
@@ -165,7 +175,7 @@ export function GlobalMenu({
         }
       })
       .catch(() => {
-        if (current()) setIdentityRead({ generation, identity: null });
+        if (current()) setIdentityRead(null);
       });
     return () => {
       active = false;
@@ -371,40 +381,53 @@ export function GlobalMenu({
         onPress: () => router.push("/settings-language"),
       },
     ],
-    [
-      {
-        destructive: true,
-        icon: "arrow.right",
-        label: t("navigation.logOut"),
-        onPress: () =>
-          Alert.alert(t("navigation.logOutQuestion"), t("navigation.localDataRemains"), [
-            { style: "cancel", text: t("common.cancel") },
+    ...(identity
+      ? [[
+          {
+            destructive: true,
+            icon: "arrow.right",
+            label: t("navigation.logOut"),
+            onPress: () => {
+              if (!authActionIsCurrent()) return;
+              Alert.alert(t("navigation.logOutQuestion"), t("navigation.localDataRemains"), [
+                { style: "cancel", text: t("common.cancel") },
+                {
+                  style: "destructive",
+                  text: t("navigation.logOut"),
+                  onPress: () => {
+                    if (!authActionIsCurrent()) return;
+                    void accountSwitch
+                      .logout()
+                      .then(() => router.replace("/foundation"))
+                      .catch(() =>
+                        Alert.alert(
+                          t("navigation.logOutFailed"),
+                          t("navigation.pleaseTryAgain"),
+                        ),
+                      );
+                  },
+                },
+              ]);
+            },
+          },
+        ] satisfies AppNavigationMenuItem[]]
+      : currentIdentityRead
+        ? [[
             {
-              style: "destructive",
-              text: t("navigation.logOut"),
+              icon: "person.crop.circle",
+              label: t("navigation.signIn"),
               onPress: () => {
-                void accountSwitch
-                  .logout()
-                  .then(() => router.replace("/foundation"))
-                  .catch(() =>
-                    Alert.alert(
-                      t("navigation.logOutFailed"),
-                      t("navigation.pleaseTryAgain"),
-                    ),
-                  );
+                if (authActionIsCurrent()) router.push("/foundation");
               },
             },
-          ]),
-      },
-    ],
+          ] satisfies AppNavigationMenuItem[]]
+        : []),
   ];
   const role =
     actor.generation === generation && actor.journeyId === (journeyId ?? null)
       ? actor.role
       : null;
-  const displayName = identityRead?.generation === generation
-    ? identityRead.profileName ?? identity?.displayName
-    : null;
+  const displayName = currentIdentityRead?.profileName ?? identity?.displayName;
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
     maskEmail(identity?.email ?? null),
@@ -417,14 +440,15 @@ export function GlobalMenu({
       <AppNavigationMenu
         nativeToolbar={nativeToolbar}
         onVisibilityChange={setMenuVisible}
-        identity={{
+        identity={identity ? {
           primary: displayName || t("common.currentAccount"),
           initial: Array.from(displayName?.trim() ?? "")[0]?.toLocaleUpperCase(),
           secondary: detail || null,
+        } : undefined}
+        onIdentityPress={() => {
+          if (authActionIsCurrent())
+            router.push({ pathname: "/account", params: { returnTo } } as never);
         }}
-        onIdentityPress={() =>
-          router.push({ pathname: "/account", params: { returnTo } } as never)
-        }
         sections={sections}
       />
       <TripMembersSheet

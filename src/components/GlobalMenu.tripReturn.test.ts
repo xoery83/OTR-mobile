@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   path: "/trip",
   ownerParams: null as null | { tripId: string; view: string },
   mountedRoster: null as null | [unknown, unknown],
+  mountedIdentity: null as unknown,
   layoutCursor: 0,
   layouts: [] as { deps: readonly unknown[]; cleanup?: () => void }[],
   actions: null as any,
@@ -26,6 +27,7 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   push: vi.fn(),
   alerts: vi.fn(),
+  logout: vi.fn(),
   readMembers: vi.fn(),
   guestSave: undefined as undefined | ReturnType<typeof vi.fn>,
   peopleAuthoring: vi.fn(),
@@ -34,7 +36,9 @@ vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useState: (value: unknown) => {
     const i = state.stateCursor++;
-    return [state.mountedRoster && i < 2 ? state.mountedRoster[i] : value, (state.setters[i] ??= vi.fn())];
+    const current = i === 2 ? state.mountedIdentity : state.mountedRoster && i < 2
+      ? state.mountedRoster[i] : value;
+    return [current, (state.setters[i] ??= vi.fn())];
   },
   useEffect: (run: () => (() => void) | void, deps: readonly unknown[]) => {
     state.effects.push({ run, deps });
@@ -75,7 +79,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 }));
 vi.mock("@/data/auth/authRepository", () => ({ readCommittedLocalSession: vi.fn() }));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({
-  createDefaultAccountSwitchCoordinator: () => ({ logout: vi.fn() }),
+  createDefaultAccountSwitchCoordinator: () => ({ logout: state.logout }),
 }));
 vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({
   readLocalAccountDisplayName: vi.fn(async () => null),
@@ -119,6 +123,7 @@ beforeEach(() => {
   state.path = "/trip";
   state.ownerParams = null;
   state.mountedRoster = null;
+  state.mountedIdentity = null;
   state.layouts = [];
   state.actions = null;
   state.memo = [];
@@ -128,6 +133,7 @@ beforeEach(() => {
   state.setters = [];
   state.navigate.mockReset();
   state.alerts.mockReset();
+  state.logout.mockReset();
   state.readMembers.mockReset();
   state.guestSave = undefined;
   state.peopleAuthoring.mockReset().mockReturnValue({});
@@ -320,6 +326,65 @@ it("closing or unmounting invalidates an in-flight member read", async () => {
     await Promise.resolve();
     for (const setter of state.setters) expect(setter).not.toHaveBeenCalled();
   }
+});
+
+it("shows Sign In on Home after a committed no-session read", async () => {
+  state.path = "/trip-home";
+  const take = () => {
+    const { identity, sections } = render().props;
+    const auth = sections.flat().filter(({ label }: { label: string }) =>
+      ["navigation.signIn", "navigation.logOut"].includes(label));
+    return { identity, auth };
+  };
+  expect(take()).toEqual({ identity: undefined, auth: [] });
+  state.effects.at(-1)!.run();
+  await vi.waitFor(() => expect(state.setters[2]).toHaveBeenCalledWith({ generation: 1, identity: null }));
+  state.mountedIdentity = state.setters[2].mock.lastCall[0];
+  const { identity, auth } = take();
+  expect(identity).toBeUndefined();
+  expect(auth.map(({ label }: { label: string }) => label)).toEqual(["navigation.signIn"]);
+  auth[0].onPress();
+  expect(state.push).toHaveBeenCalledExactlyOnceWith("/foundation");
+  state.generation++;
+  auth[0].onPress();
+  expect(state.push).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the account card and logout for a committed offline session", async () => {
+  const identity = { userId: "a", displayName: "Account A", email: null };
+  vi.mocked(readCommittedLocalSession).mockResolvedValue({
+    identity, accessToken: null, refreshToken: null, expiresAt: null,
+  });
+  render();
+  state.effects.at(-1)!.run();
+  await vi.waitFor(() => expect(state.setters[2]).toHaveBeenCalledWith({ generation: 1, identity }));
+  state.mountedIdentity = state.setters[2].mock.lastCall[0];
+  const { identity: card, sections } = render().props;
+  expect(card.primary).toBe("Account A");
+  const items = sections.flat();
+  expect(items.some(({ label }: { label: string }) => label === "navigation.signIn")).toBe(false);
+  const logout = items.find(({ label }: { label: string }) => label === "navigation.logOut");
+  expect(logout).toBeDefined();
+  logout.onPress();
+  expect(state.alerts).toHaveBeenCalledTimes(1);
+  state.generation++;
+  state.alerts.mock.calls[0][2][1].onPress();
+  logout.onPress();
+  expect(state.alerts).toHaveBeenCalledTimes(1);
+  expect(state.logout).not.toHaveBeenCalled();
+  expect(render().props.identity).toBeUndefined();
+});
+
+it("keeps auth actions hidden when the local session read fails", async () => {
+  vi.mocked(readCommittedLocalSession).mockRejectedValue(new Error("storage unavailable"));
+  render();
+  state.effects.at(-1)!.run();
+  await vi.waitFor(() => expect(state.setters[2]).toHaveBeenCalledWith(null));
+  state.mountedIdentity = state.setters[2].mock.lastCall[0];
+  const { identity, sections } = render().props;
+  expect(identity).toBeUndefined();
+  expect(sections.flat().map(({ label }: { label: string }) => label)).not.toContain("navigation.signIn");
+  expect(sections.flat().map(({ label }: { label: string }) => label)).not.toContain("navigation.logOut");
 });
 
 it("reloads gated menu identity by generation without opening Ledger on My Trips", async () => {
