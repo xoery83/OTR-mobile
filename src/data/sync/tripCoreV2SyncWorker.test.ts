@@ -18,18 +18,22 @@ const actor = randomUUID(),
   id = randomUUID(),
   op = randomUUID();
 const hash = async (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-async function fixture(documentAdmission?: "MANUAL" | "IMPORT") {
+async function fixture(scenario?: "MANUAL" | "IMPORT" | "PARTICIPATION") {
+  const documentAdmission = scenario === "PARTICIPATION" ? undefined : scenario;
+  const participation = scenario === "PARTICIPATION";
   const kind = documentAdmission ? "DOCUMENT" : "ITEM";
   const command = {
     contractVersion: 2,
     intentVersion: 2,
     operationId: op,
     tripId: trip,
-    command: documentAdmission ? "CREATE_DOCUMENT_METADATA" : "CREATE_SPARSE_FLIGHT",
+    command: participation
+      ? "SET_ITEM_PARTICIPATION"
+      : documentAdmission ? "CREATE_DOCUMENT_METADATA" : "CREATE_SPARSE_FLIGHT",
     target: { kind, id },
-    baseVector: [{ kind, id, revision: null }],
+    baseVector: [{ kind, id, revision: participation ? 5 : null }],
     admission: { mode: documentAdmission ?? "MANUAL", sourceIntentId: null, policyVersion: null },
-    payload: documentAdmission ? {
+    payload: participation ? { participation: { mode: "WHOLE_GROUP", people: [], selfPersonId: null } } : documentAdmission ? {
       title: "test.png",
       media_type: "image/png",
       byte_size: 100,
@@ -45,7 +49,7 @@ async function fixture(documentAdmission?: "MANUAL" | "IMPORT") {
   const repo = {
     captureContext: async () => ctx,
     pending: async () => [{ command }],
-    readGraph: async () => ({ itinerary_events: [] }),
+    readGraph: async () => ({ itinerary_events: participation ? [{ id, experience_family: "P1" }] : [] }),
     applyReceipt,
     recordCoreDispatch: vi.fn(),
   } as unknown as ReturnType<typeof createTripCoreV2Repository>;
@@ -476,52 +480,79 @@ it.each([
   expect(f.applyReceipt).toHaveBeenCalledOnce();
 });
 
-it("checks capabilities before a first document submit and recovers a lost response through the original receipt", async () => {
-  const f = await fixture("MANUAL");
+it("reads the original receipt before handling a fresh participation change with a predecessor", async () => {
+  const f = await fixture("PARTICIPATION");
   const context = await f.repo.captureContext(trip);
   const [intent] = await f.repo.pending(context);
-  const pending = vi.spyOn(f.repo, "pending");
-  pending.mockResolvedValue([{ ...intent, state: "PENDING", reconciled_revision: null }]);
-  const operation = {
-    ...f.operation,
-    status: "PENDING" as const,
-    claimOwner: "claim",
-    attemptCount: 0,
-    lastAttemptAt: null,
-    failureCategory: null,
-  };
-  await expect(f.worker.push(operation)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
-  expect(f.transport.submit).not.toHaveBeenCalled();
-
-  vi.mocked(f.transport.capabilities).mockResolvedValue({
-    ...coreClosedCapabilities,
-    activationState: "ENABLED",
-    enabledCommands: ["CREATE_DOCUMENT_METADATA"],
-    enabledAdmissionModes: ["MANUAL"],
-  });
-  vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
-    await beforeFetch?.(() => {});
-    expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
-    throw new Error("response lost");
-  });
-  await expect(f.worker.push(operation)).rejects.toThrow("response lost");
-  expect(f.transport.receipt).not.toHaveBeenCalled();
-  expect(f.transport.submit).toHaveBeenCalledOnce();
-
-  pending.mockResolvedValue([{ ...intent, state: "IN_FLIGHT", reconciled_revision: null }]);
-  const retry = { ...operation, lastAttemptAt: "2026-12-04T00:00:00Z" };
-  await expect(f.worker.push(retry)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
-  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(context, op);
-  expect(f.transport.submit).toHaveBeenCalledOnce();
-
+  vi.spyOn(f.repo, "pending").mockResolvedValue([{ ...intent, state: "PENDING", reconciled_revision: null }]);
   const receipt = { operationId: op };
   vi.mocked(f.transport.receipt).mockResolvedValue({
     projection: "FULL", domainReceiptId: randomUUID(), receipt,
   } as never);
-  await f.worker.push(retry);
-  expect(f.transport.submit).toHaveBeenCalledOnce();
+  await f.worker.push({
+    ...f.operation,
+    status: "PENDING",
+    claimOwner: "claim",
+    attemptCount: 0,
+    lastAttemptAt: null,
+    failureCategory: null,
+    dependencyOperationId: randomUUID(),
+  });
+  expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(context, op);
+  expect(f.transport.submit).not.toHaveBeenCalled();
   expect(f.applyReceipt).toHaveBeenCalledExactlyOnceWith(context, receipt);
 });
+
+it.each(["MANUAL", "PARTICIPATION"] as const)(
+  "checks capabilities before first dispatch and recovers the original lost-response receipt (%s)",
+  async (scenario) => {
+    const f = await fixture(scenario);
+    const context = await f.repo.captureContext(trip);
+    const [intent] = await f.repo.pending(context);
+    const pending = vi.spyOn(f.repo, "pending");
+    pending.mockResolvedValue([{ ...intent, state: "PENDING", reconciled_revision: null }]);
+    const operation = {
+      ...f.operation,
+      status: "PENDING" as const,
+      claimOwner: "claim",
+      attemptCount: 0,
+      lastAttemptAt: null,
+      failureCategory: null,
+    };
+    await expect(f.worker.push(operation)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+    expect(f.transport.submit).not.toHaveBeenCalled();
+
+    vi.mocked(f.transport.capabilities).mockResolvedValue({
+      ...coreClosedCapabilities,
+      activationState: "ENABLED",
+      enabledCommands: [scenario === "MANUAL" ? "CREATE_DOCUMENT_METADATA" : "SET_ITEM_PARTICIPATION"],
+      enabledFamilies: ["P1"],
+      enabledAdmissionModes: ["MANUAL"],
+    });
+    vi.mocked(f.transport.submit).mockImplementation(async (_context, _command, beforeFetch) => {
+      await beforeFetch?.(() => {});
+      expect(f.repo.recordCoreDispatch).toHaveBeenCalledOnce();
+      throw new Error("response lost");
+    });
+    await expect(f.worker.push(operation)).rejects.toThrow("response lost");
+    expect(f.transport.receipt).not.toHaveBeenCalled();
+    expect(f.transport.submit).toHaveBeenCalledOnce();
+
+    pending.mockResolvedValue([{ ...intent, state: "IN_FLIGHT", reconciled_revision: null }]);
+    const retry = { ...operation, lastAttemptAt: "2026-12-04T00:00:00Z" };
+    await expect(f.worker.push(retry)).rejects.toThrow("CORE_OUTCOME_UNKNOWN");
+    expect(f.transport.receipt).toHaveBeenCalledExactlyOnceWith(context, op);
+    expect(f.transport.submit).toHaveBeenCalledOnce();
+
+    const receipt = { operationId: op };
+    vi.mocked(f.transport.receipt).mockResolvedValue({
+      projection: "FULL", domainReceiptId: randomUUID(), receipt,
+    } as never);
+    await f.worker.push(retry);
+    expect(f.transport.submit).toHaveBeenCalledOnce();
+    expect(f.applyReceipt).toHaveBeenCalledExactlyOnceWith(context, receipt);
+  },
+);
 
 it("negotiates Reviewed Source against its exact durable operation", async () => {
   const f = await sourceFixture("P1");

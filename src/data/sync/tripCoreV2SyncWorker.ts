@@ -187,10 +187,19 @@ export function createCoreV2SyncWorker(
         command.baseVector.some((base) =>
           base.kind === "DOCUMENT" && base.id === command.target.id && base.revision === null,
         );
+      const standaloneManualParticipation =
+        command.command === "SET_ITEM_PARTICIPATION" &&
+        command.admission.mode === "MANUAL" &&
+        command.target.kind === "ITEM" &&
+        operation.dependencyOperationId == null &&
+        command.baseVector.length === 1 &&
+        command.baseVector.some((base) =>
+          base.kind === "ITEM" && base.id === command.target.id && base.revision !== null,
+        );
       // The queue claimed this exact pre-attempt snapshot. A previously claimed
       // row keeps lastAttemptAt even if interruption left its attempt count at zero.
-      const firstManualCreate =
-        (isNormalManualCreate(command) || newManualDocumentMetadata) &&
+      const firstManualDispatch =
+        (isNormalManualCreate(command) || newManualDocumentMetadata || standaloneManualParticipation) &&
         !!operation.claimOwner &&
         operation.status === "PENDING" &&
         operation.attemptCount === 0 &&
@@ -198,7 +207,7 @@ export function createCoreV2SyncWorker(
         operation.failureCategory === null &&
         intent.reconciled_revision === null &&
         (intent.state === "BLOCKED" || intent.state === "PENDING");
-      let result = firstManualCreate
+      let result = firstManualDispatch
         ? null
         : await corePhase("CORE_RECEIPT_READ", () => transport.receipt(context, operation.id));
       await assertAccountRequestContext(context, getAccountId);
