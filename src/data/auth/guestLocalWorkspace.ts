@@ -58,6 +58,10 @@ import {
   type MigrationDatabase,
 } from "../db/migrationRunner";
 import { migrations } from "../db/migrations";
+import {
+  tripInvitationCacheMigration,
+  tripInvitationManagementCacheMigration,
+} from "../db/migrations/tripInvitationCache";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   createTripCoreV2Repository,
@@ -156,6 +160,37 @@ async function countGuestTableRows(database: GuestDatabase, name: string) {
 }
 
 async function isEmptySessionGuestSchema(database: GuestDatabase, version: number) {
+  if (version === 85 || version === 86) {
+    // The invitation cache can be recognized for local login without qualifying it for Adoption.
+    if (!(await isKnownGuestSqliteSchema(database, 84))) return false;
+    const registered = await database.getAllAsync<{ id: number; name: string }>(
+      "SELECT id, name FROM schema_migrations WHERE id > 84 ORDER BY id",
+    );
+    const invitationMigrations = [
+      tripInvitationCacheMigration,
+      tripInvitationManagementCacheMigration,
+    ].filter(({ id }) => id <= version);
+    if (
+      registered.length !== invitationMigrations.length ||
+      invitationMigrations.some(
+        ({ id, name }, index) => registered[index]?.id !== id || registered[index]?.name !== name,
+      )
+    )
+      return false;
+    const table = await database.getFirstAsync<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='trip_invitation_sharing_cache'",
+    );
+    const migration = version === 85 ? tripInvitationCacheMigration : tripInvitationManagementCacheMigration;
+    const definition = migration.sql.split(";", 1)[0].trim().replace(
+      "CREATE TABLE trip_invitation_sharing_cache_next",
+      "CREATE TABLE trip_invitation_sharing_cache",
+    );
+    const actual = table?.sql.replace(
+      'CREATE TABLE "trip_invitation_sharing_cache"',
+      "CREATE TABLE trip_invitation_sharing_cache",
+    );
+    return actual === definition;
+  }
   if (version !== 76) return isKnownGuestSqliteSchema(database, version);
   // Migration 76 only changes two Photo75 triggers. This is not Adoption qualification.
   const registered = migrations.filter(({ id }) => id <= 76);
