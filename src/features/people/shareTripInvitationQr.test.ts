@@ -1,12 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { encodeTripInvitationQr, tripInvitationQrBitmap } from "./encodeTripInvitationQr";
-import { shareTripInvitationQr } from "./shareTripInvitationQr";
+import { saveTripInvitationQr, shareTripInvitationQr } from "./shareTripInvitationQr";
+
+const authorize = (request: () => Promise<boolean>) => request();
 
 const mock = vi.hoisted(() => ({
   create: vi.fn(), write: vi.fn(), copy: vi.fn(), deleteFile: vi.fn(), deleteDirectory: vi.fn(),
-  available: vi.fn(), share: vi.fn(), save: vi.fn(),
+  available: vi.fn(), share: vi.fn(), save: vi.fn(), authorizeAdd: vi.fn(), savePng: vi.fn(),
 }));
 
+vi.mock("expo", () => ({ requireNativeModule: () => mock }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "test-export" }));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: "file:///test-cache" },
@@ -36,6 +39,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mock.available.mockResolvedValue(true);
   mock.share.mockResolvedValue(undefined);
+  mock.authorizeAdd.mockResolvedValue(true);
+  mock.savePng.mockResolvedValue(true);
   mock.save.mockResolvedValue({ uri: "file:///test-cache/rendered.png" });
 });
 
@@ -83,5 +88,45 @@ it("deletes the temporary directory even if the share service rejects", async ()
   mock.share.mockRejectedValueOnce(Error("SHARE_FAILED"));
   await expect(shareTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => true))
     .rejects.toThrow("SHARE_FAILED");
+  expect(mock.deleteDirectory).toHaveBeenCalledOnce();
+});
+
+
+it("reports a saved QR only after the Photos write completes", async () => {
+  const qr = encodeTripInvitationQr("https://example.test/invite");
+  let acknowledge: (saved: boolean) => void = () => {};
+  mock.savePng.mockReturnValueOnce(new Promise<boolean>((resolve) => { acknowledge = resolve; }));
+  const saved = saveTripInvitationQr(qr, () => true, authorize);
+  await vi.waitFor(() => expect(mock.savePng).toHaveBeenCalledExactlyOnceWith(
+    "file:///test-cache/trip-invitation-test-export/trip-invitation.png",
+  ));
+  expect(mock.deleteDirectory).not.toHaveBeenCalled();
+  acknowledge(true);
+  await expect(saved).resolves.toBe(true);
+  expect(mock.share).not.toHaveBeenCalled();
+  expect(mock.deleteDirectory).toHaveBeenCalledOnce();
+});
+
+it("does not export if add-only Photos access is denied", async () => {
+  mock.authorizeAdd.mockResolvedValueOnce(false);
+  await expect(saveTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => true, authorize))
+    .rejects.toThrow("INVITATION_QR_PHOTOS_PERMISSION_DENIED");
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(mock.savePng).not.toHaveBeenCalled();
+});
+
+it("does not export if the invitation expires while Photos permission is pending", async () => {
+  let current = true;
+  mock.authorizeAdd.mockImplementationOnce(async () => { current = false; return true; });
+  await expect(saveTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => current, authorize))
+    .resolves.toBe(false);
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(mock.savePng).not.toHaveBeenCalled();
+});
+
+it("cleans up without reporting success when Photos rejects the PNG", async () => {
+  mock.savePng.mockResolvedValueOnce(false);
+  await expect(saveTripInvitationQr(encodeTripInvitationQr("https://example.test/invite"), () => true, authorize))
+    .rejects.toThrow("INVITATION_QR_PHOTOS_SAVE_FAILED");
   expect(mock.deleteDirectory).toHaveBeenCalledOnce();
 });

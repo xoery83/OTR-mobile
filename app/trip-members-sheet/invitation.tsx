@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Clipboard, Share } from "react-native";
+import { AppState, Clipboard, Platform, Share } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
@@ -10,12 +10,13 @@ import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { createGeneralTripInvitationController } from "@/features/people/generalTripInvitationController";
 import { encodeTripInvitationQr } from "@/features/people/encodeTripInvitationQr";
-import { shareTripInvitationQr } from "@/features/people/shareTripInvitationQr";
+import { saveTripInvitationQr, shareTripInvitationQr } from "@/features/people/shareTripInvitationQr";
 import { useCachedTripInvitation } from "@/features/people/useCachedTripInvitation";
 import { TripInvitationQr } from "@/features/people/TripInvitationQr";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { formatUiDate, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { awaitInvitationPhotosForeground } from "@/features/people/invitationPhotosForeground";
 
 type Controller = ReturnType<typeof createGeneralTripInvitationController>;
 
@@ -81,24 +82,42 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
   } | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<"saveFailed" | "shareFailed" | null>(null);
+  const [savedToPhotos, setSavedToPhotos] = useState(false);
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const presentation = useRef(0);
+  const photosFeedbackScope = useRef(0);
+  const photosPrompt = useRef<AbortController | null>(null);
+  const [photosPromptInactive, setPhotosPromptInactive] = useState(false);
   const openedFromCache = useRef(false);
   const retireQr = useCallback(() => {
     presentation.current++;
+    photosPrompt.current?.abort();
+    photosPrompt.current = null;
+    setPhotosPromptInactive(false);
     setQr(null);
     setShowQr(false);
     setCopied(false);
-    setSaveFailed(false);
+    setExportFeedback(null);
   }, []);
+  const clearPhotosFeedback = useCallback(() => {
+    photosFeedbackScope.current++;
+    setSavedToPhotos(false);
+  }, []);
+  const leaveInvitation = useCallback(() => {
+    clearPhotosFeedback();
+    retireQr();
+  }, [clearPhotosFeedback, retireQr]);
   useFocusEffect(useCallback(() => {
     const listener = AppState.addEventListener("change", state => {
-      if (state !== "active") retireQr();
+      if (state === "inactive" && photosPrompt.current) {
+        setPhotosPromptInactive(true);
+      } else if (state === "background") leaveInvitation();
+      else if (state === "inactive") retireQr();
     });
-    return () => { listener.remove(); retireQr(); };
-  }, [retireQr]));
-  useEffect(() => subscribeAccountGeneration(retireQr), [retireQr]);
+    return () => { listener.remove(); leaveInvitation(); };
+  }, [leaveInvitation, retireQr]));
+  useEffect(() => subscribeAccountGeneration(leaveInvitation), [leaveInvitation]);
   useEffect(() => controller.subscribe(() => {
     const phase = controller.getSnapshot().phase;
     if (phase !== "BUSY" && phase !== "READY") retireQr();
@@ -165,10 +184,26 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
     });
   }
 
-  function saveQr(code: NonNullable<typeof activeQr>) {
+  async function authorizeQrSave(request: () => Promise<boolean>) {
+    const prompt = new AbortController();
+    photosPrompt.current = prompt;
+    try {
+      const allowed = await request();
+      return await awaitInvitationPhotosForeground(prompt.signal) ? allowed : null;
+    } finally {
+      if (photosPrompt.current === prompt) {
+        photosPrompt.current = null;
+        setPhotosPromptInactive(false);
+      }
+    }
+  }
+
+  function exportQr(code: NonNullable<typeof activeQr>, action: "save" | "share") {
+    clearPhotosFeedback();
+    const feedbackScope = photosFeedbackScope.current;
     const ticket = presentation.current;
     const cacheGeneration = controller.getSnapshot().cacheGeneration;
-    setSaveFailed(false);
+    setExportFeedback(null);
     void controller.share(canPresent, async (_url, deadline, identity) => {
       const valid = () => ticket === presentation.current && canPresent() &&
         controller.getSnapshot().cacheGeneration === cacheGeneration &&
@@ -178,29 +213,46 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
         (code.expiresAt === null || code.expiresAt > Date.now());
       if (!valid()) return;
       try {
-        await shareTripInvitationQr(code.code, valid);
+        if (action === "share") {
+          await shareTripInvitationQr(code.code, valid);
+        } else {
+          const saved = await saveTripInvitationQr(code.code, valid, authorizeQrSave);
+          // Photos confirmed the write. The invitation can refresh independently afterward.
+          if (saved && feedbackScope === photosFeedbackScope.current && isCurrent() &&
+              getAccountGeneration() === controller.context.generation) setSavedToPhotos(true);
+        }
       } catch {
-        if (valid()) setSaveFailed(true);
+        if (valid()) setExportFeedback(action === "share" ? "shareFailed" : "saveFailed");
       }
     });
   }
 
+  const photosConfirmation = savedToPhotos && generation === controller.context.generation && isCurrent()
+    ? <UiText accessibilityRole="alert">{t("people.tripLink.qrSaved")}</UiText> : null;
+
   // Keep the in-memory QR only while this invitation sheet stays active.
-  if (showQr && activeQr) {
+  if (showQr && activeQr && !photosPromptInactive) {
     return (
       <UiSection>
         <TripInvitationQr code={activeQr.code} />
         {shareFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.shareFailed")}</UiText> : null}
         {copied ? <UiText accessibilityRole="alert">{t("people.tripLink.copied")}</UiText> : null}
-        {saveFailed ? <UiText accessibilityRole="alert">{t("people.tripLink.saveQrFailed")}</UiText> : null}
-        <UiButton label={t("people.tripLink.saveQr")} disabled={phase === "BUSY"} onPress={() => saveQr(activeQr)} />
+        {photosConfirmation}
+        {exportFeedback ? <UiText accessibilityRole="alert">{t(
+          exportFeedback === "saveFailed" ? "people.tripLink.saveQrFailed" : "people.tripLink.shareQrFailed",
+        )}</UiText> : null}
+        {Platform.OS === "ios" ? (
+          <UiButton label={t("people.tripLink.saveQr")} disabled={phase === "BUSY"} onPress={() => exportQr(activeQr, "save")} />
+        ) : null}
+        <UiButton label={t("people.tripLink.shareQr")} variant="secondary" disabled={phase === "BUSY"} onPress={() => exportQr(activeQr, "share")} />
         <UiButton label={t("people.tripLink.copy")} variant="secondary" disabled={phase === "BUSY"} onPress={copyLink} />
-        <UiButton label={t("common.close")} variant="secondary" disabled={phase === "BUSY"} onPress={() => { presentation.current++; setShowQr(false); setSaveFailed(false); }} />
+        <UiButton label={t("common.close")} variant="secondary" disabled={phase === "BUSY"} onPress={() => { presentation.current++; setShowQr(false); setExportFeedback(null); clearPhotosFeedback(); }} />
       </UiSection>
     );
   }
   return (
     <UiSection>
+      {photosConfirmation}
       <UiText>{t(phase === "LOADING" || phase === "BUSY" ? "people.directedInvite.loading" :
         phase === "UNKNOWN" ? "people.directedInvite.unknown" :
         phase === "OTHER_ORIGINAL" ? "people.tripLink.otherOriginal" :
@@ -232,9 +284,9 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
         <>
           <UiText>{t("people.tripLink.replaceHint")}</UiText>
           <UiButton label={t("people.tripLink.replace")} variant="secondary"
-            onPress={() => { retireQr(); void controller.rotate(canManage, openShareSheet); }} />
+            onPress={() => { leaveInvitation(); void controller.rotate(canManage, openShareSheet); }} />
           <UiButton label={t("people.tripLink.close")} variant="secondary"
-            onPress={() => { retireQr(); void controller.close(canManage); }} />
+            onPress={() => { leaveInvitation(); void controller.close(canManage); }} />
         </>
       ) : null}
       {phase === "UNAVAILABLE" ? <UiButton label={t("people.directedInvite.reload")} variant="secondary" onPress={() => { if (isCurrent()) void controller.load(); }} /> : null}

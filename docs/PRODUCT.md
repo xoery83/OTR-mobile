@@ -20,7 +20,9 @@ stays open until a manager closes it. Resetting or reopening creates a new link
 and invalidates its predecessor.
 
 A device that already has an authorized, still-valid invitation can show the
-QR code, copy its link, or export it as a PNG while offline. The device uses
+QR code, copy its link, share the rendered PNG, or save it to iOS Photos
+while offline. Save requests add-only Photos access and confirms only a
+successful Photos write. The device uses
 the last known sharing state and stops sharing a link known to have expired
 or been revoked. The server verifies each membership request and the existing
 reviewer still decides who joins.
