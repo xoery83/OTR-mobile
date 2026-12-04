@@ -67,6 +67,61 @@ it("does not use a Stage 4B guard fixture as the canonical Settlement head", asy
   }
 });
 
+it.each([
+  ["preview", "settlement_review_preview_source", "42501", "42501"],
+  ["finalized aggregate", "settlement_review_finalized_head", "42P01", null],
+  ["network", "settlement_review_preview_source", "", null],
+  ["financial", "settlement_review_financial_source", "PGRST202", "PGRST202"],
+  ["checkpoint", "settlement_review_checkpoint", "private malformed code", null],
+  ["coverage", "settlement_review_coverage", "42P01", "42P01"],
+])("identifies the %s Settlement review dependency without logging DB detail", async (failed, stage, code, databaseCode) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    const databaseFailure = () =>
+      Response.json({ code, message: "private provider detail", details: id }, { status: 400 });
+    if (failed === "finalized aggregate" && url.pathname.endsWith("/settlements"))
+      return Response.json([{ id, revision: 1, input_digest: "a".repeat(64) }]);
+    if (failed === "finalized aggregate" && url.pathname.endsWith("/settlement_inputs"))
+      return databaseFailure();
+    if (url.pathname.endsWith("/rpc/ledger_settlement_source_7_1")) {
+      if (failed === "network") throw new TypeError("private transport detail");
+      if (failed === "preview") return databaseFailure();
+      return Response.json({
+        journeyId: id,
+        throughTimestamp: JSON.parse(String(init?.body)).through_timestamp_value,
+        settlementCurrency: "NZD",
+        settlementScale: 2,
+        settingsRevision: 1,
+        members: [{ memberId: id, displayNameSnapshot: "Owner" }],
+        expenses: [],
+      });
+    }
+    if (url.pathname.endsWith("/rpc/ledger_personal_financial_source_3b"))
+      return failed === "financial" ? databaseFailure() : Response.json({});
+    if (url.pathname.endsWith("/journey_members"))
+      return Response.json([{ id, role: "owner", display_name: "Owner" }]);
+    if (url.pathname.endsWith("/ledger_settlement_review_checkpoints")) {
+      const checkpoint = url.searchParams.has("reviewer_user_id");
+      if ((checkpoint && failed === "checkpoint") || (!checkpoint && failed === "coverage"))
+        return databaseFailure();
+    }
+    return Response.json([]);
+  });
+  try {
+    const gateway = createSupabaseDevGateway({
+      url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      secretKey: "dev-test-secret",
+      publishableKey: "dev-test-public",
+    });
+    await expect(gateway.readPersonalSettlementReview(id, id)).rejects.toMatchObject({
+      cause: { stage, databaseCode },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reads bounded Ledger capability facts and retries if a settlement finalizes in flight", async () => {
   const actor = "10000000-0000-4000-8000-000000000001";
   const trip = "10000000-0000-4000-8000-000000000002";

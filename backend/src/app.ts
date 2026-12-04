@@ -3421,22 +3421,35 @@ export function createDevBackendHandler({
                     "The backend is unavailable.",
                   );
       const cause = error instanceof Error ? error.cause : null;
-      if (
-        normalized.status === 503 &&
-        cause &&
-        typeof cause === "object" &&
-        "stage" in cause &&
-        ["expense_replay", "expense_causal_base", "expense_execute"].includes(
-          String(cause.stage),
-        )
-      ) {
-        const code = "databaseCode" in cause ? cause.databaseCode : null;
+      const stage = cause && typeof cause === "object" && "stage" in cause ? cause.stage : null;
+      const expenseFailure = ["expense_replay", "expense_causal_base", "expense_execute"].some(
+        (value) => value === stage,
+      );
+      const settlementReviewFailure =
+        route === "/v2/trips/:tripId/settlement-review" &&
+        request.method === "GET" &&
+        [
+          "settlement_review_preview_reference",
+          "settlement_review_finalized_head",
+          "settlement_review_preview_source",
+          "settlement_review_preview_projection",
+          "settlement_review_lineage",
+          "settlement_review_financial_source",
+          "settlement_review_expense_titles",
+          "settlement_review_statement",
+          "settlement_review_checkpoint",
+          "settlement_review_members",
+          "settlement_review_coverage",
+        ].some((value) => value === stage);
+      if (normalized.status === 503 && (expenseFailure || settlementReviewFailure)) {
+        const code =
+          cause && typeof cause === "object" && "databaseCode" in cause ? cause.databaseCode : null;
         console.error(
           JSON.stringify({
             level: "error",
-            event: "expense_backend_failure",
+            event: expenseFailure ? "expense_backend_failure" : "settlement_review_backend_failure",
             requestId,
-            stage: cause.stage,
+            stage,
             databaseCode:
               typeof code === "string" && /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/.test(code)
                 ? code

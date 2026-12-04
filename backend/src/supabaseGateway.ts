@@ -160,6 +160,7 @@ import {
   SETTLEMENT_SOURCE_FINGERPRINT_POLICY,
   type SettlementExpenseCandidate,
   type SettlementInputSnapshot,
+  type SettlementPreview,
   type SettlementPreviewInput,
 } from "../../src/domain/ledger/settlement";
 import { previewValuation } from "../../src/domain/ledger/valuation";
@@ -4980,6 +4981,20 @@ async function readOneExpenseAggregate(service: SupabaseClient, expenseId: strin
   return expense ?? null;
 }
 
+function settlementReviewReadFailure(
+  stage: string,
+  message: string,
+  error?: { code?: string } | null,
+): Error {
+  const code = error?.code;
+  return new Error(message, {
+    cause: {
+      stage,
+      databaseCode: code && /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/.test(code) ? code : null,
+    },
+  });
+}
+
 async function calculateSettlementPreview(
   service: SupabaseClient,
   tripId: string,
@@ -4994,11 +5009,28 @@ async function calculateSettlementPreview(
     .order("finalized_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (latest.error) throw new Error("Supabase Dev Settlement reference read failed.");
+  if (latest.error)
+    throw settlementReviewReadFailure(
+      "settlement_review_preview_reference",
+      "Supabase Dev Settlement reference read failed.",
+      latest.error,
+    );
   const confirmed = latest.data
-    ? await readOneFinalizedSettlement(service, tripId, String(latest.data.id))
+    ? await readOneFinalizedSettlement(service, tripId, String(latest.data.id)).catch(
+        (error: unknown) => {
+          if (error instanceof BackendError) throw error;
+          throw settlementReviewReadFailure(
+            "settlement_review_finalized_head",
+            error instanceof Error ? error.message : "Supabase Dev Settlement head read failed.",
+          );
+        },
+      )
     : null;
-  if (latest.data && !confirmed) throw new Error("Canonical Settlement head is missing.");
+  if (latest.data && !confirmed)
+    throw settlementReviewReadFailure(
+      "settlement_review_preview_reference",
+      "Canonical Settlement head is missing.",
+    );
   const rootId = confirmed?.rootSettlementId ?? confirmed?.id;
   const result = rootId
     ? await service.rpc("ledger_adjustment_source_current_7_2c", {
@@ -5010,9 +5042,22 @@ async function calculateSettlementPreview(
         through_timestamp_value: throughTimestamp,
       });
   if (result.error || !result.data)
-    throw new Error("Supabase Dev settlement preview failed.");
-  const source = normalizeSettlementSource(result.data as SettlementPreviewInput);
-  const preview = buildSettlementPreview(source);
+    throw settlementReviewReadFailure(
+      "settlement_review_preview_source",
+      "Supabase Dev settlement preview failed.",
+      result.error,
+    );
+  let source: SettlementPreviewInput;
+  let preview: SettlementPreview;
+  try {
+    source = normalizeSettlementSource(result.data as SettlementPreviewInput);
+    preview = buildSettlementPreview(source);
+  } catch (error) {
+    throw settlementReviewReadFailure(
+      "settlement_review_preview_projection",
+      error instanceof Error ? error.message : "Supabase Dev settlement projection failed.",
+    );
+  }
   const inputDigest = createHash("sha256")
     .update(canonicalSettlementJson(preview))
     .digest("hex");
@@ -5111,12 +5156,21 @@ async function calculatePersonalSettlementReview(
       "Current Journey membership is required.",
     );
   if (lineage.error || financialSource.error)
-    throw new Error("Supabase Dev personal Settlement review read failed.");
+    throw settlementReviewReadFailure(
+      lineage.error ? "settlement_review_lineage" : "settlement_review_financial_source",
+      "Supabase Dev personal Settlement review read failed.",
+      lineage.error ?? financialSource.error,
+    );
   const ids = calculated.preview.inputs.map((input) => input.expenseId);
   const titles = ids.length
     ? await service.from("expenses").select("id, title").in("id", ids)
     : { data: [], error: null };
-  if (titles.error) throw new Error("Supabase Dev Expense title read failed.");
+  if (titles.error)
+    throw settlementReviewReadFailure(
+      "settlement_review_expense_titles",
+      "Supabase Dev Expense title read failed.",
+      titles.error,
+    );
   const titleById = new Map(
     (titles.data ?? []).map((row) => [String(row.id), String(row.title)]),
   );
@@ -5127,13 +5181,23 @@ async function calculatePersonalSettlementReview(
         settlementInputDigest: String(lineage.data.input_digest),
       }
     : null;
-  const statement = buildPersonalSettlementStatement(
-    calculated.preview,
-    String(actor.data.id),
-    titleById,
-    settlementIdentity,
-    calculated.source.expenses,
-  );
+  const buildStatement = (memberId: string) => {
+    try {
+      return buildPersonalSettlementStatement(
+        calculated.preview,
+        memberId,
+        titleById,
+        settlementIdentity,
+        calculated.source.expenses,
+      );
+    } catch (error) {
+      throw settlementReviewReadFailure(
+        "settlement_review_statement",
+        error instanceof Error ? error.message : "Supabase Dev Settlement statement failed.",
+      );
+    }
+  };
+  const statement = buildStatement(String(actor.data.id));
   const statementFingerprint = hashPayload(statement);
   let selectedCheckpoint = checkpointRow;
   if (selectedCheckpoint === undefined) {
@@ -5146,7 +5210,12 @@ async function calculatePersonalSettlementReview(
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (latest.error) throw new Error("Supabase Dev Settlement checkpoint read failed.");
+    if (latest.error)
+      throw settlementReviewReadFailure(
+        "settlement_review_checkpoint",
+        "Supabase Dev Settlement checkpoint read failed.",
+        latest.error,
+      );
     selectedCheckpoint = latest.data;
   }
   const checkpoint = selectedCheckpoint
@@ -5166,7 +5235,11 @@ async function calculatePersonalSettlementReview(
       .order("reviewed_at", { ascending: false }),
   ]);
   if (members.error || checkpoints.error)
-    throw new Error("Supabase Dev Settlement review coverage failed.");
+    throw settlementReviewReadFailure(
+      members.error ? "settlement_review_members" : "settlement_review_coverage",
+      "Supabase Dev Settlement review coverage failed.",
+      members.error ?? checkpoints.error,
+    );
   const latest = new Map<string, (typeof checkpoints.data)[number]>();
   for (const item of checkpoints.data ?? [])
     if (!latest.has(String(item.reviewer_member_id)))
@@ -5174,15 +5247,7 @@ async function calculatePersonalSettlementReview(
   const coverage = (members.data ?? []).map((member) => {
     const memberId = String(member.id);
     const checkpoint = latest.get(memberId);
-    const currentFingerprint = hashPayload(
-      buildPersonalSettlementStatement(
-        calculated.preview,
-        memberId,
-        titleById,
-        settlementIdentity,
-        calculated.source.expenses,
-      ),
-    );
+    const currentFingerprint = hashPayload(buildStatement(memberId));
     const explicit = checkpoint?.review_state ?? "LOOKS_GOOD";
     return {
       memberId,
