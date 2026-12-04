@@ -63,6 +63,8 @@ export class ApiClientError extends Error {
   }
 }
 
+export class ConfirmedRollbackError extends ApiClientError {}
+
 export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = apiBaseUrlSchema.parse(
     options.baseUrl ?? process.env.EXPO_PUBLIC_OTR_API_BASE_URL,

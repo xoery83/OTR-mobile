@@ -4,7 +4,7 @@ import {
 } from "../../domain/trip/tripCoreV2SourceContract";
 import { z } from "zod";
 import { createAuthenticatedApiClient } from "./authenticatedClient";
-import { ApiClientError, type ApiClientOptions } from "./client";
+import { ApiClientError, ConfirmedRollbackError, type ApiClientOptions } from "./client";
 import { createRequestBoundary, readBoundedJson } from "./requestBoundary";
 import {
   assertAccountRequestContext,
@@ -49,6 +49,7 @@ import {
   type CoreReadPage,
 } from "../../domain/trip/tripCoreV2Read";
 import type { CoreSyncTransport } from "../sync/tripCoreV2SyncWorker";
+
 export type CoreSourcePlanReadTransport = {
   sourcePlan(
     context: AccountRequestContext,
@@ -414,7 +415,7 @@ export function createCoreV2Transport(
             if (proof.success && proof.data.error.requestId === response.headers.get("x-request-id")) {
               await afterConfirmedRejection(boundary.assertCurrent);
               if (!authenticationRejected) {
-                throw new ApiClientError(
+                throw new ConfirmedRollbackError(
                   "Core command transaction rolled back.",
                   "http",
                   503,

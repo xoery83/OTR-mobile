@@ -7,6 +7,7 @@ import { publicationFixture } from "../../../backend/src/__fixtures__/tripCoreV2
 import { candidatePublicationRequestHash } from "../../domain/trip/tripCoreV2CandidatePublication";
 import { createHash, randomUUID } from "node:crypto";
 import { it, expect, vi } from "vitest";
+import { ConfirmedRollbackError } from "./client";
 import { createCoreV2Transport } from "./tripCoreV2Transport";
 import {
   createDevBackendHandler,
@@ -417,7 +418,7 @@ it.each(["confirmed", "generic", "mismatched request"] as const)(
     const target = randomUUID();
     const before = vi.fn();
     const rejected = vi.fn();
-    await expect(transport.submit(context, {
+    const submit = transport.submit(context, {
       contractVersion: 2,
       intentVersion: 2,
       operationId: randomUUID(),
@@ -427,10 +428,14 @@ it.each(["confirmed", "generic", "mismatched request"] as const)(
       baseVector: [{ kind: "ITEM", id: target, revision: 1 }],
       admission: { mode: "MANUAL", sourceIntentId: null, policyVersion: null },
       payload: { description: "test" },
-    }, before, rejected)).rejects.toMatchObject({
+    }, before, rejected);
+    await expect(submit).rejects.toMatchObject({
       status: 503,
       code: scenario === "confirmed" ? coreCommandLockRolledBackCode : undefined,
     });
+    if (scenario === "confirmed")
+      await expect(submit).rejects.toBeInstanceOf(ConfirmedRollbackError);
+    else await expect(submit).rejects.not.toBeInstanceOf(ConfirmedRollbackError);
     expect(before).toHaveBeenCalledOnce();
     expect(rejected).toHaveBeenCalledTimes(scenario === "confirmed" ? 1 : 0);
   },

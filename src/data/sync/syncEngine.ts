@@ -159,7 +159,8 @@ function claimed(operation: SyncOperation): [] | [SyncOperation] {
 export function createSyncEngine(
   repository: SyncOperationRepository,
   worker: SyncWorker,
-  calculateNextAttemptAt: (attemptCount: number) => string = nextSyncAttemptAt,
+  calculateNextAttemptAt: (attemptCount: number, error: Error) => string =
+    (attemptCount) => nextSyncAttemptAt(attemptCount),
   shouldProcess: (operation: SyncOperation) => boolean = (operation) =>
     operation.operationType !== "CORE_V2_COMMAND" &&
     operation.operationType !== "CREATE_TRIP" &&
@@ -228,7 +229,7 @@ export function createSyncEngine(
               await repository.settleOperation(
                 operation,
                 normalized,
-                calculateNextAttemptAt(operation.attemptCount + 1),
+                calculateNextAttemptAt(operation.attemptCount + 1, normalized),
               );
               continue;
             }
@@ -250,7 +251,7 @@ export function createSyncEngine(
               await repository.markRetryable(
                 operation.id,
                 normalized,
-                calculateNextAttemptAt(operation.attemptCount + 1),
+                calculateNextAttemptAt(operation.attemptCount + 1, normalized),
                 ...claimed(operation),
               );
             } else if (failure === "auth") {
