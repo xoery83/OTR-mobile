@@ -21,7 +21,7 @@ type Action = Parameters<NonNullable<Actions>["execute"]>[1];
 
 function invitationDetail(invite: OutgoingPersonInvite) {
   // ui-foundation-exception: string -- Intl.DateTimeFormat field widths.
-  return formatUiDate(new Date(invite.expiresAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatUiDate(new Date(invite.expiresAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
 export function TripMemberManagement({ tripId, person, isCurrent, onClose, canManageLinkedMembers, canEditUnlinked, onPeopleChanged, outgoing, cancellation, refreshInvitations, onInvite }: {
@@ -203,6 +203,11 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
   </> : null;
   const invitations = !person.isCurrentActor && !person.localState && person.connection === "NOT_CONNECTED"
     ? (outgoing ?? []).filter(invite => invite.status === "PENDING") : [];
+  const actionsByInvite = invitations.map(invite => ({
+    invite, detail: invitations.length > 1 ? invitationDetail(invite) : undefined,
+  }));
+  const identifiableInvites = actionsByInvite.filter(item =>
+    actionsByInvite.every(other => other === item || other.detail !== item.detail));
   return (
     <PersonActionSheet person={person} busy={busy} onClose={onClose}>
       {personChangeFailed ? <UiText accessibilityRole="alert">{t("people.personChangeFailed")}</UiText> : null}
@@ -221,12 +226,14 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
           label={t(person.invitation === "EXPIRED" ? "people.inviteAgain" : "people.inviteToTrip")} disabled={busy}
           onPress={() => { if (current()) onInvite(); }} />
       ) : null}
-      {invitations.map(invite => {
-        const detail = invitations.length > 1 ? invitationDetail(invite) : undefined;
-        return <ActionSheetRow key={invite.inviteId} icon="square.and.arrow.up"
+      {identifiableInvites.map(({ invite, detail }) => (
+        <ActionSheetRow key={invite.inviteId} icon="square.and.arrow.up"
           label={t("people.shareInvitation")} detail={detail} disabled={busy}
-          onPress={() => void changeInvitation(invite, "SHARE")} />;
-      })}
+          onPress={() => void changeInvitation(invite, "SHARE")} />
+      ))}
+      {identifiableInvites.length < invitations.length ? (
+        <UiText>{t("people.matchingInvitations")}</UiText>
+      ) : null}
       {message ? <UiText accessibilityRole="alert">{notice}</UiText> : null}
       {recovery}
       {linked && !pending && actions === undefined ? <UiText>{t("common.loading")}</UiText> : null}
@@ -245,7 +252,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
       ) : null}
       {unlinked && personManagement?.canRemove ? (
         <ActionSheetRow icon="trash" destructive label={t("people.deletePerson")} disabled={busy}
-          onPress={() => Alert.alert(t("people.deletePerson"), t("people.deletePersonHelp", {
+          onPress={() => Alert.alert(t("people.deletePerson"), t(invitations.length ? "people.deletePersonWithInviteHelp" : "people.deletePersonHelp", {
             name: person.displayName || t("common.traveller"),
           }), [
             { text: t("common.cancel"), style: "cancel" },
@@ -258,10 +265,10 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
       {cancellation ? (
         <ActionSheetRow icon="arrow.clockwise" label={t("people.checkInvitationChange")} disabled={busy}
           onPress={() => void changeInvitation(cancellation, "CANCEL")} />
-      ) : invitations.filter(invite => invite.canCancel).map(invite => (
+      ) : identifiableInvites.filter(({ invite }) => invite.canCancel).map(({ invite, detail }) => (
         <ActionSheetRow key={invite.inviteId} icon="xmark.circle" destructive
           label={t("people.cancelInvitation")} disabled={busy}
-          detail={invitations.length > 1 ? invitationDetail(invite) : undefined}
+          detail={detail}
           onPress={() => void changeInvitation(invite, "CANCEL")} />
       ))}
       {linked && !pending && actions?.canRemove ? (

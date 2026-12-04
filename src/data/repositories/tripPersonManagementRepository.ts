@@ -60,7 +60,9 @@ const locallyUnlinked = `EXISTS (SELECT 1 FROM trip_core_person_bindings target
   WHERE target.account_id=cert.account_id AND target.trip_id=cert.trip_id
     AND target.person_id=? AND target.linked_account_id IS NULL AND target.active=1)`;
 
-export function createTripPersonManagementRepository(database: Database, account: () => Promise<string>) {
+export function createTripPersonManagementRepository(
+  database: Database, account: () => Promise<string>, clock = () => new Date().toISOString(),
+) {
   const queue = createSyncOperationRepository(database, account);
   const authenticatedScope = (tripId: string) => captureAccountRequestContext(coreUuid.parse(tripId), account);
   async function localAuthority(scope: AccountRequestContext, personId?: string) {
@@ -206,17 +208,20 @@ export function createTripPersonManagementRepository(database: Database, account
       op: SyncOperation,
       prior: TripPersonManagementIntent,
       next: TripPersonManagementIntent,
+      assertCurrent = () => {},
     ) {
       return withAccountApplyGate(() => database.withTransactionAsync(async () => {
         await assertDispatchScope(scope);
         if (!op.claimOwner) throw new Error("PERSON_MANAGEMENT_CLAIM_REQUIRED");
+        assertCurrent();
+        const now = clock();
         const updated = await database.runAsync(
           `UPDATE sync_operations SET payload_json=?,updated_at=?
            WHERE id=? AND owner_user_id=? AND trip_id=? AND entity_type='TRIP_PERSON' AND entity_id=?
              AND operation_type=? AND idempotency_key=id AND status='PROCESSING' AND claim_owner=?
-             AND payload_json=?`,
-          json(next), new Date().toISOString(), op.id, scope.accountId, scope.tripId, op.entityId,
-          tripPersonManageKind, op.claimOwner, json(prior),
+             AND lease_expires_at>? AND payload_json=?`,
+          json(next), now, op.id, scope.accountId, scope.tripId, op.entityId,
+          tripPersonManageKind, op.claimOwner, now, json(prior),
         );
         if (updated.changes !== 1) throw new Error("PERSON_MANAGEMENT_CLAIM_CHANGED");
         if (next.receipt) {
@@ -226,6 +231,7 @@ export function createTripPersonManagementRepository(database: Database, account
           );
         }
         await assertAccountRequestContext(scope, account);
+        assertCurrent();
       }));
     },
     async overlay(tripId: string): Promise<TripPersonManagementOverlay[]> {

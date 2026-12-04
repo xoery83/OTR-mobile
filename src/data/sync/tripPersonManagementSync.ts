@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import {
@@ -9,7 +10,8 @@ import {
 } from "@/domain/trip/tripPersonManagement";
 import { createAuthenticatedApiClient } from "../api/authenticatedClient";
 import { ApiClientError } from "../api/client";
-import { assertAccountRequestContext, type AccountRequestContext } from "../auth/accountRequestContext";
+import { createRequestBoundary, readBoundedJson } from "../api/requestBoundary";
+import { assertAccountRequestContext, assertAccountRequestGeneration, type AccountRequestContext } from "../auth/accountRequestContext";
 import {
   samePersonManagementReceipt,
   type createTripPersonManagementRepository,
@@ -17,12 +19,12 @@ import {
 import type { SyncWorker } from "./syncEngine";
 import { readTripPersonManagementIntent, tripPersonManageKind } from "./tripPersonManagementIntent";
 
-type BeforeSend = () => Promise<void>;
+type DispatchFence = (assertCurrent?: () => void) => Promise<void>;
 
 type Transport = {
   context(scope: AccountRequestContext, personId: string): Promise<TripPersonManagementContext>;
   receipt(scope: AccountRequestContext, personId: string, operationId: string): Promise<TripPersonManagementReceipt | null>;
-  submit(scope: AccountRequestContext, request: TripPersonManagementCommand, beforeSend: BeforeSend): Promise<TripPersonManagementReceipt>;
+  submit(scope: AccountRequestContext, request: TripPersonManagementCommand, beforeSend: DispatchFence, clearRejected: DispatchFence): Promise<TripPersonManagementReceipt>;
 };
 const json = (value: unknown) => canonicalCoreJson(value as Json);
 const path = (scope: AccountRequestContext, personId: string) =>
@@ -38,13 +40,39 @@ export function createTripPersonManagementTransport(
     if (!enabled()) throw new Error("PERSON_MANAGEMENT_PORT_CLOSED");
     await checkScope(scope);
   }
-  const client = (scope: AccountRequestContext, beforeSend?: BeforeSend) => createAuthenticatedApiClient({
+  const client = (scope: AccountRequestContext, beforeSend?: DispatchFence, clearRejected?: DispatchFence) => createAuthenticatedApiClient({
+    ...(beforeSend ? { maxResponseBytes: 8192 } : {}),
     fetchImplementation: async (url, init) => {
       await guard(scope);
-      if (init?.signal?.aborted) throw new Error("PERSON_MANAGEMENT_FETCH_ABORTED");
-      if (beforeSend) await beforeSend();
+      const assertCurrent = () => {
+        assertAccountRequestGeneration(scope);
+        if (init?.signal?.aborted) throw new Error("PERSON_MANAGEMENT_FETCH_ABORTED");
+      };
+      assertCurrent();
+      if (beforeSend) {
+        await beforeSend(assertCurrent);
+        try { assertCurrent(); }
+        catch (error) {
+          await clearRejected?.();
+          throw error;
+        }
+      }
       const response = await fetch(url, init);
       await guard(scope);
+      if (response.status === 401 && clearRejected) {
+        const boundary = createRequestBoundary(15_000, init?.signal ?? undefined, assertCurrent);
+        try {
+          const proof = z.object({ error: z.object({
+            code: z.enum(["AUTH_REQUIRED", "INVALID_SESSION"]), requestId: coreUuid,
+          }) }).safeParse(await readBoundedJson(response.clone(), 8192, boundary));
+          if (!proof.success || proof.data.error.requestId !== response.headers.get("x-request-id"))
+            throw new Error("PERSON_MANAGEMENT_AUTH_OUTCOME_UNKNOWN");
+          await clearRejected(boundary.assertCurrent);
+        } catch (error) {
+          void response.body?.cancel().catch(() => undefined);
+          throw error;
+        } finally { boundary.close(); }
+      }
       return response;
     },
   }, undefined, scope);
@@ -71,10 +99,10 @@ export function createTripPersonManagementTransport(
         throw error;
       }
     },
-    async submit(scope, request, beforeSend) {
+    async submit(scope, request, beforeSend, clearRejected) {
       await guard(scope);
       if (request.tripId !== scope.tripId) throw new Error("PERSON_MANAGEMENT_QUEUE_BINDING");
-      const receipt = await client(scope, beforeSend).post(
+      const receipt = await client(scope, beforeSend, clearRejected).post(
         path(scope, request.personId), request, tripPersonManagementReceipt,
         { "Idempotency-Key": request.operationId },
       );
@@ -133,23 +161,26 @@ export function createTripPersonManagementWorker(
           throw new ApiClientError("Person has references", "http", 409, "PERSON_MANAGEMENT_REFERENCED");
         return { ...prior, expectedAccessRevision: authority.accessRevision };
       };
+      const clearRejected: DispatchFence = async (assertCurrent) => {
+        if (intent.dispatch !== "SENT_OR_UNKNOWN") return;
+        const next = { request: intent.request, dispatch: "UNSENT" as const };
+        await repository.retainClaim(scope, op, intent, next, assertCurrent);
+        intent = next;
+      };
       const submit = async (request: TripPersonManagementCommand) => {
         try {
-          return await transport.submit(scope, request, async () => {
-            // The API client's retry after an explicit 401 keeps the exact same wire.
-            if (intent.dispatch === "SENT_OR_UNKNOWN") return;
+          return await transport.submit(scope, request, async (assertCurrent) => {
+            if (intent.dispatch === "SENT_OR_UNKNOWN") throw new Error("PERSON_MANAGEMENT_OUTCOME_UNKNOWN");
             const next = { request, dispatch: "SENT_OR_UNKNOWN" as const };
             // The token and scope guard have passed. Only fetch remains.
-            await repository.retainClaim(scope, op, intent, next);
+            await repository.retainClaim(scope, op, intent, next, assertCurrent);
             intent = next;
-          });
+          }, clearRejected);
         } catch (error) {
           if (error instanceof ApiClientError && error.status === 409 &&
               error.code === "PERSON_MANAGEMENT_STALE" && intent.dispatch === "SENT_OR_UNKNOWN") {
             // This typed response proves the version check rejected the command before applying it.
-            const next = { request: intent.request, dispatch: "UNSENT" as const };
-            await repository.retainClaim(scope, op, intent, next);
-            intent = next;
+            await clearRejected();
           }
           throw error;
         }

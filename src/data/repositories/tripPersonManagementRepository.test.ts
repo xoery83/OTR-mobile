@@ -73,7 +73,7 @@ function fixture() {
     },
   } as Pick<SQLite.SQLiteDatabase, "getFirstAsync" | "getAllAsync" | "runAsync" | "withTransactionAsync">;
   const account = async () => current;
-  const repository = createTripPersonManagementRepository(db, account);
+  const repository = createTripPersonManagementRepository(db, account, () => now);
   const authority: TripPersonManagementContext = {
     tripId, personId, actorAccountId: actorId, epoch, accessRevision: 7,
     personUpdatedAt: initialTime, displayName: "Original", canRemove: true,
