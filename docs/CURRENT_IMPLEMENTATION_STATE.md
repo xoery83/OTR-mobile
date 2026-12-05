@@ -1,5 +1,7 @@
 ## Native Beta checkpoint · 5 December 2026 NZDT
 
+- **QA882 physical Main candidate.** The existing iPad was upgraded in place from QA875 to the signed build from Main `60d49f63`. CoreDevice read back build 882 and launched it. The same synthetic Trip opened after launch, its Imports Widget showed the original three documents, and the existing activity PDF reopened in Quick Look. The physical iPhone was unavailable. The linked-expense interaction remains verified on the Recipient iPhone simulator.
+
 - **QA881 itinerary expense management.** PR #276 uses the hosted sheet with native Close and confirmed links only, including original amounts and an ellipsis for permitted actions. The Recipient iPhone simulator verified the same ZZ8192 links, the actual menu, Close, and return from Ledger Search. QA876 tested keyword plus date filtering and one new synthetic link followed by one exact unlink. Both original server receipts were APPLIED at revisions 83 and 84, and the source P6 link remained. No new business contract.
 
 - **QA875 physical Main candidate.** Signed Main `9bd25c7` installed in place on both physical devices and read back as QA875. The iPad cold-opened its existing test trip and showed the three-file, documents-only Imports Widget. One tap opened the existing PDF in Quick Look, and View all opened Trip Documents. The linked-expense changes in QA881 have simulator coverage.
