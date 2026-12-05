@@ -273,8 +273,8 @@ function HostedQuickAddEditor() {
       <HostedManualEditorContext.Provider value={props => (
         <HostedHeader
           {...props}
-          onLeft={props.onInternalBack ?? back}
-          root={standalone && !props.onInternalBack}
+          onLeft={props.onInternalBack ?? (adaptiveFlight ? requestClose : back)}
+          root={(standalone || adaptiveFlight) && !props.onInternalBack}
           internal={Boolean(props.onInternalBack)}
           leftDisabled={props.leftDisabled && !savedId.current}
           rightDisabled={props.rightDisabled || Boolean(savedId.current)}
