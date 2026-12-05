@@ -2,14 +2,13 @@ import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
-import { UiFormRow } from "@/ui/forms";
 import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
 type Row = { id: string; linkedServerId?: string; title: string; original: { minor: number; currency: string; scale: number } };
 const state = vi.hoisted(() => ({
   hooks: [] as unknown[], cursor: 0, rows: [] as Row[],
   focus: undefined as undefined | (() => () => void),
-  source: vi.fn(), choices: vi.fn(), resolve: vi.fn(), push: vi.fn(), alert: vi.fn(),
+  source: vi.fn(), choices: vi.fn(), resolve: vi.fn(), push: vi.fn(), alert: vi.fn(), actionSheet: vi.fn(),
 }));
 vi.mock("react", async load => ({
   ...(await load<typeof import("react")>()),
@@ -24,7 +23,7 @@ vi.mock("react", async load => ({
     return [state.hooks[index], (next: unknown) => { state.hooks[index] = next; }];
   },
 }));
-vi.mock("react-native", () => ({ Alert: { alert: state.alert } }));
+vi.mock("react-native", () => ({ Alert: { alert: state.alert }, ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet }, Platform: { OS: "ios" } }));
 vi.mock("expo-router", () => ({
   router: { push: state.push },
   useFocusEffect: (callback: () => () => void) => { state.focus = callback; },
@@ -137,10 +136,20 @@ it("lists only confirmed linked expenses in Manage and opens Ledger Search for n
   card()?.props.manage?.onPress();
   const children = card()?.props.children as ReactElement[];
   const sheet = children.find(child => child?.type === SheetActionOverlay);
-  const controls = (sheet?.props as { children: ReactElement<{ title?: string; label?: string; onPress?: () => void }>[] }).children.flat();
-  expect(controls.filter(row => row?.type === UiFormRow).map(row => row.props.label)).toEqual(["Linked fare"]);
-  expect(controls.some(row => row?.props.title === "Read-only link")).toBe(true);
-  expect(controls.some(row => row?.props.title === "Pending local write" || row?.props.label === "Unlinked hotel")).toBe(false);
+  const controls = (sheet?.props as {
+    children: ReactElement<Parameters<typeof ImmersiveSectionRow>[0]>[];
+  }).children.flat();
+  expect(controls.filter(Boolean).map(row => row.props.title))
+    .toEqual(["Linked fare", "Read-only link", "Link existing expense"]);
+  const linked = controls.find(row => row?.props.title === "Linked fare");
+  expect((linked?.props.amount as ReactElement).props).toMatchObject(original);
+  expect(linked?.props.menu?.label).toBe("Actions for Linked fare");
+  expect(controls.find(row => row?.props.title === "Read-only link")?.props.menu).toBeUndefined();
+  linked?.props.menu?.onPress();
+  expect(state.alert).not.toHaveBeenCalled();
+  expect(state.actionSheet.mock.calls[0][0].options).toEqual(["Unlink expense", "Cancel"]);
+  state.actionSheet.mock.calls[0][1](0);
+  expect(state.alert.mock.calls[0][0]).toBe("Unlink expense");
 
   controls.find(row => row?.props.title === "Link existing expense")?.props.onPress?.();
   expect(state.push).toHaveBeenCalledWith({

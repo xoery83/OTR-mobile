@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Alert } from "react-native";
+import { ActionSheetIOS, Alert, Platform } from "react-native";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { router, useFocusEffect, useNavigation } from "expo-router";
@@ -12,7 +12,6 @@ import {
 } from "@/data/operations/ledgerExpenseTripItems";
 import { formatLedgerDate, formatLedgerMoney } from "@/features/ledger/format";
 import { UiText } from "@/ui/controls";
-import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
@@ -96,6 +95,25 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
       setSaving(false);
     }
   };
+  const openUnlinkMenu = (choice: NonNullable<typeof choices>["choices"][number]) => {
+    if (!current()) return;
+    const unlink = t("expense.unlinkItem");
+    const cancel = t("common.cancel");
+    const confirm = () => {
+      if (!current()) return;
+      Alert.alert(unlink, t("expense.unlinkItemHelp"), [
+        { text: cancel, style: "cancel" },
+        { text: unlink, onPress: () => void change(choice) },
+      ]);
+    };
+    if (Platform.OS === "ios")
+      ActionSheetIOS.showActionSheetWithOptions({
+        options: [unlink, cancel],
+        destructiveButtonIndex: 0,
+        cancelButtonIndex: 1,
+      }, (index) => { if (index === 0) confirm(); });
+    else confirm();
+  };
   const rows = links?.rows ?? [];
   const first = rows[0]?.original;
   const canManage = Boolean(choices?.change && !choices.pending && choices.choices.length);
@@ -162,17 +180,14 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
             {failed ? <UiText accessibilityRole="alert">{t("expense.itemLinkFailed")}</UiText> : null}
             {linkedRows.map((row) => {
               const choice = row.linkedServerId ? linkedChoices.get(row.linkedServerId) : undefined;
-              if (!choice) return <ImmersiveSectionRow key={row.id} title={row.title} icon="receipt" />;
               return (
-                <UiFormRow key={row.id} label={row.title}
-                  disabled={saving || Boolean(choices?.pending)}
-                  value={t("expense.unlinkItem")}
-                  onPress={() => {
-                    Alert.alert(t("expense.unlinkItem"), t("expense.unlinkItemHelp"), [
-                      { text: t("common.cancel"), style: "cancel" },
-                      { text: t("expense.unlinkItem"), onPress: () => void change(choice) },
-                    ]);
-                  }} />
+                <ImmersiveSectionRow key={row.id} title={row.title}
+                  amount={<MoneyText {...row.original} />}
+                  menu={choice ? {
+                    label: t("expense.itemLinkActions", { title: row.title }),
+                    disabled: saving || Boolean(choices?.pending),
+                    onPress: () => openUnlinkMenu(choice),
+                  } : undefined} />
               );
             })}
             {canLinkExisting ? (
