@@ -22,7 +22,7 @@ import {
   reconcileRejectedPersonCreate,
   resumePersonCloudCreate,
 } from "./tripPersonCloudCreateSync";
-import { createSyncEngine } from "./syncEngine";
+import { createSyncEngine, SyncDependencyError } from "./syncEngine";
 import { personCloudCreateKind } from "@/domain/trip/tripPersonCloudCreate";
 import { createUuid } from "@/domain/localId";
 import { createTripNormalReadbackRepository } from "../repositories/tripNormalReadbackRepository";
@@ -466,15 +466,16 @@ export function createNativeNormalTripSyncRunner(
                   operationId: target.operationId,
                   tripId: target.tripId,
                   context: claimContext,
-                  preflight: () =>
-                    assertCoreInstructionNewSubmit(
+                  preflight: async () => {
+                    await assertCoreInstructionNewSubmit(
                       core,
                       guardedTransport,
                       claimContext,
                       selected,
                       requireActiveUserId,
                       instructionSubmissionEnabled,
-                    ),
+                    );
+                  },
                 })
               : null;
           const result = await createCoreV2SyncCoordinator(
@@ -529,7 +530,23 @@ export function createNativeNormalTripSyncRunner(
           return result;
         },
         instructionSubmissionEnabled,
-        resolveInstructionParent: instructionParent,
+        resolveInstructionParent: async (tripId, command) => {
+          if (!isManualInstructionEditCommand(command)) return null;
+          const context = await core.captureContext(tripId);
+          try {
+            return await assertCoreInstructionNewSubmit(
+              core,
+              createCoreV2Transport(requireActiveUserId, tripCoreSha256Hex),
+              context,
+              command,
+              requireActiveUserId,
+              instructionSubmissionEnabled,
+            );
+          } catch (error) {
+            if (error instanceof SyncDependencyError) return null;
+            throw error;
+          }
+        },
         isManualItem: async (tripId, itemId, family, command) => {
           const context = await core.captureContext(tripId);
           if (family === "P2" && command &&

@@ -410,15 +410,16 @@ function adapter(
     tripId: trip,
     context: f.ctx,
     now: f.now,
-    preflight: () =>
-      assertCoreInstructionNewSubmit(
+    preflight: async () => {
+      await assertCoreInstructionNewSubmit(
         f.repo,
         transport,
         f.ctx,
         validateCoreCommand(f.command),
         f.identity,
         () => true,
-      ),
+      );
+    },
   });
   const worker = createCoreV2SyncWorker(
     f.repo,
