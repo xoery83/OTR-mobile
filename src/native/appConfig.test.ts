@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import appConfig from "../../app.config";
+import staticConfig from "../../app.json";
 const variant = process.env.OTR_IOS_VARIANT;
 afterEach(() => {
   if (variant === undefined) delete process.env.OTR_IOS_VARIANT;
@@ -16,5 +17,18 @@ it("includes Apple native support in DEV without replacing its Google or app ide
   process.env.OTR_IOS_VARIANT = "production";
   const production = appConfig({ config } as Parameters<typeof appConfig>[0]);
   expect(production.ios?.bundleIdentifier).toBe("art.xoery.otr");
-  expect(production.plugins).toEqual(["expo-apple-authentication"]);
+  expect(production.plugins).toEqual([
+    "@react-native-google-signin/google-signin",
+    "expo-apple-authentication",
+  ]);
+});
+
+it("uses the iOS brand in both display name fields without changing the app scheme", () => {
+  const { ios, scheme } = staticConfig.expo;
+  expect(ios.infoPlist).toMatchObject({
+    CFBundleName: "Trip.XO",
+    CFBundleDisplayName: "Trip.XO",
+  });
+  expect(ios.bundleIdentifier).toBe("art.xoery.otr");
+  expect(scheme).toBe("otrmobile");
 });

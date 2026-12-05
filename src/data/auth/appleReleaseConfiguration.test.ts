@@ -22,18 +22,22 @@ it("adds Apple to DEV while preserving its existing identity and Google config",
 });
 it("isolates the production Bundle ID and Team without mutating the QA config", () => {
   vi.stubEnv("OTR_IOS_VARIANT", "production");
-  const config = appConfig({ config: base.expo } as never);
+  const qa = {
+    ...base.expo,
+    ios: { ...base.expo.ios, bundleIdentifier: "com.xoery.otrmobile", appleTeamId: "U9D5C58Z94" },
+  };
+  const config = appConfig({ config: qa } as never);
   expect(config.ios).toMatchObject({
     bundleIdentifier: "art.xoery.otr",
     appleTeamId: "3K49Z2Q5X7",
     usesAppleSignIn: true,
   });
   expect(config.plugins).toContain("expo-apple-authentication");
-  expect(
-    config.plugins?.some(
-      (p) => Array.isArray(p) && p[0] === "@react-native-google-signin/google-signin",
-    ),
-  ).toBe(false);
-  expect(base.expo.ios.bundleIdentifier).toBe("com.xoery.otrmobile");
-  expect(base.expo.ios.appleTeamId).toBe("U9D5C58Z94");
+  const google = qa.plugins.find(
+    (plugin) => Array.isArray(plugin) && plugin[0] === "@react-native-google-signin/google-signin",
+  );
+  expect(google).toBeDefined();
+  expect(config.plugins).toContainEqual(google);
+  expect(qa.ios.bundleIdentifier).toBe("com.xoery.otrmobile");
+  expect(qa.ios.appleTeamId).toBe("U9D5C58Z94");
 });

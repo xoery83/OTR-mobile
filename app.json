@@ -18,6 +18,7 @@
       "appleTeamId": "3K49Z2Q5X7",
       "infoPlist": {
         "CFBundleDisplayName": "Trip.XO",
+        "CFBundleName": "Trip.XO",
         "UIViewControllerBasedStatusBarAppearance": true,
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Take photos to import travel plans or attach receipts to trip expenses.",
