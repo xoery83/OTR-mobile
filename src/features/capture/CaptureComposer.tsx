@@ -490,7 +490,12 @@ export function CaptureComposer({
             {errorMessage}
           </UiText>
         ) : null}
-        <View style={styles.contentViewport}>{content}</View>
+        <View style={[
+          styles.contentViewport,
+          fixedHeight && !hosted && [styles.historyBody, styles.fillViewport],
+        ]}>
+          {content}
+        </View>
       </>
     ) : page === "preview" ? (
       <BodyScroll
@@ -865,6 +870,7 @@ export function CaptureComposer({
         onBack={nested ? close : undefined}
         ownsScroll={content != null}
         compact={compactProgress}
+        bodyStyle={fixedHeight ? styles.historyBody : undefined}
         action={progressAction && {
           ...progressAction,
           // ui-foundation-exception: string -- native SF Symbol identifier for Refresh
@@ -966,6 +972,8 @@ const createStyles = (c: UiColors) =>
     body: { flexShrink: 1 },
     content: { paddingHorizontal: visual.space.page, gap: 6 },
     contentViewport: { flexShrink: 1, minHeight: 44 },
+    historyBody: { backgroundColor: c.background },
+    fillViewport: { flexGrow: 1 },
     instructions: { paddingVertical: 4 },
     instructionRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
     bullet: {

@@ -810,6 +810,20 @@ it("places the active Import progress action in the existing hosted toolbar", ()
   expect(continueUpload).toHaveBeenCalledOnce();
 });
 
+it("applies the page background to the entire hosted Import Details viewport", () => {
+  render(empty, 0, { hosted: true, fixedHeight: true, content: "Import details" });
+  const details = state.nodes.find((node) => node.ownsScroll);
+  expect(details?.bodyStyle?.backgroundColor).toBe(uiPalette("light").background);
+
+  state.scheme = "dark";
+  render(empty, 0, { hosted: true, fixedHeight: true, content: "Import details" });
+  expect(state.nodes.find((node) => node.ownsScroll)?.bodyStyle?.backgroundColor)
+    .toBe(uiPalette("dark").background);
+
+  render(empty, 0, { hosted: true, content: "Import progress" });
+  expect(state.nodes.find((node) => node.ownsScroll)?.bodyStyle).toBeUndefined();
+});
+
 it("fits the hosted composer at a large text size without changing the legacy editor", () => {
   render(empty, 0, { hosted: true });
   expect(state.nodes.find((node) => node.multiline).style[1].height).toBeGreaterThan(44);
