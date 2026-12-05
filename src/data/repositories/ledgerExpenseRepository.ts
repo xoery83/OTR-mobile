@@ -75,6 +75,7 @@ import type {
 } from "@/domain/ledger/types";
 import type { SyncStatus } from "@/domain/sync/syncStatus";
 
+import { hasNoCoreRevocation } from "./ledgerTripCacheScope";
 import { assertLedgerExpenseEditable } from "./ledgerExpenseEditAccess";
 
 import { assertReplayFixtureWritable } from "./replayFixtureGuard";
@@ -158,6 +159,7 @@ export type LedgerExpenseRepository = {
     includeDeleted?: boolean,
   ): Promise<LedgerExpense[]>;
   getExpense(id: string): Promise<LedgerExpense | null>;
+  getVisibleExpense(id: string): Promise<LedgerExpense | null>;
   listPreviousValuations(id: string): Promise<SettlementValuationSnapshot[]>;
   tombstoneExpense(id: string, reason: string): Promise<ExpenseOperationResult>;
   restoreExpense(
@@ -731,7 +733,8 @@ export function createLedgerExpenseRepository(
         FROM ledger_expenses
         WHERE journey_id = ? AND (sync_status = 'SYNCED' OR local_owner_user_id = ?)
           AND EXISTS (SELECT 1 FROM ledger_actor_context actor
-            WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id)
+            WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id
+              AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})
           AND (? = 1 OR deleted_at IS NULL)
           AND (? = 1 OR NOT EXISTS (
             SELECT 1 FROM ledger_settlements settlement
@@ -752,26 +755,21 @@ export function createLedgerExpenseRepository(
 
     async getExpense(id) {
       const userId = await getActiveUserId();
-      const row = await database.getFirstAsync<LedgerExpenseRow>(
-        `SELECT
-          id, server_id AS serverId, journey_id AS journeyId,
-          creator_member_id AS creatorMemberId, payer_member_id AS payerMemberId,
-          title, description, category, occurred_at AS occurredAt, economic_date AS economicDate,
-          original_amount_minor AS originalAmountMinor,
-          original_currency AS originalCurrency, original_scale AS originalScale,
-          business_status AS businessStatus,
-          settlement_participation AS settlementParticipation, revision,
-          server_revision AS serverRevision, deleted_at AS deletedAt,
-          sync_status AS syncStatus, created_at AS createdAt, updated_at AS updatedAt
-        FROM ledger_expenses
-        WHERE id = ? AND (sync_status = 'SYNCED' OR local_owner_user_id = ?)
-          AND EXISTS (SELECT 1 FROM ledger_actor_context actor
-            WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id)`,
-        id,
+      return readExpense(database, id, userId, "retained");
+    },
+
+    async getVisibleExpense(id) {
+      const generation = getAccountGeneration();
+      const userId = await getActiveUserId();
+      const expense = await readExpense(database, id, userId, "current");
+      if (!expense || generation !== getAccountGeneration()) return null;
+      // Child hydration can overlap an access-loss apply.
+      const revoked = await database.getFirstAsync(
+        "SELECT 1 FROM trip_core_scopes WHERE account_id = ? AND trip_id = ? AND revoked = 1",
         userId,
-        userId,
+        expense.journeyId,
       );
-      return row ? (await hydrateExpenses(database, [row]))[0]! : null;
+      return revoked || generation !== getAccountGeneration() ? null : expense;
     },
 
     async tombstoneExpense(id, reason) {
@@ -2764,6 +2762,35 @@ function toNullableMoney(
   return minor === null || currency === null || scale === null
     ? null
     : { minor, currency, scale };
+}
+
+async function readExpense(
+  database: LedgerExpenseDatabase,
+  id: string,
+  userId: string,
+  access: "current" | "retained",
+) {
+  const row = await database.getFirstAsync<LedgerExpenseRow>(
+    `SELECT
+      id, server_id AS serverId, journey_id AS journeyId,
+      creator_member_id AS creatorMemberId, payer_member_id AS payerMemberId,
+      title, description, category, occurred_at AS occurredAt, economic_date AS economicDate,
+      original_amount_minor AS originalAmountMinor,
+      original_currency AS originalCurrency, original_scale AS originalScale,
+      business_status AS businessStatus,
+      settlement_participation AS settlementParticipation, revision,
+      server_revision AS serverRevision, deleted_at AS deletedAt,
+      sync_status AS syncStatus, created_at AS createdAt, updated_at AS updatedAt
+    FROM ledger_expenses
+    WHERE id = ? AND (sync_status = 'SYNCED' OR local_owner_user_id = ?)
+      AND EXISTS (SELECT 1 FROM ledger_actor_context actor
+        WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id
+          ${access === "current" ? `AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")}` : ""})`,
+    id,
+    userId,
+    userId,
+  );
+  return row ? (await hydrateExpenses(database, [row]))[0]! : null;
 }
 
 async function requireExpense(

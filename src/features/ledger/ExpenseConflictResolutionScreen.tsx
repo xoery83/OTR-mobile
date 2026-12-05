@@ -109,7 +109,7 @@ export function ExpenseConflictResolutionScreen() {
             getDefaultLedgerSettlementRepository(),
             getDefaultLedgerReportingRepository(),
           ]);
-          const expense = await expenses.getExpense(id);
+          const expense = await expenses.getVisibleExpense(id);
           if (!current()) return;
           if (!expense) {
             setLoading(false);

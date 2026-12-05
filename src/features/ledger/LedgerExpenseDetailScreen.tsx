@@ -1,3 +1,4 @@
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { categoryLabel } from "@/ui/domainLabels";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -13,7 +14,7 @@ import {
   refreshLedgerFxSnapshotCache,
   kickLedgerOperationalSync,
 } from "@/data/operations/kickLedgerSync";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -108,6 +109,8 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   const [hasOpenConflict, setHasOpenConflict] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [accessRefresh, setAccessRefresh] = useState(0);
+  const accessReadRevision = useRef(0);
   const [sharingExpanded, setSharingExpanded] = useState(false);
   const [actorId, setActorId] = useState<string | null>(null);
   const [previewImages, setPreviewImages] = useState<AttachmentImage[]>([]);
@@ -125,26 +128,30 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      let observedJourneyId: string | null = null;
       const current = () => active && generation === getAccountGeneration();
+      const stop = subscribeLedgerOperationalSyncCompletion((event) => {
+        if (!current() || event.generation !== generation || !event.discoveryChanged ||
+            !observedJourneyId || !event.journeyIds.includes(observedJourneyId)) return;
+        active = false;
+        setExpense(null);
+        setPreviewImages([]);
+        setPreviewId(null);
+        setLoading(true);
+        setAccessRefresh(++accessReadRevision.current);
+      });
+      const unavailable = [null, false, "Traveller", [] as ReceiptAsset[], null, 0, null] as const;
+      if (accessRefresh > 0) setLoadError(false);
       if (id) {
         void getDefaultLedgerExpenseRepository()
-          .then((repository) => repository.getExpense(id))
+          .then((repository) => repository.getVisibleExpense(id))
           .then(async (nextExpense) => {
-            if (!nextExpense)
-              return [
-                null,
-                false,
-                "Traveller",
-                [] as ReceiptAsset[],
-                null,
-                0,
-                null,
-              ] as const;
+            if (!nextExpense || !current()) return unavailable;
+            observedJourneyId = nextExpense.journeyId;
             const [
               nextHasOpenConflict,
               members,
               receipts,
-              actor,
               journeys,
               settlement,
               findings,
@@ -157,9 +164,6 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
               ),
               getDefaultLedgerReceiptRepository().then((repository) =>
                 repository.listReceipts(nextExpense.journeyId),
-              ),
-              getDefaultLedgerReportingRepository().then((repository) =>
-                repository.getActorContext(nextExpense.journeyId),
               ),
               getDefaultLedgerReportingRepository().then((repository) =>
                 repository.listJourneys(),
@@ -189,6 +193,10 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
                   nextExpense,
                 ])
               : new Map();
+            if (!current()) return unavailable;
+            const reports = await getDefaultLedgerReportingRepository();
+            const actor = await reports.getActorContext(nextExpense.journeyId);
+            if (!actor || !current()) return unavailable;
             return [
               nextExpense,
               nextHasOpenConflict,
@@ -249,8 +257,15 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       }
       return () => {
         active = false;
+        stop();
+        accessReadRevision.current += 1;
+        setExpense(null);
+        setLoading(true);
+        setLoadError(false);
+        setPreviewImages([]);
+        setPreviewId(null);
       };
-    }, [generation, id]),
+    }, [accessRefresh, generation, id]),
   );
   useEffect(() => {
     if (
@@ -280,18 +295,27 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   useEffect(() => {
     if (!watchedExpenseId || watchedSyncStatus === "SYNCED") return;
     let active = true;
+    const revision = accessReadRevision.current;
+    const current = () => active && generation === getAccountGeneration() &&
+      revision === accessReadRevision.current;
     const refresh = () => {
       void getDefaultLedgerExpenseRepository()
         .then(async (repository) => {
-          const [updated, result] = await Promise.all([
-            repository.getExpense(watchedExpenseId),
-            repository.getLatestOperationResult(watchedExpenseId),
-          ]);
+          if (!current()) return;
+          const updated = await repository.getVisibleExpense(watchedExpenseId);
+          if (!current()) return;
+          if (!updated) {
+            setExpense(null);
+            setPreviewImages([]);
+            setPreviewId(null);
+            return;
+          }
+          const result = await repository.getLatestOperationResult(watchedExpenseId);
           const blocker = result?.blockingOperationId
             ? await repository.getOperationResult(result.blockingOperationId)
             : null;
-          if (active) {
-            if (updated) setExpense(updated);
+          if (current()) {
+            setExpense(updated);
             setSyncResult(result);
             setBlockingResult(blocker);
           }
@@ -304,7 +328,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       active = false;
       clearInterval(timer);
     };
-  }, [watchedExpenseId, watchedSyncStatus]);
+  }, [generation, watchedExpenseId, watchedSyncStatus]);
   if (loading)
     return (
       <View style={styles.center}>
@@ -410,8 +434,15 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
     actorId ?? "",
   );
   const previewAttachment = async (receipt: ReceiptAsset) => {
+    const revision = accessReadRevision.current;
+    const current = () => generation === getAccountGeneration() &&
+      revision === accessReadRevision.current;
     try {
+      if (!current()) return;
       const uri = await resolveReceiptAssetUri(receipt);
+      if (!current()) return;
+      const reports = await getDefaultLedgerReportingRepository();
+      if (!(await reports.getActorContext(expense.journeyId)) || !current()) return;
       if (receipt.mimeType === "application/pdf") previewReceiptDraftPdf(uri);
       else {
         setReceipts((current) =>
@@ -430,6 +461,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
         setPreviewId(receipt.id);
       }
     } catch (error) {
+      if (!current()) return;
       setAttachmentMessage(
         error instanceof Error ? error.message : t("expense.attachmentFailed"),
       );

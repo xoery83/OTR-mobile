@@ -2009,7 +2009,7 @@ async function loadEntry(
   suggestedTitle?: string,
 ) {
   const expenseRepository = await getDefaultLedgerExpenseRepository();
-  const existing = expenseId ? await expenseRepository.getExpense(expenseId) : null;
+  const existing = expenseId ? await expenseRepository.getVisibleExpense(expenseId) : null;
   if (expenseId && !existing) throw new Error(t("extra.copy9"));
   if (existing?.status === "DELETED") throw new Error(t("extra.copy10"));
   const id = existing?.journeyId ?? journeyId;

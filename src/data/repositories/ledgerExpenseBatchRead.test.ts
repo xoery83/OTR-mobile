@@ -15,6 +15,7 @@ it("hydrates 2001 Expenses with five scoped reads, preserving all child data and
       (user_id, journey_id, member_id, role, capabilities_json, updated_at)
       VALUES ('user', 'journey', 'a', 'owner', '{}', '2026-09-29');`);
     let reads = 0;
+    let revokeDuringHydration = false;
     const database: LedgerExpenseDatabase = {
       async withTransactionAsync(task) {
         await task();
@@ -24,6 +25,10 @@ it("hydrates 2001 Expenses with five scoped reads, preserving all child data and
       },
       async getAllAsync<T>(sql: string, ...params: unknown[]) {
         reads++;
+        if (revokeDuringHydration && sql.includes("FROM ledger_expense_participants")) {
+          revokeDuringHydration = false;
+          sqlite.exec("INSERT INTO trip_core_scopes VALUES ('other','journey',1,7,1)");
+        }
         return sqlite.prepare(sql).all(...(params as never[])) as T[];
       },
       async getFirstAsync<T>(sql: string, ...params: unknown[]) {
@@ -137,6 +142,33 @@ it("hydrates 2001 Expenses with five scoped reads, preserving all child data and
         expenseBatchRead: { expenses: rows.length, reads: 5, elapsedMs },
       }),
     );
+
+    sqlite.exec(`
+      INSERT INTO ledger_actor_context
+        (user_id, journey_id, member_id, role, capabilities_json, updated_at)
+        VALUES ('other', 'journey', 'b', 'group_member', '{}', '2026-09-29');
+      INSERT INTO trip_core_scopes VALUES ('user', 'journey', 1, 7, 1);
+    `);
+    sqlite.prepare("UPDATE ledger_expenses SET sync_status='SYNCED' WHERE id=?").run(source.id);
+    const historyBefore = sqlite.prepare(
+      "SELECT count(*) AS count FROM ledger_expense_splits WHERE expense_id=?",
+    ).get(source.id);
+    reads = 0;
+    expect(await repository.getVisibleExpense(source.id)).toBeNull();
+    expect(await repository.listExpensesForJourney("journey", true)).toEqual([]);
+    expect(reads).toBe(2);
+    expect(await repository.getExpense(source.id)).toMatchObject({ id: source.id });
+    const other = createLedgerExpenseRepository(database, async () => "other");
+    expect(await other.getVisibleExpense(source.id)).toMatchObject({
+      id: source.id,
+      participants: original?.participants,
+      splits: original?.splits,
+    });
+    revokeDuringHydration = true;
+    expect(await other.getVisibleExpense(source.id)).toBeNull();
+    expect(sqlite.prepare(
+      "SELECT count(*) AS count FROM ledger_expense_splits WHERE expense_id=?",
+    ).get(source.id)).toEqual(historyBefore);
   } finally {
     sqlite.close();
   }

@@ -55,7 +55,7 @@ export function SettlementAdjustmentScreen() {
       (current?.inputs ?? []).map(async (input) => {
         const expense = await (
           await getDefaultLedgerExpenseRepository()
-        ).getExpense(input.expenseId);
+        ).getVisibleExpense(input.expenseId);
         return [input.expenseId, expense?.title ?? ""] as const;
       }),
     ).then((items) => {
