@@ -32,6 +32,7 @@ import { createUniversalCaptureConsumer } from "@/data/operations/universalCaptu
 export function useUniversalCapture(
   model: CaptureJobReadModel,
   isCurrent: () => boolean,
+  historical = false,
 ) {
   const localFirstEnabled = isDevSyncTransport();
   const [localFirst, setLocalFirst] = useState<UniversalV3ExecutionStatus | null>(null);
@@ -45,11 +46,13 @@ export function useUniversalCapture(
   const [photoReviewRequired, setPhotoReviewRequired] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [canStart, setCanStart] = useState(true);
+  const [canResumeUnstarted, setCanResumeUnstarted] = useState(false);
   const [queued, setQueued] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const [reading, setReading] = useState(false);
   const deferredStart = useRef(false),
     executing = useRef(false);
+  const resumeEligible = useRef(false);
   const generation = useRef(getAccountGeneration());
   const alive = useRef(true),
     running = useRef(false);
@@ -86,6 +89,7 @@ export function useUniversalCapture(
         transport: UniversalCaptureBackend;
         accountId(): Promise<string>;
         hasSubmission: boolean;
+        unstartedSubmission: boolean;
       }
     | false
     | null
@@ -135,8 +139,10 @@ export function useUniversalCapture(
     }
   }
 
-  async function run(execute: boolean) {
+  async function run(execute: boolean, resumeUnstarted = false) {
     if (!current() || (execute && !model.batch.context?.tripPrior?.id)) return;
+    if (resumeUnstarted && (!historical || !localFirstEnabled || !resumeEligible.current ||
+        running.current || !localFirstTransport.current)) return;
     if (execute && (retainedLegacy.current ||
       (!localFirstEnabled && localFirstTransport.current !== false))) return;
     if (running.current) {
@@ -157,6 +163,10 @@ export function useUniversalCapture(
     setReading(!execute);
     running.current = true;
     setBusy(true);
+    if (historical) {
+      resumeEligible.current = false;
+      setCanResumeUnstarted(false);
+    }
     if (execute) setPhotoReviewRequired(false);
     setAttempted(true);
     try {
@@ -170,7 +180,7 @@ export function useUniversalCapture(
         (execute || !consumer.current?.taskObserved)
       ) {
         const analysis = model.batch.batchId;
-        if (!localFirstTransport.current) {
+        if (resumeUnstarted || !localFirstTransport.current) {
           const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
           if (!baseUrl) throw Error("UNIVERSAL_BACKEND_UNAVAILABLE");
           if (!controller.current || controller.current.signal.aborted)
@@ -197,6 +207,18 @@ export function useUniversalCapture(
           if (!current()) return;
           originalTask.current ??= pinned?.analysisTask;
           let legacyTaskObserved = consumer.current?.taskObserved === true;
+          const unstartedSubmission = pinned?.analysisOwner === "LOCAL_FIRST" &&
+            !pinned.confirmed && !originalTask.current && !taskWriteUnconfirmed.current &&
+            !legacyTaskObserved && localFirstEnabled && capability.localFirst && !capability.existing;
+          if (resumeUnstarted && !unstartedSubmission) {
+            const state = await transport.readLocalFirstExecution(context, analysis);
+            if (!current() || !matchesRetainedUniversalV3Task(originalTask.current, state)) return;
+            await rememberOriginalTask(state, !!pinned);
+            if (!current()) return;
+            localFirstState.current = state;
+            setLocalFirst(state);
+            return;
+          }
           if (!legacyTaskObserved && !capability.existing && !originalTask.current && !taskWriteUnconfirmed.current) {
             if (pinned?.analysisOwner === "LOCAL_FIRST") {
               if (!localFirstEnabled || !capability.localFirst) {
@@ -230,7 +252,7 @@ export function useUniversalCapture(
             legacyMode = "resumeExisting";
           if (legacyMode === "start")
             localFirstTransport.current = selected
-              ? { context, transport, accountId, hasSubmission: !!pinned }
+              ? { context, transport, accountId, hasSubmission: !!pinned, unstartedSubmission }
               : false;
           setAnalysisPath(
             selected ? "LOCAL_FIRST"
@@ -254,6 +276,32 @@ export function useUniversalCapture(
             await rememberOriginalTask(state, v3.hasSubmission);
             return state;
           };
+          const noHostedIntake = async () => {
+            // A pre-attempt status can still describe retained intake. Require both original stores to report absence.
+            try {
+              await v3.transport.readLocalFirst(v3.context, model.batch.batchId);
+              return false;
+            } catch (error) {
+              if (!isCaptureRequestError(error) || error.status !== 404 ||
+                  error.code !== "UNIVERSAL_V3_INTAKE_UNAVAILABLE") throw error;
+            }
+            if (!current()) return false;
+            try {
+              await v3.transport.context(v3.context, model.batch.batchId);
+              return false;
+            } catch (error) {
+              if (!isCaptureRequestError(error) || error.status !== 404 ||
+                  error.code !== "TASK_NOT_FOUND") throw error;
+            }
+            return current();
+          };
+          if (resumeUnstarted) {
+            const proof = await readOriginal();
+            if (!current()) return;
+            localFirstState.current = proof;
+            setLocalFirst(proof);
+            if (proof?.state !== "NEEDS_ACTION" || proof.taskId || !(await noHostedIntake()) || !current()) return;
+          }
           let stageFailure: ApiClientError | undefined;
           let stage = localFirstState.current?.state;
           if (execute && (originalTask.current || taskWriteUnconfirmed.current) &&
@@ -300,6 +348,12 @@ export function useUniversalCapture(
           if (!current()) return;
           localFirstState.current = state;
           setLocalFirst(state);
+          if (historical && !execute && v3.unstartedSubmission &&
+              state?.state === "NEEDS_ACTION" && !state.taskId && !originalTask.current &&
+              !taskWriteUnconfirmed.current && await noHostedIntake() && current()) {
+            resumeEligible.current = true;
+            setCanResumeUnstarted(true);
+          }
           if (
             stageFailure &&
             (state === null || state.state === "WAITING_INPUT" || state.state === "NEEDS_ACTION")
@@ -566,7 +620,7 @@ export function useUniversalCapture(
       void run(false);
     // One read on reopen; only explicit Start may prepare or dispatch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.assignedTripId]);
+  }, [model.assignedTripId, historical]);
   useEffect(() => {
     if (!model.allInputsAccepted || !(model.batch.context.tripPrior?.id ?? model.assignedTripId)) return;
     const pending = () => {
@@ -629,6 +683,8 @@ export function useUniversalCapture(
     attempted,
     canStart: analysisPath !== "LEGACY_ORIGINAL" && canStart && !!model.batch.context?.tripPrior?.id &&
       (localFirstEnabled || analysisPath === "LEGACY_START"),
+    canResumeUnstarted: canResumeUnstarted && !busy && !unavailable && !!model.batch.context?.tripPrior?.id,
+    resumeUnstarted: () => run(true, true),
     canStartDuringRead:
       analysisPath !== "LEGACY_ORIGINAL" && !!model.batch.context?.tripPrior?.id && busy && reading && !startPending &&
       (localFirstEnabled || analysisPath === "LEGACY_START"),
