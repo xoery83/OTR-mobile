@@ -7,12 +7,12 @@ import { AppIcon } from "./AppIcon";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { UiText } from "@/ui/controls";
-import type { createSheetDrag } from "./sheetDrag";
+
+export const sheetIndicatorHeight = 22;
 
 export function SheetHeader({
   title,
   titleContent,
-  indicatorDrag,
   leftLabel,
   category = "legacy",
   onLeft,
@@ -26,7 +26,6 @@ export function SheetHeader({
 }: {
   title: string;
   titleContent?: ReactNode;
-  indicatorDrag?: ReturnType<typeof createSheetDrag>;
   category?: "legacy" | "action" | "composer" | "form" | "picker";
   leftLabel?: string;
   onLeft: () => void;
@@ -77,7 +76,7 @@ export function SheetHeader({
     >
       <View
         onTouchEnd={(event) => {
-          if (!indicatorDrag && !leftDisabled && event.nativeEvent.pageY - touchY.current > 80) onLeft();
+          if (!leftDisabled && event.nativeEvent.pageY - touchY.current > 80) onLeft();
         }}
         onTouchStart={(event) => {
           touchY.current = event.nativeEvent.pageY;
@@ -88,7 +87,6 @@ export function SheetHeader({
             accessible={false}
             accessibilityElementsHidden
             style={styles.indicatorSpace}
-            {...indicatorDrag}
           >
             <View style={styles.indicator} />
           </View>
@@ -193,7 +191,7 @@ const createStyles = (colors: UiColors) =>
     largeHeader: { alignItems: "stretch", flexDirection: "column" },
     standardHeader: { minHeight: 50, paddingHorizontal: 20, paddingVertical: 0 },
     standardSide: { width: 80 },
-    indicatorSpace: { height: 22, alignItems: "center", paddingTop: 8 },
+    indicatorSpace: { height: sheetIndicatorHeight, alignItems: "center", paddingTop: 8 },
     indicator: {
       width: 36,
       height: 5,

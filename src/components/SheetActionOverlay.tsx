@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { Modal, useWindowDimensions } from "react-native";
+import { Modal, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { SheetHeader } from "./SheetHeader";
-import { SheetHost, useSheetMotion, useShortSheetBodyDrag } from "./SheetHost";
+import { SheetHeader, sheetIndicatorHeight } from "./SheetHeader";
+import { SheetHost, useSheetMotion } from "./SheetHost";
 import { SheetScrollView } from "./SheetScrollView";
 import { visual } from "@/ui/visual";
 
@@ -19,49 +19,63 @@ export function SheetActionOverlay({
   onClose, compact = false, fitContent = false, ...props
 }: Props & { compact?: boolean; fitContent?: boolean }) {
   const { height } = useWindowDimensions();
-  const [measuredHeight, setMeasuredHeight] = useState<number>();
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState<number>();
+  const [measuredBodyHeight, setMeasuredBodyHeight] = useState<number>();
+  const measuredHeight = measuredHeaderHeight === undefined || measuredBodyHeight === undefined
+    ? undefined
+    : Math.ceil(measuredHeaderHeight + measuredBodyHeight);
   return (
     <Modal visible transparent onRequestClose={() => { if (!props.busy) onClose(); }}>
       <SafeAreaProvider style={{ flex: 1 }}>
         <SheetHost
           height={fitContent ? { mode: "content", measuredHeight, fitToContent: true }
             : compact ? { mode: "content", measuredHeight: height * 0.60 } : { mode: "immersive" }}
-          headerHeight={0}
+          headerHeight={fitContent && !props.busy ? sheetIndicatorHeight : 0}
           confirmClose={() => !props.busy}
           onClose={() => { onClose(); return true; }}
         >
-          <ActionPanel {...props} onHeight={fitContent ? setMeasuredHeight : undefined} />
+          <ActionPanel
+            {...props}
+            onHeaderHeight={fitContent ? setMeasuredHeaderHeight : undefined}
+            onBodyHeight={fitContent ? setMeasuredBodyHeight : undefined}
+          />
         </SheetHost>
       </SafeAreaProvider>
     </Modal>
   );
 }
 
-function ActionPanel({ title, titleContent, action, busy, children, onHeight }: Omit<Props, "onClose"> & {
-  onHeight?(height: number): void;
+function ActionPanel({ title, titleContent, action, busy, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
+  onHeaderHeight?(height: number): void;
+  onBodyHeight?(height: number): void;
 }) {
   const { requestClose } = useSheetMotion();
-  const indicatorDrag = useShortSheetBodyDrag();
   const header = (
-    <SheetHeader category={action ? "form" : onHeight ? "action" : "picker"}
-      title={title} titleContent={titleContent} indicatorDrag={onHeight && !busy ? indicatorDrag : undefined} safeTop={false} onLeft={requestClose} leftDisabled={busy}
+    <SheetHeader category={action ? "form" : onHeaderHeight ? "action" : "picker"}
+      title={title} titleContent={titleContent} safeTop={false} onLeft={requestClose} leftDisabled={busy}
       rightLabel={action?.label} rightDisabled={action?.disabled} onRight={action?.onPress} />
   );
   return (
     <>
-      {!onHeight ? header : null}
+      {onHeaderHeight ? (
+        <View
+          onLayout={({ nativeEvent }) => onHeaderHeight(nativeEvent.layout.height)}
+          style={{ alignSelf: "center", width: "100%", maxWidth: 680, paddingHorizontal: visual.space.page }}
+        >
+          {header}
+        </View>
+      ) : header}
       <SheetScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        dismissFromBody={!onHeight}
-        onContentSizeChange={onHeight ? (_width, measured) => { if (measured > 0) onHeight(Math.ceil(measured)); } : undefined}
+        dismissFromBody={!onBodyHeight}
+        onContentSizeChange={onBodyHeight ? (_width, measured) => onBodyHeight(measured) : undefined}
         contentContainerStyle={{
           alignSelf: "center", width: "100%", maxWidth: 680,
-          ...(onHeight ? { paddingHorizontal: visual.space.page, paddingBottom: visual.space.card }
+          ...(onBodyHeight ? { paddingHorizontal: visual.space.page, paddingBottom: visual.space.card }
             : { padding: visual.space.page, gap: visual.space.card }),
         }}
       >
-        {onHeight ? header : null}
         {children}
       </SheetScrollView>
     </>

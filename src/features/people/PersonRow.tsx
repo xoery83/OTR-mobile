@@ -39,7 +39,7 @@ export function PersonIdentity({ person, wrap = false }: { person: PersonPresent
           : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
       </View>
       <View style={styles.identity}>
-        <UiText style={styles.name} numberOfLines={wrap ? undefined : 1}>{name}</UiText>
+        <UiText style={styles.name} numberOfLines={wrap ? 2 : 1} accessibilityLabel={wrap ? name : undefined}>{name}</UiText>
         <PersonStatus person={person} />
       </View>
     </>
