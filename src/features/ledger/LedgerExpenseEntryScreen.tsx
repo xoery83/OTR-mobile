@@ -84,7 +84,7 @@ import type {
 import { createLocalId, createUuid } from "@/domain/localId";
 import { MAX_EXPENSE_ATTACHMENTS } from "@/domain/ledger/attachments";
 import { createReceiptOcrProvider } from "@/native/receiptOcr";
-import { previewReceiptDraftPdf } from "@/native/receiptDraftPreview";
+import { previewReceiptDraftPdf, previewSavedLedgerReceiptPdf } from "@/native/receiptDraftPreview";
 import {
   confirmSettlementCorrection,
   previewSettlementCorrection,
@@ -215,6 +215,11 @@ export function LedgerExpenseEntryScreen() {
   const [existingReceipts, setExistingReceipts] = useState<ReceiptAsset[]>([]);
   const [removedReceiptIds, setRemovedReceiptIds] = useState<string[]>([]);
   const [savedPreviewId, setSavedPreviewId] = useState<string | null>(null);
+  const closeSavedReceiptPdf = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => {
+    closeSavedReceiptPdf.current?.();
+    closeSavedReceiptPdf.current = undefined;
+  }, [generation, params.expenseId, params.journeyId]);
   const [savedPreviewUris, setSavedPreviewUris] = useState<Record<string, string>>({});
   const [ocrState, setOcrState] = useState(idleExpenseReceiptOcr);
   const [ocrSession] = useState(() =>
@@ -1313,15 +1318,25 @@ export function LedgerExpenseEntryScreen() {
     ...receiptDrafts.filter((item) => item.mimeType.startsWith("image/")),
   ];
   const previewExisting = async (receipt: ReceiptAsset) => {
+    const journeyId = context?.journeyId;
+    const current = () => mountedRef.current && navigation.isFocused() &&
+      generation === getAccountGeneration();
+    if (!journeyId || receipt.journeyId !== journeyId || !current()) return;
     try {
       const uri = await resolveReceiptAssetUri(receipt);
-      if (receipt.mimeType === "application/pdf") previewReceiptDraftPdf(uri);
-      else {
+      if (!current()) return;
+      const reports = await getDefaultLedgerReportingRepository();
+      if (!(await reports.getActorContext(journeyId)) || !current()) return;
+      if (receipt.mimeType === "application/pdf") {
+        closeSavedReceiptPdf.current?.();
+        closeSavedReceiptPdf.current = previewSavedLedgerReceiptPdf(uri, journeyId, generation);
+      } else {
         setSavedPreviewUris((current) => ({ ...current, [receipt.id]: uri }));
         setSavedPreviewId(receipt.id);
         setPreviewDraft(null);
       }
     } catch (cause) {
+      if (!current()) return;
       setError(
         cause instanceof Error ? cause.message : t("ui.attachmentCouldNotBeOpened"),
       );
