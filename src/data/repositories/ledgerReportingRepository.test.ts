@@ -22,6 +22,8 @@ import {
 function database() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
+    CREATE TABLE trip_core_scopes (account_id TEXT, trip_id TEXT, revoked INTEGER,
+      PRIMARY KEY(account_id, trip_id));
     CREATE TABLE ledger_journeys (journey_id TEXT PRIMARY KEY, title TEXT, start_date TEXT,
       end_date TEXT, settlement_currency TEXT, settlement_scale INTEGER);
     CREATE TABLE ledger_members (id TEXT PRIMARY KEY, journey_id TEXT, display_name TEXT);
@@ -463,6 +465,31 @@ describe("Ledger reporting repository", () => {
     sqlite.close();
   });
   const activeUser = async () => "user-a";
+
+  it("honors a known Trip revocation despite retained Ledger context and summaries", async () => {
+    const { adapter, sqlite } = database();
+    insertFixture(sqlite);
+    sqlite.exec(`
+      INSERT INTO ledger_actor_context VALUES ('user-b', 'journey', 'b');
+      INSERT INTO ledger_my_journey_summaries VALUES
+        ('user-a', 'journey', 'YEAR', 'Europe', NULL, NULL, 'NZD', 2, 0, 0, 0, 0, 0, 'now'),
+        ('user-a', 'summary-only', 'YEAR', 'Other journey', NULL, NULL, 'NZD', 2, 0, 0, 0, 0, 0, 'now');
+    `);
+    const reports = createLedgerReportingRepository(adapter, activeUser);
+    expect((await reports.listJourneys()).map((row) => row.journeyId)).toContain("journey");
+    sqlite.exec("INSERT INTO trip_core_scopes VALUES ('user-a','journey',1), ('user-a','summary-only',1)");
+    expect(await reports.listJourneys()).toEqual([]);
+    expect(await reports.getActorMemberId("journey")).toBeNull();
+    await expect(reports.selectJourney("journey")).rejects.toThrow("Journey is not available");
+    await expect(reports.selectJourney("summary-only")).rejects.toThrow("Journey is not available");
+    expect(await reports.listExpenses({ journeyId: "journey", memberId: "a", scope: "GROUP" }, 10)).toEqual([]);
+    expect(await reports.listFilterOptions("journey")).toEqual({ categories: [], currencies: [], members: [] });
+    const other = createLedgerReportingRepository(adapter, async () => "user-b");
+    expect(await other.listJourneys()).toMatchObject([{ journeyId: "journey", hasActor: true }]);
+    expect(await other.getActorMemberId("journey")).toEqual({ memberId: "b" });
+    expect(sqlite.prepare("SELECT count(*) AS rows FROM ledger_expenses").get()).toEqual({ rows: 3 });
+    sqlite.close();
+  });
 
   it("persists UI preferences without resetting them when the Journey changes", async () => {
     const { adapter, sqlite } = database();

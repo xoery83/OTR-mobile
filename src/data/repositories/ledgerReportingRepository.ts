@@ -100,6 +100,11 @@ const currentLeafSql = (alias = "e") => `NOT EXISTS (
     AND settlement.correction_source_expense_id IN (${alias}.id, ${alias}.server_id)
 )`;
 
+const hasNoCoreRevocation = (account: string, journey: string) => `NOT EXISTS (
+  SELECT 1 FROM trip_core_scopes core
+  WHERE core.account_id = ${account} AND core.trip_id = ${journey} AND core.revoked = 1
+)`;
+
 function escapeLike(value: string) {
   return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 }
@@ -109,7 +114,8 @@ function where(query: LedgerReportQuery, userId: string, alias = "e") {
     `${alias}.journey_id = ?`,
     `(${alias}.sync_status = 'SYNCED' OR ${alias}.local_owner_user_id = ?)`,
     `EXISTS (SELECT 1 FROM ledger_actor_context actor
-      WHERE actor.user_id = ? AND actor.journey_id = ${alias}.journey_id)`,
+      WHERE actor.user_id = ? AND actor.journey_id = ${alias}.journey_id
+        AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})`,
     currentLeafSql(alias),
   ];
   const params: SQLite.SQLiteBindValue[] = [query.journeyId, userId, userId];
@@ -273,7 +279,8 @@ export function createLedgerReportingRepository(
             LEFT JOIN split_data s ON s.expense_id = e.id
             LEFT JOIN open_conflicts c ON c.expense_id = e.id) AS expensesJson
          FROM ledger_journeys j WHERE j.journey_id = ? AND EXISTS (
-           SELECT 1 FROM ledger_actor_context actor WHERE actor.user_id = ? AND actor.journey_id = j.journey_id)`,
+           SELECT 1 FROM ledger_actor_context actor WHERE actor.user_id = ? AND actor.journey_id = j.journey_id
+             AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})`,
         journeyId,
         ...filtered.params,
         ...base.params,
@@ -322,7 +329,10 @@ export function createLedgerReportingRepository(
                ORDER BY CASE s2.period_key WHEN 'YEAR' THEN 0 WHEN 'ALL' THEN 1 ELSE 2 END
                LIMIT 1
              )
-         ) source ORDER BY COALESCE(startDate, endDate, '') DESC, title`,
+         ) source
+         WHERE ${hasNoCoreRevocation("?", "source.journeyId")}
+         ORDER BY COALESCE(startDate, endDate, '') DESC, title`,
+        userId,
         userId,
         userId,
         userId,
@@ -334,8 +344,9 @@ export function createLedgerReportingRepository(
     async getActorMemberId(journeyId: string) {
       const userId = await getActiveUserId();
       return database.getFirstAsync<{ memberId: string | null }>(
-        `SELECT member_id AS memberId FROM ledger_actor_context
-         WHERE user_id = ? AND journey_id = ?`,
+        `SELECT actor.member_id AS memberId FROM ledger_actor_context actor
+         WHERE actor.user_id = ? AND actor.journey_id = ?
+           AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")}`,
         userId,
         journeyId,
       );
@@ -353,7 +364,8 @@ export function createLedgerReportingRepository(
          FROM ledger_actor_context actor
          LEFT JOIN ledger_members member
            ON member.id = actor.member_id AND member.journey_id = actor.journey_id
-         WHERE actor.user_id = ? AND actor.journey_id = ?`,
+         WHERE actor.user_id = ? AND actor.journey_id = ?
+           AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")}`,
         userId,
         journeyId,
       );
@@ -366,7 +378,8 @@ export function createLedgerReportingRepository(
           `SELECT DISTINCT category AS value FROM ledger_expenses
            WHERE journey_id = ? AND (sync_status = 'SYNCED' OR local_owner_user_id = ?)
              AND EXISTS (SELECT 1 FROM ledger_actor_context actor
-               WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id)
+               WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id
+                 AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})
            ORDER BY value`,
           journeyId,
           userId,
@@ -376,7 +389,8 @@ export function createLedgerReportingRepository(
           `SELECT DISTINCT original_currency AS value FROM ledger_expenses
            WHERE journey_id = ? AND (sync_status = 'SYNCED' OR local_owner_user_id = ?)
              AND EXISTS (SELECT 1 FROM ledger_actor_context actor
-               WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id)
+               WHERE actor.user_id = ? AND actor.journey_id = ledger_expenses.journey_id
+                 AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})
            ORDER BY value`,
           journeyId,
           userId,
@@ -386,7 +400,8 @@ export function createLedgerReportingRepository(
           `SELECT id, display_name AS label FROM ledger_members
            WHERE journey_id = ? AND EXISTS (
              SELECT 1 FROM ledger_actor_context actor
-             WHERE actor.user_id = ? AND actor.journey_id = ledger_members.journey_id)
+             WHERE actor.user_id = ? AND actor.journey_id = ledger_members.journey_id
+               AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")})
            ORDER BY label`,
           journeyId,
           userId,
@@ -467,8 +482,14 @@ export function createLedgerReportingRepository(
           if (
             journeyId &&
             !(await database.getFirstAsync(
-              `SELECT 1 FROM ledger_actor_context WHERE user_id = ? AND journey_id = ?
-         UNION ALL SELECT 1 FROM ledger_my_journey_summaries WHERE user_id = ? AND journey_id = ? LIMIT 1`,
+              `SELECT 1 FROM ledger_actor_context actor
+               WHERE actor.user_id = ? AND actor.journey_id = ?
+                 AND ${hasNoCoreRevocation("actor.user_id", "actor.journey_id")}
+               UNION ALL
+               SELECT 1 FROM ledger_my_journey_summaries summary
+               WHERE summary.user_id = ? AND summary.journey_id = ?
+                 AND ${hasNoCoreRevocation("summary.user_id", "summary.journey_id")}
+               LIMIT 1`,
               userId,
               journeyId,
               userId,
