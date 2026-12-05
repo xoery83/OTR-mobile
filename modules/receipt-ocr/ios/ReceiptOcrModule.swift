@@ -11,8 +11,7 @@ public class ReceiptOcrModule: Module {
   private let lock = NSLock()
   private var running: [String: VNRecognizeTextRequest] = [:]
   private var cancelled: Set<String> = []
-  private var scopedDraftToken: String?
-  private weak var scopedDraftNavigation: UINavigationController?
+  private var scopedDraft: (token: String, window: UIWindow, sourceWindow: UIWindow)?
   private var importPreview: (token: String, controller: ImportOriginalPreviewController)?
   private var cancelledImportPreviews: Set<String> = []
 
@@ -163,13 +162,18 @@ public class ReceiptOcrModule: Module {
 
     Function("closeScopedDraft") { (token: String) in
       DispatchQueue.main.async {
-        guard self.scopedDraftToken == token else { return }
-        self.scopedDraftToken = nil
-        let navigation = self.scopedDraftNavigation
-        self.scopedDraftNavigation = nil
-        navigation?.viewIfLoaded?.isHidden = true
-        navigation?.dismiss(animated: false)
+        self.closeScopedDraft(token)
       }
+    }
+  }
+
+  private func closeScopedDraft(_ token: String) {
+    guard let preview = scopedDraft, preview.token == token else { return }
+    scopedDraft = nil
+    let restoreKeyWindow = preview.window.isKeyWindow
+    preview.window.isHidden = true
+    if restoreKeyWindow, !preview.sourceWindow.isHidden {
+      preview.sourceWindow.makeKey()
     }
   }
 
@@ -189,23 +193,26 @@ public class ReceiptOcrModule: Module {
     else { return false }
     // Both bridge functions enqueue on the same queue, including an immediate close.
     DispatchQueue.main.async {
+      if let active = self.scopedDraft { self.closeScopedDraft(active.token) }
       guard let window = UIApplication.shared.connectedScenes
         .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
         let root = window.rootViewController
       else { return }
-      if token != nil && self.scopedDraftNavigation?.presentingViewController != nil { return }
-      let navigation = UINavigationController(rootViewController: DraftPreviewController(file: file))
       if let token {
-        self.scopedDraftToken = token
-        self.scopedDraftNavigation = navigation
+        guard let scene = window.windowScene else { return }
+        let previewWindow = UIWindow(windowScene: scene)
+        previewWindow.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
+        previewWindow.overrideUserInterfaceStyle = window.overrideUserInterfaceStyle
+        let preview = DraftPreviewController(file: file) { [weak self] in self?.closeScopedDraft(token) }
+        previewWindow.rootViewController = UINavigationController(rootViewController: preview)
+        // Keep Quick Look outside the route stack so dismissal cannot interrupt its modal transition.
+        self.scopedDraft = (token, previewWindow, window)
+        previewWindow.makeKeyAndVisible()
+        return
       }
       var presenter = root
       while let presented = presenter.presentedViewController { presenter = presented }
-      presenter.present(navigation, animated: true) { [weak self, weak navigation] in
-        guard let token, let navigation, self?.scopedDraftToken != token else { return }
-        navigation.viewIfLoaded?.isHidden = true
-        navigation.dismiss(animated: false)
-      }
+      presenter.present(UINavigationController(rootViewController: DraftPreviewController(file: file)), animated: true)
     }
     return true
   }
@@ -323,9 +330,11 @@ private final class DraftPreviewSource: NSObject, QLPreviewControllerDataSource 
 
 private final class DraftPreviewController: QLPreviewController {
   private let source: DraftPreviewSource
+  private let onClose: (() -> Void)?
 
-  init(file: URL) {
+  init(file: URL, onClose: (() -> Void)? = nil) {
     source = DraftPreviewSource(file)
+    self.onClose = onClose
     super.init(nibName: nil, bundle: nil)
     dataSource = source
   }
@@ -338,7 +347,8 @@ private final class DraftPreviewController: QLPreviewController {
   }
 
   @objc private func closePreview() {
-    navigationController?.dismiss(animated: true)
+    if let onClose { onClose() }
+    else { navigationController?.dismiss(animated: true) }
   }
 }
 
