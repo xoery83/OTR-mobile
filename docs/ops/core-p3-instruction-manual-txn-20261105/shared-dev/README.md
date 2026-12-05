@@ -11,3 +11,16 @@ The existing Native queue keeps the typed instruction target and original operat
 - Remaining L3. The release requires the existing Shared DEV Writer procedure. Install the compatible backend artifact before advertising the pair in SQL. Read the independent postimages, then verify the ordinary signed-in Core path on the existing iPad. The local original operation must resume once, produce one original APPLIED receipt, and reopen after cold launch. Retain the original if the server is unavailable or returns a nonterminal outcome.
 
 Use the [existing release runbook](../../DEV_BACKEND_RUNBOOK.md). Routine postimage MD5s are `d964ec91656d0083a1a3235da99079ed` for the row guard, `efaafbe55519e5dba3bd682715163f2d` for the P3 helper and `6af8f0d7b3bc53e59d6f6badf97c53e2` for capabilities. The inverse is eligible only with the existing Writer barrier and no durable instruction history.
+
+## P3 read revision publication follow-up
+
+The original iPad P3 command reached the existing service. Its parent, entry
+and receipt statements passed, then the Trip read-revision upsert rolled back
+with SQLSTATE 42501. The retained operation and the parent were unmodified.
+The live `trip_core_finite_read_state_guard` still admitted ordinary stay
+details, but lacked append and correction. Apply `install-read-state.sql`
+after the first transaction. It allows the existing monotonic read revision
+only with the same qualified P3 instruction and exact APPLIED original
+receipt already inserted in the transaction. Trip ID, epoch and access
+revision are preserved. Before P3 writes, the scoped inverse restores only
+that trigger routine. The postimage MD5 is `042dbe1a9b3786d125f5ab61629d8359`.
