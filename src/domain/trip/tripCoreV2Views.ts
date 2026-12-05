@@ -109,7 +109,7 @@ export function projectCoreItem(
     };
   };
   const schedule: {
-    shape: string;
+    shape: unknown;
     origin?: ReturnType<typeof endpoint>;
     destination?: ReturnType<typeof endpoint>;
     start?: CoreBoundaryView;
