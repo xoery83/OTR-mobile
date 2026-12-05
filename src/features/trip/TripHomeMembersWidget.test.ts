@@ -1,4 +1,4 @@
-import { createElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -26,6 +26,7 @@ vi.mock("react", async importOriginal => ({
   ...(await importOriginal<typeof import("react")>()),
   useRef: (value: unknown) => state.hooks[state.cursor++] ??= { current: value },
   useCallback: (fn: unknown) => fn,
+  useMemo: (make: () => unknown) => make(),
   useState: (value: unknown) => {
     const i = state.cursor++;
     if (!(i in state.hooks)) state.hooks[i] = value;
@@ -49,6 +50,9 @@ vi.mock("react-native", () => ({
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => state.exit }) }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
+vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
+  useOutgoingPersonInvitations: () => ({ invites: undefined, cancellation: undefined, refresh: vi.fn() }),
+}));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
 vi.mock("@/data/auth/accountGeneration", () => ({
@@ -197,4 +201,37 @@ it("promotes only exact previously verified reviews and drops expiry, resolution
   const retired = render({ ...input, setupReady: false });
   expect(retired.widget).toBeNull();
   expect(retired.html).not.toContain("Other0");
+});
+
+
+it("mounts selected Person actions in the route overlay and closes only those actions", () => {
+  const onClose = vi.fn();
+  const input = props();
+  const invocation = tripMembersInvocations.stage({
+    visible: true, tripId: "t", members: input.setup.members, onClose,
+    onInvitePerson: vi.fn(), memberManagement: true,
+  });
+  state.invocation = invocation;
+  const draw = () => {
+    state.cursor = 0;
+    return TripMembersSheetIndex().props;
+  };
+  try {
+    const before = draw();
+    expect(before.overlay).toBeUndefined();
+    const row = Children.toArray(before.children).find(node => isValidElement(node) && node.type === "TripMembersRoster");
+    if (!isValidElement<{ onSelect(person: (typeof input.setup.members.people)[number]): void }>(row))
+      throw new Error("Missing roster");
+    const person = input.setup.members.people.find(item => item.personId === "unlinked0")!;
+    row.props.onSelect(person);
+    const during = draw();
+    expect(during.overlay.props.person).toMatchObject({ personId: person.personId });
+    expect(Children.toArray(during.children).some(node =>
+      isValidElement(node) && node.type === "TripMemberManagement")).toBe(false);
+    during.overlay.props.onClose();
+    expect(draw().overlay).toBeUndefined();
+    expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    tripMembersInvocations.release(invocation);
+  }
 });

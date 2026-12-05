@@ -76,29 +76,33 @@ export default function TripMembersSheetIndex() {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
   }, [invocation]);
 
+  // A nested modal must be a sibling of the roster scroll surface so its drag stays local.
+  const management = entry?.tripId && (entry.memberManagement || managedPerson) ? (
+    <TripMemberManagement key={JSON.stringify([invocation, managedPerson?.personId])}
+      tripId={entry.tripId} person={managedPerson} isCurrent={current}
+      canManageLinkedMembers={people?.canManageLinkedMembers}
+      canEditUnlinked={people?.canManageTravelers}
+      onPeopleChanged={() => read()?.onPeopleChanged?.()}
+      outgoing={managedPerson ? pendingByPerson.get(managedPerson.personId) : undefined}
+      cancellation={managedPerson && outgoing.cancellation?.personId === managedPerson.personId ? outgoing.cancellation : undefined}
+      refreshInvitations={outgoing.refresh}
+      onInvite={managedPerson && canInvite(managedPerson) ? () => invite(managedPerson.personId) : undefined}
+      onClose={() => setManaged(null)} />
+  ) : null;
+
   return (
-    <SheetRoutePanel title={t("people.title")} action={entry?.onAddTraveler && entry.members?.state === "AVAILABLE" ? {
-      label: t("people.addTraveler"),
-      // ui-foundation-exception: string -- Native SF Symbol for the Add Traveler action.
-      icon: "plus",
-      onPress: () => {
-        const latest = read();
-        if (!navigation.isFocused() || isExitPending() || !latest?.onAddTraveler || latest.members?.state !== "AVAILABLE") return;
-        router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
-      },
-    } : undefined}>
-      {entry?.tripId && (entry.memberManagement || managedPerson) ? (
-        <TripMemberManagement key={JSON.stringify([invocation, managedPerson?.personId])}
-          tripId={entry.tripId} person={managedPerson} isCurrent={current}
-          canManageLinkedMembers={people?.canManageLinkedMembers}
-          canEditUnlinked={people?.canManageTravelers}
-          onPeopleChanged={() => read()?.onPeopleChanged?.()}
-          outgoing={managedPerson ? pendingByPerson.get(managedPerson.personId) : undefined}
-          cancellation={managedPerson && outgoing.cancellation?.personId === managedPerson.personId ? outgoing.cancellation : undefined}
-          refreshInvitations={outgoing.refresh}
-          onInvite={managedPerson && canInvite(managedPerson) ? () => invite(managedPerson.personId) : undefined}
-          onClose={() => setManaged(null)} />
-      ) : null}
+    <SheetRoutePanel title={t("people.title")} overlay={managedPerson ? management : undefined}
+      action={entry?.onAddTraveler && entry.members?.state === "AVAILABLE" ? {
+        label: t("people.addTraveler"),
+        // ui-foundation-exception: string -- Native SF Symbol for the Add Traveler action.
+        icon: "plus",
+        onPress: () => {
+          const latest = read();
+          if (!navigation.isFocused() || isExitPending() || !latest?.onAddTraveler || latest.members?.state !== "AVAILABLE") return;
+          router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
+        },
+      } : undefined}>
+      {!managedPerson ? management : null}
       {entry?.onInvitePerson || cachedInvitation ? (
         <View style={styles.tripLink}><UiFormRow variant="action" compact label={t("people.tripLink.title")} value={t("people.tripLink.hint")}
           leading={<AppIcon name="link" size={20} color={colors.accent} />}
