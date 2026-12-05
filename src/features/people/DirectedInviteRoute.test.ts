@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
-import DirectedInviteRoute from "../../../app/directed-invite";
+import { DirectedInviteFlow } from "./DirectedInviteFlow";
 const run = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   generation: 3,
@@ -71,7 +71,7 @@ const nodes = (v: any): any[] =>
   Array.isArray(v) ? v.flatMap(nodes) : v?.props ? [v, ...nodes(v.props.children)] : [];
 const render = () => {
   run.cursor = 0;
-  return nodes(DirectedInviteRoute());
+  return nodes(DirectedInviteFlow(run.params));
 };
 const effects = async () => {
   run.pending.splice(0).forEach((effect) => effect());
