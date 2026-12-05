@@ -88,7 +88,7 @@ describe("Trip Home Imports", () => {
     });
     const [row] = source([], [10]).core;
     expect(tripHomeImportRoutes.document("trip", row)).toEqual({
-      pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE" },
+      pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE", preview: "1" },
     });
   });
 });

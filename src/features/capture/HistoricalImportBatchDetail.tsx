@@ -251,7 +251,7 @@ export function HistoricalImportBatchDetail({
     ["capture.importStatus.added", items.length || undefined],
     ["capture.importStatus.notAdded", notAdded || undefined],
   ] as const;
-  const events = [
+  const events: { id: string; at?: string; label: string; warning?: boolean }[] = [
     ...activity.recordedFacts.map((fact) => ({ id: fact.id, at: fact.at, label: factLabel(fact.kind) })),
     ...(readback?.operations ?? []).flatMap(({ receipt }) => receipt ? [{
       id: receipt.operationId, at: receipt.committedAt,
@@ -260,6 +260,14 @@ export function HistoricalImportBatchDetail({
       warning: receipt.outcome === "REJECTED" || receipt.outcome === "CONFLICT",
     }] : []),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const analysisState = analysis?.state ?? readback?.state;
+  if (analysisState && analysisState !== "UNAVAILABLE" && analysisState !== "REVIEW_READY") {
+    const label = analysisState === "PROCESSING" ? "capture.importStatus.analyzing"
+      : analysisState === "NEEDS_ACTION" ? "capture.importStatus.interrupted"
+      : analysisState === "OUTCOME_UNKNOWN" ? "capture.importStatus.pending" : "capture.activityStatus.waiting";
+    events.push({ id: "analysis", label: t(label), warning: analysisState === "OUTCOME_UNKNOWN" || analysisState === "NEEDS_ACTION" });
+  }
+  if (canReview) events.push({ id: "review", label: t("capture.importStatus.review") });
 
   if (activeGeneration !== generation) return null;
   return (
@@ -411,13 +419,13 @@ export function HistoricalImportBatchDetail({
               {events.map((event, index) => (
                 <View key={event.id} style={styles.event}>
                   <View style={styles.timeline}>
-                    <AppIcon name={"warning" in event && event.warning ? "exclamationmark.circle" : "circle.fill"}
-                      size={12} color={"warning" in event && event.warning ? colors.warning : colors.accent} />
+                    <AppIcon name={event.warning ? "exclamationmark.circle" : "circle.fill"}
+                      size={12} color={event.warning ? colors.warning : colors.accent} />
                     {index + 1 < events.length ? <View style={styles.line} /> : null}
                   </View>
                   <View style={styles.eventCopy}>
                     <UiText style={styles.title}>{event.label}</UiText>
-                    <UiText style={styles.meta}>{captureActivityTime(event.at)}</UiText>
+                    {event.at ? <UiText style={styles.meta}>{captureActivityTime(event.at)}</UiText> : null}
                   </View>
                 </View>
               ))}

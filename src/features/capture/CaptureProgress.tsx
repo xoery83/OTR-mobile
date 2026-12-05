@@ -234,7 +234,7 @@ export function CaptureProgress({
       }}
       scrollEventThrottle={16}
       keyboardShouldPersistTaps="handled"
-      style={styles.body}
+      style={[styles.body, useHistoricalDetail && styles.historyCanvas]}
       contentContainerStyle={styles.content}
     >
       {useHistoricalDetail ? (
@@ -568,6 +568,7 @@ export function CaptureProgress({
 const createStyles = (c: UiColors) =>
   StyleSheet.create({
     body: { flexShrink: 1, flexGrow: 0, backgroundColor: c.surface },
+    historyCanvas: { flexGrow: 1, backgroundColor: c.background },
     content: { padding: visual.space.page, gap: visual.space.row },
     copy: { ...visual.type.row, color: c.textPrimary },
     secondary: { ...visual.type.meta, color: c.textSecondary },

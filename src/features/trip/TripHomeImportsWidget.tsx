@@ -113,7 +113,7 @@ export const tripHomeImportRoutes = {
   },
   document(tripId: string, row: DocumentListEntry) {
     return { pathname: "/document-detail" as const,
-      params: { tripId, documentId: row.id, origin: row.origin,
+      params: { tripId, documentId: row.id, origin: row.origin, preview: "1",
         ...(row.captureId ? { captureId: row.captureId } : {}) } };
   },
 };

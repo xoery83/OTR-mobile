@@ -64,6 +64,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
     jobId?: string;
     batchId?: string;
     information?: string;
+    preview?: string;
     originRouteKey?: string;
   }>();
   const generation = useSyncExternalStore(
@@ -221,6 +222,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
           batchId={params.batchId}
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
+          previewInitially={!informationOnly && params.preview === "1"}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
         />
@@ -236,6 +238,7 @@ export default function DocumentDetailScreen({ informationOnly = false, fileInfo
           detailActions
           informationInitially={params.information === "true"}
           informationOnly={informationOnly}
+          previewInitially={!informationOnly && params.preview === "1"}
           onInformationVerified={informationOnly ? verifyInformation : undefined}
           openInformation={openInformation}
           isCurrent={current}
