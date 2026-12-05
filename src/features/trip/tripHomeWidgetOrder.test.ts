@@ -16,8 +16,8 @@ it("filters and orders all six widgets by native trip lifecycle", () => {
   expect(rankTripHomeWidgets("Upcoming", all, now)).toEqual([preparation, members, imports, expenses]);
   expect(rankTripHomeWidgets("Undated", all, now)).toEqual([preparation, members, imports, expenses]);
   expect(rankTripHomeWidgets("Active", all, now)).toEqual([today, imports, expenses, members]);
-  expect(rankTripHomeWidgets("Past", all, now)).toEqual([snapshot, expenses, imports]);
-  expect(rankTripHomeWidgets("Past", [members, snapshot, expenses], now)).toEqual([snapshot, expenses]);
+  expect(rankTripHomeWidgets("Past", all, now)).toEqual([snapshot, expenses, imports, members]);
+  expect(rankTripHomeWidgets("Past", [members, snapshot, expenses], now)).toEqual([snapshot, expenses, members]);
 });
 
 it("prefers actionable Import and Members events in order of actual occurrence", () => {
