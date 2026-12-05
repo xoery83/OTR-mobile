@@ -427,6 +427,7 @@ export async function localItemImportOriginals(
         : null;
       const retained = await retainedResults;
       let planned: { abstained: number; needsReview: number } | undefined;
+      let reviewCandidates: typeof execution.candidates = [];
       if (retained && execution.candidates.some(
         ({ candidateId }) => retained.observations[candidateId] === "UNCONFIRMED",
       )) {
@@ -442,6 +443,7 @@ export async function localItemImportOriginals(
             }).filter(({ members }) => members.every(
               (id) => retained.observations[id] === "UNCONFIRMED",
             ));
+            reviewCandidates = rows.filter(({ disposition }) => disposition === "REVIEW").map(({ candidate }) => candidate);
             planned = {
               abstained: rows.filter(({ disposition }) => disposition === "ABSTAIN").length,
               needsReview: rows.filter(({ disposition }) => disposition === "REVIEW").length,
@@ -451,10 +453,16 @@ export async function localItemImportOriginals(
           // Keep the verified outcomes if the current Review plan cannot be built.
         }
       }
+      reviewCandidates.push(...execution.candidates.filter(({ candidateId }) => {
+        const state = retained?.observations[candidateId];
+        return state === "REVIEW_REQUIRED" || state === "ITEM_VERIFIED_RELATION_REVIEW";
+      }));
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       return {
         state: execution.state,
         hasSuggestions,
+        recognizedCount: execution.candidates.length,
+        reviewCandidates,
         items: retained?.results ?? [],
         planned,
         observations: retained?.observations,

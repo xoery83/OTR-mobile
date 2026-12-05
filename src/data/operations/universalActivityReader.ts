@@ -25,6 +25,7 @@ import {
 } from "./universalV3Activity";
 export type V3ActivityProgress = ReturnType<typeof projectUniversalV3Activity> & {
   resultCount?: number;
+  confirmedItemCount?: number;
   candidateCount?: number;
   reviewableCount?: number;
   failedCount?: number;

@@ -3,7 +3,7 @@ import { projectTripHomeImports, tripHomeImportRoutes } from "./TripHomeImportsW
 import type { TripHomeImportActivity, TripHomeImportRead } from "./tripHomeImportsRead";
 import type { V3ActivityProgress } from "@/data/operations/universalActivityReader";
 
-vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("react-native", () => ({ View: "View", StyleSheet: { create: (value: object) => value } }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() }, useNavigation: () => ({ isFocused: () => true }) }));
 vi.mock("@/data/operations/universalActivityReader", () => ({}));
 vi.mock("@/data/operations/ledgerActivity", () => ({}));
@@ -13,7 +13,7 @@ vi.mock("@/ui/forms", () => ({}));
 vi.mock("@/ui/useUiLocale", () => ({}));
 vi.mock("@/ui/theme", () => ({}));
 vi.mock("@/components/AppIcon", () => ({}));
-vi.mock("@/ui/visual", () => ({}));
+
 
 const minute = 60_000;
 const now = Date.parse("2026-12-04T01:30:00Z");
@@ -88,7 +88,27 @@ describe("Trip Home Imports", () => {
     });
     const [row] = source([], [10]).core;
     expect(tripHomeImportRoutes.document("trip", row)).toEqual({
-      pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE" },
+      pathname: "/document-detail", params: { tripId: "trip", documentId: "0", origin: "CORE", preview: "1" },
     });
   });
+});
+
+it("uses the same status semantics for active, review, partial and terminal import summaries", async () => {
+  const { importStatusPresentation } = await import("@/features/capture/importStatusPresentation");
+  expect(importStatusPresentation("analyzing", { compact: true }).tone).toBe("active");
+  expect(importStatusPresentation("review", { review: 3, compact: true }).title).toBe("3 plans to review");
+  expect(importStatusPresentation("uncertain", { added: 1, compact: true }).state).toBe("partial");
+  expect(importStatusPresentation("uncertain", { compact: true }).state).toBe("uncertain");
+  expect(importStatusPresentation("complete", { added: 2, compact: true }).title).toBe("2 plans added");
+});
+
+it("keeps the document cap and real link counts even when there is no Import history", () => {
+  const data = source([], [1, 2, 3, 4]);
+  data.core[0].title = "Long confirmation ".repeat(20) + ".pdf";
+  data.core[0].linkedItemCount = 2;
+  data.core[1].linkedItemCount = 0;
+  const view = projectTripHomeImports(data, "Upcoming", now, false);
+  expect(view.batch).toBeUndefined();
+  expect(view.docs.map((row) => row.linkedItemCount)).toEqual([2, 0, undefined]);
+  expect(view.docs[0].title).toBe(data.core[0].title);
 });

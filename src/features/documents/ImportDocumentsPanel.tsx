@@ -26,6 +26,7 @@ type Props = {
   detailActions?: boolean;
   informationInitially?: boolean;
   informationOnly?: boolean;
+  previewInitially?: boolean;
   onInformationVerified?(): (() => void) | undefined;
   openInformation?(): boolean;
   showBackdrop?: boolean;
@@ -145,7 +146,7 @@ function ScopedDocuments(props: Props) {
       if (scopeCurrent() && request === sequence.current) setLoading(false);
     }
   }
-  async function openOriginal(captureId: string) {
+  async function openOriginal(captureId: string, preview = false) {
     if (!current() || openingOriginal.current || captureId !== props.captureId) return;
     openingOriginal.current = true;
     const request = ++sequence.current;
@@ -174,12 +175,12 @@ function ScopedDocuments(props: Props) {
       }
       if (!current() || request !== sequence.current) return;
       if (props.detailActions && !props.originalBatchId) {
-        const { shareImportOriginal } = await import("@/native/importOriginalPreview");
+        const { previewImportOriginal, shareImportOriginal } = await import("@/native/importOriginalPreview");
+        const open = preview ? (props.previewOriginal ?? previewImportOriginal) : shareImportOriginal;
+        const name = retained.document.kind === "TEXT" && !retained.document.originalFilename
+          ? `${t("capture.ai.submittedText")}.txt` : retained.document.originalFilename ?? t("capture.unnamed");
         if (current() && request === sequence.current)
-          await shareImportOriginal(retained, () => current() && request === sequence.current,
-            retained.document.kind === "TEXT" && !retained.document.originalFilename
-              ? `${t("capture.ai.submittedText")}.txt`
-              : retained.document.originalFilename);
+          await open(retained, () => current() && request === sequence.current, name);
       } else if (
         retained.document.kind === "TEXT" ||
         (retained.document.kind === "FILE" &&
@@ -216,6 +217,12 @@ function ScopedDocuments(props: Props) {
       if (scopeCurrent()) setOpening(false);
     }
   }
+  const previewed = useRef(false);
+  useEffect(() => {
+    if (!props.previewInitially || !document?.localAvailable || loading || error || previewed.current || !visible) return;
+    previewed.current = true;
+    void openOriginal(document.captureId, true);
+  }, [document, error, loading, openOriginal, props.previewInitially, visible]);
   useEffect(() => {
     alive.current = true;
     void Promise.resolve().then(() => {

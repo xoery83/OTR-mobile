@@ -101,6 +101,7 @@ function Harness(
   originalBatchId?: string,
   onOriginalDismiss?: () => void,
   informationOnly = false,
+  previewInitially = false,
 ) {
   h.cursor = 0;
   h.effects = [];
@@ -113,7 +114,8 @@ function Harness(
     originalBatchId,
     onOriginalDismiss,
     informationOnly,
-    detailActions: informationOnly,
+    detailActions: informationOnly || previewInitially,
+    previewInitially,
     isCurrent,
     onOpenDocument: vi.fn(),
     onOpenActivity: vi.fn(),
@@ -586,4 +588,22 @@ it("uses the theme text color when File Info cannot be read", async () => {
   const unavailable = Harness(doc.captureId, undefined, undefined, false, undefined, undefined, true);
   expect(unavailable.props.accessibilityRole).toBe("alert");
   expect(unavailable.props.style).toEqual({ color: "themed-primary" });
+});
+
+
+it("opens a scoped, available widget original in preview only once", async () => {
+  const tripDoc = { ...doc, tripId: "trip-a", localAvailable: true, originalFilename: "booking.txt" };
+  h.read.mockResolvedValue(tripDoc);
+  h.original.mockResolvedValue({ document: tripDoc, bytes: new TextEncoder().encode("retained original") });
+  h.preview.mockResolvedValue(undefined);
+  const draw = () => Harness(doc.captureId, () => true, "TRIP", false, undefined, undefined, false, true);
+  draw();
+  await settle();
+  draw();
+  await settle();
+  draw();
+  await settle();
+  expect(h.original).toHaveBeenCalledOnce();
+  expect(h.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ document: tripDoc }), expect.any(Function), "booking.txt");
+  expect(h.share).not.toHaveBeenCalled();
 });

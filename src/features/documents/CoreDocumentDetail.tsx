@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useLayoutEffect } from "react";
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import {
   ActionSheetIOS,
   Alert,
@@ -55,6 +55,7 @@ export function CoreDocumentDetail({
   batchId,
   informationInitially = false,
   informationOnly = false,
+  previewInitially = false,
   onInformationVerified,
   openInformation,
 }: {
@@ -66,6 +67,7 @@ export function CoreDocumentDetail({
   batchId?: string;
   informationInitially?: boolean;
   informationOnly?: boolean;
+  previewInitially?: boolean;
   onInformationVerified?(): (() => void) | undefined;
   openInformation?(): boolean;
 }) {
@@ -186,7 +188,7 @@ export function CoreDocumentDetail({
         params: { tripId, itemId: id },
       });
   };
-  async function openOriginal(locate = false) {
+  const openOriginal = useCallback(async (locate = false, preview = false) => {
     if (openingOriginal.current || !current.current()) return;
     openingOriginal.current = true;
     setOpening(true);
@@ -209,12 +211,13 @@ export function CoreDocumentDetail({
       const original = await reader.original(entry.id);
       if (!current.current()) return;
       if (!original) throw Error("IMPORT_ORIGINAL_UNAVAILABLE");
-      const { shareImportOriginal } = await import("@/native/importOriginalPreview");
+      const { previewImportOriginal, shareImportOriginal } = await import("@/native/importOriginalPreview");
       const { originalFilename, mediaType } = original.document;
       const fileName = mediaType === "text/plain" && (!originalFilename || originalFilename === mediaType)
         ? `${t("capture.ai.submittedText")}.txt`
         : originalFilename;
-      await shareImportOriginal(original, () => current.current(), fileName);
+      const open = preview ? previewImportOriginal : shareImportOriginal;
+      await open(original, () => current.current(), fileName ?? undefined);
     } catch {
       if (current.current()) {
         setOriginalError(true);
@@ -224,7 +227,13 @@ export function CoreDocumentDetail({
       openingOriginal.current = false;
       setOpening(false);
     }
-  }
+  }, [entry.id, generation, tripId]);
+  const previewed = useRef(false);
+  useEffect(() => {
+    if (!previewInitially || !available || previewed.current || !current.current()) return;
+    previewed.current = true;
+    void openOriginal(false, true);
+  }, [available, openOriginal, previewInitially]);
   const at = (date: string) =>
     formatUiDate(new Date(date), { dateStyle: "medium", timeStyle: "short" });
   const submittedText = t("capture.ai.submittedText");
