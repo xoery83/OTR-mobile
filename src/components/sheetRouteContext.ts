@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 export const SheetRouteContext = createContext<{
   reportContentHeight(height: number): void;
   reportHeaderHeight(height: number): void;
+  reportFullEditor?(fullEditor: boolean): void;
 } | null>(null);
 
 export function useSheetRouteLayout() {

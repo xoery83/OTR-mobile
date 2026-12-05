@@ -8,6 +8,7 @@ const navigation = vi.hoisted(() => ({
   dispatch: vi.fn(),
   requestClose: vi.fn(),
   preventRemove: vi.fn(),
+  fullEditor: false,
 }));
 
 vi.mock("expo-router", () => ({ Stack: "Stack", router: {}, useNavigation: () => navigation }));
@@ -19,7 +20,7 @@ vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
-  useState: (value: unknown) => [value, vi.fn()],
+  useState: (value: unknown) => [value === false ? navigation.fullEditor : value, vi.fn()],
 }));
 vi.mock("./SheetHost", () => ({
   SheetHost: "SheetHost",
@@ -32,6 +33,7 @@ const returned = { key: "root", index: 0, routes: [{ key: "day" }] };
 
 beforeEach(() => {
   navigation.getState.mockReset().mockReturnValue(initial);
+  navigation.fullEditor = false;
   navigation.dispatch.mockReset();
   navigation.requestClose.mockReset();
   navigation.preventRemove.mockReset();
@@ -127,4 +129,11 @@ it("passes the editor dismissal policy to the shared sheet host", () => {
   const panel = SheetRouteLayout({ dismissOnBackdrop: false, dismissFromBody: false });
   const host = panel.props.children as ReactElement<ComponentProps<typeof SheetHost>>;
   expect(host.props).toMatchObject({ dismissOnBackdrop: false, dismissFromBody: false });
+});
+
+it("keeps a fit-to-content chooser compact and lets the full editor own keyboard insets", () => {
+  const hostProps = () => (SheetRouteLayout({ fitToContent: true }).props.children as ReactElement<ComponentProps<typeof SheetHost>>).props;
+  expect(hostProps()).toMatchObject({ height: { mode: "content", fitToContent: true }, keyboardAvoidingEnabled: true });
+  navigation.fullEditor = true;
+  expect(hostProps()).toMatchObject({ height: { mode: "immersive" }, keyboardAvoidingEnabled: false });
 });
