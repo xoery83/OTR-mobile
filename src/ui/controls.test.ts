@@ -94,6 +94,24 @@ it("keeps regular actions unchanged and prominent choices accessible when disabl
   expect(large).toContain("min-height:88px");
   expect(large).toContain('aria-disabled="true"');
 });
+
+it("keeps shared sheet action rows quiet while preserving destructive and disabled semantics", () => {
+  state.scheme = "dark";
+  const html = renderToStaticMarkup(createElement(UiButton, {
+    label: "Remove",
+    size: "row",
+    variant: "destructive",
+    detail: "Existing person",
+    disabled: true,
+    onPress: vi.fn(),
+  }));
+  expect(html).toContain("min-height:54px");
+  expect(html).toContain("Existing person");
+  expect(html).toContain(`color:${uiPalette("dark").destructive}`);
+  expect(html).not.toContain(`background-color:${uiPalette("dark").destructiveSurface}`);
+  expect(html).toContain('aria-disabled="true"');
+});
+
 it("keeps compact named selection quiet without shrinking its touch target", () => {
   const html = renderToStaticMarkup(
     createElement(UiChoiceChip, {

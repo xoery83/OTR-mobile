@@ -1,15 +1,18 @@
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppIcon } from "./AppIcon";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { UiText } from "@/ui/controls";
+import type { createSheetDrag } from "./sheetDrag";
 
 export function SheetHeader({
   title,
+  titleContent,
+  indicatorDrag,
   leftLabel,
   category = "legacy",
   onLeft,
@@ -22,6 +25,8 @@ export function SheetHeader({
   surface = "surface",
 }: {
   title: string;
+  titleContent?: ReactNode;
+  indicatorDrag?: ReturnType<typeof createSheetDrag>;
   category?: "legacy" | "action" | "composer" | "form" | "picker";
   leftLabel?: string;
   onLeft: () => void;
@@ -40,6 +45,7 @@ export function SheetHeader({
   const touchY = useRef(0);
   const lightweight = category === "action" || category === "composer";
   const standard = category !== "legacy";
+  const hasTitleContent = lightweight && titleContent != null;
   const left = lightweight ? null : (
     <Action
       disabled={leftDisabled}
@@ -71,7 +77,7 @@ export function SheetHeader({
     >
       <View
         onTouchEnd={(event) => {
-          if (!leftDisabled && event.nativeEvent.pageY - touchY.current > 80) onLeft();
+          if (!indicatorDrag && !leftDisabled && event.nativeEvent.pageY - touchY.current > 80) onLeft();
         }}
         onTouchStart={(event) => {
           touchY.current = event.nativeEvent.pageY;
@@ -82,6 +88,7 @@ export function SheetHeader({
             accessible={false}
             accessibilityElementsHidden
             style={styles.indicatorSpace}
+            {...indicatorDrag}
           >
             <View style={styles.indicator} />
           </View>
@@ -93,7 +100,12 @@ export function SheetHeader({
             largeText && styles.largeHeader,
           ]}
         >
-          {largeText ? (
+          {hasTitleContent ? (
+            <>
+              <View style={[styles.customTitle, largeText && styles.largeCustomTitle]}>{titleContent}</View>
+              {largeText ? <View style={[styles.actions, styles.closeActions]}>{right}</View> : right}
+            </>
+          ) : largeText ? (
             <>
               <Text
                 key={fontScale}
@@ -176,6 +188,8 @@ const createStyles = (colors: UiColors) =>
       paddingHorizontal: 12,
       paddingVertical: 6,
     },
+    customTitle: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 },
+    largeCustomTitle: { flex: 0, alignSelf: "stretch" },
     largeHeader: { alignItems: "stretch", flexDirection: "column" },
     standardHeader: { minHeight: 50, paddingHorizontal: 20, paddingVertical: 0 },
     standardSide: { width: 80 },

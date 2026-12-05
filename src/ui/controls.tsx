@@ -26,6 +26,7 @@ export function UiEmptyMessage({ children }: { children: string }) {
 export function UiButton({
   label,
   accessibilityLabel = label,
+  detail,
   onPress,
   variant = "primary",
   disabled = false,
@@ -34,17 +35,29 @@ export function UiButton({
 }: {
   label: string;
   accessibilityLabel?: string;
+  detail?: string;
   onPress: () => void;
   variant?: "primary" | "secondary" | "text" | "destructive";
   disabled?: boolean;
-  size?: "regular" | "large" | "tile";
+  size?: "regular" | "large" | "tile" | "row";
   icon?: ReactNode;
 }) {
   const styles = useThemedStyles(createStyles);
+  const row = size === "row";
+  const title = (
+    <UiText style={[
+      styles.label,
+      size === "tile" && styles.tileLabel,
+      row && styles.rowLabel,
+      variant === "primary" && !row && styles.onPrimary,
+      variant === "destructive" && styles.danger,
+    ]}>{label}</UiText>
+  );
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={detail}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -52,22 +65,18 @@ export function UiButton({
         styles.button,
         size === "large" && styles.largeButton,
         size === "tile" && styles.tileButton,
-        styles[variant],
+        row ? styles.rowButton : styles[variant],
         size === "tile" && variant === "secondary" && styles.tileSurface,
         disabled && styles.disabled,
       ]}
     >
       {icon}
-      <UiText
-        style={[
-          styles.label,
-          size === "tile" && styles.tileLabel,
-          variant === "primary" && styles.onPrimary,
-          variant === "destructive" && styles.danger,
-        ]}
-      >
-        {label}
-      </UiText>
+      {row ? (
+        <View style={styles.rowCopy}>
+          {title}
+          {detail ? <UiText style={styles.rowDetail}>{detail}</UiText> : null}
+        </View>
+      ) : title}
     </Pressable>
   );
 }
@@ -116,6 +125,20 @@ const createStyles = (colors: UiColors) =>
       flexShrink: 1,
       color: colors.textPrimary,
     },
+    rowButton: {
+      minHeight: 54,
+      flexDirection: "row",
+      justifyContent: "flex-start",
+      gap: visual.space.row,
+      paddingHorizontal: 0,
+      paddingVertical: visual.space.heading,
+      borderRadius: 0,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.separator,
+    },
+    rowCopy: { flex: 1, minWidth: 0 },
+    rowLabel: { color: colors.textPrimary },
+    rowDetail: { ...visual.type.meta, color: colors.textSecondary },
     largeButton: { minHeight: 88 },
     primary: { backgroundColor: colors.accent },
     secondary: { backgroundColor: colors.selected },
