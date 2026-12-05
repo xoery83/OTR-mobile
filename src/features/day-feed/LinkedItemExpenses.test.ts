@@ -1,18 +1,19 @@
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { LinkedItemExpenses } from "./LinkedItemExpenses";
-import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { LinkedExpenseManagement, LinkedItemExpenses } from "./LinkedItemExpenses";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
 type Row = { id: string; linkedServerId?: string; title: string; original: { minor: number; currency: string; scale: number } };
 const state = vi.hoisted(() => ({
-  hooks: [] as unknown[], cursor: 0, rows: [] as Row[],
+  hooks: [] as unknown[], cursor: 0, rows: [] as Row[], generation: 3,
   focus: undefined as undefined | (() => () => void),
   source: vi.fn(), choices: vi.fn(), resolve: vi.fn(), push: vi.fn(), alert: vi.fn(), actionSheet: vi.fn(),
 }));
 vi.mock("react", async load => ({
   ...(await load<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useRef(initial: unknown) {
     const index = state.cursor++;
     return (state.hooks[index] ??= { current: initial });
@@ -23,13 +24,13 @@ vi.mock("react", async load => ({
     return [state.hooks[index], (next: unknown) => { state.hooks[index] = next; }];
   },
 }));
-vi.mock("react-native", () => ({ Alert: { alert: state.alert }, ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet }, Platform: { OS: "ios" } }));
+vi.mock("react-native", () => ({ View: "View", Alert: { alert: state.alert }, ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet }, Platform: { OS: "ios" } }));
 vi.mock("expo-router", () => ({
   router: { push: state.push },
   useFocusEffect: (callback: () => () => void) => { state.focus = callback; },
   useNavigation: () => ({ isFocused: () => true }),
 }));
-vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => 3 }));
+vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => state.generation, subscribeAccountGeneration: vi.fn() }));
 vi.mock("@/data/operations/ledgerActivity", () => ({ subscribeLedgerOperationalSyncCompletion: () => () => {} }));
 vi.mock("@/data/operations/ledgerExpenseTripItems", () => ({
   readNewExpenseItemSource: state.source,
@@ -39,7 +40,10 @@ vi.mock("@/data/operations/ledgerExpenseTripItems", () => ({
     return { resolve: state.resolve, dispose: () => {} };
   },
 }));
-vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: () => null }));
+vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: () => null }));
+vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({
+  requestClose: vi.fn(), requestCloseWithAction: (action: () => void) => action(), isExitPending: () => false,
+}) }));
 vi.mock("@/features/ledger/MoneyText", () => ({ MoneyText: () => null }));
 vi.mock("@/ui/controls", () => ({ UiText: () => null }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: () => null }));
@@ -73,6 +77,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.hooks = [];
   state.rows = [];
+  state.generation = 3;
   state.source.mockResolvedValue({ title: "Item" });
   state.choices.mockResolvedValue({ choices: [{ expenseId: "old", linkId: null }], change: vi.fn() });
   state.resolve.mockImplementation(async id => ({ id }));
@@ -134,9 +139,25 @@ it("lists only confirmed linked expenses in Manage and opens Ledger Search for n
 
   await focus();
   card()?.props.manage?.onPress();
-  const children = card()?.props.children as ReactElement[];
-  const sheet = children.find(child => child?.type === SheetActionOverlay);
-  const controls = (sheet?.props as {
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-item-expense-links",
+    params: { tripId: "trip", itemId: "item", generation: "3" },
+  });
+  state.hooks = [];
+  const management = () => {
+    state.cursor = 0;
+    return LinkedExpenseManagement({ tripId: "trip", itemId: "item", generation: 3 });
+  };
+  management();
+  state.focus?.();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  const sheet = management();
+  expect(sheet.type).toBe(SheetRoutePanel);
+  expect(sheet.props).toMatchObject({ title: "Manage linked expenses" });
+  expect(sheet.props.onBack).toBeUndefined();
+  const controls = (sheet.props.children.props as {
     children: ReactElement<Parameters<typeof ImmersiveSectionRow>[0]>[];
   }).children.flat();
   expect(controls.filter(Boolean).map(row => row.props.title))
@@ -156,4 +177,6 @@ it("lists only confirmed linked expenses in Manage and opens Ledger Search for n
     pathname: "/expenses/search",
     params: { journeyId: "trip", linkItemId: "item", linkGeneration: "3" },
   });
+  state.generation++;
+  expect(management().props.children).toBeNull();
 });

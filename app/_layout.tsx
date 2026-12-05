@@ -363,6 +363,16 @@ export default function RootLayout() {
                 }}
               />
             </Stack.Protected>
+            <Stack.Screen
+              name="trip-item-expense-links"
+              options={{
+                presentation: "transparentModal",
+                animation: "none",
+                contentStyle: { backgroundColor: colors.transparent },
+                gestureEnabled: false,
+                orientation: "all",
+              }}
+            />
             <Stack.Protected guard={hostedLedgerSearchFiltersEnabled}>
               <Stack.Screen
                 name="ledger-search-filters"

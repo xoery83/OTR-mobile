@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Platform } from "react-native";
-import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { ActionSheetIOS, Alert, Platform, View } from "react-native";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
+import { useSheetMotion } from "@/components/SheetHost";
+import { visual } from "@/ui/visual";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { router, useFocusEffect, useNavigation } from "expo-router";
-import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import {
   readNewExpenseItemSource,
   observeLedgerItemExpenses,
@@ -25,25 +27,21 @@ export function LinkedItemExpenses(props: Scope) {
   return <LinkedExpenses key={JSON.stringify([props.tripId, props.itemId, props.generation])} {...props} />;
 }
 
-function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
-  useUiLocale();
+function useLinkedExpenseRelations({ tripId, itemId, generation, onAdd }: Scope) {
   const navigation = useNavigation();
   const [links, setLinks] = useState<{
     rows: Awaited<ReturnType<typeof readLedgerItemExpenses>>;
     resolve: ReturnType<typeof observeLedgerItemExpenses>["resolve"];
   } | null>(null);
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof openExpenseItemRelations>>>(null);
-  const [showChoices, setShowChoices] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [canAdd, setCanAdd] = useState(false);
   const hasAdd = Boolean(onAdd);
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
   const current = () => navigation.isFocused() && generation === getAccountGeneration();
   useFocusEffect(useCallback(() => {
     let active = true;
     let revision = 0;
     const refresh = () => {
+      if (generation !== getAccountGeneration()) return;
       const latest = ++revision;
       if (hasAdd) void readNewExpenseItemSource(itemId, tripId, generation).then(source => {
         if (active && latest === revision && generation === getAccountGeneration()) setCanAdd(Boolean(source));
@@ -53,12 +51,8 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
       void openExpenseItemRelations(itemId, tripId, generation).then((state) => {
         if (!active || latest !== revision || generation !== getAccountGeneration()) return;
         setChoices(state);
-        if (!state?.change) setShowChoices(false);
       }).catch(() => {
-        if (active && latest === revision && generation === getAccountGeneration()) {
-          setChoices(null);
-          setShowChoices(false);
-        }
+        if (active && latest === revision && generation === getAccountGeneration()) setChoices(null);
       });
     };
     refresh();
@@ -70,73 +64,43 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
     );
     return () => {
       active = false;
-      setShowChoices(false);
       stop();
       observer.dispose();
     };
   }, [tripId, itemId, generation, hasAdd]));
 
-  if (generation !== getAccountGeneration()) return null;
-  const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
-    if (!choices?.change || choices.pending || busy.current || !current()) return;
-    busy.current = true;
-    setSaving(true);
-    setFailed(false);
-    try {
-      await choices.change(choice);
-      if (!current()) return;
-      setShowChoices(false);
-      const refreshed = await openExpenseItemRelations(itemId, tripId, generation).catch(() => null);
-      if (current() && refreshed) setChoices(refreshed);
-    } catch {
-      if (current()) setFailed(true);
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
-  };
-  const openUnlinkMenu = (choice: NonNullable<typeof choices>["choices"][number]) => {
-    if (!current()) return;
-    const unlink = t("expense.unlinkItem");
-    const cancel = t("common.cancel");
-    const confirm = () => {
-      if (!current()) return;
-      Alert.alert(unlink, t("expense.unlinkItemHelp"), [
-        { text: cancel, style: "cancel" },
-        { text: unlink, onPress: () => void change(choice) },
-      ]);
-    };
-    if (Platform.OS === "ios")
-      ActionSheetIOS.showActionSheetWithOptions({
-        options: [unlink, cancel],
-        destructiveButtonIndex: 0,
-        cancelButtonIndex: 1,
-      }, (index) => { if (index === 0) confirm(); });
-    else confirm();
-  };
-  const rows = links?.rows ?? [];
-  const first = rows[0]?.original;
   const canManage = Boolean(choices?.change && !choices.pending && choices.choices.length);
   const canLinkExisting = canManage && Boolean(choices?.choices.some(choice => !choice.linkId));
-  const linkedChoices = new Map(choices?.choices.flatMap(choice =>
-    choice.linkId ? [[choice.expenseId, choice] as const] : [],
-  ));
-  const linkedRows = rows.filter(row => row.linkedServerId);
+  return { links, choices, canAdd, canManage, canLinkExisting, current };
+}
+
+function openExpenseLinkSearch({ tripId, itemId, generation }: Scope) {
+  if (generation !== getAccountGeneration()) return;
+  router.push({
+    pathname: "/expenses/search",
+    params: { journeyId: tripId, linkItemId: itemId, linkGeneration: String(generation) },
+  });
+}
+
+function LinkedExpenses(scope: Scope) {
+  useUiLocale();
+  const { tripId, itemId, generation, onAdd } = scope;
+  const { links, choices, canAdd, canManage, canLinkExisting, current } = useLinkedExpenseRelations(scope);
+  if (generation !== getAccountGeneration()) return null;
+  const rows = links?.rows ?? [];
+  const first = rows[0]?.original;
   const searchExisting = () => {
-    if (!current() || !canLinkExisting) return;
-    setShowChoices(false);
-    router.push({
-      pathname: "/expenses/search",
-      params: { journeyId: tripId, linkItemId: itemId, linkGeneration: String(generation) },
-    });
+    if (current() && canLinkExisting) openExpenseLinkSearch(scope);
   };
   const total = first && rows.length > 1 && rows.every(({ original }) =>
     isValidMoney(original) && original.currency === first.currency && original.scale === first.scale,
   ) ? { ...first, minor: Number(rows.reduce((minor, row) => minor + BigInt(row.original.minor), 0n)) } : null;
   const showManagement = () => {
     if (!current()) return;
-    setFailed(false);
-    setShowChoices(true);
+    router.push({
+      pathname: "/trip-item-expense-links",
+      params: { tripId, itemId, generation: String(generation) },
+    });
   };
   const add = () => {
     if (!onAdd || !canAdd || !current()) return;
@@ -175,27 +139,82 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
       ) : !rows.length && canLinkExisting ? (
         <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="plus.circle" action onPress={searchExisting} />
       ) : null}
-      {showChoices && current() ? (
-        <SheetActionOverlay compact title={t("expense.manageItemLinks")} busy={saving} onClose={() => setShowChoices(false)}>
-            {failed ? <UiText accessibilityRole="alert">{t("expense.itemLinkFailed")}</UiText> : null}
-            {linkedRows.map((row) => {
-              const choice = row.linkedServerId ? linkedChoices.get(row.linkedServerId) : undefined;
-              return (
-                <ImmersiveSectionRow key={row.id} title={row.title}
-                  amount={<MoneyText {...row.original} />}
-                  menu={choice ? {
-                    label: t("expense.itemLinkActions", { title: row.title }),
-                    disabled: saving || Boolean(choices?.pending),
-                    onPress: () => openUnlinkMenu(choice),
-                  } : undefined} />
-              );
-            })}
-            {canLinkExisting ? (
-              <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="magnifyingglass"
-                action onPress={searchExisting} />
-            ) : null}
-        </SheetActionOverlay>
-      ) : null}
     </ImmersiveSectionCard>
+  );
+}
+
+export function LinkedExpenseManagement(scope: Scope) {
+  useUiLocale();
+  const activeGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
+  const { requestClose, requestCloseWithAction, isExitPending } = useSheetMotion();
+  const { links, choices, canLinkExisting, current } = useLinkedExpenseRelations(scope);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const canAct = () => current() && !busy.current && !isExitPending();
+  const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
+    if (!choices?.change || choices.pending || !canAct()) return;
+    busy.current = true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await choices.change(choice);
+      if (current()) requestClose();
+    } catch {
+      if (current()) setFailed(true);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  };
+  const openUnlinkMenu = (choice: NonNullable<typeof choices>["choices"][number]) => {
+    if (!canAct()) return;
+    const unlink = t("expense.unlinkItem");
+    const cancel = t("common.cancel");
+    const confirm = () => {
+      if (!canAct()) return;
+      Alert.alert(unlink, t("expense.unlinkItemHelp"), [
+        { text: cancel, style: "cancel" },
+        { text: unlink, onPress: () => void change(choice) },
+      ]);
+    };
+    if (Platform.OS === "ios")
+      ActionSheetIOS.showActionSheetWithOptions({
+        options: [unlink, cancel],
+        destructiveButtonIndex: 0,
+        cancelButtonIndex: 1,
+      }, (index) => { if (index === 0) confirm(); });
+    else confirm();
+  };
+  const linkedChoices = new Map(choices?.choices.flatMap(choice =>
+    choice.linkId ? [[choice.expenseId, choice] as const] : [],
+  ));
+  const linkedRows = links?.rows.filter(row => row.linkedServerId) ?? [];
+  return (
+    <SheetRoutePanel title={t("expense.manageItemLinks")} leadingDisabled={saving}>
+      {scope.generation === activeGeneration ? (
+        <View style={{ paddingHorizontal: visual.space.page }}>
+          {failed ? <UiText accessibilityRole="alert">{t("expense.itemLinkFailed")}</UiText> : null}
+          {linkedRows.map((row) => {
+            const choice = row.linkedServerId ? linkedChoices.get(row.linkedServerId) : undefined;
+            return (
+              <ImmersiveSectionRow key={row.id} title={row.title}
+                amount={<MoneyText {...row.original} />}
+                menu={choice ? {
+                  label: t("expense.itemLinkActions", { title: row.title }),
+                  disabled: saving || Boolean(choices?.pending),
+                  onPress: () => openUnlinkMenu(choice),
+                } : undefined} />
+            );
+          })}
+          {canLinkExisting ? (
+            <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="magnifyingglass"
+              action disabled={saving} onPress={() => {
+                if (canAct()) requestCloseWithAction(() => openExpenseLinkSearch(scope));
+              }} />
+          ) : null}
+        </View>
+      ) : null}
+    </SheetRoutePanel>
   );
 }
