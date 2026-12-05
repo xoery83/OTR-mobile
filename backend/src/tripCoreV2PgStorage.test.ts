@@ -15,6 +15,7 @@ import {
   normalP4Commands,
   normalP2SparseCommands,
   normalBetaCommands,
+  normalP3InstructionCommands,
 } from "./tripNormalP1Policy";
 import { applyCoreCommand, emptyCoreGraph } from "../../src/domain/trip/tripCoreV2Mutation";
 import { validateCoreCommand } from "../../src/domain/trip/tripCoreV2Commands";
@@ -1731,3 +1732,79 @@ it.each(["field patch", "full snapshot"])(
     expect(f.queries.some(q => q.sql.includes("canonical_intent_text,intent_sha256,receipt_sha256,body,outcome"))).toBe(false);
   },
 );
+
+it("binds the real P3 parent and immutable instruction identities for manual Beta admission", async () => {
+  const f = fixture("otr_trip_core_v2_gateway", true, { sustainedDev: true, betaLifecycle: true });
+  const query = f.lease.query.bind(f.lease);
+  f.lease.query = async (sql, params) => {
+    if (sql.includes("FROM public.trip_sustained_core_capabilities"))
+      return {
+        rows: [{
+          runtime_enabled: true,
+          enabled_commands: [...normalBetaCommands, ...normalP3InstructionCommands],
+          enabled_families: ["P1", "P2", "P3", "P4", "P5", "P6"],
+          enabled_admission_modes: ["MANUAL"],
+        }],
+      };
+    const result = await query(sql, params);
+    return sql.includes("otr.core.instruction_entry") ? { rows: [{ can_manage: true }] } : result;
+  };
+
+  const context = { accountId: actor, tripId: trip, active: true, canManageShared: false, personId: null, personIds: [] };
+  const now = "2026-12-06T00:00:00Z";
+  const create = validateCoreCommand({
+    ...command(),
+    command: "CREATE_ITEM",
+    payload: {
+      family: "P3",
+      core: { title: "Synthetic stay" },
+      schedule: { start: coreDateBoundary("2026-12-14"), end: coreDateBoundary("2026-12-17") },
+      ...coreDefaults("member"),
+      acl: { visibility: "GROUP", people: [] },
+    },
+  });
+  const original = applyCoreCommand(emptyCoreGraph(), create, context, now).graph;
+  const entry = randomUUID();
+  const successor = randomUUID();
+  const append = validateCoreCommand({
+    ...command(),
+    operationId: randomUUID(),
+    command: "APPEND_INSTRUCTION",
+    target: { kind: "INSTRUCTION", id: entry },
+    baseVector: [{ kind: "INSTRUCTION", id: entry, revision: null }, { kind: "ITEM", id, revision: 1 }],
+    payload: {
+      itemId: id, section: "ARRIVAL", body: "Ring reception.", sensitivity: "NORMAL",
+      sourceRepresentationId: null, acl: { visibility: "GROUP", people: [] },
+    },
+  });
+  const accepted = applyCoreCommand(original, append, context, now).graph;
+  const correction = validateCoreCommand({
+    ...append,
+    operationId: randomUUID(),
+    command: "CORRECT_INSTRUCTION",
+    baseVector: [
+      ...[{ kind: "INSTRUCTION", id: entry, revision: 1 }, { kind: "INSTRUCTION", id: successor, revision: null }]
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      { kind: "ITEM", id, revision: 2 },
+    ],
+    payload: { newEntryId: successor, body: "Ring the side bell.", sensitivity: "NORMAL", acl: { visibility: "GROUP", people: [] } },
+  });
+  const verify = (intent: typeof append, graph: typeof original, managedMcp = false) =>
+    f.storage.withLockedCommand(
+      { ...commandScope(), operationId: intent.operationId, baseVector: intent.baseVector, manualCompatibility: "MANUAL", ...(managedMcp ? { managedMcp: true } : {}) },
+      (tx) => tx.verifyAdmission(intent, "a".repeat(64), graph),
+    );
+
+  await expect(verify(append, original)).resolves.toBeUndefined();
+  await expect(verify(correction, accepted)).resolves.toBeUndefined();
+  await expect(verify(append, original, true)).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+  const privateAppend = validateCoreCommand({
+    ...append, payload: { ...(append.payload as object), acl: { visibility: "PRIVATE", people: [] } },
+  });
+  await expect(verify(privateAppend, original)).rejects.toThrow("CORE_INSTRUCTION_SCOPE_UNRESOLVED");
+  expect(f.queries.filter(({ sql }) => sql.includes("otr.core.instruction_entry")).map(({ params }) => params))
+    .toEqual([
+      ["APPEND_INSTRUCTION", id, append.operationId, entry, "", actor, trip, "ARRIVAL"],
+      ["CORRECT_INSTRUCTION", id, correction.operationId, successor, entry, actor, trip, "ARRIVAL"],
+    ]);
+});
