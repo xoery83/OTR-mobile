@@ -1,3 +1,5 @@
 9339f21788f0865380cc14114dac061101c18fffeade3160a4588158dc8414bf  install.sql
 9c5e3fc32fca69df43818519c136fe05c65802bbabc9985817fb4511a0abf0c1  inverse-before-first-write.sql
 fe9d451b566f013089c74fd3ad353e73ed334a0c5377a31d3c994e4d00b51c7c  postimage-read-only.sql
+9d8e176ffe0a2e9833d4bc67938fae11ad7d3f5ec06f8fbf94a34ccb6322aa90  install-read-state.sql
+77102b663e14388747aefff7ec9757440f390ae9a3939edbb642857ed26c28b1  inverse-read-state-before-first-write.sql
