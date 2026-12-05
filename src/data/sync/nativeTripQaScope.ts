@@ -498,6 +498,7 @@ export async function runNativeTripQaSync(input: {
       },
       enabled,
       input.manualRetry === true,
+      enabled,
     )(stateFromSessionAndNetwork(session, true), input.shouldYieldIdleReads);
     await assertAccountRequestContext(actor, requireActiveUserId);
     if (!enabled()) return null;

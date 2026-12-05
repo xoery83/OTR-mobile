@@ -305,6 +305,7 @@ it("can retain existing local Trip views without admitting their historical queu
     { accountId: a, newTripsFrom: cutoff },
     expect.any(Function),
     false,
+    expect.any(Function),
   );
   expect(state.createFactory).not.toHaveBeenCalled();
 });
@@ -454,6 +455,7 @@ it("reuses the existing scoped lifecycle for an explicit bounded normal profile 
     { accountId: a, newTripsFrom: config.normal.newTripsFrom },
     expect.any(Function),
     false,
+    expect.any(Function),
   );
   expect(state.normal).toHaveBeenCalledWith("AUTHENTICATED_ONLINE", undefined);
   expect(state.createFactory).not.toHaveBeenCalled();
@@ -768,6 +770,7 @@ it.each([b, c])(
       { accountId, newTripsFrom: expected.normal.newTripsFrom },
       expect.any(Function),
       false,
+      expect.any(Function),
     );
     await getNativeTripQaQueueActivity();
     expect(state.activity).toHaveBeenCalledWith(state.database, {
@@ -816,6 +819,7 @@ it("does not enroll retained legacy Trips without the explicit per-Account opt-i
     { accountId: b, newTripsFrom: scope.additionalAccounts[0].normal.newTripsFrom },
     expect.any(Function),
     false,
+    expect.any(Function),
   );
 });
 
@@ -827,6 +831,7 @@ it("passes only an explicit Data Health manual retry to the existing normal runn
     { accountId: a, newTripsFrom: scope.normal.newTripsFrom },
     expect.any(Function),
     true,
+    expect.any(Function),
   );
 });
 
@@ -907,6 +912,7 @@ it.each([a, trip, edit])(
       { accountId, newTripsFrom: "1970-01-01T00:00:00.000Z", manualOnly: true },
       expect.any(Function),
       false,
+      expect.any(Function),
     );
     expect(state.enroll).not.toHaveBeenCalled();
     expect(state.confirm).not.toHaveBeenCalled();

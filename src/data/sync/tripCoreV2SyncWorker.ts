@@ -135,6 +135,7 @@ export async function assertCoreInstructionNewSubmit(
   if (!capabilities.enabledFamilies.includes(scope.family))
     throw new SyncDependencyError("CORE_FAMILY_CLOSED");
   if (!enabled()) throw new SyncDependencyError("CORE_INSTRUCTION_SYNC_CLOSED");
+  return scope;
 }
 export function createCoreV2SyncWorker(
   repository: Repository,

@@ -365,6 +365,15 @@ it("normal Coordinator resolves the actual P3 parent for guarded submit without 
   expect(f.command.target.kind).toBe("INSTRUCTION");
   expect(f.command.target.id).not.toBe(itemId);
 });
+it("leaves an unsent instruction in the queue when Core does not publish the capability", async () => {
+  await prepareInstructionCoordinator();
+  f.capabilities.mockResolvedValue(coreClosedCapabilities);
+  await expect(runInstruction()).rejects.toThrow("CORE_CAPABILITY_CLOSED");
+  await expect(f.parent!(tripId, f.command)).resolves.toBeNull();
+  expect(f.submit).not.toHaveBeenCalled();
+  expect(f.recordCoreDispatch).not.toHaveBeenCalled();
+});
+
 it("normal Coordinator keeps dependent mixed-batch Instruction behind an earlier parent mutation", async () => {
   await prepareInstructionCoordinator();
   // Capture the normal consumer callbacks without starting a new instruction POST.
