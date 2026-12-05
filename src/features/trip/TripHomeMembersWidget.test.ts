@@ -9,6 +9,7 @@ import {
 } from "@/features/people/tripInvitationReviewProjection";
 import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
 import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
+import TripMembersDirectedInviteRoute from "../../../app/trip-members-sheet/direct-invite";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -19,6 +20,10 @@ const state = vi.hoisted(() => ({
   generationChanged: () => {}, push: vi.fn(), buttons: new Map<string, () => void>(),
   section: undefined as string | undefined,
   invocation: undefined as string | undefined, exit: false,
+  directRoute: false,
+  rosterKey: "people-route-key",
+  dispatch: vi.fn(),
+  predecessor: "people-route-key",
   focusEffect: undefined as (() => void) | undefined,
   issuedAt: undefined as number | undefined,
 }));
@@ -37,24 +42,35 @@ vi.mock("react", async importOriginal => ({
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
 vi.mock("expo-router", () => ({
-  router: { push: state.push }, useNavigation: () => ({ isFocused: () => state.focused }),
-  useLocalSearchParams: () => ({ invocation: state.invocation }),
+  router: { push: state.push }, useNavigation: () => ({
+    isFocused: () => state.focused,
+    getState: () => ({ index: 1, key: "people-stack", routes: [{ key: state.predecessor }, { key: "direct-invite-key" }] }),
+    dispatch: state.dispatch,
+  }),
+  useLocalSearchParams: () => state.directRoute
+    ? { invocation: state.invocation, rosterKey: state.rosterKey, personId: "unlinked0", tripId: "injected" }
+    : { invocation: state.invocation },
   useFocusEffect: (fn: () => void) => { state.focusEffect = fn; },
 }));
-vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "people-route-key" }) }));
+vi.mock("expo-router/react-navigation", () => ({
+  useRoute: () => ({ key: state.directRoute ? "direct-invite-key" : "people-route-key" }),
+  useIsFocused: () => state.focused,
+}));
 vi.mock("react-native", () => ({
   View: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
   StyleSheet: { create: (styles: unknown) => styles },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
-vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ isExitPending: () => state.exit }) }));
+vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ exitPending: state.exit, isExitPending: () => state.exit }) }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
+vi.mock("@/features/people/DirectedInviteFlow", () => ({ DirectedInviteFlow: "DirectedInviteFlow" }));
 vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
   useOutgoingPersonInvitations: () => ({ invites: undefined, cancellation: undefined, refresh: vi.fn() }),
 }));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
+vi.mock("@/ui/controls", () => ({ UiSection: "UiSection", UiText: "UiText" }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },
@@ -115,7 +131,46 @@ beforeEach(() => {
   state.cached = false;
   state.issuedAt = undefined;
   state.exit = false;
+  state.directRoute = false;
+  state.rosterKey = "people-route-key";
+  state.predecessor = "people-route-key";
+  state.dispatch.mockClear();
   state.push.mockClear();
+});
+
+it("loads the directed invite only within the owning focused roster and derives Trip from that roster", () => {
+  const invocation = tripMembersInvocations.stage({
+    visible: true, tripId: "t", members: props().setup.members, onClose: vi.fn(),
+    onInvitePerson: vi.fn(), memberManagement: true,
+  });
+  state.invocation = invocation;
+  state.directRoute = true;
+  const panel = () => TripMembersDirectedInviteRoute().props;
+  const binding = () => panel().children.type === "DirectedInviteFlow" ? panel().children.props : null;
+  try {
+    expect(binding()).toMatchObject({ tripId: "t", personId: "unlinked0" });
+    const back = panel().onBack;
+    state.predecessor = "other-roster";
+    back();
+    expect(state.dispatch).not.toHaveBeenCalled();
+    state.predecessor = "people-route-key";
+    back();
+    expect(state.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "GO_BACK", target: "people-stack", source: "direct-invite-key" });
+    state.rosterKey = "other-roster";
+    expect(binding()).toBeNull();
+    state.rosterKey = "people-route-key";
+    state.focused = false;
+    expect(binding()).toBeNull();
+    state.focused = true;
+    expect(binding()).toMatchObject({ tripId: "t", personId: "unlinked0" });
+    state.exit = true;
+    expect(binding()).toBeNull();
+    state.exit = false;
+    tripMembersInvocations.release(invocation);
+    expect(binding()).toBeNull();
+  } finally {
+    tripMembersInvocations.release(invocation);
+  }
 });
 
 it("opens the original stable QR child once, using its exact focused roster predecessor and permission", () => {

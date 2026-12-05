@@ -9,7 +9,7 @@ export default function DirectedInviteRoute() {
   return (
     <>
       <Stack.Screen options={{ headerShown: true, title: t("people.directedInvite.title") }} />
-      <DirectedInviteFlow tripId={tripId} personId={personId} />
+      <DirectedInviteFlow key={JSON.stringify([tripId, personId])} tripId={tripId} personId={personId} />
     </>
   );
 }
