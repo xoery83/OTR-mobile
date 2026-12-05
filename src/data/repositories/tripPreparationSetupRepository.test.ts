@@ -176,6 +176,10 @@ it.each(["accepted", "older access revision", "revoked", "another account"])(
         ('${cacheAccount}','${tripId}','blank','another-member',1,1);
     `);
     const { members } = await f.read();
+    if (scope === "revoked") {
+      expect(members).toEqual({ state: "UNKNOWN" });
+      return;
+    }
     if (members.state !== "AVAILABLE") throw new Error("Expected real roster");
     expect(members.canManageTravelers).toBeUndefined();
     const expected = scope === "accepted" ? "CONNECTED" : "NOT_CONNECTED";
@@ -335,8 +339,7 @@ it("hides People actions after a cached access denial even if the retained roste
   f.sql.exec("UPDATE ledger_members SET status='linked' WHERE id='owner'");
   f.sql.prepare("INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES('actor',?,1,2,1)")
     .run(tripId);
-  expect((await f.read()).members).toMatchObject({ state: "AVAILABLE" });
-  expect((await f.read()).members).not.toHaveProperty("canManageTravelers");
+  expect((await f.read()).members).toEqual({ state: "UNKNOWN" });
 });
 
 it.each(["organizer", "traveler", "wrong Person", "account changed"] as const)(
@@ -361,7 +364,19 @@ it.each(["organizer", "traveler", "wrong Person", "account changed"] as const)(
     }
     expect(travelerAuthority).toHaveBeenCalledExactlyOnceWith(
       expect.anything(), expect.objectContaining({ accountId: "actor", tripId }), expect.any(Function),
-      { refreshMissing: false, reuseReceipt: false, preferAdditive: true },
+      { refreshMissing: false, reuseReceipt: false, preferAdditive: true, onRosterRoles: expect.any(Function) },
     );
   },
 );
+
+it("reads visible linked leadership for a Traveler without granting management", async () => {
+  const f = fixture();
+  f.sql.exec(`UPDATE ledger_actor_context SET role='group_member';
+    UPDATE ledger_members SET status='linked' WHERE id='owner';
+    UPDATE ledger_members SET status='linked', role='organizer' WHERE id='named';`);
+  const { members } = await f.read();
+  expect(members).toMatchObject({ state: "AVAILABLE", people: expect.arrayContaining([
+    expect.objectContaining({ personId: "named", connection: "CONNECTED", role: "organizer" }),
+  ]) });
+  expect(members).not.toHaveProperty("canManageTravelers");
+});

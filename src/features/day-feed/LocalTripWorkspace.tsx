@@ -1604,7 +1604,8 @@ function LocalTripContent({
   const members = useTripHomeMembersWidget({
     tripId: widgetTripId, generation, setup: homeSetup,
     setupReady: setupResolutionScope === widgetScope,
-    eligible: lifecycle === "Upcoming" || lifecycle === "Active" || lifecycle === "Undated",
+    eligible: lifecycle !== undefined && lifecycle !== null,
+    past: lifecycle === "Past",
     showInvitation: guest === false, onSetup: receiveSetup, onAddTraveler: addTraveler,
     recentAddAt: recentTraveler?.scope === widgetScope ? recentTraveler.at : undefined, now,
   });
@@ -1615,8 +1616,10 @@ function LocalTripContent({
         ...[preparation, finance, imports, members].flatMap(widget => widget ?? []),
       ], now)
     : [];
-  const nextExpiry = Math.min(...[imports, members].flatMap(widget => widget?.signals ?? [])
-    .flatMap(signal => signal.expiresAt !== undefined && signal.expiresAt > now ? [signal.expiresAt] : []));
+  const expiries = [imports, members].flatMap(widget => [
+    widget?.presentationExpiresAt, ...(widget?.signals ?? []).map(signal => signal.expiresAt),
+  ]);
+  const nextExpiry = Math.min(...expiries.flatMap(expiry => expiry !== undefined && expiry > now ? [expiry] : []));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
     const timer = setTimeout(() => setWidgetClock(Date.now()), Math.max(1, nextExpiry - Date.now()));

@@ -7,6 +7,7 @@ import {
   readTripInvitationReviews,
   tripInvitationReviewVersion,
 } from "@/features/people/tripInvitationReviewProjection";
+import { publishObservedOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
 import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
 import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
 import TripMembersDirectedInviteRoute from "../../../app/trip-members-sheet/direct-invite";
@@ -26,6 +27,7 @@ const state = vi.hoisted(() => ({
   predecessor: "people-route-key",
   focusEffect: undefined as (() => void) | undefined,
   issuedAt: undefined as number | undefined,
+  executeInvite: vi.fn(async () => {}),
 }));
 vi.mock("react", async importOriginal => ({
   ...(await importOriginal<typeof import("react")>()),
@@ -67,6 +69,7 @@ vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePan
 vi.mock("@/features/people/DirectedInviteFlow", () => ({ DirectedInviteFlow: "DirectedInviteFlow" }));
 vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
   useOutgoingPersonInvitations: () => ({ invites: undefined, cancellation: undefined, refresh: vi.fn() }),
+  executeOutgoingPersonInvitation: state.executeInvite,
 }));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
@@ -105,7 +108,7 @@ function props() {
     setup: {
       context, currency: { state: "UNKNOWN" } as const,
       invitations: "UNKNOWN" as const, connections: "UNKNOWN" as const,
-      members: { state: "AVAILABLE" as const, canManageTravelers: true as const, people: [
+      members: { state: "AVAILABLE" as const, canManageTravelers: true as const, canManageLinkedMembers: true as const, people: [
         ...Array.from({ length: 6 }, (_, i) => ({ personId: `joined${i}`, displayName: `Joined${i}`, connection: "CONNECTED" as const, isCurrentActor: i === 5 })),
         ...Array.from({ length: 4 }, (_, i) => ({ personId: `unlinked${i}`, displayName: `Other${i}`, connection: "NOT_CONNECTED" as const, isCurrentActor: false })),
         { personId: "unobserved", displayName: "Unobserved", isCurrentActor: false },
@@ -136,6 +139,7 @@ beforeEach(() => {
   state.predecessor = "people-route-key";
   state.dispatch.mockClear();
   state.push.mockClear();
+  state.executeInvite.mockClear();
 });
 
 it("loads the directed invite only within the owning focused roster and derives Trip from that roster", () => {
@@ -195,6 +199,8 @@ it("waits for scoped local setup and shows at most three unjoined people and fiv
   const input = props();
   expect(render({ ...input, setup: null, setupReady: false }).widget).toBeUndefined();
   expect(render({ ...input, tripId: "other" }).widget).toBeNull();
+  expect(render(input).html).not.toContain("Not invited");
+  publishObservedOutgoingPersonInvitations(input.setup.context, []);
   const { widget, html } = render(input);
   expect(widget?.id).toBe("members");
   expect(widget?.badge).toBeUndefined();
@@ -203,12 +209,14 @@ it("waits for scoped local setup and shows at most three unjoined people and fiv
   expect(html).not.toContain("Unobserved");
   expect(html.match(/aria-label="Joined\d"/g)).toHaveLength(5);
   expect(html).toContain('aria-label="Joined5"');
+  expect(html).toContain("+6");
   state.buttons.get("Invite Other0")?.();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked0" } });
 });
 
 it("starts existing stable invitation through People and closes stale exact person actions", () => {
   const input = props();
+  publishObservedOutgoingPersonInvitations(input.setup.context, []);
   render(input);
   const inviteFormerPerson = state.buttons.get("Invite Other0");
   state.buttons.get("Invite people")?.();
@@ -220,7 +228,7 @@ it("starts existing stable invitation through People and closes stale exact pers
   expect(state.buttons.has("Invite people")).toBe(false);
   state.cached = true;
   render({ ...input, setup: { ...input.setup, members: { ...input.setup.members, canManageTravelers: undefined } } });
-  expect(state.buttons.has("Invite people")).toBe(true);
+  expect(state.buttons.has("Invite people")).toBe(false);
 });
 
 it("shows an unnamed joined peer as a traveller and offers no invitation for that peer", () => {
@@ -297,4 +305,71 @@ it("mounts selected Person actions in the route overlay and closes only those ac
   } finally {
     tripMembersInvocations.release(invocation);
   }
+});
+
+it("shows the self-only setup, opens Add directly, and routes only the explicit Guest Invite to sign-in", () => {
+  const input = props();
+  input.setup.members.people = [input.setup.members.people[5]];
+  const onAddTraveler = vi.fn(async () => {});
+  const self = { ...input, onAddTraveler };
+  expect(render(self).html).toContain("Travel together");
+  expect(state.buttons.has("View all")).toBe(false);
+  expect(render(self).html).not.toContain('aria-label="Joined5"');
+  state.buttons.get("Add people")?.();
+  render(self);
+  expect(state.section).toBe("add");
+
+  const guest = { ...self, showInvitation: false };
+  expect(render(guest).html).toContain("this device");
+  expect(state.push).not.toHaveBeenCalled();
+  state.buttons.get("Invite people")?.();
+  expect(state.push).toHaveBeenCalledExactlyOnceWith("/foundation");
+});
+
+it("reuses the exact pending Share action, shows expired invitations, and hides shortcuts when a review is pending", () => {
+  const input = props(), context = input.setup.context;
+  const pending = { personId: "unlinked0", inviteId: "i0", status: "PENDING" as const,
+    expiresAt: "2040-12-07T00:00:00Z", canCancel: true };
+  const expired = { personId: "unlinked1", inviteId: "i1", status: "EXPIRED" as const,
+    expiresAt: "2026-12-01T00:00:00Z", canCancel: false };
+  publishObservedOutgoingPersonInvitations(context, [pending, expired]);
+  const { html } = render(input);
+  expect(html).toContain("Invitation pending");
+  expect(html).toContain("Invitation expired");
+  state.buttons.get("Share invitation for Other0")?.();
+  expect(state.executeInvite).toHaveBeenCalledExactlyOnceWith("t", pending, "SHARE", expect.any(Function));
+  state.buttons.get("Invite Other1 again")?.();
+  expect(state.push).toHaveBeenCalledWith({ pathname: "/directed-invite", params: { tripId: "t", personId: "unlinked1" } });
+  publishTripInvitationReviews(context, tripInvitationReviewVersion(context), [{ requestId: "r", expiresAt: now + 1_000 }]);
+  render(input);
+  expect(state.buttons.has("Review requests")).toBe(true);
+  expect(state.buttons.has("Share invitation for Other0")).toBe(false);
+});
+
+it("shows legal Travelers and historical Trips without proactive management or invitation shortcuts", () => {
+  const input = props();
+  const traveler = { ...input, setup: { ...input.setup, members: {
+    ...input.setup.members, canManageTravelers: undefined, canManageLinkedMembers: undefined, people: input.setup.members.people.map(person =>
+      person.personId === "joined0" ? { ...person, role: "owner" as const } : person),
+  } } };
+  expect(render(traveler).html).toContain("Travel companions");
+  expect(render(traveler).html).toContain("Owner");
+  expect(state.buttons.has("View all")).toBe(true);
+  expect(state.buttons.has("Invite people")).toBe(false);
+  const past = { ...input, past: true, onAddTraveler: vi.fn(async () => {}) };
+  expect(render(past).html).toContain("11 people");
+  expect(state.buttons.has("View all")).toBe(true);
+  expect(state.buttons.has("Invite people")).toBe(false);
+  expect(state.buttons.has("Add people")).toBe(false);
+});
+
+it("does not infer an uninvited Person from an Organizer's partial invitation read", () => {
+  const input = props();
+  publishObservedOutgoingPersonInvitations(input.setup.context, []);
+  const organizer = { ...input, setup: { ...input.setup, members: {
+    ...input.setup.members, canManageLinkedMembers: undefined,
+  } } };
+  expect(render(organizer).html).not.toContain("Not invited");
+  expect(state.buttons.has("Invite Other0")).toBe(false);
+  expect(state.buttons.has("Invite people")).toBe(true);
 });

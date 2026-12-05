@@ -12,7 +12,7 @@ export type TripMembersProps = {
   onInvitePerson?(personId: string): void;
   onPeopleChanged?(): void;
   memberManagement?: boolean;
-  initialSection?: "invitation";
+  initialSection?: "invitation" | "add";
 };
 
 export const hostedTripMembersEnabled: boolean = true;

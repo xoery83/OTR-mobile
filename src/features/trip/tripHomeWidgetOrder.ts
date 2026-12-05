@@ -10,7 +10,7 @@ const defaultIds = {
   Upcoming: upcoming,
   Undated: upcoming,
   Active: ["todays-journey", "imports", "ledger-finance", "members"],
-  Past: ["journey-snapshot", "ledger-finance", "imports"],
+  Past: ["journey-snapshot", "ledger-finance", "imports", "members"],
 } satisfies Record<TripHomeLifecycle, readonly string[]>;
 
 type Widget = { id: string; signals?: readonly TripHomeWidgetSignal[] };

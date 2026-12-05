@@ -15,6 +15,7 @@ export type TripHomeWidget = Readonly<{
   content: ReactNode;
   badge?: number;
   signals?: readonly TripHomeWidgetSignal[];
+  presentationExpiresAt?: number;
 }>;
 // Caller supplies only separately approved, currently qualified pages.
 export function TripHomeWidgetHost({ widgets: ranked }: { widgets: readonly TripHomeWidget[] }) {
