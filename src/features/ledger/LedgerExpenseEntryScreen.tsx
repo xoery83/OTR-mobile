@@ -4,6 +4,7 @@ import { hostedExpenseFieldsEnabled, useLedgerCurrencySheet, type LedgerCurrency
 import { hasTripQuickAddParent } from "@/components/tripShellNavigation";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalPrincipal } from "@/data/auth/authRepository";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import { readNewExpenseItemSource } from "@/data/operations/ledgerExpenseTripItems";
 import { UiText } from "@/ui/controls";
 import { useTripView } from "@/features/day-feed/TripViewContext";
@@ -172,6 +173,15 @@ type Draft = {
 };
 
 export function LedgerExpenseEntryScreen() {
+  const generation = useSyncExternalStore(
+    subscribeAccountGeneration,
+    getAccountGeneration,
+    getAccountGeneration,
+  );
+  return <LedgerExpenseEntryBody key={generation} generation={generation} />;
+}
+
+function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   useUiLocale();
   const { reportLocalOutcome } = useTripView();
   const colors = useUiTheme();
@@ -192,11 +202,6 @@ export function LedgerExpenseEntryScreen() {
     sourceItemGeneration?: string;
   }>();
   const navigation = useNavigation();
-  const generation = useSyncExternalStore(
-    subscribeAccountGeneration,
-    getAccountGeneration,
-    getAccountGeneration,
-  );
   const sourceItemId =
     params.returnTo === "source" && !params.expenseId && !params.correctionRootId
       ? params.sourceItemId
@@ -216,10 +221,6 @@ export function LedgerExpenseEntryScreen() {
   const [removedReceiptIds, setRemovedReceiptIds] = useState<string[]>([]);
   const [savedPreviewId, setSavedPreviewId] = useState<string | null>(null);
   const closeSavedReceiptPdf = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => {
-    closeSavedReceiptPdf.current?.();
-    closeSavedReceiptPdf.current = undefined;
-  }, [generation, params.expenseId, params.journeyId]);
   const [savedPreviewUris, setSavedPreviewUris] = useState<Record<string, string>>({});
   const [ocrState, setOcrState] = useState(idleExpenseReceiptOcr);
   const [ocrSession] = useState(() =>
@@ -258,6 +259,10 @@ export function LedgerExpenseEntryScreen() {
     sourceItemId, sourceItemGeneration,
   ]);
   const loadedExpense = useRef<{ sourceKey: string } | null>(null);
+  useEffect(() => () => {
+    closeSavedReceiptPdf.current?.();
+    closeSavedReceiptPdf.current = undefined;
+  }, [expenseSourceKey]);
   const [sourcePlan, setSourcePlan] = useState<{
     sourceKey: string;
     item: NonNullable<Awaited<ReturnType<typeof readNewExpenseItemSource>>>;
@@ -359,6 +364,7 @@ export function LedgerExpenseEntryScreen() {
 
   useEffect(() => {
     let active = true;
+    const current = () => active && generation === getAccountGeneration();
     void loadEntry(
       params.expenseId,
       params.journeyId,
@@ -369,7 +375,7 @@ export function LedgerExpenseEntryScreen() {
       params.suggestedTitle,
     )
       .then(async (value) => {
-        if (!active) return;
+        if (!current()) return;
         let sourceItem: Awaited<ReturnType<typeof readNewExpenseItemSource>> = null;
         if (sourceItemId !== undefined) {
           const sourceGeneration = getAccountGeneration();
@@ -385,7 +391,7 @@ export function LedgerExpenseEntryScreen() {
             sourceGeneration,
           );
           const guest = !sourceItem && (await readCommittedLocalPrincipal())?.kind === "GUEST";
-          if (!active) return;
+          if (!current()) return;
           if (sourceGeneration !== getAccountGeneration()) throw Error(t("entry.contextUnavailable"));
           if (!sourceItem && !guest) throw Error(t("entry.expenseSourceUnavailable"));
         }
@@ -403,7 +409,7 @@ export function LedgerExpenseEntryScreen() {
         if (!params.expenseId)
           await restoreExpenseReceiptDrafts(value.context.journeyId)
             .then((recovered) => {
-              if (active) {
+              if (current()) {
                 const available = recovered.filter(
                   (item) =>
                     !discardedScanDraftIdsRef.current.has(item.id) &&
@@ -473,19 +479,19 @@ export function LedgerExpenseEntryScreen() {
             .catch(() => {
               /* retain files for recovery */
             });
-        if (params.focusDate === "1") {
+        if (current() && params.focusDate === "1") {
           setPendingDate(value.draft.date ? dateFromKey(value.draft.date) : new Date());
           setDatePicker(true);
         }
       })
       .catch((cause) => {
-        if (active)
+        if (current())
           setError(
             cause instanceof Error ? cause.message : t("ui.expenseCouldNotBeOpened"),
           );
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (current()) setLoading(false);
       });
     return () => {
       active = false;
@@ -494,6 +500,7 @@ export function LedgerExpenseEntryScreen() {
     };
   }, [
     ocrSession,
+    generation,
     expenseSourceKey,
     params.expenseId,
     params.journeyId,
@@ -1319,9 +1326,16 @@ export function LedgerExpenseEntryScreen() {
   ];
   const previewExisting = async (receipt: ReceiptAsset) => {
     const journeyId = context?.journeyId;
-    const current = () => mountedRef.current && navigation.isFocused() &&
+    const loaded = loadedExpense.current;
+    let invalidated = false;
+    const current = () => !invalidated && loaded !== null && loaded.sourceKey === expenseSourceKey &&
+      loadedExpense.current === loaded && mountedRef.current && navigation.isFocused() &&
       generation === getAccountGeneration();
     if (!journeyId || receipt.journeyId !== journeyId || !current()) return;
+    const stop = subscribeLedgerOperationalSyncCompletion((event) => {
+      if (event.generation === generation && event.discoveryChanged && event.journeyIds.includes(journeyId))
+        invalidated = true;
+    });
     try {
       const uri = await resolveReceiptAssetUri(receipt);
       if (!current()) return;
@@ -1340,6 +1354,8 @@ export function LedgerExpenseEntryScreen() {
       setError(
         cause instanceof Error ? cause.message : t("ui.attachmentCouldNotBeOpened"),
       );
+    } finally {
+      stop();
     }
   };
   const deleteExpense = () => {
