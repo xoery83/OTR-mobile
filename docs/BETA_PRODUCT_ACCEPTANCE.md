@@ -60,7 +60,7 @@ synthetic evidence are reusable within their original scope.
 | BETA-04 / P2 | Open and cancel the accepted NZ9003 editor on a qualified Native DEV build with isolated dispatch. Build542 read the existing item, and the prior formal Create/Edit receipts are retained. |
 | BETA-09 / I3 | Open and return from an existing DEV batch with a nonempty pending Review. |
 | BETA-09 / I4 | From an existing failed DEV batch, use Results → Add Manually and return to that same batch. Isolated synthetic navigation has passed. |
-| BETA-12 / DOC3 | Retest Plan → Add Attachment with an eligible accepted Plan and an unlinked private local document in the same Trip. Isolated synthetic local navigation and pending operation have passed. |
+| BETA-12 / DOC3 | PASS on physical iPad QA869. The normal P1 Add Attachment chooser linked the same unlinked private Trip PDF with one Save. Independent Sydney readback matched both original APPLIED receipts and the new edge. The prior edges and private original remained, and Quick Look rendered the source after cold launch. |
 
 Beta/TestFlight remains NO GO. Sample creation follows the existing DEV
 execution boundaries for the owning workflow.
