@@ -380,7 +380,7 @@ describe("Publication Auth uses the existing Supabase Auth client", () => {
       await g.validatePublicationAccessToken!("synthetic-token", controller.signal),
     ).toEqual({ disposition: "UNAVAILABLE" });
   });
-  it.each(["creator", "legacy", "linked", "revoked", "foreign"])(
+  it.each(["creator", "legacy", "linked", "linked read only", "revoked", "revoke lookup unavailable", "foreign"])(
     "preserves existing Trip read admission: %s",
     async (kind) => {
       vi.stubGlobal(
@@ -392,18 +392,32 @@ describe("Publication Auth uses the existing Supabase Auth client", () => {
               url.pathname.endsWith("trips") ? "created_by" : "user_id",
             ),
           ).toBe(`eq.${actor}`);
+          if (url.pathname.endsWith("/journey_removed_users")) {
+            expect(url.searchParams.get("trip_id")).toBe(`eq.${trip}`);
+            if (kind === "revoke lookup unavailable") return new Response(null, { status: 403 });
+            return Response.json(kind === "revoked" ? [{ trip_id: trip }] : []);
+          }
           const admitted =
             (kind === "creator" && url.pathname.endsWith("/trips")) ||
             (kind === "legacy" && url.pathname.endsWith("/trip_members")) ||
-            (kind === "linked" &&
+            (["linked", "linked read only", "revoked", "revoke lookup unavailable"].includes(kind) &&
               url.pathname.endsWith("/journey_members") &&
-              url.searchParams.get("status") === "eq.linked");
+              url.searchParams.get("status") === "eq.linked" &&
+              (kind !== "linked read only" || !url.searchParams.has("role")));
           return Response.json(admitted ? [{ id: trip }] : []);
         }),
       );
-      expect(await createSupabaseDevGateway(config).canReadTrip(actor, trip)).toBe(
-        ["creator", "legacy", "linked"].includes(kind),
-      );
+      const gateway = createSupabaseDevGateway(config);
+      const gates = Promise.all([
+        gateway.canReadTrip(actor, trip),
+        gateway.canWriteTrip(actor, trip),
+      ]);
+      if (kind === "revoke lookup unavailable") {
+        await expect(gates).rejects.toThrow("authorization lookup failed");
+      } else {
+        const allowed = ["creator", "legacy", "linked"].includes(kind);
+        await expect(gates).resolves.toEqual([allowed || kind === "linked read only", allowed]);
+      }
     },
   );
   it("SQL gateway remains absent even with valid Supabase clients", async () => {

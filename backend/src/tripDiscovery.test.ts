@@ -68,6 +68,7 @@ it("authenticates before listing, validates a bounded cursor and keeps a missing
 
 it("enumerates only actor candidate sources, deduplicates and rechecks live admission", async () => {
   const seen: URL[] = [];
+  let revokeLinkedTrip = false;
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
     seen.push(url);
@@ -110,6 +111,10 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
       );
     }
     if (exact && !after) {
+      if (table === "journey_removed_users") {
+        expect(url.searchParams.get("user_id")).toBe(`eq.${actor}`);
+        return Response.json(revokeLinkedTrip && exact === ids[2] ? [{ trip_id: exact }] : []);
+      }
       const admitted =
         (table === "trips" && exact === ids[0]) ||
         (table === "trip_members" && exact === ids[1]) ||
@@ -199,6 +204,10 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
           url.searchParams.get("user_id") === `eq.${other}`,
       ),
     ).toBe(false);
+    revokeLinkedTrip = true;
+    expect(await gateway.discoverTrips!(actor, first.nextCursor, 2))
+      .toEqual({ trips: [], nextCursor: null });
+    expect(await gateway.discoverTrips!(actor, null, 2)).toEqual(first);
   } finally {
     vi.unstubAllGlobals();
   }
