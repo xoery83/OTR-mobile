@@ -42,12 +42,13 @@ export function ImmersiveSectionCard({ title, icon, count, manage, onPress, acce
   ) : <View style={styles.card}>{content}</View>;
 }
 
-export function ImmersiveSectionRow({ title, meta, icon, amount, amountLabel, onPress, action, disabled }: {
+export function ImmersiveSectionRow({ title, meta, icon, amount, amountLabel, onPress, action, disabled, menu }: {
   title: string;
   meta?: string;
   icon?: ImmersiveIcon;
   amount?: ReactNode;
   amountLabel?: string;
+  menu?: { label: string; onPress: () => void; disabled?: boolean };
   onPress?: () => void;
   action?: boolean;
   disabled?: boolean;
@@ -66,7 +67,13 @@ export function ImmersiveSectionRow({ title, meta, icon, amount, amountLabel, on
         {meta ? <UiText style={styles.meta} numberOfLines={2}>{meta}</UiText> : null}
       </View>
       {amount ? <View style={styles.amount}>{amount}</View> : null}
-      {onPress ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
+      {menu ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={menu.label}
+          accessibilityState={{ disabled: menu.disabled }} disabled={menu.disabled}
+          onPress={menu.onPress} style={[styles.more, menu.disabled && styles.disabled]}>
+          <AppIcon name="ellipsis" size={20} color={colors.textSecondary} />
+        </Pressable>
+      ) : onPress ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
     </>
   );
   return onPress ? (
@@ -102,5 +109,6 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   action: { ...visual.type.action, color: colors.accent },
   meta: { ...visual.type.meta, color: colors.textSecondary },
   amount: { flexShrink: 1, maxWidth: "48%", alignItems: "flex-end" },
+  more: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   disabled: { opacity: 0.45 },
 });

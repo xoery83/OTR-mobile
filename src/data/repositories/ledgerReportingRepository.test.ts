@@ -872,3 +872,22 @@ it("exposes persisted creation time without replacing it with occurred or edited
   });
   sqlite.close();
 });
+
+it("applies link eligibility before Ledger keyword filters, count and pagination", async () => {
+  const { adapter, sqlite } = database();
+  insertFixture(sqlite);
+  sqlite.exec("UPDATE ledger_expenses SET server_id='server-dinner' WHERE id='valued'");
+  const repository = createLedgerReportingRepository(adapter, async () => "user-a");
+  const query = {
+    journeyId, memberId, scope: "GROUP" as const,
+    eligibleExpenseServerIds: ["server-dinner", "rate"],
+    query: "Alex", currency: "EUR",
+  };
+  await expect(repository.listExpenses(query, 1, 0)).resolves.toMatchObject([{ id: "rate", serverId: "rate" }]);
+  await expect(repository.listExpenses(query, 1, 1)).resolves.toMatchObject([{ id: "valued", serverId: "server-dinner" }]);
+  await expect(repository.countExpenses(query)).resolves.toBe(2);
+  await expect(repository.listExpenses({ ...query, category: "food" })).resolves.toMatchObject([{ id: "valued" }]);
+  await expect(repository.listExpenses({ ...query, eligibleExpenseServerIds: [] })).resolves.toEqual([]);
+  await expect(repository.listExpenses({ ...query, query: "Hotel" })).resolves.toEqual([]);
+  sqlite.close();
+});
