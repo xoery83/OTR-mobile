@@ -53,6 +53,11 @@ export type ImportProgressAction = {
   onPress(): void;
 };
 
+export type HistoricalAnalysisStatus = {
+  state?: UniversalV3ExecutionStatus["state"];
+  action?: { kind: "check" | "analyze"; onPress(): void };
+};
+
 export function UniversalCaptureResults({
   onOpenManualFallback,
   model,
@@ -70,6 +75,7 @@ export function UniversalCaptureResults({
   processingDetails = false,
   onResultsReady,
   onProgressAction,
+  onHistoricalAnalysisStatus,
   onDone,
   onHistoryChange,
 }: {
@@ -88,6 +94,7 @@ export function UniversalCaptureResults({
   processingDetails?: boolean;
   onResultsReady?(ready: boolean): void;
   onProgressAction?(action: ImportProgressAction | null): void;
+  onHistoricalAnalysisStatus?(action: HistoricalAnalysisStatus | null): void;
   onDone?(): void;
   onHistoryChange?(open: boolean): void;
   isCurrent(): boolean;
@@ -135,6 +142,35 @@ export function UniversalCaptureResults({
       onProgressAction(null);
     };
   }, [canContinue, model, onProgressAction, progressLabel]);
+  const resumeHistorical = useRef(state.resumeUnstarted);
+  useLayoutEffect(() => {
+    resumeHistorical.current = state.resumeUnstarted;
+  }, [state.resumeUnstarted]);
+  const historicalAction = !busy && (
+    state.canResumeUnstarted ? "analyze"
+      : state.unavailable || state.localFirst?.state === "OUTCOME_UNKNOWN" ||
+        (localFirstSelected === false && state.attempted) ? "check" : null
+  );
+  const historicalState = state.localFirst?.state;
+  useLayoutEffect(() => {
+    if (!originalAnalysisOnly || !onHistoricalAnalysisStatus) return;
+    let active = true;
+    onHistoricalAnalysisStatus({
+      state: historicalState,
+      action: historicalAction ? {
+        kind: historicalAction,
+        onPress: () => {
+          if (!active || !handlers.current.isCurrent()) return;
+          if (historicalAction === "analyze") void resumeHistorical.current();
+          else void handlers.current.recover();
+        },
+      } : undefined,
+    });
+    return () => {
+      active = false;
+      onHistoricalAnalysisStatus(null);
+    };
+  }, [historicalAction, historicalState, onHistoricalAnalysisStatus, originalAnalysisOnly]);
   const ready = state.localFirst?.state === "REVIEW_READY";
   useEffect(() => {
     onResultsReady?.(ready);
@@ -179,8 +215,12 @@ export function UniversalCaptureResults({
 
   useEffect(() => {
     if (!originalAnalysisOnly) onLegacyPhotoReview?.(state.localFirstSelected === false);
-  }, [onLegacyPhotoReview, originalAnalysisOnly, state.localFirstSelected]);
+    else if (model.inputs?.some((input) => input.kind !== "TEXT") &&
+      state.localFirstSelected === false && (state.photoReviewRequired || state.result))
+      onLegacyPhotoReview?.(true);
+  }, [model.inputs, onLegacyPhotoReview, originalAnalysisOnly, state.localFirstSelected, state.photoReviewRequired, state.result]);
   const admission = useUniversalP1Admission(model, isCurrent, originalAnalysisOnly ? null : state.result);
+  if (originalAnalysisOnly && onHistoricalAnalysisStatus) return null;
   if (
     (originalAnalysisOnly && state.localFirstSelected === false) ||
     (

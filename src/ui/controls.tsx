@@ -37,9 +37,9 @@ export function UiButton({
   accessibilityLabel?: string;
   detail?: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "text" | "destructive";
+  variant?: "primary" | "secondary" | "outline" | "text" | "destructive";
   disabled?: boolean;
-  size?: "regular" | "large" | "tile" | "row";
+  size?: "regular" | "large" | "tile" | "row" | "compact";
   icon?: ReactNode;
 }) {
   const styles = useThemedStyles(createStyles);
@@ -48,6 +48,7 @@ export function UiButton({
     <UiText style={[
       styles.label,
       size === "tile" && styles.tileLabel,
+      size === "compact" && styles.compactLabel,
       row && styles.rowLabel,
       variant === "primary" && !row && styles.onPrimary,
       variant === "destructive" && styles.danger,
@@ -65,6 +66,7 @@ export function UiButton({
         styles.button,
         size === "large" && styles.largeButton,
         size === "tile" && styles.tileButton,
+        size === "compact" && styles.compactButton,
         row ? styles.rowButton : styles[variant],
         size === "tile" && variant === "secondary" && styles.tileSurface,
         disabled && styles.disabled,
@@ -105,6 +107,8 @@ const createStyles = (colors: UiColors) =>
       paddingVertical: 12,
       borderRadius: visual.radius.control,
     },
+    compactButton: { flexDirection: "row", gap: 6, paddingHorizontal: 8 },
+    compactLabel: { ...visual.type.action, flexShrink: 1, textAlign: "center" },
     tileButton: {
       minHeight: 58,
       borderRadius: visual.radius.feedFocus,
@@ -142,6 +146,7 @@ const createStyles = (colors: UiColors) =>
     largeButton: { minHeight: 88 },
     primary: { backgroundColor: colors.accent },
     secondary: { backgroundColor: colors.selected },
+    outline: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.accent },
     text: {},
     destructive: { backgroundColor: colors.destructiveSurface },
     disabled: { opacity: 0.45 },

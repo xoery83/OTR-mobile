@@ -34,6 +34,7 @@ vi.mock("react-native", () => ({
   Pressable: ({ children }: { children: ReactNode }) =>
     createElement("div", null, children),
   View: "div",
+  ActivityIndicator: () => null,
   StyleSheet: { create: (styles: object) => styles, hairlineWidth: 1 },
 }));
 vi.mock("@/ui/theme", () => ({
@@ -90,14 +91,14 @@ beforeEach(() => {
 it("renders a verified item before its retained material and leaves the batch outcome unconfirmed", () => {
   mock.readback = { state: "REVIEW_READY", items: [saved] };
   const result = render();
-  expect(result).toContain("Some results confirmed");
-  expect(result).toContain("Results · 1 confirmed");
-  expect(result).toContain("Activity");
+  expect(result).toContain("Partially added");
+  expect(result).toContain("Added to trip · 1");
+  expect(result).toContain("Plan");
   expect(result.indexOf("Harbour walk")).toBeLessThan(result.indexOf("Submitted text"));
   expect(result.match(/Original time/g)).toHaveLength(1);
   expect(result).not.toContain("Completed");
-  expect([...mock.buttons.keys()]).toEqual([]);
-  expect(result).not.toContain("Processing record");
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
+  expect(result).not.toContain("Processing history");
 });
 
 it("keeps saved results visible beside review and explicit unknown outcomes", () => {
@@ -115,23 +116,25 @@ it("keeps saved results visible beside review and explicit unknown outcomes", ()
   expect(result).toContain("Existing tour");
   expect(result).toContain("Needs Review · 1");
   expect(result).toContain("Some save outcomes are still unknown");
-  expect([...mock.buttons.keys()]).toEqual(["Retry", "Review plans"]);
-  mock.buttons.get("Review plans")?.();
-  expect(props.onReview).toHaveBeenCalledExactlyOnceWith("original-job");
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
 
-it("separates an explicitly abstained candidate from save failure and retains the material row", () => {
+it("does not treat an analysis abstention as a user decision and shows the rejected save", () => {
   mock.readback = {
     state: "REVIEW_READY",
     items: [],
     planned: { abstained: 1, needsReview: 0 },
     observations: { other: "REVIEW_REQUIRED" },
-    operations: [{ candidateId: "other", receipt: { outcome: "REJECTED" } }],
+    operations: [{
+      candidateId: "other",
+      command: { target: { kind: "ITEM", id: "item-b" } },
+      receipt: { operationId: "op-b", committedAt: props.activity.recordedAt, outcome: "REJECTED" },
+    }],
   };
   const result = render();
-  expect(result).toContain("Not created · 1");
-  expect(result).toContain("Save failed · 1");
-  expect(result).toContain("Overall result not yet confirmed");
+  expect(result).toContain("Not added · 1");
+  expect(result).toContain("The save request was rejected");
+  expect(result).toContain("Import needs attention");
   expect(result).toContain("Submitted text");
   expect(result).not.toContain("Needs Review");
 });
@@ -139,11 +142,11 @@ it("separates an explicitly abstained candidate from save failure and retains th
 it("distinguishes the pending read from a retryable read error", () => {
   mock.readback = null;
   mock.request = "loading";
-  expect(render()).toContain("Checking import results");
+  expect(render()).toContain("Analysis pending");
   expect(mock.buttons.size).toBe(0);
   mock.request = "failed";
   expect(render()).toContain("Couldn’t check import results");
-  expect([...mock.buttons.keys()]).toEqual(["Retry"]);
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
 
 it("routes an unconfirmed text batch through the existing analysis flow without reopening settled or unknown work", () => {
@@ -177,9 +180,9 @@ it("puts expanded recorded events immediately under the disclosure", () => {
         ],
       },
     };
-    expect(render(options)).not.toContain("Submission registered");
+    expect(render(options)).not.toContain("Materials received");
     mock.expanded = true;
-    expect(render(options)).toMatch(/Processing record.*Submission registered/);
+    expect(render(options)).toMatch(/Processing history.*Materials received/);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -191,7 +194,7 @@ it("keeps confirmed rows and a read-only Retry after a later read fails", () => 
   const result = render();
   expect(result).toContain("Harbour walk");
   expect(result).toContain("Couldn’t check import results");
-  expect([...mock.buttons.keys()]).toEqual(["Retry"]);
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
 it("shows Waiting and Processing distinctly and can check the original uncertain batch", () => {
   mock.readback = { state: "WAITING_INPUT", items: [] };
@@ -199,8 +202,8 @@ it("shows Waiting and Processing distinctly and can check the original uncertain
   mock.readback = { state: "PROCESSING", items: [] };
   expect(render()).toContain("Analyzing");
   mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
-  expect(render()).toContain("Outcome not yet confirmed");
-  expect([...mock.buttons.keys()]).toEqual(["Retry"]);
+  expect(render()).toContain("Analysis pending");
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
 });
 
 it("shows analysis progress before the Review eligibility check finishes", () => {
@@ -216,10 +219,10 @@ it("shows analysis progress before the Review eligibility check finishes", () =>
 it("offers an original status check when suggestions are available but the outcome cannot be verified", () => {
   mock.readback = { state: "REVIEW_READY", hasSuggestions: true, items: [] };
   const html = render();
-  expect(html).toContain("Plans found. We couldn’t confirm whether they were added.");
+  expect(html).toContain("The latest result is still awaiting confirmation.");
   expect(html).not.toContain("Overall result not yet confirmed");
-  expect([...mock.buttons.keys()]).toEqual(["Check import status"]);
-  mock.buttons.get("Check import status")?.();
+  expect([...mock.buttons.keys()]).toEqual(["Check status"]);
+  mock.buttons.get("Check status")?.();
   expect(props.onReview).not.toHaveBeenCalled();
 });
 
@@ -231,7 +234,35 @@ it("shows a fully verified historical batch as saved after reopening", () => {
     planned: { abstained: 0, needsReview: 0 },
   };
   const result = render();
-  expect(result).toContain("Saved to your trip");
-  expect(result).toContain("Results · 1 confirmed");
+  expect(result).toContain("Import complete");
+  expect(result).toContain("Added to trip · 1");
   expect(result).not.toContain("overall outcome unknown");
+});
+
+
+it("offers the existing original Review when the retained candidates actually need a decision", () => {
+  mock.readback = {
+    state: "REVIEW_READY",
+    recognizedCount: 2,
+    items: [],
+    planned: { needsReview: 2 },
+    observations: { a: "UNCONFIRMED", b: "UNCONFIRMED" },
+  };
+  expect(render()).toContain("Ready to review");
+  expect([...mock.buttons.keys()]).toEqual(["Review plans"]);
+  mock.buttons.get("Review plans")?.();
+  expect(props.onReview).toHaveBeenCalledExactlyOnceWith("original-job");
+});
+
+it("distinguishes an explicit empty analysis from applying a recognized plan", () => {
+  mock.readback = { state: "REVIEW_READY", recognizedCount: 0, items: [] };
+  expect(render()).toContain("No plans recognized");
+  mock.readback = {
+    state: "REVIEW_READY", recognizedCount: 1, items: [],
+    observations: { a: "PENDING" },
+  };
+  const applying = render();
+  expect(applying).toContain("Adding to trip");
+  expect(applying).not.toContain("Not added");
+  expect(applying).not.toContain("No plans recognized");
 });

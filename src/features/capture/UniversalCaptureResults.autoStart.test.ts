@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { Children, isValidElement, type ReactNode } from "react";
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
-import { UniversalCaptureResults, type ImportProgressAction } from "./UniversalCaptureResults";
+import { UniversalCaptureResults, type HistoricalAnalysisStatus, type ImportProgressAction } from "./UniversalCaptureResults";
 
 const h = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
@@ -65,10 +65,10 @@ const model = {
 } as CaptureJobReadModel;
 const current = () => h.current;
 let rendered: ReactNode;
-function draw(historical = false, originalAnalysisOnly = false) {
+function draw(historical = false, originalAnalysisOnly = false, onHistoricalAnalysisStatus?: (action: HistoricalAnalysisStatus | null) => void) {
   h.cursor = 0;
   h.effects = [];
-  rendered = UniversalCaptureResults({ model, isCurrent: current, historical, originalAnalysisOnly, onProgressAction: h.onProgressAction });
+  rendered = UniversalCaptureResults({ model, isCurrent: current, historical, originalAnalysisOnly, onHistoricalAnalysisStatus, onProgressAction: h.onProgressAction });
   return h.effects.map((effect) => effect());
 }
 beforeEach(() => {
@@ -232,3 +232,20 @@ it.each(["PROCESSING", "OUTCOME_UNKNOWN", "REVIEW_READY"])(
     expect(h.continueUpload).not.toHaveBeenCalled();
   },
 );
+
+
+it("exposes only original read recovery to the historical status card on UNKNOWN", () => {
+  h.state.localFirst = { state: "OUTCOME_UNKNOWN" };
+  const observe = vi.fn<(action: HistoricalAnalysisStatus | null) => void>();
+  const cleanups = draw(true, true, observe);
+  const action = observe.mock.lastCall?.[0]?.action;
+  expect(action?.kind).toBe("check");
+  expect(rendered).toBeNull();
+  action?.onPress();
+  expect(h.recover).toHaveBeenCalledOnce();
+  expect(h.start).not.toHaveBeenCalled();
+  expect(h.resumeUnstarted).not.toHaveBeenCalled();
+  cleanups.forEach((cleanup) => cleanup?.());
+  action?.onPress();
+  expect(h.recover).toHaveBeenCalledOnce();
+});

@@ -26,7 +26,7 @@ import { visual } from "@/ui/visual";
 import { captureActivityTime } from "./CaptureActivity";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 import { HistoricalImportBatchDetail } from "./HistoricalImportBatchDetail";
-import type { ImportProgressAction } from "./UniversalCaptureResults";
+import type { HistoricalAnalysisStatus, ImportProgressAction } from "./UniversalCaptureResults";
 import type { RelatedImportActivity } from "./importSheetNavigation";
 const UniversalResults = lazy(() =>
   import("./UniversalCaptureResults").then((module) => ({
@@ -139,33 +139,51 @@ export function CaptureProgress({
     !!trip &&
     isDevSyncTransport();
   const showLegacyPhotoReview = !canSelectV3 || legacyPhotoScope === universalScope;
-  // Keep recovery, continuation and original-file paths on the existing flow
-  // until the replacement supports their full acceptance cases.
   const useHistoricalDetail = historical && (
-    !model || (
-      canSelectV3 &&
-      !canRetry &&
-      model.inputs.length > 0 &&
-      model.inputs.every((input) => input.kind === "TEXT") &&
-      !activity?.recoveryInputIds.length &&
-      !activity?.currentInputs.some((input) => input.continuesFromJobId || input.continuedIn.length)
+    !model || localOnly || (
+      (canSelectV3 || (hosted && isDevSyncTransport() && !!trip)) &&
+      (model.inputs.every((input) => input.kind === "TEXT") ||
+        (legacyPhotoScope !== universalScope && !!model.batch.context.tripPrior?.id))
     )
   );
+  const openOriginal = async (captureId: string) => {
+    if (!isCurrent?.() || !positionKey || !onOpenHistoricalMaterial) return;
+    const request = ++originalRequest.current;
+    setOriginal(undefined);
+    try {
+      const text = await onOpenHistoricalMaterial(captureId, trip ?? undefined);
+      if (text !== undefined && isCurrent() && request === originalRequest.current)
+        setOriginal({ jobId: positionKey, captureId, text });
+    } catch {
+      if (isCurrent() && request === originalRequest.current)
+        setOriginal({ jobId: positionKey, captureId, text: null });
+    }
+  };
+  const originalPreview = (captureId: string | undefined | null) =>
+    original && original.jobId === positionKey && original.captureId === captureId && isCurrent?.()
+      ? original.text === null
+        ? <UiText accessibilityRole="alert">{t("importDocuments.originalUnavailable")}</UiText>
+        : <UiText selectable>{original.text}</UiText>
+      : null;
   const showSteps = !historical && (localOnly || isDevSyncTransport());
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
-  const renderUniversalResults = (onReady = onResultsReady, originalAnalysisOnly = false) =>
+  const renderUniversalResults = (
+    onReady = onResultsReady, originalAnalysisOnly = false,
+    onHistoricalAnalysisStatus?: (action: HistoricalAnalysisStatus | null) => void,
+  ) =>
     hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
       <Suspense
         fallback={
-          showSteps ? <ImportProgressSteps completed={1} waiting /> :
+          originalAnalysisOnly ? null : showSteps ? <ImportProgressSteps completed={1} waiting /> :
             <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
         }
       >
         <UniversalResults
           onOpenManualFallback={onOpenManualFallback}
           historical={historical}
-        originalAnalysisOnly={originalAnalysisOnly}
+          originalAnalysisOnly={originalAnalysisOnly}
+          onHistoricalAnalysisStatus={onHistoricalAnalysisStatus}
           originalsListedElsewhere
           readTripTargets={readTripTargets}
           onOpenAcceptedItem={onOpenAcceptedItem}
@@ -228,10 +246,20 @@ export function CaptureProgress({
           tripName={historicalTripName}
           isCurrent={isCurrent}
           onOpenItem={onOpenAcceptedItem}
-          onOpenMaterial={onOpenHistoricalMaterial}
+          localOnly={localOnly}
+          readResults={canSelectV3}
+          retryIntake={!busy && !reading && canRetry && model.inputs.some(
+            (input) => input.state === "FAILED" && input.failureCode === "READER_FAILURE",
+          ) ? onRetry : undefined}
+          recoverInput={!busy && !reading ? onRecover : undefined}
+          openRelatedJob={!busy && !reading ? onOpenJob : undefined}
+          onOpenMaterial={onOpenHistoricalMaterial ? openOriginal : undefined}
+          originalPreview={originalPreview}
           onReview={onOpenReview}
-          renderAnalysis={model.batch.context.tripPrior?.id
-            ? (onReady) => renderUniversalResults(onReady, true)
+          onReturnToTrip={onReturnToTrip}
+          onOpenManualFallback={onOpenManualFallback}
+          renderAnalysis={canSelectV3 && model.batch.context.tripPrior?.id
+            ? (onReady, onAction) => renderUniversalResults(onReady, true, onAction)
             : undefined}
           />
         ) : (
@@ -459,26 +487,10 @@ export function CaptureProgress({
                       <UiButton
                         label={t("importDocuments.openOriginal")}
                         variant="text"
-                        onPress={async () => {
-                          if (!isCurrent() || !positionKey) return;
-                          const request = ++originalRequest.current;
-                          setOriginal(undefined);
-                          try {
-                            const text = await onOpenHistoricalMaterial(captureId, trip ?? undefined);
-                            if (text !== undefined && isCurrent() && request === originalRequest.current)
-                              setOriginal({ jobId: positionKey, captureId, text });
-                          } catch {
-                            if (isCurrent() && request === originalRequest.current)
-                              setOriginal({ jobId: positionKey, captureId, text: null });
-                          }
-                        }}
+                        onPress={() => void openOriginal(captureId)}
                       />
                     ) : null}
-                    {original && original.jobId === positionKey && original.captureId === captureId && isCurrent?.() ? (
-                      original.text === null
-                        ? <UiText accessibilityRole="alert">{t("importDocuments.originalUnavailable")}</UiText>
-                        : <UiText selectable>{original.text}</UiText>
-                    ) : null}
+                    {originalPreview(captureId)}
                     {item.failureCode ? (
                       <UiText style={styles.secondary}>
                         {t(`capture.failure.${item.failureCode}`)}

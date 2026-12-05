@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { router, useNavigation } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { subscribeCaptureProcessingActivity } from "@/data/operations/captureProcessingActivity";
@@ -12,15 +12,15 @@ import { readTripHomeImports, type TripHomeImportActivity, type TripHomeImportRe
 import {
   captureDocumentRow,
   coreDocumentDisplayTitle,
-  documentFormat,
-  documentFormatLabel,
   mergeDocumentRows,
   type DocumentListEntry,
 } from "@/features/documents/documentListPresentation";
 import type { TripHomeWidget } from "./TripHomeWidgetHost";
 import type { TripHomeLifecycle, TripHomeWidgetSignal } from "./tripHomeWidgetOrder";
-import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { UiFormRow } from "@/ui/forms";
+import { UiButton, UiText } from "@/ui/controls";
+import { ImportDocumentRow } from "@/features/documents/ImportDocumentRow";
+import { ImportStatusIcon, importStatusPresentation, useImportStatusColors,
+  type ImportPresentationState } from "@/features/capture/importStatusPresentation";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useUiTheme } from "@/ui/theme";
@@ -29,19 +29,6 @@ import { AppIcon } from "@/components/AppIcon";
 
 const minute = 60_000;
 const pastRecency = 7 * 24 * 60 * minute;
-const stateLabel = {
-  analyzing: "capture.activityStatus.analyzing",
-  review: "tripHome.imports.reviewReady",
-  complete: "tripHome.imports.imported",
-  attention: "capture.activityStatus.attention",
-  uncertain: "capture.activityStatus.uncertain",
-  waiting: "capture.activityStatus.waiting",
-  checking: "capture.activityStatus.checking",
-  applying: "capture.activityStatus.applying",
-  association: "capture.activityStatus.association",
-  local: "capture.activityStatus.local",
-} as const;
-
 function time(value?: string | null) {
   const result = value ? Date.parse(value) : NaN;
   return Number.isFinite(result) ? result : null;
@@ -55,7 +42,7 @@ function activityRow(
 ) {
   const canRecover = job.availableActions.canRetryKnownFailedItem ||
     job.availableActions.reacquireInputIds.length > 0;
-  let state: keyof typeof stateLabel | "empty";
+  let state: ImportPresentationState;
   if (canRecover || progress?.failedCount) state = "attention";
   else if (progress?.state === "attention" || progress?.state === "confirmation")
     state = progress.reviewableCount ? "review" : "checking";
@@ -76,8 +63,12 @@ function activityRow(
     : priorityAt !== null && priorityAt <= now && expiresAt !== null && expiresAt > now
       ? { priority: 1, at: priorityAt, expiresAt }
       : undefined;
-  return { job, at, state, signal, candidateCount: progress?.candidateCount,
-    reviewableCount: progress?.reviewableCount, savedCount: progress?.resultCount };
+  return { job, at, state: state as ImportPresentationState, signal, failed: !!(progress?.failedCount || job.counts?.failed),
+    candidateCount: progress?.candidateCount, reviewableCount: progress?.reviewableCount, savedCount: progress?.confirmedItemCount ?? progress?.resultCount };
+}
+
+function formatImportTime(at: number) {
+  return formatUiDate(new Date(at), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function documentTime(row: DocumentListEntry) {
@@ -138,7 +129,6 @@ export function useTripHomeImportsWidget({
   localOnly?: boolean;
 }): TripHomeWidget | null | undefined {
   useUiLocale();
-  const colors = useUiTheme();
   const navigation = useNavigation();
   const key = tripId && lifecycle ? JSON.stringify([tripId, generation, localOnly]) : null;
   const currentKey = useRef(key);
@@ -188,70 +178,110 @@ export function useTripHomeImportsWidget({
     id: "imports",
     title: t("tripHome.imports.tab"),
     content: (
-      <View style={{ gap: visual.space.card }}>
-        <UiText accessibilityRole="header" style={{ ...visual.type.section, color: colors.textPrimary }}>
-          {t("tripHome.imports.title")}
-        </UiText>
-        {batch ? (
-          <UiSection title={t("tripHome.imports.status")}>
-            <UiFormRow
-              stacked
-              label={batch.state === "empty" ? t("capture.activityStatus.empty") : t(stateLabel[batch.state])}
-              leading={<AppIcon name={batch.state === "complete" ? "checkmark.circle" :
-                batch.state === "attention" || batch.state === "review" ? "exclamationmark.circle" : "clock"}
-                color={batch.signal ? colors.accent : colors.textSecondary} />}
-              value={[
-                t("tripHome.imports.materialCount", { count: formatUiNumber(batch.job.batch.inputs.length) }),
-                batch.savedCount && batch.savedCount > 0
-                  ? t("tripHome.imports.savedCount", { count: formatUiNumber(batch.savedCount) })
-                  : null,
-                batch.state === "review" && batch.reviewableCount
-                  ? t("tripHome.imports.reviewableCount", { count: formatUiNumber(batch.reviewableCount) })
-                  : !batch.savedCount && batch.candidateCount && batch.candidateCount > 0
-                    ? t("tripHome.imports.recognizedCount", { count: formatUiNumber(batch.candidateCount) })
-                    : null,
-                batch.at === null ? null : formatUiDate(new Date(batch.at), { dateStyle: "medium", timeStyle: "short" }),
-              ].filter(Boolean).join("\n")}
-              onPress={() => open(tripHomeImportRoutes.plans(tripId, generation, batch.job.batch.jobId))}
-            />
-          </UiSection>
-        ) : null}
-        {docs.length ? (
-          <UiSection title={t("tripHome.imports.recentDocuments")}>
-            {docs.map(row => {
-              const at = documentTime(row);
-              const format = documentFormat(row);
-              const type = t(documentFormatLabel[format]);
-              const when = at === null ? "" : formatUiDate(new Date(at), { dateStyle: "medium", timeStyle: "short" });
-              const relation = row.linkedItemCount === undefined ? null
-                : row.linkedItemCount === 0 ? t("documents.unlinkedFilter")
-                : t("tripHome.imports.itemCount", { count: formatUiNumber(row.linkedItemCount) });
-              return (
-                <UiFormRow
-                  key={`${row.origin}:${row.id}`}
-                  stacked
-                  leading={<AppIcon name={format === "IMAGE" ? "photo" :
-                    format === "PDF" || format === "TEXT" ? "doc.text" : "doc"}
-                    color={colors.textSecondary} />}
-                  label={coreDocumentDisplayTitle(row, t("capture.ai.submittedText"))}
-                  value={when && relation ? t("tripHome.imports.documentMetaLinked", { type, time: when, relation })
-                    : when ? t("tripHome.imports.documentMeta", { type, time: when })
-                    : [type, relation].filter(Boolean).join("\n")}
-                  onPress={() => open(tripHomeImportRoutes.document(tripId, row))}
-                />
-              );
-            })}
-          </UiSection>
-        ) : null}
-        <UiButton variant="text" label={t("tripHome.preparation.more")}
-          onPress={() => open(tripHomeImportRoutes.plans(tripId, generation))} />
-        <UiButton variant="text" label={t("tripHome.imports.history")}
-          onPress={() => open(tripHomeImportRoutes.directory(tripId, "ACTIVITY"))} />
-        {!localOnly ? <UiButton variant="text" label={t("tripHome.imports.viewDocuments")}
-          onPress={() => open(tripHomeImportRoutes.directory(tripId, "TRIP"))} /> : null}
-      </View>
+      <ImportsWidgetContent
+        batch={batch}
+        docs={docs}
+        hasHistory={state.data.jobs.length > 0}
+        onBatch={(jobId) => open(tripHomeImportRoutes.plans(tripId, generation, jobId))}
+        onDocument={(row) => open(tripHomeImportRoutes.document(tripId, row))}
+        onImport={() => open(tripHomeImportRoutes.plans(tripId, generation))}
+        onHistory={() => open(tripHomeImportRoutes.directory(tripId, "ACTIVITY"))}
+        onViewAll={localOnly ? undefined : () => open(tripHomeImportRoutes.directory(tripId, "TRIP"))}
+      />
     ),
     ...(badge ? { badge } : {}),
     signals,
   };
+}
+
+function ImportsWidgetContent({
+  batch, docs, hasHistory, onBatch, onDocument, onImport, onHistory, onViewAll,
+}: Pick<ReturnType<typeof projectTripHomeImports>, "batch" | "docs"> & {
+  hasHistory: boolean;
+  onBatch(jobId: string): void;
+  onDocument(row: DocumentListEntry): void;
+  onImport(): void;
+  onHistory(): void;
+  onViewAll?: () => void;
+}) {
+  const colors = useUiTheme();
+  return (
+    <View style={{ gap: visual.space.card }}>
+      <View style={{ flexDirection: "row", gap: visual.space.heading, alignItems: "center" }}>
+        <AppIcon name="doc.badge.plus" color={colors.accent} />
+        <UiText accessibilityRole="header" style={{ ...visual.type.section, color: colors.textPrimary, flexShrink: 1 }}>
+          {t("tripHome.imports.title")}
+        </UiText>
+      </View>
+      {batch ? <FeaturedImport batch={batch} onPress={() => onBatch(batch.job.batch.jobId)} /> : null}
+      {docs.length > 0 ? (
+        <View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+            <UiText accessibilityRole="header" style={{ ...visual.type.row, color: colors.textPrimary, flexShrink: 1 }}>
+              {t("tripHome.imports.recentDocuments")}
+            </UiText>
+            {onViewAll ? <UiButton size="compact" variant="text" label={t("ui.viewAll")} onPress={onViewAll} /> : null}
+          </View>
+          {docs.map((row, index) => {
+            const at = documentTime(row);
+            return (
+              <ImportDocumentRow key={`${row.origin}:${row.id}`}
+                title={coreDocumentDisplayTitle(row, t("capture.ai.submittedText"))}
+                mediaType={row.mediaType}
+                subtitle={at === null ? "" : formatImportTime(at)}
+                linkCount={row.linkedItemCount}
+                separated={index > 0}
+                onPress={() => onDocument(row)}
+              />
+            );
+          })}
+        </View>
+      ) : null}
+      <View style={{ flexDirection: "row", gap: visual.space.heading }}>
+        <View style={{ flex: 1 }}>
+          <UiButton size="compact" label={t("tripHome.preparation.more")} onPress={onImport}
+            icon={<AppIcon name="plus" size={14} color={colors.onAccent} />} />
+        </View>
+        {hasHistory ? (
+          <View style={{ flex: 1 }}>
+            <UiButton size="compact" variant="outline" label={t("tripHome.imports.shortHistory")}
+              accessibilityLabel={t("tripHome.imports.history")} onPress={onHistory}
+              icon={<AppIcon name="clock.arrow.circlepath" size={14} color={colors.accent} />} />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function FeaturedImport({ batch, onPress }: {
+  batch: NonNullable<ReturnType<typeof projectTripHomeImports>["batch"]>;
+  onPress(): void;
+}) {
+  const colors = useUiTheme();
+  const status = importStatusPresentation(batch.state, {
+    added: batch.savedCount, review: batch.reviewableCount, failed: batch.failed, compact: true,
+  });
+  const { foreground, background } = useImportStatusColors(status.tone);
+  const metadata = [
+    t("capture.importStatus.materials", { count: formatUiNumber(batch.job.batch.inputs.length) }),
+    status.state === "partial" && batch.savedCount ? t("tripHome.imports.savedCount", { count: formatUiNumber(batch.savedCount) }) : null,
+    batch.at === null ? null : formatImportTime(batch.at),
+  ].filter(Boolean).join(" · ");
+  const next = batch.state === "review" ? "capture.results.reviewPlans"
+    : batch.state === "uncertain" || batch.state === "attention" ? "capture.importStatus.check" : null;
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={{ padding: visual.space.card, gap: visual.space.heading, backgroundColor: background, borderRadius: visual.radius.card }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: visual.space.heading }}>
+        <ImportStatusIcon status={status} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <UiText style={{ ...visual.type.row, color: foreground }}>{status.title}</UiText>
+          <UiText style={{ ...visual.type.feedNote, color: colors.textSecondary }}>{metadata}</UiText>
+        </View>
+        <AppIcon name="chevron.right" size={12} color={foreground} />
+      </View>
+      {next ? <UiText style={{ ...visual.type.action, color: foreground }}>{t(next)}</UiText> : null}
+    </Pressable>
+  );
 }

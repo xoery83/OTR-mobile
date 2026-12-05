@@ -820,7 +820,7 @@ it("shows per-image controls only when the actual analysis route resolves to leg
   expect(render()).not.toContain("Local photo controls");
 });
 
-it("keeps intake recovery and unattached batches on the original history flow", async () => {
+it("keeps unattached batches on their existing history flow and uses Details for trip intake recovery", async () => {
   vi.stubGlobal("__DEV__", false);
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   const f = fixture();
@@ -836,7 +836,7 @@ it("keeps intake recovery and unattached batches on the original history flow", 
     .not.toContain("historical-detail");
   const attached = { ...model, assignedTripId: randomUUID() };
   expect(renderToStaticMarkup(createElement(CaptureProgress, { ...defaults, model: attached, canRetry: true })))
-    .not.toContain("historical-detail");
+    .toContain("historical-detail");
   expect(renderToStaticMarkup(createElement(CaptureProgress, { ...defaults, model: attached })))
     .toContain("historical-detail");
 });

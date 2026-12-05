@@ -428,6 +428,7 @@ export function projectV3ActivityFacts(
   const times = scoped.flatMap((row) => (row.receipt ? [row.receipt.committedAt] : []));
   return {
     resultCount: outcomes.filter((row) => row.state === "complete").length,
+    confirmedItemCount: outcomes.filter((row) => row.action).length,
     failedCount: new Set(rejected.map((row) => row.command.target.id)).size,
     ...(times.length ? { updatedAt: times.sort().at(-1) } : {}),
   };

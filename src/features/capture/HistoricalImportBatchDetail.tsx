@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
+import { universalV3ReviewFields } from "@/data/operations/universalV3Review";
 import { isCaptureRequestError } from "@/data/operations/captureRequestError";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import type { localItemImportOriginals } from "@/data/operations/localItemImportOriginals";
@@ -8,10 +9,15 @@ import type { projectCaptureActivity } from "@/domain/capture/captureActivityPro
 import type { CaptureJobReadModel } from "@/domain/capture/captureSubmission";
 import { manualItineraryTypes } from "@/features/day-feed/manualItineraryTypes";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { formatUiDate, t } from "@/ui/locale";
+import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
+import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { visual } from "@/ui/visual";
+import { ImportDocumentRow } from "@/features/documents/ImportDocumentRow";
+import { documentFormat, documentFormatLabel } from "@/features/documents/documentListPresentation";
+import { ImportStatusIcon, importStatusPresentation, useImportStatusColors, type ImportPresentationState } from "./importStatusPresentation";
+import type { HistoricalAnalysisStatus } from "./UniversalCaptureResults";
 import { captureActivityTime } from "./CaptureActivity";
 import type { OpenAcceptedImportItem } from "./useUniversalP1Admission";
 
@@ -25,19 +31,14 @@ type FactKind = ReturnType<
 >["recordedFacts"][number]["kind"];
 
 function factLabel(kind: FactKind) {
-  return t(
-    kind === "SUBMISSION_RECORDED"
-      ? "capture.progress.registered"
-      : kind === "INPUT_ACCEPTANCE_RECORDED"
-        ? "capture.progress.acceptanceRecorded"
-        : `capture.processing.${kind}`,
-  );
+  if (kind === "SUBMISSION_RECORDED") return t("capture.importStatus.materialsReceived");
+  if (kind === "INPUT_ACCEPTANCE_RECORDED") return t("capture.history.materialsRetained");
+  return t(`capture.processing.${kind}`);
 }
 
-function sourceLabel(source: Input["acquisitionSource"]) {
-  if (source === "files") return t("activity.source.FILES");
-  if (source === "photos" || source === "camera") return t("activity.source.PHOTOS");
-  return t("activity.source.TEXT");
+function materialMediaType(input: Input) {
+  return input.kind === "TEXT" ? "text/plain" : input.declaredContentType ??
+    (input.kind === "IMAGE" ? "image/*" : null);
 }
 
 export function HistoricalImportBatchDetail({
@@ -49,6 +50,14 @@ export function HistoricalImportBatchDetail({
   onOpenMaterial,
   onReview,
   renderAnalysis,
+  onReturnToTrip,
+  onOpenManualFallback,
+  localOnly = false,
+  originalPreview,
+  readResults = true,
+  retryIntake,
+  recoverInput,
+  openRelatedJob,
 }: {
   model: CaptureJobReadModel;
   activity: ReturnType<typeof projectCaptureActivity>;
@@ -57,8 +66,17 @@ export function HistoricalImportBatchDetail({
   onOpenItem?: OpenAcceptedImportItem;
   onOpenMaterial?(captureId: string, tripId?: string): void;
   onReview?(jobId: string): void;
-  renderAnalysis?(onReady: (ready: boolean) => void): ReactNode;
+  renderAnalysis?(onReady: (ready: boolean) => void, onStatus: (status: HistoricalAnalysisStatus | null) => void): ReactNode;
+  onReturnToTrip?(view: "home" | "day", tripId: string, jobId: string): void;
+  onOpenManualFallback?(): void;
+  localOnly?: boolean;
+  originalPreview?(captureId: string): ReactNode;
+  readResults?: boolean;
+  retryIntake?: () => void;
+  recoverInput?(inputId: string): void;
+  openRelatedJob?(jobId: string): void;
 }) {
+  useUiLocale();
   const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined;
   const [generation] = useState(getAccountGeneration);
   const activeGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
@@ -66,10 +84,13 @@ export function HistoricalImportBatchDetail({
   const [refreshedAnalysis, setRefreshedAnalysis] = useState(false);
   const [details, setDetails] = useState(false);
   const [request, setRequest] = useState<"loading" | "loaded" | "failed">(
-    tripId ? "loading" : "loaded",
+    tripId && readResults && !localOnly ? "loading" : "loaded",
   );
   const checking = request === "loading";
   const [analysisProgress, setAnalysisProgress] = useState<"checking" | "suggestions">("checking");
+  const [analysis, setAnalysis] = useState<HistoricalAnalysisStatus>();
+  const onAnalysisStatus = useCallback((status: HistoricalAnalysisStatus | null) => setAnalysis(status ?? undefined), []);
+  const analysisAction = analysis?.action;
   const [readback, setReadback] = useState<Readback | null>(null);
   const priorReadback = useRef<Readback | null>(null);
   const [retainedTripName, setRetainedTripName] = useState<string>();
@@ -85,7 +106,7 @@ export function HistoricalImportBatchDetail({
     styles = useThemedStyles(createStyles);
 
   useEffect(() => {
-    if (!tripId || tripName || activeGeneration !== generation) return;
+    if (!tripId || tripName || localOnly || activeGeneration !== generation) return;
     let active = true;
     void import("@/data/auth/localTripAccess")
       .then(async ({ readLocalTripRepository }) =>
@@ -99,10 +120,10 @@ export function HistoricalImportBatchDetail({
     return () => {
       active = false;
     };
-  }, [tripId, tripName, activeGeneration, generation]);
+  }, [tripId, tripName, localOnly, activeGeneration, generation]);
 
   useEffect(() => {
-    if (!tripId || activeGeneration !== generation) return;
+    if (!tripId || !readResults || localOnly || activeGeneration !== generation) return;
     let active = true;
     const current = () =>
       active && currentRef.current() && generation === getAccountGeneration();
@@ -150,361 +171,297 @@ export function HistoricalImportBatchDetail({
     return () => {
       active = false;
     };
-  }, [model, revision, refreshedAnalysis, tripId, activeGeneration, generation]);
+  }, [model, revision, refreshedAnalysis, tripId, readResults, localOnly, activeGeneration, generation]);
+
+  const items = (readback?.items ?? []).filter(({ action }) => !!action);
+  const observations = Object.values(readback?.observations ?? {});
+  const addedIds = new Set(items.map(({ itemId }) => itemId));
+  const rejected = (readback?.operations ?? []).filter(({ command, receipt }) =>
+    command?.target.kind === "ITEM" && receipt?.outcome === "REJECTED" && !addedIds.has(command.target.id),
+  );
+  const rejectedCandidates = new Set(rejected.map(({ candidateId }) => candidateId));
+  const notAdded = new Set(rejected.map(({ command }) => command.target.id)).size;
+  const reviewCount = (readback?.planned?.needsReview ?? 0) +
+    Object.entries(readback?.observations ?? {}).filter(([id, state]) =>
+      !rejectedCandidates.has(id) && (state === "REVIEW_REQUIRED" || state === "ITEM_VERIFIED_RELATION_REVIEW"),
+    ).length;
+  const recognized = readback?.recognizedCount;
+  const uncertain = (analysis?.state ?? readback?.state) === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN") ||
+    items.some(({ state }) => state === "unknown");
+  const applying = observations.includes("PENDING") || observations.includes("ITEM_VERIFIED_RELATION_PENDING") ||
+    items.some(({ state }) => state === "saving" || state === "association");
+  const allVerified = items.length > 0 && request === "loaded" &&
+    observations.length > 0 && observations.every((outcome) => outcome === "VERIFIED") &&
+    !reviewCount && !applying && !uncertain && !notAdded;
+  const canReview = request === "loaded" && reviewCount > 0 && !!onReview;
+  const reviewCandidates = (readback?.reviewCandidates ?? []).filter(({ candidateId }) => !rejectedCandidates.has(candidateId));
+  const awaitingConfirmation = readback?.state === "REVIEW_READY" &&
+    !allVerified && !canReview && !applying && recognized !== 0 && !notAdded;
+  const canCheck = !!tripId && !localOnly && !checking &&
+    (request === "failed" || uncertain || awaitingConfirmation || readback?.state === "NEEDS_ACTION");
+  const explicitFailure = !!(notAdded || activity.counts.failed);
+  let state: ImportPresentationState = "waiting";
+  if (request === "failed" || uncertain) state = "uncertain";
+  else if (allVerified) state = "complete";
+  else if (canReview) state = "review";
+  else if (applying) state = "applying";
+  else if ((analysis?.state ?? readback?.state) === "PROCESSING") state = "analyzing";
+  else if (recognized === 0 && readback?.state === "REVIEW_READY") state = "empty";
+  else if (explicitFailure || readback?.state === "NEEDS_ACTION") state = "attention";
+  else if (checking || awaitingConfirmation || (readback?.state === "UNAVAILABLE" && analysisAction?.kind !== "analyze"))
+    state = "checking";
+  else if (model.allInputsAccepted) state = "local";
+  const status = importStatusPresentation(state, { added: items.length, failed: explicitFailure });
+  const { foreground, background } = useImportStatusColors(status.tone);
+  const analysisMounted = renderAnalysis && !!readback && !items.length &&
+    (readback.state === "UNAVAILABLE" || readback.state === "NEEDS_ACTION" ||
+      readback.state === "WAITING_INPUT" || readback.state === "PROCESSING");
+  const summary = request === "failed" ? "capture.history.resultsUnavailable"
+    : checking && analysisProgress === "suggestions" ? "capture.importStatus.reviewing"
+    : uncertain && items.length ? "capture.history.someUnknown"
+    : status.state === "partial" ? "capture.importStatus.partialHint"
+    : state === "complete" ? "capture.importStatus.completeHint"
+    : state === "review" ? "capture.importStatus.reviewHint"
+    : state === "applying" ? "capture.importStatus.hasPending"
+    : state === "analyzing" ? "capture.activityHint.analyzing"
+    : state === "empty" ? "capture.importStatus.emptyHint"
+    : state === "attention" ? "capture.importStatus.interruptedHint"
+    : state === "checking" || state === "uncertain" ? "capture.importStatus.pendingHint"
+    : activity.counts.accepted ? "capture.importStatus.localHint" : "capture.importStatus.waitingHint";
+  const checkOriginal = () => {
+    setRequest("loading");
+    setRevision((n) => n + 1);
+  };
+  const primary = checking ? null
+    : retryIntake ? { label: t("capture.progress.retryIntake"), press: retryIntake }
+    : canReview && !uncertain ? { label: t("capture.results.reviewPlans"), press: () => onReview?.(model.batch.jobId) }
+    : analysisMounted && analysisAction ? {
+      label: t(analysisAction.kind === "analyze" ? "capture.ai.process" : "capture.importStatus.check"),
+      press: analysisAction.onPress,
+    }
+    : canCheck ? { label: t("capture.importStatus.check"), press: checkOriginal }
+    : allVerified && tripId && onReturnToTrip ? {
+      label: t("capture.importStatus.viewTrip"), press: () => onReturnToTrip("day", tripId, model.batch.jobId),
+    }
+    : (state === "empty" || notAdded > 0) && !applying && !uncertain && onOpenManualFallback
+      ? { label: t("capture.results.addManually"), press: onOpenManualFallback }
+      : null;
+  const counters = [
+    ["capture.importStatus.recognized", recognized],
+    ["capture.importStatus.added", items.length || undefined],
+    ["capture.importStatus.notAdded", notAdded || undefined],
+  ] as const;
+  const events = [
+    ...activity.recordedFacts.map((fact) => ({ id: fact.id, at: fact.at, label: factLabel(fact.kind) })),
+    ...(readback?.operations ?? []).flatMap(({ receipt }) => receipt ? [{
+      id: receipt.operationId, at: receipt.committedAt,
+      label: t(receipt.outcome === "REJECTED" ? "capture.importStatus.notAdded"
+        : receipt.outcome === "CONFLICT" ? "capture.importStatus.reviewed" : "capture.importStatus.addToTrip"),
+      warning: receipt.outcome === "REJECTED" || receipt.outcome === "CONFLICT",
+    }] : []),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   if (activeGeneration !== generation) return null;
-
-  const items = readback?.items ?? [];
-  const observations = Object.values(readback?.observations ?? {});
-  const rejected = new Set(
-    readback?.operations?.flatMap(({ candidateId, receipt }) =>
-      receipt?.outcome === "REJECTED" ? [candidateId] : [],
-    ),
-  );
-  const reviewCount =
-    (readback?.planned?.needsReview ?? 0) +
-    Object.entries(readback?.observations ?? {}).filter(
-      ([id, value]) =>
-        !rejected.has(id) &&
-        (value === "REVIEW_REQUIRED" || value === "ITEM_VERIFIED_RELATION_REVIEW"),
-    ).length;
-  const notCreated = readback?.planned?.abstained ?? 0;
-  const failures = rejected.size;
-  const verifiedCount = items.filter(({ action }) => action).length;
-  const uncertain = readback?.state === "OUTCOME_UNKNOWN" || observations.includes("OUTCOME_UNKNOWN");
-  const allVerified =
-    readback?.state === "REVIEW_READY" &&
-    verifiedCount > 0 &&
-    observations.length > 0 &&
-    observations.every((outcome) => outcome === "VERIFIED") &&
-    !reviewCount &&
-    !notCreated &&
-    !failures;
-  const needsReview = reviewCount > 0 && request === "loaded";
-  const awaitingReviewCheck = request === "loaded" && readback?.hasSuggestions &&
-    !needsReview && !verifiedCount && !uncertain && !notCreated && !failures &&
-    !observations.includes("PENDING") && !observations.includes("ITEM_VERIFIED_RELATION_PENDING");
-  const status = needsReview && !uncertain && !verifiedCount
-    ? "capture.results.awaitingReview"
-    : verifiedCount
-    ? allVerified ? "capture.ux.savedResults" : "capture.history.partial"
-    : checking
-      ? analysisProgress === "suggestions" ? "capture.history.checkingSuggestions" : "capture.history.checkingResults"
-      : request === "failed"
-        ? "capture.history.resultsUnavailable"
-        : uncertain
-          ? "capture.history.outcomeUnknown"
-          : readback?.state === "PROCESSING"
-            ? "capture.activityStatus.analyzing"
-            : readback?.state === "WAITING_INPUT"
-              ? "capture.activityStatus.waiting"
-              : reviewCount || readback?.state === "NEEDS_ACTION"
-                ? "capture.activityStatus.attention"
-                : awaitingReviewCheck
-                  ? "capture.history.suggestionsUnverified"
-                  : "capture.history.batchUnconfirmed";
-  const canCheckAgain = !!tripId && (request === "failed" || (request === "loaded" && uncertain) || awaitingReviewCheck);
-  const showAnalysis = renderAnalysis && request === "loaded" && !items.length &&
-    (readback?.state === "UNAVAILABLE" || readback?.state === "NEEDS_ACTION" ||
-      readback?.state === "WAITING_INPUT" || readback?.state === "PROCESSING");
-  const sources = [
-    ...new Set(model.inputs.map((input) => sourceLabel(input.acquisitionSource))),
-  ];
-  const materials = [
-    ...new Set(model.inputs.map((input) => t(`importDocuments.format.${input.kind}`))),
-  ].join(" · ");
-  const steps = (
-    [
-      activity.counts.accepted > 0 && "capture.history.materialsRetained",
-      readback?.state === "REVIEW_READY" && "capture.history.suggestionsAvailable",
-      readback?.state === "PROCESSING" &&
-        status !== "capture.activityStatus.analyzing" &&
-        "capture.activityStatus.analyzing",
-      observations.includes("PENDING") && "capture.activityStatus.applying",
-      observations.includes("ITEM_VERIFIED_RELATION_PENDING") &&
-        "capture.activityStatus.association",
-      uncertain &&
-        verifiedCount > 0 &&
-        "capture.history.someUnknown",
-    ] as const
-  ).filter((step) => typeof step === "string");
-  const receiptTimes = [
-    ...new Set(items.flatMap(({ recordedAt }) => (recordedAt ? [recordedAt] : []))),
-  ].sort();
-
   return (
     <>
+      {analysisMounted ? renderAnalysis(refreshAcceptedAnalysis, onAnalysisStatus) : null}
       <UiSection>
-        <UiText
-          style={styles.summary}
-          accessibilityRole="header"
-          accessibilityLiveRegion="polite"
-        >
-          {t(status)}
-        </UiText>
-        <UiText style={styles.meta}>{captureActivityTime(activity.recordedAt)}</UiText>
-        <UiText style={styles.meta}>
-          {[
-            tripName ??
-              retainedTripName ??
-              t(tripId ? "capture.history.tripAssigned" : "capture.composer.unassigned"),
-            ...sources,
-          ].join(" · ")}
-        </UiText>
-        <UiText style={styles.meta}>
-          {t("capture.history.materialCount", {
-            count: activity.counts.selected,
-            types: materials,
-          })}
-        </UiText>
+        <View style={styles.statusHeader}>
+          <View style={[styles.statusIcon, { backgroundColor: background }]}>
+            <ImportStatusIcon status={status} />
+          </View>
+          <View style={styles.grow}>
+            <UiText accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.statusTitle}>
+              {status.title}
+            </UiText>
+            <UiText style={styles.meta}>{captureActivityTime(activity.recordedAt)}</UiText>
+          </View>
+        </View>
+        <UiText style={styles.body}>{t(summary)}</UiText>
+        {tripName || retainedTripName ? <UiText style={styles.meta}>{tripName ?? retainedTripName}</UiText> : null}
+        {counters.some(([, count]) => count !== undefined) ? (
+          <View style={styles.metrics}>
+            {counters.map(([label, count]) => count === undefined ? null : (
+              <View key={label} style={styles.metric}>
+                <UiText style={[styles.count, { color: foreground }]}>{formatUiNumber(count)}</UiText>
+                <UiText style={styles.meta}>{t(label)}</UiText>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {primary ? (
+          <UiButton label={primary.label} onPress={() => {
+            if (isCurrent() && activeGeneration === getAccountGeneration()) primary.press();
+          }} />
+        ) : null}
+        {state === "analyzing" || state === "waiting" || state === "local" ? (
+          <View style={styles.stages}>
+            {(["received", "analyze", "reviewStage", "addedStage"] as const).map((stage, index) => {
+              const reached = index === 0 ? activity.counts.accepted > 0 : index === 1 && state === "analyzing";
+              return (
+                <View key={stage} style={[styles.stage, { borderTopColor: reached ? colors.accent : colors.separator }]}>
+                  <UiText style={[styles.meta, reached && { color: colors.accent }]}>{t(`capture.importStatus.${stage}`)}</UiText>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
       </UiSection>
 
-      <UiSection
-        title={
-          verifiedCount
-            ? t("capture.history.resultsTitle", { count: verifiedCount })
-            : t("capture.ai.title")
-        }
-      >
+      <UiSection title={t("capture.importStatus.results")}>
+        {items.length ? <UiText accessibilityRole="header" style={styles.title}>
+          {t("capture.importStatus.addedTitle", { count: formatUiNumber(items.length) })}
+        </UiText> : null}
         {items.map((item) => {
           const type = manualItineraryTypes.find(({ id }) => id === item.family);
-          const date = item.businessDate
-            ? formatUiDate(new Date(item.businessDate + "T12:00:00"))
-            : undefined;
-          const p1Type =
-            item.eventType === "activity"
-              ? "formEntry.activity"
-              : item.eventType === "shopping"
-                ? "category.shopping"
-                : item.eventType === "meal"
-                  ? "category.food"
-                  : item.eventType === "note"
-                    ? "fidelity.note"
-                    : undefined;
-          const facts = [
-            p1Type && item.family === "P1" ? t(p1Type) : type && t(type.labelKey),
-            date,
-            item.businessTime,
-            item.place,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          const action = item.action ? t(`capture.results.${item.action}`) : undefined;
+          const date = item.businessDate ? formatUiDate(new Date(item.businessDate + "T12:00:00")) : undefined;
+          const facts = [type && t(type.labelKey), date, item.businessTime, item.place].filter(Boolean).join(" · ");
           const canOpen = !!(onOpenItem && tripId && type);
           return (
-            <Pressable
-              key={item.itemId}
-              disabled={!canOpen}
-              accessibilityRole={canOpen ? "button" : undefined}
-              style={styles.result}
-              onPress={() => {
+            <Pressable key={item.itemId} disabled={!canOpen} accessibilityRole={canOpen ? "button" : undefined}
+              style={styles.result} onPress={() => {
                 if (isCurrent() && tripId)
-                  onOpenItem?.({
-                    tripId,
-                    itemId: item.itemId,
-                    family: item.family,
-                    jobId: model.batch.jobId,
-                  });
-              }}
-            >
+                  onOpenItem?.({ tripId, itemId: item.itemId, family: item.family, jobId: model.batch.jobId });
+              }}>
               <AppIcon name={type?.icon ?? "doc.text"} color={colors.textSecondary} />
               <View style={styles.grow}>
                 <UiText style={styles.title}>{item.title}</UiText>
                 {facts ? <UiText style={styles.meta}>{facts}</UiText> : null}
-                {action ? <UiText style={styles.body}>{action}</UiText> : null}
-                {item.state !== "complete" ? (
-                  <UiText style={styles.meta}>
-                    {t(`capture.results.${item.state}`)}
-                  </UiText>
+                {item.state === "association" || item.state === "unknown" ? (
+                  <UiText style={styles.meta}>{t(`capture.results.${item.state}`)}</UiText>
                 ) : null}
               </View>
-              {canOpen ? (
-                <AppIcon name="chevron.right" color={colors.textSecondary} size={12} />
-              ) : null}
+              {canOpen ? <AppIcon name="chevron.right" color={colors.textSecondary} size={12} /> : null}
             </Pressable>
           );
         })}
-        {needsReview && (verifiedCount > 0 || uncertain) ? (
-          <UiText style={styles.body}>
-            {t("capture.results.reviewCount", { count: reviewCount })}
-          </UiText>
-        ) : null}
-        {notCreated > 0 ? (
-          <UiText style={styles.body}>
-            {t("capture.history.notCreated", { count: notCreated })}
-          </UiText>
-        ) : null}
-        {failures > 0 ? (
-          <UiText style={styles.body}>
-            {t("capture.history.saveFailures", { count: failures })}
-          </UiText>
-        ) : null}
-        {canCheckAgain ? (
-          <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
-            {request === "failed" && verifiedCount ? (
-              <UiText style={styles.meta}>{t("capture.history.resultsUnavailable")}</UiText>
-            ) : null}
-            <UiButton
-              label={t(awaitingReviewCheck ? "capture.history.checkLatestStatus" : "capture.history.retryOriginal")}
-              variant="text"
-              onPress={() => {
-                if (!isCurrent()) return;
-                setRequest("loading");
-                setRevision((n) => n + 1);
-              }}
-            />
-          </View>
-        ) : !showAnalysis && !checking && !items.length && !reviewCount && !notCreated && !failures ? (
-          <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
-            <UiText style={styles.meta}>
-              {t("capture.history.noVerifiedResults")}
-            </UiText>
-          </View>
-        ) : null}
-        {needsReview && onReview ? (
-          <UiButton
-            variant={uncertain ? "text" : "primary"}
-            label={t("capture.results.reviewPlans")}
-            onPress={() => {
-              if (isCurrent()) onReview(model.batch.jobId);
-            }}
-          />
-        ) : null}
-      </UiSection>
-      {showAnalysis ? renderAnalysis(refreshAcceptedAnalysis) : null}
-
-      <UiSection
-        title={t("capture.history.materialsTitle", { count: activity.counts.selected })}
-      >
-        {model.inputs.map((input) => {
-          const name =
-            input.originalFilename ??
-            t(input.kind === "TEXT" ? "capture.ai.submittedText" : "capture.unnamed");
-          const label =
-            input.state === "ACCEPTED"
-              ? "capture.accepted"
-              : input.state === "FAILED"
-                ? "capture.failed"
-                : "capture.pending";
-          const captureId = input.state === "ACCEPTED" ? input.captureId : null;
-          const canOpen = !!(captureId && onOpenMaterial);
+        {reviewCount ? <UiText style={styles.title}>{t("capture.results.reviewCount", { count: reviewCount })}</UiText> : null}
+        {reviewCandidates.map((candidate) => {
+          const type = manualItineraryTypes.find(({ id }) => id === candidate.kind);
+          const { title, start, startTime } = universalV3ReviewFields(candidate);
+          const subtitle = [start, startTime].filter(Boolean).join(" · ");
           return (
-            <Pressable
-              key={input.id}
-              style={styles.result}
-              disabled={!canOpen}
-              accessibilityRole={canOpen ? "button" : undefined}
-              onPress={() => {
-                if (isCurrent() && captureId) onOpenMaterial?.(captureId, tripId);
-              }}
-            >
-              <AppIcon
-                name={input.kind === "IMAGE" ? "photo" : "doc.text"}
-                color={colors.textSecondary}
-              />
+            <View key={candidate.candidateId} style={styles.result}>
+              <AppIcon name={type?.icon ?? "doc.text"} color={colors.textSecondary} />
               <View style={styles.grow}>
-                <UiText style={styles.title}>{name}</UiText>
-                <UiText style={styles.meta}>{t(label)}</UiText>
+                <UiText style={styles.title}>{title || (type && t(type.labelKey))}</UiText>
+                {subtitle ? <UiText style={styles.meta}>{subtitle}</UiText> : null}
               </View>
-              {canOpen ? (
-                <AppIcon name="chevron.right" color={colors.textSecondary} size={12} />
+            </View>
+          );
+        })}
+        {applying ? <UiText style={styles.meta}>{t("capture.importStatus.hasPending")}</UiText> : null}
+        {notAdded ? (
+          <View style={styles.grow}>
+            <UiText style={styles.title}>{t("capture.importStatus.notAddedCount", { count: formatUiNumber(notAdded) })}</UiText>
+            <UiText style={styles.meta}>{t(notAdded === 1 ? "capture.importStatus.oneRejected" : "capture.importStatus.notAddedRejected", { count: formatUiNumber(notAdded) })}</UiText>
+          </View>
+        ) : null}
+        {!items.length && !reviewCount && !notAdded && !applying ? (
+          <UiText style={styles.meta}>{t(state === "empty" ? "capture.importStatus.empty" : "capture.importStatus.noResults")}</UiText>
+        ) : null}
+      </UiSection>
+
+      <UiSection title={t("capture.ai.originals")}>
+        {model.inputs.map((input, index) => {
+          const captureId = input.state === "ACCEPTED" ? input.captureId : null;
+          const mediaType = materialMediaType(input);
+          return (
+            <View key={input.id}>
+              <ImportDocumentRow
+                title={input.originalFilename ?? t(input.kind === "TEXT" ? "capture.ai.submittedText" : "capture.unnamed")}
+                mediaType={mediaType}
+                subtitle={[t(documentFormatLabel[documentFormat({ mediaType })]),
+                  t(input.state === "ACCEPTED" ? "capture.accepted"
+                    : input.state === "FAILED" ? "capture.failed" : "capture.pending"),
+                ].join(" · ")}
+                separated={index > 0}
+                onPress={captureId && onOpenMaterial ? () => {
+                  if (isCurrent()) onOpenMaterial(captureId, tripId);
+                } : undefined}
+              />
+              {captureId ? originalPreview?.(captureId) : null}
+              {recoverInput && activity.recoveryInputIds.includes(input.id) ? (
+                <UiButton variant="text" label={t(input.contentSha256 ? "capture.recoverPinned"
+                  : input.acquisitionSource === "photos" ? "capture.continueMissingPhoto" : "capture.continueMissing")}
+                  onPress={() => { if (isCurrent()) recoverInput(input.id); }} />
               ) : null}
-            </Pressable>
+              {input.continuesFromJobId && openRelatedJob ? (
+                <UiButton variant="text" label={t("capture.priorJob")}
+                  onPress={() => { if (isCurrent() && input.continuesFromJobId) openRelatedJob(input.continuesFromJobId); }} />
+              ) : null}
+              {openRelatedJob ? input.continuedIn?.map(({ inputId, jobId }) => (
+                <UiButton key={inputId} variant="text" label={t("capture.nextJob")}
+                  onPress={() => { if (isCurrent()) openRelatedJob(jobId); }} />
+              )) : null}
+            </View>
           );
         })}
       </UiSection>
 
-      <UiSection title={t("capture.history.steps")}>
-        {steps.map((step) => (
-          <UiText key={step} style={styles.body}>
-            {t(step)}
-          </UiText>
-        ))}
-        {activity.recordedFacts.length || receiptTimes.length ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: details }}
-            style={styles.result}
-            onPress={() => setDetails((open) => !open)}
-          >
-            <UiText style={styles.meta}>{t("capture.history.processingRecord")}</UiText>
-            <AppIcon
-              name={details ? "chevron.down" : "chevron.right"}
-              color={colors.textSecondary}
-              size={12}
-            />
+      {events.length ? (
+        <UiSection>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: details }}
+            style={styles.disclosure} onPress={() => setDetails((open) => !open)}>
+            <UiText style={styles.title}>{t("capture.importStatus.history")}</UiText>
+            <AppIcon name={details ? "chevron.down" : "chevron.right"} color={colors.textSecondary} size={12} />
           </Pressable>
-        ) : null}
-        {details ? (
-          <View style={styles.processingRecord}>
-            {activity.recordedFacts.map((fact) => (
-              <UiText key={fact.id} style={styles.meta}>
-                {factLabel(fact.kind)} · {captureActivityTime(fact.at)}
-              </UiText>
-            ))}
-            {receiptTimes.map((at) => (
-              <UiText key={at} style={styles.meta}>
-                {t("capture.history.outcomeRecorded")} · {captureActivityTime(at)}
-              </UiText>
-            ))}
-            {__DEV__ ? (
-              <>
-                <UiText style={styles.meta}>
-                  {t("capture.history.references", {
-                    batch: model.batch.batchId,
-                    job: model.batch.jobId,
-                  })}
-                </UiText>
-                {readback?.taskId ? (
-                  <UiText style={styles.meta}>
-                    {t("capture.history.taskReference", { task: readback.taskId })}
-                  </UiText>
-                ) : null}
-                {readback?.operations?.map(({ command, receipt }) => (
-                  <UiText key={command.operationId} style={styles.meta}>
-                    {t("capture.history.operationReference", {
-                      operation: command.operationId,
-                    })}
-                    {receipt
-                      ? "\n" +
-                        t("capture.history.receiptReference", {
-                          receipt: receipt.receiptSha256,
-                        })
-                      : ""}
-                  </UiText>
-                ))}
-              </>
-            ) : null}
-          </View>
-        ) : null}
-      </UiSection>
+          {details ? (
+            <View>
+              {events.map((event, index) => (
+                <View key={event.id} style={styles.event}>
+                  <View style={styles.timeline}>
+                    <AppIcon name={"warning" in event && event.warning ? "exclamationmark.circle" : "circle.fill"}
+                      size={12} color={"warning" in event && event.warning ? colors.warning : colors.accent} />
+                    {index + 1 < events.length ? <View style={styles.line} /> : null}
+                  </View>
+                  <View style={styles.eventCopy}>
+                    <UiText style={styles.title}>{event.label}</UiText>
+                    <UiText style={styles.meta}>{captureActivityTime(event.at)}</UiText>
+                  </View>
+                </View>
+              ))}
+              {__DEV__ ? (
+                <>
+                  <UiText style={styles.meta}>{t("capture.history.references", { batch: model.batch.batchId, job: model.batch.jobId })}</UiText>
+                  {readback?.taskId ? <UiText style={styles.meta}>{t("capture.history.taskReference", { task: readback.taskId })}</UiText> : null}
+                  {readback?.operations?.map(({ command, receipt }) => (
+                    <UiText key={command.operationId} style={styles.meta}>
+                      {t("capture.history.operationReference", { operation: command.operationId })}
+                      {receipt ? "\n" + t("capture.history.receiptReference", { receipt: receipt.receiptSha256 }) : ""}
+                    </UiText>
+                  ))}
+                </>
+              ) : null}
+            </View>
+          ) : null}
+        </UiSection>
+      ) : null}
     </>
   );
 }
 
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
-    body: { color: colors.textPrimary },
+    body: { ...visual.type.row, fontWeight: "400", color: colors.textSecondary },
     title: { ...visual.type.row, color: colors.textPrimary },
-    summary: {
-      ...visual.type.row,
-      color: colors.textPrimary,
-      backgroundColor: colors.controlTrack,
-      borderRadius: visual.radius.control,
-      padding: visual.space.row,
-    },
-
+    statusTitle: { ...visual.type.section, color: colors.textPrimary },
+    statusHeader: { flexDirection: "row", alignItems: "center", gap: visual.space.card },
+    statusIcon: { width: 42, height: 42, borderRadius: visual.radius.pill, alignItems: "center", justifyContent: "center" },
     meta: { ...visual.type.meta, color: colors.textSecondary },
     result: {
-      flexDirection: "row",
-      alignItems: "center",
-      minHeight: 44,
-      gap: visual.space.row,
-      paddingVertical: visual.space.heading,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
+      flexDirection: "row", alignItems: "center", minHeight: 44, gap: visual.space.row,
+      paddingVertical: visual.space.heading, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator,
     },
-    grow: { flex: 1, gap: visual.space.heading },
-    resultPlaceholder: { minHeight: 72, justifyContent: "center" },
-    processingRecord: { gap: visual.space.heading },
+    grow: { flex: 1, minWidth: 0, gap: 3 },
+    metrics: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    metric: { flexGrow: 1, alignItems: "center", backgroundColor: colors.controlTrack, borderRadius: visual.radius.control, padding: visual.space.heading },
+    count: visual.type.metric,
+    stages: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+    stage: { flexGrow: 1, alignItems: "center", paddingTop: 4, borderTopWidth: 2 },
+    disclosure: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "space-between" },
+    event: { flexDirection: "row", gap: visual.space.card },
+    eventCopy: { flex: 1, paddingBottom: visual.space.card },
+    timeline: { alignItems: "center", gap: 4, paddingTop: 3 },
+    line: { flex: 1, width: StyleSheet.hairlineWidth, backgroundColor: colors.separator },
   });
