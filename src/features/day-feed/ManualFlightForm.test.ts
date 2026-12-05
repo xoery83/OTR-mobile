@@ -25,6 +25,7 @@ vi.mock("@/components/SheetHeader", () => ({
         label: p.rightLabel,
         disabled: p.rightDisabled,
         onPress: p.onRight,
+        headerAction: true,
       });
     return null;
   },
@@ -592,8 +593,10 @@ it("uses the query anchors in the same editor when the user continues manually",
     full: true,
     value: { flightNumberLiteral: "NZ507", departureDate: "2027-02-06" },
   });
-  expect(node("manualFlight.saveOne").disabled).toBe(false);
-  expect(node("ui.save")).toBeUndefined();
+  expect(node("manualFlight.saveOne")).toMatchObject({ disabled: false, headerAction: true });
+  expect(state.nodes.filter((entry) => entry.label === "manualFlight.saveOne")).toHaveLength(1);
+  expect(node("manualFlight.find")).toBeUndefined();
+  expect(node("manualFlight.import")).toBeUndefined();
 });
 
 it("organizes independent drafts and retries the original failed Flight only", async () => {

@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SheetRouteContext } from "@/components/sheetRouteContext";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorBodySize, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
@@ -47,6 +48,7 @@ type CreationPage = "entry" | "find" | "import" | "editor" | "drafts";
 type CreationFlow = {
   page: CreationPage;
   navigate(page: CreationPage): void;
+  beginDraftEditing(): void;
   registerBack(handler: () => void): () => void;
 };
 
@@ -125,7 +127,6 @@ export function ManualFlightForm({
   const [lookupResults, setLookupResults] = useState<ReadonlySet<string>>(new Set());
   const [preparedImports, setPreparedImports] = useState<ReadonlySet<string>>(new Set());
   const [creationBack, setCreationBack] = useState<CreationPage>("entry");
-  const [methodBack, setMethodBack] = useState<CreationPage>("entry");
   const [continuingKey, setContinuingKey] = useState<string | null>(null);
   const hasCreation = Boolean(creation);
   const creationPage = creation?.page;
@@ -481,7 +482,7 @@ export function ManualFlightForm({
     return registerBack(() => {
       if (picking || saving) return;
       if (creationPage === "editor") navigate(creationBack);
-      else if (creationPage === "find" || creationPage === "import") navigate(methodBack);
+      else if (creationPage === "find" || creationPage === "import") navigate("entry");
       else if (creationPage === "entry" && organizing) {
         if (continuingKey && !touched.current.has(continuingKey) &&
             !materialEdited.current.has(continuingKey) && !lookupResults.has(continuingKey) &&
@@ -495,7 +496,7 @@ export function ManualFlightForm({
         navigate("drafts");
       }
     });
-  }, [registerBack, navigate, creationPage, organizing, creationBack, methodBack, picking, saving, continuingKey, lookupResults]);
+  }, [registerBack, navigate, creationPage, organizing, creationBack, picking, saving, continuingKey, lookupResults]);
   const moveEarlier = (key: string) => {
     if (!mutable() || pickers.current.size) return;
     const next = [...fields.current];
@@ -589,6 +590,7 @@ export function ManualFlightForm({
   const addDraft = () => {
     if (!mutable() || pickers.current.size || !saveReady || !canAdd || !creation) return;
     setOrganizing(true);
+    creation.beginDraftEditing();
     setContinuingKey(null);
     creation.navigate("drafts");
   };
@@ -599,7 +601,6 @@ export function ManualFlightForm({
       creation.navigate("entry");
       return;
     }
-    setMethodBack("entry");
     const row = emptyFlightSegment(`flight-${++nextKey.current}`, initialDate ?? "");
     openSegment(row.key);
     publish([...fields.current, row]);
@@ -633,7 +634,6 @@ export function ManualFlightForm({
           trailing={<AppIcon name="chevron.right" size={14} color={colors.textSecondary} />}
           onPress={() => {
             setCreationBack("entry");
-            setMethodBack("entry");
             if (page === "find" && activeKey) setVisitedLookup((known) => new Set([...known, activeKey]));
             creation?.navigate(page);
           }}
@@ -741,7 +741,7 @@ export function ManualFlightForm({
                 <>
                   {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
                   <UiButton label={t(preparedImports.has(segment.key) ? "manualFlight.reviewDetails" : "manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
-                    if (methodBack !== "editor") setCreationBack("import");
+                    setCreationBack("import");
                     creation?.navigate("editor");
                   }} />
                 </>
@@ -775,7 +775,7 @@ export function ManualFlightForm({
                           if (!mutable()) return;
                           applyAdvice(segment.key, changes);
                           setLookupResults((known) => new Set([...known, segment.key]));
-                          if (methodBack !== "editor") setCreationBack("find");
+                          setCreationBack("find");
                           creation?.navigate("editor");
                         }}
                       />
@@ -858,31 +858,18 @@ export function ManualFlightForm({
               {showFind && !ready ? <UiText style={styles.meta}>{t("dayFeed.loading")}</UiText> : null}
               {showFind ? (
                 <UiButton label={t("manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
-                  if (methodBack !== "editor") setCreationBack("find");
+                  setCreationBack("find");
                   creation?.navigate("editor");
                 }} />
               ) : null}
               {showEditor && creation ? (
                 <>
-                  {!frozen ? (
-                    <View style={styles.methodActions}>
-                      <UiButton label={t("manualFlight.find")} variant="text" onPress={() => {
-                        setMethodBack("editor");
-                        setVisitedLookup((known) => new Set([...known, segment.key]));
-                        creation.navigate("find");
-                      }} />
-                      <UiButton label={t("manualFlight.import")} variant="text" onPress={() => {
-                        setMethodBack("editor");
-                        creation.navigate("import");
-                      }} />
-                    </View>
-                  ) : null}
-                  <UiButton label={t(organizing ? "common.done" : "manualFlight.saveOne")} disabled={organizing ? frozen || picking : !saveReady} onPress={() => {
-                    if (organizing) {
+                  {organizing ? (
+                    <UiButton label={t("common.done")} disabled={frozen || picking} onPress={() => {
                       setContinuingKey(null);
                       creation.navigate("drafts");
-                    } else void save();
-                  }} />
+                    }} />
+                  ) : null}
                   {!organizing ? <UiButton variant="secondary" label={t("manualFlight.addAnother")} disabled={frozen || !saveReady || !canAdd} onPress={addDraft} /> : null}
                 </>
               ) : null}
@@ -916,6 +903,7 @@ export function ManualFlightForm({
             publish([...fields.current, { ...row, ...changes }]);
             openSegment(row.key);
             setOrganizing(true);
+            creation.beginDraftEditing();
             setCreationBack("drafts");
             setAdditionalBySegment((existing) => ({
               ...existing,
@@ -1022,6 +1010,7 @@ export function ManualFlightEditor({
   useUiLocale();
   const hostedIntent = useContext(HostedManualEditorIntent);
   const measureBody = useContext(HostedManualEditorBodySize);
+  const reportFullEditor = useContext(SheetRouteContext)?.reportFullEditor;
   const FormScroll = embedded && hostedIntent ? SheetScrollView : ScrollView;
   const styles = useThemedStyles(createStyles);
   const generation = useRef(getAccountGeneration());
@@ -1034,10 +1023,21 @@ export function ManualFlightEditor({
     [canSave, setCanSave] = useState(false);
   const saveAction = useRef<(() => void) | null>(null);
   const flowBack = useRef<(() => void) | null>(null);
+  const formScroll = useRef<ScrollView>(null);
   const [page, setPage] = useState<CreationPage>("entry");
   const [hasDrafts, setHasDrafts] = useState(false);
+  const [draftEditing, setDraftEditing] = useState(false);
   const isCreation = !itemId && !initialSuggestion;
   const isEntry = isCreation && page === "entry";
+  const isFullEditor = isCreation && page === "editor";
+  useLayoutEffect(() => {
+    if (!measureBody || !reportFullEditor || !isFullEditor) return;
+    reportFullEditor(true);
+    return () => reportFullEditor(false);
+  }, [isFullEditor, measureBody, reportFullEditor]);
+  useLayoutEffect(() => {
+    if (isCreation) formScroll.current?.scrollTo({ y: 0, animated: false });
+  }, [isCreation, page]);
   const hasInternalBack = isCreation && page !== "drafts" && (page !== "entry" || hasDrafts);
   const registerBack = useCallback((handler: () => void) => {
     flowBack.current = handler;
@@ -1114,24 +1114,25 @@ export function ManualFlightEditor({
                 ? "manualFlight.editFlight"
                 : "manualFlight.newFlight",
           )}
-          rightLabel={t("ui.save")}
+          rightLabel={t(isFullEditor ? "manualFlight.saveOne" : "ui.save")}
           rightDisabled={!canSave || saving}
-          onRight={isCreation ? undefined : () => saveAction.current?.()}
+          onRight={!isCreation || (isFullEditor && !draftEditing) ? () => saveAction.current?.() : undefined}
           leftLabel={t(hasInternalBack ? "common.back" : isCreation ? "common.close" : "common.cancel")}
           leftDisabled={saving}
           onLeft={close}
         />
         <FormScroll
+          ref={formScroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets={!isEntry}
-          onContentSizeChange={isCreation ? measureBody : undefined}
+          onContentSizeChange={isCreation && !isFullEditor ? measureBody : undefined}
           style={[styles.body, isEntry && styles.entrySurface]}
           contentContainerStyle={styles.content}
         >
           <ManualFlightForm
             key={JSON.stringify([tripId, itemId ?? null])}
-            creation={isCreation ? { page, navigate, registerBack } : undefined}
+            creation={isCreation ? { page, navigate, registerBack, beginDraftEditing: () => setDraftEditing(true) } : undefined}
             itemId={itemId}
             expectedRevision={expectedRevision}
             expectedJourney={expectedJourney}
@@ -1169,7 +1170,6 @@ const createStyles = (colors: UiColors) =>
     entry: { gap: visual.space.heading },
     entrySurface: { backgroundColor: colors.surface },
     entryIcon: { padding: visual.space.heading, borderRadius: visual.radius.card, backgroundColor: colors.accentSurface },
-    methodActions: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading },
     summaryList: { gap: visual.space.heading },
     segment: { gap: visual.space.heading },
     collapsed: { display: "none" },

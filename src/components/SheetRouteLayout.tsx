@@ -22,6 +22,8 @@ export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBac
   const approvedRemoval = useRef(false);
   const [measuredHeight, reportContentHeight] = useState<number>();
   const [headerHeight, reportHeaderHeight] = useState(0);
+  const [fullEditor, reportFullEditor] = useState(false);
+  const usesNativeEditorInsets = Boolean(fitToContent && fullEditor);
   const close = useCallback((action?: () => void) => {
     const state = navigation.getState();
     if (state?.routes[state.index]?.key !== route.key) return false;
@@ -47,10 +49,11 @@ export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBac
   }, [navigation, onDismiss, route.key]);
 
   return (
-    <SheetRouteContext.Provider value={{ reportContentHeight, reportHeaderHeight }}>
+    <SheetRouteContext.Provider value={{ reportContentHeight, reportHeaderHeight, reportFullEditor }}>
       <SheetHost
-        height={immersive ? { mode: "immersive" } : { mode: "content", measuredHeight, fitToContent }}
+        height={immersive || usesNativeEditorInsets ? { mode: "immersive" } : { mode: "content", measuredHeight, fitToContent }}
         headerHeight={headerHeight}
+        keyboardAvoidingEnabled={!usesNativeEditorInsets}
         dismissOnBackdrop={dismissOnBackdrop}
         dismissFromBody={dismissFromBody}
         safeAreaBackgroundColor={safeAreaBackgroundColor}
