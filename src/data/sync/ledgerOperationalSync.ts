@@ -79,6 +79,7 @@ async function scheduledQueueActivities() {
 
 let running: Promise<void> | null = null;
 let paused = false;
+let online = true;
 let queueTimer: ReturnType<typeof setTimeout> | null = null;
 let queueDeadlines = new Map<QueueName, { at: number; generation: number }>();
 let workSignaledDuringRun = false;
@@ -112,7 +113,21 @@ function clearQueueTimer() {
   queueTimer = null;
 }
 
+export function setOperationalSyncOnline(next: boolean) {
+  if (next === online) return;
+  online = next;
+  if (next) {
+    // A still-running foreground discovery may deduplicate the lifecycle resume.
+    workSignaledDuringRun = true;
+    if (!running) void scheduleQueueWake();
+    return;
+  }
+  queueScheduleVersion += 1;
+  clearQueueTimer();
+}
+
 async function scheduleQueueWake() {
+  if (paused || !online) return;
   const generation = getAccountGeneration();
   const version = ++queueScheduleVersion;
   try {
@@ -186,7 +201,7 @@ async function scheduleQueueWake() {
 }
 
 subscribeLedgerQueueWorkAvailable(() => {
-  if (paused) return;
+  if (paused || !online) return;
   if (running) {
     workSignaledDuringRun = true;
     return;
@@ -239,7 +254,7 @@ export function runLedgerOperationalSync(
     origin?: LedgerOperationalSyncOrigin;
   } = {},
 ) {
-  if (paused) return Promise.resolve();
+  if (paused || !online) return Promise.resolve();
   if (!running) {
     queueScheduleVersion += 1;
     clearQueueTimer();
@@ -283,17 +298,17 @@ async function runOperationalCycle(origin: LedgerOperationalSyncOrigin) {
       // A failed Trip lane must not suppress other independently authorized work.
     }
   }
-  if (!current()) return;
+  if (!current() || !online) return;
   const completion = await captureEligibleScopes();
-  if (!current()) return;
+  if (!current() || !online) return;
   // Receipt mapping commits before any dependent Expense can be selected for dispatch.
   await tripCreateSync?.().catch(() => undefined);
-  if (!current()) return;
+  if (!current() || !online) return;
   await runNativeTripMetadataSync().catch(() => undefined);
-  if (!current()) return;
+  if (!current() || !online) return;
 
   const runCurrent = (run: () => unknown) =>
-    Promise.resolve().then(() => current() ? run() : undefined);
+    Promise.resolve().then(() => current() && online ? run() : undefined);
   await Promise.allSettled([
     runCurrent(() => runLedgerPersonalPaymentSync()),
     runCurrent(() => runLedgerExpenseSync())

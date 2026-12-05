@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   selectJourney: vi.fn(),
   discover: vi.fn(),
   retry: vi.fn(),
+  syncConnectivity: vi.fn(),
   notify: vi.fn(),
   selectedJourney: vi.fn(),
   refreshJourney: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock("@/data/sync/ledgerOperationalSync", () => ({
   pauseLedgerOperationalSync: async () => {},
   allowLedgerOperationalSync: () => {},
   reactivateLongLivedLedgerFailures: async () => {},
+  setOperationalSyncOnline: mocks.syncConnectivity,
   subscribeLedgerOperationalSyncCompletion: vi.fn((listener) => {
     mocks.syncListener = listener;
     return vi.fn();
@@ -228,6 +230,28 @@ describe("default bootstrap sync", () => {
     expect(mocks.runSync).toHaveBeenCalledOnce();
   });
 
+  it("leaves the cold-start queue untouched over unreachable Wi-Fi and wakes it on reconnect", async () => {
+    const network = await import("expo-network");
+    vi.mocked(network.getNetworkStateAsync).mockResolvedValueOnce({
+      isConnected: true, isInternetReachable: false,
+    });
+    const owner = await import("./defaultBootstrapDependencies");
+    mocks.readLocalSession.mockResolvedValue({ identity: { userId: "user-a" } });
+    await owner.defaultBootstrapDependencies.resumeSync?.();
+    expect(mocks.syncConnectivity).toHaveBeenLastCalledWith(false);
+    expect(mocks.runSync).not.toHaveBeenCalled();
+
+    const subscription = owner.subscribeOperationalSyncLifecycle();
+    try {
+      mocks.networkListener?.({ isConnected: true, isInternetReachable: true });
+      await owner.resumeOperationalSync();
+      expect(mocks.syncConnectivity).toHaveBeenLastCalledWith(true);
+      expect(mocks.runSync).toHaveBeenCalledOnce();
+    } finally {
+      subscription.remove();
+    }
+  });
+
   it("wires foreground, reconnect and normal-sync completion health signals", async () => {
     const { subscribeOperationalSyncLifecycle } =
       await import("./defaultBootstrapDependencies");
@@ -265,6 +289,21 @@ describe("default bootstrap sync", () => {
       journeyIds: ["journey-a"],
     });
     subscription.remove();
+  });
+
+  it("rechecks connectivity on foreground when no reconnect event was delivered", async () => {
+    const owner = await import("./defaultBootstrapDependencies");
+    mocks.readLocalSession.mockResolvedValue({ identity: { userId: "user-a" } });
+    const subscription = owner.subscribeOperationalSyncLifecycle();
+    try {
+      mocks.networkListener?.({ isConnected: false });
+      mocks.appStateListener?.("background");
+      mocks.appStateListener?.("active");
+      await vi.waitFor(() => expect(mocks.runSync).toHaveBeenCalledOnce());
+      expect(mocks.syncConnectivity).toHaveBeenLastCalledWith(true);
+    } finally {
+      subscription.remove();
+    }
   });
   it.each(["cold start", "foreground", "reconnect"])(
     "%s wakes selected shared Trip with an empty financial queue",
