@@ -1,6 +1,22 @@
 # OTR Beta — STATUS
 
-## Current source Push91 / REPAIRING_NORMAL_REFERENCE_PATH — 2026-10-15 NZDT
+## Release candidate checkpoint · 5 December 2026 NZDT
+
+**NO GO for Beta/TestFlight.** Release requires the Owner's final approval. The verified Main checkpoint is `2915a19`. The installed QA857 product is built from `59d1d61`. Main commits #252 and #253 record subsequent acceptance. Sydney Shared DEV is the sole Writer with Core 8/32. The [current implementation handoff](../CURRENT_IMPLEMENTATION_STATE.md) holds the device, receipt and environment evidence. Use the [product journey backlog](../BETA_PRODUCT_ACCEPTANCE.md) for the original acceptance scope.
+
+| Area | Accepted scope | Remaining before release |
+| --- | --- | --- |
+| Local-first sync and collaboration | QA811 Everyone stay recovered by its original operation and independent APPLIED readback. Physical iPad P1 Expense and P1/P3 attachments survived offline cold launch and converged after reconnect. | Finish the outstanding distinct-account physical collaboration and offline overlap on the unified candidate. |
+| Ledger | QA833–834 proved distinct-account same-Expense conflict on two simulators, original APPLIED and REVISION_CONFLICT receipts, one KEPT_SERVER decision, and both normal accounts cold reopening the same NZD 32.02 amount and two NZD 16.01 shares. | Verify the same-Expense conflict and cold reopen on physical devices, including offline network loss. |
+| People, Claim and invitations | QA849 verified original Person create, rename and remove. QA857 simulators verified the directed invite and revoke plus the two-manager stable invite handoff. QA842 independently verified offline QR and the actual PNG in Photos. | Verify remaining Account/Trip isolation and access-loss deltas on the unified candidate. The original R03/R07/R08 revocation and revoked-account cold read already have evidence. |
+| R22 structured Import and AI Form | #141 is installed. The original Batch and its 626-byte input were verified again after the QA857 upgrade. | Restore the ordinary authorized execution route for the approved standing scope, then resume that exact Batch. Verify real DeepSeek output, review, save and original readback for Universal P1–P6 and Form Assist. |
+| First-use Guest, sign-in and adoption | A mixed Guest adoption retained its original PUBLISHED receipt and survived an authorized account cold reopen. | Finish the remaining first-use and ordinary sign-in journeys on the unified candidate. Preserve the separate Build 691 UNKNOWN for receipt-only recovery. |
+| R23 Guest voice | Both permission-denial paths and the unavailable recognizer fallback preserve typed input. | Verify native Listening and Cancel on a supported device in a genuine Guest workspace. |
+| MCP and product UI | Normal consumer consent and a scoped read have evidence. The shared Immersive cards, Participants shortcut and local Trip Home widgets are in Main. | Complete the remaining consumer coverage and unified iPhone/iPad product walkthrough, including the P1–P6 entry points and role-specific Widget behavior. |
+
+Retain historical UNKNOWN records with their original receipt-only recovery path. Keep Hh and Kk as historical unsynced records. Advanced Safe Remove, cloud sync for original attachment bytes, and separate Photos product work remain deferred. Routine performance work continues using normal Beta samples and the shared database layer. Preserve the completed R10/N25 and R15 scope.
+
+## Historical reference checkpoint — Push91 / REPAIRING_NORMAL_REFERENCE_PATH · 15 October 2026 NZDT
 
 Production code baseline **3f6e9b9fc9e03f69870749a6b4d2f971c25f86fe (Push91)**; this records-only publication changes no runtime code (its Git tip is recorded in `/private/tmp/otr-beta-records-intake-92-source61/push-receipt.json`); index empty and original dirtysix preserved. Source SQLite registry is63; Camera64 is an isolated forward reservation, not a device-schema claim. Full real Create→accepted Day→Offline **0**; full-L1/protected ready requests **0**; current stable Owner prototype READY **0**. Root product code0, prior technical scopes39/solicited Owner responses10 unchanged; no new manual intervention counted this cycle.
 

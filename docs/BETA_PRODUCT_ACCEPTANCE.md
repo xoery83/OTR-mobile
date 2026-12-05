@@ -2,6 +2,8 @@
 
 Owner direction: 21 November 2026. Native is the single delivery lead after the MCP Main/Shared DEV handoff. This is the active product backlog; historical package evidence remains reference material. The goal is reliable Beta journeys, not clearing every historical TODO.
 
+For current device delivery, scoped passes and release blockers, see the [December Beta checkpoint](beta/BETA_STATUS.md#release-candidate-checkpoint--5-december-2026-nzdt). The journey backlog below preserves the original coverage requirements.
+
 ## Baseline and execution
 
 - Latest Main `1a6ac965` includes automatic Import Analyze, readable result preview and scoped receipt polling; fixed C0 Build32/source7c73d053 installed in place. Phone remains Build27/source31e20eef. Historical baseline: Build27/source31e20eef installed in place on fixed Forms QA and iPhone, Bundle `art.xoery.otr`, Team `3K49Z2Q5X7`, exact same JS bundle. Original data retained; simulator SQLite81. No new App Attest claim.
