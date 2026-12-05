@@ -338,6 +338,7 @@ it("real Supabase gateway reads only installed Event schema and leaves receipt r
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input);
     requests.push({ url, method: init?.method ?? "GET" });
+    if (url.pathname.endsWith("/journey_removed_users")) return Response.json([]);
     if (url.pathname.endsWith("/itinerary_events"))
       return Response.json(url.searchParams.get("limit") === "0" ? [] : facts());
     return Response.json([{ id: trip }]);
@@ -376,7 +377,9 @@ it("real Supabase gateway reads only installed Event schema and leaves receipt r
 });
 
 it("Supabase exact recovery uses only a dedicated connection; service identity never calls lookup", async () => {
-  vi.stubGlobal("fetch", async () => Response.json([{ id: trip }]));
+  vi.stubGlobal("fetch", async (input: string) =>
+    Response.json(new URL(input).pathname.endsWith("/journey_removed_users") ? [] : [{ id: trip }]),
+  );
   const readConnection = connection();
   const config = {
     url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
@@ -410,6 +413,7 @@ it("missing installed columns disable read capabilities and canonical targets ca
   let missing = true;
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
+    if (url.pathname.endsWith("/journey_removed_users")) return Response.json([]);
     if (url.pathname.endsWith("/itinerary_events"))
       return missing
         ? Response.json({ code: "42703", message: "missing column" }, { status: 400 })
@@ -446,6 +450,7 @@ it("excludes business2 from legacy service-role reads and falls back only for an
   const reads: URL[] = [];
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
+    if (url.pathname.endsWith("/journey_removed_users")) return Response.json([]);
     if (!url.pathname.endsWith("/itinerary_events")) return Response.json([{ id: trip }]);
     reads.push(url);
     if (mode === "CORE2")

@@ -626,6 +626,22 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
   assertApprovedDevUrl(config.url);
   const auth = client(config.url, config.publishableKey);
   const service = client(config.url, config.secretKey);
+  const tripMembershipAllowed = async (userId: string, tripId: string, requireWriteRole: boolean) => {
+    const linked = service.from("journey_members").select("id")
+      .eq("trip_id", tripId).eq("user_id", userId).eq("status", "linked");
+    const [creator, legacyMember, journeyMember, revoked] = await Promise.all([
+      service.from("trips").select("id").eq("id", tripId).eq("created_by", userId).limit(1),
+      service.from("trip_members").select("id").eq("trip_id", tripId).eq("user_id", userId).limit(1),
+      (requireWriteRole ? linked.in("role", ["owner", "group_member"]) : linked).limit(1),
+      service.from("journey_removed_users").select("trip_id")
+        .eq("trip_id", tripId).eq("user_id", userId).limit(1),
+    ]);
+    if (creator.error || legacyMember.error || journeyMember.error || revoked.error)
+      throw new Error("Supabase Dev authorization lookup failed.");
+    // The canonical revoke preserves Person links and historical accounting rows.
+    return revoked.data.length === 0 &&
+      Boolean(creator.data.length || legacyMember.data.length || journeyMember.data.length);
+  };
   const runLegacyMyLedgerRead = createMyLedgerReadGate();
   const receiptOcrProvider = config.receiptOcrProvider ?? createReceiptOcrProvider();
   const defaultRateProvider = createFrankfurterRateProvider();
@@ -806,34 +822,7 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
     },
 
     async canReadTrip(userId, tripId) {
-      const [creator, legacyMember, journeyMember] = await Promise.all([
-        service
-          .from("trips")
-          .select("id")
-          .eq("id", tripId)
-          .eq("created_by", userId)
-          .limit(1),
-        service
-          .from("trip_members")
-          .select("id")
-          .eq("trip_id", tripId)
-          .eq("user_id", userId)
-          .limit(1),
-        service
-          .from("journey_members")
-          .select("id")
-          .eq("trip_id", tripId)
-          .eq("user_id", userId)
-          .eq("status", "linked")
-          .limit(1),
-      ]);
-
-      if (creator.error || legacyMember.error || journeyMember.error) {
-        throw new Error("Supabase Dev authorization lookup failed.");
-      }
-      return Boolean(
-        creator.data.length || legacyMember.data.length || journeyMember.data.length,
-      );
+      return tripMembershipAllowed(userId, tripId, false);
     },
 
     async readPersonalPaymentAudit(userId, tripId, recordId) {
@@ -957,35 +946,7 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
     },
 
     async canWriteTrip(userId, tripId) {
-      const [creator, legacyMember, journeyMember] = await Promise.all([
-        service
-          .from("trips")
-          .select("id")
-          .eq("id", tripId)
-          .eq("created_by", userId)
-          .limit(1),
-        service
-          .from("trip_members")
-          .select("id")
-          .eq("trip_id", tripId)
-          .eq("user_id", userId)
-          .limit(1),
-        service
-          .from("journey_members")
-          .select("id")
-          .eq("trip_id", tripId)
-          .eq("user_id", userId)
-          .eq("status", "linked")
-          .in("role", ["owner", "group_member"])
-          .limit(1),
-      ]);
-
-      if (creator.error || legacyMember.error || journeyMember.error) {
-        throw new Error("Supabase Dev authorization lookup failed.");
-      }
-      return Boolean(
-        creator.data.length || legacyMember.data.length || journeyMember.data.length,
-      );
+      return tripMembershipAllowed(userId, tripId, true);
     },
 
     async canFinalizeSettlement(userId, tripId) {
