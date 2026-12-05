@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -143,6 +143,8 @@ function LinkedExpenses(scope: Scope) {
   );
 }
 
+export const LinkedExpenseManagementBusy = createContext<RefObject<boolean> | null>(null);
+
 export function LinkedExpenseManagement(scope: Scope) {
   useUiLocale();
   const activeGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration);
@@ -150,7 +152,8 @@ export function LinkedExpenseManagement(scope: Scope) {
   const { links, choices, canLinkExisting, current } = useLinkedExpenseRelations(scope);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
+  const localBusy = useRef(false);
+  const busy = useContext(LinkedExpenseManagementBusy) ?? localBusy;
   const canAct = () => current() && !busy.current && !isExitPending();
   const change = async (choice: NonNullable<typeof choices>["choices"][number]) => {
     if (!choices?.change || choices.pending || !canAct()) return;
@@ -159,6 +162,7 @@ export function LinkedExpenseManagement(scope: Scope) {
     setFailed(false);
     try {
       await choices.change(choice);
+      busy.current = false;
       if (current()) requestClose();
     } catch {
       if (current()) setFailed(true);

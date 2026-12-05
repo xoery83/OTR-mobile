@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { LinkedExpenseManagement, LinkedItemExpenses } from "./LinkedItemExpenses";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
+import TripItemExpenseLinksLayout from "../../../app/trip-item-expense-links/_layout";
 import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
 type Row = { id: string; linkedServerId?: string; title: string; original: { minor: number; currency: string; scale: number } };
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async load => ({
   ...(await load<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
+  useContext: () => null,
   useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
   useRef(initial: unknown) {
     const index = state.cursor++;
@@ -41,6 +43,7 @@ vi.mock("@/data/operations/ledgerExpenseTripItems", () => ({
   },
 }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: () => null }));
+vi.mock("@/components/SheetRouteLayout", () => ({ SheetRouteLayout: () => null }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({
   requestClose: vi.fn(), requestCloseWithAction: (action: () => void) => action(), isExitPending: () => false,
 }) }));
@@ -179,4 +182,16 @@ it("lists only confirmed linked expenses in Manage and opens Ledger Search for n
   });
   state.generation++;
   expect(management().props.children).toBeNull();
+});
+
+it("guards every dismissal path while the owning unlink is saving", () => {
+  state.cursor = 0;
+  const provider = TripItemExpenseLinksLayout();
+  const { confirmClose, guardNativeBack } = provider.props.children.props;
+  expect(guardNativeBack).toBe(true);
+  expect(confirmClose()).toBe(true);
+  provider.props.value.current = true;
+  expect(confirmClose()).toBe(false);
+  provider.props.value.current = false;
+  expect(confirmClose()).toBe(true);
 });
