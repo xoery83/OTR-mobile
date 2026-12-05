@@ -31,11 +31,9 @@ requires an operator to stay logged in. See [Product](../PRODUCT.md) and
   entry. Document Form Assist remains in its own V3 flow. Older clients retain
   their legacy endpoint contract.
 - Shared DEV revision 34 is priced, unexpired and inactive. The previously
-  approved revision 35 is a protected configuration action. An absent
-  first-party administrator session and an inactive administrator channel are
-  operational custody and authority issues. The current Admin Gateway has no login and there are no alternate live security-admin grants; the existing actor’s previous scoped grants were revoked. The previous approved revision 35 also has a finite expiry and would not close the standing requirement by itself. They do not impose customer
+  approved revision 35 is a protected configuration action. The documented Host helper refreshed and verified the same first-party operator on 6 December. The Admin Gateway still needs its authorized scoped execution path. The current Admin Gateway has no login and there are no alternate live security-admin grants; the existing actor’s previous scoped grants were revoked. The previous approved revision 35 also has a finite expiry and would not close the standing requirement by itself. They do not impose customer
   Account, Trip, Form or Batch approval. The existing Host renewal helper
-  validates the same identity via Auth before the Admin Gateway can act. Read-only inspection on the retained Host confirmed the exact root-private custody metadata and no prior renewal fence. A normal Native sign-in does not publish an operator session into that custody.
+  validates the same identity via Auth before the Admin Gateway can act. The recovery ran once inside the retained Host custody and returned the verified same-Actor result. It did not publish a scope or issue grants. A normal Native sign-in does not publish an operator session into that custody.
 - The standing Flight Host candidate takes Account and Trip from the
   authenticated request, requires cost protection and refuses a scope that
   carries a historical per-account grant. Existing pinned runtime inputs
