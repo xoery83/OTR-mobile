@@ -98,7 +98,9 @@ it("does not enqueue after loss of focus or original bytes", async () => {
 });
 
 
-it("links an already saved private Trip original through the existing metadata and link path", async () => {
+it.each([null, "application/octet-stream", "application/pdf"])(
+  "links an already saved private Trip original through the existing metadata and link path (%s)",
+  async (declaredContentType) => {
   const isCurrent = () => true;
   const bytes = new Uint8Array([37, 80, 68, 70]);
   const sha256 = await sha(bytes);
@@ -106,7 +108,8 @@ it("links an already saved private Trip original through the existing metadata a
     captureId: "source",
     originalFilename: "Saved.pdf",
     recordedAt: "2026-12-05T06:07:22.651Z",
-    declaredContentType: "application/pdf",
+    declaredContentType,
+    kind: "FILE",
     localAvailable: true,
     sha256,
     byteCount: bytes.length,
@@ -136,6 +139,47 @@ it("links an already saved private Trip original through the existing metadata a
   mocks.original.mockResolvedValueOnce({ document: { ...document, sha256: "b".repeat(64) }, bytes });
   await expect(picker.save(picker.candidates[1], isCurrent)).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
   expect(mocks.enqueueItemDocumentLink).not.toHaveBeenCalled();
+});
+
+it("uses same-Trip private bytes to recover an eligible accepted Document without changing its revision", async () => {
+  const isCurrent = () => true;
+  const bytes = new Uint8Array([37, 80, 68, 70]);
+  const sha256 = await sha(bytes);
+  const id = localImportDocumentId(context.accountId, context.tripId, sha256);
+  const document = {
+    captureId: "local-original",
+    originalFilename: "Saved.pdf",
+    recordedAt: "2026-12-05T06:07:22.651Z",
+    declaredContentType: null,
+    kind: "FILE",
+    localAvailable: true,
+    sha256,
+    byteCount: bytes.length,
+  };
+  mocks.list.mockResolvedValue([document]);
+  mocks.original.mockResolvedValue({ document, bytes });
+  mocks.inspectMedia.mockResolvedValue("application/pdf");
+  mocks.readItemDocumentLinkChoices.mockResolvedValueOnce({
+    ...(await mocks.readItemDocumentLinkChoices()),
+    acceptedDocumentIds: [id],
+    candidates: [{
+      id, title: "Renamed.pdf", mediaType: "application/pdf", sha256, byteCount: bytes.length,
+      revision: 3, recordedAt: document.recordedAt,
+    }],
+  });
+  const picker = (await readItemDocumentLinkPicker(context.tripId, "item", context.generation))!;
+  expect(picker.candidates).toMatchObject([{ id, title: "Renamed.pdf", revision: 3 }]);
+  await picker.save(picker.candidates[0], isCurrent);
+  expect(mocks.enqueueItemDocumentLink).toHaveBeenCalledExactlyOnceWith(
+    context, "item", id, { itemRevision: 4, documentRevision: 3 }, isCurrent, undefined,
+  );
+});
+
+it("preserves qualified accepted and device sources if the local directory read fails", async () => {
+  mocks.list.mockRejectedValueOnce(Error("DIRECTORY_READ_FAILED"));
+  const picker = (await readItemDocumentLinkPicker(context.tripId, "item", context.generation))!;
+  expect(picker.candidates).toEqual([retained]);
+  expect(picker.canAddOriginal).toBe(true);
 });
 
 const attachment = new TextEncoder().encode("\0\0\0\x18ftypheic\0\0\0\0mif1heic");

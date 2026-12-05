@@ -42,39 +42,50 @@ export async function readItemDocumentLinkPicker(
     hasImportOriginal(context.accountId, sha256, byteCount),
   );
   type Accepted = (typeof accepted)[number];
-  type Local = Omit<Accepted, "revision"> & { revision: null; captureId: string };
+  type Local = Omit<Accepted, "revision"> & { revision: number | null; captureId: string };
   const candidates: (Accepted | Local)[] = [...accepted];
   const originals = choices.canAddOriginal
-    ? await (await import("@/data/operations/defaultImportDocuments")).getDefaultImportDocumentsRepository()
+    ? await import("@/data/operations/defaultImportDocuments")
+      .then(module => module.getDefaultImportDocumentsRepository())
+      .catch(() => null)
     : null;
   if (originals) {
-    const seen = new Set(choices.acceptedDocumentIds);
+    const existing = new Set(choices.acceptedDocumentIds);
+    const eligible = new Map(choices.candidates.map(candidate => [candidate.id, candidate]));
+    const seen = new Set(accepted.map(({ id }) => id));
     const local: Local[] = [];
     let before: { recordedAt: string; captureId: string } | undefined;
     try {
       do {
         const page = await originals.list(context, "TRIP", { limit: 100, before });
         for (const row of page) {
+          const mediaType = row.declaredContentType ?? "application/octet-stream";
           if (!row.localAvailable || !row.sha256 || !row.byteCount ||
-              row.byteCount > CAPTURE_LIMITS.binaryBytes || !row.declaredContentType ||
-              !canAttachMedia(row.declaredContentType, true)) continue;
+              row.byteCount > CAPTURE_LIMITS.binaryBytes ||
+              (row.kind !== "FILE" && row.kind !== "IMAGE") ||
+              (mediaType !== "application/octet-stream" && !canAttachMedia(mediaType, true))) continue;
           const id = localImportDocumentId(context.accountId, context.tripId, row.sha256);
-          if (seen.has(id)) continue;
+          const candidate = eligible.get(id);
+          if (seen.has(id) || (existing.has(id) && !candidate) ||
+              (candidate && candidate.byteCount !== row.byteCount)) continue;
           seen.add(id);
-          local.push({
-            id, captureId: row.captureId, revision: null, title: row.originalFilename?.trim() || row.declaredContentType,
-            recordedAt: row.recordedAt, mediaType: row.declaredContentType, sha256: row.sha256, byteCount: row.byteCount,
-          });
+          local.push(candidate
+            ? { ...candidate, captureId: row.captureId }
+            : {
+                id, captureId: row.captureId, revision: null,
+                title: row.originalFilename?.trim() || mediaType,
+                recordedAt: row.recordedAt, mediaType, sha256: row.sha256, byteCount: row.byteCount,
+              });
         }
         const tail = page.length === 100 ? page[page.length - 1] : undefined;
         before = tail ? { recordedAt: tail.recordedAt, captureId: tail.captureId } : undefined;
       } while (before);
       candidates.push(...local);
-    } catch (error) {
-      if (!(error instanceof Error) || error.message !== "DOCUMENTS_TRIP_ACCESS") throw error;
+    } catch {
+      // The optional local directory must not hide qualified Core, Files or Photos choices.
     }
-    await assertAccountRequestContext(context, requireAdoptedUserId);
   }
+  await assertAccountRequestContext(context, requireAdoptedUserId);
   const itemPredecessor = choices.itemPredecessor ?? expectedItemPredecessor;
   const itemBase = {
     itemRevision: choices.itemRevision,
@@ -83,12 +94,14 @@ export async function readItemDocumentLinkPicker(
   async function queueOriginal(
     bytes: Uint8Array, sha256: string, filename: string | null | undefined,
     pdfAllowed: boolean, isCurrent: () => boolean,
+    existing?: Pick<Accepted, "revision" | "mediaType">,
   ) {
     const { inspectImportOriginalMedia } = await import("@/native/importOriginalPreview");
     if (!isCurrent()) return false;
     const mediaType = await inspectImportOriginalMedia(bytes);
     if (!isCurrent()) return false;
-    if (!mediaType || !canAttachMedia(mediaType, pdfAllowed))
+    if (!mediaType || !canAttachMedia(mediaType, pdfAllowed) ||
+        (existing && existing.mediaType !== mediaType))
       throw Error("CORE_DOCUMENT_ORIGINAL_TYPE_UNAVAILABLE");
     await assertAccountRequestContext(context, requireAdoptedUserId);
     if (!isCurrent()) return false;
@@ -96,7 +109,8 @@ export async function readItemDocumentLinkPicker(
     if (!isCurrent()) return false;
     await repository.enqueueItemDocumentLink(
       context, itemId, localImportDocumentId(context.accountId, context.tripId, sha256),
-      itemBase, isCurrent, {
+      existing ? { ...itemBase, documentRevision: existing.revision } : itemBase,
+      isCurrent, existing ? undefined : {
         title: filename?.replace(/[\\/\x00-\x1f]/g, "_").trim().slice(0, 200) || mediaType,
         mediaType, sha256, byteCount: bytes.length,
       },
@@ -160,7 +174,12 @@ export async function readItemDocumentLinkPicker(
         if (!originals) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const { document: original, bytes } = await originals.original(context, "TRIP", candidate.captureId);
         if (original.sha256 !== candidate.sha256 || original.byteCount !== candidate.byteCount ||
-            bytes.length !== candidate.byteCount || !isCurrent() || !await queueOriginal(bytes, candidate.sha256, original.originalFilename, true, isCurrent))
+            bytes.length !== candidate.byteCount || !isCurrent())
+          throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        const existing = candidate.revision === null ? undefined : {
+          revision: candidate.revision, mediaType: candidate.mediaType,
+        };
+        if (!await queueOriginal(bytes, candidate.sha256, original.originalFilename, true, isCurrent, existing))
           throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         return;
       }
