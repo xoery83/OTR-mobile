@@ -162,7 +162,7 @@ export function useItemDocumentLinks(
         "tripId" in params && params.tripId === tripId && "itemId" in params && params.itemId === itemId;
     };
     const id = stageP1DocumentLink({
-      generation, tripId, itemId, itemRevision: picker.itemRevision, originKey: route.key, isCurrent,
+      generation, tripId, itemId, itemRevision: picker.itemRevision, itemPredecessor: picker.itemPredecessor, originKey: route.key, isCurrent,
       revisionCurrent: () => liveRevision.current === revision,
       onQueued: () => {
         const current = root.getState();

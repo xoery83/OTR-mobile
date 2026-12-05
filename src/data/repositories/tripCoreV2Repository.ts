@@ -34,6 +34,7 @@ import {
 import {
   validateCoreCommand,
   isNormalImportCoreCommand,
+  isNormalManualCoreCommand,
   isManualItemDocumentUnlink,
   isReviewedSourceCreate,
 } from "../../domain/trip/tripCoreV2Commands";
@@ -680,8 +681,12 @@ export function createTripCoreV2Repository(
     input: unknown,
     createdAt = clock(),
     dependencyOperationId?: string,
+    itemDependencyOperationId?: string,
   ) {
     const command = validateCoreCommand(input);
+    const itemDependency = itemDependencyOperationId === undefined
+      ? undefined
+      : coreUuid.parse(itemDependencyOperationId);
     if (command.tripId !== ctx.tripId) throw new Error("CORE_SCOPE_MISMATCH");
     const text = canonicalCoreJson(command as Json),
       digest = await coreHashValue("otr-trip-core-intent-v2", command, hash);
@@ -709,8 +714,11 @@ export function createTripCoreV2Repository(
     const orderedAt = new Date(
       Math.max(Date.parse(createdAt), latest ? Date.parse(latest.created_at) + 1 : 0),
     ).toISOString();
+    // Ordinary inserts are also used by the retained pre-88 Guest workspaces.
     await database.runAsync(
-      "INSERT INTO trip_core_pending_intents(account_id,trip_id,operation_id,intent_version,canonical_intent_text,intent_sha256,base_vector,queue_operation_id,created_at,state) VALUES(?,?,?,2,?,?,?,?,?,'BLOCKED')",
+      `INSERT INTO trip_core_pending_intents(account_id,trip_id,operation_id,intent_version,canonical_intent_text,
+        intent_sha256,base_vector,queue_operation_id,created_at,state${itemDependency ? ",item_dependency_operation_id" : ""})
+        VALUES(?,?,?,2,?,?,?,?,?,'BLOCKED'${itemDependency ? ",?" : ""})`,
       ctx.accountId,
       ctx.tripId,
       command.operationId,
@@ -719,6 +727,7 @@ export function createTripCoreV2Repository(
       canonicalCoreJson(command.baseVector as Json),
       command.operationId,
       orderedAt,
+      ...(itemDependency ? [itemDependency] : []),
     );
     await createSyncOperationRepository(database, getAccountId, () => orderedAt).enqueue({
       id: command.operationId,
@@ -1445,11 +1454,26 @@ export function createTripCoreV2Repository(
         state !== "CONFLICT" &&
         state !== "REVIEW",
     );
-    return {
-      itemRevision: Number(item.semantic_revision), candidates, pendingItem,
-      documents: graph.trip_operational_documents,
-      retained,
-    };
+    return { item, actor, candidates, pendingItem, documents: graph.trip_operational_documents, retained };
+  }
+  async function itemDocumentWriteBase(
+    ctx: AccountRequestContext,
+    itemId: string,
+    { item, actor, pendingItem }: NonNullable<Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>>,
+  ) {
+    if (!pendingItem.length) return { itemRevision: Number(item.semantic_revision), itemPredecessor: undefined };
+    if (pendingItem.some(({ command }) =>
+      !isNormalManualCoreCommand(command) || command.command === "RECONCILE_ITEM_DOCUMENTS"
+    )) return null;
+
+    const predicted = await manualReadSnapshot(ctx, actor, true);
+    const predecessor = predicted.predictedManualItemOperationIds.get(itemId);
+    const projected = predicted.graph.itinerary_events.find(({ id }) => id === itemId);
+    if (!predecessor || !projected || projected.hidden_at ||
+        !coreCanManage(predicted.graph, actor, "ITEM", projected) ||
+        pendingItem.some(({ command }) => !predicted.replayedManualItemOperationIds.has(command.operationId)))
+      return null;
+    return { itemRevision: Number(projected.semantic_revision), itemPredecessor: predecessor };
   }
   async function readItemDocumentPresentation(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
@@ -1493,28 +1517,38 @@ export function createTripCoreV2Repository(
   async function readItemDocumentLinkChoices(ctx: AccountRequestContext, itemId: string) {
     coreUuid.parse(itemId);
     return withAccountApplyGate(async () => {
-      let state!: Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>;
+      type Choices = {
+        candidates: NonNullable<Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>>["candidates"];
+        canAddOriginal: boolean;
+        itemRevision: number;
+        itemPredecessor?: string;
+        pendingLink: boolean;
+      };
+      let result!: Choices | null;
       await database.withTransactionAsync(async () => {
-        state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
+        const state = await itemDocumentLinkStateWithinTransaction(ctx, itemId);
+        if (!state) {
+          result = null;
+          return;
+        }
+        const base = await itemDocumentWriteBase(ctx, itemId, state);
+        result = {
+          candidates: base ? state.candidates : [],
+          canAddOriginal: base !== null,
+          itemRevision: base?.itemRevision ?? Number(state.item.semantic_revision),
+          ...(base?.itemPredecessor ? { itemPredecessor: base.itemPredecessor } : {}),
+          pendingLink: state.pendingItem.some(({ command }) => command.command === "RECONCILE_ITEM_DOCUMENTS"),
+        };
       });
       await assertContext(ctx);
-      if (!state) return null;
-      const { candidates, pendingItem, itemRevision } = state;
-      return {
-        candidates: pendingItem.length ? [] : candidates,
-        canAddOriginal: !pendingItem.length,
-        itemRevision,
-        pendingLink: pendingItem.some(
-          ({ command }) => command.command === "RECONCILE_ITEM_DOCUMENTS",
-        ),
-      };
+      return result;
     });
   }
   async function enqueueItemDocumentLink(
     ctx: AccountRequestContext,
     itemId: string,
     documentId: string,
-    expected: { itemRevision: number; documentRevision?: number },
+    expected: { itemRevision: number; documentRevision?: number; itemPredecessor?: string },
     isCurrent: () => boolean,
     original?: { title: string; mediaType: string; sha256: string; byteCount: number },
   ) {
@@ -1536,7 +1570,9 @@ export function createTripCoreV2Repository(
           result = { operationId: prior.command.operationId, enqueued: false };
           return;
         }
-        if (state.pendingItem.length || state.itemRevision !== expected.itemRevision)
+        const base = await itemDocumentWriteBase(ctx, itemId, state);
+        if (!base || base.itemRevision !== expected.itemRevision ||
+            (base.itemPredecessor && base.itemPredecessor !== expected.itemPredecessor))
           throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         const document = state.candidates.find((candidate) => candidate.id === documentId);
         let documentRevision = document?.revision;
@@ -1606,7 +1642,7 @@ export function createTripCoreV2Repository(
         }
         if (documentRevision === undefined || (original && !isCurrent()))
           throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
-        const saved = await enqueueWithinTransaction(ctx, {
+        const command = validateCoreCommand({
           contractVersion: 2,
           intentVersion: 2,
           operationId: createUuid(),
@@ -1615,11 +1651,18 @@ export function createTripCoreV2Repository(
           target: { kind: "ITEM", id: itemId },
           baseVector: [
             { kind: "DOCUMENT", id: documentId, revision: documentRevision },
-            { kind: "ITEM", id: itemId, revision: state.itemRevision },
+            { kind: "ITEM", id: itemId, revision: base.itemRevision },
           ],
           admission,
           payload: { add: [documentId], remove: [] },
-        }, undefined, dependency);
+        });
+        const predecessor = base.itemPredecessor ?? expected.itemPredecessor;
+        if (predecessor && !base.itemPredecessor &&
+            !(await hasAcceptedCoreQueueDependency(database, ctx, command, predecessor, hash, "ITEM")))
+          throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
+        const saved = await enqueueWithinTransaction(
+          ctx, command, undefined, dependency ?? predecessor, dependency ? predecessor : undefined,
+        );
         if (!isCurrent()) throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
         result = { operationId: saved.operationId, enqueued: true };
       });

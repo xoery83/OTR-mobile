@@ -17,6 +17,30 @@ export async function hasAcceptedCoreQueueDependency(
   command: CoreCommand,
   dependencyOperationId: string,
   hash: ImportHash = tripCoreSha256Hex,
+  expectedPrimaryKind?: "ITEM",
+) {
+  const extra = !expectedPrimaryKind && command.command === "RECONCILE_ITEM_DOCUMENTS" && command.admission.mode === "MANUAL"
+    ? await database.getFirstAsync<{ id: string | null }>(
+        `SELECT item_dependency_operation_id AS id FROM trip_core_pending_intents
+          WHERE account_id=? AND trip_id=? AND operation_id=?`,
+        scope.accountId, scope.tripId, command.operationId,
+      )
+    : null;
+  if (extra && extra.id !== null) {
+    if (!coreUuid.safeParse(extra.id).success) return false;
+    return await verifyCoreQueueDependency(database, scope, command, dependencyOperationId, hash, "DOCUMENT") &&
+      verifyCoreQueueDependency(database, scope, command, extra.id, hash, "ITEM");
+  }
+  return verifyCoreQueueDependency(database, scope, command, dependencyOperationId, hash, expectedPrimaryKind);
+}
+
+async function verifyCoreQueueDependency(
+  database: Pick<CoreDatabase, "getFirstAsync">,
+  scope: Pick<AccountRequestContext, "accountId" | "tripId">,
+  command: CoreCommand,
+  dependencyOperationId: string,
+  hash: ImportHash,
+  expectedKind?: "ITEM" | "DOCUMENT",
 ) {
   const documents = command.command === "RECONCILE_ITEM_DOCUMENTS"
     ? command.payload as { add: string[]; remove: string[] }
@@ -71,7 +95,7 @@ export async function hasAcceptedCoreQueueDependency(
   try {
     const prior = validateCoreCommand(JSON.parse(row.canonical_intent_text));
     const base = prior.target.kind === "DOCUMENT" ? documentBase : itemBase;
-    if (!base) return false;
+    if (!base || (expectedKind && expectedKind !== base.kind)) return false;
     if (
       prior.operationId !== dependencyOperationId ||
       prior.tripId !== scope.tripId ||

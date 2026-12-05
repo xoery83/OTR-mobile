@@ -1,3 +1,4 @@
+import { tripCoreDocumentDependencyMigration } from "../db/migrations/tripCoreDocumentDependency";
 import { tripPersonManagementMigration } from "../db/migrations/tripPersonManagement";
 import type { adoptCaptureDraftInventory, CaptureDraftInventory, readCaptureDraftInventory } from "../repositories/captureDraftRepository";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
@@ -161,7 +162,7 @@ async function countGuestTableRows(database: GuestDatabase, name: string) {
 }
 
 async function isEmptySessionGuestSchema(database: GuestDatabase, version: number) {
-  if ([85, 86, 87].includes(version)) {
+  if ([85, 86, 87, 88].includes(version)) {
     // The invitation cache can be recognized for local login without qualifying it for Adoption.
     if (!(await isKnownGuestSqliteSchema(database, 84))) return false;
     const registered = await database.getAllAsync<{ id: number; name: string }>(
@@ -171,6 +172,7 @@ async function isEmptySessionGuestSchema(database: GuestDatabase, version: numbe
       tripInvitationCacheMigration,
       tripInvitationManagementCacheMigration,
       tripPersonManagementMigration,
+      tripCoreDocumentDependencyMigration,
     ].filter(({ id }) => id <= version);
     if (
       registered.length !== localCacheMigrations.length ||
@@ -192,11 +194,20 @@ async function isEmptySessionGuestSchema(database: GuestDatabase, version: numbe
       "CREATE TABLE trip_invitation_sharing_cache",
     );
     if (actual !== definition) return false;
-    if (version !== 87) return true;
+    if (version < 87) return true;
     const management = await database.getFirstAsync<{ sql: string }>(
       "SELECT sql FROM sqlite_master WHERE type='table' AND name='trip_person_management_context'",
     );
-    return management?.sql === tripPersonManagementMigration.sql.split(";", 1)[0].trim();
+    if (management?.sql !== tripPersonManagementMigration.sql.split(";", 1)[0].trim())
+      return false;
+    if (version === 87) return true;
+    const dependency = await database.getFirstAsync<{ valid: number }>(`
+      SELECT 1 AS valid FROM pragma_table_info('trip_core_pending_intents')
+      WHERE name='item_dependency_operation_id' AND type='TEXT' AND "notnull"=0 AND pk=0
+        AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='trigger'
+          AND tbl_name='trip_core_pending_intents' AND name='trip_core_item_dependency_immutable')
+    `);
+    return dependency?.valid === 1;
   }
   if (version !== 76) return isKnownGuestSqliteSchema(database, version);
   // Migration 76 only changes two Photo75 triggers. This is not Adoption qualification.

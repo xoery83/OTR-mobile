@@ -3,7 +3,12 @@ import { localImportDocumentId } from "@/domain/trip/universalImportIdentity";
 
 export type ItemOriginalSource = "photos" | "files";
 
-export async function readItemDocumentLinkPicker(tripId: string, itemId: string, generation: number) {
+export async function readItemDocumentLinkPicker(
+  tripId: string,
+  itemId: string,
+  generation: number,
+  expectedItemPredecessor?: string,
+) {
   const [
     { requireAdoptedUserId },
     { readInitializedDatabase },
@@ -29,8 +34,14 @@ export async function readItemDocumentLinkPicker(tripId: string, itemId: string,
   const candidates = choices.candidates.filter(({ sha256, byteCount }) =>
     hasImportOriginal(context.accountId, sha256, byteCount),
   );
+  const itemPredecessor = choices.itemPredecessor ?? expectedItemPredecessor;
+  const itemBase = {
+    itemRevision: choices.itemRevision,
+    ...(itemPredecessor ? { itemPredecessor } : {}),
+  };
   return {
     ...choices,
+    ...itemBase,
     candidates,
     async addOriginal(source: ItemOriginalSource, isCurrent: () => boolean) {
       if (!choices.canAddOriginal || !isCurrent()) return false;
@@ -78,7 +89,7 @@ export async function readItemDocumentLinkPicker(tripId: string, itemId: string,
           context,
           itemId,
           localImportDocumentId(context.accountId, context.tripId, payload.sha256),
-          { itemRevision: choices.itemRevision },
+          itemBase,
           isCurrent,
           {
             title: asset.name?.replace(/[\\/\x00-\x1f]/g, "_").trim().slice(0, 200) || mediaType,
@@ -109,7 +120,7 @@ export async function readItemDocumentLinkPicker(tripId: string, itemId: string,
           !isCurrent())
         throw Error("CORE_DOCUMENT_LINK_UNAVAILABLE");
       return repository.enqueueItemDocumentLink(context, itemId, candidate.id, {
-        itemRevision: choices.itemRevision,
+        ...itemBase,
         documentRevision: candidate.revision,
       }, isCurrent);
     },

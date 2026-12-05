@@ -23,6 +23,12 @@ export async function cleanupReconstructibleLedgerData(
        WHERE child.dependency_operation_id = sync_operations.id
          AND child.owner_user_id = sync_operations.owner_user_id
          AND child.trip_id IS sync_operations.trip_id)
+     AND NOT EXISTS (SELECT 1 FROM trip_core_pending_intents child
+       JOIN sync_operations queue ON queue.id=child.queue_operation_id
+         AND queue.owner_user_id=child.account_id AND queue.trip_id=child.trip_id
+       WHERE child.item_dependency_operation_id=sync_operations.id
+         AND child.account_id=sync_operations.owner_user_id
+         AND child.trip_id=sync_operations.trip_id)
      AND NOT EXISTS (SELECT 1 FROM ledger_expense_commands command WHERE command.operation_id = sync_operations.id)
      AND NOT EXISTS (SELECT 1 FROM ledger_expense_resolution_receipts receipt WHERE receipt.operation_id = sync_operations.id)
      AND NOT EXISTS (SELECT 1 FROM intelligence_continuations task WHERE task.account_id = sync_operations.owner_user_id AND task.sync_operation_id = sync_operations.id)

@@ -45,9 +45,13 @@ export default function P1DocumentLinkRoute() {
   useEffect(() => {
     if (!focused || !owner || owner.queued || !current() || !owner.revisionCurrent()) return;
     let active = true;
-    void readItemDocumentLinkPicker(owner.tripId, owner.itemId, owner.generation).then(result => {
+    void readItemDocumentLinkPicker(
+      owner.tripId, owner.itemId, owner.generation, owner.itemPredecessor,
+    ).then(result => {
       if (!active || !current() || !owner.revisionCurrent()) return;
-      if (result?.itemRevision === owner.itemRevision && (result.canAddOriginal || result.candidates.length)) setPicker(result);
+      if (result?.itemRevision === owner.itemRevision &&
+          result.itemPredecessor === owner.itemPredecessor &&
+          (result.canAddOriginal || result.candidates.length)) setPicker(result);
       else setFailed(true);
     }).catch(() => {
       if (active && current() && owner.revisionCurrent()) setFailed(true);

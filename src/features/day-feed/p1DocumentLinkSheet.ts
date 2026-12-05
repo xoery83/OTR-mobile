@@ -6,6 +6,7 @@ type Owner = {
   tripId: string;
   itemId: string;
   itemRevision: number;
+  itemPredecessor?: string;
   generation: number;
   originKey: string;
   isCurrent(): boolean;
