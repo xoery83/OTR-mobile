@@ -136,6 +136,7 @@ import { openLedgerReceiptSource, readLedgerReceiptSource, releaseLedgerReceiptS
 import {
   applyExpenseSharing,
   compactExpenseDate,
+  expenseEntryMembers,
   expenseSettlementLabel,
   expenseSharingSummary,
   remainingExpenseAttachmentCapacity,
@@ -2048,7 +2049,7 @@ async function loadEntry(
           (existing.serverId && item.expenseId === existing.serverId),
       )
     : [];
-  const members = rawMembers.map<DraftMember>((member) => {
+  const members = expenseEntryMembers(rawMembers, existing).map<DraftMember>((member) => {
     const household = households.find((item) =>
       item.members.some((candidate) => candidate.id === member.id),
     );
