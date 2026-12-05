@@ -32,6 +32,7 @@ import {
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 
 import { visual as cv } from "@/ui/visual";
+import { openExpenseItemRelations } from "@/data/operations/ledgerExpenseTripItems";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import type { LedgerReportListItem } from "@/data/repositories/ledgerReportingRepository";
 import type { LedgerJourneyContext } from "@/domain/ledger/journeyContext";
@@ -106,8 +107,12 @@ export function LedgerSearchScreen() {
     to?: string;
     authoritative?: string;
     origin?: string;
+    linkItemId?: string;
+    linkGeneration?: string;
   }>();
-  const searchView = expenseSearchView(params);
+  const linkMode = params.linkItemId !== undefined;
+  const linkItemId = typeof params.linkItemId === "string" ? params.linkItemId : "";
+  const searchView = expenseSearchView(linkMode ? { scope: "GROUP" } : params);
   const scope: ReportingScope = searchView.type === "group" ? "GROUP" : "MINE";
   const memberId = searchView.memberId;
   const authoritativeOnly = params.authoritative === "1";
@@ -131,6 +136,8 @@ export function LedgerSearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const [moreError, setMoreError] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const linkInProgress = useRef(false);
   const [journey, setJourney] = useState<LedgerJourneyContext | null>(null);
   const [options, setOptions] = useState<Options>({
     categories: [],
@@ -152,26 +159,51 @@ export function LedgerSearchScreen() {
   const committedFilters = useRef(initialFilters);
   const retryRequest = useRef({ filters: initialFilters, query: "" });
 
+  const readLinkChoices = useCallback(async () => {
+    if (!linkItemId || params.linkGeneration !== String(generation) ||
+        generation !== getAccountGeneration()) return null;
+    const result = await openExpenseItemRelations(linkItemId, params.journeyId, generation);
+    return result?.change && result.memberId && !result.pending && generation === getAccountGeneration()
+      ? result : null;
+  }, [generation, linkItemId, params.journeyId, params.linkGeneration]);
+
+  const searchQuery = useCallback(async (filters: ReportingFilters, query: string) => {
+    const reportQuery = {
+      journeyId: params.journeyId,
+      memberId,
+      scope,
+      authoritativeOnly,
+      positiveShare,
+      ...filters,
+      payerMemberId: paidMemberId ?? filters.payerMemberId,
+      query,
+    };
+    if (!linkMode) return reportQuery;
+    const choices = await readLinkChoices();
+    if (!choices?.memberId) throw Error("EXPENSE_LINK_SEARCH_UNAVAILABLE");
+    const hasSearch = query.trim() || countLedgerFilters(filters);
+    return {
+      ...reportQuery,
+      memberId: choices.memberId,
+      eligibleExpenseServerIds: hasSearch
+        ? choices.choices.filter(choice => !choice.linkId).map(choice => choice.expenseId)
+        : [],
+    };
+  }, [authoritativeOnly, linkMode, memberId, paidMemberId, params.journeyId, positiveShare, readLinkChoices, scope]);
+
   const readResults = useCallback(
     async (filters: ReportingFilters, query: string, isCurrent?: () => boolean): Promise<SearchView | null> => {
-      if (!params.journeyId || !memberId) return null;
+      if (!params.journeyId || (!linkMode && !memberId)) return null;
+      const reportQuery = await searchQuery(filters, query);
       const repository = await getDefaultLedgerReportingRepository();
-      if (isCurrent && !isCurrent()) return null;
-      const reportQuery = {
-        journeyId: params.journeyId,
-        memberId,
-        scope,
-        authoritativeOnly,
-        positiveShare,
-        ...filters,
-        payerMemberId: paidMemberId ?? filters.payerMemberId,
-        query,
-      };
+      const current = () => (!linkMode || generation === getAccountGeneration()) && (!isCurrent || isCurrent());
+      if (!current()) return null;
       const [rows, summary, resultCount] = await Promise.all([
         repository.listExpenses(reportQuery, pageSize),
         repository.summarize(reportQuery),
         repository.countExpenses(reportQuery),
       ]);
+      if (!current()) return null;
       return {
         key: JSON.stringify({ filters, query, scope, authoritativeOnly, positiveShare, paidMemberId }),
         filters,
@@ -182,11 +214,11 @@ export function LedgerSearchScreen() {
         summary,
       };
     },
-    [authoritativeOnly, memberId, paidMemberId, params.journeyId, scope, positiveShare],
+    [authoritativeOnly, generation, linkMode, memberId, paidMemberId, params.journeyId, scope, positiveShare, searchQuery],
   );
 
   const load = useCallback(async (filters: ReportingFilters, query: string) => {
-    if (!params.journeyId || !memberId) return false;
+    if (!params.journeyId || (!linkMode && !memberId)) return false;
     const id = request.begin();
     retryRequest.current = { filters, query };
     moreRequest.cancel();
@@ -206,7 +238,7 @@ export function LedgerSearchScreen() {
     } finally {
       if (request.isCurrent(id)) setUpdating(false);
     }
-  }, [memberId, moreRequest, params.journeyId, readResults, request]);
+  }, [linkMode, memberId, moreRequest, params.journeyId, readResults, request]);
 
   useEffect(() => {
     let active = true;
@@ -249,6 +281,7 @@ export function LedgerSearchScreen() {
   const filters = view?.filters ?? initialFilters;
   const filterCount = countLedgerFilters(filters);
   const resultsPending = !view || view.query !== queryText;
+  const needsSearch = linkMode && !queryText.trim() && !filterCount;
   const labels = useMemo(() => activeLabels(filters, options), [filters, options]);
 
   const applyFilters = async (next: ReportingFilters) => {
@@ -318,28 +351,16 @@ export function LedgerSearchScreen() {
   };
 
   const loadMore = async () => {
-    if (!params.journeyId || !memberId || !view || updating || loadingMore) return;
+    if (!params.journeyId || (!linkMode && !memberId) || !view || updating || loadingMore) return;
     const current = view;
     const id = moreRequest.begin();
     setLoadingMore(true);
     setMoreError(null);
     try {
       const repository = await getDefaultLedgerReportingRepository();
-      const nextRows = await repository.listExpenses(
-        {
-          journeyId: params.journeyId,
-          memberId,
-          scope,
-          authoritativeOnly,
-          positiveShare,
-          ...current.filters,
-          payerMemberId: paidMemberId ?? current.filters.payerMemberId,
-          query: current.query,
-        },
-        pageSize,
-        current.rows.length,
-      );
-      if (!moreRequest.isCurrent(id)) return;
+      const reportQuery = await searchQuery(current.filters, current.query);
+      const nextRows = await repository.listExpenses(reportQuery, pageSize, current.rows.length);
+      if (!moreRequest.isCurrent(id) || (linkMode && generation !== getAccountGeneration())) return;
       setView((latest) =>
         latest?.key === current.key
           ? {
@@ -353,6 +374,28 @@ export function LedgerSearchScreen() {
       if (moreRequest.isCurrent(id)) setMoreError(t("search.moreFailed"));
     } finally {
       if (moreRequest.isCurrent(id)) setLoadingMore(false);
+    }
+  };
+
+  const linkExpense = async (item: LedgerReportListItem) => {
+    const current = () => navigation.isFocused() && generation === getAccountGeneration();
+    if (!item.serverId || linkInProgress.current || !current()) return;
+    linkInProgress.current = true;
+    setLinking(true);
+    setError(null);
+    Keyboard.dismiss();
+    try {
+      const latest = await readLinkChoices();
+      if (!current()) return;
+      const choice = latest?.choices.find(option => option.expenseId === item.serverId && !option.linkId);
+      if (!latest?.change || !choice) throw Error("EXPENSE_LINK_SEARCH_UNAVAILABLE");
+      await latest.change(choice);
+      if (current()) router.back();
+    } catch {
+      if (current()) setError(t("expense.itemLinkFailed"));
+    } finally {
+      linkInProgress.current = false;
+      setLinking(false);
     }
   };
 
@@ -376,7 +419,9 @@ export function LedgerSearchScreen() {
           attention: attention ? `, ${attention}` : "",
         })}
         accessibilityRole="button"
-        onPress={() => router.push(`/expenses/expense/${item.id}`)}
+        accessibilityHint={linkMode ? t("fidelity.linkExpense") : undefined}
+        disabled={linkMode && (linking || updating)}
+        onPress={linkMode ? () => void linkExpense(item) : () => router.push(`/expenses/expense/${item.id}`)}
         style={[styles.row, largeText && styles.stack]}
       >
         <View style={styles.grow}>
@@ -429,6 +474,7 @@ export function LedgerSearchScreen() {
               scale={item.originalScale}
             />
           ) : null}
+          {linkMode ? <Text style={styles.link}>{t("expense.linkToItemAction")}</Text> : null}
         </View>
       </Pressable>
     );
@@ -438,7 +484,7 @@ export function LedgerSearchScreen() {
     <View style={styles.flex}>
       <Stack.Screen
         options={{
-          headerTitle: t("search.search"),
+          headerTitle: t(linkMode ? "fidelity.linkExpense" : "search.search"),
         }}
       />
       <Stack.Toolbar placement="right">
@@ -447,6 +493,7 @@ export function LedgerSearchScreen() {
             active: filterCount ? t("search.activeFilters", { count: filterCount }) : "",
           })}
           icon="line.3.horizontal.decrease"
+          disabled={linking}
           onPress={openFilters}
         >
           {filterCount ? (
@@ -468,6 +515,7 @@ export function LedgerSearchScreen() {
         autoCapitalize="none"
         autoCorrect={false}
         clearButtonMode="while-editing"
+        editable={!linking}
         onChangeText={setQueryText}
         placeholder={t("ledger.searchExpenses")}
         returnKeyType="search"
@@ -493,7 +541,7 @@ export function LedgerSearchScreen() {
       ) : null}
       <FlatList
         contentContainerStyle={styles.content}
-        data={resultsPending ? [] : (view?.rows ?? [])}
+        data={resultsPending || needsSearch || (linkMode && params.linkGeneration !== String(generation)) ? [] : (view?.rows ?? [])}
         initialNumToRender={12}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
@@ -514,6 +562,8 @@ export function LedgerSearchScreen() {
                 <Text style={styles.link}>{t("common.tryAgain")}</Text>
               </Pressable>
             </View>
+          ) : needsSearch ? (
+            <StatusCard text={t("expense.linkSearchPrompt")} />
           ) : resultsPending ? (
             <StatusCard busy text={t("search.updatingResults")} />
           ) : (
@@ -547,7 +597,7 @@ export function LedgerSearchScreen() {
           ) : null
         }
         ListHeaderComponent={
-          !resultsPending && view ? (
+          !resultsPending && !needsSearch && view ? (
             <>
               {error ? (
                 <View style={[styles.errorCard, styles.headerError]}>
@@ -565,7 +615,7 @@ export function LedgerSearchScreen() {
                   </Pressable>
                 </View>
               ) : null}
-              <View style={styles.summary}>
+              {!linkMode ? <View style={styles.summary}>
                 <Text maxFontSizeMultiplier={2} style={styles.origin}>
                   {paidMemberId
                     ? t("search.paidByName", {
@@ -624,7 +674,7 @@ export function LedgerSearchScreen() {
                     {t("search.matchesAnalysis")}
                   </Text>
                 ) : null}
-              </View>
+              </View> : null}
             </>
           ) : null
         }

@@ -119,7 +119,9 @@ export async function readLedgerItemExpenses(itemId: string, tripId: string, gen
       if (journeyId !== tripId || deletedAt || status !== "ACCEPTED" || seen.has(identity) ||
           (!pending.has(id) && !(serverId && linked.has(serverId)))) return [];
       seen.add(identity);
-      return [{ id, title, original, date: economicDate ?? occurredAt }];
+      return [{ id, title, original, date: economicDate ?? occurredAt,
+        linkedServerId: serverId && linked.has(serverId) ? serverId : null,
+      }];
     });
   });
 }

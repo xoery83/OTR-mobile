@@ -222,8 +222,8 @@ function reverseFixture() {
 it("joins authorized accepted relationships to scoped ledger rows once by server identity", async () => {
   reverseFixture();
   await expect(readLedgerItemExpenses(linkedItem, tripId, 4)).resolves.toEqual([
-    { id: "local-one", title: "local-one", date: "2026-12-04", original: { minor: 2450, currency: "NZD", scale: 2 } },
-    { id: "local-two", title: "local-two", date: "2026-12-04", original: { minor: 1260, currency: "NZD", scale: 2 } },
+    { id: "local-one", linkedServerId: "server-one", title: "local-one", date: "2026-12-04", original: { minor: 2450, currency: "NZD", scale: 2 } },
+    { id: "local-two", linkedServerId: "server-two", title: "local-two", date: "2026-12-04", original: { minor: 1260, currency: "NZD", scale: 2 } },
   ]);
 });
 it("shows an expense before server acceptance and keeps one row when the original link is accepted", async () => {

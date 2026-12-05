@@ -100,6 +100,18 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
   const first = rows[0]?.original;
   const canManage = Boolean(choices?.change && !choices.pending && choices.choices.length);
   const canLinkExisting = canManage && Boolean(choices?.choices.some(choice => !choice.linkId));
+  const linkedChoices = new Map(choices?.choices.flatMap(choice =>
+    choice.linkId ? [[choice.expenseId, choice] as const] : [],
+  ));
+  const linkedRows = rows.filter(row => row.linkedServerId);
+  const searchExisting = () => {
+    if (!current() || !canLinkExisting) return;
+    setShowChoices(false);
+    router.push({
+      pathname: "/expenses/search",
+      params: { journeyId: tripId, linkItemId: itemId, linkGeneration: String(generation) },
+    });
+  };
   const total = first && rows.length > 1 && rows.every(({ original }) =>
     isValidMoney(original) && original.currency === first.currency && original.scale === first.scale,
   ) ? { ...first, minor: Number(rows.reduce((minor, row) => minor + BigInt(row.original.minor), 0n)) } : null;
@@ -116,7 +128,7 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
     }
     Alert.alert(t("fidelity.expensesTitle"), undefined, [
       { text: t("common.cancel"), style: "cancel" },
-      { text: t("fidelity.linkExpense"), onPress: showManagement },
+      { text: t("fidelity.linkExpense"), onPress: searchExisting },
       { text: t("fidelity.addExpense"), onPress: () => { if (current()) onAdd(); } },
     ]);
   };
@@ -143,23 +155,30 @@ function LinkedExpenses({ tripId, itemId, generation, onAdd }: Scope) {
       {canAdd ? (
         <ImmersiveSectionRow title={t("fidelity.addExpense")} icon="plus.circle" action onPress={add} />
       ) : !rows.length && canLinkExisting ? (
-        <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="plus.circle" action onPress={showManagement} />
+        <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="plus.circle" action onPress={searchExisting} />
       ) : null}
       {showChoices && current() ? (
-        <SheetActionOverlay title={t("expense.manageItemLinks")} busy={saving} onClose={() => setShowChoices(false)}>
+        <SheetActionOverlay compact title={t("expense.manageItemLinks")} busy={saving} onClose={() => setShowChoices(false)}>
             {failed ? <UiText accessibilityRole="alert">{t("expense.itemLinkFailed")}</UiText> : null}
-            {choices ? choices.choices.map((choice) => (
-              <UiFormRow key={choice.expenseId} label={choice.title} disabled={saving || Boolean(choices.pending)}
-                value={t(choice.linkId ? "expense.unlinkItem" : "fidelity.linkExpense")}
-                onPress={() => {
-                  if (!choice.linkId) void change(choice);
-                  else Alert.alert(t("expense.unlinkItem"), t("expense.unlinkItemHelp"), [
-                    { text: t("common.cancel"), style: "cancel" },
-                    { text: t("expense.unlinkItem"), onPress: () => void change(choice) },
-                  ]);
-                }} />
-            )) : <UiText>{t("common.loading")}</UiText>}
-            {choices && !choices.choices.length ? <UiText>{t("expense.noItemLinkChoices")}</UiText> : null}
+            {linkedRows.map((row) => {
+              const choice = row.linkedServerId ? linkedChoices.get(row.linkedServerId) : undefined;
+              if (!choice) return <ImmersiveSectionRow key={row.id} title={row.title} icon="receipt" />;
+              return (
+                <UiFormRow key={row.id} label={row.title}
+                  disabled={saving || Boolean(choices?.pending)}
+                  value={t("expense.unlinkItem")}
+                  onPress={() => {
+                    Alert.alert(t("expense.unlinkItem"), t("expense.unlinkItemHelp"), [
+                      { text: t("common.cancel"), style: "cancel" },
+                      { text: t("expense.unlinkItem"), onPress: () => void change(choice) },
+                    ]);
+                  }} />
+              );
+            })}
+            {canLinkExisting ? (
+              <ImmersiveSectionRow title={t("fidelity.linkExpense")} icon="magnifyingglass"
+                action onPress={searchExisting} />
+            ) : null}
         </SheetActionOverlay>
       ) : null}
     </ImmersiveSectionCard>

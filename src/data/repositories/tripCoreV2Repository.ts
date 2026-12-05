@@ -892,6 +892,7 @@ export function createTripCoreV2Repository(
     return {
       itemRevision: Number(item.semantic_revision),
       accessRevision: snapshot.certificate.access_revision,
+      memberId: snapshot.actor.personId,
       epoch: snapshot.certificate.epoch,
       pending: latest && latest.reconciled_revision === null &&
         ["BLOCKED", "PENDING", "IN_FLIGHT", "APPLIED"].includes(latest.state)

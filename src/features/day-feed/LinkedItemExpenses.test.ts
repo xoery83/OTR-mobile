@@ -1,9 +1,11 @@
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { UiFormRow } from "@/ui/forms";
 import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCard";
 
-type Row = { id: string; title: string; original: { minor: number; currency: string; scale: number } };
+type Row = { id: string; linkedServerId?: string; title: string; original: { minor: number; currency: string; scale: number } };
 const state = vi.hoisted(() => ({
   hooks: [] as unknown[], cursor: 0, rows: [] as Row[],
   focus: undefined as undefined | (() => () => void),
@@ -84,7 +86,11 @@ it("has only the Add row on an empty writable card and preserves the first Link 
   expect(rows().map(row => row.props.title)).toEqual(["Add expense"]);
   received("Add expense")?.props.onPress?.();
   const actions = state.alert.mock.calls[0][2];
-  expect(actions.map((action: { text: string }) => action.text)).toContain("Link existing expense");
+  actions.find((action: { text: string }) => action.text === "Link existing expense").onPress();
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/expenses/search",
+    params: { journeyId: "trip", linkItemId: "item", linkGeneration: "3" },
+  });
   actions.find((action: { text: string }) => action.text === "Add expense").onPress();
   expect(onAdd).toHaveBeenCalledOnce();
 });
@@ -113,4 +119,32 @@ it.each(["NZD", "USD"])("keeps original money and avoids a misleading combined t
   received("Two")?.props.onPress?.();
   await Promise.resolve();
   expect(state.push).toHaveBeenCalledWith({ pathname: "/trip-expense/[id]", params: { id: "two" } });
+});
+
+it("lists only confirmed linked expenses in Manage and opens Ledger Search for new links", async () => {
+  const original = { minor: 100, currency: "NZD", scale: 2 };
+  state.rows = [
+    { id: "local", linkedServerId: "linked", title: "Linked fare", original },
+    { id: "old", linkedServerId: "old", title: "Read-only link", original },
+    { id: "pending", title: "Pending local write", original },
+  ];
+  state.choices.mockResolvedValue({ choices: [
+    { expenseId: "linked", title: "Linked fare", linkId: "relation" },
+    { expenseId: "unlinked", title: "Unlinked hotel", linkId: null },
+  ], change: vi.fn() });
+
+  await focus();
+  card()?.props.manage?.onPress();
+  const children = card()?.props.children as ReactElement[];
+  const sheet = children.find(child => child?.type === SheetActionOverlay);
+  const controls = (sheet?.props as { children: ReactElement<{ title?: string; label?: string; onPress?: () => void }>[] }).children.flat();
+  expect(controls.filter(row => row?.type === UiFormRow).map(row => row.props.label)).toEqual(["Linked fare"]);
+  expect(controls.some(row => row?.props.title === "Read-only link")).toBe(true);
+  expect(controls.some(row => row?.props.title === "Pending local write" || row?.props.label === "Unlinked hotel")).toBe(false);
+
+  controls.find(row => row?.props.title === "Link existing expense")?.props.onPress?.();
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/expenses/search",
+    params: { journeyId: "trip", linkItemId: "item", linkGeneration: "3" },
+  });
 });

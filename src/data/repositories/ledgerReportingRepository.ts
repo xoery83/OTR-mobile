@@ -36,6 +36,7 @@ export type LedgerReportQuery = ReportingFilters & {
   memberId: string;
   scope: ReportingScope;
   authoritativeOnly?: boolean;
+  eligibleExpenseServerIds?: readonly string[];
   shareOnly?: boolean;
   positiveShare?: boolean;
   order?: "OCCURRED" | "UPDATED";
@@ -53,6 +54,7 @@ export type LedgerPreferences = {
 
 export type LedgerReportListItem = {
   id: string;
+  serverId?: string | null;
   title: string;
   category: string;
   occurredAt: string;
@@ -115,6 +117,10 @@ function where(query: LedgerReportQuery, userId: string, alias = "e") {
     currentLeafSql(alias),
   ];
   const params: SQLite.SQLiteBindValue[] = [query.journeyId, userId, userId];
+  if (query.eligibleExpenseServerIds !== undefined) {
+    clauses.push(`${alias}.server_id IN (SELECT value FROM json_each(?))`);
+    params.push(JSON.stringify(query.eligibleExpenseServerIds));
+  }
   if (query.businessStatus) {
     clauses.push(`${alias}.business_status = ?`);
     params.push(query.businessStatus);
@@ -541,7 +547,7 @@ export function createLedgerReportingRepository(
           unevenSplit: number;
         }
       >(
-        `SELECT e.id, e.title, e.category, e.occurred_at AS occurredAt,
+        `SELECT e.id, e.server_id AS serverId, e.title, e.category, e.occurred_at AS occurredAt,
           e.payer_member_id AS payerMemberId, COALESCE(payer.display_name, 'Traveller') AS payerName,
           e.original_amount_minor AS originalMinor, e.original_currency AS originalCurrency,
           mine.original_amount_minor AS originalComponentMinor,
