@@ -61,11 +61,12 @@ export function useSheetScrollDismissal(enabled = true): ScrollViewProps {
   };
 }
 
-export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor }: {
+export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor, dismissOnBackdrop = true }: {
   children: ReactNode;
   height: SheetHostHeight;
   headerHeight: number;
   safeAreaBackgroundColor?: string;
+  dismissOnBackdrop?: boolean;
   interceptClose?(): boolean;
   confirmClose(): boolean | Promise<boolean>;
   onClose(action?: () => void): boolean;
@@ -180,7 +181,7 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
       <Pressable
         accessible={false}
         importantForAccessibility="no"
-        onPress={requestClose}
+        onPress={dismissOnBackdrop ? requestClose : undefined}
         style={StyleSheet.absoluteFill}
       />
       <KeyboardAvoidingView

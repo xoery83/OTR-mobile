@@ -28,10 +28,10 @@ export default function ImportSheetLayout() {
   const immersive = !creatingFlight && (Boolean(jobId) || batchPage || editingItinerary
     || pathname === "/import-plans/quick-add-airport" || pathname === "/import-plans/quick-add-calendar-range"
     || pathname === "/import-plans/quick-add-place");
-  return <HostedImportRoutes immersive={immersive} fitToContent={creatingFlight} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
+  return <HostedImportRoutes immersive={immersive} fitToContent={creatingFlight} dismissOnBackdrop={!editingItinerary} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
 }
 
-function HostedImportRoutes({ immersive, fitToContent, safeAreaBackgroundColor }: { immersive: boolean; fitToContent: boolean; safeAreaBackgroundColor?: string }) {
+function HostedImportRoutes({ immersive, fitToContent, dismissOnBackdrop, safeAreaBackgroundColor }: { immersive: boolean; fitToContent: boolean; dismissOnBackdrop: boolean; safeAreaBackgroundColor?: string }) {
   const navigation = useNavigation("/");
   const route = useRoute();
   const [airport] = useState(createFlightAirportHandoff);
@@ -79,7 +79,7 @@ function HostedImportRoutes({ immersive, fitToContent, safeAreaBackgroundColor }
                 <FormScanSourceHandoffContext.Provider value={scanSource}>
                   <TransportTypeHandoffContext.Provider value={transportType}>
                     <ImportReviewDraftContext.Provider value={reviewDrafts}>
-                      <SheetRouteLayout immersive={immersive} fitToContent={fitToContent} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
+                      <SheetRouteLayout immersive={immersive} fitToContent={fitToContent} dismissOnBackdrop={dismissOnBackdrop} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
                     </ImportReviewDraftContext.Provider>
                   </TransportTypeHandoffContext.Provider>
                 </FormScanSourceHandoffContext.Provider>

@@ -24,9 +24,12 @@ describe("sheet drag ownership", () => {
     gesture.move(touch(208), drag);
     gesture.move(touch(275), drag);
     gesture.end(drag);
-    expect(drag.start).toHaveBeenCalledOnce();
-    expect(drag.move.mock.calls).toEqual([[8], [75]]);
-    expect(drag.release).toHaveBeenCalledExactlyOnceWith(true);
+    gesture.begin(touch(200), drag);
+    gesture.move(touch(330), drag);
+    gesture.end(drag);
+    expect(drag.start).toHaveBeenCalledTimes(2);
+    expect(drag.move.mock.calls).toEqual([[8], [75], [130]]);
+    expect(drag.release.mock.calls).toEqual([[false], [true]]);
   });
 
   it("rejects drags initially traveling in the list and horizontal or multiple fingers", () => {
@@ -86,7 +89,8 @@ describe("sheet drag ownership", () => {
     expect(events.onStartShouldSetPanResponderCapture({ nativeEvent: { touches: [{}] } })).toBe(true);
     events.onPanResponderRelease(null, { dx: 0, dy: 30 });
     events.onPanResponderRelease(null, { dx: 0, dy: 80 });
-    expect(drag.release.mock.calls).toEqual([[false], [true]]);
+    events.onPanResponderRelease(null, { dx: 8, dy: 132 });
+    expect(drag.release.mock.calls).toEqual([[false], [false], [true]]);
   });
 });
 
@@ -111,10 +115,10 @@ it("claims a short body only after a single, dominant downward move", () => {
   events.onPanResponderMove(null, { dx: 1, dy: 58, numberActiveTouches: 1 });
   events.onPanResponderRelease(null, { dx: 1, dy: 58 });
   expect(drag.move.mock.calls).toEqual([[20], [78]]);
-  expect(drag.release).toHaveBeenCalledWith(true);
+  expect(drag.release).toHaveBeenCalledWith(false);
 
   // A coalesced drag can cross the threshold on the same event that grants it.
-  expect(canClaim(2, 65)).toBe(true);
+  expect(canClaim(2, 125)).toBe(true);
   events.onPanResponderGrant();
   events.onPanResponderRelease(null, { dx: 0, dy: 0 });
   expect(drag.release).toHaveBeenLastCalledWith(true);

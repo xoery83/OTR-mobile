@@ -171,8 +171,12 @@ it.each([false, true])(
     renderToStaticMarkup(
       createElement(SheetHeader, { title: "Header", onLeft, leftDisabled }),
     );
-    ui.header.onTouchStart({ nativeEvent: { pageY: 10 } });
-    ui.header.onTouchEnd({ nativeEvent: { pageY: 100 } });
+    const start = () => ui.header.onTouchStart({ nativeEvent: { pageX: 10, pageY: 10, touches: [{}] } });
+    start();
+    ui.header.onTouchEnd({ nativeEvent: { pageX: 12, pageY: 100 } });
+    expect(onLeft).not.toHaveBeenCalled();
+    start();
+    ui.header.onTouchEnd({ nativeEvent: { pageX: 14, pageY: 145 } });
     expect(onLeft).toHaveBeenCalledTimes(leftDisabled ? 0 : 1);
   },
 );
