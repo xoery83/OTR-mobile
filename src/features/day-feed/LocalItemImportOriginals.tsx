@@ -47,7 +47,6 @@ function ItemOriginals({
 }: Parameters<typeof LocalItemImportOriginals>[0]) {
   useUiLocale();
   const current = useRef<symbol | null>(null);
-  const previewScope = useRef<symbol | null>(null);
   const immersive = section !== undefined;
   const [documents, setDocuments] = useState<(Document & { canPreview: boolean; core: boolean })[]>([]);
   const [manageableIds, setManageableIds] = useState<string[]>([]);
@@ -59,10 +58,7 @@ function ItemOriginals({
 
   useFocusEffect(
     useCallback(() => {
-      const token = Symbol();
-      current.current = token;
       return () => {
-        current.current = null;
         setReader(null);
         setDocuments([]);
         setManageableIds([]);
@@ -75,14 +71,14 @@ function ItemOriginals({
   );
   useFocusEffect(
     useCallback(() => {
-      const token = current.current;
-      previewScope.current = Symbol();
+      // A revision can reorder focus listeners. This read owns its own lifetime.
+      const token = Symbol();
+      current.current = token;
       setOriginalText(null);
       setOpening(false);
       setFailed(false);
-      let reading = true;
       const active = () =>
-        reading && token !== null && current.current === token && generation === getAccountGeneration();
+        current.current === token && generation === getAccountGeneration();
       void (async () => {
         try {
           const [{ localItemImportOriginals }, { isImportOriginalPreviewAvailable }] =
@@ -140,8 +136,7 @@ function ItemOriginals({
         }
       })();
       return () => {
-        reading = false;
-        previewScope.current = null;
+        if (current.current === token) current.current = null;
       };
       // The caller invalidates item and attachment reads after a committed change.
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,12 +145,9 @@ function ItemOriginals({
 
   async function open(document: Document) {
     const token = current.current;
-    const preview = previewScope.current;
     const active = () =>
       token !== null &&
       current.current === token &&
-      preview !== null &&
-      previewScope.current === preview &&
       generation === getAccountGeneration();
     if (!active() || !reader || opening) return;
     setOpening(true);
