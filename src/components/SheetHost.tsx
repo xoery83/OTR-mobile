@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AccessibilityInfo, Animated, Easing, KeyboardAvoidingView,
+  AccessibilityInfo, Animated, Easing, Keyboard, KeyboardAvoidingView,
   Platform, Pressable, StyleSheet, View, type ScrollViewProps,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +17,7 @@ const SheetMotionContext = createContext<{
   requestClose(): void;
   requestCloseWithAction(action: () => void): void;
   drag: SheetDrag;
+  dismissFromBody: boolean;
   exitPending: boolean;
   isExitPending(): boolean;
   getExitAttempt(): number;
@@ -33,14 +34,14 @@ export function useSheetMotion() {
 // a real downward move so the first touch can still focus or press its target.
 export function useShortSheetBodyDrag() {
   const motion = useContext(SheetMotionContext);
-  const drag = motion?.drag;
+  const drag = motion?.dismissFromBody ? motion.drag : undefined;
   return useMemo(() => drag && createSheetDrag(drag, "downward-move"), [drag]);
 }
 
 export function useSheetScrollDismissal(enabled = true): ScrollViewProps {
   const motion = useContext(SheetMotionContext);
   const [dismissal] = useState(createSheetScrollDismissal);
-  if (!motion || !enabled) return {};
+  if (!motion?.dismissFromBody || !enabled) return {};
   const { drag } = motion;
   const trackOffset: NonNullable<ScrollViewProps["onScroll"]> = ({ nativeEvent }) => {
     dismissal.onScroll(nativeEvent.contentOffset.y, drag);
@@ -61,12 +62,13 @@ export function useSheetScrollDismissal(enabled = true): ScrollViewProps {
   };
 }
 
-export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor, dismissOnBackdrop = true }: {
+export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor, dismissOnBackdrop = true, dismissFromBody = true }: {
   children: ReactNode;
   height: SheetHostHeight;
   headerHeight: number;
   safeAreaBackgroundColor?: string;
   dismissOnBackdrop?: boolean;
+  dismissFromBody?: boolean;
   interceptClose?(): boolean;
   confirmClose(): boolean | Promise<boolean>;
   onClose(action?: () => void): boolean;
@@ -80,6 +82,7 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
   const [exitPending, setExitPending] = useState(false);
   const hasOpened = useRef(false);
   const closePending = useRef(false);
+  const keyboardWasVisibleOnDrag = useRef(false);
   const exitAttempt = useRef(0);
   const active = useRef(true);
   const contentHeight = height.mode === "content" && height.measuredHeight !== undefined
@@ -160,13 +163,20 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
   }, [offset, progress]);
 
   const drag = useMemo<SheetDrag>(() => ({
-    start: () => offset.stopAnimation(),
+    start: () => {
+      keyboardWasVisibleOnDrag.current = !dismissFromBody && Keyboard.isVisible();
+      offset.stopAnimation();
+    },
     move: distance => offset.setValue(distance),
     release: dismiss => {
-      if (dismiss) void requestClose();
+      if (dismiss && !dismissFromBody &&
+          (keyboardWasVisibleOnDrag.current || Keyboard.isVisible())) {
+        Keyboard.dismiss();
+        settle();
+      } else if (dismiss) void requestClose();
       else settle();
     },
-  }), [offset, requestClose, settle]);
+  }), [dismissFromBody, offset, requestClose, settle]);
   const isExitPending = useCallback(() => closePending.current, []);
   const getExitAttempt = useCallback(() => exitAttempt.current, []);
 
@@ -209,11 +219,15 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
               edges={["left", "right", "bottom"]}
               style={[styles.safeContent, { backgroundColor: safeAreaBackgroundColor }]}
             >
-              <SheetMotionContext.Provider value={{ requestClose, requestCloseWithAction, drag, exitPending, isExitPending, getExitAttempt, mode: height.mode }}>
+              <SheetMotionContext.Provider value={{ requestClose, requestCloseWithAction, drag, dismissFromBody, exitPending, isExitPending, getExitAttempt, mode: height.mode }}>
                 {children}
               </SheetMotionContext.Provider>
             </SafeAreaView>
-            <SheetCaptionDrag drag={drag} height={headerHeight} />
+            <SheetCaptionDrag
+              drag={drag}
+              height={headerHeight}
+              minimumTravel={dismissFromBody ? undefined : Math.max(120, Math.min(240, layoutHeight * 0.26))}
+            />
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
@@ -221,10 +235,10 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
   );
 }
 
-function SheetCaptionDrag({ drag, height }: { drag: SheetDrag; height: number }) {
+function SheetCaptionDrag({ drag, height, minimumTravel }: { drag: SheetDrag; height: number; minimumTravel?: number }) {
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
-  const handlers = useMemo(() => createSheetDrag(drag), [drag]);
+  const handlers = useMemo(() => createSheetDrag(drag, "touch", minimumTravel), [drag, minimumTravel]);
   const leadingToolbarSpace = Platform.OS === "ios" && Platform.isPad ? 128 : 64;
   return (
     <View

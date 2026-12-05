@@ -121,3 +121,10 @@ it("sends the native root Back through the host and only replays the guarded app
   expect(host.props.onClose()).toBe(true);
   expect(onDismiss).toHaveBeenCalledTimes(1);
 });
+
+
+it("passes the editor dismissal policy to the shared sheet host", () => {
+  const panel = SheetRouteLayout({ dismissOnBackdrop: false, dismissFromBody: false });
+  const host = panel.props.children as ReactElement<ComponentProps<typeof SheetHost>>;
+  expect(host.props).toMatchObject({ dismissOnBackdrop: false, dismissFromBody: false });
+});

@@ -10,12 +10,12 @@ type Travel = Pick<PanResponderGestureState, "dx" | "dy">;
 
 const isDownward = ({ dx, dy }: Travel) => dy > Math.abs(dx);
 const sheetDismissTravel = 120;
-export const isSheetDismissal = (travel: Travel) =>
-  travel.dy >= sheetDismissTravel && isDownward(travel);
+export const isSheetDismissal = (travel: Travel, minimumTravel = sheetDismissTravel) =>
+  travel.dy >= minimumTravel && isDownward(travel);
 
 const isRightward = ({ dx, dy }: PanResponderGestureState) => dx > Math.abs(dy);
 
-export function createSheetDrag(drag: SheetDrag, start: "touch" | "downward-move" = "touch") {
+export function createSheetDrag(drag: SheetDrag, start: "touch" | "downward-move" = "touch", minimumTravel = sheetDismissTravel) {
   let interrupted = false;
   let claim: Travel = { dx: 0, dy: 0 };
   const travel = ({ dx, dy }: Travel): Travel => ({ dx: dx + claim.dx, dy: dy + claim.dy });
@@ -41,7 +41,7 @@ export function createSheetDrag(drag: SheetDrag, start: "touch" | "downward-move
     },
     onPanResponderRelease: (_, gesture) => {
       const distance = travel(gesture);
-      drag.release(!interrupted && isSheetDismissal(distance));
+      drag.release(!interrupted && isSheetDismissal(distance, minimumTravel));
       claim = { dx: 0, dy: 0 };
     },
     onPanResponderReject: () => { claim = { dx: 0, dy: 0 }; },
