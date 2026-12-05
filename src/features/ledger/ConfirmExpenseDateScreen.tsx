@@ -103,7 +103,7 @@ function ConfirmExpenseDateForm({ expenseId, onClose, hosted, isCurrent }: {
       let active = true;
       if (expenseId)
         void getDefaultLedgerExpenseRepository()
-          .then((repository) => repository.getExpense(expenseId))
+          .then((repository) => repository.getVisibleExpense(expenseId))
           .then((value) => {
             if (!active || generation !== getAccountGeneration()) return;
             if (!value || (hosted && value.journeyId !== hosted.journeyId)) {

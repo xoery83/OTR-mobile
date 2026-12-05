@@ -1,3 +1,4 @@
+import { hasNoCoreRevocation } from "./ledgerTripCacheScope";
 import {
   captureAccountScope,
   assertAccountRequestContext,
@@ -98,11 +99,6 @@ const currentLeafSql = (alias = "e") => `NOT EXISTS (
   SELECT 1 FROM ledger_settlements settlement
   WHERE settlement.journey_id = ${alias}.journey_id
     AND settlement.correction_source_expense_id IN (${alias}.id, ${alias}.server_id)
-)`;
-
-const hasNoCoreRevocation = (account: string, journey: string) => `NOT EXISTS (
-  SELECT 1 FROM trip_core_scopes core
-  WHERE core.account_id = ${account} AND core.trip_id = ${journey} AND core.revoked = 1
 )`;
 
 function escapeLike(value: string) {
