@@ -221,6 +221,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   const [removedReceiptIds, setRemovedReceiptIds] = useState<string[]>([]);
   const [savedPreviewId, setSavedPreviewId] = useState<string | null>(null);
   const closeSavedReceiptPdf = useRef<(() => void) | undefined>(undefined);
+  const savedReceiptReadRevision = useRef(0);
   const [savedPreviewUris, setSavedPreviewUris] = useState<Record<string, string>>({});
   const [ocrState, setOcrState] = useState(idleExpenseReceiptOcr);
   const [ocrSession] = useState(() =>
@@ -259,10 +260,18 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     sourceItemId, sourceItemGeneration,
   ]);
   const loadedExpense = useRef<{ sourceKey: string } | null>(null);
-  useEffect(() => () => {
-    closeSavedReceiptPdf.current?.();
-    closeSavedReceiptPdf.current = undefined;
-  }, [expenseSourceKey]);
+  useEffect(() => {
+    const closePreview = () => {
+      savedReceiptReadRevision.current += 1;
+      closeSavedReceiptPdf.current?.();
+      closeSavedReceiptPdf.current = undefined;
+    };
+    const stop = navigation.addListener("blur", closePreview);
+    return () => {
+      stop();
+      closePreview();
+    };
+  }, [expenseSourceKey, navigation]);
   const [sourcePlan, setSourcePlan] = useState<{
     sourceKey: string;
     item: NonNullable<Awaited<ReturnType<typeof readNewExpenseItemSource>>>;
@@ -1328,9 +1337,10 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     const journeyId = context?.journeyId;
     const loaded = loadedExpense.current;
     let invalidated = false;
-    const current = () => !invalidated && loaded !== null && loaded.sourceKey === expenseSourceKey &&
-      loadedExpense.current === loaded && mountedRef.current && navigation.isFocused() &&
-      generation === getAccountGeneration();
+    const revision = savedReceiptReadRevision.current;
+    const current = () => !invalidated && revision === savedReceiptReadRevision.current &&
+      loaded !== null && loaded.sourceKey === expenseSourceKey && loadedExpense.current === loaded &&
+      mountedRef.current && navigation.isFocused() && generation === getAccountGeneration();
     if (!journeyId || receipt.journeyId !== journeyId || !current()) return;
     const stop = subscribeLedgerOperationalSyncCompletion((event) => {
       if (event.generation === generation && event.discoveryChanged && event.journeyIds.includes(journeyId))
