@@ -2,7 +2,7 @@
 
 ## Release candidate checkpoint · 5 December 2026 NZDT
 
-**NO GO for Beta/TestFlight.** Release requires the Owner's final approval. QA870 is built from Main `da33b16` and installed in place on the physical iPhone and iPad. Its embedded app bundle matches QA869. QA869 verified the existing private Document picker, the original PDF preview after a cold launch and the protected Person notice in Dark Mode on iPad. The QA868 Import Recipient simulator and QA867 Primary Ledger evidence remain scoped to those earlier runs. Sydney Shared DEV is the sole Writer with Core 8/32 and the #264 Trip revoke gateway fix. The [current implementation handoff](../CURRENT_IMPLEMENTATION_STATE.md) holds the device, receipt and environment evidence. Use the [product journey backlog](../BETA_PRODUCT_ACCEPTANCE.md) for the original acceptance scope.
+**NO GO for Beta/TestFlight.** Release requires the Owner's final approval. QA870 is built from Main `da33b16` and installed in place on the physical iPhone and iPad. Its embedded JavaScript bundle matches QA869. QA869 verified the existing private Document picker, the original PDF preview after a cold launch and the protected Person notice in Dark Mode on iPad. The QA868 Import Recipient simulator and QA867 Primary Ledger evidence remain scoped to those earlier runs. Sydney Shared DEV is the sole Writer with Core 8/32 and the #264 Trip revoke gateway fix. The [current implementation handoff](../CURRENT_IMPLEMENTATION_STATE.md) holds the device, receipt and environment evidence. Use the [product journey backlog](../BETA_PRODUCT_ACCEPTANCE.md) for the original acceptance scope.
 
 | Area | Accepted scope | Remaining before release |
 | --- | --- | --- |
