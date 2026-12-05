@@ -8,7 +8,7 @@ vi.mock("expo-router", () => ({
   usePathname: () => route.pathname,
 }));
 vi.mock("expo-router/react-navigation", () => ({ useRoute: () => ({ key: "import" }) }));
-vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({ transparent: "transparent" }) }));
+vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({ background: "page-background" }) }));
 vi.mock("@/components/SheetRouteLayout", () => ({ SheetRouteLayout: "SheetRouteLayout" }));
 
 beforeEach(() => {
@@ -26,4 +26,14 @@ it("uses the near-top hosted layout for a retained batch and its review", () => 
   route.jobId = undefined;
   route.pathname = "/import-plans/review";
   expect(ImportSheetLayout().props.immersive).toBe(true);
+});
+
+it("matches the bottom safe area to the Import Details background", () => {
+  expect(ImportSheetLayout().props.safeAreaBackgroundColor).toBeUndefined();
+  route.jobId = "original-job";
+  expect(ImportSheetLayout().props.safeAreaBackgroundColor).toBe("page-background");
+  route.pathname = "/import-plans/composer";
+  expect(ImportSheetLayout().props.safeAreaBackgroundColor).toBe("page-background");
+  route.pathname = "/import-plans/review";
+  expect(ImportSheetLayout().props.safeAreaBackgroundColor).toBeUndefined();
 });
