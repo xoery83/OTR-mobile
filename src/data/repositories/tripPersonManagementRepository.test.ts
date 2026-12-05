@@ -268,3 +268,28 @@ it("retries the original operation after pre-dispatch transport failure and cold
   expect(send).toHaveBeenCalledExactlyOnceWith(saved.operationId);
   expect(f.sql.prepare("SELECT status FROM sync_operations").get()).toMatchObject({ status: "COMPLETED" });
 });
+
+
+it("opens management for a confirmed Person before the next Core roster ships its binding", async () => {
+  const f = fixture();
+  f.sql.prepare("DELETE FROM trip_core_person_bindings WHERE person_id=?").run(f.personId);
+  const fetchContext = vi.fn(async () => f.authority);
+  const context = await f.repository.context(f.tripId, f.personId, fetchContext);
+  expect(context).toMatchObject({ displayName: "Original", canRemove: true });
+  expect(fetchContext).toHaveBeenCalledOnce();
+  await expect(f.repository.save(context!, { command: "RENAME", displayName: "Edited" })).resolves.toBeDefined();
+  expect(await f.repository.overlay(f.tripId)).toEqual([{
+    personId: f.personId, displayName: "Edited", state: "PENDING",
+  }]);
+});
+
+it("does not obtain a capability for a local-only or explicitly retired Person", async () => {
+  const f = fixture();
+  const fetchContext = vi.fn(async () => f.authority);
+  f.sql.prepare("UPDATE ledger_members SET status='local' WHERE id=?").run(f.personId);
+  expect(await f.repository.context(f.tripId, f.personId, fetchContext)).toBeNull();
+  f.sql.prepare("UPDATE ledger_members SET status='unlinked' WHERE id=?").run(f.personId);
+  f.sql.prepare("UPDATE trip_core_person_bindings SET active=0 WHERE person_id=?").run(f.personId);
+  expect(await f.repository.context(f.tripId, f.personId, fetchContext)).toBeNull();
+  expect(fetchContext).not.toHaveBeenCalled();
+});
