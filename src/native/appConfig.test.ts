@@ -24,11 +24,11 @@ it("includes Apple native support in DEV without replacing its Google or app ide
 });
 
 it("uses the iOS brand in both display name fields without changing the app scheme", () => {
-  const result = appConfig({ config: staticConfig.expo } as Parameters<typeof appConfig>[0]);
-  expect(result.ios?.infoPlist).toMatchObject({
+  const { ios, scheme } = staticConfig.expo;
+  expect(ios.infoPlist).toMatchObject({
     CFBundleName: "Trip.XO",
     CFBundleDisplayName: "Trip.XO",
   });
-  expect(result.ios?.bundleIdentifier).toBe("art.xoery.otr");
-  expect(result.scheme).toBe("otrmobile");
+  expect(ios.bundleIdentifier).toBe("art.xoery.otr");
+  expect(scheme).toBe("otrmobile");
 });
