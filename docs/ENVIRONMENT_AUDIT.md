@@ -2,14 +2,19 @@
 
 Date: 2026-09-09
 
-## Owner direction for Beta and Production — 2026-12-04
+## Owner direction for Beta and Production — 2026-12-05
 
-Beta feature development and qualification continue on Shared DEV. The Backend
-is in Hetzner Falkenstein and Supabase PostgreSQL is in Sydney. Core stays at
-eight connections and 32 waiters. The measured database round trip is about
-293 ms and is part of the DEV performance baseline. Continue shared
-improvements to query round trips, connection reuse, transaction hold times and
-avoidable serialization. Keep the Beta focus on Main integration, Native UI,
+Beta feature development and qualification continue on Shared DEV. OVHcloud
+Sydney is the sole active Backend writer. The existing Supabase PostgreSQL
+project remains in Sydney. Core stays at eight connections and 32 waiters.
+Falkenstein remains fenced as a rollback environment. Review its retirement
+conditions on December 12 at 10:13 NZDT. Retirement requires separate Owner
+approval.
+
+The pre-cutover reused TLS SELECT 1 samples took about 293 ms from Falkenstein
+and 1.6 ms from Sydney. These measure the database round trip on a warm
+connection. Continue shared improvements to query round trips, connection
+reuse, transaction hold times and avoidable serialization. Keep the Beta focus on Main integration, Native UI,
 collaboration, Local-first Sync, Auth, Import, MCP, Documents and Trip Home
 Widgets.
 
