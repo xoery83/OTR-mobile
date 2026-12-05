@@ -13,6 +13,7 @@ import { readPersonManagementContext, savePersonManagement,
 import { formatUiDate, t } from "@/ui/locale";
 import { executeOutgoingPersonInvitation, type OutgoingPersonInvite } from "./useOutgoingPersonInvitations";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { useUiTheme } from "@/ui/theme";
 
 
 type MemberAccess = Awaited<ReturnType<typeof readNativeDirectedInvitePorts>>["memberAccess"];
@@ -38,6 +39,8 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
   onClose(): void;
 }) {
   useUiLocale();
+  const { textSecondary } = useUiTheme();
+  const noticeStyle = { color: textSecondary };
   const [generation] = useState(getAccountGeneration);
   const active = useRef(false);
   const running = useRef(false);
@@ -198,7 +201,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
       disabled={busy} onPress={() => void change()} />
   ) : null;
   if (!person) return recovery ? <>
-    {message ? <UiText accessibilityRole="alert">{notice}</UiText> : null}
+    {message ? <UiText accessibilityRole="alert" style={noticeStyle}>{notice}</UiText> : null}
     {recovery}
   </> : null;
   const invitations = !person.isCurrentActor && !person.localState && person.connection === "NOT_CONNECTED"
@@ -210,7 +213,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
     actionsByInvite.every(other => other === item || other.detail !== item.detail));
   return (
     <PersonActionSheet person={person} busy={busy} onClose={onClose}>
-      {personChangeFailed ? <UiText accessibilityRole="alert">{t("people.personChangeFailed")}</UiText> : null}
+      {personChangeFailed ? <UiText accessibilityRole="alert" style={noticeStyle}>{t("people.personChangeFailed")}</UiText> : null}
       {editor !== null ? <>
         <UiTextInput value={editor} onChangeText={setEditor} maxLength={256} editable={!busy}
           accessibilityLabel={t("people.editPerson")} autoFocus />
@@ -232,12 +235,12 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
           onPress={() => void changeInvitation(invite, "SHARE")} />
       ))}
       {identifiableInvites.length < invitations.length ? (
-        <UiText>{t("people.matchingInvitations")}</UiText>
+        <UiText style={noticeStyle}>{t("people.matchingInvitations")}</UiText>
       ) : null}
-      {message ? <UiText accessibilityRole="alert">{notice}</UiText> : null}
+      {message ? <UiText accessibilityRole="alert" style={noticeStyle}>{notice}</UiText> : null}
       {recovery}
-      {linked && !pending && actions === undefined ? <UiText>{t("common.loading")}</UiText> : null}
-      {linked && !pending && actions === null && !message ? <UiText>{t("people.managementUnavailable")}</UiText> : null}
+      {linked && !pending && actions === undefined ? <UiText style={noticeStyle}>{t("common.loading")}</UiText> : null}
+      {linked && !pending && actions === null && !message ? <UiText style={noticeStyle}>{t("people.managementUnavailable")}</UiText> : null}
       {linked && !pending && actions?.canAppointOrganizer ? (
         <ActionSheetRow icon="checkmark.shield" label={t("people.appointOrganizer")} disabled={busy}
           onPress={() => void change("APPOINT_ORGANIZER")} />
@@ -260,7 +263,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
           ])} />
       ) : null}
       {unlinked && personManagement && !personManagement.canRemove ? (
-        <UiText>{t("people.personRemovalProtected")}</UiText>
+        <UiText style={noticeStyle}>{t("people.personRemovalProtected")}</UiText>
       ) : null}
       {cancellation ? (
         <ActionSheetRow icon="arrow.clockwise" label={t("people.checkInvitationChange")} disabled={busy}

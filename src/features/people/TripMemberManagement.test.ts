@@ -39,6 +39,7 @@ vi.mock("@/data/repositories/tripPersonManagementRepository", () => ({
 }));
 vi.mock("./useOutgoingPersonInvitations", () => ({ executeOutgoingPersonInvitation: vi.fn() }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
+vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({ textSecondary: "theme-secondary" }) }));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => f.generation }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
   captureAccountRequestContext: async (tripId: string) => ({
@@ -60,7 +61,7 @@ const context = { tripId: "trip", personId: unlinked.personId, displayName: "Tra
   generation: 7, canRemove: true, actorAccountId: "owner", epoch: "epoch", accessRevision: 3,
   personUpdatedAt: "2026-12-05T00:00:00.000000Z" };
 
-type Node = { props: { children?: unknown; label?: string; onPress?: () => void } };
+type Node = { props: { children?: unknown; label?: string; onPress?: () => void; style?: unknown } };
 function nodes(value: unknown): Node[] {
   if (Array.isArray(value)) return value.flatMap(nodes);
   if (!value || typeof value !== "object" || !("props" in value)) return [];
@@ -178,7 +179,10 @@ it("offers edit and pending invite actions while protecting active references", 
   render(person, props);
   f.effects.forEach(effect => effect());
   await vi.waitFor(() => {
-    const labels = render(person, props).map(node => node.props.label);
+    const contents = render(person, props);
+    const labels = contents.map(node => node.props.label);
+    expect(contents.find(node => node.props.children === "people.personRemovalProtected")?.props.style)
+      .toEqual({ color: "theme-secondary" });
     expect(labels).toEqual(expect.arrayContaining(["people.editPerson", "people.shareInvitation", "people.cancelInvitation"]));
     expect(labels).not.toContain("people.deletePerson");
     expect(labels).not.toContain("people.inviteToTrip");
