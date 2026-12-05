@@ -7,7 +7,7 @@ import { ImmersiveSectionCard, ImmersiveSectionRow } from "./ImmersiveSectionCar
 
 type Row = { id: string; linkedServerId?: string; title: string; original: { minor: number; currency: string; scale: number } };
 const state = vi.hoisted(() => ({
-  hooks: [] as unknown[], cursor: 0, rows: [] as Row[], generation: 3,
+  hooks: [] as unknown[], cursor: 0, rows: [] as Row[], generation: 3, isPad: false,
   focus: undefined as undefined | (() => () => void),
   source: vi.fn(), choices: vi.fn(), resolve: vi.fn(), push: vi.fn(), alert: vi.fn(), actionSheet: vi.fn(),
 }));
@@ -26,7 +26,12 @@ vi.mock("react", async load => ({
     return [state.hooks[index], (next: unknown) => { state.hooks[index] = next; }];
   },
 }));
-vi.mock("react-native", () => ({ View: "View", Alert: { alert: state.alert }, ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet }, Platform: { OS: "ios" } }));
+vi.mock("react-native", () => ({
+  View: "View",
+  Alert: { alert: state.alert },
+  ActionSheetIOS: { showActionSheetWithOptions: state.actionSheet },
+  Platform: { OS: "ios", get isPad() { return state.isPad; } },
+}));
 vi.mock("expo-router", () => ({
   router: { push: state.push },
   useFocusEffect: (callback: () => () => void) => { state.focus = callback; },
@@ -81,6 +86,7 @@ beforeEach(() => {
   state.hooks = [];
   state.rows = [];
   state.generation = 3;
+  state.isPad = false;
   state.source.mockResolvedValue({ title: "Item" });
   state.choices.mockResolvedValue({ choices: [{ expenseId: "old", linkId: null }], change: vi.fn() });
   state.resolve.mockImplementation(async id => ({ id }));
@@ -128,17 +134,19 @@ it.each(["NZD", "USD"])("keeps original money and avoids a misleading combined t
   expect(state.push).toHaveBeenCalledWith({ pathname: "/trip-expense/[id]", params: { id: "two" } });
 });
 
-it("lists only confirmed linked expenses in Manage and opens Ledger Search for new links", async () => {
+it.each(["iPhone", "iPad"])("lists only confirmed links, confirms unlink, and opens Ledger Search on %s", async device => {
+  state.isPad = device === "iPad";
   const original = { minor: 100, currency: "NZD", scale: 2 };
   state.rows = [
     { id: "local", linkedServerId: "linked", title: "Linked fare", original },
     { id: "old", linkedServerId: "old", title: "Read-only link", original },
     { id: "pending", title: "Pending local write", original },
   ];
+  const change = vi.fn();
   state.choices.mockResolvedValue({ choices: [
     { expenseId: "linked", title: "Linked fare", linkId: "relation" },
     { expenseId: "unlinked", title: "Unlinked hotel", linkId: null },
-  ], change: vi.fn() });
+  ], change });
 
   await focus();
   card()?.props.manage?.onPress();
@@ -170,10 +178,20 @@ it("lists only confirmed linked expenses in Manage and opens Ledger Search for n
   expect(linked?.props.menu?.label).toBe("Actions for Linked fare");
   expect(controls.find(row => row?.props.title === "Read-only link")?.props.menu).toBeUndefined();
   linked?.props.menu?.onPress();
-  expect(state.alert).not.toHaveBeenCalled();
-  expect(state.actionSheet.mock.calls[0][0].options).toEqual(["Unlink expense", "Cancel"]);
-  state.actionSheet.mock.calls[0][1](0);
-  expect(state.alert.mock.calls[0][0]).toBe("Unlink expense");
+  if (device === "iPad") {
+    expect(state.actionSheet).not.toHaveBeenCalled();
+  } else {
+    expect(state.alert).not.toHaveBeenCalled();
+    expect(state.actionSheet.mock.calls[0][0].options).toEqual(["Unlink expense", "Cancel"]);
+    state.actionSheet.mock.calls[0][1](0);
+  }
+  expect(state.alert.mock.calls[0]).toEqual([
+    "Unlink expense",
+    expect.any(String),
+    [{ text: "Cancel", style: "cancel" },
+      { text: "Unlink expense", style: "destructive", onPress: expect.any(Function) }],
+  ]);
+  expect(change).not.toHaveBeenCalled();
 
   controls.find(row => row?.props.title === "Link existing expense")?.props.onPress?.();
   expect(state.push).toHaveBeenCalledWith({

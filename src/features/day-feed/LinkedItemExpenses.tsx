@@ -179,10 +179,11 @@ export function LinkedExpenseManagement(scope: Scope) {
       if (!canAct()) return;
       Alert.alert(unlink, t("expense.unlinkItemHelp"), [
         { text: cancel, style: "cancel" },
-        { text: unlink, onPress: () => void change(choice) },
+        { text: unlink, style: "destructive", onPress: () => void change(choice) },
       ]);
     };
-    if (Platform.OS === "ios")
+    // The iPad action-sheet popover lets outside taps reach the underlying sheet.
+    if (Platform.OS === "ios" && !Platform.isPad)
       ActionSheetIOS.showActionSheetWithOptions({
         options: [unlink, cancel],
         destructiveButtonIndex: 0,
