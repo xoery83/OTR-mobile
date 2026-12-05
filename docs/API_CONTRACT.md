@@ -72,6 +72,22 @@ The 1 December R22 binding and recovery contract remains applicable. Its exact
 Account/Trip billing mount and CP15 per-actor grant are historical rollout
 constraints superseded by this decision.
 
+## Persistent Shared DEV AI — Owner decision 6 December 2026
+
+Use standing, versioned configurations for ordinary Shared DEV. Protected
+changes use the verified Admin Gateway and retain its CAS and audit. The
+committed scope owns runtime eligibility independently of the operator
+session. Platform emergency stop, provider credential validity, budget
+and rate checks remain effective. Historical operator authorization,
+finite rollout scope and older execution identities retain their original
+recovery semantics. Do not reuse them as ongoing customer eligibility.
+
+Find a flight keeps its separate metered lookup and authorized Trip scope.
+The operator does not choose customer Accounts or Trips for its standing
+runtime. The authenticated request owns those identities. Keep immutable
+attempt bindings and the existing reserve, dispatch, receipt and recovery
+contracts for both lookup stages.
+
 ## DEV V3 default Account AI budget candidate — 2 December 2026
 
 An authenticated normal Account can use ordinary V3 Form and Universal Import

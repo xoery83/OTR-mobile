@@ -1,5 +1,18 @@
 # OTR Mobile 2.0 Product Scope
 
+## Shared DEV AI availability
+
+Approved AI features are continuously available by default to ordinary
+registered Shared DEV users through the existing feature, Trip, role and
+object permissions. This includes Universal Import, P2–P5 Form Assist, Find
+a flight and their approved text, photo and PDF inputs. Existing Guest
+permissions apply. An administrative session is needed for protected
+configuration changes. A configured service continues independently of
+that session. QA identities, test windows and per-call approval are not
+ordinary eligibility. Preserve metering, budget and rate limits, original
+operation recovery, and emergency shutdown. Production is outside this
+decision.
+
 ## Phase A Manual Create
 
 P2 Flight, P3 Stay, P4 Rental and P5 Transport support multiple same-type items in

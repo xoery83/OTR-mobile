@@ -21,18 +21,23 @@ import { registeredFlightEnrichmentProfile as profile } from "./registeredProfil
 import type { TrustedContext } from "./ports";
 
 export const flightEnrichmentRuntimePath = "/run/otr/flight-enrichment-runtime.json";
-export const flightEnrichmentRuntimeConfigSchema = z.strictObject({
-  version: z.literal(1),
+const flightEnrichmentRuntimeBase = z.strictObject({
   environment: z.literal("DEV"),
   project: z.literal("tuqigdxrvrerfewsxqgm"),
   integrationId: z.literal("otr-flight-enrichment-v1"),
-  accountId: z.uuid(),
-  acceptanceTripId: z.uuid(),
   credentialReference: z.literal(profile.credential_reference),
   directory: z.literal("/var/lib/otr/flight-enrichment"),
   identity: universalFiniteConfigSchema.shape.identity,
   pg: universalFiniteConfigSchema.shape.taskPg,
 });
+export const flightEnrichmentRuntimeConfigSchema = z.discriminatedUnion("version", [
+  flightEnrichmentRuntimeBase.extend({
+    version: z.literal(1),
+    accountId: z.uuid(),
+    acceptanceTripId: z.uuid(),
+  }),
+  flightEnrichmentRuntimeBase.extend({ version: z.literal(2) }),
+]);
 const commands = [
   "flight_enrichment_request_claim",
   "flight_enrichment_request_finish",
@@ -103,6 +108,8 @@ export async function loadDevFlightEnrichmentRuntime(
   } finally {
     await file.close();
   }
+  const standing = config.version === 2;
+  if (standing && !costGuardEnabled) throw Error("ENRICHMENT_STANDING_REQUIRES_METERING");
   const stores = await createFlightPrivateCustody(
     config.directory,
     config.identity,
@@ -127,11 +134,11 @@ export async function loadDevFlightEnrichmentRuntime(
     ReturnType<typeof createClosedPersistenceGateway>
   >();
   function gateway(context: TrustedContext) {
-    if (
+    if (config.version === 1 && (
       context.accountId !== config.accountId ||
       context.actorId !== config.accountId ||
       context.tripId !== config.acceptanceTripId
-    )
+    ))
       throw Error("ENRICHMENT_ACCEPTANCE_SCOPE");
     let value = gateways.get(context);
     if (value) return value;
@@ -215,6 +222,7 @@ export async function loadDevFlightEnrichmentRuntime(
   const ports = createPersistentFlightEnrichmentPorts({
     gateway,
     costGuardEnabled,
+    requireStandingScope: standing,
     stores,
     now: () => new Date().toISOString(),
     async resolveCredential(reference, context) {

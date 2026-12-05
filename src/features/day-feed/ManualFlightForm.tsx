@@ -780,22 +780,7 @@ export function ManualFlightForm({
                         }}
                       />
                       </View>
-                    ) : null : binding ? (
-                      <AiFormAction
-                        {...adviceProps}
-                        key={JSON.stringify([
-                          segment.flightNumberLiteral,
-                          segment.departureDate,
-                        ])}
-                        binding={binding}
-                        flight={{
-                          flightNumber: segment.flightNumberLiteral
-                            .toUpperCase()
-                            .replace(/\s/g, ""),
-                          departureDate: segment.departureDate,
-                        }}
-                      />
-                    ) : ready ? (
+                    ) : null : ready ? (
                       <FlightEnrichmentAction
                         tripId={tripId}
                         value={segment}

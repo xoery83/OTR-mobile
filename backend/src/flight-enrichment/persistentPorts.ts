@@ -23,7 +23,7 @@ const scopeSchema = z.object({
     revision: z.number().int().positive(),
     scope_sha256: digest,
   }),
-  grant_revision: z.number().int().positive(),
+  grant_revision: z.number().int().nonnegative(),
   logical_request_id: z.uuid().nullable(),
   price_units: z.unknown(),
   search_nanos_per_request: z.string().regex(/^[0-9]+$/),
@@ -82,6 +82,7 @@ function observationKey(eventSha: string) {
 export function createPersistentFlightEnrichmentPorts(deps: {
   gateway(context: TrustedContext): Gateway;
   costGuardEnabled?: boolean;
+  requireStandingScope?: boolean;
   stores: Stores;
   resolveCredential(
     reference: typeof profile.credential_reference,
@@ -127,7 +128,10 @@ export function createPersistentFlightEnrichmentPorts(deps: {
       throw error;
     }
     try {
-      return scopeSchema.parse(result);
+      const selected = scopeSchema.parse(result);
+      if (Boolean(deps.requireStandingScope) !== (selected.grant_revision === 0))
+        throw Error("ENRICHMENT_SCOPE_MODE_MISMATCH");
+      return selected;
     } catch (error) {
       reportEnrichmentDiagnostic("SCOPE_PARSE", error);
       throw error;

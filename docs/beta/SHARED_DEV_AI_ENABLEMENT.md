@@ -1,0 +1,61 @@
+# Shared DEV AI Enablement Report
+
+## Owner decision · 6 December 2026
+
+Use the approved AI features continuously in Shared DEV for normal registered
+users through their existing business permissions. The operator authorizes a
+configuration change through the Admin Gateway. The resulting audited scope,
+budget and integration settings own runtime availability. A customer call never
+requires an operator to stay logged in. See [Product](../PRODUCT.md) and
+[API contract](../API_CONTRACT.md#persistent-shared-dev-ai--owner-decision-6-december-2026).
+
+## Capability inventory
+
+| Capability | Owning path and identity | Current DEV observation | Remaining integration |
+| --- | --- | --- | --- |
+| Universal Import, P1–P6 | V3 intake and interpretation. Normal authenticated Account, authorized Trip, existing Batch and source identity. | Ordinary account-metering mount is present. Integration config 16 has its kill switch off. The latest priced execution scope is inactive at revision 34. Existing retained batch reads work. No new real Provider acceptance is established. | Commit the standing configuration through its existing audited admin management path and verify ordinary live intake and recovery. |
+| Form Assist, P2–P5 | Same V3 intake and price configuration under `FORM_ASSIST`. The immutable form binding includes family, form instance, draft digest and the authorized create or edit context. | The physical QA883 request reached the availability check and returned unavailable before charging. The missing active scope is a runtime precondition shared with Universal Import. | Verify real suggestions, field acceptance and ordinary Save on each family through the normal form. |
+| Text, photo/image and PDF interpretation | Inputs to the existing Universal/Form Assist paths. Existing picker, custody and format support apply. Whole-PDF interpretation requires selectable text. Form Assist can explicitly prepare selected PDF pages as image input. | Existing original text and PDF can reopen through their independent storage paths. This does not establish fresh paid extraction for each input. | Run genuine input and review checks for text, photos, selectable-text PDF, and explicitly prepared PDF pages when supported. |
+| Find a flight | `/v1/trips/:tripId/flight-enrichment` with its own registered provider profile and distinct metered Search and Extraction children. Normal signed-in Account and authorized Trip provide business identity. | Integration config 7 has its kill switch on and scope revision 6 is inactive and expired. Sydney has no metered lookup opt-in, hash pin or mount. The legacy mount binds a test Account and Trip. The installed SQL still uses per-account grant revisions. | Qualify the standing Host and both protected accounting stages. Supply current priced schedules and the pinned operational mount through the normal admin path. |
+| On-device receipt OCR and Capture assistance | Existing receipt Vision, local dictation and on-device Capture Vision/Foundation Models. Device, OS/model availability and existing UI permissions apply. | These have no DEV provider scope to activate. Local device execution and existing manual fallback remain separate from cloud interpretation. | Include smoke checks only where the approved device supports the feature. Do not widen cloud custody or upload audio. |
+| Historical or synchronous AI endpoints | Existing source/task readers and legacy endpoint compatibility. | Legacy synchronous endpoints can return provider unavailable and do not establish ordinary metered availability. | Preserve immutable historical receipt reads and classification. Route newly approved paths through their metered implementations. |
+
+## Evidence and remaining protections
+
+- V3 uses the existing `accountBilling` runtime section. Ordinary qualifying
+  Accounts use the controlled revision-zero accounting branch and its
+  Account/day and DEV/Provider controls. Keep explicit revoked grants, fresh
+  Trip authorization and exact metering identity. Existing legacy holds keep
+  their positive grant revisions and historical readers.
+- Normal Native flight creation and edit now share the v1 metered lookup
+  entry. Document Form Assist remains in its own V3 flow. Older clients retain
+  their legacy endpoint contract.
+- Shared DEV revision 34 is priced, unexpired and inactive. The previously
+  approved revision 35 is a protected configuration action. An absent
+  first-party administrator session and an inactive administrator channel are
+  operational custody and authority issues. The current Admin Gateway has no login and there are no alternate live security-admin grants; the existing actor’s previous scoped grants were revoked. The previous approved revision 35 also has a finite expiry and would not close the standing requirement by itself. They do not impose customer
+  Account, Trip, Form or Batch approval. The existing Host renewal helper
+  validates the same identity via Auth before the Admin Gateway can act. Read-only inspection on the retained Host confirmed the exact root-private custody metadata and no prior renewal fence. A normal Native sign-in does not publish an operator session into that custody.
+- The standing Flight Host candidate takes Account and Trip from the
+  authenticated request, requires cost protection and refuses a scope that
+  carries a historical per-account grant. Existing pinned runtime inputs
+  preserve compatibility. The live SQL lookup, reservation and dispatch still
+  require compatible standing accounting before the candidate can be enabled.
+- Preserve actual Provider credentials and prices, normal authorization,
+  existing admission budgets and rate limits, idempotent dispatch, original
+  UNKNOWN recovery and audited platform emergency stop. No Production
+  changes or new AI abilities are included.
+
+## Acceptance and persistence
+
+Status: **Shared DEV standing enablement in progress**. The flight Host candidate
+is locally tested. No new real Provider call or standing activation is claimed.
+
+Use ordinary Resend-registered Accounts across independently authorized Trips,
+including a new Trip and new Draft. For each capability verify the normal App
+entry, actual metered Provider attempt, structured result and appropriate review
+and Save. Verify replay against the same original attempt and charge and the
+negative unauthorized role or object cases. Check App and Mac restart, Backend
+restart, administrator logout, ordinary account relogin and a normal Shared DEV
+deployment using the committed settings. Use existing inspections of active
+scopes, receipts and usage. Keep TestFlight release governed by its existing gate.

@@ -261,3 +261,51 @@ it("uses the backend OFF value on the actual protected transaction", async () =>
   ]);
   await runtime.close();
 });
+
+function standingEnv() {
+  const { accountId: _accountId, acceptanceTripId: _acceptanceTripId, ...base } = config;
+  const standing = JSON.stringify({ ...base, version: 2 });
+  f.read.mockResolvedValue(standing);
+  f.stat.mockResolvedValue({
+    isFile: () => true,
+    uid: 0,
+    gid: 999,
+    mode: 0o100440,
+    nlink: 1,
+    size: Buffer.byteLength(standing),
+  });
+  return {
+    ...env(),
+    OTR_DEV_FLIGHT_ENRICHMENT_RUNTIME_SHA256: createHash("sha256").update(standing).digest("hex"),
+  };
+}
+
+it("takes standing lookup identity from each authenticated Account and Trip", async () => {
+  const runtime = (await loadDevFlightEnrichmentRuntime(standingEnv()))!;
+  const alternateAccount = "a0000000-0000-4000-8000-000000000004";
+  const alternateTrip = "a0000000-0000-4000-8000-000000000005";
+  const other = {
+    ...context(),
+    actorId: alternateAccount,
+    accountId: alternateAccount,
+    tripId: alternateTrip,
+  };
+  expect(await runtime.available(context())).toBe(true);
+  expect(await runtime.available(other)).toBe(true);
+  expect(f.available).toHaveBeenNthCalledWith(2, other);
+  expect(f.ports.mock.calls[0][0]).toMatchObject({
+    requireStandingScope: true,
+    costGuardEnabled: true,
+  });
+  expect(await runtime.available({ ...other, actorId: actor })).toBe(false);
+  expect(f.available).toHaveBeenCalledTimes(2);
+  await runtime.close();
+});
+
+it("keeps a standing lookup closed when cost protection is turned off", async () => {
+  await expect(loadDevFlightEnrichmentRuntime({
+    ...standingEnv(),
+    AI_COST_GUARD_ENABLED: "false",
+  })).rejects.toThrow("ENRICHMENT_STANDING_REQUIRES_METERING");
+  expect(f.custody).not.toHaveBeenCalled();
+});
