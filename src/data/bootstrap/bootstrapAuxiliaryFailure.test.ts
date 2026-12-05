@@ -60,6 +60,7 @@ vi.mock("@/data/sync/ledgerOperationalSync", () => ({
   pauseLedgerOperationalSync: async () => {},
   allowLedgerOperationalSync: () => {},
   reactivateLongLivedLedgerFailures: async () => {},
+  setOperationalSyncOnline: () => {},
   subscribeLedgerOperationalSyncCompletion: vi.fn(),
 }));
 vi.mock("@/data/health/defaultDataHealthScheduler", () => ({

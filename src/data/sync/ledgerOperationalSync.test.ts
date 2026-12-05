@@ -79,6 +79,7 @@ import { runLedgerPersonalPaymentSync } from "./ledgerPersonalPaymentCoordinator
 import {
   allowLedgerOperationalSync,
   scheduleOperationalReadRetry,
+  setOperationalSyncOnline,
   notifyLedgerReadCompletion,
   setIntelligenceSchedulingAdapter,
   setTripCreateSyncRunner,
@@ -97,6 +98,7 @@ describe("Ledger mutation sync kick", () => {
     vi.clearAllMocks();
     mocks.qaConfigured = false;
     mocks.generalEnabled = false;
+    setOperationalSyncOnline(true);
     mocks.qaRun.mockResolvedValue(null);
     mocks.qaActivity.mockReset().mockResolvedValue({ actionableNow: 0, nextActionableAt: null });
     mocks.metadataEnabled.mockResolvedValue(false);
@@ -120,6 +122,62 @@ describe("Ledger mutation sync kick", () => {
       nextActionableAt: null,
     });
     mocks.generation = 7;
+  });
+
+  it("leaves due Trip and Ledger work untouched until a reconnect wake", async () => {
+    mocks.generalEnabled = true;
+    setOperationalSyncOnline(false);
+    await runLedgerOperationalSync();
+    expect(mocks.qaRun).not.toHaveBeenCalled();
+    expect(runLedgerExpenseSync).not.toHaveBeenCalled();
+
+    setOperationalSyncOnline(true);
+    await runLedgerOperationalSync();
+    expect(mocks.qaRun).toHaveBeenCalledOnce();
+    expect(runLedgerExpenseSync).toHaveBeenCalledOnce();
+    expect(mocks.reactivateOperations).not.toHaveBeenCalled();
+    expect(mocks.reactivateAssets).not.toHaveBeenCalled();
+  });
+
+  it("rearms the queue on reconnect even without a second foreground resume", async () => {
+    vi.useFakeTimers();
+    mocks.generalEnabled = true;
+    const backoffAt = Date.now() + 60_000;
+    mocks.qaActivity.mockResolvedValue({ actionableNow: 0, nextActionableAt: backoffAt });
+    try {
+      await runLedgerOperationalSync();
+      setOperationalSyncOnline(false);
+      mocks.qaActivity.mockResolvedValue({ actionableNow: 1, nextActionableAt: backoffAt });
+      for (const listener of mocks.queueListeners) listener();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.qaRun).toHaveBeenCalledOnce();
+
+      setOperationalSyncOnline(true);
+      mocks.qaRun.mockImplementationOnce(async () => {
+        mocks.qaActivity.mockResolvedValue({ actionableNow: 0, nextActionableAt: backoffAt });
+        return null;
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+      expect(mocks.reactivateOperations).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mocks.qaRun).toHaveBeenCalledTimes(2);
+    } finally {
+      await pauseLedgerOperationalSync();
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets an in-flight Trip write settle without starting Ledger or Metadata after a disconnect", async () => {
+    mocks.generalEnabled = true;
+    let finishTrip!: () => void;
+    mocks.qaRun.mockImplementationOnce(() => new Promise<void>((resolve) => { finishTrip = resolve; }));
+    const cycle = runLedgerOperationalSync();
+    setOperationalSyncOnline(false);
+    finishTrip();
+    await cycle;
+    expect(mocks.metadataRun).not.toHaveBeenCalled();
+    expect(runLedgerExpenseSync).not.toHaveBeenCalled();
   });
 
   it("composes normal Manual sync with the existing Ledger executors without enabling AI", async () => {

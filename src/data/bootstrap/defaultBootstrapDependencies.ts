@@ -16,6 +16,7 @@ import { openDatabase } from "@/data/db/database";
 import {
   allowLedgerOperationalSync,
   scheduleOperationalReadRetry,
+  setOperationalSyncOnline,
   notifyLedgerReadCompletion,
   pauseLedgerOperationalSync,
   reactivateLongLivedLedgerFailures,
@@ -52,14 +53,30 @@ export const defaultBootstrapDependencies: FoundationBootstrapDependencies = {
   adoptLegacyState: async (userId) =>
     adoptLegacyAccountState(await openDatabase(), userId),
   pauseSync: pauseOperationalSync,
-  resumeSync: resumeOperationalSync,
+  resumeSync: sampleConnectivityAndResume,
   scheduleHealth: () => scheduleAutomaticDataHealth("COLD_START"),
 };
 
 let resuming: { generation: number; promise: Promise<void> } | null = null;
 let discovery: { generation: number; complete: boolean; failures: number } | null = null;
 let syncOnline = true;
+let connectivityRevision = 0;
 let syncActive = AppState.currentState === "active";
+
+function setConnectivity(online: boolean) {
+  connectivityRevision += 1;
+  syncOnline = online;
+  setOperationalSyncOnline(online);
+}
+
+async function sampleConnectivityAndResume() {
+  const generation = getAccountGeneration();
+  const revision = connectivityRevision;
+  const state = await Network.getNetworkStateAsync().catch(() => null);
+  if (generation !== getAccountGeneration()) return;
+  if (state && revision === connectivityRevision) setConnectivity(isOnline(state));
+  await resumeOperationalSync();
+}
 
 export async function bootstrapActivatedAccount(session: LocalSession | null) {
   // Reload the installed Account's cache independently of remote availability.
@@ -84,8 +101,7 @@ const ACTIVE_TRIP_READ_INTERVAL_MS = 45_000;
 const FOCUSED_DISCOVERY_INTERVAL_MS = 10_000;
 
 export function subscribeOperationalSyncLifecycle() {
-  let online: boolean | null = null;
-  let liveConnectivity = false;
+  const revision = connectivityRevision;
   let removed = false;
   let focusedDiscoveryTimer: ReturnType<typeof setInterval> | null = null;
   const canRefresh = () => !removed && syncActive && syncOnline && !syncPaused;
@@ -113,10 +129,12 @@ export function subscribeOperationalSyncLifecycle() {
   updateActiveTimer(syncActive);
   void Network.getNetworkStateAsync()
     .then((state) => {
-      if (liveConnectivity || removed) return;
-      online = isOnline(state);
-      syncOnline = online;
-      if (!online) scheduleOperationalReadRetry(null);
+      if (revision !== connectivityRevision || removed) return;
+      const next = isOnline(state);
+      const restored = next && !syncOnline;
+      setConnectivity(next);
+      if (!syncOnline) scheduleOperationalReadRetry(null);
+      if (restored) void resumeOperationalSync().catch(() => undefined);
     })
     .catch(() => undefined);
   const appState = AppState.addEventListener("change", (state) => {
@@ -127,15 +145,14 @@ export function subscribeOperationalSyncLifecycle() {
       scheduleOperationalReadRetry(null);
       return;
     }
-    void resumeOperationalSync().catch(() => undefined);
+    void (syncOnline ? resumeOperationalSync() : sampleConnectivityAndResume())
+      .catch(() => undefined);
     void scheduleAutomaticDataHealth("FOREGROUND").catch(() => undefined);
   });
   const network = Network.addNetworkStateListener((state) => {
-    liveConnectivity = true;
     const next = isOnline(state);
-    const restored = next && online === false;
-    online = next;
-    syncOnline = next;
+    const restored = next && !syncOnline;
+    setConnectivity(next);
     if (!next) scheduleOperationalReadRetry(null);
     if (restored) {
       void resumeOperationalSync().catch(() => undefined);
