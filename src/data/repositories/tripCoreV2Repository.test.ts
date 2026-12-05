@@ -4006,6 +4006,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
         revision: 1, recordedAt: expect.any(String), sha256: digest, byteCount: 16,
       },
     ],
+    acceptedDocumentIds: [document],
     canAddOriginal: true,
     pendingLink: false,
   });
@@ -4041,6 +4042,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 1,
     candidates: [],
+    acceptedDocumentIds: [document],
     canAddOriginal: false,
     pendingLink: true,
   });
@@ -4102,6 +4104,7 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   expect(await cold.repo.readItemDocumentLinkChoices(openedAgain, item)).toEqual({
     itemRevision: 2,
     candidates: [],
+    acceptedDocumentIds: [document],
     canAddOriginal: true,
     pendingLink: false,
   });

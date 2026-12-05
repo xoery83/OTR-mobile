@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   remove: vi.fn(),
   inspectMedia: vi.fn(),
+  list: vi.fn(),
+  original: vi.fn(),
 }));
 
 vi.mock("@/data/auth/authRepository", () => ({
@@ -29,6 +31,9 @@ vi.mock("@/data/repositories/tripCoreV2Repository", () => ({
 const sha = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 vi.mock("@/data/repositories/tripCoreSha256", () => ({ tripCoreSha256Hex: sha }));
 vi.mock("@/data/files/importOriginalFileStore", () => mocks);
+vi.mock("@/data/operations/defaultImportDocuments", () => ({
+  getDefaultImportDocumentsRepository: async () => mocks,
+}));
 
 vi.mock("@/native/capturePicker", () => ({ pickCaptureMaterial: mocks.pick }));
 vi.mock("@/native/captureFileLease", () => ({ pickLeasedCapturePhoto: mocks.pickPhoto }));
@@ -62,11 +67,13 @@ beforeEach(() => {
     itemRevision: 4,
     canAddOriginal: true,
     pendingLink: false,
+    acceptedDocumentIds: [retained.id, "missing"],
     candidates: [retained, { ...retained, id: "missing", sha256: "b".repeat(64) }],
   });
   mocks.hasImportOriginal.mockImplementation((_account, sha) => sha === retained.sha256);
   mocks.readImportOriginal.mockResolvedValue(new Uint8Array(16));
   mocks.inspectMedia.mockResolvedValue("image/heic");
+  mocks.list.mockResolvedValue([]);
 });
 
 it("offers only existing originals and verifies the selected file before the existing scoped command", async () => {
@@ -90,6 +97,46 @@ it("does not enqueue after loss of focus or original bytes", async () => {
   expect(mocks.enqueueItemDocumentLink).not.toHaveBeenCalled();
 });
 
+
+it("links an already saved private Trip original through the existing metadata and link path", async () => {
+  const isCurrent = () => true;
+  const bytes = new Uint8Array([37, 80, 68, 70]);
+  const sha256 = await sha(bytes);
+  const document = {
+    captureId: "source",
+    originalFilename: "Saved.pdf",
+    recordedAt: "2026-12-05T06:07:22.651Z",
+    declaredContentType: "application/pdf",
+    localAvailable: true,
+    sha256,
+    byteCount: bytes.length,
+  };
+  mocks.list.mockResolvedValueOnce([
+    document, { ...document, captureId: "copy" }, { ...document, captureId: "removed", sha256: "f".repeat(64) },
+  ]);
+  const duplicateId = localImportDocumentId(context.accountId, context.tripId, "f".repeat(64));
+  mocks.readItemDocumentLinkChoices.mockResolvedValueOnce({
+    ...(await mocks.readItemDocumentLinkChoices()),
+    acceptedDocumentIds: [retained.id, duplicateId],
+  });
+  mocks.original.mockResolvedValue({ document, bytes });
+  mocks.inspectMedia.mockResolvedValue("application/pdf");
+  const picker = (await readItemDocumentLinkPicker(context.tripId, "item", context.generation))!;
+  const id = localImportDocumentId(context.accountId, context.tripId, sha256);
+  expect(picker.candidates.map(candidate => candidate.id)).toEqual([retained.id, id]);
+  expect(mocks.list).toHaveBeenCalledExactlyOnceWith(context, "TRIP", { limit: 100, before: undefined });
+  await picker.save(picker.candidates[1], isCurrent);
+  expect(mocks.original).toHaveBeenCalledExactlyOnceWith(context, "TRIP", "source");
+  expect(mocks.retainImportOriginal).toHaveBeenCalledExactlyOnceWith(context.accountId, sha256, bytes);
+  expect(mocks.enqueueItemDocumentLink).toHaveBeenCalledExactlyOnceWith(
+    context, "item", id, { itemRevision: 4 }, isCurrent,
+    { title: "Saved.pdf", mediaType: "application/pdf", sha256, byteCount: bytes.length },
+  );
+  mocks.enqueueItemDocumentLink.mockClear();
+  mocks.original.mockResolvedValueOnce({ document: { ...document, sha256: "b".repeat(64) }, bytes });
+  await expect(picker.save(picker.candidates[1], isCurrent)).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+  expect(mocks.enqueueItemDocumentLink).not.toHaveBeenCalled();
+});
 
 const attachment = new TextEncoder().encode("\0\0\0\x18ftypheic\0\0\0\0mif1heic");
 function input(bytes: Uint8Array, sizeHint = bytes.length, temporaryUri = "file:///cache/DocumentPicker/selection") {

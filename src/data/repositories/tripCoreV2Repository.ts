@@ -1519,6 +1519,7 @@ export function createTripCoreV2Repository(
     return withAccountApplyGate(async () => {
       type Choices = {
         candidates: NonNullable<Awaited<ReturnType<typeof itemDocumentLinkStateWithinTransaction>>>["candidates"];
+        acceptedDocumentIds: string[];
         canAddOriginal: boolean;
         itemRevision: number;
         itemPredecessor?: string;
@@ -1534,6 +1535,7 @@ export function createTripCoreV2Repository(
         const base = await itemDocumentWriteBase(ctx, itemId, state);
         result = {
           candidates: base ? state.candidates : [],
+          acceptedDocumentIds: state.documents.map(({ id }) => String(id)),
           canAddOriginal: base !== null,
           itemRevision: base?.itemRevision ?? Number(state.item.semantic_revision),
           ...(base?.itemPredecessor ? { itemPredecessor: base.itemPredecessor } : {}),
