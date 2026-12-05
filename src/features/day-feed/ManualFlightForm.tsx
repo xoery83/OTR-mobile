@@ -18,7 +18,7 @@ import {
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SheetScrollView } from "@/components/SheetScrollView";
-import { HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
+import { HostedManualEditorBodySize, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -186,7 +186,7 @@ export function ManualFlightForm({
   };
   useLayoutEffect(() => {
     alive.current = true;
-    onDirtyChange(Boolean(initialSuggestion || (initialDate && !itemId)));
+    onDirtyChange(Boolean(initialSuggestion || (!hasCreation && initialDate && !itemId)));
     return () => {
       alive.current = false;
       lease.current = null;
@@ -620,12 +620,13 @@ export function ManualFlightForm({
     />
   );
   return (
-    <View style={styles.form}>
+    <View style={[styles.form, creationPage === "entry" && styles.entry]}>
       <AiDraftReferences suggestion={initialSuggestion} />
       {creationPage === "entry" ? creationOptions.map(({ page, title, hint, icon }) => (
         <UiFormRow
           key={page}
           variant="action"
+          compact
           label={title}
           value={hint}
           leading={<View style={styles.entryIcon}><AppIcon name={icon} color={colors.accent} /></View>}
@@ -1020,6 +1021,7 @@ export function ManualFlightEditor({
 }) {
   useUiLocale();
   const hostedIntent = useContext(HostedManualEditorIntent);
+  const measureBody = useContext(HostedManualEditorBodySize);
   const FormScroll = embedded && hostedIntent ? SheetScrollView : ScrollView;
   const styles = useThemedStyles(createStyles);
   const generation = useRef(getAccountGeneration());
@@ -1035,6 +1037,7 @@ export function ManualFlightEditor({
   const [page, setPage] = useState<CreationPage>("entry");
   const [hasDrafts, setHasDrafts] = useState(false);
   const isCreation = !itemId && !initialSuggestion;
+  const isEntry = isCreation && page === "entry";
   const hasInternalBack = isCreation && page !== "drafts" && (page !== "entry" || hasDrafts);
   const registerBack = useCallback((handler: () => void) => {
     flowBack.current = handler;
@@ -1096,7 +1099,7 @@ export function ManualFlightEditor({
       onClose={close}
       registerDismissHandler={registerDismissHandler}
     >
-      <SafeAreaProvider style={styles.body}>
+      <SafeAreaProvider style={[styles.body, isEntry && styles.entrySurface]}>
         <ManualEditorHeader
           category={isCreation ? "legacy" : "form"}
           onInternalBack={hasInternalBack ? () => flowBack.current?.() : undefined}
@@ -1121,8 +1124,9 @@ export function ManualFlightEditor({
         <FormScroll
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
-          style={styles.body}
+          automaticallyAdjustKeyboardInsets={!isEntry}
+          onContentSizeChange={isCreation ? measureBody : undefined}
+          style={[styles.body, isEntry && styles.entrySurface]}
           contentContainerStyle={styles.content}
         >
           <ManualFlightForm
@@ -1162,6 +1166,8 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
     form: { alignSelf: "center", width: "100%", maxWidth: 680, gap: visual.space.section },
+    entry: { gap: visual.space.heading },
+    entrySurface: { backgroundColor: colors.surface },
     entryIcon: { padding: visual.space.heading, borderRadius: visual.radius.card, backgroundColor: colors.accentSurface },
     methodActions: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading },
     summaryList: { gap: visual.space.heading },

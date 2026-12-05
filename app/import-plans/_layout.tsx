@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useNavigation, usePathname } from "expo-router";
+import { useGlobalSearchParams, useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SheetRouteLayout } from "@/components/SheetRouteLayout";
@@ -19,16 +19,19 @@ export const unstable_settings = { initialRouteName: "index" };
 export default function ImportSheetLayout() {
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();
   const pathname = usePathname();
+  const { family, detail } = useGlobalSearchParams<{ family?: string; detail?: string }>();
   const colors = useUiTheme();
   const historyPage = Boolean(jobId) && (pathname === "/import-plans" || pathname === "/import-plans/composer");
   const batchPage = pathname === "/import-plans/review" || pathname === "/import-plans/updates";
-  const immersive = Boolean(jobId) || batchPage || pathname === "/import-plans/quick-add-edit"
+  const editingItinerary = pathname === "/import-plans/quick-add-edit";
+  const creatingFlight = editingItinerary && family === "P2" && detail !== "1";
+  const immersive = !creatingFlight && (Boolean(jobId) || batchPage || editingItinerary
     || pathname === "/import-plans/quick-add-airport" || pathname === "/import-plans/quick-add-calendar-range"
-    || pathname === "/import-plans/quick-add-place";
-  return <HostedImportRoutes immersive={immersive} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
+    || pathname === "/import-plans/quick-add-place");
+  return <HostedImportRoutes immersive={immersive} fitToContent={creatingFlight} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
 }
 
-function HostedImportRoutes({ immersive, safeAreaBackgroundColor }: { immersive: boolean; safeAreaBackgroundColor?: string }) {
+function HostedImportRoutes({ immersive, fitToContent, safeAreaBackgroundColor }: { immersive: boolean; fitToContent: boolean; safeAreaBackgroundColor?: string }) {
   const navigation = useNavigation("/");
   const route = useRoute();
   const [airport] = useState(createFlightAirportHandoff);
@@ -76,7 +79,7 @@ function HostedImportRoutes({ immersive, safeAreaBackgroundColor }: { immersive:
                 <FormScanSourceHandoffContext.Provider value={scanSource}>
                   <TransportTypeHandoffContext.Provider value={transportType}>
                     <ImportReviewDraftContext.Provider value={reviewDrafts}>
-                      <SheetRouteLayout immersive={immersive} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
+                      <SheetRouteLayout immersive={immersive} fitToContent={fitToContent} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
                     </ImportReviewDraftContext.Provider>
                   </TransportTypeHandoffContext.Provider>
                 </FormScanSourceHandoffContext.Provider>

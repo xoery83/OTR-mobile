@@ -640,3 +640,14 @@ it("organizes independent drafts and retries the original failed Flight only", a
   expect(repo.saveJourney).not.toHaveBeenCalled();
   expect(props.onSaved).toHaveBeenCalledExactlyOnceWith(first.itemId);
 });
+
+
+it("dismisses the untouched creation chooser even when Day prefilled the date", () => {
+  editorMode = true;
+  props.initialDate = "2027-02-08";
+  render();
+  expect(node("manualFlight.find")).toMatchObject({ compact: true });
+  state.presentationClose!();
+  expect(state.alert).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledOnce();
+});

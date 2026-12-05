@@ -2,6 +2,7 @@ import { createContext, useContext, type ComponentProps, type ReactNode } from "
 import { SheetHeader } from "@/components/SheetHeader";
 
 export type ManualEditorHeaderProps = ComponentProps<typeof SheetHeader> & { onInternalBack?: () => void };
+export const HostedManualEditorBodySize = createContext<((width: number, height: number) => void) | undefined>(undefined);
 export const HostedManualEditorIntent = createContext<(() => boolean) | null>(null);
 export const HostedManualEditorContext = createContext<((props: ManualEditorHeaderProps) => ReactNode) | null>(null);
 
