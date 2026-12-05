@@ -1,3 +1,5 @@
+import { formScanSourceOptions, type FormScanSource } from "./formScanSourceHandoff";
+import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Linking, View } from "react-native";
@@ -14,7 +16,7 @@ import {
   type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
 import { UiButton, UiText } from "@/ui/controls";
-import { UiTextInput } from "@/ui/forms";
+import { UiFormRow, UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import {
@@ -81,6 +83,10 @@ type AiFormActionProps<T extends object> = {
   touched(): ReadonlySet<string>;
   flight?: { flightNumber: string; departureDate: string };
   untouchedTransportDefault?: boolean;
+  dedicatedFlightImport?: boolean;
+  onMaterialChange?(): void;
+  onAdviceUsed?(): void;
+  presenting?: boolean;
   additional?(suggestions: FormSuggestion[]): void;
 };
 
@@ -102,13 +108,19 @@ function AiFormDraftAction<T extends object>({
   flight,
   untouchedTransportDefault,
   additional,
+  dedicatedFlightImport = false,
+  onMaterialChange,
+  onAdviceUsed,
+  presenting = true,
 }: AiFormActionProps<T>) {
   useUiLocale();
   const [formId] = useState(createUuid);
   const [text, setText] = useState("");
   const [original, setOriginal] = useState<ManualFormOriginal>();
   const [page, setPage] = useState("");
-  const [activity, setActivity] = useState<"ANALYZE" | "PICK">();
+  const [activity, setActivity] = useState<"ANALYZE" | "PICK" | "PREVIEW">();
+  const visible = useRef(presenting);
+  useLayoutEffect(() => { visible.current = presenting; }, [presenting]);
   const working = activity !== undefined;
   const [failure, setFailure] = useState<number>();
   const [advice, setAdvice] = useState<AiAdvice>();
@@ -179,6 +191,7 @@ function AiFormDraftAction<T extends object>({
       additional?.(response.objects.filter((_, i) => i !== index).map(suggest));
     }
     setUsed(true);
+    onAdviceUsed?.();
     const after = fields();
     if (after && plan.conflicts.length)
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
@@ -278,6 +291,7 @@ function AiFormDraftAction<T extends object>({
   };
   const editInput = (change: () => void) => {
     change();
+    onMaterialChange?.();
     setAdvice(undefined);
     setMeteredStatus(undefined);
     retainedAnalysis.current = undefined;
@@ -287,19 +301,34 @@ function AiFormDraftAction<T extends object>({
     setFailure(undefined);
     setReferences([]);
   };
-  const pick = async () => {
-    if (disabled || working || request.current || !current()) return;
+  const pick = async (source: FormScanSource = "files") => {
+    if (disabled || working || checkingStatus || request.current || !current()) return;
     setActivity("PICK");
     try {
       const { pickAiFormOriginal } = await import("@/native/aiFormMaterial");
-      const file = await pickAiFormOriginal();
+      const file = dedicatedFlightImport
+        ? await pickAiFormOriginal(source, () => current() && visible.current)
+        : await pickAiFormOriginal();
       if (file && current())
         editInput(() => {
           setOriginal(file);
           setPage("");
         });
+    } catch (error) {
+      if (current())
+        setFailure(error instanceof Error && error.message === "CAPTURE_CAMERA_PERMISSION_DENIED" ? 403 : 422);
+    } finally {
+      if (current()) setActivity(undefined);
+    }
+  };
+  const preview = async () => {
+    if (!original || working || !current()) return;
+    setActivity("PREVIEW");
+    try {
+      const { previewAiFormOriginal } = await import("@/native/aiFormMaterial");
+      await previewAiFormOriginal(original, () => current() && visible.current);
     } catch {
-      if (current()) setFailure(422);
+      if (current()) setFailure(404);
     } finally {
       if (current()) setActivity(undefined);
     }
@@ -314,7 +343,7 @@ function AiFormDraftAction<T extends object>({
       trigger: "USER_CLICK",
       ...flight,
     }).success;
-  if (!flight && !expanded)
+  if (!flight && !expanded && !dedicatedFlightImport)
     return (
       <UiButton
         label={t("aiForm.open")}
@@ -324,31 +353,41 @@ function AiFormDraftAction<T extends object>({
       />
     );
   return (
-    <View>
+    <View style={dedicatedFlightImport ? { gap: visual.space.heading } : undefined}>
       {!flight && (
         <>
           <UiTextInput
             value={text}
-            placeholder={t("aiForm.text")}
-            accessibilityLabel={t("aiForm.text")}
-            editable={!disabled && !working}
+            placeholder={t(dedicatedFlightImport ? "manualFlight.pasteText" : "aiForm.text")}
+            accessibilityLabel={t(dedicatedFlightImport ? "manualFlight.pasteText" : "aiForm.text")}
+            editable={!disabled && !working && !(dedicatedFlightImport && checkingStatus)}
             multiline
             maxLength={32768}
             onChangeText={(value) => editInput(() => setText(value))}
           />
-          <UiButton
-            variant="secondary"
-            label={t("aiForm.chooseFile")}
-            disabled={disabled || working}
-            onPress={() => void pick()}
-          />
+          {dedicatedFlightImport ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading }}>
+              {formScanSourceOptions.map(([source, label]) => (
+                <UiButton key={source} variant="secondary" label={t(label)} disabled={disabled || working || checkingStatus} onPress={() => void pick(source)} />
+              ))}
+            </View>
+          ) : (
+            <UiButton
+              variant="secondary"
+              label={t("aiForm.chooseFile")}
+              disabled={disabled || working}
+              onPress={() => void pick()}
+            />
+          )}
           {original && (
             <>
-              <UiText>{original.title}</UiText>
+              {dedicatedFlightImport ? (
+                <UiFormRow variant="action" compact label={original.title} value={t("manualFlight.previewMaterial")} onPress={() => void preview()} disabled={working} />
+              ) : <UiText>{original.title}</UiText>}
               <UiButton
                 variant="text"
                 label={t("aiForm.removeFile")}
-                disabled={disabled || working}
+                disabled={disabled || working || (dedicatedFlightImport && checkingStatus)}
                 onPress={() => editInput(() => setOriginal(undefined))}
               />
             </>
@@ -360,23 +399,23 @@ function AiFormDraftAction<T extends object>({
               accessibilityLabel={t("aiForm.pdfPage")}
               keyboardType="numbers-and-punctuation"
               maxLength={35}
-              editable={!disabled && !working}
+              editable={!disabled && !working && !(dedicatedFlightImport && checkingStatus)}
               onChangeText={(value) => editInput(() => setPage(value))}
             />
           )}
         </>
       )}
-      <UiButton
-        variant="secondary"
+      {!dedicatedFlightImport || !advice?.objects.length ? <UiButton
+        variant={dedicatedFlightImport ? "primary" : "secondary"}
         label={t(
           working ? "aiForm.working" : flight ? "aiForm.searchFlight"
-            : checkingStatus ? "capture.ai.check" : "aiForm.analyze",
+            : checkingStatus ? "capture.ai.check" : dedicatedFlightImport ? "manualFlight.extract" : "aiForm.analyze",
         )}
         disabled={
           disabled || working || !flightValid || (!flight && !original && !text.trim())
         }
         onPress={() => void analyze()}
-      />
+      /> : null}
       {activity === "ANALYZE" && (
         <UiButton
           variant="text"
@@ -391,7 +430,7 @@ function AiFormDraftAction<T extends object>({
       {meteredStatus && (
         <UiText accessibilityRole="alert">
           {t(meteredStatus === "PROCESSING" ? "aiForm.processing"
-            : meteredStatus === "OUTCOME_UNKNOWN" ? "aiForm.outcomeUnknown" : "aiForm.unavailable")}
+            : meteredStatus === "OUTCOME_UNKNOWN" ? "aiForm.outcomeUnknown" : dedicatedFlightImport ? "manualFlight.extractUnavailable" : "aiForm.unavailable")}
         </UiText>
       )}
       {failure !== undefined && (
@@ -401,7 +440,11 @@ function AiFormDraftAction<T extends object>({
               ? "aiForm.stale"
               : failure === 422
                 ? "aiForm.materialError"
-                : "aiForm.failed",
+                : failure === 403 && dedicatedFlightImport
+                  ? "manualFlight.cameraPermission"
+                  : failure === 404 && dedicatedFlightImport
+                    ? "manualFlight.previewUnavailable"
+                    : "aiForm.failed",
           )}
         </UiText>
       )}

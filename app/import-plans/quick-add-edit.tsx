@@ -265,8 +265,9 @@ function HostedQuickAddEditor() {
       <HostedManualEditorContext.Provider value={props => (
         <HostedHeader
           {...props}
-          onLeft={back}
-          root={standalone}
+          onLeft={props.onInternalBack ?? back}
+          root={standalone && !props.onInternalBack}
+          internal={Boolean(props.onInternalBack)}
           leftDisabled={props.leftDisabled && !savedId.current}
           rightDisabled={props.rightDisabled || Boolean(savedId.current)}
         />
@@ -327,7 +328,7 @@ function HostedQuickAddEditor() {
   );
 }
 
-function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root }: ManualEditorHeaderProps & { root: boolean }) {
+function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root, internal }: ManualEditorHeaderProps & { root: boolean; internal: boolean }) {
   const { reportContentHeight, reportHeaderHeight } = useSheetRouteLayout();
   const measure = useSheetContentSize(reportContentHeight, reportHeaderHeight);
   const { height } = useWindowDimensions();
@@ -337,6 +338,7 @@ function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightD
       <SheetNavigationHeader
         title={title}
         level={root ? "root" : "child"}
+        nativeBackGesture={!internal}
         onLeadingAction={onLeft}
         leadingDisabled={leftDisabled}
         action={onRight && rightLabel ? { label: rightLabel, onPress: onRight, disabled: rightDisabled } : undefined}

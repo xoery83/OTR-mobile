@@ -125,7 +125,7 @@ const fixture = (
       additional: actions.additional,
     });
     if (mountedKey !== action.key) {
-      runtime.effects.forEach(clean => clean());
+      runtime.effects.forEach(clean => clean?.());
       runtime.state = [];
       runtime.refs = [];
       runtime.effects = [];

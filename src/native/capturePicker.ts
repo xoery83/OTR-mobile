@@ -68,7 +68,8 @@ export const pickCaptureMaterial = async (
   // System Photos picker needs no broad library permission for image selection.
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
-    allowsMultipleSelection: true,
+    allowsMultipleSelection: !singleFile,
+    ...(singleFile ? { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible } : {}),
     orderedSelection: true,
     quality: 1,
     base64: false,

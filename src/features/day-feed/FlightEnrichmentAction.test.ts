@@ -98,7 +98,7 @@ const apply = vi.fn();
 const flush = async () => {
   for (let i = 0; i < 16; i++) await Promise.resolve();
 };
-function render() {
+function render(extras: Partial<Parameters<typeof FlightEnrichmentAction>[0]> = {}) {
   state.cursor = 0;
   state.refCursor = 0;
   state.effectCursor = 0;
@@ -110,6 +110,7 @@ function render() {
       editing,
       disabled: false,
       onApply: apply,
+      ...extras,
     }),
   );
   for (const effect of state.effects.splice(0)) state.cleanup.push(effect());
@@ -774,4 +775,29 @@ it("requalifies a mounted unattempted draft after account generation changes", a
   await flush();
   expect(state.find).toHaveBeenCalledTimes(1);
   expect(state.factory).toHaveBeenCalledTimes(2);
+});
+
+
+it("moves a dedicated lookup to the editor only with safely mapped results", async () => {
+  const onReliableResult = vi.fn();
+  const extras = { dedicated: true, onReliableResult };
+  state.find.mockImplementation(async (request) => result(request, [{
+    field: "departureLocalTime", value: "12:00", eligibility: "ADOPT", referenceOnly: false,
+  }]));
+  render(extras);
+  await flush();
+  render(extras);
+  state.nodes[0].onPress();
+  await flush();
+  expect(onReliableResult).toHaveBeenCalledExactlyOnceWith({ departureTime: "12:00" });
+  expect(apply).not.toHaveBeenCalled();
+  expect(render(extras)).toContain("flightLookup.source");
+});
+
+it("keeps the dedicated Find action visible when the capability is offline", async () => {
+  state.online = false;
+  expect(render({ dedicated: true })).toContain("manualFlight.queryOffline");
+  expect(state.nodes[0]).toMatchObject({ label: "manualFlight.findAction", disabled: true });
+  await flush();
+  expect(state.find).not.toHaveBeenCalled();
 });

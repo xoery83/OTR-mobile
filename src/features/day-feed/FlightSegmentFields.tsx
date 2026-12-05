@@ -146,6 +146,8 @@ export function FlightSegmentFields({
   participantOptions,
   initialNavigationDate,
   lookupAction,
+  lookupOnly = false,
+  participantsLast = false,
   onPickerChange,
   onChange,
 }: {
@@ -156,6 +158,8 @@ export function FlightSegmentFields({
   participantOptions: readonly ManualParticipantOption[];
   initialNavigationDate?: string | null;
   lookupAction?: ReactNode;
+  lookupOnly?: boolean;
+  participantsLast?: boolean;
   onChange(changes: Partial<FlightSegmentDraft>): void;
   onPickerChange(field: string, open: boolean): void;
 }) {
@@ -211,6 +215,15 @@ export function FlightSegmentFields({
       />
     </View>
   );
+  const participants = (
+    <PlanParticipantsField
+      compact
+      value={value.participation}
+      options={participantOptions}
+      disabled={disabled}
+      onChange={(participation) => onChange({ participation })}
+    />
+  );
   return (
     <View style={styles.fields}>
       {text("flightNumberLiteral", t("manualFlight.number"), true)}
@@ -223,15 +236,9 @@ export function FlightSegmentFields({
         disabled={disabled}
         onChange={(departureDate) => changeDeparture(departureDate)}
       />
-      <PlanParticipantsField
-        compact
-        value={value.participation}
-        options={participantOptions}
-        disabled={disabled}
-        onChange={(participation) => onChange({ participation })}
-      />
+      {!lookupOnly && !participantsLast ? participants : null}
       {lookupAction}
-      {full ? (
+      {!lookupOnly && full ? (
         <>
           <FlightAirportField
             label={t("manualFlight.originAirport")}
@@ -325,6 +332,7 @@ export function FlightSegmentFields({
           </View>
         </>
       ) : null}
+      {!lookupOnly && participantsLast ? participants : null}
     </View>
   );
 }
