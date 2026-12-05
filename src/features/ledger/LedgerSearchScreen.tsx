@@ -430,7 +430,7 @@ export function LedgerSearchScreen() {
           </Text>
           <Text maxFontSizeMultiplier={2} numberOfLines={2} style={styles.meta}>
             {categoryLabel(item.category)} · {formatLedgerDate(item.occurredAt)}
-            {group ? t("search.payerPaid", { name: item.payerName }) : ""}
+            {group && (!linkMode || item.payerName.trim()) ? t("search.payerPaid", { name: item.payerName }) : ""}
           </Text>
           {group ? (
             <Text maxFontSizeMultiplier={2} style={styles.meta}>
@@ -487,6 +487,16 @@ export function LedgerSearchScreen() {
           headerTitle: t(linkMode ? "fidelity.linkExpense" : "search.search"),
         }}
       />
+      {linkMode ? (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            accessibilityLabel={t("common.back")}
+            icon="chevron.left"
+            disabled={linking}
+            onPress={() => router.back()}
+          />
+        </Stack.Toolbar>
+      ) : null}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           accessibilityLabel={t("search.filterAction", {
