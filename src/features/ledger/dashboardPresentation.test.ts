@@ -173,6 +173,35 @@ describe("Ledger dashboard presentation", () => {
     ]);
   });
 
+  it("keeps eligible undated and partial-date Journeys selectable and searchable", () => {
+    const journey = {
+      journeyId: "undated",
+      title: "Nelson",
+      hasActor: true,
+      memberCount: 1,
+      settlementCurrency: "NZD",
+      settlementScale: 2,
+      startDate: null,
+      endDate: null,
+    };
+    const journeys = [
+      journey,
+      { ...journey, journeyId: "partial", title: "Auckland", startDate: "2026-09-01" },
+      { ...journey, journeyId: "other-account", title: "Nelson", hasActor: false },
+    ];
+    expect(journeyPickerSections(journeys, "2026-09-16", null)).toMatchObject([
+      {
+        title: "Undated",
+        data: [
+          { journeyId: "partial", status: "UNDATED" },
+          { journeyId: "undated", status: "UNDATED" },
+        ],
+      },
+    ]);
+    expect(journeyPickerSections(journeys, "2026-09-16", "undated", "Nelson")[0].data)
+      .toMatchObject([{ journeyId: "undated" }]);
+  });
+
   it("uses the signed settlement position without implying a new calculation", () => {
     expect(settlementPositionLabel(-1)).toBe("You owe");
     expect(settlementPositionLabel(1)).toBe("You are owed");
