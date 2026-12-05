@@ -90,6 +90,7 @@ function repository(): LedgerExpenseRepository {
     completeEconomicDate: vi.fn(),
     listExpensesForJourney: vi.fn(),
     getExpense: vi.fn(async () => expense),
+    getVisibleExpense: vi.fn(async () => null),
     listPreviousValuations: vi.fn(async () => []),
     tombstoneExpense: vi.fn(),
     restoreExpense: vi.fn(),
@@ -497,6 +498,7 @@ describe("typed Expense receipt-first recovery", () => {
   it("queries the original bound key before any retry and applies its exact accepted receipt", async () => {
     const { repo, transport } = setup();
     await createLedgerExpenseSyncWorker(repo, transport).push(bound);
+    expect(repo.getVisibleExpense).not.toHaveBeenCalled();
     expect(transport.readTypedOperation).toHaveBeenCalledExactlyOnceWith({
       scope: expect.objectContaining({ accountId: operation.ownerUserId, tripId: expense.journeyId }),
       idempotencyKey: operation.idempotencyKey,
