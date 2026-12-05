@@ -1294,23 +1294,25 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     ]);
   };
 
-  if (accessRevoked)
-    return (
-      <View style={styles.center}>
-        <Text style={styles.error}>{t("entry.contextUnavailable")}</Text>
-      </View>
-    );
-  if (loading)
+  if (loading && !accessRevoked)
     return (
       <View style={styles.center}>
         <ActivityIndicator accessibilityLabel={t("ui.loadingExpenseForm")} />
       </View>
     );
-  if (!draft || !context)
+  if (accessRevoked || !draft || !context)
     return (
       <View style={styles.center}>
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            accessibilityLabel={t("common.close")}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+          >
+            {t("common.close")}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
         <Text style={styles.error}>
-          {error ? systemMessage(error) : t("ui.expenseIsUnavailable")}
+          {accessRevoked ? t("entry.contextUnavailable") : error ? systemMessage(error) : t("ui.expenseIsUnavailable")}
         </Text>
       </View>
     );
