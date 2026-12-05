@@ -413,6 +413,12 @@ it("keeps exact same-scope queue predecessors while a dependent operation is ret
     insert.run("parent", "parent", "actor", "COMPLETED", null);
     insert.run("middle", "middle", "actor", "COMPLETED", "parent");
     insert.run("child", "child", "actor", "DEPENDENCY_BLOCKED", "middle");
+    insert.run("second", "second", "actor", "COMPLETED", null);
+    sqlite.prepare(
+      `INSERT INTO trip_core_pending_intents(account_id,trip_id,operation_id,intent_version,
+        canonical_intent_text,intent_sha256,base_vector,queue_operation_id,created_at,state,item_dependency_operation_id)
+       VALUES('actor','trip','child',2,'{}','digest','[]','child','2026-01-01','BLOCKED','second')`,
+    ).run();
     insert.run("old", "old", "actor", "COMPLETED", null);
     insert.run("foreign", "foreign", "another", "DEPENDENCY_BLOCKED", "old");
     const result = await cleanupReconstructibleLedgerData(
@@ -430,6 +436,7 @@ it("keeps exact same-scope queue predecessors while a dependent operation is ret
       { id: "foreign" },
       { id: "middle" },
       { id: "parent" },
+      { id: "second" },
     ]);
   } finally {
     sqlite.close();

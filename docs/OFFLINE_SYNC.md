@@ -190,6 +190,14 @@ Dependent operations persist `dependency_operation_id` and remain
 `DEPENDENCY_BLOCKED` until the causal parent completes. They make no network request and
 consume no error attempt. Completion wakes them durably, including after process death.
 
+A manual item attachment uses the existing pending Item projection to bind its
+expected semantic revision to the exact predecessor. When the file also needs a
+metadata create, SQLite retains that metadata dependency and the Item operation
+on the same link intent. The shared queue requires both scoped original receipts
+and keeps both predecessors during cleanup. The existing accepted graph and
+server CAS still authorize the link. Previously attempted links continue through
+their original receipt recovery.
+
 ## Read-only Data Health Scan
 
 Phase B adds one account-scoped `DataHealthCoordinator`. A manual Settings check builds a

@@ -27,7 +27,7 @@ import {
   createSyncOperationRepository,
   type SyncOperation,
 } from "../sync/syncOperationRepository";
-import { coreClosedCapabilities, type CoreCapabilities } from "../../domain/trip/tripCoreV2Commands";
+import { coreClosedCapabilities, validateCoreCommand, type CoreCapabilities, type CoreCommand } from "../../domain/trip/tripCoreV2Commands";
 import { ApiClientError } from "../api/client";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -4111,6 +4111,138 @@ it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("queues one selected private Trip 
   await expect(cold.repo.enqueueItemDocumentLink(openedAgain, item, document, opened, isCurrent))
     .rejects.toThrow("Account changed");
 });
+
+it.each(["EXISTING", "NEW"] as const)(
+  "queues a %s attachment behind a pending Item edit and preserves both original proofs after reopen",
+  async (source) => {
+    const folder = mkdtempSync(join(tmpdir(), "otr-core-item-attachment-"));
+    folders.push(folder);
+    const path = join(folder, "core.db");
+    const f = fixture(path);
+    const ctx = await f.repo.captureContext(trip);
+    const original = {
+      title: "Offline link.pdf",
+      mediaType: "application/pdf",
+      sha256: "c".repeat(64),
+      byteCount: 666,
+    };
+    const doc = localImportDocumentId(account, trip, original.sha256);
+    const metadata = validateCoreCommand({
+      ...sparse(), operationId: randomUUID(), command: "CREATE_DOCUMENT_METADATA",
+      target: { kind: "DOCUMENT", id: doc },
+      baseVector: [{ kind: "DOCUMENT", id: doc, revision: null }],
+      payload: {
+        title: original.title, media_type: original.mediaType,
+        sha256: original.sha256, byte_size: original.byteCount,
+      },
+    });
+    const stay = {
+      ...sparse(), command: "CREATE_ITEM",
+      payload: {
+        family: "P3", core: { title: "Stay" },
+        schedule: { start: coreDateBoundary("2026-12-14"), end: coreDateBoundary("2026-12-15") },
+        ...coreDefaults("member"),
+      },
+    };
+    let graph = applyCoreCommand(emptyCoreGraph(), stay, actor, stamp).graph;
+    if (source === "EXISTING") graph = applyCoreCommand(graph, metadata, actor, stamp).graph;
+    const bundle = await collection(true, graph, true);
+    await f.repo.install(await f.repo.beginRefresh(ctx, 1), bundle.manifest, bundle.pages);
+    const edit = validateCoreCommand({
+      ...sparse(), operationId: randomUUID(), command: "SET_ITEM_TEXT",
+      baseVector: [{ kind: "ITEM", id: item, revision: 1 }],
+      payload: { title: "Pending item edit" },
+    });
+    await f.repo.enqueue(ctx, edit);
+    const picker = await f.repo.readItemDocumentLinkChoices(ctx, item);
+    expect(picker).toMatchObject({
+      itemRevision: 2, itemPredecessor: edit.operationId, canAddOriginal: true,
+    });
+    expect(picker?.candidates.map(({ id }) => id)).toEqual(source === "EXISTING" ? [doc] : []);
+    const expected = {
+      itemRevision: 2, itemPredecessor: edit.operationId,
+      ...(source === "EXISTING" ? { documentRevision: 1 } : {}),
+    };
+    await expect(f.repo.enqueueItemDocumentLink(ctx, item, doc, {
+      ...expected, itemPredecessor: randomUUID(),
+    }, () => true, source === "NEW" ? original : undefined)).rejects.toThrow("CORE_DOCUMENT_LINK_UNAVAILABLE");
+    const saved = await f.repo.enqueueItemDocumentLink(ctx, item, doc, expected, () => true,
+      source === "NEW" ? original : undefined);
+    expect((await f.repo.readItemDocumentPresentation(ctx, item)).pending).toEqual([
+      expect.objectContaining({ id: doc }),
+    ]);
+    f.sql.close();
+
+    const cold = fixture(path, false);
+    const reopened = await cold.repo.captureContext(trip);
+    const pending = await cold.repo.pending(reopened);
+    const link = pending.find(({ command }) => command.operationId === saved.operationId)!;
+    const docCreate = pending.find(({ command }) => command.command === "CREATE_DOCUMENT_METADATA");
+    const predecessor = docCreate?.command.operationId ?? edit.operationId;
+    expect(link.dependency_operation_id).toBe(predecessor);
+    expect(cold.sql.prepare(
+      "SELECT item_dependency_operation_id FROM trip_core_pending_intents WHERE operation_id=?",
+    ).get(saved.operationId)?.item_dependency_operation_id).toBe(source === "NEW" ? edit.operationId : null);
+    expect((await cold.repo.readItemDocumentPresentation(reopened, item)).pending).toEqual([
+      expect.objectContaining({ id: doc }),
+    ]);
+    const accepted = () => cold.repo.hasAcceptedQueueDependency(reopened, link.command, predecessor);
+    expect(await accepted()).toBe(false);
+
+    async function applyOriginal(command: CoreCommand) {
+      const receipt = await executeCoreCommandV2({
+        withLockedCommand: async (_scope, work) => work({
+          actor, readReceipt: async () => null, canReadReceipt: async () => true,
+          hasLegacyOperation: async () => false,
+          enabledCommands: async () => [command.command],
+          readLockedGraph: async () => graph,
+          verifyAdmission: async () => {},
+          lifecycleGraphHash: async () => undefined,
+          async commit(mutation) {
+            if (mutation) graph = mutation.graph;
+            return randomUUID();
+          },
+        }),
+      }, account, trip, command, hash, () => stamp);
+      if (receipt.projection !== "FULL") throw Error("expected full receipt");
+      expect(receipt.receipt.outcome).toBe("APPLIED");
+      await cold.repo.applyReceipt(reopened, receipt.receipt);
+      cold.sql.prepare("UPDATE sync_operations SET status='COMPLETED' WHERE id=?").run(command.operationId);
+    }
+    if (source === "NEW") {
+      expect(docCreate).toBeDefined();
+      await applyOriginal(docCreate!.command);
+      expect(await accepted()).toBe(false);
+      await cold.repo.resume(reopened, saved.operationId);
+      expect(cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(saved.operationId)?.status)
+        .toBe("DEPENDENCY_BLOCKED");
+    }
+    // Another device can advance the accepted Item revision without applying this original edit.
+    const peerGraph = applyCoreCommand(graph, {
+      ...edit, operationId: randomUUID(), payload: { title: "Peer item edit" },
+    }, actor, stamp).graph;
+    const peer = await collection(true, peerGraph, true, {
+      epoch: bundle.manifest.epoch, revision: 2, accessRevision: 1, generatedAt: stamp,
+    });
+    await cold.repo.install(await cold.repo.beginRefresh(reopened, 1), peer.manifest, peer.pages);
+    expect(await accepted()).toBe(false);
+    await cold.repo.resume(reopened, saved.operationId);
+    expect(cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(saved.operationId)?.status)
+      .toBe("DEPENDENCY_BLOCKED");
+
+    await applyOriginal(edit);
+    if (source === "NEW") {
+      const patch = cold.sql.prepare("UPDATE sync_operations SET entity_id=? WHERE id=?");
+      patch.run(randomUUID(), predecessor);
+      expect(await accepted()).toBe(false);
+      patch.run(doc, predecessor);
+    }
+    expect(await accepted()).toBe(true);
+    await cold.repo.resume(reopened, saved.operationId);
+    expect(cold.sql.prepare("SELECT status FROM sync_operations WHERE id=?").get(saved.operationId)?.status)
+      .toBe("PENDING");
+  },
+);
 
 it("queues new original metadata and the exact dependent attachment atomically across a lost receipt and restart", async () => {
   const folder = mkdtempSync(join(tmpdir(), "otr-core-new-original-"));
