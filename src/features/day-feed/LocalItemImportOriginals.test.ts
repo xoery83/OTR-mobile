@@ -176,3 +176,24 @@ it("invalidates an in-flight preview when the attachment read revision changes",
   expect(attachment()).toBeDefined();
   refreshed();
 });
+
+it("loads a newly retained attachment when the detail regains focus after the picker", async () => {
+  harness.hooks = [];
+  harness.metadata.mockReset().mockResolvedValueOnce([]).mockResolvedValue([
+    { ...document, localAvailable: true },
+  ]);
+  harness.actions.mockResolvedValue(null);
+  const section = {};
+  const rows = () => render(section).filter(node => node.type === ImmersiveSectionRow);
+  rows();
+  const cleanup = harness.focus.map(effect => effect());
+  await vi.waitFor(() => expect(harness.metadata).toHaveBeenCalledOnce());
+  cleanup.forEach(stop => stop());
+
+  rows();
+  // The navigation listeners can be re-registered independently.
+  harness.focus.slice().reverse().forEach(effect => effect());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  rows()[0].props.onPress?.();
+  await vi.waitFor(() => expect(harness.preview).toHaveBeenCalledOnce());
+});
