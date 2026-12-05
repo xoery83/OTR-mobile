@@ -51,18 +51,18 @@ it("fits New Flight to its content and keeps existing item edits immersive", () 
   route.pathname = "/import-plans/quick-add-edit";
   route.family = "P2";
   expect(ImportSheetLayout().props).toMatchObject({
-    immersive: false, fitToContent: true, dismissOnBackdrop: false,
+    immersive: false, fitToContent: true, editorOpen: true,
   });
   route.detail = "1";
   expect(ImportSheetLayout().props).toMatchObject({
-    immersive: true, fitToContent: false, dismissOnBackdrop: false,
+    immersive: true, fitToContent: false, editorOpen: true,
   });
 });
 
-it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("does not dismiss the %s editor from a backdrop tap", (family) => {
+it.each(["P1", "P2", "P3", "P4", "P5", "P6"])("marks the %s editor for dedicated dismissal controls", (family) => {
   route.pathname = "/import-plans/quick-add-edit";
   route.family = family;
-  expect(ImportSheetLayout().props.dismissOnBackdrop).toBe(false);
+  expect(ImportSheetLayout().props.editorOpen).toBe(true);
   route.pathname = "/import-plans/quick-add-itinerary";
-  expect(ImportSheetLayout().props.dismissOnBackdrop).toBe(true);
+  expect(ImportSheetLayout().props.editorOpen).toBe(false);
 });

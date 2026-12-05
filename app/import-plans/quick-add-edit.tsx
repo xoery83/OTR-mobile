@@ -275,7 +275,6 @@ function HostedQuickAddEditor() {
           {...props}
           onLeft={props.onInternalBack ?? (adaptiveFlight ? requestClose : back)}
           root={(standalone || adaptiveFlight) && !props.onInternalBack}
-          internal={Boolean(props.onInternalBack)}
           leftDisabled={props.leftDisabled && !savedId.current}
           rightDisabled={props.rightDisabled || Boolean(savedId.current)}
         />
@@ -337,13 +336,13 @@ function HostedQuickAddEditor() {
   );
 }
 
-function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root, internal }: ManualEditorHeaderProps & { root: boolean; internal: boolean }) {
+function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root }: ManualEditorHeaderProps & { root: boolean }) {
   return (
     <>
       <SheetNavigationHeader
         title={title}
         level={root ? "root" : "child"}
-        nativeBackGesture={!internal}
+        nativeBackGesture={false}
         onLeadingAction={onLeft}
         leadingDisabled={leftDisabled}
         action={onRight && rightLabel ? { label: rightLabel, onPress: onRight, disabled: rightDisabled } : undefined}

@@ -123,3 +123,17 @@ it("claims a short body only after a single, dominant downward move", () => {
   events.onPanResponderRelease(null, { dx: 0, dy: 0 });
   expect(drag.release).toHaveBeenLastCalledWith(true);
 });
+
+
+it("keeps a full-height editor open until the caption drag passes its visible-travel threshold", () => {
+  const drag = dragFixture();
+  const events = createSheetDrag(drag, "touch", 218) as unknown as {
+    onPanResponderGrant(): void;
+    onPanResponderRelease(event: unknown, gesture: unknown): void;
+  };
+  for (const dy of [70, 142, 217, 218]) {
+    events.onPanResponderGrant();
+    events.onPanResponderRelease(null, { dx: 4, dy });
+  }
+  expect(drag.release.mock.calls).toEqual([[false], [false], [false], [true]]);
+});
