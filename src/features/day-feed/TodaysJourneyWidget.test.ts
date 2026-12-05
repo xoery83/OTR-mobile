@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, cloneElement, isValidElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TodaysJourneyWidget } from "./TodaysJourneyWidget";
 const state = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   refCursor: 0,
   generation: 1,
   readDebug: vi.fn(),
+  appState: undefined as ((state: string) => void) | undefined,
   effects: [] as (() => () => void)[],
   cleanups: [] as (() => void)[],
 }));
@@ -33,14 +34,20 @@ vi.mock("react", async (original) => ({
 vi.mock("react-native", () => ({
   View: "View",
   Pressable: "Pressable",
-  AppState: { addEventListener: () => ({ remove: vi.fn() }) },
+  AppState: { addEventListener: (_name: string, cb: (state: string) => void) => {
+    state.appState = cb;
+    return { remove: vi.fn() };
+  } },
   StyleSheet: { create: (s: unknown) => s },
 }));
+vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
+vi.mock("./ScheduledTransportRow", () => ({ transportMode: vi.fn() }));
+vi.mock("./FlightRows", () => ({ durationLabel: vi.fn() }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiText: "Text" }));
-vi.mock("@/ui/locale", () => ({ t: (k: string) => k, formatUiDate: () => "date" }));
+vi.mock("@/ui/locale", () => ({ t: (k: string) => k, formatUiDate: (value: Date, options: Intl.DateTimeFormatOptions) => options.hour ? value.toISOString().slice(11, 16) : "date", formatUiNumber: String }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: () => () => {},
@@ -65,6 +72,12 @@ afterEach(() => {
   state.cleanups.forEach((cleanup) => cleanup());
   vi.useRealTimers();
 });
+function rendered(node: ReactNode): ReactNode {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+  if (typeof node.type === "function" && node.type.name === "TodayPlanCard")
+    return rendered((node.type as (props: unknown) => ReactNode)(node.props));
+  return cloneElement(node, {}, Children.map(node.props.children, rendered));
+}
 function buttons(node: ReactNode): any[] {
   return Children.toArray(node).flatMap((child) => {
     if (!isValidElement<{ children?: ReactNode }>(child)) return [];
@@ -125,23 +138,23 @@ it("opens accepted-only unknown-zone plans directly through the normal reader", 
     });
   const actions = buttons(renderWidget());
   state.cursor = 0;
-  expect(JSON.stringify(renderWidget())).not.toContain("Internal timezone diagnostic");
+  expect(JSON.stringify(rendered(renderWidget()))).not.toContain("Internal timezone diagnostic");
   state.cursor = 0;
-  expect(JSON.stringify(renderWidget())).not.toContain("Internal planning diagnostic");
+  expect(JSON.stringify(rendered(renderWidget()))).not.toContain("Internal planning diagnostic");
   expect(actions).toHaveLength(1);
   expect(actions[0]).toMatchObject({
-    label: "tripHome.preparation.day",
-    disabled: false,
+    label: "Open Today",
+    variant: "text",
   });
   await actions[0].onPress();
   for (let i = 0; i < 8; i++) await Promise.resolve();
   expect(choose).not.toHaveBeenCalled();
   expect(open).toHaveBeenCalledOnce();
-  (state.hooks[1] as any).today.tonight = { itemRef: "hotel", title: "Sky City Hotel" };
+  (state.hooks[1] as any).today.tonight = { itemRef: "hotel", family: "P3", title: "Sky City Hotel", rowKey: { projectionRole: "TONIGHT", localDate: "2026-10-16" } };
   state.cursor = 0;
-  const withStay = JSON.stringify(renderWidget());
+  const withStay = JSON.stringify(rendered(renderWidget()));
   expect(withStay).toContain("Sky City Hotel");
-  expect(withStay).not.toContain('"Free"');
+  expect(withStay).toContain('"Free"');
 });
 
 const copy = {
@@ -165,14 +178,14 @@ const snapshot = () => ({
     primary: null,
     primaryKind: "FREE",
     later: [],
-    tonight: { itemRef: "hotel", title: "Sky City Hotel" },
+    tonight: { itemRef: "hotel", family: "P3", title: "Sky City Hotel", rowKey: { projectionRole: "TONIGHT", localDate: "2026-10-16" } },
   },
 });
 function renderRefresh(
   overrides: Partial<Parameters<typeof TodaysJourneyWidget>[0]> = {},
 ) {
   state.cursor = state.refCursor = 0;
-  return TodaysJourneyWidget({
+  return rendered(TodaysJourneyWidget({
     tripId: "trip",
     zone: null,
     planningDate: "2026-10-16",
@@ -180,7 +193,7 @@ function renderRefresh(
     onOpenItem: vi.fn(),
     copy,
     ...overrides,
-  });
+  }));
 }
 const settle = async () => {
   for (let i = 0; i < 15; i++) await Promise.resolve();
@@ -202,7 +215,7 @@ async function loadReady() {
   expect(JSON.stringify(renderRefresh())).toContain("Sky City Hotel");
   return reader;
 }
-it("keeps the mounted same-scope projection while an explicit refresh is pending and still runs minute refresh", async () => {
+it("keeps the mounted same-scope projection while an explicit refresh is pending and refreshes on foreground without a timer", async () => {
   const reader = await loadReady();
   reader.readLocal.mockImplementation(() => new Promise(() => {}));
   state.cleanups.pop()!();
@@ -212,6 +225,9 @@ it("keeps the mounted same-scope projection while an explicit refresh is pending
   expect(reader.readLocal).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(renderRefresh({ refreshKey: 1 }))).toContain("Sky City Hotel");
   vi.advanceTimersByTime(60000);
+  await settle();
+  expect(reader.readLocal).toHaveBeenCalledTimes(2);
+  state.appState?.("active");
   await settle();
   expect(reader.readLocal).toHaveBeenCalledTimes(3);
 });
@@ -392,7 +408,7 @@ it("uses injected local Reader for a truthful empty Guest day and the existing D
   expect(readTripTodaysJourney).not.toHaveBeenCalled();
   await buttons(view)[0].onPress();
   await settle();
-  expect(open).toHaveBeenCalledWith(local);
+  expect(open).toHaveBeenCalledWith(local, "2026-10-16");
   expect(openAccepted).not.toHaveBeenCalled();
 });
 
@@ -424,4 +440,41 @@ it("drops an injected Guest Reader's late response after principal generation ch
   expect(view).not.toContain("Sky City Hotel");
   expect(view).not.toContain("guest-a");
   expect(state.hooks[1]).toBeNull();
+});
+
+it.each(["ORIGIN", "DESTINATION"])("shows both QA1206 endpoint clocks in the %s occurrence", async (role) => {
+  const date = "2026-10-16";
+  const row = { itemRef: "flight", title: "Shared flight", family: "P2",
+    rowKey: { projectionRole: role, localDate: date } };
+  const read = {
+    ...snapshot(),
+    today: { ...snapshot().today, zone: "Pacific/Auckland", primaryKind: role === "ORIGIN" ? "NOW" : "PLANS",
+      primary: row, tonight: null,
+      items: [{ itemId: "flight", details: { flightNumberLiteral: "QA1206" },
+        schedule: {
+          origin: { airportCode: "AKL", time: { localTime: "12:00:00" } },
+          destination: { airportCode: "CHC", time: { localTime: "13:00:00" } },
+        },
+      }],
+    },
+  };
+  state.hooks = [`1/trip/Pacific/Auckland/${date}/`, read, "READY"];
+  const item = { item: { itemId: "flight" } };
+  const open = vi.fn();
+  const loadReader = async () => ({ resolveItem: async () => item }) as any;
+  const view = renderRefresh({ loadReader, zone: "Pacific/Auckland", onOpenItem: open });
+  const serialized = JSON.stringify(view);
+  for (const value of ["QA1206", "AKL", "CHC", "12:00", "13:00", "12:00–13:00"])
+    expect(serialized).toContain(value);
+  expect(serialized).not.toContain("13:00:00");
+  function buttonsWithLabel(node: ReactNode): any[] {
+    return Children.toArray(node).flatMap(child => {
+      if (!isValidElement<{ children?: ReactNode; accessibilityLabel?: string }>(child)) return [];
+      return [ ...(child.props.accessibilityLabel?.startsWith("QA1206") ? [child.props] : []),
+        ...buttonsWithLabel(child.props.children) ];
+    });
+  }
+  buttonsWithLabel(view)[0].onPress();
+  await settle();
+  expect(open).toHaveBeenCalledWith(item, { role, date });
 });

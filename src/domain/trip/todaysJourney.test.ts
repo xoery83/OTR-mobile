@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { selectTodaysJourney } from "./todaysJourney";
+import {
+  selectTodaysJourney,
+  selectTodaysJourneyRows,
+  type TodayItem,
+} from "./todaysJourney";
 import type { CoreDayRow } from "./tripCoreV2Day";
 import type { CoreFlightDayProjection } from "./tripCoreV2DayFeed";
 
@@ -78,6 +82,7 @@ it("preserves free-day baseline and rejects missing/invalid zone without guessin
 });
 it("only keeps the covered night, excludes checkout and does not guess among multiple stays", () => {
   const rows = [row("stay", undefined, "P3"), row("checkout", undefined, "P3")];
+  for (const item of rows) item.position = "BASE";
   const stays = [
     { id: "stay", start: "2026-10-16", end: "2026-10-18" },
     { id: "checkout", start: "2026-10-15", end: "2026-10-16" },
@@ -143,6 +148,7 @@ it.each(["2026-04-05", "2026-09-27"])(
   "planning date %s survives DST boundaries without manufacturing an instant",
   (planningDate) => {
     const floating = row("floating");
+    floating.rowKey.localDate = planningDate;
     floating.displayTime = {
       localDate: planningDate,
       localTime: "02:30:00",
@@ -183,7 +189,7 @@ it("keeps a real checkout event on its day without retaining the checked-out sta
     planningDate: "2026-10-17",
   })!;
   expect(selected.primary).toBe(checkout);
-  expect(selected.primaryKind).toBe("PLANS");
+  expect(selected.primaryKind).toBe("TIME_NOT_SET");
   expect(selected.tonight).toBeNull();
   const afterCheckout = selectTodaysJourney(projection([checkout], stays), {
     ...clock,
@@ -204,4 +210,69 @@ it("unknown-zone plan selection keeps its explicit date instead of claiming cloc
   expect(selected.primary).toBeNull();
   expect(selected.tonight).toBe(checkin);
   expect(selected.primaryKind).toBe("FREE");
+});
+
+it("keeps QA1206 in its full Day interval and leaves sparse NZ685 untimed", () => {
+  const origin = row("QA1206", "2026-10-15T23:00:00Z", "P2");
+  origin.rowKey.projectionRole = "ORIGIN";
+  const arrival = row("QA1206", "2026-10-16T00:00:00Z", "P2");
+  arrival.rowKey.projectionRole = "DESTINATION";
+  const sparse = row("NZ685", undefined, "P2");
+  const flight = {
+    itemId: origin.itemRef,
+    schedule: {
+      origin: { time: { ...origin.displayTime, localTime: "12:00:00" } },
+      destination: { time: { ...arrival.displayTime, localTime: "13:00:00" } },
+    },
+  } as TodayItem;
+  const selected = selectTodaysJourneyRows(
+    [origin, arrival, sparse],
+    "2026-10-15T23:30:00Z",
+    "2026-10-16",
+    clock.zone,
+    () => ({}),
+    { items: [flight] },
+  );
+  expect(selected).toMatchObject({
+    primary: origin,
+    primaryKind: "NOW",
+    later: [sparse],
+    secondaryUntimed: ["NZ685"],
+    earlierCount: 0,
+    items: [flight],
+  });
+});
+
+it("shows an earlier summary and tomorrow only after remaining plans are exhausted", () => {
+  const earlier = row("earlier", "2026-10-16T00:00:00Z");
+  const future = row("tomorrow", "2026-10-17T02:00:00Z");
+  future.rowKey.localDate = "2026-10-17";
+  const data = { items: [], tomorrow: () => [future] };
+  const select = (rows: CoreDayRow[]) =>
+    selectTodaysJourneyRows(rows, clock.now, "2026-10-16", clock.zone, () => ({}), data);
+  expect(select([earlier])).toMatchObject({
+    primary: null,
+    earlierCount: 1,
+    tomorrow: future,
+  });
+  expect(select([earlier, row("untimed")]).tomorrow).toBeUndefined();
+  expect(
+    select([earlier, row("later", "2026-10-16T03:00:00Z")]).tomorrow,
+  ).toBeUndefined();
+});
+
+it("keeps real Stay coverage on a base-only day and excludes another member’s stay", () => {
+  const stay = row("base", undefined, "P3");
+  stay.position = "BASE";
+  stay.rowKey.projectionRole = "TONIGHT";
+  const other = row("other stay", undefined, "P3");
+  other.rowKey.projectionRole = "CHECKIN";
+  other.stayAppliesToActor = false;
+  const select = (rows: CoreDayRow[]) =>
+    selectTodaysJourneyRows(rows, clock.now, "2026-10-16", clock.zone, () => ({
+      from: "2026-10-14",
+      until: "2026-10-17",
+    }));
+  expect(select([stay])).toMatchObject({ empty: true, tonight: stay, primary: null });
+  expect(select([stay, other])).toMatchObject({ tonight: stay, multipleStays: false });
 });

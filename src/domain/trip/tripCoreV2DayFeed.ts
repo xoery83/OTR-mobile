@@ -4,7 +4,7 @@ import {
   itinerary_transport_servicesSchema,
 } from "./tripCoreV2";
 import { coreBoundarySchema, coreStoredBoundary } from "./tripCoreV2Temporal";
-import { projectCoreDay, type CoreDayRow } from "./tripCoreV2Day";
+import { coreNightStayCount, projectCoreDay, type CoreDayRow } from "./tripCoreV2Day";
 import { projectCoreItem } from "./tripCoreV2Views";
 import type { CoreActor, CoreGraph, CoreRow } from "./tripCoreV2Mutation";
 import {
@@ -48,6 +48,7 @@ export type CoreFlightDayProjection = {
   events: DayEvent[];
   items: NonNullable<ReturnType<typeof projectCoreItem>>[];
   flightFacts: Record<string, CoreFlightFacts>;
+  nightStayCount?(date: string): number;
   query(
     date: string,
     context: string | DayViewContext,
@@ -198,6 +199,7 @@ export function projectCoreFlightFeed(
   const projection: CoreFlightDayProjection = {
     version: 2,
     accountId: actor.accountId,
+    nightStayCount: (date) => coreNightStayCount(graph, actor, date),
     tripId: actor.tripId,
     generation: certificate.generation,
     source: {
