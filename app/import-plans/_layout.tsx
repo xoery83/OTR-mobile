@@ -2,6 +2,7 @@ import { useLocalSearchParams, useNavigation, usePathname } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SheetRouteLayout } from "@/components/SheetRouteLayout";
+import { useUiTheme } from "@/ui/theme";
 import { ImportReviewDraftContext, type ImportReviewDraft } from "@/features/capture/importReviewDraft";
 import { subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { createFlightAirportHandoff, FlightAirportHandoffContext } from "@/features/day-feed/hostedFlightAirport";
@@ -18,14 +19,16 @@ export const unstable_settings = { initialRouteName: "index" };
 export default function ImportSheetLayout() {
   const { jobId } = useLocalSearchParams<{ jobId?: string }>();
   const pathname = usePathname();
+  const colors = useUiTheme();
+  const historyPage = Boolean(jobId) && (pathname === "/import-plans" || pathname === "/import-plans/composer");
   const batchPage = pathname === "/import-plans/review" || pathname === "/import-plans/updates";
   const immersive = Boolean(jobId) || batchPage || pathname === "/import-plans/quick-add-edit"
     || pathname === "/import-plans/quick-add-airport" || pathname === "/import-plans/quick-add-calendar-range"
     || pathname === "/import-plans/quick-add-place";
-  return <HostedImportRoutes immersive={immersive} />;
+  return <HostedImportRoutes immersive={immersive} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
 }
 
-function HostedImportRoutes({ immersive }: { immersive: boolean }) {
+function HostedImportRoutes({ immersive, safeAreaBackgroundColor }: { immersive: boolean; safeAreaBackgroundColor?: string }) {
   const navigation = useNavigation("/");
   const route = useRoute();
   const [airport] = useState(createFlightAirportHandoff);
@@ -73,7 +76,7 @@ function HostedImportRoutes({ immersive }: { immersive: boolean }) {
                 <FormScanSourceHandoffContext.Provider value={scanSource}>
                   <TransportTypeHandoffContext.Provider value={transportType}>
                     <ImportReviewDraftContext.Provider value={reviewDrafts}>
-                      <SheetRouteLayout immersive={immersive} interceptClose={interceptClose} />
+                      <SheetRouteLayout immersive={immersive} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
                     </ImportReviewDraftContext.Provider>
                   </TransportTypeHandoffContext.Provider>
                 </FormScanSourceHandoffContext.Provider>

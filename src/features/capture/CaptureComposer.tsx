@@ -492,7 +492,7 @@ export function CaptureComposer({
         ) : null}
         <View style={[
           styles.contentViewport,
-          fixedHeight && !hosted && [styles.historyBody, styles.fillViewport],
+          fixedHeight && !hosted && styles.fillViewport,
         ]}>
           {content}
         </View>
@@ -901,6 +901,7 @@ export function CaptureComposer({
         <View
           style={[
             styles.sheet,
+            fixedHeight && styles.historyBody,
             { width: Math.min(width, 720), alignSelf: "center" },
             {
               maxHeight: sheetHeight,
