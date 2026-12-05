@@ -380,6 +380,23 @@ The approved Camera entry uses the existing native picker, retained pre-submit t
 
 Owner authorized normal registered DEV Accounts with the existing Trip/Item permissions to use Trip and P1–P6 Manual Cloud Create/Edit, automatic Queue dispatch and cold recovery without a per-account QA allowlist. Existing Auth, ACL, receipt/idempotency and environment gates remain mandatory. This does not authorize Guest Adoption, Import Source/Admission, paid AI, Qualified Flight/Booking/Ticket, or unsupported optional owning fields. Legacy private local travelers require explicit sharing confirmation; attempted/UNKNOWN intent identity is immutable. See `ops/general-account-cloud-sync-20261029` for finite evidence and rollout readiness; this scope statement is not an E2E PASS.
 
+## P2 New Flight creation · 6 December 2026
+
+The normal New Flight sheet starts with Find a flight, Import flight details,
+and Enter manually. Lookup uses flight number and departure date. P2 material
+extraction uses the existing type-scoped field review. Both paths use the
+ordinary Flight Editor and preserve manual entry when an auxiliary capability
+is unavailable. The editor retains each segment's own fields and Participants
+while moving between pages in the sheet.
+
+A single segment can be saved directly. Add another flight opens Your flights.
+Done confirms edits in the draft, while Save submits each segment through
+the existing writer. The draft list never creates a Journey implicitly. When
+available, users can explicitly group their segments. Reattempts keep the same
+per-segment identities and previously committed results. The existing cold
+recovery scope covers saved data and submitted operations. Unsubmitted P2 form
+values and pending advice are scoped to the open editor session.
+
 ## Normal Account AI access and usage — Owner decision 2 December 2026
 
 In Shared DEV, a normally registered test Account can use approved AI Form,

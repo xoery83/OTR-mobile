@@ -3,6 +3,7 @@ import { File } from "expo-file-system";
 import { requireNativeModule } from "expo";
 import { z } from "zod";
 import type { AiMaterial } from "@/domain/intelligence/aiFormContracts";
+import type { FormScanSource } from "@/features/day-feed/formScanSourceHandoff";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 
 const mediaTypes = z.enum([
@@ -13,17 +14,33 @@ const mediaTypes = z.enum([
   "image/webp",
 ]);
 
-export async function pickAiFormOriginal(): Promise<ManualFormOriginal | undefined> {
-  const selection = await getDocumentAsync({
-    type: [...mediaTypes.options],
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  if (selection.canceled) return;
-  const asset = selection.assets[0];
-  const file = new File(asset.uri);
+export async function pickAiFormOriginal(
+  source: FormScanSource = "files",
+  isCurrent = () => true,
+): Promise<ManualFormOriginal | undefined> {
+  const selection = source === "files"
+    ? await getDocumentAsync({
+        type: [...mediaTypes.options],
+        copyToCacheDirectory: true,
+        multiple: false,
+      }).then((result) => result.canceled ? undefined : {
+        uri: result.assets[0].uri,
+        name: result.assets[0].name,
+        type: result.assets[0].mimeType,
+      })
+    : await import("./capturePicker").then(async ({ pickCaptureMaterial }) => {
+        const [photo] = await pickCaptureMaterial(source, isCurrent, false, true);
+        return photo?.temporaryUri ? {
+          uri: photo.temporaryUri,
+          name: photo.name ?? photo.temporaryUri.split("/").at(-1),
+          type: photo.typeHint,
+        } : undefined;
+      });
+  if (!selection) return;
+  const file = new File(selection.uri);
   try {
-    const extension = asset.name.split(".").at(-1)?.toLowerCase();
+    if (!isCurrent()) return;
+    const extension = selection.name?.split(".").at(-1)?.toLowerCase();
     const known = {
       pdf: "application/pdf",
       jpg: "image/jpeg",
@@ -33,14 +50,34 @@ export async function pickAiFormOriginal(): Promise<ManualFormOriginal | undefin
       webp: "image/webp",
     };
     const mediaType = mediaTypes.parse(
-      mediaTypes.safeParse(asset.mimeType).data ?? known[extension as keyof typeof known],
+      mediaTypes.safeParse(selection.type).data ?? known[extension as keyof typeof known],
     );
     const limit = mediaType === "application/pdf" ? 10 : 12;
     if (!file.size || file.size > limit * 1024 * 1024) throw Error("AI_FORM_INPUT_LIMIT");
-    return { title: asset.name.slice(0, 255), mediaType, bytes: await file.bytes() };
+    const bytes = await file.bytes();
+    if (isCurrent()) return { title: selection.name?.slice(0, 255) || file.name, mediaType, bytes };
   } finally {
-    if (file.exists) file.delete();
+    if (source === "files" && file.exists) file.delete();
   }
+}
+
+export async function previewAiFormOriginal(
+  original: ManualFormOriginal,
+  isCurrent: () => boolean,
+) {
+  const { inspectImportOriginalMedia, previewImportOriginal } = await import("./importOriginalPreview");
+  if (!isCurrent()) return;
+  if (!(await inspectImportOriginalMedia(original.bytes))) throw Error("AI_FORM_FILE_TYPE");
+  const { sha256 } = await import("@noble/hashes/sha256");
+  const { bytesToHex } = await import("@noble/hashes/utils");
+  return previewImportOriginal({
+    bytes: original.bytes,
+    document: {
+      sha256: bytesToHex(sha256(original.bytes)),
+      byteCount: original.bytes.length,
+      originalFilename: original.title,
+    },
+  }, isCurrent);
 }
 
 export async function aiFormFileMaterials(

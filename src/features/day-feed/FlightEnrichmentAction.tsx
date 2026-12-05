@@ -38,15 +38,25 @@ export function FlightEnrichmentAction({
   editing,
   disabled,
   onApply,
+  dedicated = false,
+  presenting = true,
+  onReliableResult,
+  canAutoApply,
 }: {
   tripId: string;
   value: FlightSegmentDraft;
   editing: boolean;
   disabled: boolean;
+  dedicated?: boolean;
+  presenting?: boolean;
+  canAutoApply?(changes: Partial<FlightSegmentDraft>): boolean;
+  onReliableResult?(changes: Partial<FlightSegmentDraft>): void;
   onApply(changes: Partial<FlightSegmentDraft>): void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
+  const pageActive = useRef(presenting);
+  useLayoutEffect(() => { pageActive.current = presenting; }, [presenting]);
   const network = useNetworkState();
   const online = network.isConnected === true && network.isInternetReachable !== false;
   const generation = useSyncExternalStore(
@@ -123,7 +133,10 @@ export function FlightEnrichmentAction({
             setStatus((previous) => (previous === "loading" ? "manual" : previous));
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive.current && lease.current === owner && generation === getAccountGeneration())
+            setCapability({ tripId, generation, enabled: false });
+        });
     return () => {
       if (lease.current === owner) lease.current = null;
       alive.current = false;
@@ -141,7 +154,7 @@ export function FlightEnrichmentAction({
     !value.departureTime ||
     !value.arrivalTime ||
     !value.arrivalDate;
-  const eligible = missingDetails;
+  const eligible = dedicated || missingDetails;
   const find = async () => {
     if (
       !alive.current ||
@@ -191,6 +204,22 @@ export function FlightEnrichmentAction({
         setStatus("stale");
         return;
       }
+      if (dedicated && onReliableResult && pageActive.current &&
+          !response.failureReason && response.suggestions.every((entry) => entry.eligibility !== "KEEP_OR_REPLACE")) {
+        const changes = applyFlightLookup(response, request, value);
+        if (changes && Object.keys(changes).length && (canAutoApply?.(changes) ?? true)) {
+          setSuggestions({
+            response: { ...response, suggestions: [], references: [...response.references, ...response.suggestions] },
+            request,
+            bytes: JSON.stringify({ ...value, ...changes }),
+            revision: expected.revision + 1,
+            token: Symbol("flight-reference"),
+          });
+          setStatus("filled");
+          onReliableResult(changes);
+          return;
+        }
+      }
       const token = Symbol("flight-suggestions");
       suggestionToken.current = token;
       setSuggestions({
@@ -225,7 +254,7 @@ export function FlightEnrichmentAction({
   const valid =
     requestSchema.shape.flightNumber.safeParse(identity.split(":")[0]).success &&
     requestSchema.shape.departureLocalDate.safeParse(value.departureDate).success;
-  if (!online || !available || (!eligible && !suggestions)) return null;
+  if (!dedicated && (!online || !available || (!eligible && !suggestions))) return null;
   const heldForReview =
     !!suggestions &&
     canApplySuggestions(suggestions.response, suggestions.request) &&
@@ -337,13 +366,16 @@ export function FlightEnrichmentAction({
   return (
     <View>
       <UiButton
-        label={t(status === "loading" ? "flightLookup.loading" : "flightLookup.find")}
-        variant="secondary"
+        label={t(status === "loading" ? "flightLookup.loading" : dedicated ? "manualFlight.findAction" : "flightLookup.find")}
+        variant={dedicated ? "primary" : "secondary"}
         disabled={
-          disabled || status === "loading" || !valid || attemptedKeys.has(identity)
+          disabled || !online || !available || (!eligible && !suggestions) || status === "loading" || !valid || attemptedKeys.has(identity)
         }
         onPress={() => void find()}
       />
+      {dedicated && (!online || (capability && !available)) ? (
+        <UiText accessibilityRole="alert" style={styles.meta}>{t(online ? "manualFlight.queryUnavailable" : "manualFlight.queryOffline")}</UiText>
+      ) : null}
       {suggestions?.response.references.length ? (
         <UiText style={styles.text}>{t("flightLookup.references")}</UiText>
       ) : null}

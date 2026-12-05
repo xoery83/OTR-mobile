@@ -8,7 +8,7 @@ import { SheetBackSwipeEdge } from "@/components/SheetScrollView";
 import { useSheetMotion } from "@/components/SheetHost";
 import { useSheetRouteLayout } from "@/components/sheetRouteContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
-import { HostedManualEditorContext, HostedManualEditorIntent, type ManualEditorHeaderProps } from "@/features/day-feed/ManualEditorHeader";
+import { HostedManualEditorBodySize, HostedManualEditorContext, HostedManualEditorIntent, type ManualEditorHeaderProps } from "@/features/day-feed/ManualEditorHeader";
 import { isManualItineraryFamily, ManualItineraryContent } from "@/features/day-feed/ManualItineraryContent";
 import { FlightAirportHandoffContext, OpenFlightAirportContext } from "@/features/day-feed/hostedFlightAirport";
 import { ManualItineraryExitContext, readManualItinerary, releaseManualItinerary, subscribeManualItinerary, type DetailEditorPresentation } from "@/features/day-feed/hostedManualItinerary";
@@ -44,6 +44,8 @@ function HostedQuickAddEditor() {
   const scanSource = useContext(FormScanSourceHandoffContext);
   const transportType = useContext(TransportTypeHandoffContext);
   const { isExitPending, exitPending, requestClose, requestCloseWithAction } = useSheetMotion();
+  const { reportContentHeight, reportHeaderHeight } = useSheetRouteLayout();
+  const measureBody = useSheetContentSize(reportContentHeight, reportHeaderHeight);
   const dismiss = useRef<(() => void) | null>(null);
   const intent = useRef<"back" | "close">("back");
   const dispatched = useRef(false);
@@ -70,6 +72,11 @@ function HostedQuickAddEditor() {
     return !!entry.dayInsertionOriginKey && exit?.hasOrigin?.(entry.dayInsertionOriginKey) === true;
   }, [chooserKey, entry, exit, fallback, family, hasChooser, standalone]);
   const familyAllowed = entry && belongsToOwner() && family && isManualItineraryFamily(family, entry.localOnly) ? family : null;
+  const adaptiveFlight = familyAllowed === "P2" && !standalone;
+  const { height } = useWindowDimensions();
+  useEffect(() => {
+    if (!adaptiveFlight && familyAllowed) measureBody(0, height);
+  }, [adaptiveFlight, familyAllowed, height, measureBody]);
 
   const canEdit = useCallback(() =>
     !savedId.current && !isExitPending() && !!entry && readManualItinerary(invocation) === entry && belongsToOwner(),
@@ -262,11 +269,13 @@ function HostedQuickAddEditor() {
   };
   return (
     <HostedManualEditorIntent.Provider value={canEdit}>
+      <HostedManualEditorBodySize.Provider value={adaptiveFlight ? measureBody : undefined}>
       <HostedManualEditorContext.Provider value={props => (
         <HostedHeader
           {...props}
-          onLeft={back}
-          root={standalone}
+          onLeft={props.onInternalBack ?? (adaptiveFlight ? requestClose : back)}
+          root={(standalone || adaptiveFlight) && !props.onInternalBack}
+          internal={Boolean(props.onInternalBack)}
           leftDisabled={props.leftDisabled && !savedId.current}
           rightDisabled={props.rightDisabled || Boolean(savedId.current)}
         />
@@ -323,20 +332,18 @@ function HostedQuickAddEditor() {
           </OpenParticipantPickerContext.Provider>
         </OpenFlightAirportContext.Provider>
       </HostedManualEditorContext.Provider>
+      </HostedManualEditorBodySize.Provider>
     </HostedManualEditorIntent.Provider>
   );
 }
 
-function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root }: ManualEditorHeaderProps & { root: boolean }) {
-  const { reportContentHeight, reportHeaderHeight } = useSheetRouteLayout();
-  const measure = useSheetContentSize(reportContentHeight, reportHeaderHeight);
-  const { height } = useWindowDimensions();
-  useEffect(() => { measure(0, height); }, [height, measure]);
+function HostedHeader({ title, onLeft, leftDisabled, onRight, rightLabel, rightDisabled, root, internal }: ManualEditorHeaderProps & { root: boolean; internal: boolean }) {
   return (
     <>
       <SheetNavigationHeader
         title={title}
         level={root ? "root" : "child"}
+        nativeBackGesture={!internal}
         onLeadingAction={onLeft}
         leadingDisabled={leftDisabled}
         action={onRight && rightLabel ? { label: rightLabel, onPress: onRight, disabled: rightDisabled } : undefined}

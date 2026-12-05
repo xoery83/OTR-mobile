@@ -1,7 +1,8 @@
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
 import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
-import { UiChoiceChip } from "@/ui/forms";
+import { UiChoiceChip, UiFormRow } from "@/ui/forms";
+import { AppIcon } from "@/components/AppIcon";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
@@ -17,9 +18,9 @@ import {
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SheetScrollView } from "@/components/SheetScrollView";
-import { HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
+import { HostedManualEditorBodySize, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
-import { useThemedStyles } from "@/ui/theme";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
@@ -42,6 +43,13 @@ import {
   type FlightSegmentDraft,
 } from "./manualFlightFormFields";
 import { readTripPreparationSetupRepository } from "@/data/repositories/tripPreparationSetupRepository";
+type CreationPage = "entry" | "find" | "import" | "editor" | "drafts";
+type CreationFlow = {
+  page: CreationPage;
+  navigate(page: CreationPage): void;
+  registerBack(handler: () => void): () => void;
+};
+
 function validJourneyRows(
   rows: readonly FlightSegmentDraft[],
   members: readonly string[],
@@ -67,6 +75,7 @@ export function ManualFlightForm({
   saveActionRef,
   onSaveEnabledChange,
   isIntentCurrent,
+  creation,
 }: {
   tripId: string;
   initialDate?: string | null;
@@ -83,9 +92,16 @@ export function ManualFlightForm({
   saveActionRef?: RefObject<(() => void) | null>;
   onSaveEnabledChange?(enabled: boolean): void;
   isIntentCurrent?(): boolean;
+  creation?: CreationFlow;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
+  const creationOptions = [
+    { page: "find", title: t("manualFlight.find"), hint: t("manualFlight.findHint"), icon: "magnifyingglass" },
+    { page: "import", title: t("manualFlight.import"), hint: t("manualFlight.importHint"), icon: "doc.text.viewfinder" },
+    { page: "editor", title: t("manualFlight.manual"), hint: t("manualFlight.manualHint"), icon: "pencil" },
+  ] as const;
   const initial = [
     emptyFlightSegment("flight-1", initialDate ? validateCalendarDate(initialDate) : ""),
   ];
@@ -103,7 +119,18 @@ export function ManualFlightForm({
     [journeyMembers, setJourneyMembers] = useState<readonly string[] | null>(null),
     [savedSegments, setSavedSegments] = useState<ReadonlySet<string>>(new Set()),
     [failedSegments, setFailedSegments] = useState<ReadonlySet<string>>(new Set());
+  const [organizing, setOrganizing] = useState(false);
+  const [joinJourney, setJoinJourney] = useState(false);
+  const [visitedLookup, setVisitedLookup] = useState<ReadonlySet<string>>(new Set());
+  const [lookupResults, setLookupResults] = useState<ReadonlySet<string>>(new Set());
+  const [preparedImports, setPreparedImports] = useState<ReadonlySet<string>>(new Set());
+  const [creationBack, setCreationBack] = useState<CreationPage>("entry");
+  const [methodBack, setMethodBack] = useState<CreationPage>("entry");
+  const [continuingKey, setContinuingKey] = useState<string | null>(null);
+  const hasCreation = Boolean(creation);
+  const creationPage = creation?.page;
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const activeKey = expandedKey ?? segments[0]?.key;
   const [openedSegments, setOpenedSegments] = useState<ReadonlySet<string>>(new Set(["flight-1"]));
   const [advisoryBindings, setAdvisoryBindings] = useState<Record<string, AiBinding>>({});
   const pickers = useRef(new Set<string>());
@@ -119,12 +146,16 @@ export function ManualFlightForm({
     lease = useRef<symbol | null>(null);
   const journey = useRef<ManualFlightJourneyDraft | null>(null);
   const segmentDrafts = useRef(new Map<string, ManualFlightDraft>());
+  const [formalCreate, setFormalCreate] = useState(false);
   const [explicitArrival, setExplicitArrival] = useState<ReadonlySet<string>>(new Set());
   const originals = useRef(new Map<string, readonly ManualFormOriginal[]>());
   const touched = useRef(new Map<string, Set<string>>());
+  const materialEdited = useRef(new Set<string>());
   const [additionalSuggestions, setAdditionalSuggestions] = useState<FormSuggestion[]>(
     [],
   );
+  const [additionalBySegment, setAdditionalBySegment] = useState<Record<string, FormSuggestion[]>>({});
+  const activeSuggestions = hasCreation ? additionalBySegment[activeKey] ?? [] : additionalSuggestions;
   const [additionalIndex, setAdditionalIndex] = useState<number | null>(null);
   const savedItems = useRef(new Map<string, string>());
   const originalSegments = useRef(new Map<string, string>());
@@ -136,10 +167,12 @@ export function ManualFlightForm({
     current() && !busy.current && !attemptLocked.current && (!itemId || readyRef.current);
   const canSaveFields = useCallback(
     (rows: readonly FlightSegmentDraft[]) =>
-      journey.current && (rows.length > 1 || journeyMode === "EDIT")
+      rows.length > 1 && hasCreation
+        ? validJourneyRows(rows, [])
+        : journey.current && (rows.length > 1 || journeyMode === "EDIT")
         ? validJourneyRows(rows, journey.current.memberIds)
         : sparseFlightSavePlan(rows, Boolean(itemId)).kind === "READY",
-    [itemId, journeyMode],
+    [hasCreation, itemId, journeyMode],
   );
   const publish = (next: FlightSegmentDraft[]) => {
     if (!mutable()) return;
@@ -153,7 +186,7 @@ export function ManualFlightForm({
   };
   useLayoutEffect(() => {
     alive.current = true;
-    onDirtyChange(Boolean(initialSuggestion || (initialDate && !itemId)));
+    onDirtyChange(Boolean(initialSuggestion || (!hasCreation && initialDate && !itemId)));
     return () => {
       alive.current = false;
       lease.current = null;
@@ -229,6 +262,7 @@ export function ManualFlightForm({
           const identity = await repo.createDraft(tripId);
           if (!active()) return;
           draft.current = identity;
+          setFormalCreate(identity.persistence === "FORMAL_MANUAL");
           if (initialSuggestion && identity.persistence === "FORMAL_MANUAL") {
             const seed = fields.current[0];
             const plan = planFormPopulation(seed, initialSuggestion.object, new Set());
@@ -302,10 +336,13 @@ export function ManualFlightForm({
       lease.current === owner;
     const grouping = journey.current;
     const rows = fields.current;
-    const groupSave = grouping && (rows.length > 1 || journeyMode === "EDIT");
+    const groupSave = journeyMode === "EDIT" || (rows.length > 1 && (!hasCreation || joinJourney))
+      ? grouping
+      : null;
+    const saveIndividually = Boolean(groupSave) || (hasCreation && rows.length > 1);
     if (
       !repo ||
-      (!identity && !groupSave) ||
+      (!identity && !saveIndividually) ||
       !readyRef.current ||
       busy.current ||
       pickers.current.size > 0 ||
@@ -320,13 +357,18 @@ export function ManualFlightForm({
     onSavingChange(true);
     setError(null);
     try {
-      if (!groupSave) {
+      if (!saveIndividually) {
         const plan = sparseFlightSavePlan(rows, Boolean(itemId));
         if (!identity || plan.kind !== "READY") return;
         const linked = originals.current.get(rows[0].key);
+        const target = hasCreation
+          ? segmentDrafts.current.get(rows[0].key) ?? (await repo.createDraft(tripId))
+          : identity;
+        if (!active()) return;
+        segmentDrafts.current.set(rows[0].key, target);
         const result = linked?.length
-          ? await repo.save(identity, plan.fields, active, linked)
-          : await repo.save(identity, plan.fields, active);
+          ? await repo.save(target, plan.fields, active, linked)
+          : await repo.save(target, plan.fields, active);
         if (active() && result.status === "LOCAL_COMMITTED") await onSaved(result.itemId);
         return;
       }
@@ -343,16 +385,17 @@ export function ManualFlightForm({
           const existing = segmentDrafts.current.get(row.key);
           const target = existing ?? (await repo.createDraft(tripId));
           if (!active()) return;
-          if (target.persistence !== "FORMAL_MANUAL")
+          if (groupSave && target.persistence !== "FORMAL_MANUAL")
             throw new Error("MANUAL_FLIGHT_JOURNEY_UNAVAILABLE");
           segmentDrafts.current.set(row.key, target);
-          const plan = sparseFlightSavePlan([row], grouping.memberIds.includes(row.key));
+          const plan = sparseFlightSavePlan([row], groupSave?.memberIds.includes(row.key) ?? false);
           if (plan.kind !== "READY") throw new Error("MANUAL_FLIGHT_INVALID");
           const linked = originals.current.get(row.key);
           const result = linked?.length
             ? await repo.save(target, plan.fields, active, linked)
             : await repo.save(target, plan.fields, active);
           if (!active()) return;
+          if (result.status !== "LOCAL_COMMITTED") throw new Error("MANUAL_FLIGHT_SAVE_UNCONFIRMED");
           savedItems.current.set(row.key, result.itemId);
           setSavedSegments(new Set(savedItems.current.keys()));
           onSegmentSaved?.(result.itemId);
@@ -365,10 +408,10 @@ export function ManualFlightForm({
       if (failures.size) return;
       const memberIds = rows.map((row) => savedItems.current.get(row.key) ?? row.key);
       if (
-        memberIds.length !== grouping.memberIds.length ||
-        memberIds.some((id, index) => id !== grouping.memberIds[index])
+        groupSave && (memberIds.length !== groupSave.memberIds.length ||
+        memberIds.some((id, index) => id !== groupSave.memberIds[index]))
       )
-        await repo.saveJourney(grouping, memberIds.length > 1 ? memberIds : [], active);
+        await repo.saveJourney(groupSave, memberIds.length > 1 ? memberIds : [], active);
       if (active()) await onSaved(itemId && memberIds.includes(itemId) ? itemId : memberIds[0]);
     } catch (reason) {
       if (active()) setError(reason instanceof Error ? reason : new Error());
@@ -390,6 +433,8 @@ export function ManualFlightForm({
     isIntentCurrent,
     onSaveEnabledChange,
     canSaveFields,
+    hasCreation,
+    joinJourney,
   ]);
   useLayoutEffect(() => {
     if (!saveActionRef) return;
@@ -413,8 +458,9 @@ export function ManualFlightForm({
     );
   };
   const supportsJourney = journeyMembers !== null;
-  const plan =
-    journeyMembers && (segments.length > 1 || journeyMode === "EDIT")
+  const plan = hasCreation && segments.length > 1
+    ? { kind: validJourneyRows(segments, []) ? ("READY" as const) : ("INVALID" as const) }
+    : journeyMembers && (segments.length > 1 || journeyMode === "EDIT")
       ? {
           kind: validJourneyRows(segments, journeyMembers)
             ? ("READY" as const)
@@ -426,6 +472,30 @@ export function ManualFlightForm({
     new Set([...journeyMembers, ...segments.map((row) => row.key)]).size < 31;
   const frozen = saving || attemptStarted || Boolean(itemId && !ready);
   const grouped = segments.length > 1 || journeyMode === "EDIT";
+  const showDrafts = creationPage === "drafts";
+  const saveReady = ready && !saving && !picking && plan.kind === "READY";
+  const navigate = creation?.navigate;
+  const registerBack = creation?.registerBack;
+  useLayoutEffect(() => {
+    if (!registerBack || !navigate) return;
+    return registerBack(() => {
+      if (picking || saving) return;
+      if (creationPage === "editor") navigate(creationBack);
+      else if (creationPage === "find" || creationPage === "import") navigate(methodBack);
+      else if (creationPage === "entry" && organizing) {
+        if (continuingKey && !touched.current.has(continuingKey) &&
+            !materialEdited.current.has(continuingKey) && !lookupResults.has(continuingKey) &&
+            !originals.current.has(continuingKey)) {
+          const remaining = fields.current.filter((row) => row.key !== continuingKey);
+          fields.current = remaining;
+          setSegments(remaining);
+          setContinuingKey(null);
+          setExpandedKey(null);
+        }
+        navigate("drafts");
+      }
+    });
+  }, [registerBack, navigate, creationPage, organizing, creationBack, methodBack, picking, saving, continuingKey, lookupResults]);
   const moveEarlier = (key: string) => {
     if (!mutable() || pickers.current.size) return;
     const next = [...fields.current];
@@ -516,6 +586,26 @@ export function ManualFlightForm({
     setOpenedSegments((opened) => opened.has(key) ? opened : new Set([...opened, key]));
     setExpandedKey((active) => active === key ? null : key);
   };
+  const addDraft = () => {
+    if (!mutable() || pickers.current.size || !saveReady || !canAdd || !creation) return;
+    setOrganizing(true);
+    setContinuingKey(null);
+    creation.navigate("drafts");
+  };
+  const beginNext = () => {
+    if (!mutable() || pickers.current.size || !canAdd || !creation) return;
+    if (continuingKey && fields.current.some((row) => row.key === continuingKey)) {
+      setExpandedKey(continuingKey);
+      creation.navigate("entry");
+      return;
+    }
+    setMethodBack("entry");
+    const row = emptyFlightSegment(`flight-${++nextKey.current}`, initialDate ?? "");
+    openSegment(row.key);
+    publish([...fields.current, row]);
+    setContinuingKey(row.key);
+    creation.navigate("entry");
+  };
   const add = (
     <UiButton
       label={t(supportsJourney ? "manualFlight.addToJourney" : "manualFlight.addFlight")}
@@ -530,27 +620,56 @@ export function ManualFlightForm({
     />
   );
   return (
-    <View style={styles.form}>
+    <View style={[styles.form, creationPage === "entry" && styles.entry]}>
       <AiDraftReferences suggestion={initialSuggestion} />
-      {grouped && ready ? (
+      {creationPage === "entry" ? creationOptions.map(({ page, title, hint, icon }) => (
+        <UiFormRow
+          key={page}
+          variant="action"
+          compact
+          label={title}
+          value={hint}
+          leading={<View style={styles.entryIcon}><AppIcon name={icon} color={colors.accent} /></View>}
+          trailing={<AppIcon name="chevron.right" size={14} color={colors.textSecondary} />}
+          onPress={() => {
+            setCreationBack("entry");
+            setMethodBack("entry");
+            if (page === "find" && activeKey) setVisitedLookup((known) => new Set([...known, activeKey]));
+            creation?.navigate(page);
+          }}
+        />
+      )) : null}
+      {(hasCreation ? showDrafts : grouped) && ready ? (
         <View style={styles.summaryList}>
           {segments.map((segment, index) => (
             <FlightSegmentSummary
               key={segment.key}
               segment={segment}
               index={index}
-              expanded={expandedKey === segment.key}
+              expanded={hasCreation ? undefined : expandedKey === segment.key}
               status={failedSegments.has(segment.key) ? "FAILED" : savedSegments.has(segment.key) ? "LOCAL_COMMITTED" : undefined}
               disabled={frozen || picking}
               onPress={() => {
-                if (mutable() && !pickers.current.size)
-                  openSegment(segment.key);
+                if (!mutable() || pickers.current.size) return;
+                if (creation) {
+                  setExpandedKey(segment.key);
+                  setCreationBack("drafts");
+                  creation.navigate("editor");
+                } else openSegment(segment.key);
               }}
-              onMove={supportsJourney && index > 0 ? () => moveEarlier(segment.key) : undefined}
+              onMove={(hasCreation || supportsJourney) && index > 0 ? () => moveEarlier(segment.key) : undefined}
               onRemove={segments.length > 1 ? () => remove(segment.key) : undefined}
             />
           ))}
-          {add}
+          {creation ? (
+            <>
+              {supportsJourney && segments.length > 1 ? (
+                <UiChoiceChip label={t("manualFlight.saveAsJourney")} selected={joinJourney} disabled={frozen} onPress={() => setJoinJourney((value) => !value)} />
+              ) : null}
+              <UiButton label={t(continuingKey && segments.some((row) => row.key === continuingKey) ? "manualFlight.continueDraft" : "manualFlight.addAnother")} variant="secondary" disabled={frozen || picking || !canAdd} onPress={beginNext} />
+              <UiButton label={t(segments.length === 1 ? "manualFlight.saveOne" : "manualFlight.saveMany", { count: segments.length })} disabled={!saveReady} onPress={() => void save()} />
+            </>
+          ) : add}
         </View>
       ) : null}
       {itemId && !ready ? (
@@ -559,13 +678,17 @@ export function ManualFlightForm({
         </UiText>
       ) : (
         segments.map((segment, index) => {
-          if (grouped && !openedSegments.has(segment.key)) return null;
-          const collapsed = grouped && segment.key !== expandedKey;
+          if (hasCreation ? segment.key !== activeKey && !openedSegments.has(segment.key) : grouped && !openedSegments.has(segment.key)) return null;
+          const isActive = segment.key === activeKey;
+          const showFind = isActive && creationPage === "find";
+          const showImport = isActive && creationPage === "import";
+          const showEditor = hasCreation ? isActive && creationPage === "editor" : !grouped || segment.key === expandedKey;
+          const collapsed = hasCreation ? !showFind && !showImport && !showEditor : !showEditor;
           const full = fullSegments.has(segment.key);
           const binding: AiBinding | null =
             ready && aiFormEnabled
               ? (advisoryBindings[segment.key] ??
-                (supportsJourney ? { mode: "CREATE" } : null))
+                (supportsJourney || (hasCreation && formalCreate) ? { mode: "CREATE" } : null))
               : null;
           const adviceProps = {
             family: "P2" as const,
@@ -580,7 +703,7 @@ export function ManualFlightForm({
           return (
             // Keep opened editors mounted so changing rows preserves pending lookups and picker intent.
             <View key={segment.key} style={[styles.segment, collapsed && styles.collapsed]}>
-              {grouped ? (
+              {!hasCreation && grouped ? (
                 <UiText accessibilityRole="header" style={styles.segmentTitle}>
                   {t("manualFlight.segment", { number: index + 1 })}
                 </UiText>
@@ -595,21 +718,69 @@ export function ManualFlightForm({
                 </UiText>
               ) : null}
               {binding && (
+                <View style={hasCreation && !showImport && styles.collapsed}>
                 <AiFormAction
                   {...adviceProps}
                   key={JSON.stringify(binding)}
                   binding={binding}
-                  additional={(suggestions) =>
-                    setAdditionalSuggestions((existing) => [...existing, ...suggestions])
-                  }
+                  dedicatedFlightImport={hasCreation}
+                  onMaterialChange={() => {
+                    materialEdited.current.add(segment.key);
+                    onDirtyChange(true);
+                  }}
+                  presenting={showImport || !hasCreation}
+                  onAdviceUsed={() => setPreparedImports((known) => new Set([...known, segment.key]))}
+                  additional={(suggestions) => {
+                    if (hasCreation) setAdditionalBySegment((existing) => ({ ...existing, [segment.key]: suggestions }));
+                    else setAdditionalSuggestions((existing) => [...existing, ...suggestions]);
+                  }}
                 />
+                </View>
               )}
+              {showImport ? (
+                <>
+                  {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
+                  <UiButton label={t(preparedImports.has(segment.key) ? "manualFlight.reviewDetails" : "manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
+                    if (methodBack !== "editor") setCreationBack("import");
+                    creation?.navigate("editor");
+                  }} />
+                </>
+              ) : null}
+              {showEditor && hasCreation ? (
+                <UiText accessibilityRole="header" style={styles.segmentTitle}>{t("manualFlight.information")}</UiText>
+              ) : null}
+              {showEditor && (lookupResults.has(segment.key) || preparedImports.has(segment.key)) ? (
+                <UiText style={styles.meta}>{t(lookupResults.has(segment.key) ? "manualFlight.detailsFound" : "manualFlight.detailsExtracted")}</UiText>
+              ) : null}
+              <View style={hasCreation && !showFind && !showEditor && styles.collapsed}>
               <FlightSegmentFields
+                lookupOnly={showFind}
+                participantsLast={hasCreation}
                 value={segment}
                 explicitArrivalDate={explicitArrival.has(segment.key)}
                 lookupAction={
                   <>
-                    {binding ? (
+                    {hasCreation ? visitedLookup.has(segment.key) && ready ? (
+                      <View style={!showFind && styles.collapsed}>
+                      <FlightEnrichmentAction
+                        tripId={tripId}
+                        value={segment}
+                        editing={false}
+                        disabled={frozen || picking}
+                        dedicated
+                        presenting={showFind}
+                        onApply={(changes) => applyAdvice(segment.key, changes)}
+                        canAutoApply={(changes) => Object.keys(changes).every((key) => !touched.current.get(segment.key)?.has(key))}
+                        onReliableResult={(changes) => {
+                          if (!mutable()) return;
+                          applyAdvice(segment.key, changes);
+                          setLookupResults((known) => new Set([...known, segment.key]));
+                          if (methodBack !== "editor") setCreationBack("find");
+                          creation?.navigate("editor");
+                        }}
+                      />
+                      </View>
+                    ) : null : binding ? (
                       <AiFormAction
                         {...adviceProps}
                         key={JSON.stringify([
@@ -643,7 +814,7 @@ export function ManualFlightForm({
                         }}
                       />
                     ) : null}
-                    {!full ? (
+                    {!hasCreation && !full ? (
                       <UiButton
                         label={t("manualFlight.manualDetails")}
                         variant="secondary"
@@ -655,13 +826,22 @@ export function ManualFlightForm({
                     ) : null}
                   </>
                 }
-                full={full}
+                full={hasCreation || full}
                 disabled={frozen}
                 participantOptions={participantOptions}
                 initialNavigationDate={tripStartDate}
                 onPickerChange={(field, open) => pickerChanged(segment.key, field, open)}
                 onChange={(changes) => {
                   if (!mutable()) return;
+                  if ((changes.flightNumberLiteral !== undefined && changes.flightNumberLiteral !== segment.flightNumberLiteral) ||
+                      (changes.departureDate !== undefined && changes.departureDate !== segment.departureDate)) {
+                    setLookupResults((known) => {
+                      if (!known.has(segment.key)) return known;
+                      const next = new Set(known);
+                      next.delete(segment.key);
+                      return next;
+                    });
+                  }
                   const changed = touched.current.get(segment.key) ?? new Set<string>();
                   Object.keys(changes).forEach((key) => changed.add(key));
                   touched.current.set(segment.key, changed);
@@ -674,11 +854,43 @@ export function ManualFlightForm({
                   );
                 }}
               />
+              </View>
+              {showFind && !ready ? <UiText style={styles.meta}>{t("dayFeed.loading")}</UiText> : null}
+              {showFind ? (
+                <UiButton label={t("manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
+                  if (methodBack !== "editor") setCreationBack("find");
+                  creation?.navigate("editor");
+                }} />
+              ) : null}
+              {showEditor && creation ? (
+                <>
+                  {!frozen ? (
+                    <View style={styles.methodActions}>
+                      <UiButton label={t("manualFlight.find")} variant="text" onPress={() => {
+                        setMethodBack("editor");
+                        setVisitedLookup((known) => new Set([...known, segment.key]));
+                        creation.navigate("find");
+                      }} />
+                      <UiButton label={t("manualFlight.import")} variant="text" onPress={() => {
+                        setMethodBack("editor");
+                        creation.navigate("import");
+                      }} />
+                    </View>
+                  ) : null}
+                  <UiButton label={t(organizing ? "common.done" : "manualFlight.saveOne")} disabled={organizing ? frozen || picking : !saveReady} onPress={() => {
+                    if (organizing) {
+                      setContinuingKey(null);
+                      creation.navigate("drafts");
+                    } else void save();
+                  }} />
+                  {!organizing ? <UiButton variant="secondary" label={t("manualFlight.addAnother")} disabled={frozen || !saveReady || !canAdd} onPress={addDraft} /> : null}
+                </>
+              ) : null}
             </View>
           );
         })
       )}
-      {!itemId && supportsJourney && additionalSuggestions.length > 0 && canAdd && (
+      {!hasCreation && !itemId && supportsJourney && additionalSuggestions.length > 0 && canAdd && (
         <UiButton
           variant="secondary"
           disabled={frozen}
@@ -686,12 +898,31 @@ export function ManualFlightForm({
           onPress={groupAdditional}
         />
       )}
-      {additionalSuggestions.map((suggestion, index) => (
+      {(!hasCreation || creationPage === "import") && activeSuggestions.map((suggestion, index) => (
         <UiChoiceChip
           key={index}
-          label={t("aiForm.select", { count: index + 1 })}
+          label={t(hasCreation ? "manualFlight.reviewOther" : "aiForm.select", { count: index + 1 })}
           selected={additionalIndex === index}
-          onPress={() => setAdditionalIndex(index)}
+          onPress={() => {
+            if (!creation) {
+              setAdditionalIndex(index);
+              return;
+            }
+            if (!mutable() || !canAdd) return;
+            const row = emptyFlightSegment(`flight-${++nextKey.current}`);
+            originals.current.set(row.key, suggestion.originals);
+            const changes = planFormPopulation(row, suggestion.object, new Set()).blank;
+            if (changes.arrivalDate) setExplicitArrival((known) => new Set([...known, row.key]));
+            publish([...fields.current, { ...row, ...changes }]);
+            openSegment(row.key);
+            setOrganizing(true);
+            setCreationBack("drafts");
+            setAdditionalBySegment((existing) => ({
+              ...existing,
+              [activeKey]: (existing[activeKey] ?? []).filter((_, candidate) => candidate !== index),
+            }));
+            creation.navigate("editor");
+          }}
         />
       ))}
       {additionalIndex !== null && additionalSuggestions[additionalIndex] && (
@@ -706,8 +937,8 @@ export function ManualFlightForm({
           onClose={() => setAdditionalIndex(null)}
         />
       )}
-      {!grouped ? add : null}
-      {plan.kind === "CORE_PENDING" ? (
+      {!hasCreation && !grouped ? add : null}
+      {(!hasCreation || showDrafts || creationPage === "editor") && plan.kind === "CORE_PENDING" ? (
         <UiText accessibilityRole="alert" style={styles.meta}>
           {t(
             plan.reason === "EDIT"
@@ -718,7 +949,7 @@ export function ManualFlightForm({
           )}
         </UiText>
       ) : null}
-      {plan.kind === "INVALID" &&
+      {(!hasCreation || showDrafts || creationPage === "editor") && plan.kind === "INVALID" &&
       segments.some((segment) => segment.flightNumberLiteral || segment.departureDate) ? (
         <UiText style={styles.meta}>{t("manualFlight.invalid")}</UiText>
       ) : null}
@@ -790,6 +1021,7 @@ export function ManualFlightEditor({
 }) {
   useUiLocale();
   const hostedIntent = useContext(HostedManualEditorIntent);
+  const measureBody = useContext(HostedManualEditorBodySize);
   const FormScroll = embedded && hostedIntent ? SheetScrollView : ScrollView;
   const styles = useThemedStyles(createStyles);
   const generation = useRef(getAccountGeneration());
@@ -801,6 +1033,22 @@ export function ManualFlightEditor({
   const [saving, setSaving] = useState(false),
     [canSave, setCanSave] = useState(false);
   const saveAction = useRef<(() => void) | null>(null);
+  const flowBack = useRef<(() => void) | null>(null);
+  const [page, setPage] = useState<CreationPage>("entry");
+  const [hasDrafts, setHasDrafts] = useState(false);
+  const isCreation = !itemId && !initialSuggestion;
+  const isEntry = isCreation && page === "entry";
+  const hasInternalBack = isCreation && page !== "drafts" && (page !== "entry" || hasDrafts);
+  const registerBack = useCallback((handler: () => void) => {
+    flowBack.current = handler;
+    return () => {
+      if (flowBack.current === handler) flowBack.current = null;
+    };
+  }, []);
+  const navigate = useCallback((next: CreationPage) => {
+    if (next === "drafts") setHasDrafts(true);
+    setPage(next);
+  }, []);
   useLayoutEffect(() => {
     alive.current = true;
     return () => {
@@ -851,11 +1099,16 @@ export function ManualFlightEditor({
       onClose={close}
       registerDismissHandler={registerDismissHandler}
     >
-      <SafeAreaProvider style={styles.body}>
+      <SafeAreaProvider style={[styles.body, isEntry && styles.entrySurface]}>
         <ManualEditorHeader
-          category="form"
+          category={isCreation ? "legacy" : "form"}
+          onInternalBack={hasInternalBack ? () => flowBack.current?.() : undefined}
           title={t(
-            journeyMode === "EDIT"
+            isCreation && page === "find" ? "manualFlight.find"
+              : isCreation && page === "import" ? "manualFlight.import"
+              : isCreation && page === "editor" ? "manualFlight.editor"
+              : isCreation && page === "drafts" ? "manualFlight.drafts"
+              : journeyMode === "EDIT"
               ? "manualFlight.editJourney"
               : itemId
                 ? "manualFlight.editFlight"
@@ -863,20 +1116,22 @@ export function ManualFlightEditor({
           )}
           rightLabel={t("ui.save")}
           rightDisabled={!canSave || saving}
-          onRight={() => saveAction.current?.()}
-          leftLabel={t("common.cancel")}
+          onRight={isCreation ? undefined : () => saveAction.current?.()}
+          leftLabel={t(hasInternalBack ? "common.back" : isCreation ? "common.close" : "common.cancel")}
           leftDisabled={saving}
           onLeft={close}
         />
         <FormScroll
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets
-          style={styles.body}
+          automaticallyAdjustKeyboardInsets={!isEntry}
+          onContentSizeChange={isCreation ? measureBody : undefined}
+          style={[styles.body, isEntry && styles.entrySurface]}
           contentContainerStyle={styles.content}
         >
           <ManualFlightForm
             key={JSON.stringify([tripId, itemId ?? null])}
+            creation={isCreation ? { page, navigate, registerBack } : undefined}
             itemId={itemId}
             expectedRevision={expectedRevision}
             expectedJourney={expectedJourney}
@@ -911,6 +1166,10 @@ const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     body: { flex: 1, backgroundColor: colors.background },
     form: { alignSelf: "center", width: "100%", maxWidth: 680, gap: visual.space.section },
+    entry: { gap: visual.space.heading },
+    entrySurface: { backgroundColor: colors.surface },
+    entryIcon: { padding: visual.space.heading, borderRadius: visual.radius.card, backgroundColor: colors.accentSurface },
+    methodActions: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading },
     summaryList: { gap: visual.space.heading },
     segment: { gap: visual.space.heading },
     collapsed: { display: "none" },

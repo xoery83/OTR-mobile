@@ -4,6 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppIcon } from "./AppIcon";
+import { isSheetDismissal } from "./sheetDrag";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { UiText } from "@/ui/controls";
@@ -41,7 +42,7 @@ export function SheetHeader({
   const styles = useThemedStyles(createStyles);
   const { fontScale } = useWindowDimensions();
   const largeText = fontScale > 2 || (wrapActions && fontScale >= 1.3);
-  const touchY = useRef(0);
+  const touchOrigin = useRef<{ x: number; y: number } | null>(null);
   const lightweight = category === "action" || category === "composer";
   const standard = category !== "legacy";
   const hasTitleContent = lightweight && titleContent != null;
@@ -75,12 +76,20 @@ export function SheetHeader({
       style={[styles.safe, surface === "background" && styles.background]}
     >
       <View
-        onTouchEnd={(event) => {
-          if (!leftDisabled && event.nativeEvent.pageY - touchY.current > 80) onLeft();
+        onTouchEnd={({ nativeEvent }) => {
+          const origin = touchOrigin.current;
+          touchOrigin.current = null;
+          if (!leftDisabled && origin && isSheetDismissal({
+            dx: nativeEvent.pageX - origin.x,
+            dy: nativeEvent.pageY - origin.y,
+          })) onLeft();
         }}
-        onTouchStart={(event) => {
-          touchY.current = event.nativeEvent.pageY;
+        onTouchStart={({ nativeEvent }) => {
+          touchOrigin.current = nativeEvent.touches.length === 1
+            ? { x: nativeEvent.pageX, y: nativeEvent.pageY }
+            : null;
         }}
+        onTouchCancel={() => { touchOrigin.current = null; }}
       >
         {standard ? (
           <View

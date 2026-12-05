@@ -5,8 +5,10 @@ import { SheetHost, useSheetMotion } from "@/components/SheetHost";
 import { SheetRouteContext } from "./sheetRouteContext";
 import { useUiTheme } from "@/ui/theme";
 
-export function SheetRouteLayout({ immersive = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
+export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBackdrop, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
   immersive?: boolean;
+  fitToContent?: boolean;
+  dismissOnBackdrop?: boolean;
   interceptClose?(): boolean;
   confirmClose?(): boolean | Promise<boolean>;
   guardNativeBack?: boolean;
@@ -46,8 +48,9 @@ export function SheetRouteLayout({ immersive = false, interceptClose, confirmClo
   return (
     <SheetRouteContext.Provider value={{ reportContentHeight, reportHeaderHeight }}>
       <SheetHost
-        height={immersive ? { mode: "immersive" } : { mode: "content", measuredHeight }}
+        height={immersive ? { mode: "immersive" } : { mode: "content", measuredHeight, fitToContent }}
         headerHeight={headerHeight}
+        dismissOnBackdrop={dismissOnBackdrop}
         safeAreaBackgroundColor={safeAreaBackgroundColor}
         interceptClose={interceptClose}
         confirmClose={confirmClose ?? allowClose}

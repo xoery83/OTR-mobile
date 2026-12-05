@@ -49,7 +49,9 @@ export function FlightSegmentSummary({
             value={[
               route,
               Number.isFinite(date) ? formatUiDate(new Date(date), { dateStyle: "medium", timeZone: "UTC" }) : null,
-              segment.departureTime,
+              segment.departureTime && segment.arrivalTime
+                ? `${segment.departureTime} → ${segment.arrivalTime}`
+                : segment.departureTime || segment.arrivalTime,
               people,
             ].filter(Boolean).join(" · ")}
             trailing={

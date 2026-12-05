@@ -296,15 +296,19 @@ it("fills the real 68+70 registry gap transactionally, preserving photos and fou
       )
       .all() as { name: string }[]
   ).map((row) => row.name);
-  const originalQueueColumns = (
-    f.sql.prepare("PRAGMA table_info(sync_operations)").all() as { name: string }[]
-  ).map(({ name }) => `"${name}"`).join(",");
+  const originalColumns = new Map(
+    ["sync_operations", "trip_core_pending_intents"].map((table) => [
+      table,
+      (f.sql.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[])
+        .map(({ name }) => `"${name}"`).join(","),
+    ]),
+  );
   const preserved = () =>
     Object.fromEntries(
       preservedTables.map((name) => [
         name,
         f.sql.prepare(
-          `SELECT ${name === "sync_operations" ? originalQueueColumns : "*"} FROM "${name}" ORDER BY rowid`,
+          `SELECT ${originalColumns.get(name) ?? "*"} FROM "${name}" ORDER BY rowid`,
         ).all(),
       ]),
     );
@@ -333,6 +337,9 @@ it("fills the real 68+70 registry gap transactionally, preserving photos and fou
   expect(preserved()).toEqual(before);
   expect(f.sql.prepare(
     "SELECT count(*) AS n FROM sync_operations WHERE personal_payment_wire_json IS NOT NULL",
+  ).get()).toEqual({ n: 0 });
+  expect(f.sql.prepare(
+    "SELECT count(*) AS n FROM trip_core_pending_intents WHERE item_dependency_operation_id IS NOT NULL",
   ).get()).toEqual({ n: 0 });
   expect(coverSchema()).toEqual(schema);
   expect(f.sql.prepare("PRAGMA foreign_key_check").all()).toEqual([]);

@@ -6,7 +6,10 @@ import { ManualFlightForm, ManualFlightEditor } from "./ManualFlightForm";
 import { HostedManualEditorIntent } from "./ManualEditorHeader";
 vi.mock("@/components/SheetScrollView", () => ({ SheetScrollView: ({ children }: { children: ReactNode }) => createElement("main", null, children) }));
 vi.mock("./FlightEnrichmentAction", () => ({
-  FlightEnrichmentAction: () => createElement("span", null, "flight-lookup"),
+  FlightEnrichmentAction: (p: any) => {
+    state.nodes.push({ ...p, label: "LOOKUP" });
+    return createElement("span", null, "flight-lookup");
+  },
 }));
 vi.mock("./AiFormAction", () => ({
   get aiFormEnabled() { return state.aiFormEnabled; },
@@ -16,6 +19,7 @@ vi.mock("./AiFormAction", () => ({
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div" }));
 vi.mock("@/components/SheetHeader", () => ({
   SheetHeader: (p: any) => {
+    state.nodes.push({ label: p.leftLabel, onPress: p.onLeft });
     if (p.onRight)
       state.nodes.push({
         label: p.rightLabel,
@@ -79,7 +83,7 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
-  View: (p: any) => p.style?.[1]?.display === "none" ? null : createElement("div", null, p.children),
+  View: (p: any) => p.style?.display === "none" || p.style?.[1]?.display === "none" ? null : createElement("div", null, p.children),
   ScrollView: (p: any) => createElement("div", null, p.children),
   StyleSheet: { create: (value: unknown) => value },
   Pressable: (p: any) => {
@@ -96,6 +100,7 @@ vi.mock("@/ui/controls", () => ({
   UiText: (p: any) => createElement("span", null, p.children),
 }));
 vi.mock("@/ui/forms", () => ({
+  UiChoiceChip: (p: any) => { state.nodes.push(p); return null; },
   UiFormRow: (p: any) => {
     state.nodes.push(p);
     return createElement("span", null, p.label, p.value);
@@ -230,6 +235,10 @@ async function ready(
   render();
   await flush();
   render();
+  if (editorMode) {
+    node("manualFlight.manual").onPress();
+    render();
+  }
   node("manualFlight.number").onChangeText("NZ5069");
   render();
   node("manualFlight.departureDate").onChange("2027-02-06");
@@ -345,7 +354,7 @@ it("the embedded Flight wrapper protects dirty cancel and blocks dismissal durin
   expect(props.onClose).not.toHaveBeenCalled();
   expect(state.alert).toHaveBeenCalledOnce();
   const discard = state.alert.mock.calls[0][2][1].onPress;
-  node(editorMode ? "ui.save" : "tripCreate.saveItem").onPress();
+  node("manualFlight.saveOne").onPress();
   render();
   state.presentationClose!();
   discard();
@@ -370,7 +379,7 @@ it("can retry hosted Flight dismissal after interruption, while a stale owner ca
   state.alert.mock.calls[1][2][1].onPress();
   expect(props.onClose).toHaveBeenCalledTimes(2);
   owner.mockReturnValue(false);
-  node("ui.save").onPress();
+  node("manualFlight.saveOne").onPress();
   await flush();
   expect(repo.save).not.toHaveBeenCalled();
 });
@@ -412,7 +421,7 @@ it("adds independent expanded draft segments without persisting an inferred Jour
 it("invalidates an old header Save synchronously after confirmed Discard", async () => {
   editorMode = true;
   const { repo } = await ready();
-  const oldSave = node("ui.save").onPress;
+  const oldSave = node("manualFlight.saveOne").onPress;
   state.presentationClose!();
   const discard = state.alert.mock.calls[0][2][1].onPress;
   discard();
@@ -559,4 +568,86 @@ it("opens just one segment editor, preserves the draft on collapse, and saves or
   expect(repo.save).not.toHaveBeenCalled();
   expect(repo.saveJourney).toHaveBeenCalledExactlyOnceWith(group, ["two", "three"], expect.any(Function));
   expect(props.onSaved).toHaveBeenCalledExactlyOnceWith("two");
+});
+
+it("uses the query anchors in the same editor when the user continues manually", async () => {
+  editorMode = true;
+  state.factory.mockResolvedValue({
+    createDraft: vi.fn(async () => ({ itemId: "item-a" })),
+    save: vi.fn(),
+  });
+  render();
+  await flush();
+  render();
+  expect(node("manualFlight.number")).toBeUndefined();
+  node("manualFlight.find").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS").lookupOnly).toBe(true);
+  node("SEGMENT_FIELDS").onChange({ flightNumberLiteral: "NZ507", departureDate: "2027-02-06" });
+  render();
+  node("manualFlight.manualInstead").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS")).toMatchObject({
+    lookupOnly: false,
+    full: true,
+    value: { flightNumberLiteral: "NZ507", departureDate: "2027-02-06" },
+  });
+  expect(node("manualFlight.saveOne").disabled).toBe(false);
+  expect(node("ui.save")).toBeUndefined();
+});
+
+it("organizes independent drafts and retries the original failed Flight only", async () => {
+  editorMode = true;
+  const first = { itemId: "one", persistence: "FORMAL_MANUAL" };
+  const second = { itemId: "two", persistence: "FORMAL_MANUAL" };
+  const repo = {
+    createDraft: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second),
+    save: vi.fn()
+      .mockResolvedValueOnce({ status: "LOCAL_COMMITTED", itemId: first.itemId })
+      .mockRejectedValueOnce(new Error("temporary failure"))
+      .mockResolvedValueOnce({ status: "LOCAL_COMMITTED", itemId: second.itemId }),
+    saveJourney: vi.fn(),
+  };
+  state.factory.mockResolvedValue(repo);
+  render();
+  await flush();
+  render();
+  node("manualFlight.manual").onPress();
+  render();
+  node("SEGMENT_FIELDS").onChange({ flightNumberLiteral: "NZ507", departureDate: "2027-02-06" });
+  render();
+  node("manualFlight.addAnother").onPress();
+  render();
+  expect(repo.save).not.toHaveBeenCalled();
+  node("manualFlight.addAnother").onPress();
+  render();
+  node("manualFlight.find").onPress();
+  render();
+  node("SEGMENT_FIELDS").onChange({ flightNumberLiteral: "NZ580", departureDate: "2027-02-06" });
+  render();
+  node("manualFlight.manualInstead").onPress();
+  render();
+  node("common.done").onPress();
+  render();
+  node("manualFlight.saveMany").onPress();
+  await flush();
+  expect(props.onSaved).not.toHaveBeenCalled();
+  expect(render()).toContain("manualFlight.legFailed");
+  node("manualFlight.saveMany").onPress();
+  await flush();
+  expect(repo.save.mock.calls.map(([target]) => target)).toEqual([first, second, second]);
+  expect(repo.createDraft).toHaveBeenCalledTimes(2);
+  expect(repo.saveJourney).not.toHaveBeenCalled();
+  expect(props.onSaved).toHaveBeenCalledExactlyOnceWith(first.itemId);
+});
+
+
+it("dismisses the untouched creation chooser even when Day prefilled the date", () => {
+  editorMode = true;
+  props.initialDate = "2027-02-08";
+  render();
+  expect(node("manualFlight.find")).toMatchObject({ compact: true });
+  state.presentationClose!();
+  expect(state.alert).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledOnce();
 });
