@@ -298,4 +298,25 @@ describe("Expense Edit attachment transaction", () => {
     );
     expect((await expenses.getExpense(expense.id))?.title).toBe("original");
   });
+
+  it("fences new Expense and receipt mutations from the exact revoked Trip and retains the prior intent", async () => {
+    const { sqlite, expenses, expense, receipts } = await fixture();
+    const revoke = sqlite.prepare("INSERT INTO trip_core_scopes VALUES (?, ?, 1, 2, 1)");
+    revoke.run("another-account", journeyId);
+    revoke.run(userId, "another-trip");
+    await expect(expenses.updateExpense(expense.id, command("still editable"), "edit"))
+      .resolves.toMatchObject({ title: "still editable" });
+
+    const readQueue = sqlite.prepare("SELECT id, status, payload_json FROM sync_operations ORDER BY id");
+    const before = readQueue.all();
+    revoke.run(userId, journeyId);
+    await expect(expenses.getVisibleExpense(expense.id)).resolves.toBeNull();
+    await expect(expenses.createExpense(command("new"))).rejects.toThrow("write access");
+    await expect(expenses.updateExpense(expense.id, command("blocked"), "edit"))
+      .rejects.toThrow("write access");
+    await expect(expenses.tombstoneExpense(expense.id, "delete")).rejects.toThrow("write access");
+    await expect(receipts.attachExpense("receipt-0", expense.id)).rejects.toThrow("mutation access");
+    await expect(expenses.getExpense(expense.id)).resolves.toMatchObject({ title: "still editable" });
+    expect(readQueue.all()).toEqual(before);
+  });
 });
