@@ -117,24 +117,31 @@ export function createTripPreparationSetupRepository(
                 );
                 const joined = new Set(bindings.filter(binding => binding.active && binding.linked).map(binding => binding.person_id));
                 const removed = new Set(bindings.filter(binding => binding.active === 0).map(binding => binding.person_id));
-                const selfRole = actor.role === "owner" ? "owner" as const
-                  : actor.role === "organizer" ? "organizer" as const : undefined;
+                const observedRoles = await database.getAllAsync<{ id: string; role: string | null }>(
+                  "SELECT id, role FROM ledger_members WHERE journey_id=? AND status='linked'",
+                  context.tripId,
+                );
+                const roles = new Map(observedRoles.map(({ id, role }) => [id, role]));
+
                 // Accepted Core bindings can precede the Ledger connection projection after Claim.
-                const visible = people.flatMap(person => {
-                  const isCurrentActor = person.personId === actor.memberId;
-                  if (!isCurrentActor && removed.has(person.personId)) return [];
-                  const connectedByCore = !person.localState && joined.has(person.personId);
-                  if (!person.displayName.trim() && !isCurrentActor && !connectedByCore) return [];
-                  const connection = connectedByCore ? "CONNECTED" as const : person.connection;
-                  return [{
-                    personId: person.personId,
-                    displayName: person.displayName,
-                    ...(person.localState ? { localState: person.localState } : {}),
-                    ...(connection ? { connection } : {}),
-                    isCurrentActor,
-                    ...(isCurrentActor && person.connection === "CONNECTED" && selfRole ? { role: selfRole } : {}),
-                  }];
-                });
+                const visible: Extract<TripPreparationSetup["members"], { state: "AVAILABLE" }>["people"] =
+                  people.flatMap(person => {
+                    const isCurrentActor = person.personId === actor.memberId;
+                    if (!isCurrentActor && removed.has(person.personId)) return [];
+                    const connectedByCore = !person.localState && joined.has(person.personId);
+                    if (!person.displayName.trim() && !isCurrentActor && !connectedByCore) return [];
+                    const connection = connectedByCore ? "CONNECTED" as const : person.connection;
+                    const role = isCurrentActor ? actor.role : roles.get(person.personId);
+                    return [{
+                      personId: person.personId,
+                      displayName: person.displayName,
+                      ...(person.localState ? { localState: person.localState } : {}),
+                      ...(connection ? { connection } : {}),
+                      isCurrentActor,
+                      ...(connection === "CONNECTED" && (role === "owner" || role === "organizer" || role === "traveler")
+                        ? { role } : {}),
+                    }];
+                  });
                 const managerRole = actor.role === "owner" || actor.role === "organizer";
                 const canManageTravelers = managerRole &&
                   currentPerson.connection === "CONNECTED" &&

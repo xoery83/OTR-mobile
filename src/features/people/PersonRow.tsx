@@ -9,7 +9,7 @@ import type { TripPreparationSetup } from "@/data/repositories/tripPreparationSe
 
 type Roster = Extract<TripPreparationSetup["members"], { state: "AVAILABLE" }>;
 export type PersonPresentation = Pick<Roster["people"][number],
-  "personId" | "isCurrentActor" | "connection" | "localState" | "role"> & { displayName: string; invitation?: "PENDING" | "EXPIRED" };
+  "personId" | "isCurrentActor" | "connection" | "localState" | "role"> & { displayName: string; invitation?: "PENDING" | "EXPIRED" | "NOT_INVITED" };
 
 export function PersonStatus({ person }: { person: PersonPresentation }) {
   const styles = useThemedStyles(createStyles);
@@ -19,25 +19,39 @@ export function PersonStatus({ person }: { person: PersonPresentation }) {
   else if (person.connection === "CONNECTED" && !person.isCurrentActor) connection = t("tripMembers.connected");
   else if (person.connection === "NOT_CONNECTED") connection = t(person.invitation === "PENDING"
     ? "people.invitationPending" : person.invitation === "EXPIRED"
-      ? "people.invitationExpired" : "tripMembers.notConnected");
+      ? "people.invitationExpired" : person.invitation === "NOT_INVITED"
+        ? "tripHome.members.notInvited" : "tripMembers.notConnected");
   const role = person.role ? t(`people.role.${person.role}`) : undefined;
   const value = connection && role ? t("people.connectionRole", { status: connection, role }) : connection ?? role;
   return value ? <UiText style={styles.meta}>{value}</UiText> : null;
 }
 
-export function PersonIdentity({ person, wrap = false }: { person: PersonPresentation; wrap?: boolean }) {
+export function PersonAvatar({ name, connected, hidden, literal }: {
+  name: string;
+  connected?: boolean;
+  hidden?: boolean;
+  literal?: boolean;
+}) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
+  const initial = literal ? name : Array.from(name.trim())[0]?.toLocaleUpperCase();
+  return (
+    <View style={[styles.avatar, connected && styles.connectedAvatar]}
+      accessible={!hidden} accessibilityLabel={hidden ? undefined : name}
+      accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? "no-hide-descendants" : undefined}>
+      {initial
+        ? <UiText style={styles.initial} numberOfLines={1} maxFontSizeMultiplier={1.2}>{initial}</UiText>
+        : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
+    </View>
+  );
+}
+
+export function PersonIdentity({ person, wrap = false }: { person: PersonPresentation; wrap?: boolean }) {
+  const styles = useThemedStyles(createStyles);
   const name = person.displayName.trim() || t(person.isCurrentActor ? "ui.you" : "common.traveller");
-  const initial = Array.from(person.displayName.trim())[0]?.toLocaleUpperCase();
   return (
     <>
-      <View style={[styles.avatar, person.connection === "CONNECTED" && !person.isCurrentActor && styles.connectedAvatar]}
-        accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {initial
-          ? <UiText style={styles.initial} numberOfLines={1} maxFontSizeMultiplier={1.2}>{initial}</UiText>
-          : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
-      </View>
+      <PersonAvatar name={person.displayName} connected={person.connection === "CONNECTED" && !person.isCurrentActor} hidden />
       <View style={styles.identity}>
         <UiText style={styles.name} numberOfLines={wrap ? 2 : 1} accessibilityLabel={wrap ? name : undefined}>{name}</UiText>
         <PersonStatus person={person} />

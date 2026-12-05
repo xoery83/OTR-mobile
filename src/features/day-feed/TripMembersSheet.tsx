@@ -116,10 +116,11 @@ function VisiblePeopleSheet({
   onClose,
   onAddTraveler,
   onInvitePerson,
+  initialSection,
 }: TripMembersProps) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(initialSection === "add");
   const [selected, setSelected] = useState<PersonPresentation | null>(null);
   const roster = visible && members?.state === "AVAILABLE" ? members : null;
   return (

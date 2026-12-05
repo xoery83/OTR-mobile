@@ -29,16 +29,19 @@ export default function TripMembersSheetIndex() {
   const [managed, setManaged] = useState<{ invocation?: string; personId: string } | null>(null);
   const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
   const cachedInvitation = useCachedTripInvitation(entry?.tripId);
-  const launchedInvitation = useRef<string | undefined>(undefined);
-  const wantsInvitation = entry?.initialSection === "invitation" && Boolean(entry.onInvitePerson || cachedInvitation);
+  const launchedChild = useRef<string | undefined>(undefined);
   useFocusEffect(useCallback(() => {
     const latest = tripMembersInvocations.read(invocation);
-    if (!wantsInvitation || !invocation || launchedInvitation.current === invocation ||
-        latest?.initialSection !== "invitation" || !(latest.onInvitePerson || cachedInvitation) ||
+    if (!latest || !invocation || launchedChild.current === invocation ||
         !navigation.isFocused() || isExitPending()) return;
-    launchedInvitation.current = invocation;
-    router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
-  }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey, wantsInvitation]));
+    const section = latest.initialSection;
+    const child = section === "add" && latest.onAddTraveler ? "/trip-members-sheet/add"
+      : section === "invitation" && (latest.onInvitePerson || cachedInvitation)
+        ? "/trip-members-sheet/invitation" : undefined;
+    if (!child) return;
+    launchedChild.current = invocation;
+    router.push({ pathname: child, params: { invocation, rosterKey } });
+  }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey]));
   const people = entry?.members?.state === "AVAILABLE" ? entry.members : null;
   const selected = managed?.invocation === invocation
     ? people?.people.find(person => person.personId === managed?.personId) : undefined;

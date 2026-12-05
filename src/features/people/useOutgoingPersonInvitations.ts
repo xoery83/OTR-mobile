@@ -8,6 +8,7 @@ import { assertAccountRequestContext, captureAccountRequestContext } from "@/dat
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { directedOutgoingInvitationsSchema } from "@/domain/auth/directedInviteReadContracts";
 import { createUuid } from "@/domain/localId";
+import { publishObservedOutgoingPersonInvitations } from "./outgoingPersonInvitationProjection";
 
 type Snapshot = z.infer<typeof directedOutgoingInvitationsSchema>;
 export type OutgoingPersonInvite = Snapshot["invitations"][number];
@@ -30,8 +31,10 @@ export function useOutgoingPersonInvitations(tripId?: string) {
       ]);
       const cancellation = original?.original.kind === "REVOKE_UNCLAIMED_INVITE"
         ? { personId: original.original.personId, inviteId: original.original.inviteId } : undefined;
-      if (generation === getAccountGeneration() && ticket.current === request)
+      if (generation === getAccountGeneration() && ticket.current === request) {
+        publishObservedOutgoingPersonInvitations(scope, snapshot?.invitations);
         setEntry({ generation, tripId, snapshot, cancellation });
+      }
     } catch {
       if (generation === getAccountGeneration() && ticket.current === request)
         setEntry(undefined);
@@ -76,10 +79,12 @@ export async function executeOutgoingPersonInvitation(
       if (outcome?.status !== "INVITE_REVOKED" || outcome.inviteId !== target.inviteId ||
           outcome.personId !== target.personId) throw Error("PEOPLE_INVITE_CANCEL_UNCONFIRMED");
       await attempts.clearResolved(scope, original.original.operationId);
+      publishObservedOutgoingPersonInvitations(scope, undefined);
       return;
     }
   }
-  const current = (await reader.outgoing(scope)).invitations.find(invite =>
+  const snapshot = await reader.outgoing(scope);
+  const current = snapshot.invitations.find(invite =>
     invite.inviteId === target.inviteId && invite.personId === target.personId,
   );
   await guard();
@@ -87,6 +92,7 @@ export async function executeOutgoingPersonInvitation(
       (action === "CANCEL" && !current.canCancel))
     throw Error("PEOPLE_INVITE_NO_LONGER_PENDING");
   if (action === "SHARE") {
+    publishObservedOutgoingPersonInvitations(scope, snapshot.invitations);
     // The recipient route performs its own signed-in, exact-account invitation lookup.
     // This link carries references only, with no claim token or membership grant.
     const url = createURL("trip-invitations/request", {
@@ -103,4 +109,5 @@ export async function executeOutgoingPersonInvitation(
       outcome.inviteId !== current.inviteId)
     throw Error("PEOPLE_INVITE_CANCEL_UNCONFIRMED");
   await attempts.clearResolved(scope, operationId);
+  publishObservedOutgoingPersonInvitations(scope, undefined);
 }
