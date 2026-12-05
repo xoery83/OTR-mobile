@@ -620,7 +620,7 @@ function TodayPlanCard({
         summary.subtitle,
         dayTime,
       ])}
-      style={hero ? styles.hero : [styles.row, variant === "tonight" && styles.context]}
+      style={hero ? styles.hero : variant === "tonight" ? styles.context : styles.row}
       onPress={onPress}
     >
       {hero ? (
@@ -735,7 +735,6 @@ const createStyles = (colors: UiColors) =>
       flexDirection: "row",
       alignItems: "center",
       gap: visual.space.heading,
-      flex: 1,
     },
     row: {
       minHeight: 44,
