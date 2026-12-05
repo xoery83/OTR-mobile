@@ -231,6 +231,14 @@ it("mounts selected Person actions in the route overlay and closes only those ac
     during.overlay.props.onClose();
     expect(draw().overlay).toBeUndefined();
     expect(onClose).not.toHaveBeenCalled();
+    row.props.onSelect(person);
+    draw().overlay.props.onInvite();
+    expect(draw().overlay).toBeUndefined();
+    expect(state.push).toHaveBeenCalledWith({
+      pathname: "/trip-members-sheet/direct-invite",
+      params: { invocation, rosterKey: "people-route-key", personId: "unlinked0" },
+    });
+    expect(onClose).not.toHaveBeenCalled();
   } finally {
     tripMembersInvocations.release(invocation);
   }

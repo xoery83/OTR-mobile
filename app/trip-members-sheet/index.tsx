@@ -68,9 +68,9 @@ export default function TripMembersSheetIndex() {
     const latest = read();
     const person = latest?.members?.state === "AVAILABLE"
       ? latest.members.people.find(row => row.personId === id) : undefined;
-    if (!current() || !latest?.tripId || !person || !canInvite(person) || invitationStatus(id) === "PENDING") return;
+    if (!invocation || !current() || !latest?.tripId || !person || !canInvite(person) || invitationStatus(id) === "PENDING") return;
     setManaged(null);
-    router.push({ pathname: "/directed-invite", params: { tripId: latest.tripId, personId: id } });
+    router.push({ pathname: "/trip-members-sheet/direct-invite", params: { invocation, rosterKey, personId: id } });
   };
   useEffect(() => () => {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
