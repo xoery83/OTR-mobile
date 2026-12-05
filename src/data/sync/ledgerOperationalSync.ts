@@ -222,6 +222,7 @@ export type LedgerOperationalSyncCompletion = {
   generation: number;
   journeyIds: string[];
   discoveryChanged?: boolean;
+  accessRevoked?: true;
 };
 
 export function isLedgerOperationalSyncPaused() {

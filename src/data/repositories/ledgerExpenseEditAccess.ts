@@ -4,6 +4,16 @@ export function canEditLedgerExpense(role: string | null | undefined, locked: bo
   return !locked && (role === "owner" || role === "group_member");
 }
 
+export async function hasRevokedLedgerTrip(
+  database: Pick<LedgerExpenseDatabase, "getFirstAsync">, userId: string, journeyId: string,
+) {
+  return Boolean(await database.getFirstAsync(
+    "SELECT 1 FROM trip_core_scopes WHERE account_id = ? AND trip_id = ? AND revoked = 1",
+    userId,
+    journeyId,
+  ));
+}
+
 export async function assertLedgerExpenseEditable(
   database: LedgerExpenseDatabase,
   userId: string,
@@ -12,7 +22,10 @@ export async function assertLedgerExpenseEditable(
   serverId: string | null,
 ) {
   const actor = await database.getFirstAsync<{ role: string | null }>(
-    "SELECT role FROM ledger_actor_context WHERE user_id = ? AND journey_id = ?",
+    `SELECT role FROM ledger_actor_context actor
+     WHERE actor.user_id = ? AND actor.journey_id = ?
+       AND NOT EXISTS (SELECT 1 FROM trip_core_scopes scope
+         WHERE scope.account_id = actor.user_id AND scope.trip_id = actor.journey_id AND scope.revoked = 1)`,
     userId,
     journeyId,
   );

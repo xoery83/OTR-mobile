@@ -669,7 +669,9 @@ async function requireExpenseMutation(
     `SELECT actor.role FROM ledger_actor_context actor
      JOIN ledger_expenses expense ON expense.journey_id = actor.journey_id
      WHERE actor.user_id = ? AND actor.journey_id = ?
-       AND (expense.id = ? OR expense.server_id = ?)`,
+       AND (expense.id = ? OR expense.server_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM trip_core_scopes scope
+         WHERE scope.account_id = actor.user_id AND scope.trip_id = actor.journey_id AND scope.revoked = 1)`,
     userId,
     journeyId,
     expenseId,

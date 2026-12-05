@@ -35,6 +35,8 @@ describe("offline Expense attachment lifecycle", () => {
         )
         .get(),
     ).toMatchObject({ operation_type: "UPLOAD_RECEIPT" });
+    for (const migration of migrations.filter((item) => item.id > 39))
+      sqlite.exec(migration.sql);
     const database = {
       runAsync: async (sql: string, ...params: unknown[]) =>
         sqlite.prepare(sql).run(...(params as [])),

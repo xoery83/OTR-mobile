@@ -119,8 +119,8 @@ type Dependencies = {
   pull(
     scope: AccountScope,
     tripId: string,
-  ): Promise<boolean | { changed: boolean; version?: string; discoveryChanged?: boolean }>;
-  notify(scope: AccountScope, tripIds: string[], discoveryChanged: boolean): void;
+  ): Promise<boolean | { changed: boolean; version?: string; accessRevoked?: true }>;
+  notify(scope: AccountScope, tripIds: string[], discoveryChanged: boolean, accessRevoked?: true): void;
   observeDiscovery?(observation: TripDiscoveryReadObservation): void;
   now?: () => number;
 };
@@ -237,7 +237,9 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
             ? undefined
             : result.version;
         const changed = typeof result === "boolean" ? result : result.changed;
-        if (changed) deps.notify(scope, [tripId], typeof result !== "boolean" && result.discoveryChanged === true);
+        if (typeof result !== "boolean" && result.accessRevoked)
+          deps.notify(scope, [tripId], true, true);
+        else if (changed) deps.notify(scope, [tripId], false);
       },
       invalidated,
       isCurrent,
@@ -281,7 +283,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       await run(scope, `access-loss:${tripId}`, async () => {
         const revoked = await accessLoss.observe({ ...scope, tripId });
         await assertAccountRequestContext(scope, deps.account);
-        if (revoked) deps.notify(scope, [tripId], true);
+        if (revoked) deps.notify(scope, [tripId], true, true);
       }, false, isCurrent);
     } catch {
       // No proof means the cache survives; ordinary Discovery has already completed.
@@ -584,7 +586,7 @@ async function nativeCoordinator() {
           timeoutMs: 20_000,
         }),
       );
-      return result === "ACCESS_REVOKED" ? { changed: true, discoveryChanged: true } : result;
+      return result === "ACCESS_REVOKED" ? { changed: true, accessRevoked: true } : result;
     },
     observeDiscovery(observation) {
       if (observation.scope.generation !== getAccountGeneration()) return;
@@ -596,8 +598,8 @@ async function nativeCoordinator() {
         }
       }
     },
-    notify(scope, journeyIds, discoveryChanged) {
-      notifyLedgerReadCompletion({ ...scope, journeyIds, discoveryChanged });
+    notify(scope, journeyIds, discoveryChanged, accessRevoked) {
+      notifyLedgerReadCompletion({ ...scope, journeyIds, discoveryChanged, accessRevoked });
     },
   });
   return coordinator;

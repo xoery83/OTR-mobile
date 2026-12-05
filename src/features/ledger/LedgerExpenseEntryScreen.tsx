@@ -260,6 +260,8 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     sourceItemId, sourceItemGeneration,
   ]);
   const loadedExpense = useRef<{ sourceKey: string } | null>(null);
+  const [revokedSource, setRevokedSource] = useState<string>();
+  const accessRevoked = revokedSource === expenseSourceKey;
   useEffect(() => {
     const closePreview = () => {
       savedReceiptReadRevision.current += 1;
@@ -374,7 +376,27 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   useEffect(() => {
     let active = true;
     const current = () => active && generation === getAccountGeneration();
+    let journeyId: string | undefined;
+    const revokedJourneys = new Set<string>();
+    const revoke = () => {
+      active = false;
+      loadedExpense.current = null;
+      closeSavedReceiptPdf.current?.();
+      closeSavedReceiptPdf.current = undefined;
+      ocrSession.clear();
+      setRevokedSource(expenseSourceKey);
+    };
+    const stop = subscribeLedgerOperationalSyncCompletion((event) => {
+      if (!current() || event.generation !== generation || !event.accessRevoked) return;
+      for (const id of event.journeyIds) revokedJourneys.add(id);
+      if (journeyId && revokedJourneys.has(journeyId)) revoke();
+    });
     void loadEntry(
+      (id) => {
+        journeyId = id;
+        if (current() && revokedJourneys.has(id)) revoke();
+        return current();
+      },
       params.expenseId,
       params.journeyId,
       params.receiptId,
@@ -504,6 +526,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
       });
     return () => {
       active = false;
+      stop();
       loadedExpense.current = null;
       ocrSession.clear();
     };
@@ -633,7 +656,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   useEffect(
     () =>
       navigation.addListener("beforeRemove", (event) => {
-        if (allowClose.current) return;
+        if (allowClose.current || accessRevoked) return;
         if (savingRef.current || addingReceiptRef.current) {
           event.preventDefault();
           return;
@@ -661,7 +684,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           },
         ]);
       }),
-    [dirty, navigation, ocrSession, receiptDrafts, discardPendingScan],
+    [accessRevoked, dirty, navigation, ocrSession, receiptDrafts, discardPendingScan],
   );
 
   const selectedMembers = useMemo(
@@ -1017,9 +1040,12 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     if (!context || !draft || minor === null || !effectiveSplits || savingRef.current)
       return;
     const loaded = loadedExpense.current;
+    const current = () => loaded?.sourceKey === expenseSourceKey &&
+      loadedExpense.current === loaded && generation === getAccountGeneration();
+    if (!current()) return;
     if (
       sourceItemId !== undefined &&
-      (loaded?.sourceKey !== expenseSourceKey || sourceItemGeneration !== String(saveGeneration))
+      sourceItemGeneration !== String(saveGeneration)
     ) {
       setError(t("entry.contextUnavailable"));
       return;
@@ -1111,6 +1137,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           params.correctionRootId,
           correction,
         );
+        if (!current()) return;
         const changes = preview.balances
           .filter((balance) => balance.deltaMinor !== 0)
           .map(
@@ -1130,7 +1157,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
             {
               text: t("ui.confirmUpdatedAmounts"),
               onPress: () => {
-                if (savingRef.current) return;
+                if (savingRef.current || !current()) return;
                 savingRef.current = true;
                 setSaving(true);
                 void confirmSettlementCorrection(
@@ -1144,6 +1171,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
                   },
                 )
                   .then(() => {
+                    if (!current()) return;
                     allowClose.current = true;
                     router.dismissTo({
                       pathname: "/expenses/journey/[journeyId]",
@@ -1153,6 +1181,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
                   .catch((cause) => {
                     savingRef.current = false;
                     setSaving(false);
+                    if (!current()) return;
                     Alert.alert(
                       t("ui.correctionNotConfirmed"),
                       cause instanceof Error ? cause.message : t("ui.tryAgain"),
@@ -1180,14 +1209,19 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
               ? { itemId: selectedSourceItem.itemId, generation: selectedSourceItem.generation }
               : undefined,
           );
+      if (!current()) {
+        kickLedgerOperationalSync();
+        return;
+      }
       if (receiptId) {
-        const receipt = await (
-          await getDefaultLedgerReceiptRepository()
-        ).getReceipt(receiptId);
-        if (receipt && receipt.expenseId !== saved.id)
-          await (
-            await getDefaultLedgerReceiptRepository()
-          ).attachExpense(receiptId, saved.id);
+        const receipts = await getDefaultLedgerReceiptRepository();
+        const receipt = await receipts.getReceipt(receiptId);
+        if (current() && receipt && receipt.expenseId !== saved.id)
+          await receipts.attachExpense(receiptId, saved.id);
+        if (!current()) {
+          kickLedgerOperationalSync();
+          return;
+        }
       }
       notifyLedgerReviewExpenseSaved(saved.journeyId);
       ocrSession.clear();
@@ -1260,6 +1294,12 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     ]);
   };
 
+  if (accessRevoked)
+    return (
+      <View style={styles.center}>
+        <Text style={styles.error}>{t("entry.contextUnavailable")}</Text>
+      </View>
+    );
   if (loading)
     return (
       <View style={styles.center}>
@@ -1370,6 +1410,10 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   };
   const deleteExpense = () => {
     if (!existing || saving || params.correctionRootId) return;
+    const loaded = loadedExpense.current;
+    const current = () => loaded?.sourceKey === expenseSourceKey &&
+      loadedExpense.current === loaded && generation === getAccountGeneration();
+    if (!current()) return;
     Alert.alert(
       t("ui.deleteThisExpense"),
       t("ui.thisExpenseWillBeRemovedFromTheTripSpendingAnd"),
@@ -1379,12 +1423,15 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           text: t("ui.deleteExpense"),
           style: "destructive",
           onPress: () => {
-            if (savingRef.current) return;
+            if (savingRef.current || !current()) return;
             savingRef.current = true;
             setSaving(true);
             void getDefaultLedgerExpenseRepository()
-              .then((repo) => repo.tombstoneExpense(existing.id, t("extra.copy6")))
-              .then(() => {
+              .then((repo) => current() ? repo.tombstoneExpense(existing.id, t("extra.copy6")) : null)
+              .then((result) => {
+                if (result === null) return;
+                kickLedgerOperationalSync();
+                if (!current()) return;
                 for (const receiptDraft of receiptDrafts) {
                   try {
                     discardExpenseReceiptDraft(receiptDraft);
@@ -1394,7 +1441,6 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
                 }
                 allowClose.current = true;
                 notifyLedgerReviewExpenseSaved(existing.journeyId);
-                kickLedgerOperationalSync();
                 router.dismissTo({
                   pathname: "/expenses/journey/[journeyId]",
                   params: { journeyId: existing.journeyId },
@@ -2041,6 +2087,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
 }
 
 async function loadEntry(
+  canLoadJourney: (journeyId: string) => boolean,
   expenseId?: string,
   journeyId?: string,
   receiptId?: string,
@@ -2055,6 +2102,7 @@ async function loadEntry(
   if (existing?.status === "DELETED") throw new Error(t("extra.copy10"));
   const id = existing?.journeyId ?? journeyId;
   if (!id) throw new Error(t("entry.chooseJourney"));
+  if (!canLoadJourney(id)) throw new Error(t("entry.contextUnavailable"));
   await (await readLocalTripRepository()).initializeLocalLedger(id);
   const reporting = await getDefaultLedgerReportingRepository();
   const reads = await getDefaultLedgerReadRepository();

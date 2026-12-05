@@ -76,7 +76,7 @@ import type {
 import type { SyncStatus } from "@/domain/sync/syncStatus";
 
 import { hasNoCoreRevocation } from "./ledgerTripCacheScope";
-import { assertLedgerExpenseEditable } from "./ledgerExpenseEditAccess";
+import { assertLedgerExpenseEditable, hasRevokedLedgerTrip } from "./ledgerExpenseEditAccess";
 
 import { assertReplayFixtureWritable } from "./replayFixtureGuard";
 import {
@@ -430,6 +430,8 @@ export function createLedgerExpenseRepository(
         assertCommand(expense);
         let savedOperationId: string | null = null;
         await database.withTransactionAsync(async () => {
+          if (await hasRevokedLedgerTrip(database, userId, command.journeyId))
+            throw new Error("Expense write access is required.");
           const origin = scope && sourceItem
             ? await readNewExpenseItemSourceWithinTransaction?.(scope, sourceItem.itemId)
             : undefined;
@@ -764,11 +766,7 @@ export function createLedgerExpenseRepository(
       const expense = await readExpense(database, id, userId, "current");
       if (!expense || generation !== getAccountGeneration()) return null;
       // Child hydration can overlap an access-loss apply.
-      const revoked = await database.getFirstAsync(
-        "SELECT 1 FROM trip_core_scopes WHERE account_id = ? AND trip_id = ? AND revoked = 1",
-        userId,
-        expense.journeyId,
-      );
+      const revoked = await hasRevokedLedgerTrip(database, userId, expense.journeyId);
       return revoked || generation !== getAccountGeneration() ? null : expense;
     },
 

@@ -531,13 +531,13 @@ it("refreshes both the affected Trip and My Trips after a confirmed access loss"
   const f = fixture();
   const scope = await f.deps.scope();
   const pull = vi.fn()
-    .mockResolvedValueOnce({ changed: true, discoveryChanged: true })
+    .mockResolvedValueOnce({ changed: true, accessRevoked: true })
     .mockResolvedValueOnce({ changed: true, version: "ordinary" });
   const read = createTripDownstreamCoordinator({ ...f.deps, pull });
   await read.trip(f.first);
   await read.trip(f.second);
   expect(f.deps.notify.mock.calls).toEqual([
-    [scope, [f.first], true],
+    [scope, [f.first], true, true],
     [scope, [f.second], false],
   ]);
 });
@@ -557,7 +557,7 @@ it("rechecks only retained certified Trips missing from successful discovery", a
   );
   expect(accessLoss.observe).toHaveBeenCalledExactlyOnceWith({ ...scope, tripId: missing });
   expect(f.deps.pull.mock.calls.map(([, tripId]) => tripId)).toEqual([f.first, f.second]);
-  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true);
+  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true, true);
 });
 
 it("does not classify a failed discovery or unconfirmed access-loss read as revocation", async () => {
@@ -594,7 +594,7 @@ it("uses the normal cooldown for a missing Trip observation, then can apply even
   f.tick(5_001);
   await read.foregroundDiscovery(scope, () => true);
   expect(accessLoss.observe).toHaveBeenCalledTimes(2);
-  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true);
+  expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true, true);
 });
 
 it("never observes a retained Trip after discovery qualification switches Account", async () => {
