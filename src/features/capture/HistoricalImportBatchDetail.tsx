@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { isCaptureRequestError } from "@/data/operations/captureRequestError";
@@ -48,6 +48,7 @@ export function HistoricalImportBatchDetail({
   onOpenItem,
   onOpenMaterial,
   onReview,
+  renderAnalysis,
 }: {
   model: CaptureJobReadModel;
   activity: ReturnType<typeof projectCaptureActivity>;
@@ -56,6 +57,7 @@ export function HistoricalImportBatchDetail({
   onOpenItem?: OpenAcceptedImportItem;
   onOpenMaterial?(captureId: string, tripId?: string): void;
   onReview?(jobId: string): void;
+  renderAnalysis?(onReady: (ready: boolean) => void): ReactNode;
 }) {
   const tripId = model.batch.context.tripPrior?.id ?? model.assignedTripId ?? undefined;
   const [generation] = useState(getAccountGeneration);
@@ -74,6 +76,10 @@ export function HistoricalImportBatchDetail({
   useLayoutEffect(() => {
     currentRef.current = isCurrent;
   }, [isCurrent]);
+  const refreshAcceptedAnalysis = useCallback((ready: boolean) => {
+    if (ready && isCurrent() && generation === getAccountGeneration())
+      setRevision((value) => value + 1);
+  }, [generation, isCurrent]);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
 
@@ -197,6 +203,9 @@ export function HistoricalImportBatchDetail({
                   ? "capture.history.suggestionsUnverified"
                   : "capture.history.batchUnconfirmed";
   const canCheckAgain = !!tripId && (request === "failed" || (request === "loaded" && uncertain) || awaitingReviewCheck);
+  const showAnalysis = renderAnalysis && request === "loaded" && !items.length &&
+    (readback?.state === "UNAVAILABLE" || readback?.state === "NEEDS_ACTION" ||
+      readback?.state === "WAITING_INPUT" || readback?.state === "PROCESSING");
   const sources = [
     ...new Set(model.inputs.map((input) => sourceLabel(input.acquisitionSource))),
   ];
@@ -344,7 +353,7 @@ export function HistoricalImportBatchDetail({
               }}
             />
           </View>
-        ) : !checking && !items.length && !reviewCount && !notCreated && !failures ? (
+        ) : !showAnalysis && !checking && !items.length && !reviewCount && !notCreated && !failures ? (
           <View style={styles.resultPlaceholder} accessibilityLiveRegion="polite">
             <UiText style={styles.meta}>
               {t("capture.history.noVerifiedResults")}
@@ -361,6 +370,7 @@ export function HistoricalImportBatchDetail({
           />
         ) : null}
       </UiSection>
+      {showAnalysis ? renderAnalysis(refreshAcceptedAnalysis) : null}
 
       <UiSection
         title={t("capture.history.materialsTitle", { count: activity.counts.selected })}

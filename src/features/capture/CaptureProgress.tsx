@@ -154,6 +154,36 @@ export function CaptureProgress({
   const showSteps = !historical && (localOnly || isDevSyncTransport());
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
+  const renderUniversalResults = (onReady = onResultsReady) =>
+    hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
+      <Suspense
+        fallback={
+          showSteps ? <ImportProgressSteps completed={1} waiting /> :
+            <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
+        }
+      >
+        <UniversalResults
+          onOpenManualFallback={onOpenManualFallback}
+          historical={historical}
+          originalsListedElsewhere
+          readTripTargets={readTripTargets}
+          onOpenAcceptedItem={onOpenAcceptedItem}
+          onOpenReview={onOpenReview}
+          onOpenRelatedUpdates={onOpenRelatedUpdates}
+          onOpenDocument={onOpenDocument}
+          onReturnToTrip={onReturnToTrip}
+          processingDetails={detailsOpen}
+          onDone={onDone}
+          onHistoryChange={setDetailsOpen}
+          onResultsReady={onReady}
+          onProgressAction={onProgressAction}
+          key={universalScope}
+          onLegacyPhotoReview={reportLegacyPhotoReview}
+          model={model}
+          isCurrent={isCurrent}
+        />
+      </Suspense>
+    ) : null;
   return (
     <ScrollView
       ref={scroll}
@@ -199,6 +229,7 @@ export function CaptureProgress({
           onOpenItem={onOpenAcceptedItem}
           onOpenMaterial={onOpenHistoricalMaterial}
           onReview={onOpenReview}
+          renderAnalysis={model.batch.context.tripPrior?.id ? renderUniversalResults : undefined}
           />
         ) : (
           <UiText accessibilityLiveRegion="polite" style={error ? styles.error : styles.copy}>
@@ -287,35 +318,7 @@ export function CaptureProgress({
               {t("capture.progress.outcomesUnavailable")}
             </UiText>
           ) : null}
-          {hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
-            <Suspense
-              fallback={
-                showSteps ? <ImportProgressSteps completed={1} waiting /> :
-                  <UiText style={styles.secondary}>{t("capture.jobLoading")}</UiText>
-              }
-            >
-              <UniversalResults
-                onOpenManualFallback={onOpenManualFallback}
-                historical={historical}
-                originalsListedElsewhere
-                readTripTargets={readTripTargets}
-                onOpenAcceptedItem={onOpenAcceptedItem}
-                onOpenReview={onOpenReview}
-                onOpenRelatedUpdates={onOpenRelatedUpdates}
-                onOpenDocument={onOpenDocument}
-                onReturnToTrip={onReturnToTrip}
-                processingDetails={detailsOpen}
-                onDone={onDone}
-                onHistoryChange={setDetailsOpen}
-                onResultsReady={onResultsReady}
-                onProgressAction={onProgressAction}
-                key={universalScope}
-                onLegacyPhotoReview={reportLegacyPhotoReview}
-                model={model}
-                isCurrent={isCurrent}
-              />
-            </Suspense>
-          ) : null}
+          {renderUniversalResults()}
           {!canSelectV3 && !compactLocalProgress &&
           (!historical || !!model?.processingEvents?.length || !!model?.localInterpretationEvents?.length) ? (
             <UiButton
