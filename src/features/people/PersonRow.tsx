@@ -25,7 +25,7 @@ export function PersonStatus({ person }: { person: PersonPresentation }) {
   return value ? <UiText style={styles.meta}>{value}</UiText> : null;
 }
 
-export function PersonIdentity({ person }: { person: PersonPresentation }) {
+export function PersonIdentity({ person, wrap = false }: { person: PersonPresentation; wrap?: boolean }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const name = person.displayName.trim() || t(person.isCurrentActor ? "ui.you" : "common.traveller");
@@ -39,7 +39,7 @@ export function PersonIdentity({ person }: { person: PersonPresentation }) {
           : <AppIcon name="person.fill" size={16} color={colors.textSecondary} />}
       </View>
       <View style={styles.identity}>
-        <UiText style={styles.name} numberOfLines={1}>{name}</UiText>
+        <UiText style={styles.name} numberOfLines={wrap ? undefined : 1}>{name}</UiText>
         <PersonStatus person={person} />
       </View>
     </>

@@ -230,3 +230,24 @@ it.each(["action", "composer"] as const)(
     }
   },
 );
+
+
+it("retains the contextual identity and shared close in a large-text action sheet", () => {
+  const previous = ui.fontScale;
+  ui.fontScale = 2.5;
+  try {
+    const html = renderToStaticMarkup(createElement(SheetHeader, {
+      title: "Fallback title",
+      titleContent: createElement("span", null, "Person and status"),
+      category: "action",
+      onLeft: () => undefined,
+      leftDisabled: true,
+    }));
+    expect(html).toContain("Person and status");
+    expect(html).not.toContain("Fallback title");
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain('aria-disabled="true"');
+  } finally {
+    ui.fontScale = previous;
+  }
+});
