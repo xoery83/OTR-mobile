@@ -56,9 +56,18 @@ const localManagementAuthority = `
     AND cert.access_revision=scope.access_revision
     AND cert.complete=1 AND self.active=1 AND self.participating=1
 `;
-const locallyUnlinked = `EXISTS (SELECT 1 FROM trip_core_person_bindings target
-  WHERE target.account_id=cert.account_id AND target.trip_id=cert.trip_id
-    AND target.person_id=? AND target.linked_account_id IS NULL AND target.active=1)`;
+// A confirmed Ledger Person can arrive before Core refreshes its bindings. The
+// server still supplies the exact Person capability. Reject known contradictions.
+const locallyEligibleTarget = `EXISTS (
+  SELECT 1 FROM ledger_members target
+  WHERE target.journey_id=cert.trip_id AND target.id=?
+    AND target.status IN ('unlinked','invite_pending')
+    AND NOT EXISTS (
+      SELECT 1 FROM trip_core_person_bindings binding
+      WHERE binding.account_id=cert.account_id AND binding.trip_id=cert.trip_id
+        AND binding.person_id=target.id AND (binding.active<>1 OR binding.linked_account_id IS NOT NULL)
+    )
+)`;
 
 export function createTripPersonManagementRepository(
   database: Database, account: () => Promise<string>, clock = () => new Date().toISOString(),
@@ -68,7 +77,7 @@ export function createTripPersonManagementRepository(
   async function localAuthority(scope: AccountRequestContext, personId?: string) {
     await assertAccountRequestContext(scope, account);
     const result = await database.getFirstAsync<{ epoch: string; accessRevision: number }>(
-      localManagementAuthority + (personId ? ` AND ${locallyUnlinked}` : ""),
+      localManagementAuthority + (personId ? ` AND ${locallyEligibleTarget}` : ""),
       scope.accountId,
       scope.tripId,
       ...(personId ? [personId] : []),
