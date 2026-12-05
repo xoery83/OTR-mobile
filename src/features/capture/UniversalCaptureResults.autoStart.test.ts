@@ -65,10 +65,10 @@ const model = {
 } as CaptureJobReadModel;
 const current = () => h.current;
 let rendered: ReactNode;
-function draw(historical = false) {
+function draw(historical = false, originalAnalysisOnly = false) {
   h.cursor = 0;
   h.effects = [];
-  rendered = UniversalCaptureResults({ model, isCurrent: current, historical, onProgressAction: h.onProgressAction });
+  rendered = UniversalCaptureResults({ model, isCurrent: current, historical, originalAnalysisOnly, onProgressAction: h.onProgressAction });
   return h.effects.map((effect) => effect());
 }
 beforeEach(() => {
@@ -128,12 +128,22 @@ function resumeButton() {
 }
 it("offers explicit Analyze for one eligible historical Submit without auto-starting", () => {
   h.state.canResumeUnstarted = true;
-  draw(true);
+  draw(true, true);
   expect(h.start).not.toHaveBeenCalled();
   const button = resumeButton();
   expect(isValidElement<{ onPress(): void }>(button)).toBe(true);
   if (isValidElement<{ onPress(): void }>(button)) button.props.onPress();
   expect(h.resumeUnstarted).toHaveBeenCalledOnce();
+});
+it("keeps the original text history path read-only when the legacy transport offers Start", () => {
+  h.state.localFirstSelected = false;
+  h.state.localFirst = null;
+  h.state.attempted = true;
+  h.state.canStart = true;
+  draw(true, true);
+  expect(rendered).toMatchObject({ type: "section" });
+  expect(h.start).not.toHaveBeenCalled();
+  expect(resumeButton()).toBeUndefined();
 });
 it("never starts Analyze from a composer without a retained Submit", async () => {
   h.read.mockResolvedValue(null);

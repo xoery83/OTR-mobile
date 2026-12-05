@@ -146,6 +146,19 @@ it("distinguishes the pending read from a retryable read error", () => {
   expect([...mock.buttons.keys()]).toEqual(["Retry"]);
 });
 
+it("routes an unconfirmed text batch through the existing analysis flow without reopening settled or unknown work", () => {
+  const renderAnalysis = vi.fn(() => createElement("aside", null, "Original analysis"));
+  mock.readback = { state: "UNAVAILABLE", items: [] };
+  expect(render({ ...props, renderAnalysis })).toContain("Original analysis");
+  expect(renderAnalysis).toHaveBeenCalledOnce();
+  renderAnalysis.mockClear();
+  mock.readback = { state: "OUTCOME_UNKNOWN", items: [] };
+  expect(render({ ...props, renderAnalysis })).not.toContain("Original analysis");
+  mock.readback = { state: "REVIEW_READY", items: [saved] };
+  expect(render({ ...props, renderAnalysis })).not.toContain("Original analysis");
+  expect(renderAnalysis).not.toHaveBeenCalled();
+});
+
 it("puts expanded recorded events immediately under the disclosure", () => {
   vi.stubGlobal("__DEV__", false);
   try {
