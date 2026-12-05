@@ -63,6 +63,7 @@ export function HistoricalImportBatchDetail({
   const [generation] = useState(getAccountGeneration);
   const activeGeneration = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const [revision, setRevision] = useState(0);
+  const [refreshedAnalysis, setRefreshedAnalysis] = useState(false);
   const [details, setDetails] = useState(false);
   const [request, setRequest] = useState<"loading" | "loaded" | "failed">(
     tripId ? "loading" : "loaded",
@@ -78,7 +79,7 @@ export function HistoricalImportBatchDetail({
   }, [isCurrent]);
   const refreshAcceptedAnalysis = useCallback((ready: boolean) => {
     if (ready && isCurrent() && generation === getAccountGeneration())
-      setRevision((value) => value + 1);
+      setRefreshedAnalysis(true);
   }, [generation, isCurrent]);
   const colors = useUiTheme(),
     styles = useThemedStyles(createStyles);
@@ -149,7 +150,7 @@ export function HistoricalImportBatchDetail({
     return () => {
       active = false;
     };
-  }, [model, revision, tripId, activeGeneration, generation]);
+  }, [model, revision, refreshedAnalysis, tripId, activeGeneration, generation]);
 
   if (activeGeneration !== generation) return null;
 

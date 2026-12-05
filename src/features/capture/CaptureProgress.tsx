@@ -154,7 +154,7 @@ export function CaptureProgress({
   const showSteps = !historical && (localOnly || isDevSyncTransport());
   const receivedLocally = localOnly && Boolean(activity && model?.allInputsAccepted && !error && !reading);
   const compactLocalProgress = showSteps && receivedLocally && !detailsOpen;
-  const renderUniversalResults = (onReady = onResultsReady) =>
+  const renderUniversalResults = (onReady = onResultsReady, originalAnalysisOnly = false) =>
     hasUniversalReader && isCurrent && model?.allInputsAccepted ? (
       <Suspense
         fallback={
@@ -165,6 +165,7 @@ export function CaptureProgress({
         <UniversalResults
           onOpenManualFallback={onOpenManualFallback}
           historical={historical}
+        originalAnalysisOnly={originalAnalysisOnly}
           originalsListedElsewhere
           readTripTargets={readTripTargets}
           onOpenAcceptedItem={onOpenAcceptedItem}
@@ -229,7 +230,9 @@ export function CaptureProgress({
           onOpenItem={onOpenAcceptedItem}
           onOpenMaterial={onOpenHistoricalMaterial}
           onReview={onOpenReview}
-          renderAnalysis={model.batch.context.tripPrior?.id ? renderUniversalResults : undefined}
+          renderAnalysis={model.batch.context.tripPrior?.id
+            ? (onReady) => renderUniversalResults(onReady, true)
+            : undefined}
           />
         ) : (
           <UiText accessibilityLiveRegion="polite" style={error ? styles.error : styles.copy}>

@@ -57,6 +57,7 @@ export function UniversalCaptureResults({
   onOpenManualFallback,
   model,
   historical = false,
+  originalAnalysisOnly = false,
   isCurrent,
   readTripTargets,
   onOpenAcceptedItem,
@@ -74,6 +75,7 @@ export function UniversalCaptureResults({
 }: {
   model: CaptureJobReadModel;
   historical?: boolean;
+  originalAnalysisOnly?: boolean;
   onOpenManualFallback?(): void;
   readTripTargets?: () => Promise<readonly { id: string; name: string }[]>;
   onOpenAcceptedItem?: OpenAcceptedImportItem;
@@ -176,17 +178,20 @@ export function UniversalCaptureResults({
   ]);
 
   useEffect(() => {
-    onLegacyPhotoReview?.(state.localFirstSelected === false);
-  }, [onLegacyPhotoReview, state.localFirstSelected]);
-  const admission = useUniversalP1Admission(model, isCurrent, state.result);
+    if (!originalAnalysisOnly) onLegacyPhotoReview?.(state.localFirstSelected === false);
+  }, [onLegacyPhotoReview, originalAnalysisOnly, state.localFirstSelected]);
+  const admission = useUniversalP1Admission(model, isCurrent, originalAnalysisOnly ? null : state.result);
   if (
-    historical &&
-    state.localFirstSelected !== true &&
-    !state.result &&
-    !state.activity &&
-    !state.queued &&
-    !state.photoReviewRequired &&
-    (!state.attempted || state.unavailable || state.busy)
+    (originalAnalysisOnly && state.localFirstSelected === false) ||
+    (
+      historical &&
+      state.localFirstSelected !== true &&
+      !state.result &&
+      !state.activity &&
+      !state.queued &&
+      !state.photoReviewRequired &&
+      (!state.attempted || state.unavailable || state.busy)
+    )
   ) {
     return (
       <UiSection title={t("capture.history.steps")}>
