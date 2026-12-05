@@ -9,9 +9,11 @@ export type JourneyPickerItem = LedgerJourneyContext & {
   memberCount: number;
 };
 
+type JourneyPickerGroup = "Active" | "Upcoming" | "Past" | "Undated";
+
 export type JourneyPickerSection = {
-  data: (JourneyPickerItem & { status: "ACTIVE" | "UPCOMING" | "PAST" })[];
-  title: "Active" | "Upcoming" | "Past";
+  data: (JourneyPickerItem & { status: Uppercase<JourneyPickerGroup> })[];
+  title: JourneyPickerGroup;
 };
 
 export function spendingMembers(
@@ -60,18 +62,18 @@ export function journeyPickerSections(
     Active: [],
     Upcoming: [],
     Past: [],
+    Undated: [],
   };
   for (const journey of journeys) {
-    const lifecycle = journeyLifecycleLabel(journey, today);
     if (
-      !lifecycle ||
       !journey.hasActor ||
       journey.memberCount < 1 ||
       (!includeDevelopment && developmentJourneyPattern.test(journey.title)) ||
       (needle && !journey.title.toLocaleLowerCase().includes(needle))
     )
       continue;
-    const status = lifecycle.toUpperCase() as "ACTIVE" | "UPCOMING" | "PAST";
+    const lifecycle = journeyLifecycleLabel(journey, today) ?? "Undated";
+    const status = lifecycle.toUpperCase() as Uppercase<JourneyPickerGroup>;
     groups[lifecycle].push({ ...journey, status });
   }
   groups.Active.sort(
@@ -91,7 +93,8 @@ export function journeyPickerSections(
       (right.endDate ?? "").localeCompare(left.endDate ?? "") ||
       left.title.localeCompare(right.title),
   );
-  return (["Active", "Upcoming", "Past"] as const)
+  groups.Undated.sort((left, right) => left.title.localeCompare(right.title));
+  return (["Active", "Upcoming", "Past", "Undated"] as const)
     .filter((title) => groups[title].length)
     .map((title) => ({ title, data: groups[title] }));
 }

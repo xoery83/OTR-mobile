@@ -1489,7 +1489,7 @@ function AccountLedgerStage6Screen({ scopedJourneyId }: { scopedJourneyId?: stri
                           accessibilityRole="header"
                           style={styles.journeySectionTitle}
                         >
-                          {section.title}
+                          {t(journeyPickerSectionLabels[section.title])}
                         </Text>
                         <View style={styles.surface}>
                           {section.data.map((item) => (
@@ -1774,13 +1774,7 @@ export function LedgerJourneyPickerFields({
         }
         renderSectionHeader={({ section }) => (
           <TripPickerSectionTitle>
-            {t(
-              section.title === "Active"
-                ? "ledger.active"
-                : section.title === "Upcoming"
-                  ? "ledger.upcoming"
-                  : "ledger.past",
-            )}
+            {t(journeyPickerSectionLabels[section.title])}
           </TripPickerSectionTitle>
         )}
         renderItem={({ item }) => {
@@ -1802,6 +1796,13 @@ export function LedgerJourneyPickerFields({
   );
 }
 
+const journeyPickerSectionLabels = {
+  Active: "ledger.active",
+  Upcoming: "ledger.upcoming",
+  Past: "ledger.past",
+  Undated: "myTrips.undated",
+} as const;
+
 function JourneyRow({
   busy = false,
   disabled = false,
@@ -1818,31 +1819,31 @@ function JourneyRow({
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
+  const dates = formatLedgerDateRange(item.startDate, item.endDate);
+  const description = { title: item.title, dates, count: item.memberCount };
+  const status = item.status === "UNDATED" ? null : item.status;
+  const statusKey = status === "ACTIVE" ? "ledger.active"
+    : status === "UPCOMING" ? "ledger.upcoming" : "ledger.past";
+  const accessibilityLabel = status
+    ? t("ledger.journeyDescription", {
+        ...description,
+        status: t(statusKey),
+        selected: selected ? t("ledger.selectedDescription") : "",
+      })
+    : t("ledger.undatedJourneyDescription", description);
   return (
     <TripChoiceRow
       title={item.title}
-      accessibilityLabel={t("ledger.journeyDescription", {
-        title: item.title,
-        dates: formatLedgerDateRange(item.startDate, item.endDate),
-        count: item.memberCount,
-        status: t(
-          item.status === "ACTIVE"
-            ? "ledger.active"
-            : item.status === "UPCOMING"
-              ? "ledger.upcoming"
-              : "ledger.past",
-        ),
-        selected: selected ? t("ledger.selectedDescription") : "",
-      })}
+      accessibilityLabel={accessibilityLabel}
       selected={selected}
       busy={busy}
       disabled={disabled}
       onPress={onPress}
-      status={<JourneyStatusTag status={item.status} />}
+      status={status ? <JourneyStatusTag status={status} /> : undefined}
     >
       <View style={styles.journeyMetaLine}>
         <Text maxFontSizeMultiplier={2} style={styles.meta}>
-          {formatLedgerDateRange(item.startDate, item.endDate)}
+          {dates}
         </Text>
         <AppIcon color={colors.textSecondary} name="person.2.fill" size={12} />
         <Text maxFontSizeMultiplier={2} style={styles.meta}>
