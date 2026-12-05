@@ -168,7 +168,7 @@ function summarize(row: CoreDayRow, item?: TodayItem) {
       : null;
   const title =
     (row.family === "P2"
-      ? flightNumber
+      ? flightNumber?.toUpperCase()
       : row.family === "P3"
         ? text(details?.propertyName)
         : row.family === "P5"
@@ -384,7 +384,7 @@ export function TodaysJourneyWidget({
         ) : null}
         <View style={styles.copy}>
           <Text accessibilityRole="header" style={styles.heading}>
-            {calendar?.ordinal && today?.zone
+            {calendar?.ordinal
               ? t("tripHome.today.day", { day: formatUiNumber(calendar.ordinal) })
               : copy.title}
           </Text>
@@ -592,15 +592,10 @@ function TodayPlanCard({
   const hero = variant === "hero";
   const flight = hero ? summary.flight : null;
   const pending = localPending && row.certificateGeneration === 0;
-  const dayTime =
-    row.rowKey.projectionRole === "DESTINATION" &&
-    hero &&
-    today.primaryKind === "NOW" &&
-    flight
-      ? [timeLabel(flight.origin.time), timeLabel(flight.destination.time)]
-          .filter(Boolean)
-          .join("–")
-      : summary.time;
+  const endpointTimes = flight
+    ? [timeLabel(flight.origin.time), timeLabel(flight.destination.time)].filter(Boolean)
+    : [];
+  const dayTime = endpointTimes.length === 2 ? endpointTimes.join("–") : summary.time;
   const ends = (end: NonNullable<TodayItem["schedule"]["origin"]>, right: boolean) => {
     const name = endpointName(end);
     const time = timeLabel(end.time);

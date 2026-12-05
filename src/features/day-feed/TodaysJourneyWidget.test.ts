@@ -442,13 +442,13 @@ it("drops an injected Guest Reader's late response after principal generation ch
   expect(state.hooks[1]).toBeNull();
 });
 
-it("shows both QA1206 endpoint clocks and opens its original Day occurrence", async () => {
+it.each(["ORIGIN", "DESTINATION"])("shows both QA1206 endpoint clocks in the %s occurrence", async (role) => {
   const date = "2026-10-16";
   const row = { itemRef: "flight", title: "Shared flight", family: "P2",
-    rowKey: { projectionRole: "ORIGIN", localDate: date } };
+    rowKey: { projectionRole: role, localDate: date } };
   const read = {
     ...snapshot(),
-    today: { ...snapshot().today, zone: "Pacific/Auckland", primaryKind: "NOW",
+    today: { ...snapshot().today, zone: "Pacific/Auckland", primaryKind: role === "ORIGIN" ? "NOW" : "PLANS",
       primary: row, tonight: null,
       items: [{ itemId: "flight", details: { flightNumberLiteral: "QA1206" },
         schedule: {
@@ -464,7 +464,7 @@ it("shows both QA1206 endpoint clocks and opens its original Day occurrence", as
   const loadReader = async () => ({ resolveItem: async () => item }) as any;
   const view = renderRefresh({ loadReader, zone: "Pacific/Auckland", onOpenItem: open });
   const serialized = JSON.stringify(view);
-  for (const value of ["QA1206", "AKL", "CHC", "12:00", "13:00", "tripHome.today.now"])
+  for (const value of ["QA1206", "AKL", "CHC", "12:00", "13:00", "12:00–13:00"])
     expect(serialized).toContain(value);
   expect(serialized).not.toContain("13:00:00");
   function buttonsWithLabel(node: ReactNode): any[] {
@@ -476,5 +476,5 @@ it("shows both QA1206 endpoint clocks and opens its original Day occurrence", as
   }
   buttonsWithLabel(view)[0].onPress();
   await settle();
-  expect(open).toHaveBeenCalledWith(item, { role: "ORIGIN", date });
+  expect(open).toHaveBeenCalledWith(item, { role, date });
 });
