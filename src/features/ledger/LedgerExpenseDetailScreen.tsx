@@ -44,7 +44,7 @@ import { MAX_EXPENSE_ATTACHMENTS } from "@/domain/ledger/attachments";
 import { AppIcon } from "@/components/AppIcon";
 import { visual as cv } from "@/ui/visual";
 import { canEditLedgerExpense } from "@/data/repositories/ledgerExpenseEditAccess";
-import { previewReceiptDraftPdf } from "@/native/receiptDraftPreview";
+import { previewSavedLedgerReceiptPdf } from "@/native/receiptDraftPreview";
 import { ExpenseAttachmentRow } from "./ExpenseAttachmentRow";
 import { ExpenseAttachmentViewer, type AttachmentImage } from "./ExpenseAttachmentViewer";
 import { ExpenseSettlementTag } from "./ExpenseSettlementTag";
@@ -115,6 +115,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   const [actorId, setActorId] = useState<string | null>(null);
   const [previewImages, setPreviewImages] = useState<AttachmentImage[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const closeReceiptPdf = useRef<(() => void) | undefined>(undefined);
   const [reviewMessage, setReviewMessage] = useState<string | null>(null);
   const [reviewFlagCount, setReviewFlagCount] = useState(0);
   const [raisingReview, setRaisingReview] = useState(false);
@@ -258,6 +259,8 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       return () => {
         active = false;
         stop();
+        closeReceiptPdf.current?.();
+        closeReceiptPdf.current = undefined;
         accessReadRevision.current += 1;
         setExpense(null);
         setLoading(true);
@@ -443,8 +446,10 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
       if (!current()) return;
       const reports = await getDefaultLedgerReportingRepository();
       if (!(await reports.getActorContext(expense.journeyId)) || !current()) return;
-      if (receipt.mimeType === "application/pdf") previewReceiptDraftPdf(uri);
-      else {
+      if (receipt.mimeType === "application/pdf") {
+        closeReceiptPdf.current?.();
+        closeReceiptPdf.current = previewSavedLedgerReceiptPdf(uri, expense.journeyId, generation);
+      } else {
         setReceipts((current) =>
           current.map((item) =>
             item.id === receipt.id ? { ...item, localUri: uri } : item,

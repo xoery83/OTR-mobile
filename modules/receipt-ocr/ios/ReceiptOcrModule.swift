@@ -11,7 +11,8 @@ public class ReceiptOcrModule: Module {
   private let lock = NSLock()
   private var running: [String: VNRecognizeTextRequest] = [:]
   private var cancelled: Set<String> = []
-  private var previewSource: DraftPreviewSource?
+  private var scopedDraftToken: String?
+  private weak var scopedDraftNavigation: UINavigationController?
   private var importPreview: (token: String, controller: ImportOriginalPreviewController)?
   private var cancelledImportPreviews: Set<String> = []
 
@@ -152,34 +153,61 @@ public class ReceiptOcrModule: Module {
     }
 
     Function("previewDraft") { (uri: String) -> Bool in
-      guard let url = URL(string: uri), url.isFileURL,
-        url.pathExtension.lowercased() == "pdf",
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-      else { return false }
-      let file = url.resolvingSymlinksInPath().standardizedFileURL
-      let root = documents.resolvingSymlinksInPath().standardizedFileURL.path
-      let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-        .resolvingSymlinksInPath().standardizedFileURL.path
-      let allowedRoots = [root + "/ledger-receipt-drafts/", root + "/ledger-receipts/"]
-        + (cache.map { [$0 + "/ledger-receipt-previews/"] } ?? [])
-      guard allowedRoots.contains(where: { file.path.hasPrefix($0) }),
-        FileManager.default.fileExists(atPath: file.path)
-      else { return false }
-      DispatchQueue.main.async {
-        guard let window = UIApplication.shared.connectedScenes
-          .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
-          let root = window.rootViewController
-        else { return }
-        let source = DraftPreviewSource(file)
-        let preview = DraftPreviewController()
-        self.previewSource = source
-        preview.dataSource = source
-        var presenter = root
-        while let presented = presenter.presentedViewController { presenter = presented }
-        presenter.present(UINavigationController(rootViewController: preview), animated: true)
-      }
-      return true
+      self.previewDraft(uri, token: nil)
     }
+
+    Function("previewScopedDraft") { (uri: String, token: String) -> Bool in
+      guard UUID(uuidString: token) != nil else { return false }
+      return self.previewDraft(uri, token: token)
+    }
+
+    Function("closeScopedDraft") { (token: String) in
+      DispatchQueue.main.async {
+        guard self.scopedDraftToken == token else { return }
+        self.scopedDraftToken = nil
+        let navigation = self.scopedDraftNavigation
+        self.scopedDraftNavigation = nil
+        navigation?.viewIfLoaded?.isHidden = true
+        navigation?.dismiss(animated: false)
+      }
+    }
+  }
+
+  private func previewDraft(_ uri: String, token: String?) -> Bool {
+    guard let url = URL(string: uri), url.isFileURL,
+      url.pathExtension.lowercased() == "pdf",
+      let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+    else { return false }
+    let file = url.resolvingSymlinksInPath().standardizedFileURL
+    let root = documents.resolvingSymlinksInPath().standardizedFileURL.path
+    let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .resolvingSymlinksInPath().standardizedFileURL.path
+    let allowedRoots = [root + "/ledger-receipt-drafts/", root + "/ledger-receipts/"]
+      + (cache.map { [$0 + "/ledger-receipt-previews/"] } ?? [])
+    guard allowedRoots.contains(where: { file.path.hasPrefix($0) }),
+      FileManager.default.fileExists(atPath: file.path)
+    else { return false }
+    // Both bridge functions enqueue on the same queue, including an immediate close.
+    DispatchQueue.main.async {
+      guard let window = UIApplication.shared.connectedScenes
+        .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+        let root = window.rootViewController
+      else { return }
+      if token != nil && self.scopedDraftNavigation?.presentingViewController != nil { return }
+      let navigation = UINavigationController(rootViewController: DraftPreviewController(file: file))
+      if let token {
+        self.scopedDraftToken = token
+        self.scopedDraftNavigation = navigation
+      }
+      var presenter = root
+      while let presented = presenter.presentedViewController { presenter = presented }
+      presenter.present(navigation, animated: true) { [weak self, weak navigation] in
+        guard let token, let navigation, self?.scopedDraftToken != token else { return }
+        navigation.viewIfLoaded?.isHidden = true
+        navigation.dismiss(animated: false)
+      }
+    }
+    return true
   }
 
   private func makeRequest() -> VNRecognizeTextRequest {
@@ -294,6 +322,15 @@ private final class DraftPreviewSource: NSObject, QLPreviewControllerDataSource 
 }
 
 private final class DraftPreviewController: QLPreviewController {
+  private let source: DraftPreviewSource
+
+  init(file: URL) {
+    source = DraftPreviewSource(file)
+    super.init(nibName: nil, bundle: nil)
+    dataSource = source
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     navigationItem.leftBarButtonItem = UIBarButtonItem(
