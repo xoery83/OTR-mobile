@@ -11,6 +11,7 @@ import {
   corePlaceView,
   closedItemCapabilities,
   type CoreDayRow,
+  type CoreBoundaryView,
 } from "./tripCoreV2Day";
 import { coreStoredBoundary } from "./tripCoreV2Temporal";
 
@@ -102,10 +103,18 @@ export function projectCoreItem(
       role,
       time: coreBoundaryView(coreStoredBoundary(row)),
       ...(corePlaceView(row) ? { place: corePlaceView(row) } : {}),
-      ...select(annotation, ["airport_code", "terminal", "platform", "pier"]),
+      ...(select(annotation, ["airport_code", "terminal", "platform", "pier"]) as {
+        airportCode?: string; terminal?: string; platform?: string; pier?: string;
+      }),
     };
   };
-  const schedule =
+  const schedule: {
+    shape: string;
+    origin?: ReturnType<typeof endpoint>;
+    destination?: ReturnType<typeof endpoint>;
+    start?: CoreBoundaryView;
+    end?: CoreBoundaryView;
+  } =
     item.temporal_shape === "TRANSPORT"
       ? {
           shape: item.temporal_shape,

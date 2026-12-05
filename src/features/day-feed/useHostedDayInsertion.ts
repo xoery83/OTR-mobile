@@ -34,7 +34,7 @@ export function useHostedDayInsertion({
     const origin = navigation.getState()?.routes.find(candidate => candidate.key === route.key);
     const params = origin?.params;
     return Boolean(origin && generation === getAccountGeneration() && (today ||
-      (params && "view" in params && params.view === "day" && "tripId" in params && params.tripId === tripId)));
+      (params && "view" in params && (params.view === "day" || params.view === "home") && "tripId" in params && params.tripId === tripId)));
   };
 
   return ({ date, startTime }: { date: string; startTime: string | null }) => {

@@ -11,9 +11,9 @@ import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import { readLocalTripPersonRosterWithinTransaction } from "./localTripPersonRepository";
 import type { LocalPersonCreate } from "@/domain/trip/localTripPerson";
-import { projectCoreDay } from "@/domain/trip/tripCoreV2Day";
+import { coreNightStayCount, projectCoreDay } from "@/domain/trip/tripCoreV2Day";
 import { projectCoreItem } from "@/domain/trip/tripCoreV2Views";
-import { validateCalendarDate } from "@/domain/trip/dayReadModel";
+import { nextCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadModel";
 import {
   journeyCalendarDate,
   selectTodaysJourneyRows,
@@ -274,34 +274,27 @@ export function createTripLocalManualReader(
               return null;
             }
             if (!date) return null;
-            return selectTodaysJourneyRows(
-              projectCoreDay(
-                graph,
-                actor!,
-                date,
-                snapshot.cert?.applied_generation ?? 0,
-              ).map((row) =>
-                predictedIds.has(row.itemRef)
+            const todayRows = (day: string) =>
+              projectCoreDay(graph, actor!, day, snapshot.cert?.applied_generation ?? 0)
+                .map((row) => predictedIds.has(row.itemRef)
                   ? { ...row, certificateGeneration: 0 }
-                  : row,
-              ),
-              clock.now,
-              date,
-              clock.zone,
-              (id) => {
-                const item = graph.itinerary_events.find((item) => item.id === id);
-                return {
-                  from:
-                    typeof item?.start_local_date === "string"
-                      ? item.start_local_date
-                      : undefined,
-                  until:
-                    typeof item?.end_local_date === "string"
-                      ? item.end_local_date
-                      : undefined,
-                };
-              },
-            );
+                  : row);
+            const projected = todayRows(date);
+            return selectTodaysJourneyRows(projected, clock.now, date, clock.zone, (id) => {
+              const item = graph.itinerary_events.find((row) => row.id === id);
+              return {
+                from: typeof item?.start_local_date === "string" ? item.start_local_date : undefined,
+                until: typeof item?.end_local_date === "string" ? item.end_local_date : undefined,
+              };
+            }, {
+              items: [...new Set(projected.map(row => row.itemRef))].flatMap(id => {
+                const pending = items.find(item => item.itemId === id);
+                const item = pending ?? projectCoreItem(graph, actor!, id);
+                return item ? [item] : [];
+              }),
+              tomorrow: () => todayRows(nextCalendarDate(date)),
+              nightStayCount: coreNightStayCount(graph, actor!, date),
+            });
           },
         };
       }

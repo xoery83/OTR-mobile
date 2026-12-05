@@ -57,6 +57,7 @@ export type CoreDayRow = {
   place?: CorePlaceView;
   itemRef: string;
   visualGroupKey?: string;
+  stayAppliesToActor?: false;
   capabilities: typeof closedItemCapabilities;
 };
 export function coreBoundaryView(time: CoreBoundary): CoreBoundaryView {
@@ -121,6 +122,28 @@ const applies = (g: CoreGraph, r: CoreRow, actor: CoreActor) =>
     g.trip_item_participants.some(
       (x) => x.item_id === r.id && x.active && x.person_id === actor.personId,
     ));
+function coreDayItems(graph: CoreGraph, actor: CoreActor, history = false) {
+  return graph.itinerary_events.filter(
+    (r) =>
+      coreCanRead(graph, actor, "ITEM", r) &&
+      (history ||
+        (r.hidden_at === null && !["cancelled", "skipped"].includes(r.status as string))),
+  );
+}
+function coreNightStays(active: CoreRow[], graph: CoreGraph, actor: CoreActor, localDate: string) {
+  return active.filter(
+    (r) =>
+      r.experience_family === "P3" &&
+      typeof r.start_local_date === "string" &&
+      typeof r.end_local_date === "string" &&
+      r.start_local_date <= localDate &&
+      localDate < r.end_local_date &&
+      applies(graph, r, actor),
+  );
+}
+export function coreNightStayCount(graph: CoreGraph, actor: CoreActor, localDate: string) {
+  return coreNightStays(coreDayItems(graph, actor), graph, actor, localDate).length;
+}
 export function projectCoreDay(
   graph: CoreGraph,
   actor: CoreActor,
@@ -129,12 +152,7 @@ export function projectCoreDay(
   history = false,
 ): CoreDayRow[] {
   const rows: CoreDayRow[] = [];
-  const active = graph.itinerary_events.filter(
-    (r) =>
-      coreCanRead(graph, actor, "ITEM", r) &&
-      (history ||
-        (r.hidden_at === null && !["cancelled", "skipped"].includes(r.status as string))),
-  );
+  const active = coreDayItems(graph, actor, history);
   function add(
     item: CoreRow,
     role: string,
@@ -156,6 +174,9 @@ export function projectCoreDay(
       ...(base ? {} : { displayTime: display }),
       ...(place && corePlaceView(place) ? { place: corePlaceView(place) } : {}),
       itemRef: item.id as string,
+      ...(item.experience_family === "P3" && !applies(graph, item, actor)
+        ? { stayAppliesToActor: false as const }
+        : {}),
       capabilities: closedItemCapabilities,
     });
   }
@@ -200,15 +221,7 @@ export function projectCoreDay(
         add(item, "END", coreStoredBoundary(item, "end"), item);
     }
   }
-  const nights = active.filter(
-    (r) =>
-      r.experience_family === "P3" &&
-      typeof r.start_local_date === "string" &&
-      typeof r.end_local_date === "string" &&
-      r.start_local_date <= localDate &&
-      localDate < r.end_local_date &&
-      applies(graph, r, actor),
-  );
+  const nights = coreNightStays(active, graph, actor, localDate);
   if (nights.length === 1 && nights[0].start_local_date !== localDate) {
     const item = nights[0],
       time = {

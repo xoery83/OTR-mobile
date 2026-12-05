@@ -14,7 +14,7 @@ import {
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
 import { useHostedDayInsertion } from "./useHostedDayInsertion";
 import { TripDayHeading } from "./TripDayHeading";
-import { dayHeaderDestinationRead } from "./dayHeaderDestinationRead";
+import { dayHeaderDestinationRead, resolveDayHeaderDestination } from "./dayHeaderDestinationRead";
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import {
   DayFeedIntroduction,
@@ -881,7 +881,7 @@ function TripContent({
     [requested, generation, load],
   );
   const openInsertion = useHostedDayInsertion({
-    active: dayActive,
+    active: dayActive || (home && canChooseDay),
     today,
     tripId: requested,
     generation,
@@ -1025,7 +1025,7 @@ function TripContent({
     setPlanEditError(false);
     router.push({ pathname: "/p1-detail", params: { tripId: requested, itemId } });
   };
-  const openHomeItem = async (value: SnapshotItem) => {
+  const openHomeItem = async (value: SnapshotItem, occurrence?: { role: string; date: string }) => {
     if (guest) {
       const expected = value.localSource;
       if (!expected || expected.source.fingerprint !== visibleTrip?.localManual?.source.fingerprint ||
@@ -1039,7 +1039,7 @@ function TripContent({
       if (!current || current.hidden || ["cancelled", "skipped"].includes(String(current.status)))
         throw Error("LOCAL_ITEM_UNAVAILABLE");
       setTrip(result);
-      return openLocalItem(current.itemId, expected);
+      return openLocalItem(current.itemId, expected, occurrence);
     }
     const itemRevision = value.item.itemRevision;
     if (
@@ -1065,7 +1065,7 @@ function TripContent({
       setTrip(result);
       router.push({
         pathname: "/p6-detail",
-        params: { tripId: requested, itemId: current.itemId, occurrence: "START" },
+        params: { tripId: requested, itemId: current.itemId, occurrence: occurrence?.role === "END" ? "END" : "START", date: occurrence?.date },
       });
       return;
     }
@@ -1085,7 +1085,9 @@ function TripContent({
         params: {
           tripId: requested,
           itemId: current.itemId,
-          occurrence: detail.occurrence,
+          occurrence: occurrence?.role.startsWith("BASE_") || occurrence?.role === "TONIGHT"
+            ? "BASE" : (occurrence?.role ?? detail.occurrence),
+          date: occurrence?.date,
         },
       });
       return;
@@ -1156,17 +1158,26 @@ function TripContent({
               }
               now={homePerspective?.now}
               refreshKey={revision}
+              tripStartDate={tripStartDate}
+              destinationForDate={(date) => headerDestinationRead ? resolveDayHeaderDestination(headerDestinationRead, date).label : null}
+              onAddPlan={canChooseDay ? date => openInsertion({ date, startTime: null }) : undefined}
+              onImport={canChooseDay ? () => {
+                if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
+                router.push({ pathname: "/import-plans", params: {
+                  tripId: requested, origin: "TRIP", originGeneration: String(generation),
+                } });
+              } : undefined}
               onOpenDayChooser={canChooseDay ? chooseDay : undefined}
-              onOpenLocalToday={async (read) => {
+              onOpenLocalToday={async (read, date = read.today.date) => {
                 const result = await freshLocalRead(read);
-                if (read.today.zone) viewContext(read.today.date, read.today.zone);
+                if (read.today.zone) viewContext(date, read.today.zone);
                 setTrip(result);
                 openToday(requested, {
-                  date: read.today.date,
+                  date,
                   zone: read.today.zone ?? "",
                 });
               }}
-              onOpenLocalItem={(value) => openLocalItem(value.item.itemId, value)}
+              onOpenLocalItem={(value, occurrence) => openLocalItem(value.item.itemId, value, occurrence)}
               copy={{
                 planningTitle: t("tripHome.today.planningTitle"),
                 planningDate: t("tripHome.today.planningDate"),
@@ -1186,10 +1197,10 @@ function TripContent({
                 loading: t("tripHome.today.loading"),
                 unavailable: t("tripHome.today.unavailable"),
               }}
-              onOpenToday={async (read) => {
+              onOpenToday={async (read, date = read.today.date) => {
                 await freshHomeRead(read.scope, read.source.epoch);
                 openToday(requested, {
-                  date: read.today.date,
+                  date,
                   zone: read.today.zone ?? "",
                 });
               }}
