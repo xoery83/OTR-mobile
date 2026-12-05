@@ -14,6 +14,7 @@ import {
   compactExpenseDate,
   exactSharingAllocation,
   expenseDraftAttachmentLabel,
+  expenseEntryMembers,
   expenseSettlementLabel,
   expenseSharingSummary,
   GROUP_SETTLEMENT_EXPLANATION,
@@ -347,4 +348,17 @@ it("prefills the Item name only for a new manual Expense without replacing exist
   );
   expect(initialExpenseDraftTitle(undefined, undefined, "Garden walk", false)).toBe("");
   expect(initialExpenseDraftTitle(undefined, undefined, ["wrong"], true)).toBe("");
+});
+
+
+it("keeps retired People only where an existing expense already references them", () => {
+  const active = { id: "active", status: "unlinked" };
+  const payer = { id: "payer", status: "removed" };
+  const participant = { id: "participant", status: "removed" };
+  const unrelated = { id: "unrelated", status: "removed" };
+  const roster = [active, payer, participant, unrelated];
+  expect(expenseEntryMembers(roster)).toEqual([active]);
+  expect(expenseEntryMembers(roster, {
+    payerMemberId: payer.id, participants: [{ memberId: participant.id }],
+  })).toEqual([active, payer, participant]);
 });

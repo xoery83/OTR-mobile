@@ -13,6 +13,14 @@ import {
 import type { TemporaryReceiptDraft } from "@/data/files/receiptFileStore";
 import { MAX_EXPENSE_ATTACHMENTS } from "@/domain/ledger/attachments";
 
+export function expenseEntryMembers<Member extends { id: string; status: string | null }>(
+  members: Member[],
+  existing?: { payerMemberId: string; participants: { memberId: string }[] } | null,
+) {
+  const recorded = new Set(existing ? [existing.payerMemberId, ...existing.participants.map(person => person.memberId)] : []);
+  return members.filter(person => person.status !== "removed" || recorded.has(person.id));
+}
+
 export function remainingExpenseAttachmentCapacity(selected: number, scanning = 0) {
   return Math.max(0, MAX_EXPENSE_ATTACHMENTS - selected - scanning);
 }
