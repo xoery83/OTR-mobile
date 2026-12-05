@@ -8,6 +8,7 @@ import {
   normalP5P6Commands,
   normalP2SparseCommands,
   normalBetaCommands,
+  normalP3InstructionCommands,
 } from "./tripNormalP1Policy";
 it("requires a separately matching single-family reviewed capability for P3", () => {
   const gate = {
@@ -254,4 +255,20 @@ it("projects only existing Manual commands from the exact live shared profile wh
     { ...gate, enabled_families: ["P1", "P3"] },
     { ...gate, enabled_admission_modes: ["MANUAL", "REVIEWED_SOURCE"] },
   ]) expect(normalManualCapabilities(changed, false)).toBeNull();
+});
+
+it("projects a complete P3 instruction pair only on the exact Beta profile", () => {
+  const documents = ["CREATE_DOCUMENT_METADATA", "RECONCILE_ITEM_DOCUMENTS"];
+  const gate = {
+    runtime_enabled: true,
+    enabled_commands: [...normalBetaCommands, ...normalP3InstructionCommands, ...documents],
+    enabled_families: ["P1", "P2", "P3", "P4", "P5", "P6"],
+    enabled_admission_modes: ["MANUAL", "IMPORT"],
+  };
+  expect(normalManualCapabilities(gate, true)?.commands).toEqual(gate.enabled_commands);
+  expect(normalManualCapabilities(gate, false)?.commands).toEqual([...normalP2SparseCommands, ...documents]);
+  for (const missing of normalP3InstructionCommands)
+    expect(normalManualCapabilities({
+      ...gate, enabled_commands: gate.enabled_commands.filter((command) => command !== missing),
+    }, true)).toBeNull();
 });

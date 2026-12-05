@@ -5,6 +5,10 @@ import {
   type CoreGateMode,
 } from "./tripSustainedGate";
 import { isReviewedP1Gate, normalManualCapabilities } from "./tripNormalP1Policy";
+import {
+  CoreInstructionScopeError,
+  resolveCoreInstructionParentForSubmit,
+} from "../../src/domain/trip/tripCoreInstructionParent";
 import { randomUUID } from "node:crypto";
 import {
   coreUuid,
@@ -735,6 +739,74 @@ function createCorePgStorageOnLease(
                   : undefined,
               );
           const manual = normalManualCapabilities(activation, gateMode?.betaLifecycle);
+          if (gateMode?.sustainedDev && gateMode.betaLifecycle &&
+              (command.command === "APPEND_INSTRUCTION" || command.command === "CORRECT_INSTRUCTION")) {
+            if (scope.managedMcp ||
+                command.admission.mode !== "MANUAL" || command.target.kind !== "INSTRUCTION" ||
+                !(manual?.commands as readonly string[] | undefined)?.includes(command.command))
+              throw new Error("CORE_CAPABILITY_CLOSED");
+            const parentScope = resolveCoreInstructionParentForSubmit(
+              graph, actor, command, new Date().toISOString(),
+            );
+            const parent = graph.itinerary_events.find((item) => item.id === parentScope.parentItemId);
+            if (!parent || parent.owner_account_id !== actor.accountId ||
+                parentScope.family !== "P3" || !["ARRIVAL", "DEPARTURE"].includes(parentScope.section))
+              throw new CoreInstructionScopeError();
+            const section = parentScope.section;
+            const correction = command.command === "CORRECT_INSTRUCTION";
+            const payload = command.payload as {
+              acl: { visibility: string; people: string[] };
+              sensitivity: string;
+              newEntryId?: string;
+              sourceRepresentationId?: string | null;
+            };
+            const existing = graph.trip_instruction_entries.filter(
+              (entry) => entry.event_id === parent.id && entry.section === section && entry.hidden_at === null,
+            );
+            const old = correction ? existing.find((entry) => entry.id === command.target.id) : undefined;
+            if (correction) {
+              if (!old || old.sensitivity !== payload.sensitivity)
+                throw new CoreInstructionScopeError();
+              let prior: CoreRow | undefined = old;
+              while (prior) {
+                const body = (prior.field_state as Record<string, { origin?: string; protected?: boolean }>)[
+                  "trip_instruction_entries.body"
+                ];
+                if (prior.owner_account_id !== actor.accountId || prior.source_representation_id !== null ||
+                    body?.origin !== "MANUAL" || body.protected !== true)
+                  throw new CoreInstructionScopeError();
+                const previousId: unknown = prior.supersedes_id;
+                prior = existing.find((entry) => entry.id === previousId);
+              }
+            } else if (existing.length > 0 || payload.sourceRepresentationId !== null || payload.sensitivity !== "NORMAL") {
+              throw new CoreInstructionScopeError();
+            }
+            const people = old
+              ? graph.trip_instruction_visibility_people.filter((edge) => edge.instruction_id === old.id)
+              : graph.trip_item_visibility_people.filter((edge) => edge.item_id === parent.id);
+            if (payload.acl.visibility !== (old ?? parent).visibility ||
+                JSON.stringify([...payload.acl.people].sort()) !== JSON.stringify(people.map((edge) => edge.person_id).sort()))
+              throw new CoreInstructionScopeError();
+            const result = await lease.query(
+              `WITH command_context AS MATERIALIZED (
+                 SELECT set_config('otr.core.command',$1,true),set_config('otr.core.family','P3',true),
+                   set_config('otr.core.admission','MANUAL',true),set_config('otr.core.target_item',$2,true) AS item,
+                   set_config('otr.core.operation',$3,true),set_config('otr.core.instruction_entry',$4,true),
+                   set_config('otr.core.instruction_predecessor',$5,true),
+                   set_config('otr.core.instruction_section',$8,true)
+               )
+               SELECT public.trip_core_lock_item_manage($6::uuid,$7::uuid,item::uuid) AS can_manage
+               FROM command_context`,
+              [command.command, parentScope.parentItemId, command.operationId,
+               payload.newEntryId ?? command.target.id, old?.id ?? "", actor.accountId, actor.tripId, section],
+              "command_scope",
+            );
+            if (result.rows[0]?.can_manage !== true)
+              throw new CoreInstructionScopeError();
+            if (collision) throw new Error("REVISION_CONFLICT");
+            return;
+          }
+
           if (isManualDocumentTitleEdit(command)) {
             if (scope.managedMcp || !gateMode?.sustainedDev || activation?.runtime_enabled !== true ||
                 !manual?.commands.includes("SET_ITEM_TEXT") ||

@@ -40,6 +40,8 @@ export const normalBetaItemCommands = [
   "HIDE_OBJECT", "RESTORE_OBJECT", "DELETE_ITEM", "SET_OBJECT_VISIBILITY",
 ] as const;
 export const normalBetaCommands = [...normalBetaItemCommands, "LINK_EXPENSE", "UNLINK_EXPENSE"] as const;
+export const normalP3InstructionCommands = ["APPEND_INSTRUCTION", "CORRECT_INSTRUCTION"] as const;
+const normalBetaInstructionCommands = [...normalBetaCommands, ...normalP3InstructionCommands] as const;
 
 export function normalManualCapabilities(
   gate: Record<string, unknown> | undefined,
@@ -58,28 +60,27 @@ export function normalManualCapabilities(
     };
   }
   const documents = localDocuments ? localDocumentCommands : [];
+  const enabled = gate.enabled_commands;
+  const betaProfile = [normalBetaItemCommands, normalBetaCommands, normalBetaInstructionCommands].find(
+    (commands) => Array.isArray(enabled) &&
+      configured.length === commands.length + documents.length &&
+      enabled.length === commands.length && commands.every((command) => enabled.includes(command)),
+  );
   // A known shared DB profile may contain dormant Layer1 commands; expose only existing Manual work.
   if (
     !betaLifecycle && localDocuments && importEnabled && gate.runtime_enabled === true &&
-    configured.length === normalBetaCommands.length + localDocumentCommands.length &&
-    JSON.stringify(gate.enabled_families) === '["P1","P2","P3","P4","P5","P6"]' &&
-    Array.isArray(gate.enabled_commands) &&
-    gate.enabled_commands.length === normalBetaCommands.length &&
-    normalBetaCommands.every((name) => configured.includes(name))
+    (betaProfile === normalBetaCommands || betaProfile === normalBetaInstructionCommands) &&
+    JSON.stringify(gate.enabled_families) === '["P1","P2","P3","P4","P5","P6"]'
   ) gate = { ...gate, enabled_commands: [...normalP2SparseCommands] };
   if (
     betaLifecycle &&
     gate.runtime_enabled === true &&
     JSON.stringify(gate.enabled_families) === '["P1","P2","P3","P4","P5","P6"]' &&
     JSON.stringify(gate.enabled_admission_modes) === '["MANUAL"]' &&
-    Array.isArray(gate.enabled_commands)
+    betaProfile
   ) {
-    const enabled = gate.enabled_commands;
-    const profile = [normalBetaItemCommands, normalBetaCommands].find(
-      (commands) => enabled.length === commands.length && commands.every((command) => enabled.includes(command)),
-    );
-    if (profile) return {
-      commands: [...profile, ...documents],
+    return {
+      commands: [...betaProfile, ...documents],
       families: ["P1", "P2", "P3", "P4", "P5", "P6"],
       ...(importEnabled ? { importEnabled: true } : {}),
     };
