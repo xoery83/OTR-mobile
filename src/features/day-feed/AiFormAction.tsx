@@ -93,7 +93,7 @@ type AiFormActionProps<T extends object> = {
   untouchedTransportDefault?: boolean;
   dedicatedFlightImport?: boolean;
   onMaterialChange?(): void;
-  onAdviceUsed?(): void;
+  onAdviceUsed?(canOpenReview: boolean): void;
   presenting?: boolean;
   additional?(suggestions: FormSuggestion[]): void;
 };
@@ -201,7 +201,7 @@ function AiFormDraftAction<T extends object>({
       additional?.(response.objects.filter((_, i) => i !== index).map(suggest));
     }
     setUsed(true);
-    onAdviceUsed?.();
+    onAdviceUsed?.(visible.current && plan.conflicts.length === 0);
     const after = fields();
     if (after && plan.conflicts.length)
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });

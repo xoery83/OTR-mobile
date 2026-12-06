@@ -65,7 +65,7 @@ export async function readMeteredFormAdvice(
   draft: object,
   transport: V3Transport,
   assertCurrent: () => void,
-  options: { readOnly?: boolean } = {},
+  options: { readOnly?: boolean; waitForResult?: boolean } = {},
 ) {
   const originalMaterials = input.materials;
   input = formRequest.parse(input);
@@ -139,6 +139,24 @@ export async function readMeteredFormAdvice(
         throw stageFailure ?? error;
       });
     assertCurrent();
+    if (options.waitForResult) {
+      // The upload starts one job. A short series of reads can pick up its result.
+      for (const delay of [1_000, 1_000, 2_000, 2_000]) {
+        if (status?.state !== "PROCESSING") break;
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        assertCurrent();
+        try {
+          status = await transport.readLocalFirstExecution(context, analysis, form) ?? status;
+        } catch (error) {
+          assertCurrent();
+          if (!(error instanceof ApiClientError) || error.kind === "validation" ||
+              (error.kind === "http" && (error.status ?? 0) < 500))
+            throw error;
+          break;
+        }
+        assertCurrent();
+      }
+    }
     if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
       return { state: status.state } as const;
     if (status?.state !== "REVIEW_READY") {
@@ -212,5 +230,5 @@ export async function requestMeteredFormAdvice(
   const context = await captureAccountRequestContext(tripId, requireActiveUserId);
   return readMeteredFormAdvice(context, input, draft, createUniversalImportTransport(
     requireActiveUserId, { baseUrl, signal, assertCurrent },
-  ), assertCurrent, options);
+  ), assertCurrent, { ...options, waitForResult: !options.readOnly });
 }

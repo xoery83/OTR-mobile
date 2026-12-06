@@ -14,7 +14,7 @@ vi.mock("./FlightEnrichmentAction", () => ({
 vi.mock("./AiFormAction", () => ({
   get aiFormEnabled() { return state.aiFormEnabled; },
   AiDraftReferences: () => null,
-  AiFormAction: (props: { onAdviceUsed?: () => void; presenting?: boolean }) => {
+  AiFormAction: (props: { onAdviceUsed?: (canOpenReview: boolean) => void; presenting?: boolean }) => {
     if (props.presenting) state.nodes.push({ ...props, label: "FLIGHT_IMPORT_ACTION" });
     return createElement("span", null, "flight-ai-form");
   },
@@ -602,7 +602,7 @@ it("uses the query anchors in the same editor when the user continues manually",
   expect(node("manualFlight.import")).toBeUndefined();
 });
 
-it("shows Review only after using an import suggestion and omits the manual link below Import", async () => {
+it("opens the editable Flight form after applying an import suggestion", async () => {
   editorMode = true;
   state.aiFormEnabled = true;
   state.factory.mockResolvedValue({
@@ -617,12 +617,17 @@ it("shows Review only after using an import suggestion and omits the manual link
   render();
   expect(node("manualFlight.manualInstead")).toBeUndefined();
   expect(node("manualFlight.reviewDetails")).toBeUndefined();
-  node("FLIGHT_IMPORT_ACTION").onAdviceUsed();
+  const importAction = node("FLIGHT_IMPORT_ACTION");
+  importAction.onAdviceUsed(false);
   render();
-  expect(node("manualFlight.manualInstead")).toBeUndefined();
-  node("manualFlight.reviewDetails").onPress();
-  render();
-  expect(node("SEGMENT_FIELDS")).toMatchObject({ lookupOnly: false, full: true });
+  expect(node("manualFlight.reviewDetails")).toBeDefined();
+  importAction.apply({ arrivalTime: "11:25" });
+  importAction.onAdviceUsed(true);
+  expect(render()).toContain("manualFlight.detailsExtracted");
+  expect(node("manualFlight.reviewDetails")).toBeUndefined();
+  expect(node("SEGMENT_FIELDS")).toMatchObject({
+    lookupOnly: false, full: true, value: { arrivalTime: "11:25" },
+  });
 });
 
 it("organizes independent drafts and retries the original failed Flight only", async () => {
