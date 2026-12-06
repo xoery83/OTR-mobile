@@ -88,6 +88,31 @@ export function OrganizerClaimResolutionScreen({
       }} /> : null}
     </UiSection>
   );
+  const resultKey =
+    snapshot.state === "LINKED" ? "people.claimResolution.processed"
+      : snapshot.state === "REJECTED" ? "people.claimResolution.rejected"
+        : snapshot.state === "EXPIRED" ? "people.claimResolution.expired"
+          : null;
+  if (resultKey) {
+    const checking = state.phase === "BUSY" || state.phase === "LOADING";
+    const recovery = state.phase === "UNKNOWN" && !!state.operationId;
+    return (
+      <UiSection>
+        <UiText accessibilityLiveRegion="polite">
+          {t(checking ? "people.claimResolution.busy" : recovery ? "people.claimResolution.unknown" : resultKey)}
+        </UiText>
+        {recovery ? (
+          <UiButton
+            label={t("people.claimResolution.check")}
+            variant="secondary"
+            onPress={() => {
+              if (current()) void controller.checkOriginal();
+            }}
+          />
+        ) : null}
+      </UiSection>
+    );
+  }
   const people = state.people.map((person) => ({
     ...person,
     displayName: person.displayName.trim()
@@ -119,15 +144,9 @@ export function OrganizerClaimResolutionScreen({
     unknown: t("people.claimResolution.unknown"),
     offline: t("people.claimResolution.offline"),
     unavailable: t(
-      snapshot.state === "LINKED"
-        ? "people.claimResolution.processed"
-        : snapshot.state === "REJECTED"
-          ? "people.claimResolution.rejected"
-          : snapshot.state === "EXPIRED"
-            ? "people.claimResolution.expired"
-            : snapshot.state === "AWAITING_CONSENT"
-              ? "people.claimResolution.awaitingConsent"
-              : "people.claimResolution.unavailable",
+      snapshot.state === "AWAITING_CONSENT"
+        ? "people.claimResolution.awaitingConsent"
+        : "people.claimResolution.unavailable",
     ),
   };
   if (state.view.canConsent) {

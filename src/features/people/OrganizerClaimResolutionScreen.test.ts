@@ -244,3 +244,31 @@ it("opens the matched Trip only for a claimant with verified membership", () => 
   store.current.view.snapshot.claimantAccountId = randomUUID();
   expect(open()).toBeUndefined();
 });
+
+
+it.each([
+  ["LINKED", "people.claimResolution.processed"],
+  ["REJECTED", "people.claimResolution.rejected"],
+  ["EXPIRED", "people.claimResolution.expired"],
+])("renders %s as a result without the approval form", (state, label) => {
+  const c = controller();
+  store.current.view.snapshot.state = state;
+  store.current.eligibleActions = [];
+  const tree = nodes(OrganizerClaimResolutionScreen({ controller: c as never }));
+  expect(tree.some((node) => node.props.children === label)).toBe(true);
+  expect(tree.some((node) => node.type === OrganizerClaimResolutionContent)).toBe(false);
+  expect(tree.some((node) => node.type === "Button")).toBe(false);
+});
+
+it("keeps original Operation recovery available when a closed view arrives before its receipt", () => {
+  const c = controller();
+  store.current.view.snapshot.state = "LINKED";
+  store.current.phase = "UNKNOWN";
+  store.current.operationId = randomUUID();
+  const tree = nodes(OrganizerClaimResolutionScreen({ controller: c as never }));
+  expect(tree.some((node) => node.type === OrganizerClaimResolutionContent)).toBe(false);
+  expect(tree.some((node) => node.props.children === "people.claimResolution.unknown")).toBe(true);
+  tree.find((node) => node.props.label === "people.claimResolution.check").props.onPress();
+  expect(c.checkOriginal).toHaveBeenCalledOnce();
+  expect(c.submit).not.toHaveBeenCalled();
+});
