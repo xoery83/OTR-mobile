@@ -204,6 +204,16 @@ container. Review and seal the current Capture bundle, host preimage, exact
 admin envelopes and rollback before the approved normal operator opens scope.
 This check made zero hosted writes and zero paid calls.
 
+The refreshed review index SHA-256 is
+`8dbb9e97769c90b08a729c7f2e5a9680c485d796fa772cd4db26710642eebbad`.
+It pins the current Sydney preimage, the combined Capture build and the
+existing rollback. Five isolated Writer switch tests and five schema
+reconciliation and rollback tests passed. The exact Capture build also
+passed the legacy and short invitation routes and AASA checks now required
+after a switch. A read-only check against linked Shared DEV reported
+`exact_schema_preimage=true` and `exact_schema_postimage=false`. The
+current release and metered scope remain pending protected operator review.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
