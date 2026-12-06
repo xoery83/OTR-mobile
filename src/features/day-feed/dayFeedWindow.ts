@@ -1,5 +1,6 @@
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
 import type { DayQuery } from "@/domain/trip/dayReadModel";
+import type { DayEntry } from "./TripViewContext";
 
 export type DayWindowRow<T> = {
   key: string;
@@ -8,6 +9,19 @@ export type DayWindowRow<T> = {
   isDayHeader?: boolean;
 };
 export type DayScrollAnchor = { key: string; date: string; within: number };
+export function dayFeedEntryAnchor(
+  entry: DayEntry | undefined,
+  date: string,
+  introductionDate?: string,
+): DayScrollAnchor | null {
+  if (!entry) return null;
+  const { anchor, offset, focus, anchoredDate } = entry.reading;
+  if (anchor) return anchor;
+  if (entry.kind === "RESUME" && offset === 0) {
+    if (!anchoredDate || (anchoredDate === introductionDate && !focus)) return null;
+  }
+  return { key: `day:${date}`, date, within: offset };
+}
 export type DaySummary = {
   date: string;
   placeTransitionLabel?: string;

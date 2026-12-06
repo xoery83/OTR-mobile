@@ -1,6 +1,6 @@
 ## Day Feed expanded header · 7 December 2026 NZDT
 
-- **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule over a themed gradient. The unscrolled first-day bookmark enters at the Trip header. Later reading anchors, explicit dates and collapsed navigation keep their existing paths.
+- **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule over a themed gradient. A default first-day hint with no measured scroll anchor enters at the Trip header. Saved anchors, explicit dates and collapsed navigation keep their existing paths.
 
 ## Booking import presentation · 7 December 2026 NZDT
 

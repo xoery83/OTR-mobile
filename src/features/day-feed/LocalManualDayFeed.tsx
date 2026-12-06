@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { DayFeedPresentation } from "./DayFeed";
 import type { DayEntry, DayReading } from "./TripViewContext";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
-import { summarizeDay, type DayWindowRow } from "./dayFeedWindow";
+import { dayFeedEntryAnchor, summarizeDay, type DayWindowRow } from "./dayFeedWindow";
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
 import { UiSection, UiText as Text } from "@/ui/controls";
@@ -78,12 +78,9 @@ export function LocalManualDayFeed({
   useLayoutEffect(() => {
     reportSummaries?.(JSON.parse(summariesKey));
   }, [summariesKey, reportSummaries]);
-  const initialAnchor =
-    entry?.reading.anchor ??
-    (entry &&
-    (entry.kind !== "RESUME" || entry.reading.offset > 0 || entry.reading.anchoredDate)
-      ? { key: `day:${date}`, date, within: entry.reading.offset }
-      : null);
+  const initialAnchor = dayFeedEntryAnchor(
+    entry, date, presentation?.header != null ? calendar[0] : undefined,
+  );
   const initialKey = initialAnchor?.key,
     initialDate = initialAnchor?.date,
     initialWithin = initialAnchor?.within;

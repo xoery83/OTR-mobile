@@ -507,29 +507,36 @@ it.each(["accepted", "local"])(
     );
   },
 );
-it("opens the introduction for a first-day header bookmark and retains a later Day bookmark", () => {
-  const later = "2027-02-04";
-  const entryFor = (date: string, revision: number) => ({
-    revision,
-    kind: "RESUME",
-    reading: {
-      layout: "WHOLE_TRIP",
-      offset: 0,
-      focus: null,
-      anchoredDate: date,
-      anchor: { key: `day:${date}`, date, within: 0 },
-    },
-  });
-  const props = {
-    dates: [syntheticDate, later],
-    presentation: { header: createElement("span", {}, "introduction") },
-  };
-  render({ ...props, entry: entryFor(syntheticDate, 1) });
-  expect(state.window.initialAnchor).toBeNull();
+it.each(["accepted", "local"])(
+  "%s opens the introduction for a default first-day hint and keeps measured reading anchors",
+  (kind) => {
+    const later = "2027-02-04";
+    const entryFor = (date: string, revision: number, measured = false) => ({
+      revision,
+      kind: "RESUME",
+      reading: {
+        layout: "WHOLE_TRIP",
+        offset: 0,
+        focus: null,
+        anchoredDate: date,
+        ...(measured ? { anchor: { key: `day:${date}`, date, within: 0 } } : {}),
+      },
+    });
+    const props = {
+      ...(kind === "local" ? { projection: undefined, localManual: localManual() } : {}),
+      dates: [syntheticDate, later],
+      presentation: { header: createElement("span", {}, "introduction") },
+    };
+    render({ ...props, entry: entryFor(syntheticDate, 1) });
+    expect(state.window.initialAnchor).toBeNull();
 
-  render({ ...props, date: later, entry: entryFor(later, 2) });
-  expect(state.window.initialAnchor).toEqual({ key: `day:${later}`, date: later, within: 0 });
-});
+    render({ ...props, entry: entryFor(syntheticDate, 2, true) });
+    expect(state.window.initialAnchor).toEqual({ key: `day:${syntheticDate}`, date: syntheticDate, within: 0 });
+
+    render({ ...props, date: later, entry: entryFor(later, 3) });
+    expect(state.window.initialAnchor).toEqual({ key: `day:${later}`, date: later, within: 0 });
+  },
+);
 
 it("unknown-schedule prefix cannot replace the explicit first date Header index", async () => {
   render({
