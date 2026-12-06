@@ -284,18 +284,19 @@ export function createFormalManualFlightPersistence(
   }
   function targetFacts(snapshot: Snapshot, itemId: string) {
     const item = snapshot.graph.itinerary_events.find((row) => row.id === itemId);
-    return item
-      ? json({
-          item,
-          details: item.temporal_shape === "TRANSPORT"
-            ? detailsFor(snapshot, itemId)
-            : snapshot.graph.trip_flight_intents.find((flight) => flight.event_id === itemId),
-          participants: snapshot.graph.trip_item_participants
-            .filter((row) => row.item_id === itemId && row.active)
-            .map((row) => row.person_id)
-            .sort(),
-        })
-      : null;
+    if (!item) return null;
+    // Applying the original Create receipt replaces the predicted row timestamps.
+    const { created_at: _createdAt, updated_at: _updatedAt, ...facts } = item;
+    return json({
+      item: facts,
+      details: item.temporal_shape === "TRANSPORT"
+        ? detailsFor(snapshot, itemId)
+        : snapshot.graph.trip_flight_intents.find((flight) => flight.event_id === itemId),
+      participants: snapshot.graph.trip_item_participants
+        .filter((row) => row.item_id === itemId && row.active)
+        .map((row) => row.person_id)
+        .sort(),
+    });
   }
   function ids(draft: ManualFlightDraft) {
     const values = draft.formalOperationIds;
