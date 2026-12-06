@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { OpenTransportTypeContext, transportPickerTypes } from "./transportTypePickerHandoff";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
@@ -149,6 +150,7 @@ export function P5TransportEditor({
   embedded = false,
   registerDismissHandler,
   draftSlot,
+  draftFooter,
   itemId,
   initialDate,
   tripStartDate,
@@ -161,6 +163,7 @@ export function P5TransportEditor({
   tripId: string;
   embedded?: boolean;
   draftSlot?: ManualDraftSlot;
+  draftFooter?: ReactNode;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -729,6 +732,7 @@ export function P5TransportEditor({
                 </View>
               </>
             ) : null}
+            {draftFooter}
           </FormScroll>
         </KeyboardAvoidingView>
         {placeSearch ? (

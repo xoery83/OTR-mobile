@@ -31,6 +31,7 @@ type EditorProps = {
   tripEndDate: string | null;
   embedded: boolean;
   draftSlot?: ManualDraftSlot;
+  draftFooter?: ReactNode;
   onClose(): void;
   onSaved(itemId: string): void;
 };
@@ -205,14 +206,13 @@ export function ManualCreateDrafts({
           leftDisabled={saving}
           onLeft={close}
         />
-        <View>
+        {drafts.length > 1 && <View>
           <ScrollView
             horizontal
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.controls}
           >
-            {drafts.length > 1 &&
-              drafts.map(({ id }, index) => (
+            {drafts.map(({ id }, index) => (
                 <UiChoiceChip
                   key={id}
                   compact
@@ -235,14 +235,8 @@ export function ManualCreateDrafts({
                   }}
                 />
               ))}
-            <UiButton
-              label={t("tripCreate.addDraft")}
-              variant="text"
-              disabled={saving}
-              onPress={add}
-            />
           </ScrollView>
-        </View>
+        </View>}
         {drafts.map(({ id, slot }) => (
           <View
             key={id}
@@ -268,6 +262,14 @@ export function ManualCreateDrafts({
                   embedded: true,
                   onSaved: ignoreSaved,
                   draftSlot: slot,
+                  draftFooter: id === selected ? (
+                    <UiButton
+                      label={t("tripCreate.addDraft")}
+                      variant="text"
+                      disabled={saving || !ready[id]}
+                      onPress={add}
+                    />
+                  ) : null,
                 })}
               </>
             )}

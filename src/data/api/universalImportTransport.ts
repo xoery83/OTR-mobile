@@ -6,7 +6,6 @@ import {
   universalV3IntakeStatus,
   universalV3Capability,
   universalV3Form,
-  universalV3FormCapability,
   type UniversalV3Form,
   universalV3ExecutionStatus,
   universalV3TaskBindingQuery,
@@ -186,20 +185,6 @@ export function createUniversalImportTransport(
           // The older router's missing endpoint is distinct from a private Trip denial.
           if (error instanceof ApiClientError && error.status === 404 && error.code === "NOT_FOUND")
             return { localFirst: false, existing: null, legacyEndpointMissing: true } as const;
-          throw error;
-        }
-      });
-    },
-    async localFirstFormCapability(context: AccountRequestContext, analysisId: string, form: UniversalV3Form) {
-      return scoped(context, async (api) => {
-        try {
-          return await api.get(
-            `${path(z.uuid().parse(analysisId))}/intake/capability?tripId=${context.tripId}&form=${encodeURIComponent(JSON.stringify(universalV3Form.parse(form)))}`,
-            universalV3FormCapability,
-          );
-        } catch (error) {
-          if (error instanceof ApiClientError && (error.status === 404 || error.status === 400 || error.code === "INVALID_RESPONSE"))
-            return { available: false };
           throw error;
         }
       });
