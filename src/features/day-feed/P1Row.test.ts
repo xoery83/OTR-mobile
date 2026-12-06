@@ -5,11 +5,7 @@ import { P1Row } from "./P1Row";
 import { LocalManualDayRows } from "./LocalManualDayFeed";
 import { place, boundary } from "@/features/day-feed-lab/fixtureFacts";
 import { lightPalette } from "@/ui/palette";
-const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1, hold: undefined as any }));
-vi.mock("react-native-gesture-handler", () => ({
-  useLongPressGesture: (config: unknown) => (state.hold = config),
-  GestureDetector: ({ children }: { children: ReactNode }) => children,
-}));
+const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1,  }));
 vi.mock("react-native", () => ({
   View: (p: any) => createElement("div", null, p.children),
   Pressable: (p: any) => {
@@ -62,7 +58,6 @@ const node = (label: string) => state.nodes.find((n) => n.accessibilityLabel ===
 beforeEach(() => {
   state.nodes = [];
   state.scale = 1;
-  state.hold = undefined;
 });
 it.each(["FUTURE", "TODAY", "PAST"] as const)(
   "P1 %s Focus uses only the approved context facts/actions",
@@ -214,38 +209,23 @@ it("retains both civil clocks without a timezone prompt when END is unqualified"
   expect(html).toContain("12:00");
   expect(html).not.toContain("Timezone not confirmed");
 });
-it("keeps tap focus separate from a native held move and commits only on release", () => {
-  const start = vi.fn(), onDepth = vi.fn();
-  const native = { change: vi.fn(), release: vi.fn(), cancel: vi.fn() };
-  renderToStaticMarkup(
-    createElement(P1Row, {
-      event: event(), depth: "B", onDepth, moveGesture: { start, native },
-    }),
-  );
-  const target = state.nodes.find((n) => n.onPressIn);
-  expect(target.onLongPress).toBeUndefined();
-  target.onPressIn();
+it("registers the row for a held move while preserving ordinary tap focus", () => {
+  const onDepth = vi.fn();
+  const prepare = vi.fn();
+  renderToStaticMarkup(createElement(P1Row, {
+    event: event(), depth: "B", context: "TODAY", onDepth,
+    moveGesture: { start: vi.fn(), prepare },
+  }));
+  const target = state.nodes.find((entry) => entry.onPressIn);
+  const touch = { nativeEvent: { pageX: 200, pageY: 450 } };
+  target.onPressIn(touch);
   target.onPress();
   expect(onDepth).toHaveBeenCalledExactlyOnceWith("F");
-  expect(state.hold).toMatchObject({ minDuration: 450, numberOfPointers: 1 });
-  target.onPressIn();
-  state.hold.onActivate({ absoluteX: 200, absoluteY: 450 });
-  state.hold.onTouchesMove({ changedTouches: [{ absoluteX: 220, absoluteY: 490 }], numberOfTouches: 1 });
-  state.hold.onDeactivate({ absoluteX: 220, absoluteY: 500, canceled: false });
+  target.onPressIn(touch);
+  expect(prepare).toHaveBeenLastCalledWith({ x: 200, y: 450 }, expect.any(Function));
+  prepare.mock.lastCall?.[1]();
   target.onPress();
-  expect(start).toHaveBeenCalledExactlyOnceWith({ x: 200, y: 450 });
-  expect(native.change).toHaveBeenCalledExactlyOnceWith({ x: 220, y: 490 });
-  expect(native.release).toHaveBeenCalledExactlyOnceWith({ x: 220, y: 490 });
   expect(onDepth).toHaveBeenCalledOnce();
-  state.hold.onActivate({ absoluteX: 180, absoluteY: 480 });
-  state.hold.onDeactivate({ absoluteX: 180, absoluteY: 480, canceled: true });
-  expect(native.cancel).toHaveBeenCalledOnce();
-  expect(native.release).toHaveBeenCalledOnce();
-  state.hold.onActivate({ absoluteX: 180, absoluteY: 480 });
-  state.hold.onTouchesMove({ changedTouches: [], numberOfTouches: 2 });
-  state.hold.onDeactivate({ canceled: false });
-  expect(native.cancel).toHaveBeenCalledTimes(2);
-  expect(native.release).toHaveBeenCalledOnce();
 });
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
   const addExpense = vi.fn();

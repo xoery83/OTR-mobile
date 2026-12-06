@@ -476,8 +476,14 @@ function LocalStayRow({
       onInsert={onInsert}
       onFocus={onFocus}
       onOpen={onOpen}
+      prepareMove={move?.canMove(moveId) && move.prepare
+        ? (event, onPickup) => move.prepare!(moveId, {
+            x: event.nativeEvent.pageX,
+            y: event.nativeEvent.pageY,
+          }, onPickup)
+        : undefined}
       onMove={
-        move?.canMove(moveId)
+        move?.canMove(moveId) && !move.prepare
           ? (event) =>
               move.start(moveId, {
                 x: event.nativeEvent.pageX,
@@ -538,7 +544,7 @@ function LocalP1Row({
         occurrence === "START" && move?.canMove(item.itemId)
           ? {
               start: (point) => move.start(item.itemId, point),
-              native: move.native,
+              prepare: move.prepare && ((point, onPickup) => move.prepare!(item.itemId, point, onPickup)),
             }
           : undefined
       }

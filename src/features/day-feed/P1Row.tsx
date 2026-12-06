@@ -1,8 +1,7 @@
 import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCard";
 import { ImmersiveActions } from "./ImmersiveActions";
-import { GestureDetector, useLongPressGesture } from "react-native-gesture-handler";
 import { PendingSyncDot } from "./PendingSyncDot";
-import { useLayoutEffect, useMemo, useRef, type ReactElement, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -64,14 +63,10 @@ export type P1RowDisplay = Pick<
 };
 
 type MovePoint = { x: number; y: number };
-type NativeMove = {
-  change(point: MovePoint): void;
-  release(point: MovePoint): void;
-  cancel(): void;
-};
+export type PrepareDayMove = (id: string, point: MovePoint, onPickup?: () => void) => void;
 export type P1MoveInteraction = {
   canMove(id: string): boolean;
-  native?: NativeMove;
+  prepare?: PrepareDayMove;
   start(id: string, point: { x: number; y: number }): void;
   wrapRow(key: string, date: string, content: ReactNode): ReactNode;
   wrapClock(key: string, date: string, minute: number, content: ReactNode): ReactNode;
@@ -131,7 +126,7 @@ export function P1Row({
   wrapMoveClock?: (role: "PRIMARY" | "SECONDARY", content: ReactNode) => ReactNode;
   moveGesture?: {
     start(point: { x: number; y: number }): void;
-    native?: NativeMove;
+    prepare?(point: MovePoint, onPickup: () => void): void;
   };
 }) {
   useUiLocale();
@@ -385,12 +380,15 @@ export function P1Row({
       accessibilityLabel={rowLabel}
       accessibilityHint={t(focused ? "p1r.collapseHint" : "p1r.focusHint")}
       style={[styles.main, focused && styles.focusMain]}
-      onPressIn={() => {
+      onPressIn={(event) => {
         longPress.current = false;
+        moveGesture?.prepare?.({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }, () => {
+          longPress.current = true;
+        });
       }}
       delayLongPress={450}
       onLongPress={
-        moveGesture && !moveGesture.native
+        moveGesture && !moveGesture.prepare
           ? (event) => {
               longPress.current = true;
               if (typeof __DEV__ !== "undefined" && __DEV__)
@@ -473,14 +471,7 @@ export function P1Row({
           focused && styles.focus,
         ]}
       >
-        {moveGesture?.native ? (
-          <P1MoveTarget move={moveGesture.native} start={(point) => {
-            longPress.current = true;
-            moveGesture.start(point);
-          }}>
-            {rowPress}
-          </P1MoveTarget>
-        ) : rowPress}
+        {rowPress}
         {focused ? (
           <View style={styles.focusBody}>
             <View style={styles.focusActions}>
@@ -501,57 +492,6 @@ export function P1Row({
       {insert ? insertControl("AFTER") : null}
     </View>
   );
-}
-function P1MoveTarget({ move, start, children }: {
-  move: NativeMove;
-  start(point: MovePoint): void;
-  children: ReactElement;
-}) {
-  const callbacks = useRef({ move, start });
-  const heldPoint = useRef<MovePoint | null>(null);
-  useLayoutEffect(() => {
-    callbacks.current = { move, start };
-  }, [move, start]);
-  useLayoutEffect(() => () => {
-    if (heldPoint.current) { console.info("p1_native_unmount"); callbacks.current.move.cancel(); }
-  }, []);
-  // Keep the native recognizer configured once while the overlay and row redraw.
-  const config = useMemo<Parameters<typeof useLongPressGesture>[0]>(() => ({
-    minDuration: 450,
-    numberOfPointers: 1,
-    shouldCancelWhenOutside: false,
-    runOnJS: true,
-    onActivate: ({ absoluteX, absoluteY }) => {
-      const point = { x: absoluteX, y: absoluteY };
-      heldPoint.current = point;
-      callbacks.current.start(point);
-    },
-    onTouchesMove: ({ changedTouches, numberOfTouches }) => {
-      console.info("p1_native_motion", numberOfTouches, changedTouches.length);
-      if (!heldPoint.current) return;
-      if (numberOfTouches !== 1) {
-        heldPoint.current = null;
-        callbacks.current.move.cancel();
-        return;
-      }
-      const touch = changedTouches[0];
-      if (!touch) return;
-      const point = { x: touch.absoluteX, y: touch.absoluteY };
-      heldPoint.current = point;
-      callbacks.current.move.change(point);
-    },
-    onTouchesCancel: () => console.info("p1_native_touch_cancel"),
-    onDeactivate: ({ canceled }) => {
-      console.info("p1_native_deactivate", canceled);
-      const point = heldPoint.current;
-      heldPoint.current = null;
-      if (!point) return;
-      if (canceled) callbacks.current.move.cancel();
-      else callbacks.current.move.release(point);
-    },
-  }), []);
-  const gesture = useLongPressGesture(config);
-  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
 const createStyles = (c: UiColors) =>
   StyleSheet.create({

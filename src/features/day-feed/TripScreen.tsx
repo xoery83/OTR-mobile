@@ -1,4 +1,4 @@
-import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { createP3SourceScanPort } from "@/native/p3FormScan";
 import { localInsertionTime } from "./localInsertionTime";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
@@ -6,6 +6,7 @@ import { UiGlassSurface } from "@/ui/UiGlassSurface";
 import { dayFeedAppearanceDate, dayFeedPhaseColor, dayFeedPreviousColor } from "./dayFeedAppearance";
 import { useMinuteClock } from "./useMinuteClock";
 import { useP1CivilMove } from "./useP1CivilMove";
+import { useDayMoveGesture } from "./DayMoveGesture";
 import { useHostedDayMoveConfirmation } from "./useHostedDayMoveConfirmation";
 import { P1MeasuredMoveRegion } from "./useP1Move";
 import {
@@ -1604,6 +1605,7 @@ function TripContent({
     () => manualItemSaved(requested, generation),
     () => dayShell.observeReadingStopped(),
   );
+  const dayMove = useDayMoveGesture(move.handlers, dayActive);
   const moveActive = move.active;
   const showLegacyMoveConfirmation = useHostedDayMoveConfirmation(
     dayActive ? move.confirmationModel : null, dayActive, today, requested, generation,
@@ -1745,7 +1747,7 @@ function TripContent({
   const moveInteraction = {
     canMove: move.canMove,
     start: move.handlers.start,
-    native: move.handlers,
+    prepare: dayMove.prepare,
     wrapRow: move.wrapRow,
     wrapClock: move.wrapClock,
   };
@@ -1859,6 +1861,7 @@ function TripContent({
     visibleTrip && dayContext && (visibleTrip.localManual || visibleTrip.observed) ? (
       <>
         <GestureHandlerRootView style={styles.root}>
+          <GestureDetector gesture={dayMove.gesture}>
           <DayFeed
             bottomInset={bottomBarHeight}
             presentation={{
@@ -2185,6 +2188,7 @@ function TripContent({
                 : undefined
             }
           />
+          </GestureDetector>
           {readingOnly && !moveActive && dayTitle ? (
             <View
               pointerEvents="box-none"
