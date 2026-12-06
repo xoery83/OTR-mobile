@@ -3,15 +3,16 @@ import { createItineraryPickerHandoff } from "./itineraryPickerHandoff";
 
 export function createBookingImportView() {
   let content: ReactNode = null;
-  let dismiss: (() => boolean) | undefined;
+  let route: { dismiss(): boolean; isActive(): boolean } | undefined;
   const listeners = new Set<() => void>();
   return {
     read: () => content,
-    dismiss: () => dismiss?.(),
-    hasDismiss: () => Boolean(dismiss),
-    registerDismiss(next: () => boolean) {
-      dismiss = next;
-      return () => { if (dismiss === next) dismiss = undefined; };
+    dismiss: () => route?.dismiss(),
+    hasRoute: () => Boolean(route),
+    isActive: () => route?.isActive() ?? false,
+    registerRoute(next: NonNullable<typeof route>) {
+      route = next;
+      return () => { if (route === next) route = undefined; };
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

@@ -134,12 +134,18 @@ const fixture = (
   let mountedKey: string | null = null;
   type OpenBooking = NonNullable<React.ContextType<typeof OpenBookingImportContext>>;
   let booking: Parameters<OpenBooking>[0] | undefined;
+  let bookingRouteIsActive = false;
   const openBooking: OpenBooking = entry => {
     booking = entry;
-    entry.view.registerDismiss(() => {
-      booking = undefined;
-      entry.onDismiss();
-      return true;
+    bookingRouteIsActive = true;
+    entry.view.registerRoute({
+      isActive: () => bookingRouteIsActive,
+      dismiss() {
+        booking = undefined;
+        bookingRouteIsActive = false;
+        entry.onDismiss();
+        return true;
+      },
     });
     return true;
   };
@@ -177,8 +183,7 @@ const fixture = (
     }
     const html = renderToStaticMarkup(createElement(OpenBookingImportContext.Provider, {
       value: hosted ? openBooking : null,
-      children: action,
-    }));
+    }, action));
     return hosted ? html + renderToStaticMarkup(booking?.view.read()) : html;
   };
   render();
@@ -190,6 +195,7 @@ const fixture = (
   }
   return {
     ...actions, render, fields: () => fields,
+    popBookingBeforeUnmount() { bookingRouteIsActive = false; },
     showImport(visible: boolean) { presenting = visible; return render(); },
     editTitle(title: string) { fields = { ...fields, title }; },
     switchTarget(next: AiBinding) {
@@ -442,4 +448,19 @@ it("publishes into the hosted Sheet and closes it after filling the same draft",
   expect(editor.render()).not.toContain("Extract booking details");
   expect(editor.render()).toContain("Undo filled values");
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
+});
+
+it("does not auto-fill the draft if system Back removes the booking route before cleanup", async () => {
+  let resolve!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, false, true);
+  press("Extract booking details");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
+
+  editor.popBookingBeforeUnmount();
+  resolve(ready("Late booking result"));
+  await settle();
+
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.fields()).toEqual({ title: "", location: "" });
 });

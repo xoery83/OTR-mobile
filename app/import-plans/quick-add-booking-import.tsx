@@ -31,16 +31,16 @@ export default function QuickAddBookingImportRoute() {
       handoff?.release(selection);
       return true;
     };
-    const releaseDismiss = entry.view.registerDismiss(dismiss);
+    const releaseRoute = entry.view.registerRoute({ dismiss, isActive: hasEditor });
     const unregister = exit?.registerChildClose?.(dismiss);
     return () => {
-      releaseDismiss();
+      releaseRoute();
       unregister?.();
     };
-  }, [entry, exit, handoff, pop, selection]);
+  }, [entry, exit, handoff, hasEditor, pop, selection]);
   useLayoutEffect(() => () => {
     queueMicrotask(() => {
-      if (entry?.view.hasDismiss() || handoff?.read(selection) !== entry) return;
+      if (entry?.view.hasRoute() || handoff?.read(selection) !== entry) return;
       entry?.onDismiss();
       handoff?.release(selection);
     });

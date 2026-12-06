@@ -156,6 +156,7 @@ function AiFormDraftAction<T extends object>({
       setExpanded(false);
     },
   }));
+  const intakeIsOpen = () => visible.current && (!hostedBooking || !bookingSheet || booking.view.isActive());
   const closeBooking = () => {
     if (hostedBooking) booking.view.dismiss();
     else booking.onDismiss();
@@ -229,11 +230,11 @@ function AiFormDraftAction<T extends object>({
       additional?.(response.objects.filter((_, i) => i !== index).map(suggest));
     }
     setUsed(true);
-    onAdviceUsed?.(visible.current && plan.conflicts.length === 0);
+    onAdviceUsed?.(intakeIsOpen() && plan.conflicts.length === 0);
     const after = fields();
     if (after && plan.conflicts.length)
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
-    else if (bookingSheet && visible.current && filled !== snapshot && Object.keys(plan.blank).length)
+    else if (bookingSheet && intakeIsOpen() && filled !== snapshot && Object.keys(plan.blank).length)
       finishBooking();
   };
   const analyze = async () => {
@@ -312,7 +313,7 @@ function AiFormDraftAction<T extends object>({
         return;
       }
       if (
-        (!structured || visible.current) &&
+        (!structured || intakeIsOpen()) &&
         (response.objects.length === 1 ||
           (!flight && binding.mode === "CREATE" && additional && response.objects.length > 1))
       )
@@ -344,10 +345,10 @@ function AiFormDraftAction<T extends object>({
     setActivity("PASTE");
     try {
       const value = await Clipboard.getString();
-      if (current() && visible.current && value.trim())
+      if (current() && intakeIsOpen() && value.trim())
         editInput(() => setText(value.slice(0, 32768)));
     } catch {
-      if (current() && visible.current) setFailure(422);
+      if (current() && intakeIsOpen()) setFailure(422);
     } finally {
       if (current()) setActivity(undefined);
     }
@@ -358,7 +359,7 @@ function AiFormDraftAction<T extends object>({
     try {
       const { pickAiFormOriginal } = await import("@/native/aiFormMaterial");
       const file = structured
-        ? await pickAiFormOriginal(source, () => current() && visible.current)
+        ? await pickAiFormOriginal(source, () => current() && intakeIsOpen())
         : await pickAiFormOriginal();
       if (file && current())
         editInput(() => {
@@ -377,7 +378,7 @@ function AiFormDraftAction<T extends object>({
     setActivity("PREVIEW");
     try {
       const { previewAiFormOriginal } = await import("@/native/aiFormMaterial");
-      await previewAiFormOriginal(original, () => current() && visible.current);
+      await previewAiFormOriginal(original, () => current() && intakeIsOpen());
     } catch {
       if (current()) setFailure(404);
     } finally {
