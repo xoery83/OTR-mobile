@@ -116,9 +116,32 @@ queue for the same pinned PG config. Standing Flight sets metering on
 within the SQL transaction and revalidates before non-settlement work
 after waiting for that lease.
 
+The pinned Sydney deployment image also loaded the standing Flight runtime
+twice in a disposable container as the Backend UID. The test used synthetic
+configuration, no network and no live mounts. The actual loader rejected a
+different store inode, a different config digest and disabled metering, and
+left only the identity marker after both loads. This verifies the Linux
+startup guard against synthetic storage. The real private mount and Shared
+DEV Provider admission remain pending.
+
 The six-family device pass and the AI candidate are separate evidence.
 After aligning this candidate to Main including #299, 272 targeted tests,
 scoped lint and typecheck passed. The live platform state has not changed.
+
+The Linux Writer's existing `AI_COST_GUARD_ENABLED` value reads false.
+Both approved standing scopes are inactive. The staged release inputs now
+explicitly set the cost guard to true before starting the candidate with the
+new Flight mount. Preserve all unrelated environment entries and retained
+mounts. Two independent Writer inspections agreed on the mount digest when
+ordered by destination. The raw Docker order varied between inspections.
+
+The scoped Admin Gateway runner now verifies the sealed approval, command
+digest, phase and exact DEV operator before sending one command. It claims
+the original request durably before SQL dispatch and requires a separate
+readback after acknowledgement. All seven forward and four emergency
+command selectors passed offline qualification. The bundled runner also
+imported in the pinned Linux image with networking off and rejected the
+unprivileged identity before any credential read.
 
 ## Acceptance and persistence
 
