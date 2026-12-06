@@ -66,6 +66,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
   const joinInvitation = params.mode === "join-invitation" && returnTo === "/trip-invitations/link?pending=account";
+  const useHostedSignIn = hostedSignInEnabled && !joinInvitation;
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
@@ -150,12 +151,12 @@ export function AccountManagementScreen({ authBoundary = false }) {
     setAdoptionCheckFailed, setBusy, setError, setLoadedGeneration, setLoading, setShowLogin]));
 
   useEffect(() => {
-    if (!showLogin || (hostedSignInEnabled && !devSelector)) return;
+    if (!showLogin || (useHostedSignIn && !devSelector)) return;
     const listener = Keyboard.addListener("keyboardDidShow", () =>
       scrollRef.current?.scrollToEnd({ animated: true }),
     );
     return () => listener.remove();
-  }, [showLogin, devSelector]);
+  }, [showLogin, devSelector, useHostedSignIn]);
 
   const finishAccountSwitch = () => {
     if (returnTo === "/trip-invitations/link?pending=account") router.dismissTo(returnTo);
@@ -301,11 +302,11 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const openSignInAtBoundary = useEffectEvent(openHostedSignIn);
 
   useEffect(() => {
-    if (!hostedSignInEnabled || !(authBoundary || joinInvitation) || devSelector || loadingAccount || error ||
+    if (!useHostedSignIn || !authBoundary || devSelector || loadingAccount || error ||
         loadAttempt > 0 || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, joinInvitation, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
+  }, [authBoundary, useHostedSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
 
   const current = accountView?.generation === accountGeneration ? accountView : null;
   const accounts = current?.accounts ?? [];
@@ -380,7 +381,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
             label={t("account.addLogin")}
             onPress={() => {
               if (busy || adoption) return;
-              if (hostedSignInEnabled && !devSelector) openHostedSignIn();
+              if (useHostedSignIn && !devSelector) openHostedSignIn();
               else setShowLogin((visible) => !visible);
             }}
           />
@@ -427,10 +428,13 @@ export function AccountManagementScreen({ authBoundary = false }) {
           />
         ) : null}
 
-        {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
+        {showLogin && !devSelector && !adoption && !adoptionCheckFailed && !useHostedSignIn ? (
           <EmailOtpSignIn
             onBusyChange={setBusy}
-            onCancel={() => setShowLogin(false)}
+            onCancel={() => {
+              if (joinInvitation && router.canGoBack()) router.back();
+              else setShowLogin(false);
+            }}
             onAuthenticated={async (session, generation) => {
               const signal = screenScope.current.signal;
               const result = await authenticateOtp(session, generation, signal);
