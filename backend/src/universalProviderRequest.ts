@@ -1,3 +1,4 @@
+import { imageDimensions } from "../frozen-workbench/scripts/import-workbench/llm-first";
 import { createHash } from "node:crypto";
 import type { UniversalProvider } from "./universalImport";
 import { COMPACT_PROMPT_VERSION } from "../frozen-workbench/scripts/import-workbench/real-llm-compact";
@@ -82,11 +83,19 @@ export function buildUniversalDeepSeekRequest(
       JSON.stringify(structuredContext),
   });
   for (const source of input.sources) {
-    const marker = structured
+    let marker = structured
       ? `DOCUMENT ${source.index} MIME ${source.mime} SHA256 ${source.sha256}\n`
       : localFirst
       ? `DOCUMENT ${source.index} MIME ${source.mime}\n`
       : `SOURCE ${source.index} ${source.sourceId} MIME ${source.mime} MODALITY ${source.modality} SHA256 ${source.sha256}\n`;
+    if (structured && source.modality === "IMAGE") {
+      const size = imageDimensions(source.bytes, source.mime);
+      const dimensions = size ? ` (${size.width} by ${size.height} pixels)` : "";
+      marker += `This document is an IMAGE${dimensions}. ` +
+        `Even when its contents are printed words, cite each fact as IMAGE with input ${source.index}, ` +
+        `sha256 "${source.sha256}", its verbatim quote, and integer x, y, width, height ` +
+        "covering the quoted words in this image. Origin is the top left. Omit an unreadable fact.\n";
+    }
     if (source.modality === "TEXT") {
       const value = source.bytes.toString("utf8");
       if (!Buffer.from(value).equals(source.bytes))

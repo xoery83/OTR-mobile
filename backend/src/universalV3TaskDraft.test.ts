@@ -194,7 +194,10 @@ it.each(["completed", "unknown", "structured completion"] as const)(
         if (structured) {
           expect(request.response_format).toEqual({ type: "json_object" });
           expect(parts).toContainEqual({
-            type: "text", text: `DOCUMENT 2 MIME image/png SHA256 ${materials[2].sha256}\n`,
+            type: "text",
+            text: expect.stringContaining(
+              `Even when its contents are printed words, cite each fact as IMAGE with input 2, sha256 "${materials[2].sha256}"`,
+            ),
           });
         }
         if (outcome === "unknown")
