@@ -45,6 +45,12 @@ The existing physical iPhone and iPad installed the same signed QA909 from Main 
 - **Private flight control.** In the same Google Trip, the iPhone Owner found QA8882 in Trip Search results and opened its saved 7 December details. The linked iPad Traveler returned zero results when searching the exact title, QA8882. A separate DEV read matched item `f8a4d12e-9efb-4665-a715-ea3076a76c6c` to PRIVATE revision 1 and its sole APPLIED receipt. This run did not submit a new operation. The manual Create, Edit and Cancel evidence remains tied to the builds listed below.
 - **Open evidence** The exact historical P3 operation `48809933-de87-49a7-bfec-839f27638eed` had zero original receipts at the latest readback and remains on receipt-only recovery. Shared DEV showed revision 6 for Flight and revision 34 for Universal Import / Form Assist, both inactive. This run covers the P2 entry and fallback plus readback. Live metered provider output and cold recovery still need acceptance. TestFlight remains NO GO.
 
+## BETA-04 physical P2 participant discard
+
+On the signed QA909 iPad, the Apple Owner opened the existing private flight QA8931 and its Participants picker from the normal flight editor. The original selection was the non-owner companion. The Owner also selected their own row in the draft, then pressed Back in the picker. Reopening showed only the original companion. After process replacement, Day → Immersive again showed 6 December and one participant. An independent Shared DEV read exactly matched the prior participant count, itinerary revision 2, zero Journey links and both original APPLIED receipt hashes. The draft produced zero accepted mutations.
+
+An independent read of the active Sydney service at 19:19 NZDT found it healthy. Its Flight Enrichment runtime configuration and custody mounts were absent. The Flight and Universal Import workload scopes remained inactive at the latest readback. The physical discard closes the private P2 Participants cancel check. Metered P2 acceptance and the retained historical P3 receipt remain open.
+
 ## BETA-04 physical shared P5 and P6
 
 On signed QA909, the physical iPhone Owner used Day Quick Add in the authorized `Qa1206googleonly` Trip to save one Train, `qa909 p5 shared`, and one Activity, `qa909 p6 shared`, both dated 6 December. The Owner's replacement process reopened both items on the same Day.
