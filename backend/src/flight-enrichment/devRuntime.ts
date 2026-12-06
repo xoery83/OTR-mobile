@@ -129,6 +129,7 @@ export async function loadDevFlightEnrichmentRuntime(
     )
       throw Error("ENRICHMENT_RUNTIME_CLOSED");
   };
+  const connection = createModelTaskPgConnection(config.pg);
   const gateways = new WeakMap<
     TrustedContext,
     ReturnType<typeof createClosedPersistenceGateway>
@@ -148,7 +149,6 @@ export async function loadDevFlightEnrichmentRuntime(
     if (actor !== account) throw Error("ENRICHMENT_ACTOR_SCOPE");
     const expiresAt = new Date(Date.now() + 60000).toISOString();
     const authReference = `vault:otr/dev/enrichment-request/${randomUUID()}`;
-    const connection = createModelTaskPgConnection(config.pg);
     value = createClosedPersistenceGateway({
       gatewayIdentity: "otr_external_integration_call_gateway",
       now: () => new Date().toISOString(),
@@ -203,13 +203,23 @@ export async function loadDevFlightEnrichmentRuntime(
         return universalProviderPgTransaction(
           connection,
           costGuardEnabled,
-          async (lease) =>
-            (
+          async (lease) => {
+            if (!settlement.has(kind)) {
+              guard();
+              await context.assertCurrent();
+            }
+            if (standing)
+              await lease.query(
+                "SELECT pg_catalog.set_config('otr.ai_cost_guard', 'on', true)",
+                [],
+              );
+            return (
               await lease.query(`SELECT public.${kind}($1::jsonb,$2::jsonb) AS value`, [
                 JSON.stringify(verified),
                 JSON.stringify(command),
               ])
-            ).rows[0]?.value,
+            ).rows[0]?.value;
+          },
         ).catch((error) => {
           reportEnrichmentDiagnostic("GATEWAY_EXECUTE", error);
           throw error;

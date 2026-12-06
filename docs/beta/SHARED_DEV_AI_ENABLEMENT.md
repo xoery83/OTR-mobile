@@ -94,9 +94,31 @@ exact issuer transitions using the existing postgres identity and the
 same Actor. Restore the original issuer guard and NOLOGIN after the
 bounded execution and leave customer eligibility in the persisted scopes.
 
+Four exact rebind transactions passed in isolated PostgreSQL using the
+captured issuer definition. Each transaction compares the old permission,
+actor, environment, revoked revision and scope, checks NOLOGIN and zero
+sessions, and allows only the reviewed replacement scope. It restores
+the original issuer definition before commit, and leaves the grant
+revoked. Tests reject a tampered scope, active Gateway login and replay
+of the same rebind. This operation carries no customer grant, live Gateway
+connection or Provider request. The review manifest checksum is
+`74195d09928a9560036f373069a32cd3c8d813a9e17e821596aade892f0c4dac`.
+
+Sydney has the existing DeepSeek credential. The read-only preflight
+found no Flight config or private store on either the active Sydney
+container or the retired Writer. Shared DEV has one retained CLAIMED
+Flight request and zero Flight child calls, holds or metering events.
+Keep that request unchanged. The Flight mount can use a new, independently
+pinned dedicated store and the unchanged workload PG pin already held by
+Universal account billing. The live Shared DEV lease check found the
+shared workload login permits one connection. Both adapters now use one bounded
+queue for the same pinned PG config. Standing Flight sets metering on
+within the SQL transaction and revalidates before non-settlement work
+after waiting for that lease.
+
 The six-family device pass and the AI candidate are separate evidence.
-After aligning this candidate to Main including #299, 189 targeted tests
-and Native typecheck passed. The live platform state has not changed.
+After aligning this candidate to Main including #299, 272 targeted tests,
+scoped lint and typecheck passed. The live platform state has not changed.
 
 ## Acceptance and persistence
 

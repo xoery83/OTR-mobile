@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { checkServerIdentity } from "node:tls";
 import type { Duplex } from "node:stream";
 import { Client } from "pg";
@@ -98,8 +99,21 @@ export function createPersonPgConnection(input: CorePgConfig, reuse = false) {
     reuse,
   });
 }
+const modelTaskConnections = new Map<string, CorePgConnection>();
+
 export function createModelTaskPgConnection(input: CorePgConfig): CorePgConnection {
-  return createOwningPgConnection(input, "otr_external_integration_call_gateway");
+  const config = configSchema.parse(input);
+  const pin = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  let connection = modelTaskConnections.get(pin);
+  if (!connection) {
+    // The shared DEV workload login has one connection across the Provider adapters.
+    const owned = createOwningPgConnection(config, "otr_external_integration_call_gateway");
+    connection = {
+      withLease: (work, options) => owned.withLease(work, { ...options, queuedAdmission: true }),
+    };
+    modelTaskConnections.set(pin, connection);
+  }
+  return connection;
 }
 function createOwningPgConnection(
   input: CorePgConfig,
@@ -189,7 +203,8 @@ function createOwningPgConnection(
     if (
       (principal !== "otr_trip_core_v2_gateway" &&
         !(queuedAdmission &&
-          (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway"))) ||
+          (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway" ||
+           principal === "otr_external_integration_call_gateway"))) ||
       waiters.size >= (budget.capacity?.waiters ?? 4)
     ) throw annotate(new Error("CORE_CONNECTION_BUSY"), started);
     const holder = currentHolder();

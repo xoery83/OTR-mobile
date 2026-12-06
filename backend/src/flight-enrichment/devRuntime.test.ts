@@ -159,7 +159,7 @@ it("revalidates normal Auth for spend, permits bounded historical settlement aft
   };
   const command = { ...fields, request_sha256: commandDigest(fields) };
   await gateway.invoke("flight_enrichment_runtime_scope", command);
-  expect(ctx.assertCurrent).toHaveBeenCalledOnce();
+  expect(ctx.assertCurrent).toHaveBeenCalledTimes(2);
   vi.mocked(ctx.assertCurrent).mockRejectedValue(Error("REQUEST_CANCELED"));
   await expect(
     gateway.invoke("flight_enrichment_mark_dispatch", command),
@@ -299,6 +299,23 @@ it("takes standing lookup identity from each authenticated Account and Trip", as
   });
   expect(await runtime.available({ ...other, actorId: actor })).toBe(false);
   expect(f.available).toHaveBeenCalledTimes(2);
+  const gateway = f.configure.mock.calls[0][0].gateway(other);
+  const fields = {
+    version: 1,
+    environment: "DEV",
+    request_id: alternateTrip,
+    integration_id: config.integrationId,
+    account_id: alternateAccount,
+    actor_id: alternateAccount,
+    trip_id: alternateTrip,
+  };
+  await gateway.invoke("flight_enrichment_runtime_scope", { ...fields, request_sha256: commandDigest(fields) });
+  expect(f.query.mock.calls.map(([sql]) => sql)).toEqual([
+    expect.stringContaining("BEGIN"),
+    "SELECT pg_catalog.set_config('otr.ai_cost_guard', 'on', true)",
+    expect.stringContaining("public.flight_enrichment_runtime_scope"),
+    "COMMIT",
+  ]);
   await runtime.close();
 });
 
