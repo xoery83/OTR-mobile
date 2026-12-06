@@ -27,13 +27,20 @@ export function composeTripInvitationPreview(connection: CorePgConnection, asser
   return (invite, signal) => {
     assertOpen();
     return connection.withLease(async lease => {
-      const result = await lease.query(
-        "SELECT public.trip_invitation_public_preview($1::uuid,$2::uuid,$3::text) AS summary",
-        [invite.tripId, invite.inviteId, invite.token],
-      );
-      assertOpen();
-      if (result.rows.length !== 1 || !("summary" in result.rows[0])) throw Error("INVITATION_PREVIEW_UNAVAILABLE");
-      return result.rows[0].summary;
+      await lease.query("BEGIN READ ONLY");
+      try {
+        const result = await lease.query(
+          "SELECT public.trip_invitation_public_preview($1::uuid,$2::uuid,$3::text) AS summary",
+          [invite.tripId, invite.inviteId, invite.token],
+        );
+        assertOpen();
+        if (result.rows.length !== 1 || !("summary" in result.rows[0])) throw Error("INVITATION_PREVIEW_UNAVAILABLE");
+        await lease.query("COMMIT");
+        return result.rows[0].summary;
+      } catch (error) {
+        await lease.query("ROLLBACK").catch(() => lease.retire());
+        throw error;
+      }
     }, { signal });
   };
 }
