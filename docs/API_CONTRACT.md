@@ -12,7 +12,14 @@ People/Joined counts. Missing fields are omitted. The card does not resolve
 media or item data through private or account-level APIs. The holder of the
 current general invitation must prove the exact token before any field appears.
 Revoked, expired, exhausted, removed and unrelated invites cannot return a
-summary. Anonymous preview has no membership identity. Native Join Trip uses the same
+summary. Anonymous preview has no membership identity. On a general invite, recipient
+identity search and name suggestions use only the verified invitation's eligible
+Person projection. A suggestion has no authority and requires an explicit choice
+and consent. The existing submit command requires an eligible Person ID. The
+organizer's authorized CREATE_NEW decision is available only through Claim
+resolution and its existing consent flow. The approved join-as-new product path still needs a recipient submit contract
+that does not require an existing Person. Until then, the recipient gets a
+contact instruction instead of a synthetic Person or a false submitted state. Native Join Trip uses the same
 status and summary contract through the existing request-scoped secure intake.
 Only the fixed invitation origin receives the credential. A transport failure
 leaves the original intent available, including any receipt recovery. The

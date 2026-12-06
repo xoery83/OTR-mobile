@@ -13,7 +13,8 @@ vi.mock("react", () => ({
   useRef: (value: unknown) => ({ current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
-vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
+vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View" }));
+vi.mock("./ClaimIdentityChoices", () => ({ ClaimIdentityChoices: "ClaimIdentityChoices", ClaimIdentityCard: "ClaimIdentityCard" }));
 vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitationsAfterClaim: run.refresh }));
 vi.mock("expo-router", () => ({ router: { push: run.push } }));
 vi.mock("@/data/auth/accountGeneration", () => ({

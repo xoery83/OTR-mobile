@@ -168,6 +168,11 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
       if (running || phase !== "CHOOSE_PERSON" || !generalPersons || !person) return;
       model.update({ phase: "READY", selectedGeneralPersonId: personId });
     },
+    chooseAnotherPerson() {
+      const { phase, generalPersons, selectedGeneralPersonId } = model.getSnapshot();
+      if (!running && phase === "READY" && generalPersons && selectedGeneralPersonId)
+        model.update({ phase: "CHOOSE_PERSON", selectedGeneralPersonId: undefined });
+    },
     async submit() {
       if (running || model.getSnapshot().phase !== "READY") return;
       running = true;
