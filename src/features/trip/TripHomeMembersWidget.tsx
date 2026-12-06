@@ -17,6 +17,7 @@ import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
+import { TripHomeWidgetActions } from "./TripHomeWidgetActions";
 import type { TripHomeWidget } from "./TripHomeWidgetHost";
 
 type Roster = Extract<TripPreparationSetup["members"], { state: "AVAILABLE" }>;
@@ -276,13 +277,7 @@ function TripHomeMembersContent({
           ))}
         </>
       )}
-      {actions.length ? <View style={styles.actions}>{actions.map((action, index) => (
-        <View key={action.key} style={styles.action}>
-          <UiButton size="compact" variant={index === 0 ? "primary" : "outline"} label={action.label}
-            icon={<AppIcon name={action.icon} size={14} color={index === 0 ? colors.onAccent : colors.accent} />}
-            onPress={action.press} />
-        </View>
-      ))}</View> : null}
+      <TripHomeWidgetActions actions={actions} />
     </View>
   );
 }
@@ -300,6 +295,4 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: visual.space.heading },
   avatars: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading, flexShrink: 1 },
   person: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
-  actions: { flexDirection: "row", gap: visual.space.heading },
-  action: { flex: 1 },
 });
