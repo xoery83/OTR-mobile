@@ -3789,6 +3789,7 @@ it.each([false, true])("retains a local-only Guest Profile through ordinary logi
 });
 
 it("keeps a Guest Trip deleted after cold reopen without adopting its retained graph", async () => {
+  const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("OFFLINE"));
   const f = fixture();
   const workspace = await f.newOpener()();
   const removed = tripInput();
@@ -3819,6 +3820,22 @@ it("keeps a Guest Trip deleted after cold reopen without adopting its retained g
   const census = await restored.readCensus(completeExternalInventory(restored));
   expect(census.tripIds).toEqual([kept.tripId]);
   expect(census.totals).toMatchObject({ trips: 1, people: 1, p1Items: 0 });
+
+  const { readGuestTripP1Records } = await import("./guestTripP1Source");
+  const { guestCensusTablesSha256 } = await import("./guestRegisteredFileQualification");
+  const owner = async () => f.guestId;
+  const projected = await readGuestTripP1Records({
+    database: await f.connect(`otr-guest-${f.guestId}.db`),
+    scope: restored.scope,
+    owner,
+    assertCurrent: async () => {
+      expect(getAccountGeneration()).toBe(restored.scope.generation);
+    },
+    readCensus: restored.readCensus,
+  }, await guestCensusTablesSha256(census.tables));
+  expect(projected.trips.map(({ create }) => create.tripId)).toEqual([kept.tripId]);
+  expect(projected.trips[0]?.coreIntents).toEqual([]);
+  expect(network).not.toHaveBeenCalled();
   const { sql } = f.opened.at(-1)!;
   expect(sql.prepare("SELECT count(*) AS n FROM trip_deletion_tombstones").get()).toEqual({ n: 1 });
   expect(sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE trip_id=?").get(removed.tripId))

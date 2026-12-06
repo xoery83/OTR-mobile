@@ -1670,6 +1670,8 @@ export const en = {
   "tripHome.deleteTrip": "Delete Trip",
   "tripHome.deleteGuestTripConfirm": "Delete {name} from this device?",
   "tripHome.deleteOwnerTripConfirm": "Delete {name}? Everyone who has joined this trip will lose access.",
+  "tripHome.checkTripDeletion": "Check deletion status",
+  "tripHome.deleteTripPending": "Waiting for confirmation. You can check the status here.",
   "tripHome.deleteTripFailed": "Unable to delete this trip. Please check its status before trying again.",
   "tripHome.metadataEditUnavailable":
     "Trip details aren't editable right now. Showing content saved on this device.",
@@ -5624,6 +5626,8 @@ export const zhHans: Record<MessageKey, string> = {
   "tripHome.deleteTrip": "删除旅行",
   "tripHome.deleteGuestTripConfirm": "要从这台设备删除「{name}」吗？",
   "tripHome.deleteOwnerTripConfirm": "要删除「{name}」吗？所有已加入的成员都将失去访问权限。",
+  "tripHome.checkTripDeletion": "检查删除状态",
+  "tripHome.deleteTripPending": "删除结果待确认。你可以在这里检查状态。",
   "tripHome.deleteTripFailed": "暂时无法删除此旅行。请先确认旅行状态再重试。",
   "tripHome.metadataEditUnavailable": "旅行资料暂不可编辑，当前显示此设备已保存的内容。",
   "createTripV2.customRequired": "请添加为自定义目的地以保留这个地点名称。",

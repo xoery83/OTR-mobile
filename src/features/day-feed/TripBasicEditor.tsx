@@ -15,6 +15,7 @@ import {
 } from "@/domain/trip/tripMetadataContract";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
+import type { TripDeleteStatus } from "@/data/repositories/tripDeleteRepository";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -92,7 +93,7 @@ export function TripBasicEditor({
   SheetPanel?: ComponentType<ComponentProps<typeof SheetRoutePanel>>;
   openCoverLibrary?: ComponentProps<typeof TripCoverPicker>["openLibrary"];
   openCurrencySettings?(tripId: string, onClose: () => void): boolean;
-  prepareTripDelete?(): Promise<{ recovering: boolean; execute(): Promise<void> }>;
+  prepareTripDelete?(): Promise<{ recovering: boolean; execute(): Promise<TripDeleteStatus> }>;
   onSelectCover(id: BuiltInTripCoverId | null): Promise<void>;
   onSaveMetadata(
     before: TripMetadata,
@@ -189,9 +190,23 @@ export function TripBasicEditor({
     [end, setEnd] = useState(trip.endDate ?? ""),
     [saving, setSaving] = useState(false),
     [error, setError] = useState(false),
-    [deleteError, setDeleteError] = useState(false),
+    [deleteStatus, setDeleteStatus] = useState<TripDeleteStatus | null>(null),
     [coverPhotoError, setCoverPhotoError] = useState(false),
     [saved, setSaved] = useState(false);
+  const canCheckTripDeletion = !!prepareTripDelete && !guestLocal;
+  useEffect(() => {
+    if (!canCheckTripDeletion) return;
+    let active = true;
+    void import("@/data/repositories/tripDeleteRepository")
+      .then(({ readTripDeleteRepository }) => readTripDeleteRepository())
+      .then((repository) => repository.isPending(trip.id))
+      .then((pending) => {
+        if (pending && active && current())
+          setDeleteStatus((previous) => previous ?? "PENDING");
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [canCheckTripDeletion, current, trip.id]);
   const after = {
     name: name.trim(),
     destination: destinationChanged ? null : destination.trim() || null,
@@ -694,8 +709,8 @@ export function TripBasicEditor({
     {prepareTripDelete ? (
       <UiSection>
         <UiButton
-          label={t("tripHome.deleteTrip")}
-          variant="destructive"
+          label={t(deleteStatus === "PENDING" ? "tripHome.checkTripDeletion" : "tripHome.deleteTrip")}
+          variant={deleteStatus === "PENDING" ? "secondary" : "destructive"}
           disabled={saving || handoffFrozen || dirty || destinationQueryDirty || !!restored}
           onPress={() => {
             if (!current() || busy.current) return;
@@ -705,14 +720,15 @@ export function TripBasicEditor({
               if (current()) setSaving(value);
             };
             const failed = () => {
-              if (current()) setDeleteError(true);
+              if (current()) setDeleteStatus((previous) => previous === "PENDING" ? previous : "FAILED");
             };
-            const run = (execute: () => Promise<void>) => {
+            const run = (execute: () => Promise<TripDeleteStatus>) => {
               if (!current() || busy.current) return;
               setDeleteBusy(true);
-              void execute().catch(failed).finally(() => setDeleteBusy(false));
+              void execute().then((result) => {
+                if (current()) setDeleteStatus(result);
+              }, failed).finally(() => setDeleteBusy(false));
             };
-            setDeleteError(false);
             setDeleteBusy(true);
             void prepareTripDelete().then((prepared) => {
               setDeleteBusy(false);
@@ -737,7 +753,9 @@ export function TripBasicEditor({
             });
           }}
         />
-        {deleteError ? (
+        {deleteStatus === "PENDING" ? (
+          <UiText accessibilityRole="alert" style={styles.hint}>{t("tripHome.deleteTripPending")}</UiText>
+        ) : deleteStatus === "FAILED" ? (
           <UiText accessibilityRole="alert" style={styles.error}>{t("tripHome.deleteTripFailed")}</UiText>
         ) : null}
       </UiSection>

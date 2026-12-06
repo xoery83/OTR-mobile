@@ -1708,7 +1708,7 @@ function LocalTripContent({
         recovering: false,
         async execute() {
           await deleteGuestLocalTrip(id);
-          return true;
+          return "DELETED" as const;
         },
       } : await (await readTripDeleteRepository()).prepare(id);
       assertCurrent();
@@ -1716,11 +1716,13 @@ function LocalTripContent({
         recovering: prepared.recovering,
         async execute() {
           assertCurrent();
-          if (!(await prepared.execute())) throw Error("TRIP_DELETE_NOT_VERIFIED");
-          if (!alive.current || generation !== getAccountGeneration()) return;
+          const result = await prepared.execute();
+          if (result !== "DELETED") return result;
+          if (!alive.current || generation !== getAccountGeneration()) return result;
           request.current++;
           returnAfterTripDelete.current = id;
           setCoverOpen(false);
+          return result;
         },
       };
     };

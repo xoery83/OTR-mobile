@@ -13,6 +13,11 @@
 - The App Owner path is scoped to a normal registered Account, keeps the exact
   revision/hash and original deletion operation, and reads back a lost outcome
   without a second submission. MCP continues using its existing approval path.
+- Follow-up candidate coverage confirms an uncertain response, a gateway
+  conflict without an owning receipt, and a temporarily forbidden receipt read
+  all retain the original operation. Reopened Edit Trip uses the pending
+  status action to check the same receipt. An offline-injected Guest test also
+  verified the active Trip's real adoption projection and zero fetch calls.
 - Cloud activation remains closed. The first-party database base, command,
   result, and atomic shared-access/invitation cleanup are still pending the
   protected Shared DEV path. The OD01 goal remains active. No iPhone use.
