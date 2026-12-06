@@ -29,11 +29,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
-  Pressable: "Pressable", StyleSheet: { create: (styles: unknown) => styles },
+  Pressable: "Pressable", View: "View", StyleSheet: { create: (styles: unknown) => styles },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 vi.mock("@/ui/controls", () => ({ UiText: "Text" }));
-vi.mock("@/ui/forms", () => ({ UiFormRow: "Row" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => run.generation, subscribeAccountGeneration: () => () => {} }));
@@ -74,7 +73,7 @@ it("shows no My Trips notice for an empty list and routes a positive count to th
 
 it("recovers an exact original even with no pending invitation and shows verified outcomes", async () => {
   const tripId = randomUUID(), inviteId = randomUUID(), requestId = randomUUID(), history = randomUUID();
-  run.discovery.mockRejectedValue(new Error("local discovery unavailable"));
+  run.discovery.mockResolvedValue({ readMerged: async () => ({ trips: [{ id: tripId, name: "Qa1206googleonly" }] }) });
   run.ports.mockResolvedValue({
     selection: { read: async () => ({ tripId, inviteId }) },
     attempts: {
@@ -84,7 +83,7 @@ it("recovers an exact original even with no pending invitation and shows verifie
     },
     resolutionReader: {
       pending: async () => ({ entries: [], nextRequestId: null }),
-      readView: async () => ({ snapshot: { state: "REJECTED" }, eligibleActions: [] }),
+      readView: async () => ({ snapshot: { state: "REJECTED" }, proposalPreview: { displayName: "QA895Review" }, eligibleActions: [] }),
     },
   });
   const render = () => {
@@ -96,11 +95,17 @@ it("recovers an exact original even with no pending invitation and shows verifie
   };
   render();
   const cleanup = run.focus?.();
-  await vi.waitFor(() => expect(render().filter((node) => node.type === "Row")).toHaveLength(2));
+  await vi.waitFor(() => expect(render().filter((node) => node.type === "Pressable")).toHaveLength(2));
   const list = render();
-  list.find((node) => node.props.value === "people.claimResolution.unknown").props.onPress();
+  list.find((node) => node.type === "Pressable" &&
+    nodes(node).some((child) => child.props.children === "people.joinRequestUpdate.unknown")).props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/request", params: { tripId, inviteId } });
-  list.find((node) => node.props.value === "people.claimResolution.rejected").props.onPress();
+  const rejected = list.find((node) => node.type === "Pressable" &&
+    nodes(node).some((child) => child.props.children === "people.joinRequestUpdate.rejected"));
+  expect(nodes(rejected).filter((node) => node.type === "Text").map((node) => node.props.children)).toEqual([
+    "people.joinRequestUpdate.title", "Qa1206googleonly", "QA895Review", "people.joinRequestUpdate.rejected",
+  ]);
+  rejected.props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: history } });
   cleanup?.();
 });
@@ -129,9 +134,9 @@ it("opens authorized recipient history for a Trip not in discovery or the curren
   };
   render();
   const cleanup = run.focus?.();
-  await vi.waitFor(() => expect(render().filter((node) => node.type === "Row")).toHaveLength(1));
+  await vi.waitFor(() => expect(render().filter((node) => node.type === "Pressable")).toHaveLength(1));
   expect(readView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tripId: oldTrip }), requestId);
-  render().find((node) => node.type === "Row").props.onPress();
+  render().find((node) => node.type === "Pressable").props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations/resolve", params: { tripId: oldTrip, requestId } });
   cleanup?.();
 });
