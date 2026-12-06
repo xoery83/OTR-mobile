@@ -77,6 +77,7 @@ export function createHostLookupProvider(
             })
           : JSON.stringify({
               model: modelId,
+              thinking: { type: "disabled" },
               max_tokens: 1200,
               response_format: { type: "json_object" },
               messages: [
