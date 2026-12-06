@@ -5,11 +5,12 @@ import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/ac
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
+import { readTripInvitationReviewIndex } from "@/data/repositories/tripInvitationReviewIndex";
 import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useTripInvitations } from "./useTripInvitations";
 import { TripInvitationsNotice } from "./TripInvitationsNotice";
-import { publishTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
+import { replaceTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
 import type { UpdatesFilter } from "@/domain/updates/updatesInbox";
 
 type RequestRow = {
@@ -76,25 +77,13 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         ]);
         for (const requestId of history) ids.add(requestId);
         if (original?.receipt) ids.add(original.original.requestId);
-        let after: string | null = null;
-        let complete = true;
-        const indexed = new Set<string>();
-        do {
-          if (!current()) return [];
-          const page: Awaited<ReturnType<typeof ports.resolutionReader.pending>> | null =
-            await ports.resolutionReader.pending(context, after).catch(() => null);
-          if (!page) complete = false;
-          for (const row of page?.entries ?? []) {
-            ids.add(row.requestId);
-            indexed.add(row.requestId);
-          }
-          const next: string | null = page?.nextRequestId ?? null;
-          if (next && after && next <= after) { complete = false; break; }
-          after = next;
-        } while (after);
-        const found: RequestRow[] = [];
         const unresolved = original && !original.receipt &&
           !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION") ? original.original : null;
+        const index = await readTripInvitationReviewIndex(ports.resolutionReader, context, current, unresolved?.requestId);
+        if (!index) return [];
+        review.rows = index.reviews;
+        for (const requestId of index.requests.keys()) ids.add(requestId);
+        const found: RequestRow[] = [];
         if (unresolved) {
           ids.delete(unresolved.requestId);
           found.push({
@@ -106,16 +95,9 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         }
         for (const requestId of ids) {
           if (!current()) return [];
-          const view = await ports.resolutionReader.readView(context, requestId).catch(() => null);
-          if (!view) {
-            if (indexed.has(requestId)) complete = false;
-            continue;
-          }
-          if (indexed.has(requestId) && view.accountId === context.accountId && view.tripId === context.tripId &&
-              view.requestId === requestId && view.snapshot.state === "PENDING_REVIEW" && view.eligibleActions.length) {
-            const expiresAt = Date.parse(view.snapshot.expiresAt);
-            if (expiresAt > Date.now()) review.rows.push({ requestId, expiresAt });
-          }
+          const view = index.requests.get(requestId) ??
+            await ports.resolutionReader.readView(context, requestId).catch(() => null);
+          if (!view) continue;
           found.push({
             tripId: id, requestId,
             label: [names.get(id), view.proposalPreview?.displayName].filter(Boolean).join(" · "),
@@ -123,7 +105,6 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
             actionable: view.canConsent || view.eligibleActions.length > 0,
           });
         }
-        if (!complete) review.rows = [];
         return found;
       }
       for (let index = 0; index < trips.length; index += 4) {
@@ -133,7 +114,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
       }
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       if (current()) {
-        for (const review of reviews) publishTripInvitationReviews(review.context, review.version, review.rows);
+        for (const review of reviews)
+          void replaceTripInvitationReviews(review.context, review.version, review.rows, current).catch(() => {});
         const prior = new Map(remembered.current.map((row) => [row.requestId, row]));
         for (const row of result) prior.set(row.requestId, row);
         remembered.current = [...prior.values()];

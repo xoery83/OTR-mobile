@@ -183,6 +183,16 @@ export function useUpdatesSignal(
     const stopActivity = subscribeCaptureProcessingActivity((accountId) => {
       if (!importOwner || accountId === importOwner.accountId) void refreshImport();
     });
+    let claimRefresh = 0;
+    const refreshClaims = () => {
+      if (!tripId || !active || !current() || pathname.startsWith("/updates")) return;
+      const ticket = ++claimRefresh;
+      const valid = () => active && current() && ticket === claimRefresh;
+      void import("./refreshTripInvitationReviews")
+        .then(({ refreshTripInvitationReviews }) => valid() ? refreshTripInvitationReviews(tripId, valid) : undefined)
+        .catch(() => {});
+    };
+    refreshClaims();
     void refreshImport();
     void refresh();
     // Same foreground current-access polling pattern as the existing Search detail.
@@ -191,10 +201,12 @@ export function useUpdatesSignal(
     }, 2000);
     const subscription = AppState.addEventListener("change", (state) => {
       active = state === "active";
+      ++claimRefresh;
       ++request;
       if (current()) setObserved({ owner, count: null });
       if (active) {
         refreshAgain = running;
+        refreshClaims();
         void refreshImport();
         void refresh();
       }
@@ -206,6 +218,6 @@ export function useUpdatesSignal(
       stopActivity();
       subscription.remove();
     };
-  }, [tripId, owner, enabled, generation]);
+  }, [tripId, pathname, owner, enabled, generation]);
   return enabled && observed?.owner === owner ? observed.count : null;
 }

@@ -1,5 +1,15 @@
 # OTR Mobile 2.0 Offline Sync Design
 
+## Trip invitation review summary
+
+The existing Updates refresh owns the bounded read of pending Claim requests.
+The Trip shell uses its existing navigation and foreground refresh for the
+current Trip. Home Members consumes the same account-scoped SQLite summary.
+The summary contains request IDs and expiry times from complete, authorized
+decision views. It omits credentials, participant labels, and Claim payloads.
+An incomplete or denied response clears that scope's summary. Adoption, Trip
+access and the existing organizer decision endpoint remain the authority.
+
 ## Trip metadata local-first updates
 
 An original account-local Trip creator can atomically update the existing local

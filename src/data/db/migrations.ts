@@ -1,3 +1,4 @@
+import { tripInvitationReviewsMigration } from "./migrations/tripInvitationReviews";
 import { tripCoreDocumentDependencyMigration } from "./migrations/tripCoreDocumentDependency";
 import { tripPersonManagementMigration } from "./migrations/tripPersonManagement";
 import { tripInvitationCacheMigration, tripInvitationManagementCacheMigration } from "./migrations/tripInvitationCache";
@@ -1769,4 +1770,5 @@ export const migrations: Migration[] = [
   tripInvitationManagementCacheMigration,
   tripPersonManagementMigration,
   tripCoreDocumentDependencyMigration,
+  tripInvitationReviewsMigration,
 ];
