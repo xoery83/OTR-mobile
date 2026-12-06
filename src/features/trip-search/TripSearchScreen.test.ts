@@ -373,7 +373,7 @@ it("restores the pre-navigation position when the native stack resets the covere
 });
 it("shows the standard search field and recent searches on the empty screen", () => {
   const html = render();
-  expect(state.input.variant).toBeUndefined();
+  expect(state.input.variant).toBe("search");
   expect(html).toContain("Recent Searches");
   expect(html).not.toContain("Browse Categories");
   expect(state.actions).toEqual([]);

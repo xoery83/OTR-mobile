@@ -417,6 +417,7 @@ function SearchContent({
         options={{ title: t("comprehensiveSearch.title"), headerShown: true }}
       />
       <UiTextInput
+        variant="search"
         accessibilityLabel={t("comprehensiveSearch.query")}
         placeholder={t("comprehensiveSearch.query")}
         value={input.query}

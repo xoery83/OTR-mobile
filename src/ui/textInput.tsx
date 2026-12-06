@@ -9,7 +9,7 @@ export function UiTextInput({
   editable,
   variant = "field",
   ...props
-}: TextInputProps & { ref?: Ref<TextInput>; variant?: "field" | "bare" }) {
+}: TextInputProps & { ref?: Ref<TextInput>; variant?: "field" | "bare" | "search" }) {
   const colors = useUiTheme();
   const styles = useThemedStyles(createStyles);
   return (
@@ -23,6 +23,7 @@ export function UiTextInput({
       style={[
         styles.input,
         variant === "bare" && styles.bareInput,
+        variant === "search" && styles.searchInput,
         style,
         editable === false && styles.disabled,
       ]}
@@ -44,4 +45,13 @@ export const textInputStyles = (colors: UiColors) => ({
   bareInput: { backgroundColor: colors.background, borderWidth: 0, paddingHorizontal: 0 },
   disabled: { color: colors.disabled, backgroundColor: colors.groupedBackground },
 });
-const createStyles = (colors: UiColors) => StyleSheet.create(textInputStyles(colors));
+const createStyles = (colors: UiColors) =>
+  StyleSheet.create({
+    ...textInputStyles(colors),
+    searchInput: {
+      borderBottomWidth: 1,
+      fontSize: 17,
+      minHeight: 54,
+      paddingHorizontal: visual.space.page,
+    },
+  });
