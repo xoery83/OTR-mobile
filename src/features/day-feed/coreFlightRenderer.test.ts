@@ -79,7 +79,7 @@ function fixture() {
 function props(depth: "B" | "F" | "I" = "F") {
   return {
     row: {
-      item: { event: { id: "flight" } },
+      item: { event: { id: "flight" }, roles: ["ORIGIN"] },
       coreRowKeys: [
         { itemId: "flight", projectionRole: "ORIGIN", localDate: "2026-10-29" },
         { itemId: "flight", projectionRole: "DESTINATION", localDate: "2026-10-29" },
