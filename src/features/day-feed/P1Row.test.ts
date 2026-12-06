@@ -227,7 +227,7 @@ it("keeps tap focus separate from a native held move and commits only on release
   target.onPressIn();
   target.onPress();
   expect(onDepth).toHaveBeenCalledExactlyOnceWith("F");
-  expect(state.hold).toMatchObject({ activateAfterLongPress: 450, maxPointers: 1 });
+  expect(state.hold).toMatchObject({ minDuration: 450, numberOfPointers: 1 });
   target.onPressIn();
   state.hold.onActivate({ absoluteX: 200, absoluteY: 450 });
   state.hold.onTouchesMove({ changedTouches: [{ absoluteX: 220, absoluteY: 490 }], numberOfTouches: 1 });
@@ -240,6 +240,11 @@ it("keeps tap focus separate from a native held move and commits only on release
   state.hold.onActivate({ absoluteX: 180, absoluteY: 480 });
   state.hold.onDeactivate({ absoluteX: 180, absoluteY: 480, canceled: true });
   expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.release).toHaveBeenCalledOnce();
+  state.hold.onActivate({ absoluteX: 180, absoluteY: 480 });
+  state.hold.onTouchesMove({ changedTouches: [], numberOfTouches: 2 });
+  state.hold.onDeactivate({ canceled: false });
+  expect(native.cancel).toHaveBeenCalledTimes(2);
   expect(native.release).toHaveBeenCalledOnce();
 });
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
