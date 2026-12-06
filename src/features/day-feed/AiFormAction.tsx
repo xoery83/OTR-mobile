@@ -1,8 +1,10 @@
 import type { FormScanSource } from "./formScanSourceHandoff";
 import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
+import { ItineraryEntryRow } from "./ItineraryEntryRow";
+import { createBookingImportView, OpenBookingImportContext } from "./bookingImportHandoff";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
@@ -139,15 +141,24 @@ function AiFormDraftAction<T extends object>({
   const [checkingStatus, setCheckingStatus] = useState(false);
   const adviceDraft = useRef<T | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
+  const openHostedBooking = useContext(OpenBookingImportContext);
+  const hostedBooking = Boolean(openHostedBooking);
   const bookingSheet = family !== "P2" && !flight;
   const structured = dedicatedFlightImport || bookingSheet;
   const isVisible = presenting && (!bookingSheet || expanded);
   const visible = useRef(isVisible);
   useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
+  const [booking] = useState(() => ({
+    view: createBookingImportView(),
+    onDismiss() {
+      visible.current = false;
+      Keyboard.dismiss();
+      setExpanded(false);
+    },
+  }));
   const closeBooking = () => {
-    visible.current = false;
-    Keyboard.dismiss();
-    setExpanded(false);
+    if (hostedBooking) booking.view.dismiss();
+    else booking.onDismiss();
   };
   const finishBooking = () => {
     setAdvice(undefined);
@@ -383,15 +394,15 @@ function AiFormDraftAction<T extends object>({
       trigger: "USER_CLICK",
       ...flight,
     }).success;
-  if (!flight && !expanded && !structured)
-    return (
+  const inlineClosed = !flight && !expanded && !structured;
+  const inlineTrigger = inlineClosed ? (
       <UiButton
         label={t("aiForm.open")}
         variant="secondary"
         disabled={disabled}
         onPress={() => setExpanded(true)}
       />
-    );
+    ) : null;
   const undoAction = undo ? (
     <UiButton
       label={t("aiForm.undo")}
@@ -636,14 +647,21 @@ function AiFormDraftAction<T extends object>({
       )}
     </View>
   );
-  if (!bookingSheet) return content;
+  useLayoutEffect(() => {
+    if (isVisible && hostedBooking) booking.view.publish(content);
+  });
+  useLayoutEffect(() => () => booking.view.publish(null), [booking]);
+
+  if (!bookingSheet) return inlineTrigger ?? content;
   return (
     <>
-      <UiButton
-        label={t("aiForm.open")}
-        variant="secondary"
+      <ItineraryEntryRow
+        label={t("aiForm.importBooking")}
+        hint={t("manualFlight.importHint")}
+        icon="doc.text.viewfinder"
         disabled={disabled}
         onPress={() => {
+          if (openHostedBooking && !openHostedBooking(booking)) return;
           Keyboard.dismiss();
           setExpanded(true);
         }}
@@ -652,9 +670,10 @@ function AiFormDraftAction<T extends object>({
       {!expanded && failure === 409 && !advice && (
         <UiText accessibilityRole="alert">{t("aiForm.stale")}</UiText>
       )}
-      {isVisible && (
+      {isVisible && !hostedBooking && (
         <SheetActionOverlay
           title={t("aiForm.importBooking")}
+          editor
           closeOnLeft
           busy={false}
           onClose={closeBooking}

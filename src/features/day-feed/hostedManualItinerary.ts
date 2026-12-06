@@ -4,6 +4,7 @@ import type { ManualItineraryFamily, ManualItineraryProps } from "./ManualItiner
 
 export const ManualItineraryExitContext = createContext<{
   registerClose(handler: () => void): () => void;
+  registerChildClose?(handler: () => void): () => void;
   allowClose(): void;
   hasOrigin?(routeKey: string): boolean;
 } | null>(null);

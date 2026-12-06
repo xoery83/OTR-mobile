@@ -1,8 +1,8 @@
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { ItineraryEntryRow } from "./ItineraryEntryRow";
 import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
-import { UiChoiceChip, UiFormRow } from "@/ui/forms";
-import { AppIcon } from "@/components/AppIcon";
+import { UiChoiceChip } from "@/ui/forms";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
@@ -21,7 +21,7 @@ import { SheetRouteContext } from "@/components/sheetRouteContext";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorBodySize, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
-import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
@@ -98,7 +98,6 @@ export function ManualFlightForm({
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const colors = useUiTheme();
   const creationOptions = [
     { page: "find", title: t("manualFlight.find"), hint: t("manualFlight.findHint"), icon: "magnifyingglass" },
     { page: "import", title: t("manualFlight.import"), hint: t("manualFlight.importHint"), icon: "doc.text.viewfinder" },
@@ -624,14 +623,11 @@ export function ManualFlightForm({
     <View style={[styles.form, creationPage === "entry" && styles.entry]}>
       <AiDraftReferences suggestion={initialSuggestion} />
       {creationPage === "entry" ? creationOptions.map(({ page, title, hint, icon }) => (
-        <UiFormRow
+        <ItineraryEntryRow
           key={page}
-          variant="action"
-          compact
           label={title}
-          value={hint}
-          leading={<View style={styles.entryIcon}><AppIcon name={icon} color={colors.accent} /></View>}
-          trailing={<AppIcon name="chevron.right" size={14} color={colors.textSecondary} />}
+          hint={hint}
+          icon={icon}
           onPress={() => {
             setCreationBack("entry");
             if (page === "find" && activeKey) setVisitedLookup((known) => new Set([...known, activeKey]));
@@ -1176,7 +1172,6 @@ const createStyles = (colors: UiColors) =>
     form: { alignSelf: "center", width: "100%", maxWidth: 680, gap: visual.space.section },
     entry: { gap: visual.space.heading },
     entrySurface: { backgroundColor: colors.surface },
-    entryIcon: { padding: visual.space.heading, borderRadius: visual.radius.card, backgroundColor: colors.accentSurface },
     summaryList: { gap: visual.space.heading },
     segment: { gap: visual.space.heading },
     collapsed: { display: "none" },

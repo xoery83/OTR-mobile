@@ -12,6 +12,7 @@ type Props = {
   children: ReactNode;
   busy: boolean;
   closeOnLeft?: boolean;
+  editor?: boolean;
   onClose(): void;
   action?: { label: string; onPress(): void; disabled: boolean };
 };
@@ -33,6 +34,7 @@ export function SheetActionOverlay({
             : compact ? { mode: "content", measuredHeight: height * 0.60 } : { mode: "immersive" }}
           headerHeight={fitContent && !props.busy ? sheetIndicatorHeight : 0}
           confirmClose={() => !props.busy}
+          dismissFromBody={!props.editor}
           onClose={() => { onClose(); return true; }}
         >
           <ActionPanel
@@ -46,13 +48,13 @@ export function SheetActionOverlay({
   );
 }
 
-function ActionPanel({ title, titleContent, action, busy, closeOnLeft, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
+function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
   onHeaderHeight?(height: number): void;
   onBodyHeight?(height: number): void;
 }) {
   const { requestClose } = useSheetMotion();
   const header = (
-    <SheetHeader category={action ? "form" : onHeaderHeight ? "action" : "picker"}
+    <SheetHeader category={action ? "form" : editor || onHeaderHeight ? "action" : "picker"}
       title={title} titleContent={titleContent} closeOnLeft={closeOnLeft} safeTop={false} onLeft={requestClose} leftDisabled={busy}
       rightLabel={action?.label} rightDisabled={action?.disabled} onRight={action?.onPress} />
   );
@@ -67,9 +69,10 @@ function ActionPanel({ title, titleContent, action, busy, closeOnLeft, children,
         </View>
       ) : header}
       <SheetScrollView
-        automaticallyAdjustKeyboardInsets
+        automaticallyAdjustKeyboardInsets={!editor}
+        preferNativeScroll={editor}
         keyboardShouldPersistTaps="handled"
-        dismissFromBody={!onBodyHeight}
+        dismissFromBody={!editor && !onBodyHeight}
         onContentSizeChange={onBodyHeight ? (_width, measured) => onBodyHeight(measured) : undefined}
         contentContainerStyle={{
           alignSelf: "center", width: "100%", maxWidth: 680,

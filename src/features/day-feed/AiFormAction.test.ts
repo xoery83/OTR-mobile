@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AiFormAction } from "./AiFormAction";
+import { OpenBookingImportContext } from "./bookingImportHandoff";
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 
 const runtime = vi.hoisted(() => ({
@@ -80,6 +81,12 @@ vi.mock("@/ui/controls", () => ({
   UiText: ({ children }: { children: ReactNode }) =>
     createElement("span", null, children),
 }));
+vi.mock("./ItineraryEntryRow", () => ({
+  ItineraryEntryRow: ({ label, hint, onPress }: { label: string; hint: string; onPress(): void }) => {
+    runtime.actions.set(label, onPress);
+    return createElement("button", null, label, hint);
+  },
+}));
 vi.mock("@/ui/forms", () => ({
   UiTextInput: ({
     accessibilityLabel,
@@ -120,10 +127,22 @@ const fixture = (
     title: string; location: string; transportType?: string; departureLocation?: string;
   } = { title: "My stay", location: "" },
   dedicatedFlightImport = false,
+  hosted = false,
 ) => {
   let fields = initialFields;
   let presenting = true;
   let mountedKey: string | null = null;
+  type OpenBooking = NonNullable<React.ContextType<typeof OpenBookingImportContext>>;
+  let booking: Parameters<OpenBooking>[0] | undefined;
+  const openBooking: OpenBooking = entry => {
+    booking = entry;
+    entry.view.registerDismiss(() => {
+      booking = undefined;
+      entry.onDismiss();
+      return true;
+    });
+    return true;
+  };
   const actions = {
     applied: vi.fn((changes: Partial<typeof fields>) => {
       fields = { ...fields, ...changes };
@@ -156,11 +175,15 @@ const fixture = (
       runtime.effectDeps = [];
       mountedKey = action.key;
     }
-    return renderToStaticMarkup(action);
+    const html = renderToStaticMarkup(createElement(OpenBookingImportContext.Provider, {
+      value: hosted ? openBooking : null,
+      children: action,
+    }));
+    return hosted ? html + renderToStaticMarkup(booking?.view.read()) : html;
   };
   render();
   if (!flight && !dedicatedFlightImport) {
-    press("Fill from booking details");
+    press("Import booking details");
     render();
     runtime.inputs.get("Booking information")!("Synthetic booking");
     render();
@@ -269,12 +292,12 @@ it("keeps the draft unchanged after an empty result or while the booking sheet i
   await settle();
   editor.render();
   press("Close booking sheet");
-  expect(editor.render()).not.toContain("Import booking details");
+  expect(editor.render()).not.toContain("<h1>Import booking details</h1>");
   resolve(ready("Late"));
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.additional).not.toHaveBeenCalled();
-  press("Fill from booking details");
+  press("Import booking details");
   expect(editor.render()).toContain("Late");
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2);
 });
@@ -286,7 +309,7 @@ it("fills the already open form and closes the booking sheet after successful ex
   press("Extract booking details");
   await vi.waitFor(() => expect(editor.fields()).toEqual({ title: "Scanned stay", location: "Harbour" }));
   const manualForm = editor.render();
-  expect(manualForm).not.toContain("Import booking details");
+  expect(manualForm).not.toContain("<h1>Import booking details</h1>");
   expect(manualForm).toContain("Undo filled values");
   expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
 });
@@ -354,7 +377,7 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.fields()).toEqual({ title: "My stay", location: "" });
 
-  press("Fill from booking details");
+  press("Import booking details");
   editor.render();
   expect(runtime.actions.has("Extract booking details")).toBe(false);
   runtime.inputs.get("Booking information")!("New booking material");
@@ -404,4 +427,19 @@ it("presents dedicated flight sources before booking text and only reads clipboa
   });
   expect(runtime.clipboardGet).toHaveBeenCalledOnce();
   expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
+});
+
+it("publishes into the hosted Sheet and closes it after filling the same draft", async () => {
+  runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Hosted stay"));
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, false, true);
+
+  expect(editor.render()).toContain("Use an image, PDF or pasted booking text.");
+  expect(editor.render()).toContain("Extract booking details");
+  expect(runtime.actions.has("Close booking sheet")).toBe(false);
+  press("Extract booking details");
+
+  await vi.waitFor(() => expect(editor.fields()).toEqual({ title: "Hosted stay", location: "Harbour" }));
+  expect(editor.render()).not.toContain("Extract booking details");
+  expect(editor.render()).toContain("Undo filled values");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
 });

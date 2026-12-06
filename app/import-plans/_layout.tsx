@@ -12,6 +12,7 @@ import { ItineraryClockHandoffContext, createItineraryClockHandoff } from "@/fea
 import { createHostedPlaceSearchHandoff, HostedPlaceSearchHandoffContext } from "@/features/place-search/hostedPlaceSearch";
 import { createFormScanSourceHandoff, FormScanSourceHandoffContext } from "@/features/day-feed/formScanSourceHandoff";
 import { createTransportTypeHandoff, TransportTypeHandoffContext } from "@/features/day-feed/transportTypePickerHandoff";
+import { BookingImportHandoffContext, createBookingImportHandoff } from "@/features/day-feed/bookingImportHandoff";
 import { ManualItineraryExitContext } from "@/features/day-feed/hostedManualItinerary";
 
 export const unstable_settings = { initialRouteName: "index" };
@@ -24,14 +25,15 @@ export default function ImportSheetLayout() {
   const historyPage = Boolean(jobId) && (pathname === "/import-plans" || pathname === "/import-plans/composer");
   const batchPage = pathname === "/import-plans/review" || pathname === "/import-plans/updates";
   const editingItinerary = pathname === "/import-plans/quick-add-edit";
+  const bookingImport = pathname === "/import-plans/quick-add-booking-import";
   const creatingFlight = editingItinerary && family === "P2" && detail !== "1";
   const immersive = !creatingFlight && (Boolean(jobId) || batchPage || editingItinerary
     || pathname === "/import-plans/quick-add-airport" || pathname === "/import-plans/quick-add-calendar-range"
-    || pathname === "/import-plans/quick-add-place");
-  return <HostedImportRoutes immersive={immersive} fitToContent={creatingFlight} editorOpen={editingItinerary} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
+    || pathname === "/import-plans/quick-add-place" || bookingImport);
+  return <HostedImportRoutes immersive={immersive} fitToContent={creatingFlight} nativeKeyboardInsets={bookingImport} editorOpen={editingItinerary || bookingImport} safeAreaBackgroundColor={historyPage ? colors.background : undefined} />;
 }
 
-function HostedImportRoutes({ immersive, fitToContent, editorOpen, safeAreaBackgroundColor }: { immersive: boolean; fitToContent: boolean; editorOpen: boolean; safeAreaBackgroundColor?: string }) {
+function HostedImportRoutes({ immersive, fitToContent, editorOpen, nativeKeyboardInsets, safeAreaBackgroundColor }: { immersive: boolean; fitToContent: boolean; editorOpen: boolean; nativeKeyboardInsets: boolean; safeAreaBackgroundColor?: string }) {
   const navigation = useNavigation("/");
   const route = useRoute();
   const [airport] = useState(createFlightAirportHandoff);
@@ -39,16 +41,22 @@ function HostedImportRoutes({ immersive, fitToContent, editorOpen, safeAreaBackg
   const [calendar] = useState(createCalendarRangePickerHandoff);
   const [clock] = useState(createItineraryClockHandoff);
   const [place] = useState(createHostedPlaceSearchHandoff);
+  const [bookingImport] = useState(createBookingImportHandoff);
   const [scanSource] = useState(createFormScanSourceHandoff);
   const [reviewDrafts] = useState(() => new Map<string, ImportReviewDraft>());
   useEffect(() => subscribeAccountGeneration(() => reviewDrafts.clear()), [reviewDrafts]);
   const [transportType] = useState(createTransportTypeHandoff);
   const handler = useRef<(() => void) | null>(null);
+  const childHandler = useRef<(() => void) | null>(null);
   const allowed = useRef(false);
   const exit = useMemo(() => ({
     registerClose(close: () => void) {
       handler.current = close;
       return () => { if (handler.current === close) handler.current = null; };
+    },
+    registerChildClose(close: () => void) {
+      childHandler.current = close;
+      return () => { if (childHandler.current === close) childHandler.current = null; };
     },
     allowClose() {
       allowed.current = true;
@@ -65,8 +73,9 @@ function HostedImportRoutes({ immersive, fitToContent, editorOpen, safeAreaBackg
       allowed.current = false;
       return false;
     }
-    if (!handler.current) return false;
-    handler.current();
+    const close = childHandler.current ?? handler.current;
+    if (!close) return false;
+    close();
     return true;
   }, []);
   return (
@@ -78,9 +87,11 @@ function HostedImportRoutes({ immersive, fitToContent, editorOpen, safeAreaBackg
               <HostedPlaceSearchHandoffContext.Provider value={place}>
                 <FormScanSourceHandoffContext.Provider value={scanSource}>
                   <TransportTypeHandoffContext.Provider value={transportType}>
-                    <ImportReviewDraftContext.Provider value={reviewDrafts}>
-                      <SheetRouteLayout immersive={immersive} fitToContent={fitToContent} dismissOnBackdrop={!editorOpen} dismissFromBody={!editorOpen} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
-                    </ImportReviewDraftContext.Provider>
+                    <BookingImportHandoffContext.Provider value={bookingImport}>
+                      <ImportReviewDraftContext.Provider value={reviewDrafts}>
+                        <SheetRouteLayout immersive={immersive} fitToContent={fitToContent} nativeKeyboardInsets={nativeKeyboardInsets} dismissOnBackdrop={!editorOpen} dismissFromBody={!editorOpen} interceptClose={interceptClose} safeAreaBackgroundColor={safeAreaBackgroundColor} />
+                      </ImportReviewDraftContext.Provider>
+                    </BookingImportHandoffContext.Provider>
                   </TransportTypeHandoffContext.Provider>
                 </FormScanSourceHandoffContext.Provider>
               </HostedPlaceSearchHandoffContext.Provider>
