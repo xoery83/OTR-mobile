@@ -4,6 +4,8 @@ import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { useRef, type ReactNode } from "react";
 import {
+  Alert,
+  Linking,
   Pressable,
   StyleSheet,
   View,
@@ -18,6 +20,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
+import { transportMapUrl } from "./transportReadPresentation";
 import { eventLocation, type Depth } from "./presentation";
 import {
   currentP1Facts,
@@ -193,12 +196,18 @@ export function P1Row({
         },
       )
     : null;
-  const map =
-    context === "FUTURE" && address
-      ? activeActions?.map
-      : context === "TODAY" && facts?.navigationQualified
-        ? activeActions?.navigate
-        : undefined;
+  const today = context === "TODAY";
+  const activeDay = today || context === "FUTURE";
+  const place = { place: facts?.place };
+  const directionsUrl = today ? transportMapUrl(place, true) : null;
+  const navigate = today && facts?.navigationQualified ? activeActions?.navigate : undefined;
+  const mapUrl = activeDay ? (directionsUrl ?? transportMapUrl(place, false)) : null;
+  const openMap = mapUrl
+    ? () => { void Linking.openURL(mapUrl).catch(() => Alert.alert(t("bookingRead.mapUnavailable"))); }
+    : undefined;
+  const mapAction = navigate ?? (directionsUrl ? openMap : undefined) ??
+    (activeDay && address ? activeActions?.map : undefined) ?? openMap;
+  const showsDirections = Boolean(navigate || directionsUrl);
   const insert =
     focused &&
     onInsert &&
@@ -479,11 +488,11 @@ export function P1Row({
               {icon("arrow.up.left.and.arrow.down.right", t("p1r.richerDetails"), () =>
                 onDepth("I"),
               )}
-              {map
+              {mapAction
                 ? icon(
-                    context === "TODAY" ? "location" : "map",
-                    t(context === "TODAY" ? "fidelity.navigate" : "fidelity.map"),
-                    map,
+                    showsDirections ? "location" : "map",
+                    t(showsDirections ? "fidelity.navigate" : "fidelity.map"),
+                    mapAction,
                   )
                 : null}
             </View>

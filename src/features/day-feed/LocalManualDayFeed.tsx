@@ -120,7 +120,7 @@ export function LocalManualDayFeed({
             read={read}
             date={day}
             onlyRow={row}
-            context={presentation?.localContextForDate?.(day)}
+            context={presentation?.contextForDate?.(day)}
             onInsert={presentation?.onLocalInsert}
             p1Focus={p1Focus}
             onP1Focus={setP1Focus}

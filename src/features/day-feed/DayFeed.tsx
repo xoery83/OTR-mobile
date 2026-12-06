@@ -52,6 +52,8 @@ import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { P1Row, type P1MoveInteraction } from "./P1Row";
 import { TransitionRow, type ComposedTransition } from "./TransitionRow";
+import { BookingGlyph } from "./BookingReadUi";
+import { flightAirportTargets, openFlightAirport } from "./flightAirportActions";
 import { FlightFidelityGrid } from "./FlightFidelityGrid";
 import { NowMarker } from "./NowMarker";
 import { useMinuteClock } from "./useMinuteClock";
@@ -86,7 +88,7 @@ function ImmersiveHeaderSlot({
 export type DayFeedPresentation = {
   localOnly?: boolean;
   p1Move?: P1MoveInteraction;
-  localContextForDate?: (
+  contextForDate?: (
     date: string,
   ) => import("./bookingReadPresentation").BookingContext;
   onLocalInsert?(
@@ -285,6 +287,10 @@ function AcceptedDayFeed({
     const query = queryForDate(day);
     return { date: day, query, stream: compose(query) };
   });
+  const sectionContext = ({ date, stream }: (typeof sections)[number]) =>
+    stream.context === "UNKNOWN"
+      ? (presentation?.contextForDate?.(date) ?? stream.context)
+      : stream.context;
   const rowSections = new Map(
     sections.flatMap((section) =>
       section.stream.rows.map((row) => [row.key, section] as const),
@@ -447,7 +453,9 @@ function AcceptedDayFeed({
     mode: Depth,
     withinMarker?: React.ReactNode,
   ) => {
-    const ownerStream = rowSections.get(row.key)!.stream;
+    const section = rowSections.get(row.key)!;
+    const ownerStream = section.stream;
+    const context = sectionContext(section);
     const entryIndex = ownerStream.entries.findIndex(
       (entry) => entry.kind === "ITEM" && entry.row.key === row.key,
     );
@@ -459,6 +467,9 @@ function AcceptedDayFeed({
       services[event.id] ?? [],
       projection.version === 2 ? projection.flightFacts[event.id] : undefined,
     );
+    const airport = flight && mode === "F" && (context === "TODAY" || context === "FUTURE")
+      ? flightAirportTargets(flight)
+      : null;
     const fallback = !flight ? (
       <P1Row
         event={event}
@@ -471,7 +482,7 @@ function AcceptedDayFeed({
             ? "END"
             : "START"
         }
-        context={ownerStream.context}
+        context={context}
       />
     ) : (
       <View style={styles.flight}>
@@ -499,11 +510,19 @@ function AcceptedDayFeed({
           />
         </Pressable>
         {mode === "F" ? (
-          <UiButton
-            label={t("feed.collapse")}
-            variant="text"
-            onPress={() => change(row.focusKey, "B")}
-          />
+          <View style={styles.flightFocusActions}>
+            <UiButton
+              label={t("feed.collapse")}
+              variant="text"
+              onPress={() => change(row.focusKey, "B")}
+            />
+            {airport ? (
+              <BookingGlyph
+                kind={context === "TODAY" ? "navigate" : "map"}
+                onPress={() => openFlightAirport(context === "TODAY" ? airport.navigate : airport.map)}
+              />
+            ) : null}
+          </View>
         ) : null}
         {mode === "I" ? (
           <UiButton label={t("common.close")} variant="text" onPress={close} />
@@ -517,7 +536,7 @@ function AcceptedDayFeed({
         row={row}
         nextFocused={nextFocused}
         container={ownerStream.containers.find((entry) => entry.id === row.containerId)}
-        context={ownerStream.context}
+        context={context}
         depth={mode}
         onDepth={(next) => (mode === "I" ? close() : change(row.focusKey, next))}
         withinMarker={withinMarker}
@@ -667,7 +686,7 @@ function AcceptedDayFeed({
           <LocalManualDayRows
             localOnly={presentation?.localOnly}
             read={localManual!}
-            context={section.stream.context}
+            context={sectionContext(section)}
             date={section.date}
             onlyRow={row}
             p1Focus={focus}
@@ -840,6 +859,7 @@ const createStyles = (c: UiColors) =>
       color: c.textSecondary,
       paddingVertical: visual.space.row,
     },
+    flightFocusActions: { flexDirection: "row", justifyContent: "flex-end" },
     flight: { paddingVertical: visual.space.heading, gap: 4 },
     outline: {
       position: "absolute",

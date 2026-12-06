@@ -1884,7 +1884,7 @@ function TripContent({
               // Changing the native scroll recognizer at pickup interrupts the held touch.
               scrollEnabled: dayActive,
               p1Move: moveInteraction,
-              localContextForDate: (date) =>
+              contextForDate: (date) =>
                 !appearanceToday
                   ? "UNKNOWN"
                   : date === appearanceToday
