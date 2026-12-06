@@ -70,6 +70,7 @@ export function TripBasicEditor({
   SheetPanel,
   openCoverLibrary,
   openCurrencySettings,
+  prepareTripDelete,
 }: {
   trip: Pick<
     Trip,
@@ -91,6 +92,7 @@ export function TripBasicEditor({
   SheetPanel?: ComponentType<ComponentProps<typeof SheetRoutePanel>>;
   openCoverLibrary?: ComponentProps<typeof TripCoverPicker>["openLibrary"];
   openCurrencySettings?(tripId: string, onClose: () => void): boolean;
+  prepareTripDelete?(): Promise<{ recovering: boolean; execute(): Promise<void> }>;
   onSelectCover(id: BuiltInTripCoverId | null): Promise<void>;
   onSaveMetadata(
     before: TripMetadata,
@@ -187,6 +189,7 @@ export function TripBasicEditor({
     [end, setEnd] = useState(trip.endDate ?? ""),
     [saving, setSaving] = useState(false),
     [error, setError] = useState(false),
+    [deleteError, setDeleteError] = useState(false),
     [coverPhotoError, setCoverPhotoError] = useState(false),
     [saved, setSaved] = useState(false);
   const after = {
@@ -688,6 +691,57 @@ export function TripBasicEditor({
         if (!openCurrencySettings || openCurrencySettings(trip.id, closeCurrency)) setCurrencyOpen(true);
       }}
     />
+    {prepareTripDelete ? (
+      <UiSection>
+        <UiButton
+          label={t("tripHome.deleteTrip")}
+          variant="destructive"
+          disabled={saving || handoffFrozen || dirty || destinationQueryDirty || !!restored}
+          onPress={() => {
+            if (!current() || busy.current) return;
+            const setDeleteBusy = (value: boolean) => {
+              busy.current = value;
+              onSavingChange?.(value);
+              if (current()) setSaving(value);
+            };
+            const failed = () => {
+              if (current()) setDeleteError(true);
+            };
+            const run = (execute: () => Promise<void>) => {
+              if (!current() || busy.current) return;
+              setDeleteBusy(true);
+              void execute().catch(failed).finally(() => setDeleteBusy(false));
+            };
+            setDeleteError(false);
+            setDeleteBusy(true);
+            void prepareTripDelete().then((prepared) => {
+              setDeleteBusy(false);
+              if (!current()) return;
+              if (prepared.recovering) {
+                run(prepared.execute);
+                return;
+              }
+              Alert.alert(
+                t("tripHome.deleteTrip"),
+                t(guestLocal ? "tripHome.deleteGuestTripConfirm" : "tripHome.deleteOwnerTripConfirm", {
+                  name: trip.name,
+                }),
+                [
+                  { text: t("common.cancel"), style: "cancel" },
+                  { text: t("tripHome.deleteTrip"), style: "destructive", onPress: () => run(prepared.execute) },
+                ],
+              );
+            }, () => {
+              setDeleteBusy(false);
+              failed();
+            });
+          }}
+        />
+        {deleteError ? (
+          <UiText accessibilityRole="alert" style={styles.error}>{t("tripHome.deleteTripFailed")}</UiText>
+        ) : null}
+      </UiSection>
+    ) : null}
     {saved || error ? (
       <UiSection>
         {saved ? (

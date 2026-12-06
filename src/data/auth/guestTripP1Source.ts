@@ -90,21 +90,19 @@ export async function readGuestTripP1Records(deps: RecordsReader, sourceTablesSh
   await assertCurrent();
   // Reuse owning readers with a read-only scope getter; never expose their mutation methods.
   const core = createTripCoreV2Repository(database, owner, tripCoreSha256Hex);
-  const readTrip = createTripRepository(
+  const repository = createTripRepository(
     database,
     owner,
     core,
     undefined,
     async () => "",
-  ).getTrip;
+  );
+  const { getTrip: readTrip, listTrips } = repository;
   const projected = await withAccountApplyGate(async () => {
     await assertCurrent();
     let trips!: Awaited<ReturnType<typeof readTrips>>;
     async function readTrips() {
-      const rows = await database.getAllAsync<{ id: string }>(
-        "SELECT id FROM local_trip_containers WHERE account_id=? ORDER BY id",
-        scope.localId,
-      );
+      const rows = await listTrips();
       const result = [];
       for (const { id: tripId } of rows) {
         const context = {

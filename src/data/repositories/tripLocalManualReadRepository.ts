@@ -79,6 +79,13 @@ export async function readLocalManualSnapshotWithinTransaction(
 ) {
   const tripId = scope.tripId;
   await assertAccountRequestContext(scope, account);
+  if (await database.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trip_deletion_tombstones'")) {
+    const deleted = await database.getFirstAsync(
+      "SELECT 1 FROM trip_deletion_tombstones WHERE account_id=? AND trip_id=?",
+      scope.accountId, tripId,
+    );
+    if (deleted) return null;
+  }
   let actor: CoreActor | undefined = accepted?.actor;
   let localRoster: LocalPersonCreate[] = [];
   if (!actor) {

@@ -1,3 +1,20 @@
+## OD01 Delete Trip · 7 December 2026 NZDT
+
+- Candidate development only. The Guest path retains a scoped SQLite tombstone,
+  keeps original rows, and excludes deleted Trip content from ordinary Trip reads
+  and supported Guest adoption projections. The QA960 Guest simulator exercised
+  cancel, confirm and cold My Trips on a disposable Trip. The original QA control
+  remained. Native return sequencing was adjusted after this pass.
+- The App Owner path is scoped to a normal registered Account, keeps the exact
+  revision/hash and original deletion operation, and reads back a lost outcome
+  without a second submission. MCP continues using its existing approval path.
+- Cloud activation remains closed. The first-party database base, command,
+  result, and atomic shared-access/invitation cleanup are still pending the
+  protected Shared DEV path. The OD01 goal remains active. No iPhone use.
+- Simplification. Reuse Edit Trip's native confirmation, the existing lifecycle
+  contract, Sync Engine, and normal account authentication. No new dependency or
+  separate approval UI. Retain account/Trip authorization and original records.
+
 ## Day Feed expanded header · 7 December 2026 NZDT
 
 - **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule above the supplied mountains asset and a themed gradient. A default first-day hint with no measured scroll anchor enters at the Trip header. Saved anchors, explicit dates and collapsed navigation keep their existing paths.

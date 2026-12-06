@@ -1667,6 +1667,10 @@ export const en = {
   "myTrips.openCachedTrip": "Open {name} summary",
   "myTrips.cachedDetails":
     "This device has a saved Trip summary. Open it to view available content.",
+  "tripHome.deleteTrip": "Delete Trip",
+  "tripHome.deleteGuestTripConfirm": "Delete {name} from this device?",
+  "tripHome.deleteOwnerTripConfirm": "Delete {name}? Everyone who has joined this trip will lose access.",
+  "tripHome.deleteTripFailed": "Unable to delete this trip. Please check its status before trying again.",
   "tripHome.metadataEditUnavailable":
     "Trip details aren't editable right now. Showing content saved on this device.",
   "createTripV2.customRequired":
@@ -5617,6 +5621,10 @@ export const zhHans: Record<MessageKey, string> = {
   "myTrips.compactDetails": "{date} · {destination}",
   "myTrips.openCachedTrip": "打开{name}的摘要",
   "myTrips.cachedDetails": "此设备已保存旅行摘要，打开后可查看当前可用内容。",
+  "tripHome.deleteTrip": "删除旅行",
+  "tripHome.deleteGuestTripConfirm": "要从这台设备删除「{name}」吗？",
+  "tripHome.deleteOwnerTripConfirm": "要删除「{name}」吗？所有已加入的成员都将失去访问权限。",
+  "tripHome.deleteTripFailed": "暂时无法删除此旅行。请先确认旅行状态再重试。",
   "tripHome.metadataEditUnavailable": "旅行资料暂不可编辑，当前显示此设备已保存的内容。",
   "createTripV2.customRequired": "请添加为自定义目的地以保留这个地点名称。",
   "createTripV2.importHint": "从邮件、文件、照片或链接添加旅行安排。",

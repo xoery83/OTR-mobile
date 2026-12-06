@@ -23,6 +23,7 @@ export type TripLifecyclePort = {
     request: TripLifecycleRequest,
     admit?: ManagedWriteAdmission,
   ): Promise<TripLifecycleReceipt>;
+  firstPartyDelete?: Pick<TripLifecyclePort, "base" | "apply" | "receipt">;
   receipt(
     actor: string,
     trip: string,
@@ -43,13 +44,15 @@ export async function tripLifecycleBoundary(
   actor: string,
   port?: TripLifecyclePort,
   managedWriteAdmission?: ManagedWriteAdmission,
+  firstPartyDelete = false,
 ) {
   const fail = (status: number, code: string) =>
     reply(status, { error: { code, message: code } });
   const url = new URL(request.url);
-  const match = /^\/v2\/trips\/([^/]+)\/(lifecycle|lifecycle-operations\/([^/]+))$/.exec(
-    url.pathname,
-  );
+  const match = (firstPartyDelete
+    ? /^\/v2\/trips\/([^/]+)\/(delete|delete-operations\/([^/]+))$/
+    : /^\/v2\/trips\/([^/]+)\/(lifecycle|lifecycle-operations\/([^/]+))$/
+  ).exec(url.pathname);
   if (
     !match ||
     !coreUuid.safeParse(match[1]).success ||
@@ -57,12 +60,15 @@ export async function tripLifecycleBoundary(
     (match[3] && !coreUuid.safeParse(match[3]).success)
   )
     return fail(400, "INVALID_PAYLOAD");
-  if (!port) return fail(503, "CAPABILITY_UNAVAILABLE");
+  const selectedPort = firstPartyDelete
+    ? managedWriteAdmission ? undefined : port?.firstPartyDelete
+    : port;
+  if (!selectedPort) return fail(503, "CAPABILITY_UNAVAILABLE");
   try {
     if (request.method === "GET" && request.body === null) {
       const result = match[3]
-        ? await port.receipt(actor, match[1], match[3])
-        : await port.base(actor, match[1]);
+        ? await selectedPort.receipt(actor, match[1], match[3])
+        : await selectedPort.base(actor, match[1]);
       if (!result) return fail(404, "OPERATION_UNKNOWN");
       const checked = match[3]
         ? tripLifecycleReceiptSchema.parse(result)
@@ -73,6 +79,18 @@ export async function tripLifecycleBoundary(
         (match[3] && (checked as TripLifecycleReceipt).operationId !== match[3])
       )
         return fail(503, "RESULT_MISMATCH");
+      if (firstPartyDelete) {
+        if (match[3] && (checked as TripLifecycleReceipt).request.action !== "DELETE")
+          return fail(404, "OPERATION_UNKNOWN");
+        if (!match[3]) {
+          const base = checked as TripLifecycleBase;
+          return reply(200, {
+            ...base,
+            availableActions: base.availableActions.filter((action) => action === "DELETE"),
+            impact: { ...base.impact, affectedItems: [] },
+          });
+        }
+      }
       return reply(200, checked);
     }
     if (request.method !== "POST" || match[3]) return fail(405, "METHOD_NOT_ALLOWED");
@@ -90,13 +108,14 @@ export async function tripLifecycleBoundary(
     if (
       !input.success ||
       input.data.tripId !== match[1] ||
+      (firstPartyDelete && input.data.action !== "DELETE") ||
       request.headers.get("Idempotency-Key") !== input.data.operationId
     )
       return fail(400, "INVALID_PAYLOAD");
     const result = tripLifecycleReceiptSchema.parse(
       managedWriteAdmission
-        ? await port.apply(actor, input.data, managedWriteAdmission)
-        : await port.apply(actor, input.data),
+        ? await selectedPort.apply(actor, input.data, managedWriteAdmission)
+        : await selectedPort.apply(actor, input.data),
     );
     if (
       result.actorAccountId !== actor ||
@@ -121,6 +140,7 @@ export function createTripLifecyclePgStorage(
     actor: string,
     request: TripLifecycleRequest,
   ) => Promise<void>,
+  firstPartyDeleteEnabled = false,
 ): TripLifecyclePort {
   async function query<T>(
     actor: string,
@@ -130,16 +150,17 @@ export function createTripLifecyclePgStorage(
     schema: z.ZodType<T>,
     mutation?: TripLifecycleRequest,
     managedWriteAdmission?: ManagedWriteAdmission,
+    confirmedOwnerDelete = false,
   ): Promise<T> {
     try {
       return await connection.withLease(async (lease) => {
         await lease.query(
-          sql.includes("trip_lifecycle_base(")
+          sql.includes("_base(")
             ? "BEGIN ISOLATION LEVEL REPEATABLE READ"
             : "BEGIN",
         );
         try {
-          if (mutation?.action === "DELETE" && !admit)
+          if (mutation?.action === "DELETE" && !admit && !confirmedOwnerDelete)
             throw new TripMetadataError(403, "L3_TRUSTED_APPROVAL_REQUIRED");
           if (mutation && managedWriteAdmission) {
             await lease.query("SET LOCAL idle_in_transaction_session_timeout='20s'");
@@ -205,6 +226,29 @@ export function createTripLifecyclePgStorage(
         input,
         managedWriteAdmission,
       ),
+    ...(firstPartyDeleteEnabled ? {
+      firstPartyDelete: {
+        base: (actor: string, trip: string) => query(
+          actor, trip,
+          "SELECT public.trip_first_party_delete_base($1::uuid,$2::uuid) AS result",
+          [actor, trip], tripLifecycleBaseSchema,
+        ),
+        async apply(actor: string, input: TripLifecycleRequest) {
+          if (input.action !== "DELETE") throw new TripMetadataError(400, "INVALID_PAYLOAD");
+          return query(
+            actor, input.tripId,
+            "SELECT public.trip_first_party_delete_command($1::uuid,$2::uuid,$3::uuid,$4::jsonb) AS result",
+            [actor, input.tripId, input.operationId, JSON.stringify(input)],
+            tripLifecycleReceiptSchema, input, undefined, true,
+          );
+        },
+        receipt: (actor: string, trip: string, operation: string) => query(
+          actor, trip,
+          "SELECT public.trip_first_party_delete_result($1::uuid,$2::uuid,$3::uuid) AS result",
+          [actor, trip, operation], tripLifecycleReceiptSchema.nullable(),
+        ),
+      },
+    } : {}),
     receipt: (actor, trip, operation) =>
       query(
         actor,

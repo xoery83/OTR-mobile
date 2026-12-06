@@ -14,6 +14,7 @@ export type MetadataEditorElement = ReactElement<Pick<ComponentProps<typeof Trip
 type MetadataEditor = {
   editor: MetadataEditorElement | null;
   requestClose(): void;
+  afterClose?(): void;
 };
 
 type MetadataCurrency = {

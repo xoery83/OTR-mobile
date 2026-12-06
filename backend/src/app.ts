@@ -3158,6 +3158,12 @@ export function createDevBackendHandler({
             : request.method === "POST" && managedWriteAdmission
               ? await runSourcePdfTimings(requestId, "metadata-write", execute)
               : await execute();
+      } else if (/^\/v2\/trips\/[^/]+\/(?:delete|delete-operations\/[^/]+)$/.test(url.pathname)) {
+        route = "/v2/trips/:tripId/delete";
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await tripLifecycleBoundary(
+          request, actor.id, tripLifecyclePort, managedWriteAdmission, true,
+        );
       } else if (/^\/v2\/trips\/[^/]+\/(?:lifecycle|lifecycle-operations\/[^/]+)$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/lifecycle";
         const actor = await authenticateNormalAccount(request, gateway);

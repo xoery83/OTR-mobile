@@ -62,6 +62,7 @@ import {
   assertAccountRequestContext,
 } from "../auth/accountRequestContext";
 
+import { createTripDeleteRepository } from "../repositories/tripDeleteRepository";
 import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
 import { createTripInvitationSharingCache } from "../repositories/tripInvitationSharingCache";
 import { refreshTripInvitation } from "./tripInvitationReadback";
@@ -92,6 +93,8 @@ export function createNativeNormalTripSyncRunner(
     await assertAccountRequestContext(account, requireActiveUserId);
     const repository = await readLocalTripRepository();
     await assertAccountRequestContext(account, requireActiveUserId);
+    if (process.env.EXPO_PUBLIC_OTR_TRIP_DELETE === "1")
+      await createTripDeleteRepository(database, requireActiveUserId).resume(account);
     const invitationCache = createTripInvitationSharingCache(database, requireActiveUserId);
     const invitePort = createGeneralInviteRepository(requireActiveUserId);
     void invitationCache.openTrips(account).then(async tripIds => {

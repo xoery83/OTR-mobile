@@ -159,3 +159,23 @@ it("checks current Managed OAuth before locking the exact local Consent for dele
   ]);
   expect(query.mock.calls.some(([sql]) => sql.includes("trip_lifecycle_command("))).toBe(false);
 });
+
+it("isolates confirmed first-party DELETE from Managed MCP lifecycle admission", async () => {
+  const deleted = { ...input, action: "DELETE" as const };
+  const applied = { ...receipt, request: deleted, state: "DELETED" as const };
+  const firstParty = new Request(`http://local/v2/trips/${trip}/delete`, {
+    method: "POST",
+    headers: { "Idempotency-Key": operation },
+    body: JSON.stringify(deleted),
+  });
+  const p = { ...fixture(), firstPartyDelete: { ...fixture(), apply: vi.fn(async () => applied) } };
+  expect((await tripLifecycleBoundary(firstParty.clone(), actor, fixture(), undefined, true)).status).toBe(503);
+  expect((await tripLifecycleBoundary(firstParty.clone(), actor, p, vi.fn(), true)).status).toBe(503);
+  expect((await tripLifecycleBoundary(firstParty.clone(), actor, p)).status).toBe(400);
+  expect(p.firstPartyDelete.apply).not.toHaveBeenCalled();
+
+  const response = await tripLifecycleBoundary(firstParty, actor, p, undefined, true);
+  expect(response.status).toBe(200);
+  expect(p.firstPartyDelete.apply).toHaveBeenCalledWith(actor, deleted);
+  expect(p.apply).not.toHaveBeenCalled();
+});
