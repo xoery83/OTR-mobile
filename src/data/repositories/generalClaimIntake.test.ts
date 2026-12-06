@@ -186,3 +186,17 @@ it("reads the same preview before login without binding or consuming the origina
   await expect(intake.preview(ref.requestId, signal)).resolves.toEqual({ status: "TEMPORARY" });
   expect(f.readPreview).toHaveBeenCalledOnce();
 });
+
+it("drops a late preview when the normal account changes without losing the original", async () => {
+  const f = await fixture(), intake = f.open();
+  const ref = await intake.capture(f.input);
+  await intake.confirmAccount(f.context, ref.requestId);
+  const retained = [...f.rows];
+  f.readPreview.mockImplementationOnce(async () => {
+    f.switch();
+    return { status: "VALID", tripName: "Previous account summary" };
+  });
+  await expect(intake.preview(ref.requestId, new AbortController().signal)).resolves.toEqual({ status: "TEMPORARY" });
+  expect([...f.rows]).toEqual(retained);
+  expect(f.verify).not.toHaveBeenCalled();
+});
