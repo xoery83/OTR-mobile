@@ -309,6 +309,8 @@ it.each([lightPalette, darkPalette])("themes the expanded gradient and puts the 
   const imageStyle = Object.assign({}, ...state.images[0].style);
   expect(imageStyle).toMatchObject({ width: "100%", height: 65 });
   expect(imageStyle.tintColor).toBe(palette === darkPalette ? palette.accent : undefined);
+  const fade = mountains.children[1].props.style[1].experimental_backgroundImage[0].colorStops;
+  expect(fade.map((stop: any) => stop.color)).toEqual([`${palette.dayFuture}00`, palette.dayFuture]);
 });
 
 it("compresses Native Chinese parts that mislabel the full date as year", () => {

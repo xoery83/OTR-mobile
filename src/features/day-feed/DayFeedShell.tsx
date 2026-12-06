@@ -177,7 +177,8 @@ export function DayFeedIntroduction({
               // ui-foundation-exception: string -- Native gradient direction identifier.
               direction: "to bottom",
               colorStops: [
-                { color: colors.transparent, positions: ["0%", "55%"] },
+                // Keep the same RGB at both ends so native interpolation stays neutral.
+                { color: `${backgroundEnd}00`, positions: ["0%", "55%"] },
                 { color: backgroundEnd, positions: ["100%"] },
               ],
             }],
