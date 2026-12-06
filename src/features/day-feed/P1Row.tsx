@@ -410,10 +410,10 @@ export function P1Row({
                 }
               : undefined
           }
-          onPressMove={moveGesture?.touchHandlers ? (event) => {
+          onTouchMove={moveGesture?.touchHandlers ? (event) => {
             if (longPress.current) moveGesture.touchHandlers?.onTouchMove(event);
           } : undefined}
-          onPressOut={moveGesture?.touchHandlers ? (event) => {
+          onTouchEnd={moveGesture?.touchHandlers ? (event) => {
             if (longPress.current) moveGesture.touchHandlers?.onTouchEnd(event);
           } : undefined}
           onPress={() => {

@@ -137,6 +137,7 @@ export function LocalManualDayFeed({
   return (
     <WindowedDayList
       scrollEnabled={presentation?.scrollEnabled}
+      canCancelContentTouches={presentation?.canCancelContentTouches}
       rows={rows}
       renderRow={({ value, date }) =>
         presentation?.wrapDayRow ? (

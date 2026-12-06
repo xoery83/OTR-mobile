@@ -222,11 +222,12 @@ it("native long press forwards the pickup point and suppresses its following nor
   );
   const target = state.nodes.find((n) => n.onLongPress);
   target.onPressIn();
-  target.onPressMove(held);
+  target.onTouchMove(held);
   expect(touchHandlers.onTouchMove).not.toHaveBeenCalled();
   target.onLongPress(held);
-  target.onPressMove(held);
-  target.onPressOut(released);
+  target.onTouchMove(held);
+  expect(target.onPressOut).toBeUndefined();
+  target.onTouchEnd(released);
   target.onPress();
   expect(start).toHaveBeenCalledWith({ x: 200, y: 450 });
   expect(touchHandlers.onTouchMove).toHaveBeenCalledExactlyOnceWith(held);
