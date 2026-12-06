@@ -23,7 +23,6 @@ function fixture(family: FormRequest["family"]) {
   const readLocalFirstExecution = vi.fn<Transport["readLocalFirstExecution"]>().mockResolvedValue(null);
   const t = {
     startLocalFirst, readLocalFirstExecution,
-    localFirstFormCapability: vi.fn<Transport["localFirstFormCapability"]>().mockResolvedValue({ available: true }),
     uploadLocalFirst: vi.fn<Transport["uploadLocalFirst"]>().mockResolvedValue(undefined),
   };
   return { input, t };
@@ -57,7 +56,6 @@ describe("metered ordinary form suggestions", () => {
       }],
     };
     t.readLocalFirstExecution.mockResolvedValue(ready);
-    t.localFirstFormCapability.mockResolvedValue({ available: false });
     const reopened = { ...input, formId: randomUUID(), requestId: randomUUID() };
     const reopenedDraft = family === "P2" ? { ...revision, key: "new-ui-row" } : revision;
     const result = await readMeteredFormAdvice(context, reopened, reopenedDraft, t, current);
@@ -154,23 +152,24 @@ describe("metered ordinary form suggestions", () => {
     expect(t.startLocalFirst).toHaveBeenCalledOnce();
   });
 
-  it("checks capability before source intake and preserves UNKNOWN under its original ID", async () => {
+  it("reconciles a closed intake without uploading or restarting original work", async () => {
     const { input, t } = fixture("P3");
-    t.localFirstFormCapability.mockResolvedValue({ available: false });
+    t.startLocalFirst.mockRejectedValueOnce(
+      new ApiClientError("Intake closed", "http", 503, "UNIVERSAL_V3_INTAKE_UNAVAILABLE"),
+    );
     expect(await readMeteredFormAdvice(context, input, { title: "Draft" }, t, current)).toEqual({ state: "UNAVAILABLE" });
-    expect(t.startLocalFirst).not.toHaveBeenCalled();
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
     expect(t.uploadLocalFirst).not.toHaveBeenCalled();
     const analysis = t.readLocalFirstExecution.mock.calls[0][1];
     t.readLocalFirstExecution.mockResolvedValue({ state: "OUTCOME_UNKNOWN", taskId });
     expect(await readMeteredFormAdvice(context, { ...input, formId: randomUUID(), requestId: randomUUID() }, { title: "Draft" }, t, current))
       .toEqual({ state: "OUTCOME_UNKNOWN" });
-    expect(t.readLocalFirstExecution.mock.calls[1][1]).toBe(analysis);
-    expect(t.localFirstFormCapability).toHaveBeenCalledOnce();
+    expect(t.readLocalFirstExecution.mock.lastCall?.[1]).toBe(analysis);
     t.readLocalFirstExecution.mockResolvedValue({ state: "PROCESSING", taskId });
     expect(await readMeteredFormAdvice(context, input, { title: "Draft" }, t, current))
       .toEqual({ state: "PROCESSING" });
-    expect(t.localFirstFormCapability).toHaveBeenCalledOnce();
-    expect(t.startLocalFirst).not.toHaveBeenCalled();
+    expect(t.startLocalFirst).toHaveBeenCalledOnce();
+    expect(t.uploadLocalFirst).not.toHaveBeenCalled();
   });
 
   it.each([null, { state: "NEEDS_ACTION" as const }, { state: "WAITING_INPUT" as const, missingFiles: [randomUUID()] }])(
@@ -186,7 +185,6 @@ describe("metered ordinary form suggestions", () => {
         .resolves.toEqual({ state: "UNAVAILABLE" });
       expect(t.readLocalFirstExecution).toHaveBeenCalledTimes(2);
       expect(t.readLocalFirstExecution.mock.calls[1]).toEqual(t.readLocalFirstExecution.mock.calls[0]);
-      expect(t.localFirstFormCapability).not.toHaveBeenCalled();
       expect(t.startLocalFirst).not.toHaveBeenCalled();
       expect(t.uploadLocalFirst).not.toHaveBeenCalled();
     },
@@ -296,9 +294,9 @@ describe("metered ordinary form suggestions", () => {
   it("a superseded draft stops before creating intake or sending bytes", async () => {
     const { input, t } = fixture("P3");
     let stale = false;
-    t.localFirstFormCapability.mockImplementation(async () => {
+    t.readLocalFirstExecution.mockImplementationOnce(async () => {
       stale = true;
-      return { available: true };
+      return null;
     });
     await expect(readMeteredFormAdvice(context, input, { title: "Original" }, t, () => {
       if (stale) throw Error("DRAFT_CHANGED");

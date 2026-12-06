@@ -54,8 +54,8 @@ vi.mock("@/components/SheetHeader", () => ({
   },
 }));
 vi.mock("@/ui/controls", () => ({
-  UiButton: ({ label, onPress }: { label: string; onPress(): void }) => {
-    runtime.buttons.set(label, onPress);
+  UiButton: ({ label, onPress, disabled }: { label: string; onPress(): void; disabled?: boolean }) => {
+    if (!disabled) runtime.buttons.set(label, onPress);
     return null;
   },
   UiText: ({ children }: { children: ReactNode }) =>
@@ -81,7 +81,7 @@ it("keeps separate drafts mounted, skips invalid drafts and retries only failed 
     .mockRejectedValueOnce(new Error("temporary failure"))
     .mockResolvedValueOnce("item-two");
   const invalid = vi.fn(async () => "should-never-save");
-  const renderDraft = ({ draftSlot }: { draftSlot?: ManualDraftSlot }) => {
+  const renderDraft = ({ draftSlot, draftFooter }: { draftSlot?: ManualDraftSlot; draftFooter?: ReactNode }) => {
     const slot = draftSlot!;
     if (!slots.has(slot)) {
       const index = slots.size;
@@ -89,7 +89,7 @@ it("keeps separate drafts mounted, skips invalid drafts and retries only failed 
       slot.register({ save: [first, second, invalid][index], dirty: () => false });
       slot.report(index < 2);
     }
-    return null;
+    return draftFooter;
   };
   const render = () => {
     runtime.stateIndex = 0;
@@ -112,7 +112,11 @@ it("keeps separate drafts mounted, skips invalid drafts and retries only failed 
   };
 
   render();
+  expect(runtime.buttons.has("tripCreate.addDraft")).toBe(false);
+  render();
   runtime.buttons.get("tripCreate.addDraft")!();
+  render();
+  expect(runtime.buttons.has("tripCreate.addDraft")).toBe(false);
   render();
   runtime.buttons.get("tripCreate.addDraft")!();
   render();

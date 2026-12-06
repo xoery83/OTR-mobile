@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorContext, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { AiAdditionalDrafts } from "./AiAdditionalDrafts";
@@ -172,6 +173,7 @@ export function P3StayEditor({
   embedded = false,
   registerDismissHandler,
   draftSlot,
+  draftFooter,
   itemId,
   initialDate,
   tripStartDate,
@@ -188,6 +190,7 @@ export function P3StayEditor({
   tripId: string;
   embedded?: boolean;
   draftSlot?: ManualDraftSlot;
+  draftFooter?: ReactNode;
   registerDismissHandler?: (handler: () => void) => () => void;
   itemId?: string;
   initialDate?: string | null;
@@ -891,6 +894,7 @@ export function P3StayEditor({
                 </View>
               </>
             ) : null}
+            {draftFooter}
           </FormScroll>
         </KeyboardAvoidingView>
       </SafeAreaProvider>

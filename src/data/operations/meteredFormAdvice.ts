@@ -57,7 +57,7 @@ const fields = {
 } satisfies Record<FormRequest["family"], Record<string, string[]>>;
 
 type V3Transport = Pick<ReturnType<typeof createUniversalImportTransport>,
-  "localFirstFormCapability" | "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
+  "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
 
 export async function readMeteredFormAdvice(
   context: AccountRequestContext,
@@ -103,9 +103,7 @@ export async function readMeteredFormAdvice(
     return { state: status.state } as const;
   if (status?.state !== "REVIEW_READY") {
     if (options.readOnly) return { state: "UNAVAILABLE" } as const;
-    const capability = await transport.localFirstFormCapability(context, analysis, form);
-    assertCurrent();
-    if (!capability.available) return { state: "UNAVAILABLE" } as const;
+    // Manifest creation and file intake each authorize the bound form before accepting data.
     let stageFailure: ApiClientError | undefined;
     try {
       const { missingFiles } = status?.state === "WAITING_INPUT"
@@ -126,6 +124,9 @@ export async function readMeteredFormAdvice(
       }
     } catch (error) {
       assertCurrent();
+      if (error instanceof ApiClientError && error.kind === "http" &&
+          error.status === 403 && error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE")
+        return { state: "UNAVAILABLE" } as const;
       if (!(error instanceof ApiClientError) ||
           (error.kind === "http" && (error.status ?? 0) < 500))
         throw error;
@@ -167,7 +168,8 @@ export async function readMeteredFormAdvice(
     if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
       return { state: status.state } as const;
     if (status?.state !== "REVIEW_READY") {
-      if (stageFailure) throw stageFailure;
+      if (stageFailure && !(stageFailure.status === 503 &&
+          stageFailure.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE")) throw stageFailure;
       return { state: "UNAVAILABLE" } as const;
     }
   }

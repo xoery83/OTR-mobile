@@ -2,7 +2,8 @@ import type { FormScanSource } from "./formScanSourceHandoff";
 import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Clipboard, Linking, StyleSheet, View } from "react-native";
+import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -29,7 +30,7 @@ import {
 } from "./aiFormPopulation";
 
 export const aiFormEnabled = isDevSyncTransport();
-const flightImportSources = [
+const bookingImportSources = [
   ["camera", "ui.camera", "camera"],
   ["photos", "capture.composer.photos", "photo"],
   ["files", "ui.files", "doc.badge.arrow.up"],
@@ -123,14 +124,13 @@ function AiFormDraftAction<T extends object>({
 }: AiFormActionProps<T>) {
   useUiLocale();
   const colors = useUiTheme();
-  const styles = useThemedStyles(createFlightImportStyles);
+  const styles = useThemedStyles(createBookingImportStyles);
   const [formId] = useState(createUuid);
   const [text, setText] = useState("");
   const [original, setOriginal] = useState<ManualFormOriginal>();
   const [page, setPage] = useState("");
   const [activity, setActivity] = useState<"ANALYZE" | "PICK" | "PREVIEW" | "PASTE">();
-  const visible = useRef(presenting);
-  useLayoutEffect(() => { visible.current = presenting; }, [presenting]);
+
   const working = activity !== undefined;
   const [failure, setFailure] = useState<number>();
   const [advice, setAdvice] = useState<AiAdvice>();
@@ -139,6 +139,23 @@ function AiFormDraftAction<T extends object>({
   const [checkingStatus, setCheckingStatus] = useState(false);
   const adviceDraft = useRef<T | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
+  const bookingSheet = family !== "P2" && !flight;
+  const structured = dedicatedFlightImport || bookingSheet;
+  const isVisible = presenting && (!bookingSheet || expanded);
+  const visible = useRef(isVisible);
+  useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
+  const closeBooking = () => {
+    visible.current = false;
+    Keyboard.dismiss();
+    setExpanded(false);
+  };
+  const finishBooking = () => {
+    setAdvice(undefined);
+    setText("");
+    setOriginal(undefined);
+    setPage("");
+    closeBooking();
+  };
   const [choice, setChoice] = useState<number>();
   const [used, setUsed] = useState(false);
   const [undo, setUndo] = useState<{ expected: T; previous: Partial<T> }>();
@@ -205,6 +222,8 @@ function AiFormDraftAction<T extends object>({
     const after = fields();
     if (after && plan.conflicts.length)
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
+    else if (bookingSheet && visible.current && filled !== snapshot && Object.keys(plan.blank).length)
+      finishBooking();
   };
   const analyze = async () => {
     const retained = retainedAnalysis.current;
@@ -282,7 +301,7 @@ function AiFormDraftAction<T extends object>({
         return;
       }
       if (
-        (!dedicatedFlightImport || visible.current) &&
+        (!structured || visible.current) &&
         (response.objects.length === 1 ||
           (!flight && binding.mode === "CREATE" && additional && response.objects.length > 1))
       )
@@ -327,7 +346,7 @@ function AiFormDraftAction<T extends object>({
     setActivity("PICK");
     try {
       const { pickAiFormOriginal } = await import("@/native/aiFormMaterial");
-      const file = dedicatedFlightImport
+      const file = structured
         ? await pickAiFormOriginal(source, () => current() && visible.current)
         : await pickAiFormOriginal();
       if (file && current())
@@ -364,7 +383,7 @@ function AiFormDraftAction<T extends object>({
       trigger: "USER_CLICK",
       ...flight,
     }).success;
-  if (!flight && !expanded && !dedicatedFlightImport)
+  if (!flight && !expanded && !structured)
     return (
       <UiButton
         label={t("aiForm.open")}
@@ -373,19 +392,32 @@ function AiFormDraftAction<T extends object>({
         onPress={() => setExpanded(true)}
       />
     );
-  return (
-    <View style={dedicatedFlightImport ? styles.content : undefined}>
+  const undoAction = undo ? (
+    <UiButton
+      label={t("aiForm.undo")}
+      variant="text"
+      disabled={disabled}
+      onPress={() => {
+        if (current() && fields() === undo.expected) apply(undo.previous);
+        else setFailure(409);
+        setUndo(undefined);
+        setPending(undefined);
+      }}
+    />
+  ) : null;
+  const content = (
+    <View style={structured ? styles.content : undefined}>
       {!flight && (
         <>
-          {dedicatedFlightImport ? (
+          {structured ? (
             <>
               <View style={styles.intro}>
                 <UiText accessibilityRole="header" style={styles.heading}>{t("manualFlight.bookingTitle")}</UiText>
-                <UiText style={styles.meta}>{t("manualFlight.bookingHelp")}</UiText>
+                <UiText style={styles.meta}>{t(bookingSheet ? "aiForm.bookingHelp" : "manualFlight.bookingHelp")}</UiText>
               </View>
               <UiSection>
                 <View style={styles.sourceRow}>
-                  {flightImportSources.map(([source, label, icon]) => (
+                  {bookingImportSources.map(([source, label, icon]) => (
                     <View key={source} style={styles.source}>
                       <UiButton variant="secondary" size="large" label={t(label)}
                         icon={<View style={styles.sourceIcon}><AppIcon name={icon} color={colors.accent} /></View>}
@@ -394,7 +426,7 @@ function AiFormDraftAction<T extends object>({
                     </View>
                   ))}
                 </View>
-                <UiText style={[styles.meta, styles.center]}>{t("manualFlight.attachBooking")}</UiText>
+                <UiText style={[styles.meta, styles.center]}>{t(bookingSheet ? "aiForm.attachBooking" : "manualFlight.attachBooking")}</UiText>
               </UiSection>
               <View style={styles.alternative}>
                 <View style={styles.rule} />
@@ -425,13 +457,13 @@ function AiFormDraftAction<T extends object>({
           )}
           {original && (
             <>
-              {dedicatedFlightImport ? (
+              {structured ? (
                 <UiFormRow variant="action" compact label={original.title} value={t("manualFlight.previewMaterial")} onPress={() => void preview()} disabled={working} />
               ) : <UiText>{original.title}</UiText>}
               <UiButton
                 variant="text"
                 label={t("aiForm.removeFile")}
-                disabled={disabled || working || (dedicatedFlightImport && checkingStatus)}
+                disabled={disabled || working || (structured && checkingStatus)}
                 onPress={() => editInput(() => setOriginal(undefined))}
               />
             </>
@@ -443,29 +475,29 @@ function AiFormDraftAction<T extends object>({
               accessibilityLabel={t("aiForm.pdfPage")}
               keyboardType="numbers-and-punctuation"
               maxLength={35}
-              editable={!disabled && !working && !(dedicatedFlightImport && checkingStatus)}
+              editable={!disabled && !working && !(structured && checkingStatus)}
               onChangeText={(value) => editInput(() => setPage(value))}
             />
           )}
         </>
       )}
-      {!dedicatedFlightImport || !advice?.objects.length ? <UiButton
-        variant={dedicatedFlightImport ? "primary" : "secondary"}
-        size={dedicatedFlightImport ? "compact" : "regular"}
-        icon={dedicatedFlightImport ? <AppIcon name="sparkles" color={colors.onAccent} size={17} /> : undefined}
+      {!structured || !advice?.objects.length ? <UiButton
+        variant={structured ? "primary" : "secondary"}
+        size={structured ? "compact" : "regular"}
+        icon={structured ? <AppIcon name="sparkles" color={colors.onAccent} size={17} /> : undefined}
         label={t(
           working ? "aiForm.working" : flight ? "aiForm.searchFlight"
-            : checkingStatus ? "capture.ai.check" : dedicatedFlightImport ? "manualFlight.extract" : "aiForm.analyze",
+            : checkingStatus ? "capture.ai.check" : structured ? (bookingSheet ? "aiForm.extractDetails" : "manualFlight.extract") : "aiForm.analyze",
         )}
         disabled={
           disabled || working || !flightValid || (!flight && !original && !text.trim())
         }
         onPress={() => void analyze()}
       /> : null}
-      {dedicatedFlightImport && !advice?.objects.length ? (
+      {structured && !advice?.objects.length ? (
         <UiText style={[styles.meta, styles.center]}>{t("manualFlight.reviewBeforeSaving")}</UiText>
       ) : null}
-      {activity === "ANALYZE" && (
+      {!bookingSheet && activity === "ANALYZE" && (
         <UiButton
           variant="text"
           label={t("common.cancel")}
@@ -489,9 +521,9 @@ function AiFormDraftAction<T extends object>({
               ? "aiForm.stale"
               : failure === 422
                 ? "aiForm.materialError"
-                : failure === 403 && dedicatedFlightImport
+                : failure === 403 && structured
                   ? "manualFlight.cameraPermission"
-                  : failure === 404 && dedicatedFlightImport
+                  : failure === 404 && structured
                     ? "manualFlight.previewUnavailable"
                     : "aiForm.failed",
           )}
@@ -565,19 +597,7 @@ function AiFormDraftAction<T extends object>({
       {references.map((value, index) => (
         <UiText key={index}>{value}</UiText>
       ))}
-      {undo && (
-        <UiButton
-          label={t("aiForm.undo")}
-          variant="text"
-          disabled={disabled}
-          onPress={() => {
-            if (current() && fields() === undo.expected) apply(undo.previous);
-            else setFailure(409);
-            setUndo(undefined);
-            setPending(undefined);
-          }}
-        />
-      )}
+      {!bookingSheet && undoAction}
       {pending && (
         <>
           <UiText>{t("aiForm.conflicts")}</UiText>
@@ -599,6 +619,7 @@ function AiFormDraftAction<T extends object>({
                       ...undo?.previous,
                     },
                   });
+                if (bookingSheet) finishBooking();
               } else setFailure(409);
               setPending(undefined);
             }}
@@ -606,15 +627,46 @@ function AiFormDraftAction<T extends object>({
           <UiButton
             variant="text"
             label={t("aiForm.keep")}
-            onPress={() => setPending(undefined)}
+            onPress={() => {
+              setPending(undefined);
+              if (bookingSheet) finishBooking();
+            }}
           />
         </>
       )}
     </View>
   );
+  if (!bookingSheet) return content;
+  return (
+    <>
+      <UiButton
+        label={t("aiForm.open")}
+        variant="secondary"
+        disabled={disabled}
+        onPress={() => {
+          Keyboard.dismiss();
+          setExpanded(true);
+        }}
+      />
+      {undoAction}
+      {!expanded && failure === 409 && !advice && (
+        <UiText accessibilityRole="alert">{t("aiForm.stale")}</UiText>
+      )}
+      {isVisible && (
+        <SheetActionOverlay
+          title={t("aiForm.importBooking")}
+          closeOnLeft
+          busy={false}
+          onClose={closeBooking}
+        >
+          {content}
+        </SheetActionOverlay>
+      )}
+    </>
+  );
 }
 
-const createFlightImportStyles = (colors: UiColors) => StyleSheet.create({
+const createBookingImportStyles = (colors: UiColors) => StyleSheet.create({
   content: { gap: visual.space.card },
   intro: { gap: visual.space.heading },
   heading: { ...visual.type.section, color: colors.textPrimary },

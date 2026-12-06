@@ -32,6 +32,10 @@ original scope revisions, permissions, function identities and metering.
 | NZ401 after the Flight fix | 4,961 / unreported / 341 | Reference only, zero suggested fields and no automatic changes because date coverage was insufficient. Search plus extraction US$0.002647500. |
 | QF144 after the Flight fix | 5,819 / unreported / 680 | `stop`, valid JSON, eight suggestions, about 8.6 seconds from click to extraction terminal readback. Search plus extraction US$0.003311700. |
 | NZ412 pasted booking text | 1,138 / unreported / 286 | `stop`, valid JSON, about 8.2 seconds from click to terminal readback. US$0.000421176. |
+| Stay pasted booking text | 1,143 / unreported / 278 | Successful terminal completion, about 3.3 seconds from dispatch. US$0.000413076. |
+| Rental pasted booking text | 1,142 / unreported / 296 | Successful terminal completion, about 4.1 seconds from dispatch. US$0.000434376. |
+| QA919 Transport booking text | 1,150 / unreported / 294 | Successful terminal completion, about 3.2 seconds from dispatch and 7.3 seconds from click to result read. US$0.000434376. |
+| QA919 Stay reservation image | 1,523 / unreported / 318 | `stop` and valid JSON, about 4.0 seconds from dispatch and 8.1 seconds to provider terminal. US$0.000537444. Eight P3 facts carried TEXT evidence for an IMAGE source. The projector rejected those citations and the manual draft remained unchanged. Explicit Check processing status recovered the original result with one billed provider call. |
 | Historical Universal Import, five synthetic sources | 1,858 / unreported / 413 | One original provider call and five verified saves. US$0.000676680. Historical grant 5 and older build, so current mixed/PDF latency and output headroom require a fresh run. |
 
 Both current P2 successes used an ordinary simulator account and the same
@@ -40,8 +44,30 @@ confirmation and reopened from Day after process replacement. QF144 item
 `24e99d18-4bb0-451a-aa91-5755ea22bda4` and NZ412 item
 `5c5b77ff-6345-4617-826f-5b3fbb2f798e` each had the original
 `CREATE_SPARSE_FLIGHT` and `SET_AUTHORED_FLIGHT_DETAILS` receipts APPLIED.
-The earlier unconfirmed Form Assist attempt was preserved. Current live
-P3, P4, P5, ticket/photo and complex document cases remain open. The output caps
+The ordinary simulator also filled dates and times from text for the Stay and
+Rental forms and saved each with a single APPLIED CREATE_ITEM receipt. Independent
+DEV readback confirmed Stay `f0014489-4d65-4dce-ba8a-bce6f95e2294` and Rental
+`baaf9b56-631f-4ae4-ae4d-56ad0c92e9df`. The Rental route took about eight
+seconds from the first Sydney request to the result read. The recorded click
+preceded the first server request by 50 seconds. Its cause is unverified.
+
+PR #330 removes the separate Form Assist capability read before intake. That
+read took 765 ms on the recorded Flight text sample and 597 ms on Rental.
+Server authorization remains on both manifest and file intake. The same
+change moves Add another below the active Stay, Rental or Transport form and
+opens the shared booking import UI above the same draft. QA919 used the exact
+Native source from `dd05dd6b`. Stay selected and attached a synthetic Photo.
+Rental selected and attached a synthetic PDF through Files. In Transport, the
+ordinary account submitted text once. The sheet closed and returned the same
+editable draft with the name, departure location and both times filled. The
+departure date was corrected manually and the destination remained empty.
+Add another created an empty second draft and preserved the first. Independent
+DEV readback confirmed Transport `480bf4a0-f5fc-4e5d-9801-f4ed931b28a8`,
+revision 1, with original APPLIED CREATE_ITEM `8a48ab4c-ff26-4608-9fd8-a29e22237597`.
+The live request sequence had no standalone capability request. An App process replacement reopened the saved Transport on 7 December.
+
+The earlier unconfirmed Form Assist attempt was preserved. Photo and PDF picker
+checks above cover local attachment intake. The live Stay photo exercised fail-closed evidence handling. Positive photo autofill, Provider PDF extraction, complex Universal Import extraction and physical Camera remain open. The output caps
 are recorded as configured. The current simple P2 runs do not establish the
 right cap for the full Universal mixed-document envelope.
 

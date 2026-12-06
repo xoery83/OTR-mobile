@@ -47,8 +47,15 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   Clipboard: { getString: runtime.clipboardGet },
+  Keyboard: { dismiss() {} },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+}));
+vi.mock("@/components/SheetActionOverlay", () => ({
+  SheetActionOverlay: ({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) => {
+    runtime.actions.set("Close booking sheet", onClose);
+    return createElement("section", null, createElement("h1", null, title), children);
+  },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/ui/theme", () => ({
@@ -155,7 +162,7 @@ const fixture = (
   if (!flight && !dedicatedFlightImport) {
     press("Fill from booking details");
     render();
-    runtime.inputs.get("Paste booking details")!("Synthetic booking");
+    runtime.inputs.get("Booking information")!("Synthetic booking");
     render();
   }
   return {
@@ -182,7 +189,7 @@ it("starts only on click, fills blanks and presents one conflict decision with u
   const editor = fixture();
   expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
   runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Scanned stay", "Other stay"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
   await settle();
   expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({
@@ -207,7 +214,7 @@ it("starts only on click, fills blanks and presents one conflict decision with u
 it("lets Edit choose the target's suggestion before retaining other objects separately", async () => {
   const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 });
   runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Other stay", "Existing stay"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   editor.render();
@@ -231,7 +238,7 @@ it("keeps an edited train's route unchanged until the ferry suggestion is accept
       fields: { transportType: "FERRY", departureLocation: "Wellington" },
     }] },
   });
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({ family: "P5" });
   expect(editor.fields()).toEqual(existing);
@@ -243,10 +250,10 @@ it("keeps an edited train's route unchanged until the ferry suggestion is accept
   expect(editor.fields()).toEqual(existing);
 });
 
-it("keeps the draft unchanged when an empty or cancelled request returns", async () => {
+it("keeps the draft unchanged after an empty result or while the booking sheet is closed", async () => {
   const editor = fixture();
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready());
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(editor.render()).toContain("No matching items");
   expect(editor.applied).not.toHaveBeenCalled();
@@ -258,14 +265,30 @@ it("keeps the draft unchanged when an empty or cancelled request returns", async
         resolve = done;
       }),
   );
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   editor.render();
-  press("Cancel");
+  press("Close booking sheet");
+  expect(editor.render()).not.toContain("Import booking details");
   resolve(ready("Late"));
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.additional).not.toHaveBeenCalled();
+  press("Fill from booking details");
+  expect(editor.render()).toContain("Late");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2);
+});
+
+it("fills the already open form and closes the booking sheet after successful extraction", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" });
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("Scanned stay"));
+  expect(editor.render()).toContain("Import booking details");
+  press("Extract booking details");
+  await vi.waitFor(() => expect(editor.fields()).toEqual({ title: "Scanned stay", location: "Harbour" }));
+  const manualForm = editor.render();
+  expect(manualForm).not.toContain("Import booking details");
+  expect(manualForm).toContain("Undo filled values");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
 });
 
 it("keeps multiple Flight Search matches as references after a single click", async () => {
@@ -291,7 +314,7 @@ it("keeps multiple Flight Search matches as references after a single click", as
 it("keeps the manual draft and leaves the next check explicit for an unconfirmed analysis", async () => {
   const editor = fixture();
   runtime.requestMeteredFormAdvice.mockResolvedValue({ state: "OUTCOME_UNKNOWN" });
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(editor.render()).toContain("The result is unconfirmed"));
   expect(editor.fields()).toEqual({ title: "My stay", location: "" });
   expect(editor.applied).not.toHaveBeenCalled();
@@ -300,7 +323,7 @@ it("keeps the manual draft and leaves the next check explicit for an unconfirmed
   const [, original, draft] = runtime.requestMeteredFormAdvice.mock.calls[0];
   editor.editTitle("Manually revised");
   editor.render();
-  expect(runtime.actions.has("Analyze with AI")).toBe(false);
+  expect(runtime.actions.has("Extract booking details")).toBe(false);
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce({ state: "UNAVAILABLE" });
   press("Check processing status");
   await vi.waitFor(() => expect(editor.render()).toContain("Suggestions are unavailable"));
@@ -321,7 +344,7 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   const editor = fixture({ mode: "EDIT", targetItemId: "first", targetRevision: 1 });
   let resolve!: (result: ReturnType<typeof ready>) => void;
   runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
   const originalSignal: AbortSignal = runtime.requestMeteredFormAdvice.mock.calls[0][3];
   editor.switchTarget({ mode: "EDIT", targetItemId: "second", targetRevision: 1 });
@@ -333,11 +356,11 @@ it("aborts an old analysis when the editor changes target and lets the new edito
 
   press("Fill from booking details");
   editor.render();
-  expect(runtime.actions.has("Analyze with AI")).toBe(false);
-  runtime.inputs.get("Paste booking details")!("New booking material");
+  expect(runtime.actions.has("Extract booking details")).toBe(false);
+  runtime.inputs.get("Booking information")!("New booking material");
   editor.render();
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("New suggestion"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2));
   expect(runtime.requestMeteredFormAdvice.mock.calls[1][1]).toMatchObject({
     binding: { mode: "EDIT", targetItemId: "second", targetRevision: 1 },
