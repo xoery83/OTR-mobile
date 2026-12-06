@@ -467,9 +467,13 @@ function AcceptedDayFeed({
       services[event.id] ?? [],
       projection.version === 2 ? projection.flightFacts[event.id] : undefined,
     );
-    const airport = flight && mode === "F" && (context === "TODAY" || context === "FUTURE")
-      ? flightAirportTargets(flight)
-      : null;
+    const airportRole = row.item.roles.includes("DESTINATION") && !row.item.roles.includes("ORIGIN")
+      ? "DESTINATION"
+      : "ORIGIN";
+    const airport =
+      flight && mode === "F" && (context === "TODAY" || context === "FUTURE")
+        ? flightAirportTargets(flight, airportRole)
+        : null;
     const fallback = !flight ? (
       <P1Row
         event={event}

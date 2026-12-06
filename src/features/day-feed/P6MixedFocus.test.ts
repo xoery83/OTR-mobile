@@ -102,6 +102,7 @@ vi.mock("./useMinuteClock", () => ({
 vi.mock("./flexibleSnapshot", () => ({
   useFlexibleSnapshot: () => ({ snapshot: null }),
 }));
+vi.mock("./BookingReadUi", () => ({ BookingGlyph: () => null }));
 vi.mock("./FlexibleBlockRow", () => ({ FlexibleBlockRow: () => null }));
 vi.mock("./P1Row", () => ({
   P1Row: (p: any) => {

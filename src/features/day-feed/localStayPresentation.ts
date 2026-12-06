@@ -114,9 +114,13 @@ export function localStayMapTargets(item: LocalManualRead["items"][number]) {
     Number.isFinite(place.longitude) &&
     Math.abs(place.latitude) <= 90 &&
     Math.abs(place.longitude) <= 180;
-  const precise = qualified ? `${place!.latitude},${place!.longitude}` : place?.acceptedAddress?.trim();
+  const coordinates = qualified ? `${place!.latitude},${place!.longitude}` : null;
+  const address = place?.acceptedAddress?.trim();
+  const destination = coordinates ?? (address ? encodeURIComponent(address) : null);
   return {
-    map: `https://maps.apple.com/?q=${encodeURIComponent(query)}`,
-    navigate: precise ? `https://maps.apple.com/?daddr=${encodeURIComponent(precise)}` : null,
+    map: coordinates
+      ? `https://maps.apple.com/?ll=${coordinates}`
+      : `https://maps.apple.com/?q=${encodeURIComponent(query)}`,
+    navigate: destination ? `https://maps.apple.com/?daddr=${destination}` : null,
   };
 }
