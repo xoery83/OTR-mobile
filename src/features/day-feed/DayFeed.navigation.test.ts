@@ -792,3 +792,16 @@ it("places pending civil rows in the accepted day band rather than after qualifi
   );
   expect(keys.filter((key: string) => key.startsWith("day:"))).toHaveLength(1);
 });
+
+it("uses the visible day context for an accepted floating row without qualifying its time", () => {
+  const query = itemsForLocalDate(fixture.day, syntheticDate, "UTC");
+  const onContext = vi.fn(() => "TODAY");
+  render({
+    query: () => ({ ...query, zone: null }),
+    presentation: { contextForDate: onContext },
+  });
+  const row = state.nodes.find((node) => node.event?.id === fixture.before.id);
+  expect(row.context).toBe("TODAY");
+  expect(row.withinMarker).toBeUndefined();
+  expect(onContext).toHaveBeenCalledWith(syntheticDate);
+});

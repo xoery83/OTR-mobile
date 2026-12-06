@@ -271,11 +271,11 @@ export function ScheduledTransportContent({
   const mode = transportMode(facts.subtype);
   const offset = transportDayOffset(facts.origin.date, facts.destination.date);
   const current = arrival ? facts.destination : facts.origin;
-  const departureMap =
+  const focusMap =
     context !== "TODAY" && context !== "FUTURE"
       ? null
-      : (transportMapUrl(facts.origin, context === "TODAY") ??
-        transportMapUrl(facts.origin, false));
+      : (transportMapUrl(current, context === "TODAY") ??
+        transportMapUrl(current, false));
   const boarding = facts.boarding;
   const boardingParts = [
     boarding?.platform ? t("p5.platform", { value: boarding.platform }) : null,
@@ -726,14 +726,14 @@ export function ScheduledTransportContent({
             {focused ? (
               <View style={styles.actions}>
                 <BookingGlyph kind="detail" onPress={() => onDepth("I")} />
-                {departureMap ? (
+                {focusMap ? (
                   <BookingGlyph
                     kind={
-                      context === "TODAY" && transportMapUrl(facts.origin, true)
+                      context === "TODAY" && transportMapUrl(current, true)
                         ? "navigate"
                         : "map"
                     }
-                    onPress={() => openMap(departureMap)}
+                    onPress={() => openMap(focusMap)}
                   />
                 ) : null}
                 {context !== "PAST" && facts.onCall ? (

@@ -39,6 +39,7 @@ export function createCoreP1Renderer(
     facts[item.itemId] = {
       itemId: item.itemId,
       semanticRevision: event.semantic_revision,
+      place: item.place,
       ...(typeof item.description === "string" ? { note: item.description } : {}),
       ...(participation ? { participation } : {}),
       documentIds: item.documentSummaries

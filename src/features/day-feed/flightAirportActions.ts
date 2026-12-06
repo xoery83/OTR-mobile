@@ -30,12 +30,16 @@ export function flightAirportContext(flight: Flight, instant: string): BookingCo
       ? "FUTURE"
       : "PAST";
 }
-export function flightAirportTargets(flight: Flight) {
+export function flightAirportTargets(
+  flight: Flight,
+  role: "ORIGIN" | "DESTINATION" = "ORIGIN",
+) {
   const airport =
     "authored" in flight
-      ? { name: flight.authored.originName, code: flight.authored.originCode }
-      : flight.supplemental.endpoints.ORIGIN;
-  // Search the actual departure airport; never synthesize coordinates or navigation identity.
+      ? role === "ORIGIN"
+        ? { name: flight.authored.originName, code: flight.authored.originCode }
+        : { name: flight.authored.destinationName, code: flight.authored.destinationCode }
+      : flight.supplemental.endpoints[role];
   if (!airport.name?.trim()) return null;
   const query = encodeURIComponent(
     [airport.name.trim(), airport.code].filter(Boolean).join(" "),

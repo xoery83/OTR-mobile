@@ -1,3 +1,4 @@
+import type { CorePlaceView } from "@/domain/trip/tripCoreV2Day";
 import {
   acceptedBoundaryAnchor,
   validateCalendarDate,
@@ -16,6 +17,7 @@ export type P1ReadFacts = Readonly<{
   documentIds?: readonly string[];
   expenseIds?: readonly string[];
   navigationQualified?: boolean;
+  place?: CorePlaceView;
   pending?: boolean;
 }>;
 export type P1ReadActions = Partial<

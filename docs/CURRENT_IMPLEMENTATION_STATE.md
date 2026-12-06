@@ -4,6 +4,8 @@
 
 - **Day rows.** P1–P6 compact rows share the same leading clock rail and title column. A single same-day Flight or Train row uses its departure clock for floating-time ordering. Qualified instant order, Base and NOW retain their existing projections.
 
+- **Day Focus maps.** Floating Day cards use the same Today and Future presentation as the day heading. Focus offers directions for a precise target or opens Maps for an address or place search. The display context does not qualify an itinerary clock.
+
 ## Booking import presentation · 7 December 2026 NZDT
 
 - **Simplification.** P3–P5 use the Flight import action row and open as a child of the existing itinerary Sheet. Native scroll owns the keyboard insets. The original editor remains responsible for intake, advice, undo and Save. Independently presented forms use the shared Sheet host with editor controls.

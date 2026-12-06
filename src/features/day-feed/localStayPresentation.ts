@@ -103,7 +103,8 @@ export function localStayMoveItem(item: LocalManualRead["items"][number], role: 
 export function localStayMapTargets(item: LocalManualRead["items"][number]) {
   const stay = localStayPresentation(item);
   if (!stay) return null;
-  const query = stay.address ?? stay.placeName ?? stay.title;
+  const query = stay.address?.trim() || stay.placeName?.trim() || stay.title.trim();
+  if (!query) return null;
   const place = item.place;
   const qualified =
     place?.qualification === "QUALIFIED" &&
@@ -113,10 +114,13 @@ export function localStayMapTargets(item: LocalManualRead["items"][number]) {
     Number.isFinite(place.longitude) &&
     Math.abs(place.latitude) <= 90 &&
     Math.abs(place.longitude) <= 180;
+  const coordinates = qualified ? `${place!.latitude},${place!.longitude}` : null;
+  const address = place?.acceptedAddress?.trim();
+  const destination = coordinates ?? (address ? encodeURIComponent(address) : null);
   return {
-    map: `https://maps.apple.com/?q=${encodeURIComponent(query)}`,
-    navigate: qualified
-      ? `https://maps.apple.com/?daddr=${place!.latitude},${place!.longitude}`
-      : null,
+    map: coordinates
+      ? `https://maps.apple.com/?ll=${coordinates}`
+      : `https://maps.apple.com/?q=${encodeURIComponent(query)}`,
+    navigate: destination ? `https://maps.apple.com/?daddr=${destination}` : null,
   };
 }

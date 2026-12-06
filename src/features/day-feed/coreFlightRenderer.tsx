@@ -66,7 +66,10 @@ export function createCoreFlightRenderer(
           pending: facts.pending,
           withinMarker,
         });
-      const targets = flightAirportTargets(facts.flight);
+      const airportRole = row.item.roles.includes("DESTINATION") && !row.item.roles.includes("ORIGIN")
+        ? "DESTINATION"
+        : "ORIGIN";
+      const targets = flightAirportTargets(facts.flight, airportRole);
       return createElement(FlightLegRow, {
         leg: {
           id: row.item.event.id,

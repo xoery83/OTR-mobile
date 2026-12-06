@@ -20,6 +20,8 @@ it("opens the actual departure airport without fabricating coordinates or a dest
     "daddr=Auckland International Airport AKL",
   );
   expect(flightAirportTargets({ authored: { ...authored, originName: "" } })).toBeNull();
+  expect(decodeURIComponent(flightAirportTargets({ authored }, "DESTINATION")!.navigate))
+    .toContain("daddr=Nelson Airport");
 });
 it("uses the departure airport civil date for Today/Future/Past actions", () => {
   const flight = {

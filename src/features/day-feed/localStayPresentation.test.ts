@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { localStayMoveItem, localStayPresentation } from "./localStayPresentation";
+import { localStayMapTargets, localStayMoveItem, localStayPresentation } from "./localStayPresentation";
 const item = {
   itemId: "stay",
   family: "P3",
@@ -72,4 +72,21 @@ it("shows an address once while retaining a distinct place name", () => {
   expect(
     localStayPresentation({ ...item, place: { ...place, authoredLabel: "The Grand" } }),
   ).toMatchObject({ placeName: "The Grand", address: "90 Federal St" });
+});
+
+it("routes to a known address without coordinates and uses keyword search for authored-only places", () => {
+  expect(localStayMapTargets({
+    ...item,
+    place: { qualification: "TEXT_ONLY", acceptedAddress: "90 Federal St, Auckland" },
+  })).toEqual({
+    map: "https://maps.apple.com/?q=90%20Federal%20St%2C%20Auckland",
+    navigate: "https://maps.apple.com/?daddr=90%20Federal%20St%2C%20Auckland",
+  });
+  expect(localStayMapTargets({
+    ...item,
+    place: { qualification: "TEXT_ONLY", authoredLabel: "SKYCITY Casino" },
+  })).toEqual({
+    map: "https://maps.apple.com/?q=SKYCITY%20Casino",
+    navigate: null,
+  });
 });

@@ -68,6 +68,7 @@ export function localP1Presentation(item: Item, occurrence: "START" | "END" = "S
   const facts: P1ReadFacts = {
     itemId: item.itemId,
     semanticRevision: display.semantic_revision,
+    place: item.place,
     pending: item.localState === "PENDING",
     participation,
     ...(typeof item.description === "string" ? { note: item.description } : {}),
