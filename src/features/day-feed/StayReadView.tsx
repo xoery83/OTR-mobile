@@ -1,5 +1,5 @@
 import { PendingSyncDot } from "./PendingSyncDot";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -51,6 +51,7 @@ export function StayReadRow({
   onOpen,
   onInsert,
   onMove,
+  prepareMove,
   renderTime,
   hideDivider,
 }: {
@@ -62,6 +63,7 @@ export function StayReadRow({
   onOpen(): void;
   onInsert?(side: "BEFORE" | "AFTER"): void;
   onMove?(event: GestureResponderEvent): void;
+  prepareMove?(event: GestureResponderEvent, onPickup: () => void): void;
   renderTime?(time: string, content: ReactNode): ReactNode;
   hideDivider?: boolean;
 }) {
@@ -70,6 +72,7 @@ export function StayReadRow({
     c = useUiTheme();
   const { fontScale } = useWindowDimensions();
   const railWidth = 54 * Math.max(1, fontScale);
+  const pickedUp = useRef(false);
   const time =
     role === "CHECKIN"
       ? stay.checkinTime
@@ -100,7 +103,11 @@ export function StayReadRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={stay.title}
-          onPress={onFocus}
+          onPressIn={(event) => {
+            pickedUp.current = false;
+            prepareMove?.(event, () => { pickedUp.current = true; });
+          }}
+          onPress={() => { if (!pickedUp.current) onFocus(); }}
           onLongPress={role !== "BASE" ? onMove : undefined}
           delayLongPress={450}
           style={s.main}

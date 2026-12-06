@@ -2,7 +2,12 @@ import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCa
 import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { useRef, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { type DayEvent } from "@/domain/trip/dayReadModel";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetHeader } from "@/components/SheetHeader";
@@ -57,8 +62,11 @@ export type P1RowDisplay = Pick<
   };
 };
 
+type MovePoint = { x: number; y: number };
+export type PrepareDayMove = (id: string, point: MovePoint, onPickup?: () => void) => void;
 export type P1MoveInteraction = {
   canMove(id: string): boolean;
+  prepare?: PrepareDayMove;
   start(id: string, point: { x: number; y: number }): void;
   wrapRow(key: string, date: string, content: ReactNode): ReactNode;
   wrapClock(key: string, date: string, minute: number, content: ReactNode): ReactNode;
@@ -118,6 +126,7 @@ export function P1Row({
   wrapMoveClock?: (role: "PRIMARY" | "SECONDARY", content: ReactNode) => ReactNode;
   moveGesture?: {
     start(point: { x: number; y: number }): void;
+    prepare?(point: MovePoint, onPickup: () => void): void;
   };
 }) {
   useUiLocale();
@@ -365,6 +374,92 @@ export function P1Row({
         </View>
       </View>
     );
+  const rowPress = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={rowLabel}
+      accessibilityHint={t(focused ? "p1r.collapseHint" : "p1r.focusHint")}
+      style={[styles.main, focused && styles.focusMain]}
+      onPressIn={(event) => {
+        longPress.current = false;
+        moveGesture?.prepare?.({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }, () => {
+          longPress.current = true;
+        });
+      }}
+      delayLongPress={450}
+      onLongPress={
+        moveGesture && !moveGesture.prepare
+          ? (event) => {
+              longPress.current = true;
+              if (typeof __DEV__ !== "undefined" && __DEV__)
+                console.info(JSON.stringify({ event: "p1_native_pickup" }));
+              moveGesture.start({
+                x: event.nativeEvent.pageX,
+                y: event.nativeEvent.pageY,
+              });
+            }
+          : undefined
+      }
+      onPress={() => {
+        if (!longPress.current) onDepth(focused ? "B" : "F");
+      }}
+    >
+      <View style={[styles.rail, { width: 54 * Math.max(1, fontScale) }]}>
+        {occurrence === "END" ? (
+          <Text style={styles.endRole}>
+            {t(clocks.primary ? "fidelity.endAt" : "fidelity.end")}
+          </Text>
+        ) : null}
+        {clocks.primary
+          ? renderClock(
+              "PRIMARY",
+              <Text style={styles.clock}>{clocks.primary}</Text>,
+            )
+          : null}
+        {clocks.secondary
+          ? renderClock(
+              "SECONDARY",
+              <Text style={styles.endClock}>
+                {clocks.secondary}
+                {clocks.dayOffset ? (
+                  <Text style={styles.offset}>⁺{clocks.dayOffset}</Text>
+                ) : null}
+              </Text>,
+            )
+          : null}
+        {withinMarker}
+      </View>
+      <View style={styles.content}>
+        <Text
+          style={styles.title}
+          numberOfLines={focused || fontScale > 1.5 ? undefined : 2}
+        >
+          {event.title}
+          {facts?.pending ? <PendingSyncDot /> : null}
+        </Text>
+        {location ? (
+          <Text
+            style={styles.meta}
+            numberOfLines={focused || fontScale > 1.5 ? undefined : 1}
+          >
+            {location}
+          </Text>
+        ) : null}
+        {focused ? (
+          <>
+            {event.status !== "planned" ? (
+              <Text style={styles.meta}>{t(`dayFeed.status.${event.status}`)}</Text>
+            ) : null}
+            {tags}
+            {context !== "PAST" && facts?.note?.trim() ? (
+              <Text style={styles.note}>{p1NoteExcerpt(facts.note)}</Text>
+            ) : null}
+            {children}
+          </>
+        ) : null}
+      </View>
+    </Pressable>
+  );
   return (
     <View>
       {insert ? insertControl("BEFORE") : null}
@@ -376,87 +471,7 @@ export function P1Row({
           focused && styles.focus,
         ]}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={rowLabel}
-          accessibilityHint={t(focused ? "p1r.collapseHint" : "p1r.focusHint")}
-          style={[styles.main, focused && styles.focusMain]}
-          onPressIn={() => {
-            longPress.current = false;
-          }}
-          delayLongPress={450}
-          onLongPress={
-            moveGesture
-              ? (event) => {
-                  longPress.current = true;
-                  if (typeof __DEV__ !== "undefined" && __DEV__)
-                    console.info(JSON.stringify({ event: "p1_native_pickup" }));
-                  moveGesture.start({
-                    x: event.nativeEvent.pageX,
-                    y: event.nativeEvent.pageY,
-                  });
-                }
-              : undefined
-          }
-          onPress={() => {
-            if (!longPress.current) onDepth(focused ? "B" : "F");
-          }}
-        >
-          <View style={[styles.rail, { width: 54 * Math.max(1, fontScale) }]}>
-            {occurrence === "END" ? (
-              <Text style={styles.endRole}>
-                {t(clocks.primary ? "fidelity.endAt" : "fidelity.end")}
-              </Text>
-            ) : null}
-            {clocks.primary
-              ? renderClock(
-                  "PRIMARY",
-                  <Text style={styles.clock}>{clocks.primary}</Text>,
-                )
-              : null}
-            {clocks.secondary
-              ? renderClock(
-                  "SECONDARY",
-                  <Text style={styles.endClock}>
-                    {clocks.secondary}
-                    {clocks.dayOffset ? (
-                      <Text style={styles.offset}>⁺{clocks.dayOffset}</Text>
-                    ) : null}
-                  </Text>,
-                )
-              : null}
-            {withinMarker}
-          </View>
-          <View style={styles.content}>
-            <Text
-              style={styles.title}
-              numberOfLines={focused || fontScale > 1.5 ? undefined : 2}
-            >
-              {event.title}
-              {facts?.pending ? <PendingSyncDot /> : null}
-            </Text>
-            {location ? (
-              <Text
-                style={styles.meta}
-                numberOfLines={focused || fontScale > 1.5 ? undefined : 1}
-              >
-                {location}
-              </Text>
-            ) : null}
-            {focused ? (
-              <>
-                {event.status !== "planned" ? (
-                  <Text style={styles.meta}>{t(`dayFeed.status.${event.status}`)}</Text>
-                ) : null}
-                {tags}
-                {context !== "PAST" && facts?.note?.trim() ? (
-                  <Text style={styles.note}>{p1NoteExcerpt(facts.note)}</Text>
-                ) : null}
-                {children}
-              </>
-            ) : null}
-          </View>
-        </Pressable>
+        {rowPress}
         {focused ? (
           <View style={styles.focusBody}>
             <View style={styles.focusActions}>

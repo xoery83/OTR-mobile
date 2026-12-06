@@ -210,28 +210,21 @@ export function useP1Move(
             y: (r.top + r.bottom) / 2,
             minute: r.minute!,
           }));
-          if (anchors.length) {
-            const header = boxes.find((r) => r.key === `day:${date}`);
-            if (header && header.bottom < Math.min(...anchors.map((a) => a.y)))
-              anchors.push({ y: header.bottom, minute: 0 });
-            const nextHeader = boxes
-              .filter((r) => r.key.startsWith("day:") && r.date > date)
-              .sort((a, b) => a.top - b.top)[0];
-            if (nextHeader && nextHeader.top > Math.max(...anchors.map((a) => a.y)))
-              anchors.push({ y: nextHeader.top, minute: 1439 });
-          }
+          const header = boxes.find((box) => box.key === `day:${date}`);
+          const nextHeader = boxes
+            .filter((box) => box.key.startsWith("day:") && box.date > date)
+            .sort((a, b) => a.top - b.top)[0];
           let placed;
-          if (clocks.length)
-            placed = movePlacementAtY(date, anchors, lineY, d.step, d.minutes);
-          else {
+          if (anchors.length) {
+            if (header && header.bottom < Math.min(...anchors.map((anchor) => anchor.y)))
+              anchors.push({ y: header.bottom, minute: 0 });
+            const dayEnd =
+              nextHeader?.top ?? moveFingerLineY(height, topInset, height, labelBand, bottomInset);
+            placed = movePlacementAtY(date, anchors, lineY, d.step, d.minutes, dayEnd);
+          } else {
             const dayBoxes = boxes.filter((box) => box.date === date);
-            const start =
-              boxes.find((box) => box.key === `day:${date}`)?.top ??
-              Math.min(...dayBoxes.map((box) => box.top));
-            const next = boxes
-              .filter((box) => box.key.startsWith("day:") && box.date > date)
-              .sort((a, b) => a.top - b.top)[0];
-            const end = next?.top ?? Math.max(...dayBoxes.map((box) => box.bottom));
+            const start = header?.top ?? Math.min(...dayBoxes.map((box) => box.top));
+            const end = nextHeader?.top ?? Math.max(...dayBoxes.map((box) => box.bottom));
             placed = moveDayHeightTime(date, start, end, lineY, d.step);
           }
           d.date = placed.date;
@@ -358,16 +351,17 @@ export function useP1Move(
     },
     onResponderRelease: end,
     onResponderTerminate: cancel,
-    onTouchStart: (event: GestureResponderEvent) => {
-      if (drag.current && event.nativeEvent.touches.length !== 1) cancel();
-    },
+    // Pickup happens after touch start. A newer touch cancels an unfinished pickup.
+    onTouchStart: (_event: GestureResponderEvent) => cancel(),
     onTouchMove: (event: GestureResponderEvent) => {
       if (!drag.current) return;
       if (event.nativeEvent.touches.length !== 1) return cancel();
       update({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
     },
     onTouchEnd: (event: GestureResponderEvent) => {
-      if (event.nativeEvent.touches.length === 0) end();
+      if (!drag.current || event.nativeEvent.touches.length !== 0) return;
+      update({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+      end();
     },
     onTouchCancel: cancel,
   };
@@ -602,6 +596,10 @@ export function useP1Move(
     handlers: {
       start,
       change: update,
+      release(point: MovePoint) {
+        update(point);
+        end();
+      },
       end,
       cancel,
     },
