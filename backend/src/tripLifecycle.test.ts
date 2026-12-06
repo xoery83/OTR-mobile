@@ -179,3 +179,28 @@ it("isolates confirmed first-party DELETE from Managed MCP lifecycle admission",
   expect(p.firstPartyDelete.apply).toHaveBeenCalledWith(actor, deleted);
   expect(p.apply).not.toHaveBeenCalled();
 });
+
+it("scopes the Shared DEV delete base, mutation and result to the approved Trips", async () => {
+  const query = vi.fn(async () => ({ rows: [] }));
+  const withLease = vi.fn(async () => { throw new Error("Unexpected database lease"); });
+  const port = createTripLifecyclePgStorage({ withLease }, undefined, new Set([randomUUID()]));
+  const paths = [`/v2/trips/${trip}/delete`, `/v2/trips/${trip}/delete-operations/${operation}`];
+  for (const path of paths) {
+    const response = await tripLifecycleBoundary(new Request("http://local" + path), actor, port, undefined, true);
+    expect(response.status).toBe(403);
+  }
+  const response = await tripLifecycleBoundary(new Request("http://local" + paths[0], {
+    method: "POST",
+    headers: { "Idempotency-Key": operation },
+    body: JSON.stringify({ ...input, action: "DELETE" }),
+  }), actor, port, undefined, true);
+  expect(response.status).toBe(403);
+  expect(withLease).not.toHaveBeenCalled();
+
+  const eligible = createTripLifecyclePgStorage({
+    withLease: (work) => work({ query, retire: vi.fn() }),
+  }, undefined, new Set([trip]));
+  query.mockResolvedValue({ rows: [{ result: base }] } as never);
+  expect((await tripLifecycleBoundary(new Request("http://local" + paths[0]), actor, eligible, undefined, true)).status).toBe(200);
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("trip_first_party_delete_base("), [actor, trip]);
+});

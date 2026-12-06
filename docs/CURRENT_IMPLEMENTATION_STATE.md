@@ -23,9 +23,13 @@
   linked account's own cache and retained histories remain scoped. Tests
   verified an old graph cannot refresh after local denial and that an injected
   SQLite write failure rolls back both changes before the same receipt recovers.
-- Cloud activation remains closed. The first-party database base, command,
-  result, and atomic shared-access/invitation cleanup are still pending the
-  protected Shared DEV path. The OD01 goal remains active. No iPhone use.
+- The [OD01 migration candidate](../supabase/dev-forward/od01-trip-delete/README.md)
+  checked the recorded Sydney function definitions and grants. Isolated
+  PostgreSQL 17 passed forward and pre-use rollback, Owner-only standalone
+  and shared deletion, four account revocations, stable and directed invite
+  closure, failure rollback, immutable receipt recovery, and retained rows.
+  The Shared DEV App port requires an exact list of acceptance Trip IDs.
+  Protected deployment and simulator/iPad cloud acceptance remain open.
 - Simplification. Reuse Edit Trip's native confirmation, the existing lifecycle
   contract, Sync Engine, and normal account authentication. No new dependency or
   separate approval UI. Retain account/Trip authorization and original records.

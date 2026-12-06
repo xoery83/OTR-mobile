@@ -140,7 +140,7 @@ export function createTripLifecyclePgStorage(
     actor: string,
     request: TripLifecycleRequest,
   ) => Promise<void>,
-  firstPartyDeleteEnabled = false,
+  firstPartyDeleteTripIds: ReadonlySet<string> = new Set(),
 ): TripLifecyclePort {
   async function query<T>(
     actor: string,
@@ -207,6 +207,11 @@ export function createTripLifecyclePgStorage(
       );
     }
   }
+  function requireFirstPartyDeleteTrip(trip: string) {
+    if (!firstPartyDeleteTripIds.has(trip.toLowerCase())) {
+      throw new TripMetadataError(403, "FORBIDDEN");
+    }
+  }
   return {
     base: (actor, trip) =>
       query(
@@ -226,14 +231,18 @@ export function createTripLifecyclePgStorage(
         input,
         managedWriteAdmission,
       ),
-    ...(firstPartyDeleteEnabled ? {
+    ...(firstPartyDeleteTripIds.size ? {
       firstPartyDelete: {
-        base: (actor: string, trip: string) => query(
-          actor, trip,
-          "SELECT public.trip_first_party_delete_base($1::uuid,$2::uuid) AS result",
-          [actor, trip], tripLifecycleBaseSchema,
-        ),
+        async base(actor: string, trip: string) {
+          requireFirstPartyDeleteTrip(trip);
+          return query(
+            actor, trip,
+            "SELECT public.trip_first_party_delete_base($1::uuid,$2::uuid) AS result",
+            [actor, trip], tripLifecycleBaseSchema,
+          );
+        },
         async apply(actor: string, input: TripLifecycleRequest) {
+          requireFirstPartyDeleteTrip(input.tripId);
           if (input.action !== "DELETE") throw new TripMetadataError(400, "INVALID_PAYLOAD");
           return query(
             actor, input.tripId,
@@ -242,11 +251,14 @@ export function createTripLifecyclePgStorage(
             tripLifecycleReceiptSchema, input, undefined, true,
           );
         },
-        receipt: (actor: string, trip: string, operation: string) => query(
-          actor, trip,
-          "SELECT public.trip_first_party_delete_result($1::uuid,$2::uuid,$3::uuid) AS result",
-          [actor, trip, operation], tripLifecycleReceiptSchema.nullable(),
-        ),
+        async receipt(actor: string, trip: string, operation: string) {
+          requireFirstPartyDeleteTrip(trip);
+          return query(
+            actor, trip,
+            "SELECT public.trip_first_party_delete_result($1::uuid,$2::uuid,$3::uuid) AS result",
+            [actor, trip, operation], tripLifecycleReceiptSchema.nullable(),
+          );
+        },
       },
     } : {}),
     receipt: (actor, trip, operation) =>
