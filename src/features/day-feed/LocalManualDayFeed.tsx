@@ -536,7 +536,10 @@ function LocalP1Row({
       occurrence={occurrence}
       moveGesture={
         occurrence === "START" && move?.canMove(item.itemId)
-          ? { start: (point) => move.start(item.itemId, point) }
+          ? {
+              start: (point) => move.start(item.itemId, point),
+              touchHandlers: move.touchHandlers,
+            }
           : undefined
       }
       wrapMoveClock={

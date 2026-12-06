@@ -351,16 +351,17 @@ export function useP1Move(
     },
     onResponderRelease: end,
     onResponderTerminate: cancel,
-    onTouchStart: (event: GestureResponderEvent) => {
-      if (drag.current && event.nativeEvent.touches.length !== 1) cancel();
-    },
+    // Pickup happens after touch start. A newer touch cancels an unfinished pickup.
+    onTouchStart: cancel,
     onTouchMove: (event: GestureResponderEvent) => {
       if (!drag.current) return;
       if (event.nativeEvent.touches.length !== 1) return cancel();
       update({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
     },
     onTouchEnd: (event: GestureResponderEvent) => {
-      if (event.nativeEvent.touches.length === 0) end();
+      if (!drag.current || event.nativeEvent.touches.length !== 0) return;
+      update({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY });
+      end();
     },
     onTouchCancel: cancel,
   };

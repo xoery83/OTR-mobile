@@ -1749,6 +1749,7 @@ function TripContent({
   const moveInteraction = {
     canMove: move.canMove,
     start: move.handlers.start,
+    touchHandlers: move.touchHandlers,
     wrapRow: move.wrapRow,
     wrapClock: move.wrapClock,
   };
