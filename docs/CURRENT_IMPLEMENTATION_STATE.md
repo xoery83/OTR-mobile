@@ -28,8 +28,22 @@
   PostgreSQL 17 passed forward and pre-use rollback, Owner-only standalone
   and shared deletion, four account revocations, stable and directed invite
   closure, failure rollback, immutable receipt recovery, and retained rows.
-  The Shared DEV App port requires an exact list of acceptance Trip IDs.
-  Protected deployment and simulator/iPad cloud acceptance remain open.
+- **Shared DEV CLOUD_E2E_PASS for OD01 fixtures.** PR #350 merged as Main
+  `01c4f626`. Sydney Writer `43f910c9918e` passed the protected preimage,
+  migration and independent postimage. The original Writer `bd89a3c41b2a`
+  remains available for service rollback. Its inverse is pre-receipt only.
+  The enabled first-party port is limited to the two exact synthetic Trip IDs.
+- The registered Owner deleted a standalone and a shared Trip through Delete
+  Trip in the simulator. Sydney independently read the unique APPLIED
+  originals `2e93e4e5-1aaf-4e46-b979-aff63b51ac21` and
+  `59f2e3f2-50b3-4aca-838d-14cb8484a79c`. The shared Trip's two linked
+  accounts were denied and the stable link changed from VALID to UNAVAILABLE.
+  Create, three Claim receipts, roster and invitation history matched their
+  pre-delete hashes. Financial retention was exercised in isolation.
+- Physical iPad QA963 opened the shared Trip as the approved test Traveler.
+  After deletion the open page lost its data, and cold My Trips had no row.
+  This pass used an independent registered synthetic account and left the
+  pre-existing pending link outside the test. No physical iPhone used.
 - Simplification. Reuse Edit Trip's native confirmation, the existing lifecycle
   contract, Sync Engine, and normal account authentication. No new dependency or
   separate approval UI. Retain account/Trip authorization and original records.
