@@ -125,14 +125,22 @@ export function FlightFidelityGrid({
       <View
         style={[styles.grid, { gap: immersive ? gap : timeRailGap }, stacked && styles.stacked]}
       >
-        <View style={{ width: timeRailWidth(fontScale), flexShrink: 0 }}>
+        <View
+          style={[
+            styles.rail,
+            { width: immersive ? 54 * Math.max(1, fontScale) : timeRailWidth(fontScale) },
+            immersive && styles.immersiveRail,
+          ]}
+        >
           {!hasAirport && !departure?.local_time ? (
-            <View style={styles.sparsePlane}>
+            <View style={[styles.sparsePlane, immersive && styles.immersivePlane]}>
               <AppIcon name="airplane" size={18} color={colors.accent} />
             </View>
           ) : null}
           {departure?.local_time ? (
-            <UiText style={styles.start}>{departure.local_time.slice(0, 5)}</UiText>
+            <UiText style={immersive ? styles.immersiveStart : styles.start}>
+              {departure.local_time.slice(0, 5)}
+            </UiText>
           ) : null}
           {arrival?.local_time ? (
             <UiText style={styles.end}>
@@ -256,7 +264,11 @@ const createStyles = (c: UiColors) =>
     middle: { alignItems: "center", gap: 4, flexShrink: 0 },
     planeLine: { flexDirection: "row", alignItems: "center", gap: 3, width: "100%" },
     line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.separator },
+    rail: { flexShrink: 0 },
+    immersiveRail: { paddingTop: 2 },
     sparsePlane: { minHeight: 22 },
+    immersivePlane: { alignItems: "center" },
+    immersiveStart: { ...visual.type.feedClock, color: c.textSecondary },
     start: { ...dayFeedClock, color: c.textSecondary },
     end: { ...visual.type.feedEndClock, color: c.textSecondary, marginTop: 3 },
     code: { ...visual.type.feedTitle, color: c.textPrimary },

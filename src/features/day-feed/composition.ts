@@ -154,7 +154,9 @@ export function composeDayStream(
       ) ?? [],
   }));
   const ordered = civilClockDisplayOrder(grouped, (pair) =>
-    transportDisplayOwningRow(pair.coreRows),
+    pair.item.anchor === null && !pair.coreRows.some((row) => row.position === "BASE")
+      ? transportDisplayOwningRow(pair.coreRows)
+      : undefined,
   );
   const members = ordered.map((pair) => pair.item);
   const owningRows = ordered.map((pair) => pair.coreRows);
