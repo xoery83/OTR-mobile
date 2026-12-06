@@ -6,11 +6,12 @@ import { useSheetMotion } from "./SheetHost";
 import { useSheetRouteLayout } from "./sheetRouteContext";
 
 export function SheetRoutePanel({
-  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, children, overlay, bodyStyle,
+  title, onBack, leadingDisabled, action, ownsScroll = false, keyboardInsets = false, preferNativeScroll, protectContentTouches = false, compact = false, leadingIcon, children, overlay, bodyStyle,
 }: {
   title: string;
   onBack?: () => void;
   leadingDisabled?: boolean;
+  leadingIcon?: ComponentProps<typeof SheetNavigationHeader>["leadingIcon"];
   action?: ComponentProps<typeof SheetNavigationHeader>["action"];
   ownsScroll?: boolean;
   keyboardInsets?: boolean;
@@ -37,6 +38,7 @@ export function SheetRoutePanel({
         level={onBack ? "child" : "root"}
         onLeadingAction={onBack ?? requestClose}
         leadingDisabled={leadingDisabled}
+        leadingIcon={leadingIcon}
         action={action}
         nativeBackGesture={false}
       />
