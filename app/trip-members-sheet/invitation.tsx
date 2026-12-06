@@ -1,10 +1,11 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Clipboard, Platform, Share, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
+import { useSheetRouteLayout } from "@/components/sheetRouteContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
@@ -92,6 +93,12 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
   } | null>(null);
   const [qr, setQr] = useState<ReturnType<typeof encodeTripInvitationQr> | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const { reportFullEditor } = useSheetRouteLayout();
+  useLayoutEffect(() => {
+    if (!showQr) return;
+    reportFullEditor(true);
+    return () => reportFullEditor(false);
+  }, [reportFullEditor, showQr]);
   const [copied, setCopied] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const [exportFeedback, setExportFeedback] = useState<"saveFailed" | "shareFailed" | null>(null);
