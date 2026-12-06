@@ -250,20 +250,33 @@ async function ready(
   render();
   return { repo, draft };
 }
-it("retains the normal Flight lookup when the AI form is enabled but the draft has no AI binding", async () => {
+it("opens an existing flight with full manual fields and booking import, without in-editor lookup", async () => {
   state.aiFormEnabled = true;
-  await ready();
+  props.itemId = "item-a";
+  const repo = {
+    readForForm: vi.fn(async () => ({
+      itemId: props.itemId,
+      itemRevision: 4,
+      details: { flightNumberLiteral: "NZ405" },
+      schedule: { start: { localDate: "2026-12-06" } },
+      participation: { mode: "WHOLE_GROUP", personIds: [] },
+    })),
+    createDraft: vi.fn(async () => ({ persistence: "FORMAL_MANUAL", itemId: props.itemId, expectedRevision: 4 })),
+    acceptedParticipantOptions: vi.fn(async () => []),
+  };
+  state.factory.mockResolvedValue(repo);
+  render();
+  await flush();
   const html = render();
-  expect(html).toContain("flight-lookup");
-  expect(html).not.toContain("flight-ai-form");
-});
 
-it("uses the metered Flight lookup alongside the separate Form Assist for a bound draft", async () => {
-  state.aiFormEnabled = true;
-  await ready(undefined, true);
-  const html = render();
-  expect(node("LOOKUP")).toMatchObject({ tripId: props.tripId });
-  expect(html.match(/flight-ai-form/g)).toHaveLength(1);
+  expect(node("SEGMENT_FIELDS")).toMatchObject({ full: true, participantsLast: true });
+  expect(node("LOOKUP")).toBeUndefined();
+  expect(node("manualFlight.manualDetails")).toBeUndefined();
+  expect(html.indexOf("flight-ai-form")).toBeLessThan(html.indexOf("NZ405"));
+  expect(node("FLIGHT_IMPORT_ACTION")).toMatchObject({
+    dedicatedFlightImport: false,
+    binding: { mode: "EDIT", targetItemId: "item-a", targetRevision: 4 },
+  });
 });
 
 it("requires explicit number/date and reports save only after the repository's committed outcome", async () => {
@@ -399,8 +412,6 @@ it("can retry hosted Flight dismissal after interruption, while a stale owner ca
 
 it("saves manually entered endpoint fields without truncating to the sparse writer", async () => {
   const { repo } = await ready();
-  node("manualFlight.manualDetails").onPress();
-  render();
   expect(node("SEGMENT_FIELDS").full).toBe(true);
   node("SEGMENT_FIELDS").onChange({ originCode: "AKL", departureTime: "09:00" });
   expect(render()).not.toContain("manualFlight.detailsPending");

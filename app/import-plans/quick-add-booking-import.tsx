@@ -53,7 +53,7 @@ export default function QuickAddBookingImportRoute() {
 
   return (
     <SheetRoutePanel
-      title={t("aiForm.importBooking")}
+      title={t(entry?.title ?? "aiForm.importBooking")}
       onBack={close}
       bodyStyle={{ backgroundColor: colors.background }}
       keyboardInsets

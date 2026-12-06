@@ -107,7 +107,6 @@ export function ManualFlightForm({
     emptyFlightSegment("flight-1", initialDate ? validateCalendarDate(initialDate) : ""),
   ];
   const [segments, setSegments] = useState<FlightSegmentDraft[]>(initial),
-    [fullSegments, setFullSegments] = useState<ReadonlySet<string>>(new Set()),
     [participantOptions, setParticipantOptions] = useState<
       readonly ManualParticipantOption[]
     >([]),
@@ -270,7 +269,6 @@ export function ManualFlightForm({
             originals.current.set(seed.key, initialSuggestion.originals);
             if (plan.blank.arrivalDate) setExplicitArrival(new Set([seed.key]));
             setSegments(fields.current);
-            setFullSegments(new Set([seed.key]));
           }
           segmentDrafts.current.set("flight-1", identity);
           if (identity.persistence !== "FORMAL_MANUAL") {
@@ -547,8 +545,6 @@ export function ManualFlightForm({
     publish([...fields.current, ...added]);
     setAdditionalSuggestions((existing) => existing.slice(added.length));
   };
-  const revealDetails = (key: string) =>
-    setFullSegments((known) => known.has(key) ? known : new Set([...known, key]));
   const applyAdvice = (
     key: string,
     changes: Partial<FlightSegmentDraft>,
@@ -574,7 +570,6 @@ export function ManualFlightForm({
         entry.key === key ? { ...entry, ...changes, key } : entry,
       ),
     );
-    revealDetails(key);
   };
   const removeAdditional = (index: number) => {
     setAdditionalIndex(null);
@@ -680,7 +675,6 @@ export function ManualFlightForm({
           const showImport = isActive && creationPage === "import";
           const showEditor = hasCreation ? isActive && creationPage === "editor" : !grouped || segment.key === expandedKey;
           const collapsed = hasCreation ? !showFind && !showImport && !showEditor : !showEditor;
-          const full = fullSegments.has(segment.key);
           const binding: AiBinding | null =
             ready && aiFormEnabled
               ? (advisoryBindings[segment.key] ??
@@ -759,63 +753,31 @@ export function ManualFlightForm({
               <View style={hasCreation && !showFind && !showEditor && styles.collapsed}>
               <FlightSegmentFields
                 lookupOnly={showFind}
-                participantsLast={hasCreation}
+                participantsLast
                 value={segment}
                 explicitArrivalDate={explicitArrival.has(segment.key)}
-                lookupAction={
-                  <>
-                    {hasCreation ? visitedLookup.has(segment.key) && ready ? (
-                      <View style={!showFind && styles.collapsed}>
-                      <FlightEnrichmentAction
-                        tripId={tripId}
-                        value={segment}
-                        editing={false}
-                        disabled={frozen || picking}
-                        dedicated
-                        presenting={showFind}
-                        onApply={(changes) => applyAdvice(segment.key, changes)}
-                        canAutoApply={(changes) => Object.keys(changes).every((key) => !touched.current.get(segment.key)?.has(key))}
-                        onReliableResult={(changes) => {
-                          if (!mutable()) return;
-                          applyAdvice(segment.key, changes);
-                          setLookupResults((known) => new Set([...known, segment.key]));
-                          setCreationBack("find");
-                          creation?.navigate("editor");
-                        }}
-                      />
-                      </View>
-                    ) : null : ready ? (
-                      <FlightEnrichmentAction
-                        tripId={tripId}
-                        value={segment}
-                        editing={Boolean(itemId)}
-                        disabled={frozen}
-                        onApply={(changes) => {
-                          if (!mutable()) return;
-                          publish(
-                            fields.current.map((entry) =>
-                              entry.key === segment.key
-                                ? { ...entry, ...changes, key: entry.key }
-                                : entry,
-                            ),
-                          );
-                          revealDetails(segment.key);
-                        }}
-                      />
-                    ) : null}
-                    {!hasCreation && !full ? (
-                      <UiButton
-                        label={t("manualFlight.manualDetails")}
-                        variant="secondary"
-                        disabled={frozen}
-                        onPress={() => {
-                          if (mutable()) revealDetails(segment.key);
-                        }}
-                      />
-                    ) : null}
-                  </>
-                }
-                full={hasCreation || full}
+                lookupAction={hasCreation && visitedLookup.has(segment.key) && ready ? (
+                  <View style={!showFind && styles.collapsed}>
+                    <FlightEnrichmentAction
+                      tripId={tripId}
+                      value={segment}
+                      editing={false}
+                      disabled={frozen || picking}
+                      dedicated
+                      presenting={showFind}
+                      onApply={(changes) => applyAdvice(segment.key, changes)}
+                      canAutoApply={(changes) => Object.keys(changes).every((key) => !touched.current.get(segment.key)?.has(key))}
+                      onReliableResult={(changes) => {
+                        if (!mutable()) return;
+                        applyAdvice(segment.key, changes);
+                        setLookupResults((known) => new Set([...known, segment.key]));
+                        setCreationBack("find");
+                        creation?.navigate("editor");
+                      }}
+                    />
+                  </View>
+                ) : null}
+                full
                 disabled={frozen}
                 participantOptions={participantOptions}
                 initialNavigationDate={tripStartDate}

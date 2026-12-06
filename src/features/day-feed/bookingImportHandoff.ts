@@ -27,6 +27,7 @@ export function createBookingImportView() {
 }
 
 type BookingImportEntry = {
+  title: "manualFlight.import" | "aiForm.importBooking";
   view: ReturnType<typeof createBookingImportView>;
   onDismiss(): void;
 };
