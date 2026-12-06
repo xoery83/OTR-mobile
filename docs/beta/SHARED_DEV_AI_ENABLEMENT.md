@@ -34,6 +34,7 @@ original scope revisions, permissions, function identities and metering.
 | NZ412 pasted booking text | 1,138 / unreported / 286 | `stop`, valid JSON, about 8.2 seconds from click to terminal readback. US$0.000421176. |
 | Stay pasted booking text | 1,143 / unreported / 278 | Successful terminal completion, about 3.3 seconds from dispatch. US$0.000413076. |
 | Rental pasted booking text | 1,142 / unreported / 296 | Successful terminal completion, about 4.1 seconds from dispatch. US$0.000434376. |
+| QA919 Transport booking text | 1,150 / unreported / 294 | Successful terminal completion, about 3.2 seconds from dispatch and 7.3 seconds from click to result read. US$0.000434376. |
 | Historical Universal Import, five synthetic sources | 1,858 / unreported / 413 | One original provider call and five verified saves. US$0.000676680. Historical grant 5 and older build, so current mixed/PDF latency and output headroom require a fresh run. |
 
 Both current P2 successes used an ordinary simulator account and the same
@@ -53,10 +54,20 @@ PR #330 removes the separate Form Assist capability read before intake. That
 read took 765 ms on the recorded Flight text sample and 597 ms on Rental.
 Server authorization remains on both manifest and file intake. The same
 change moves Add another below the active Stay, Rental or Transport form and
-opens the shared booking import UI above the same draft.
+opens the shared booking import UI above the same draft. QA919 used the exact
+Native source from `dd05dd6b`. Stay selected and attached a synthetic Photo.
+Rental selected and attached a synthetic PDF through Files. In Transport, the
+ordinary account submitted text once. The sheet closed and returned the same
+editable draft with the name, departure location and both times filled. The
+departure date was corrected manually and the destination remained empty.
+Add another created an empty second draft and preserved the first. Independent
+DEV readback confirmed Transport `480bf4a0-f5fc-4e5d-9801-f4ed931b28a8`,
+revision 1, with original APPLIED CREATE_ITEM `8a48ab4c-ff26-4608-9fd8-a29e22237597`.
+The live request sequence had no standalone capability request.
 
-The earlier unconfirmed Form Assist attempt was preserved. Current live P5,
-ticket/photo and complex document cases remain open. The output caps
+The earlier unconfirmed Form Assist attempt was preserved. Photo and PDF picker
+checks above cover local attachment intake. Fresh paid photo/ticket and complex
+Universal Import extraction and physical Camera remain open. The output caps
 are recorded as configured. The current simple P2 runs do not establish the
 right cap for the full Universal mixed-document envelope.
 
