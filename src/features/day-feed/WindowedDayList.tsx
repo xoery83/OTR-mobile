@@ -18,6 +18,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import {
+  dayFeedTripHeaderKey,
   dayListWindow,
   indexDayRows,
   previousDayOrigin,
@@ -111,6 +112,7 @@ export function WindowedDayList<T>({
     epoch: renderedEpoch,
     scopeKey,
     topInset,
+    hasTripHeader: header != null,
     scrollEnabled,
     onAnchorChange,
     onVisibleDates,
@@ -130,6 +132,7 @@ export function WindowedDayList<T>({
       epoch: renderedEpoch,
       scopeKey,
       topInset,
+      hasTripHeader: header != null,
       scrollEnabled,
       onAnchorChange,
       onVisibleDates,
@@ -228,10 +231,13 @@ export function WindowedDayList<T>({
       setJumping(false);
       if (request && result) {
         if (result === "REACHED") {
-          saved.current = request.anchor;
+          const anchor = request.tripHeader
+            ? { key: dayFeedTripHeaderKey, date: request.anchor.date, within: 0 }
+            : request.anchor;
+          saved.current = anchor;
           // Native can clamp a jump while two Day headers fit in the viewport.
           preserveReachedAnchor.current = true;
-          live.current.onAnchorChange?.(request.anchor);
+          live.current.onAnchorChange?.(anchor);
           if (visibleDates.current.length) {
             live.current.onVisibleDates?.(visibleDates.current);
             live.current.onViewportChange?.({
@@ -369,8 +375,12 @@ export function WindowedDayList<T>({
     });
   }, [attempt]);
   const restore = useCallback(
-    (anchor: DayScrollAnchor, preserveWindow = false, tripHeader = false) => {
+    (anchor: DayScrollAnchor, preserveWindow = false) => {
       statusBarOrigin.current = null;
+      const firstRow = live.current.rows[0];
+      const tripHeader = anchor.key === dayFeedTripHeaderKey && live.current.hasTripHeader;
+      if (tripHeader && firstRow)
+        anchor = { key: firstRow.key, date: firstRow.date, within: 0 };
       const target = resolveDayAnchor(live.current.rows, anchor);
       if (!target) return false;
       finish();
@@ -505,12 +515,12 @@ export function WindowedDayList<T>({
     jumpToDayHeader(date, includeTripHeader = false) {
       const target = index.dates.get(date);
       if (target === undefined) return false;
-      const row = rows[includeTripHeader && header != null ? 0 : target];
-      return restore(
-        { key: row.key, date: row.date, within: 0 },
-        false,
-        includeTripHeader && header != null,
-      );
+      const row = rows[target];
+      return restore({
+        key: includeTripHeader && header != null ? dayFeedTripHeaderKey : row.key,
+        date: row.date,
+        within: 0,
+      });
     },
     scrollBy(delta) {
       if (!Number.isFinite(delta) || pending.current || !list.current) return false;
@@ -571,6 +581,15 @@ export function WindowedDayList<T>({
   }, [rowSignature, layoutRevision, restore]);
   const recordAnchor = useCallback(() => {
     if (pending.current || preserveReachedAnchor.current) return;
+    const firstRow = live.current.rows[0];
+    if (live.current.hasTripHeader && live.current.origin === 0 && offset.current <= 1 && firstRow) {
+      if (saved.current?.key !== dayFeedTripHeaderKey || saved.current.date !== firstRow.date) {
+        const anchor = { key: dayFeedTripHeaderKey, date: firstRow.date, within: 0 };
+        saved.current = anchor;
+        live.current.onAnchorChange?.(anchor);
+      }
+      return;
+    }
     const viewport = list.current?.getNativeScrollRef();
     if (!viewport || !("measureInWindow" in viewport)) return;
     const startOffset = offset.current,
@@ -800,7 +819,8 @@ export function WindowedDayList<T>({
         prepending.current = false;
         followPrependOrigin.current = null;
         preserveReachedAnchor.current = false;
-        prependPrevious(0, "status-bar");
+        if (live.current.origin === 0) recordAnchor();
+        else prependPrevious(0, "status-bar");
       }}
       onScrollBeginDrag={() => {
         if (renderedEpoch !== listEpoch.current) return;

@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
+import { dayFeedTripHeaderKey } from "./dayFeedWindow";
 import { nextCalendarDate } from "@/domain/trip/dayReadModel";
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(node: ReactNode): string;
@@ -912,6 +913,51 @@ it("selecting the first lawful day restores the full Trip introduction, not the 
   flushFrames();
   expect(state.scrollToOffset).not.toHaveBeenCalled();
   expect(result).toHaveBeenCalledWith("REACHED", rows[0].date);
+});
+
+it("replaces a Day row bookmark when the user scrolls to the Trip header and restores offset zero", () => {
+  const { rows, ref, rerender, anchorChanged, result } = setup(
+    90, 20, undefined, createElement("span", {}, "Trip introduction"),
+  );
+  const first = rows[0];
+  mount(first, 0, 240);
+  visible(first, 0);
+  scroll(150);
+  expect(ref.current!.saveAnchor()).toEqual({ key: first.key, date: first.date, within: 0 });
+  state.props.onScrollBeginDrag();
+  scroll(0);
+  const header = { key: dayFeedTripHeaderKey, date: first.date, within: 0 };
+  expect(anchorChanged).toHaveBeenLastCalledWith(header);
+  expect(ref.current!.saveAnchor()).toEqual(header);
+
+  ref.current!.restoreAnchor(header);
+  rerender();
+  mount(first, 0, 240);
+  visible(first, 0);
+  flushFrames();
+  expect(state.scrollToOffset).not.toHaveBeenCalled();
+  expect(result).toHaveBeenLastCalledWith("REACHED", first.date);
+  expect(ref.current!.saveAnchor()).toEqual(header);
+});
+
+it("records the Trip header when iOS notifies scroll-to-top after the final scroll event", () => {
+  const { rows, ref, rerender } = setup(
+    90, 4, undefined, createElement("span", {}, "Trip introduction"),
+  );
+  const first = rows[0];
+  ref.current!.jumpToDayHeader(first.date);
+  rerender();
+  state.props.onContentSizeChange(390, 2000);
+  mount(first, 0, 240);
+  visible(first, 0);
+  flushFrames();
+  scroll(150);
+  flushFrames();
+  expect(ref.current!.saveAnchor()?.key).toBe(first.key);
+  scroll(0);
+  expect(ref.current!.saveAnchor()?.key).toBe(first.key);
+  state.props.onScrollToTop();
+  expect(ref.current!.saveAnchor()).toEqual({ key: dayFeedTripHeaderKey, date: first.date, within: 0 });
 });
 
 it("keeps the second-day bookmark when native clamps a short trip to the first viewport", () => {

@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { DayFeed } from "./DayFeed";
+import { dayFeedTripHeaderKey } from "./dayFeedWindow";
 import { wholeTripCalendarDates } from "./tripListPresentation";
 import { itemsForLocalDate } from "@/domain/trip/dayReadModel";
 import { faroeNegativeFixtures, syntheticDate } from "./faroeNegative.test.fixtures";
@@ -533,7 +534,12 @@ it.each(["accepted", "local"])(
     render({ ...props, entry: entryFor(syntheticDate, 2, true) });
     expect(state.window.initialAnchor).toEqual({ key: `day:${syntheticDate}`, date: syntheticDate, within: 0 });
 
-    render({ ...props, date: later, entry: entryFor(later, 3) });
+    const headerEntry = entryFor(syntheticDate, 3, true);
+    const header = { key: dayFeedTripHeaderKey, date: syntheticDate, within: 0 };
+    render({ ...props, entry: { ...headerEntry, reading: { ...headerEntry.reading, anchor: header } } });
+    expect(state.window.initialAnchor).toEqual(header);
+
+    render({ ...props, date: later, entry: entryFor(later, 4) });
     expect(state.window.initialAnchor).toEqual({ key: `day:${later}`, date: later, within: 0 });
   },
 );
