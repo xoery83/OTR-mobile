@@ -45,6 +45,14 @@ The existing physical iPhone and iPad installed the same signed QA909 from Main 
 - **Private flight control.** In the same Google Trip, the iPhone Owner found QA8882 in Trip Search results and opened its saved 7 December details. The linked iPad Traveler returned zero results when searching the exact title, QA8882. A separate DEV read matched item `f8a4d12e-9efb-4665-a715-ea3076a76c6c` to PRIVATE revision 1 and its sole APPLIED receipt. This run did not submit a new operation. The manual Create, Edit and Cancel evidence remains tied to the builds listed below.
 - **Open evidence** The exact historical P3 operation `48809933-de87-49a7-bfec-839f27638eed` had zero original receipts at the latest readback and remains on receipt-only recovery. Shared DEV showed revision 6 for Flight and revision 34 for Universal Import / Form Assist, both inactive. This run covers the P2 entry and fallback plus readback. Live metered provider output and cold recovery still need acceptance. TestFlight remains NO GO.
 
+## BETA-04 physical shared P5 and P6
+
+On signed QA909, the physical iPhone Owner used Day Quick Add in the authorized `Qa1206googleonly` Trip to save one Train, `qa909 p5 shared`, and one Activity, `qa909 p6 shared`, both dated 6 December. The Owner's replacement process reopened both items on the same Day.
+
+- The linked physical iPad Traveler cold-opened the same Trip and opened both items from Day in Immersive. The P5 details showed Train, Auckland to Hamilton, the departure date and Everyone. The P6 details showed the exact Activity, date and Everyone.
+- An independent Shared DEV read verified both items were `GROUP` with `WHOLE_GROUP` participation at revision 1. P5 `f60ef716-9000-4f53-89f5-a4f950dde5db` had sole APPLIED Create receipt `78295347-2306-4928-9657-9f3de5112a2b`. P6 `c2571810-2fc4-442a-b6e4-b8a1c56fd775` had sole APPLIED Create receipt `28c6bf93-5723-4ba3-b14b-2bad31349d5d`.
+- This adds normal Owner creation and linked Traveler readback for the two shared families. The manual Edit and Cancel cases below retain their specific evidence. Original P3 operation `48809933-de87-49a7-bfec-839f27638eed` still had zero receipts at 19:04 NZDT on 6 December. TestFlight remains NO GO.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.
