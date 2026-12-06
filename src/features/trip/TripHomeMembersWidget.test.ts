@@ -177,7 +177,7 @@ it("loads the directed invite only within the owning focused roster and derives 
   }
 });
 
-it("opens the original stable QR child once, using its exact focused roster predecessor and permission", () => {
+it("opens the stable invitation shortcut once and records its focused roster predecessor", () => {
   state.invocation = tripMembersInvocations.stage({
     visible: true, tripId: "t", members: null, onClose: () => {}, initialSection: "invitation",
   });
@@ -191,7 +191,7 @@ it("opens the original stable QR child once, using its exact focused roster pred
   state.exit = false;
   draw(); draw();
   expect(state.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/trip-members-sheet/invitation",
-    params: { invocation: state.invocation, rosterKey: "people-route-key" } });
+    params: { invocation: state.invocation, rosterKey: "people-route-key", shortcut: "1" } });
   tripMembersInvocations.release(state.invocation);
 });
 

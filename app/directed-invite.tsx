@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readTripPreparationSetupRepository, type TripPreparationSetup } from "@/data/repositories/tripPreparationSetupRepository";
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
@@ -14,7 +14,10 @@ export default function DirectedInviteRoute() {
   const [sharing, setSharing] = useState<TripPreparationSetup | null>(null);
   const opening = useRef(false);
   const currentTrip = useRef(tripId);
-  currentTrip.current = tripId;
+  useLayoutEffect(() => {
+    currentTrip.current = tripId;
+    return () => { currentTrip.current = undefined; };
+  }, [tripId]);
 
   async function openTripLink() {
     if (!tripId || !navigation.isFocused() || opening.current || sharing) return;
