@@ -23,7 +23,9 @@ export function invitationPageScript(
   let copyState;
   let state = "loading";
   const isWeChat = /MicroMessenger/i.test(navigator.userAgent);
-  byId("wechat").hidden = !isWeChat;
+  const browser = byId("wechat");
+  browser.hidden = !isWeChat && !/FBAN|FBAV|Instagram|Line\\//i.test(navigator.userAgent);
+  if (!isWeChat && !browser.hidden) byId("browser-hint").dataset.copy = "inApp";
 
   function links() {
     const fragment = location.hash;

@@ -26,6 +26,7 @@ const copy = {
     beta: "Install Trip.XO Beta with TestFlight",
     wechatTitle: "Open in your browser",
     wechat: "Tap ••• in the upper-right corner and choose Open in browser if WeChat doesn’t open Trip.XO.",
+    inApp: "If this app cannot open Trip.XO, use its menu to open the invitation in your browser.",
     loading: "Checking this invitation…", expired: "This invitation has expired.",
     unavailable: "This invitation is no longer available.",
     temporary: "The invitation summary is temporarily unavailable. You can still try opening Trip.XO.",
@@ -44,6 +45,7 @@ const copy = {
     beta: "通过 TestFlight 安装 Trip.XO Beta",
     wechatTitle: "在浏览器中打开",
     wechat: "如果微信没有打开 Trip.XO，请点击右上角「⋯」，选择「在浏览器打开」。",
+    inApp: "如果当前应用无法打开 Trip.XO，请通过应用菜单在浏览器中打开邀请。",
     loading: "正在检查邀请…", expired: "这份邀请已过期。",
     unavailable: "这份邀请已不可用。",
     temporary: "暂时无法加载邀请摘要。你仍可尝试打开 Trip.XO。",
@@ -119,7 +121,7 @@ function page(language: Language, install: string | null) {
 <header><div class="bar"><img class="logo" src="${tripInvitationBrandPath}" alt="" width="46" height="46"><div class="brand"><strong>Trip.XO</strong><small>Trip eXplore &amp; Organize</small></div>
 <button type="button" id="language">${message.toggle}</button></div></header>
 <main>
-<aside class="browser" id="wechat" hidden><strong data-copy="wechatTitle">${message.wechatTitle}</strong><p data-copy="wechat">${message.wechat}</p></aside>
+<aside class="browser" id="wechat" hidden><strong data-copy="wechatTitle">${message.wechatTitle}</strong><p id="browser-hint" data-copy="wechat">${message.wechat}</p></aside>
 <div class="intro"><h1 id="intro">${message.title}</h1><p class="muted" data-copy="generic">${message.generic}</p></div>
 <section class="card" id="preview" hidden><h2 id="trip"></h2><p class="muted" id="destination" hidden></p><p class="muted" id="dates" hidden></p><dl class="stats" id="stats" hidden></dl></section>
 <p id="status" aria-live="polite" data-status="loading">${message.loading}</p>
