@@ -214,6 +214,24 @@ after a switch. A read-only check against linked Shared DEV reported
 `exact_schema_preimage=true` and `exact_schema_postimage=false`. The
 current release and metered scope remain pending protected operator review.
 
+## Sydney standby staging
+
+The existing Same Actor session was renewed and independently verified at
+19:56 NZDT. Linked Shared DEV still matched the exact revoked grant and
+closed Gateway preimage. The Flight runtime configuration is staged in
+Sydney with SHA-256
+`a368c95033fc730dd6535d38e1c1fe9d113697e7d35f91cad733238dbdad1370`.
+The current Capture candidate is staged stopped as `19a8f1fb3e01…`.
+The original Writer remains live. No schema or scope change was sent.
+
+The retained Host holds the pinned operator bundle, command list and
+scope in existing private custody. The current review-only operator
+selection manifest SHA-256 is
+`b8d1505aa48f3c27554bf2751d06288b21aa088124f6bff2c4b32a0ad8399ce5`.
+Independent review found the proposed Flight emergency authority expires
+before the Universal phase completes. Arm usable exact recovery for both
+workloads after the forward phases before opening either paid scope.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
