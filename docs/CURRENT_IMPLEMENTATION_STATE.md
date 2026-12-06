@@ -1,3 +1,7 @@
+## Day Feed expanded header · 7 December 2026 NZDT
+
+- **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule above the supplied mountains asset and a themed gradient. A default first-day hint with no measured scroll anchor enters at the Trip header. Saved anchors, explicit dates and collapsed navigation keep their existing paths.
+
 ## Booking import presentation · 7 December 2026 NZDT
 
 - **Simplification.** P3–P5 use the Flight import action row and open as a child of the existing itinerary Sheet. Native scroll owns the keyboard insets. The original editor remains responsible for intake, advice, undo and Save. Independently presented forms use the shared Sheet host with editor controls.

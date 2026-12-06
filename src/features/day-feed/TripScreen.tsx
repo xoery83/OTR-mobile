@@ -87,6 +87,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import tripXoWordmark from "../../../assets/TripXO-TopBar.png";
@@ -204,6 +205,11 @@ function TripContent({
   const colors = useUiTheme();
   const appearance = useUiAppearance();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const dayTitleMaxWidth = Math.max(
+    0,
+    width - insets.left - insets.right - 2 * (44 + visual.space.page + visual.space.heading),
+  );
   const measuredHeader = useHeaderHeight();
   const [retainedHeader, setRetainedHeader] = useState(
     Math.max(measuredHeader, insets.top),
@@ -1594,6 +1600,8 @@ function TripContent({
     displayClock.deviceZone,
   );
   const phase = (date: string) => dayFeedPhaseColor(date, appearanceToday, colors);
+  const firstDay = calendarDates?.[0] ?? dayContext?.date;
+  const introductionEnd = firstDay ? phase(firstDay) : colors.background;
   const move = useP1CivilMove(
     dayList,
     dayActive ? visibleTrip : null,
@@ -1699,8 +1707,11 @@ function TripContent({
                 ) : (
                   <ThemedText
                     onLayout={onLayout}
-                    numberOfLines={1}
-                    style={styles.navTitle}
+                    accessibilityRole="header"
+                    accessibilityLabel={dayTitle}
+                    numberOfLines={2}
+                    ellipsizeMode="tail"
+                    style={[styles.expandedDayTitle, { maxWidth: dayTitleMaxWidth }]}
                   >
                     {dayTitle}
                   </ThemedText>
@@ -1731,6 +1742,8 @@ function TripContent({
     showTripXoWordmark,
     headerTitle,
     styles.navTitle,
+    styles.expandedDayTitle,
+    dayTitleMaxWidth,
     styles.navWordmark,
     styles.dateIsland,
     readingOnly,
@@ -1937,7 +1950,9 @@ function TripContent({
                     empty={empty}
                     dayColor={phase(date)}
                     previousColor={
-                      dayFeedPreviousColor(date, calendarDates ?? [], appearanceToday, colors)
+                      date === firstDay
+                        ? introductionEnd
+                        : dayFeedPreviousColor(date, calendarDates ?? [], appearanceToday, colors)
                     }
                     onAdd={() => openInsertion({ date, startTime: null })}
                   />
@@ -1989,6 +2004,7 @@ function TripContent({
                 >
                   <DayFeedIntroduction
                     fidelity
+                    backgroundEnd={introductionEnd}
                     tripName={dayName}
                     rangeLabel={dayRangeLabel}
                     locationSummary={dayFacts ? tripDestinationDisplay(dayFacts) : null}
@@ -1997,7 +2013,9 @@ function TripContent({
                   />
                   {visibleTrip.observed?.sourceStatus ===
                   "HISTORICAL_ACCEPTED_PROJECTION" ? (
-                    <Text style={styles.meta}>{t("dayFeed.historical")}</Text>
+                    <Text style={[styles.meta, { backgroundColor: introductionEnd }]}>
+                      {t("dayFeed.historical")}
+                    </Text>
                   ) : null}
                 </View>
               ),
@@ -2330,6 +2348,13 @@ const createStyles = (c: UiColors) =>
       overflow: "hidden",
     },
     navTitle: { ...visual.type.section, color: c.textPrimary },
+    expandedDayTitle: {
+      ...visual.type.section,
+      fontWeight: visual.type.tripRowTitle.fontWeight,
+      color: c.textPrimary,
+      textAlign: "center",
+      flexShrink: 1,
+    },
     navWordmark: { width: (24 * 402) / 110, height: 24 },
     heading: { ...visual.type.metric, color: c.textPrimary },
     meta: { ...visual.type.meta, color: c.textSecondary },

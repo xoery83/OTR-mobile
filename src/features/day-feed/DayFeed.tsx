@@ -5,6 +5,7 @@ import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRep
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
 import {
+  dayFeedEntryAnchor,
   summarizeDay,
   type DayScrollAnchor,
   type DayWindowRow,
@@ -362,12 +363,9 @@ function AcceptedDayFeed({
     offset = useRef(entry?.reading.offset ?? 0),
     returnAnchor = useRef<DayScrollAnchor | null>(null);
   const interactedContext = useRef<string | null>(null);
-  const savedEntryAnchor =
-    entry?.reading.anchor ??
-    (entry &&
-    (entry.kind !== "RESUME" || entry.reading.offset > 0 || entry.reading.anchoredDate)
-      ? { key: `day:${date}`, date, within: entry.reading.offset }
-      : null);
+  const savedEntryAnchor = dayFeedEntryAnchor(
+    entry, date, presentation?.header != null ? calendar[0] : undefined,
+  );
   // Tab/Home resume restores the browsed Day below navigation; Focus/Immersive keeps its Item anchor.
   const initialAnchor =
     dates && entry?.kind === "RESUME" && !entry.reading.focus && savedEntryAnchor
