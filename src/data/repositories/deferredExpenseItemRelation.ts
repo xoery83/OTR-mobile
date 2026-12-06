@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
+import { coreHash, coreUuid, type CoreItem } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
 import type { LedgerExpenseDatabase } from "./ledgerExpenseRepository";
 
@@ -7,6 +7,7 @@ export type NewExpenseItemSource = Readonly<{ itemId: string; generation: number
 
 export type NewExpenseItemOrigin = Readonly<{
   title: string;
+  family: CoreItem["experience_family"];
   epoch: string | null;
   itemCreate: { operationId: string; intentSha256: string } | null;
 }>;

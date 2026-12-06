@@ -411,6 +411,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
       .then(async (value) => {
         if (!current()) return;
         let sourceItem: Awaited<ReturnType<typeof readNewExpenseItemSource>> = null;
+        let itemFamily: string | undefined;
         if (sourceItemId !== undefined) {
           const sourceGeneration = getAccountGeneration();
           if (
@@ -428,13 +429,14 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           if (!current()) return;
           if (sourceGeneration !== getAccountGeneration()) throw Error(t("entry.contextUnavailable"));
           if (!sourceItem && !guest) throw Error(t("entry.expenseSourceUnavailable"));
+          itemFamily = sourceItem?.family ?? (guest ? sourceItemFamily : undefined);
         }
         const useItemCategory = !value.existing && !params.receiptId &&
           (params.mode === undefined || params.mode === "manual");
         const categoryFromFamily = useItemCategory
-          ? expenseCategoryForItemFamily(sourceItemFamily)
+          ? expenseCategoryForItemFamily(itemFamily)
           : undefined;
-        const fallbackCategory = useItemCategory && sourceItemFamily === "P1"
+        const fallbackCategory = useItemCategory && itemFamily === "P1"
           ? suggestExpenseCategory(value.draft.title)
           : value.draft.category;
         const initialDraft = {

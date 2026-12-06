@@ -779,7 +779,7 @@ export function createTripCoreV2Repository(
     const item = acceptedEditableCoreItem(accepted, ctx, itemId);
     if (accepted && item?.business_contract_version === 2 &&
         typeof item.title === "string" && accepted.actor.personId === ledgerActor.member_id)
-      return { title: item.title, epoch: accepted.certificate.epoch, itemCreate: null };
+      return { title: item.title, family: item.experience_family, epoch: accepted.certificate.epoch, itemCreate: null };
     if (accepted?.graph.itinerary_events.some(({ id }) => id === itemId)) return null;
 
     const original = await database.getFirstAsync<{
@@ -812,6 +812,7 @@ export function createTripCoreV2Repository(
     ) return null;
     return {
       title: projectedItem.title,
+      family: projectedItem.experience_family,
       epoch: accepted?.certificate.epoch ?? null,
       itemCreate: { operationId: original.operation_id, intentSha256: original.intent_sha256 },
     };
