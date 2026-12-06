@@ -232,8 +232,9 @@ async function ready(
     status: "LOCAL_COMMITTED",
     itemId: "item-a",
   })),
+  formal = false,
 ) {
-  const draft = { itemId: "item-a" };
+  const draft = { itemId: "item-a", ...(formal ? { persistence: "FORMAL_MANUAL" } : {}) };
   const repo = { createDraft: vi.fn(async () => draft), save };
   state.factory.mockResolvedValue(repo);
   render();
@@ -255,6 +256,14 @@ it("retains the normal Flight lookup when the AI form is enabled but the draft h
   const html = render();
   expect(html).toContain("flight-lookup");
   expect(html).not.toContain("flight-ai-form");
+});
+
+it("uses the metered Flight lookup alongside the separate Form Assist for a bound draft", async () => {
+  state.aiFormEnabled = true;
+  await ready(undefined, true);
+  const html = render();
+  expect(node("LOOKUP")).toMatchObject({ tripId: props.tripId });
+  expect(html.match(/flight-ai-form/g)).toHaveLength(1);
 });
 
 it("requires explicit number/date and reports save only after the repository's committed outcome", async () => {
