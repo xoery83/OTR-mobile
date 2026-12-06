@@ -169,6 +169,18 @@ The schema and switch review index SHA-256 is
 `92c521a250e7a1b062b1c8f8f014910f1e6ce927d47f29d1de661abba7d4a8f9`.
 Shared DEV execution still requires the sealed current approval.
 
+The cutover operator now records one durable schema submission before
+dispatch. It independently checks the live database before and after
+draining Sydney. If the SQL transport loses its acknowledgement, a matching
+postimage permits the same cutover to proceed. An unverified postimage
+keeps the original attempt for read-only reconciliation and sends no
+start acknowledgement. Five isolated orchestration tests passed, including
+a lost acknowledgement and schema drift during the drain. The operator's
+read-only mode confirmed `exact_schema_preimage=true` and
+`exact_schema_postimage=false` on linked Shared DEV. The consolidated schema,
+Writer and configuration review index SHA-256 is
+`55b56c9a415f6cc425bfafc2fb23515d17d2cb09e63e0fb29b2ebfbf858f1961`.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
