@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { View, StyleSheet } from "react-native";
+import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
+import { useSheetMotion } from "@/components/SheetHost";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import {
@@ -26,6 +28,7 @@ type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 export default function PendingClaimRoute() {
   useUiLocale();
   const navigation = useNavigation();
+  const { requestCloseWithAction } = useSheetMotion();
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; inviteId?: string; generalRequestId?: string }>();
   const generation = useSyncExternalStore(
@@ -46,7 +49,7 @@ export default function PendingClaimRoute() {
   const requestId = generalRequestId.success ? generalRequestId.data : null;
   const invalidGeneralRequest = rawGeneralRequestId !== undefined && !requestId;
   const key = JSON.stringify([tripId, inviteId, generation, requestId, invalidGeneralRequest]);
-  const [entry, setEntry] = useState<{ key: string; controller: Controller } | null>(
+  const [entry, setEntry] = useState<{ key: string; controller: Controller; accountName?: string; issuerName?: string } | null>(
     null,
   );
   const [failure, setFailure] = useState<string | null>(null);
@@ -54,6 +57,7 @@ export default function PendingClaimRoute() {
   useEffect(() => {
     if (!tripId || !inviteId || invalidGeneralRequest) return;
     let alive = true;
+    const abort = new AbortController();
     let controller: Controller | undefined;
     void (async () => {
       try {
@@ -77,22 +81,40 @@ export default function PendingClaimRoute() {
         } : undefined);
         setEntry({ key, controller });
         void controller.load();
+        if (requestId) {
+          const [profile, summary] = await Promise.allSettled([
+            readLocalAccountDisplayName(context.accountId),
+            p.generalClaimIntake.preview(requestId, abort.signal),
+          ]);
+          if (alive && generation === getAccountGeneration()) {
+            const accountName = profile.status === "fulfilled" ? profile.value ?? undefined : undefined;
+            const issuerName = summary.status === "fulfilled" && summary.value.status === "VALID"
+              ? summary.value.issuerName : undefined;
+            setEntry({ key, controller, accountName, issuerName });
+          }
+        }
       } catch {
         if (alive && getAccountGeneration() === generation) setFailure(key);
       }
     })();
     return () => {
       alive = false;
+      abort.abort();
       controller?.dispose();
     };
   }, [tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <SheetRoutePanel title={t("people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+      <SheetRoutePanel title={t("people.joinTrip.confirmTitle")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll compact>
         <View style={styles.screen}>
         {entry?.key === key ? (
-          <PendingClaimSubmissionScreen controller={entry.controller} onReviewRequest={recordedRequestId => {
+          <PendingClaimSubmissionScreen controller={entry.controller} accountName={entry.accountName} issuerName={entry.issuerName} onMyTrips={() => {
+            if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
+            requestCloseWithAction(() => {
+              if (generation === getAccountGeneration()) router.dismissTo("/");
+            });
+          }} onReviewRequest={recordedRequestId => {
             if (tripId && navigation.isFocused() && generation === getAccountGeneration())
               router.replace({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: recordedRequestId } });
           }} />

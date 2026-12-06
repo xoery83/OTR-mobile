@@ -13,7 +13,8 @@ vi.mock("react", () => ({
   useRef: (value: unknown) => ({ current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
-vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
+vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View" }));
+vi.mock("./ClaimIdentityChoices", () => ({ ClaimIdentityChoices: "ClaimIdentityChoices", ClaimIdentityCard: "ClaimIdentityCard", ClaimTripSummary: "ClaimTripSummary" }));
 vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitationsAfterClaim: run.refresh }));
 vi.mock("expo-router", () => ({ router: { push: run.push } }));
 vi.mock("@/data/auth/accountGeneration", () => ({
@@ -59,7 +60,7 @@ it("shows only authorized detail labels and requires explicit submission", () =>
   const s = setup();
   const tree = s.render();
   expect(s.c.submit).not.toHaveBeenCalled();
-  expect(tree.some((n) => n.props.children === "授权成员")).toBe(true);
+  expect(tree.some((n) => n.props.name === "授权成员")).toBe(true);
   tree.find((n) => n.props.label === "people.pendingClaim.submit").props.onPress();
   expect(s.c.submit).toHaveBeenCalledOnce();
   expect(run.push).not.toHaveBeenCalled();

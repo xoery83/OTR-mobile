@@ -244,11 +244,11 @@ export function composeClaimResolutionPg(
       async tx => claimCreatePersonContextSchema.nullable().parse(await readClaimCreatePersonContextOnTransaction(tx, scope, requestId))),
     readProvisionalView: (scope: Parameters<typeof storage.atomic>[0], requestId: string) => storage.atomic(scope,
       async tx => claimProvisionalViewSchema.nullable().parse(await readClaimProvisionalViewOnTransaction(tx, scope, requestId))),
-    listRequests: (scopeInput: Parameters<typeof storage.atomic>[0], afterRequestId: string | null) => {
+    listRequests: (scopeInput: Parameters<typeof storage.atomic>[0], afterRequestId: string | null, includeUnlisted = true) => {
       const scope = claimResolutionScopeSchema.parse(scopeInput);
       if (afterRequestId !== null) coreUuid.parse(afterRequestId);
       return storage.atomic(scope, async tx => {
-        const raw = await readClaimResolutionPendingRequestsOnTransaction(tx, scope, { afterRequestId });
+        const raw = await readClaimResolutionPendingRequestsOnTransaction(tx, scope, { afterRequestId, ...(includeUnlisted ? {} : { includeUnlisted: false }) });
         if (!raw) return null;
         return claimResolutionRequestIndexSchema.parse({ accountId: scope.actorAccountId, tripId: scope.tripId,
           entries: raw.requests.map(({ initialSubmitOperationId, ...entry }) => ({ ...entry, initialOperationId: initialSubmitOperationId })),

@@ -88,7 +88,7 @@ it("indexes only through trusted Actor/Trip and validates cursor input before ow
   const port = { ...f.port, listRequests };
   const response = await tripClaimResolutionBoundary(new Request(`${path}/claim-requests?after=${id(7)}`), user, port);
   expect(response.status).toBe(200);
-  expect(listRequests).toHaveBeenCalledExactlyOnceWith({ actorAccountId: user.id, tripId }, id(7));
+  expect(listRequests).toHaveBeenCalledExactlyOnceWith({ actorAccountId: user.id, tripId }, id(7), false);
   for (const query of ["after=bad", `after=${id(7)}&after=${id(8)}`, `actor=${id(99)}`])
     expect((await tripClaimResolutionBoundary(new Request(`${path}/claim-requests?${query}`), user, port)).status).toBe(400);
   expect(listRequests).toHaveBeenCalledOnce();
@@ -108,7 +108,7 @@ it("is default-closed and never reads a request body as an authority", async () 
   expect(r.status).toBe(503);
   expect(await r.json()).toEqual({ error: { code: "CLAIM_RESOLUTION_CLOSED" } });
   expect(r.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(r.headers.get("Vary")).toBe("Authorization");
+  expect(r.headers.get("Vary")).toBe("Authorization, X-OTR-Unlisted-Claim");
 });
 it.each(["ANONYMOUS", "UNKNOWN", undefined] as const)(
   "refuses %s accounts before owning IO",

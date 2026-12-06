@@ -51,6 +51,7 @@ export function OrganizerClaimResolutionContent({
     context: AccountRequestContext;
     claimRequestId: string;
     claimantName: string;
+    requestedDisplayName?: string;
     claimedPerson: Person | null;
     people: readonly Person[];
   }>;
@@ -122,6 +123,7 @@ export function OrganizerClaimResolutionContent({
     >
       <UiSection title={copy.title}>
         <UiText>{review.claimantName}</UiText>
+        {review.requestedDisplayName ? <UiText>{review.requestedDisplayName}</UiText> : null}
         {review.claimedPerson ? (
           <UiText>{review.claimedPerson.displayName}</UiText>
         ) : null}

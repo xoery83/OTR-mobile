@@ -45,6 +45,7 @@ export async function readClaimResolutionDirectedOriginOnTransaction(
 ): Promise<z.infer<typeof sourceFact> | null> {
   const trustedScope = claimResolutionScopeSchema.parse(scope);
   const parsed = pendingClaimPreviewInputSchema.parse(input);
+  if (parsed.requestedPersonId === null) return null;
   const rows = (await tx.lease.query(
     "SELECT public.trip_claim_resolution_state('directedOrigin',$1::uuid,$2::uuid,$3::jsonb) AS result",
     [trustedScope.actorAccountId, trustedScope.tripId, JSON.stringify(parsed)],
@@ -112,14 +113,16 @@ export function createClaimResolutionCore(
       let acceptedAt: string;
       if (command.kind === "SUBMIT_PENDING_CLAIM") {
         if (row) return { status: "CONFLICT" as const, currentRevision: await canRead(tx, scope, row) ? before : null };
-        const p = await preview(tx, scope, { requestId: command.requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId });
+        const p = await preview(tx, scope, { requestId: command.requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId, requestedDisplayName: command.requestedDisplayName });
         if (!p) return { status: "DENIED" as const };
         if (p.value.previewDigest !== command.expectedPreviewDigest) return { status: "CONFLICT" as const, currentRevision: null };
         acceptedAt = p.checkedAt;
         const snapshot: Snapshot = {
           requestId: command.requestId, tripId: scope.tripId, claimantAccountId: scope.actorAccountId,
           originalPersonId: command.requestedPersonId, revision: 1, state: "PENDING_REVIEW",
-          proposal: { kind: "EXISTING_PERSON", personId: command.requestedPersonId }, proposalRevision: 1,
+          proposal: command.requestedPersonId === null
+            ? { kind: "UNLISTED", displayName: command.requestedDisplayName! }
+            : { kind: "EXISTING_PERSON", personId: command.requestedPersonId }, proposalRevision: 1,
           proposalOperationId: command.operationId, proposedByAccountId: scope.actorAccountId,
           proposalDigest: "", proposedAccess: p.value.proposedAccess,
           consent: { state: "RECORDED", proposalDigest: "", operationId: command.operationId },
@@ -143,18 +146,23 @@ export function createClaimResolutionCore(
           const decision = command.decision;
           if (decision.kind === "REJECT") s.state = "REJECTED";
           else if (decision.kind === "CONFIRM") {
-            if (s.state !== "PENDING_REVIEW" || s.consent.state !== "RECORDED" || s.consent.proposalDigest !== s.proposalDigest)
+            if (s.proposal.kind === "UNLISTED" || s.state !== "PENDING_REVIEW" || s.consent.state !== "RECORDED" || s.consent.proposalDigest !== s.proposalDigest)
               return { status: "DENIED" as const };
             s.state = "LINKED";
           } else {
             if (decision.kind === "CREATE_NEW" && decision.create.tripId !== scope.tripId) return { status: "DENIED" as const };
+            const acceptsRequestedName = decision.kind === "CREATE_NEW" && s.state === "PENDING_REVIEW" &&
+              s.proposal.kind === "UNLISTED" && decision.create.displayName === s.proposal.displayName;
+            const initialConsentOperation = s.consent.operationId;
             s.proposal = decision.kind === "CHOOSE_ANOTHER" ? { kind: "EXISTING_PERSON", personId: decision.personId } : { kind: "NEW_PERSON", create: decision.create };
             s.proposalRevision = s.revision + 1;
             s.proposalOperationId = command.operationId;
             s.proposedByAccountId = scope.actorAccountId;
             s.proposalDigest = proposalDigest(s, row.sourceFingerprint);
-            s.consent = { state: "REQUIRED", proposalDigest: s.proposalDigest, operationId: null };
-            s.state = "AWAITING_CONSENT";
+            s.consent = acceptsRequestedName
+              ? { state: "RECORDED", proposalDigest: s.proposalDigest, operationId: initialConsentOperation }
+              : { state: "REQUIRED", proposalDigest: s.proposalDigest, operationId: null };
+            s.state = acceptsRequestedName ? "LINKED" : "AWAITING_CONSENT";
           }
         } else {
           if (s.claimantAccountId !== scope.actorAccountId || s.state !== "AWAITING_CONSENT" ||
@@ -167,6 +175,7 @@ export function createClaimResolutionCore(
       let linkedPersonId: string | null = null;
       let personCreateReceipt: Receipt["effects"]["personCreateReceipt"] = null;
       if (row.snapshot.state === "LINKED") {
+        if (row.snapshot.proposal.kind === "UNLISTED") throw Error("CLAIM_LINK_TARGET_REQUIRED");
         const effect = await owningEffects.finalize(tx, scope, row, { command, intentDigest });
         const expected = row.snapshot.proposal.kind === "NEW_PERSON" ? row.snapshot.proposal.create.personId : row.snapshot.proposal.personId;
         if (effect.linkedPersonId !== expected) throw Error("CLAIM_LINK_PROOF_MISMATCH");
@@ -191,7 +200,7 @@ export function createClaimResolutionCore(
         intentDigest, commandKind: command.kind, beforeRevision: before, afterRevision: row.snapshot.revision,
         outcome: row.snapshot.state, acceptedAt, effects: { linkedPersonId, personCreateReceipt, provisionalRevocation } });
       await tx.saveRequest(row, before, command.operationId);
-      if (command.kind === "SUBMIT_PENDING_CLAIM" && owningEffects.issueProvisional) {
+      if (command.kind === "SUBMIT_PENDING_CLAIM" && command.requestedPersonId !== null && owningEffects.issueProvisional) {
         row.snapshot.provisionalGrant = await owningEffects.issueProvisional(tx, scope, row, command.operationId);
         row.snapshot = claimRequestSnapshotSchema.parse(row.snapshot);
       }
@@ -293,7 +302,7 @@ export async function readClaimResolutionViewOnTransaction(
     throw Error("CLAIM_VIEW_PROPOSAL_LABEL_MISMATCH");
   const allowedActions: ClaimResolutionViewV1["eligibility"]["allowedActions"] = [];
   if (live && resolver) {
-    if (facts.sourceCurrent && snapshot.state === "PENDING_REVIEW" && snapshot.consent.state === "RECORDED") allowedActions.push("CONFIRM");
+    if (facts.sourceCurrent && snapshot.proposal.kind !== "UNLISTED" && snapshot.state === "PENDING_REVIEW" && snapshot.consent.state === "RECORDED") allowedActions.push("CONFIRM");
     if (facts.sourceCurrent) allowedActions.push("CHOOSE_ANOTHER", "CREATE_NEW");
     allowedActions.push("REJECT");
   }
@@ -342,7 +351,7 @@ export async function readClaimResolutionPendingRequestsOnTransaction(
   tx: ClaimResolutionTransaction, scopeInput: unknown, pageInput: unknown,
 ) {
   const scope = claimResolutionScopeSchema.parse(scopeInput), uuid = claimResolutionScopeSchema.shape.tripId;
-  const page = z.strictObject({ afterRequestId: uuid.nullable() }).parse(pageInput);
+  const page = z.strictObject({ afterRequestId: uuid.nullable(), includeUnlisted: z.literal(false).optional() }).parse(pageInput);
   const rows = (await tx.lease.query(
     "SELECT public.trip_claim_resolution_state('pendingIndex',$1::uuid,$2::uuid,$3::jsonb) AS result",
     [scope.actorAccountId, scope.tripId, JSON.stringify(page)],
@@ -350,11 +359,12 @@ export async function readClaimResolutionPendingRequestsOnTransaction(
   if (rows.length !== 1 || !("result" in rows[0])) throw Error("CLAIM_PENDING_INDEX_UNAVAILABLE");
   const value = z.strictObject({ requests: z.array(z.strictObject({ requestId: uuid, inviteId: uuid,
     initialSubmitOperationId: uuid, expiresAt: z.iso.datetime({ offset: true }), revision: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-    state: z.enum(["PENDING_REVIEW", "AWAITING_CONSENT"]), originalPersonId: uuid, claimantAccountId: uuid })).max(50),
+    state: z.enum(["PENDING_REVIEW", "AWAITING_CONSENT"]), originalPersonId: uuid.nullable(), claimantAccountId: uuid })).max(50),
     nextRequestId: uuid.nullable() }).nullable().parse(rows[0].result);
   if (!value) return null;
   const ids = value.requests.map(r => r.requestId);
-  if (new Set(ids).size !== ids.length || ids.some((id, i) => (page.afterRequestId !== null && id <= page.afterRequestId) || (i > 0 && id <= ids[i - 1])) ||
+  if ((page.includeUnlisted === false && value.requests.some(request => request.originalPersonId === null)) ||
+      new Set(ids).size !== ids.length || ids.some((id, i) => (page.afterRequestId !== null && id <= page.afterRequestId) || (i > 0 && id <= ids[i - 1])) ||
       (value.nextRequestId !== null && (ids.length !== 50 || value.nextRequestId !== ids.at(-1)))) throw Error("CLAIM_PENDING_INDEX_BINDING");
   return value;
 }

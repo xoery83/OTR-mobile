@@ -135,7 +135,7 @@ export function OrganizerClaimResolutionScreen({
     const proposalName =
       snapshot.proposal.kind === "NEW_PERSON"
         ? snapshot.proposal.create.displayName
-        : state.view.proposalPreview?.personId === snapshot.proposal.personId
+        : snapshot.proposal.kind === "EXISTING_PERSON" && state.view.proposalPreview?.personId === snapshot.proposal.personId
           ? state.view.proposalPreview.displayName
           : null;
     return (
@@ -186,7 +186,9 @@ export function OrganizerClaimResolutionScreen({
       review={{
         context: controller.context,
         claimRequestId: state.view.requestId,
-        claimantName: t("people.claimResolution.requestingAccount"),
+        claimantName: snapshot.proposal.kind === "UNLISTED"
+          ? t("people.joinTrip.identity.newRequest") : t("people.claimResolution.requestingAccount"),
+        requestedDisplayName: snapshot.proposal.kind === "UNLISTED" ? snapshot.proposal.displayName : undefined,
         claimedPerson,
         people,
       }}

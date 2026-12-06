@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 import { definition } from "./__fixtures__/tripOrganizerPg";
 import { createClaimMembershipPgFixture } from "./__fixtures__/tripClaimMembershipPg";
+import { unlistedClaimSupportHeader } from "../../src/domain/auth/claimResolutionContracts";
+import { claimResolutionIntentDigest } from "./tripClaimResolutionAdapter";
 import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
 import { tripGeneralInviteBoundary } from "./tripGeneralInviteHttp";
 import { tripClaimResolutionBoundary } from "./tripClaimResolutionHttp";
@@ -413,6 +415,110 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
       await admin();
       await expect(db.exec(stableRollback)).rejects.toThrow("GENERAL_STABLE_INVITE_FORWARD_REPAIR_REQUIRED");
       await db.exec("ROLLBACK");
+
+      // An unlisted traveler goes through the same standing Claim and Person transaction.
+      await admin();
+      const personSource = await readFile(new URL("../../supabase/dev-forward/trip-sustained-sync/20261024000300_trip_person_cloud_create.sql", import.meta.url), "utf8");
+      const personTable = personSource.match(/CREATE TABLE public.trip_person_create_receipts \([\s\S]*?\n\);/)?.[0];
+      if (!personTable) throw Error("PERSON_RECEIPT_TABLE_REQUIRED");
+      // Substitute only the Person owner port, retaining its real same-transaction authorization check.
+      await db.exec(`${personTable}
+        CREATE FUNCTION public.trip_person_cloud_create_command(actor uuid, trip uuid, operation uuid, request jsonb)
+        RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+        DECLARE person uuid:=(request->>'personId')::uuid; result jsonb;
+        BEGIN
+          IF public.trip_claim_resolution_person_allowed(actor,trip,operation,request) IS NOT TRUE
+          THEN RAISE EXCEPTION 'FIXTURE_PERSON_NOT_AUTHORIZED'; END IF;
+          INSERT INTO public.journey_members(id,trip_id,display_name,role,status)
+            VALUES(person,trip,request->>'displayName','group_member','unlinked');
+          result:=jsonb_build_object('receiptVersion',2,'actorAccountId',actor,'request',request,
+            'person',jsonb_build_object('personId',person,'tripId',trip,'displayName',request->>'displayName',
+              'status','unlinked','userId',NULL,'participationActive',true,'participationRevision',0),
+            'acceptedAt',clock_timestamp());
+          INSERT INTO public.trip_person_create_receipts(operation_id,actor_account_id,trip_id,person_id,request_payload,result_payload,accepted_at)
+            VALUES(operation,actor,trip,person,request,result,clock_timestamp());
+          RETURN result;
+        END $$;
+        REVOKE EXECUTE ON FUNCTION public.trip_person_cloud_create_command(uuid,uuid,uuid,jsonb) FROM PUBLIC;`);
+      if (preimage === "prior-origin") {
+        // The installed older Claim context requires a v2 Trip-create receipt.
+        await db.exec(`DO $legacy$
+          DECLARE routine text:=pg_get_functiondef('public.trip_claim_resolution_state(text,uuid,uuid,jsonb)'::regprocedure);
+          BEGIN
+            EXECUTE replace(routine, $original$RETURN (SELECT jsonb_build_object('version',1,'actorAccountId',actor,'tripId',trip,'requestId',r.request_id,'requestRevision',r.revision,
+   'expectedEpoch',c.epoch,'expectedAccessRevision',c.access_revision) FROM public.trip_core_read_state c WHERE c.trip_id=trip);$original$,
+              $legacy_context$RETURN 'null'::jsonb;$legacy_context$);
+          END $legacy$;`);
+      }
+      await db.exec(await sql("tripClaimUnlistedTraveler.sql"));
+      const newAccount = randomUUID();
+      const newScope = { actorAccountId: newAccount, tripId: trip };
+      await db.query("INSERT INTO auth.users(id) VALUES ($1)", [newAccount]);
+      await db.query("INSERT INTO public.profiles(id) VALUES ($1)", [newAccount]);
+      const newOperation = randomUUID();
+      expect(await issuer.issue(ownerScope, { ...input, operationId: newOperation })).toMatchObject({ status: "RECORDED" });
+      const newLink = await issuer.delivery(ownerScope, newOperation);
+      if (!newLink) throw Error("INVITE_NOT_DELIVERABLE");
+      const unlisted = { requestId: randomUUID(), inviteId: newLink.inviteId, requestedPersonId: null, requestedDisplayName: "New traveler 李" };
+      expect(await claims.previewPendingClaim(newScope, unlisted)).toBeNull();
+      expect(await origin.verify(newScope, { requestId: unlisted.requestId, inviteId: newLink.inviteId,
+        purpose: "PERSON_CLAIM", token: newLink.token })).not.toBeNull();
+      const unlistedPreview = await claims.previewPendingClaim(newScope, unlisted);
+      if (!unlistedPreview) throw Error("UNLISTED_PREVIEW_REQUIRED");
+      const newSubmit = { ...submit, ...unlisted, operationId: randomUUID(), expectedPreviewDigest: unlistedPreview.previewDigest };
+      expect(await claims.submitPendingClaim(newScope, { ...newSubmit, requestedDisplayName: "Changed name" }))
+        .toEqual({ status: "CONFLICT", currentRevision: null });
+      const reviewed = await claims.submitPendingClaim(newScope, newSubmit);
+      expect(reviewed).toMatchObject({ status: "RECORDED", receipt: { outcome: "PENDING_REVIEW" },
+        snapshot: { originalPersonId: null, proposal: { kind: "UNLISTED", displayName: unlisted.requestedDisplayName }, provisionalGrant: null } });
+      expect(await claims.submitPendingClaim(newScope, newSubmit)).toEqual(reviewed);
+      expect(await claims.recoverOperation(newScope, { requestId: unlisted.requestId, operationId: newSubmit.operationId,
+        intentDigest: claimResolutionIntentDigest(newScope, newSubmit) })).toMatchObject({ status: "FOUND" });
+      expect(await claims.readRequestView(ownerScope, unlisted.requestId)).toMatchObject({
+        eligibleActions: ["CHOOSE_ANOTHER", "CREATE_NEW", "REJECT"],
+      });
+      expect(await claims.readRequestView(unrelatedScope, unlisted.requestId)).toBeNull();
+      const getClaim = (path: string, supported: boolean) => tripClaimResolutionBoundary(
+        new Request(`https://api.example.test/v2/trips/${trip}/claim-requests${path}`,
+          { headers: supported ? { [unlistedClaimSupportHeader]: "1" } : {} }),
+        { id: owner, accountClass: "NORMAL_ACCOUNT" }, claims,
+      );
+      expect(await (await getClaim("", true)).json()).toMatchObject({
+        entries: expect.arrayContaining([expect.objectContaining({ requestId: unlisted.requestId, originalPersonId: null })]),
+      });
+      expect(await (await getClaim("", false)).json()).toMatchObject({
+        entries: expect.not.arrayContaining([expect.objectContaining({ requestId: unlisted.requestId })]),
+      });
+      expect((await getClaim(`/${unlisted.requestId}/decision-view`, false)).status).toBe(404);
+      expect((await getClaim(`/${unlisted.requestId}/decision-view`, true)).status).toBe(200);
+      await admin();
+      expect((await db.query("SELECT used_count FROM public.journey_invites WHERE id=$1", [newLink.inviteId])).rows).toEqual([{ used_count: 0 }]);
+      expect((await db.query("SELECT id FROM public.journey_members WHERE user_id=$1 OR display_name=$2", [newAccount, unlisted.requestedDisplayName])).rows).toEqual([]);
+      const personContext = await claims.readCreatePersonContext!(ownerScope, unlisted.requestId);
+      if (!personContext?.expectedEpoch || personContext.expectedAccessRevision === undefined) throw Error("PERSON_CONTEXT_REQUIRED");
+      const create = { version: 2 as const, operationId: randomUUID(), personId: randomUUID(), tripId: trip,
+        displayName: unlisted.requestedDisplayName, dataOwnership: "CLOUD_SHARED_AUTHORED" as const,
+        expectedEpoch: personContext.expectedEpoch, expectedAccessRevision: personContext.expectedAccessRevision };
+      const approve = { ...confirm, requestId: unlisted.requestId, operationId: randomUUID(),
+        decision: { kind: "CREATE_NEW" as const, create } };
+      expect(await claims.resolveClaimRequest(newScope, approve)).toEqual({ status: "DENIED" });
+      const approvalResponse = await tripClaimResolutionBoundary(
+        new Request(`https://api.example.test/v2/trips/${trip}/claim-request-operations`, {
+          method: "POST", headers: { "Idempotency-Key": approve.operationId }, body: JSON.stringify(approve),
+        }), { id: owner, accountClass: "NORMAL_ACCOUNT" }, claims,
+      );
+      expect(approvalResponse.status, String(f.sqlError())).toBe(200);
+      const approved = await approvalResponse.json();
+      expect(await claims.resolveClaimRequest(ownerScope, approve)).toEqual(approved);
+      expect(approved).toMatchObject({ status: "RECORDED", receipt: { outcome: "LINKED",
+        effects: { linkedPersonId: create.personId, personCreateReceipt: { request: create } } } });
+      expect(await claims.recoverOperation(ownerScope, { requestId: unlisted.requestId, operationId: approve.operationId,
+        intentDigest: claimResolutionIntentDigest(ownerScope, approve) })).toMatchObject({ status: "FOUND", receipt: { outcome: "LINKED" } });
+      await admin();
+      expect((await db.query("SELECT id,status,display_name FROM public.journey_members WHERE user_id=$1", [newAccount])).rows)
+        .toEqual([{ id: create.personId, status: "linked", display_name: create.displayName }]);
+      expect((await db.query("SELECT used_count FROM public.journey_invites WHERE id=$1", [newLink.inviteId])).rows).toEqual([{ used_count: 1 }]);
+      expect((await db.query("SELECT count(*)::int AS n FROM public.trip_person_create_receipts WHERE operation_id=$1", [create.operationId])).rows).toEqual([{ n: 1 }]);
 
       // The original legacy signed result is still intact and inaccessible after its own exhaustion.
       expect(await issuer.recover(ownerScope, input.operationId)).toEqual({ status: "FOUND", receipt: issuedReceipt });

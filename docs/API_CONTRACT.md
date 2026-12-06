@@ -12,7 +12,18 @@ People/Joined counts. Missing fields are omitted. The card does not resolve
 media or item data through private or account-level APIs. The holder of the
 current general invitation must prove the exact token before any field appears.
 Revoked, expired, exhausted, removed and unrelated invites cannot return a
-summary. Anonymous preview has no membership identity.
+summary. Anonymous preview has no membership identity. On a general invite, recipient
+identity search and name suggestions use only the verified invitation's eligible
+Person projection. A suggestion has no authority and requires an explicit choice
+and consent. The existing submit command requires an eligible Person ID. The
+organizer's authorized CREATE_NEW decision is available only through Claim
+resolution and its existing consent flow. The approved join-as-new product path still needs a recipient submit contract
+that does not require an existing Person. Until then, the recipient gets a
+contact instruction instead of a synthetic Person or a false submitted state. Native Join Trip uses the same
+status and summary contract through the existing request-scoped secure intake.
+Only the fixed invitation origin receives the credential. A transport failure
+leaves the original intent available, including any receipt recovery. The
+preview is transient and provides no additional Trip or Person access.
 
 Preview validates the current owning invitation and issuer, receipt, token and
 lifetime without calling the mutating Claim-origin binding. The browser never
@@ -1850,3 +1861,17 @@ The outgoing directed invitation reader returns authorized, account-scoped
 recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
+
+
+### General invitation without a matching Person
+
+The existing Claim preview and submit accept `requestedPersonId: null` with a validated
+`requestedDisplayName` for a verified general invitation only. The original intent
+records the submitted name and the request remains `PENDING_REVIEW` with no access
+grant or Person. The organizer resolves the same request using the existing
+`CREATE_NEW` decision. Exact approval of the requested name can return `LINKED`
+with the bound child Person receipt. A changed name or target still requires consent.
+
+Current Native sends `X-OTR-Unlisted-Claim: 1` on Claim reads. The legacy pending
+index and request views omit requests whose initial submission had no Person.
+They retain the ordinary filtered pagination and existing Claim response shapes.

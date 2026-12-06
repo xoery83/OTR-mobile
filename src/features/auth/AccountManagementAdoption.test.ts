@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
-  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined,
+  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
+  back: vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -48,11 +49,12 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator", KeyboardAvoidingView: "KeyboardAvoidingView",
+  Keyboard: { addListener: () => ({ remove: vi.fn() }) },
   ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
 }));
 vi.mock("expo-router", () => ({
-  router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo },
-  useLocalSearchParams: () => ({ returnTo: state.returnTo }), useNavigation: () => ({ isFocused: () => true }),
+  router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo, back: state.back, canGoBack: () => true },
+  useLocalSearchParams: () => ({ returnTo: state.returnTo, mode: state.mode }), useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect(effect: () => void | (() => void)) {
     const i = state.focusCursor++;
     const prior = state.focusDeps[i];
@@ -106,6 +108,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.generation = 4;
   state.returnTo = undefined;
+  state.mode = undefined;
   state.listAccounts.mockResolvedValue([]);
   state.callbacks = [];
   state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
@@ -217,4 +220,18 @@ it("runs one current-scope recovery read after Session activation advances gener
   await loadFocused();
   expect(state.readPending).toHaveBeenCalledTimes(2);
   expect(render().find((node) => node.type === "GuestAdoptionPanel")?.props.generation).toBe(5);
+});
+
+it("keeps a Guest invite's Auth form in the Account page and returns to the invitation on Cancel", async () => {
+  state.mode = "join-invitation";
+  state.returnTo = "/trip-invitations/link?pending=account";
+  await loadFocused();
+  await loadFocused();
+  const signIn = render().find(node => node.type === "OtpSignIn");
+  expect(signIn).toBeDefined();
+  expect(render().some(node => node.props.label === "account.addLogin")).toBe(false);
+  expect(state.stageSignIn).not.toHaveBeenCalled();
+  expect(state.push).not.toHaveBeenCalled();
+  signIn.props.onCancel();
+  expect(state.back).toHaveBeenCalledOnce();
 });

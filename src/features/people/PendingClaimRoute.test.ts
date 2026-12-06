@@ -43,6 +43,8 @@ vi.mock("expo-router", () => ({
   useNavigation: () => ({ getState: () => ({ index: 0 }) }),
   useLocalSearchParams: () => run.params,
 }));
+vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({ readLocalAccountDisplayName: async () => null }));
+vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ requestCloseWithAction: vi.fn() }) }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("react-native", () => ({
   View: "View",

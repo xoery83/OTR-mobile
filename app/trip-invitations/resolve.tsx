@@ -76,7 +76,7 @@ export default function ClaimResolutionRoute() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <SheetRoutePanel title={t("people.claimResolution.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+      <SheetRoutePanel title={t("people.claimResolution.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll compact>
         <View style={styles.screen}>
         {entry?.key === key ? (
           <OrganizerClaimResolutionScreen controller={entry.controller} onOpenTrip={() => {

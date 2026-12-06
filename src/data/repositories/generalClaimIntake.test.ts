@@ -15,8 +15,9 @@ async function fixture() {
     purpose: input.purpose, verified: true as const, expiresAt: "2026-11-23T00:00:00Z",
   }));
   const input = { tripId: context.tripId, inviteId: randomUUID(), purpose: "PERSON_CLAIM" as const, token: "synthetic opaque bearer" };
-  const open = () => createGeneralClaimIntake(storage, account, verify);
-  return { context, rows, storage, verify, input, open, account,
+  const readPreview = vi.fn(async () => ({ status: "VALID" as const, tripName: "Authorized preview" }));
+  const open = () => createGeneralClaimIntake(storage, account, verify, readPreview);
+  return { context, rows, storage, verify, input, open, account, readPreview,
     switch(nextAccountId: string = randomUUID()) { accountId = nextAccountId; advanceAccountGeneration(); } };
 }
 it("captures before login without authority and returns only references with a stable request ID across cold reopen", async () => {
@@ -168,4 +169,34 @@ it("starts an exact new Origin only once across concurrent readers", async () =>
   const results = await Promise.all([c.verify(f.context, ref), f.open().verify(f.context, ref)]);
   expect(results.filter(value => value !== null)).toHaveLength(1);
   expect(f.verify).toHaveBeenCalledOnce();
+});
+
+it("reads the same preview before login without binding or consuming the original", async () => {
+  const f = await fixture(), intake = f.open();
+  const ref = await intake.capture(f.input);
+  const before = [...f.rows];
+  const signal = new AbortController().signal;
+  await expect(intake.preview(randomUUID(), signal)).resolves.toEqual({ status: "TEMPORARY" });
+  await expect(f.open().preview(ref.requestId, signal)).resolves.toEqual({ status: "VALID", tripName: "Authorized preview" });
+  expect(f.readPreview).toHaveBeenCalledExactlyOnceWith(f.input, signal);
+  expect([...f.rows]).toEqual(before);
+  expect(f.verify).not.toHaveBeenCalled();
+  await intake.confirmAccount(f.context, ref.requestId);
+  f.switch();
+  await expect(intake.preview(ref.requestId, signal)).resolves.toEqual({ status: "TEMPORARY" });
+  expect(f.readPreview).toHaveBeenCalledOnce();
+});
+
+it("drops a late preview when the normal account changes without losing the original", async () => {
+  const f = await fixture(), intake = f.open();
+  const ref = await intake.capture(f.input);
+  await intake.confirmAccount(f.context, ref.requestId);
+  const retained = [...f.rows];
+  f.readPreview.mockImplementationOnce(async () => {
+    f.switch();
+    return { status: "VALID", tripName: "Previous account summary" };
+  });
+  await expect(intake.preview(ref.requestId, new AbortController().signal)).resolves.toEqual({ status: "TEMPORARY" });
+  expect([...f.rows]).toEqual(retained);
+  expect(f.verify).not.toHaveBeenCalled();
 });

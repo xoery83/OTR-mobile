@@ -10,6 +10,7 @@ import { readInitializedDatabase } from "../db/database";
 import { createTripInvitationSharingCache } from "../repositories/tripInvitationSharingCache";
 import { refreshTripInvitation, subscribeTripInvitation } from "../sync/tripInvitationReadback";
 import { createGeneralInviteRepository } from "../repositories/generalInviteRepository";
+import { readInvitationPreview } from "../api/tripInvitationPreviewTransport";
 import { createGeneralClaimIntake } from "../repositories/generalClaimIntake";
 import { createClaimResolutionRepository } from "../repositories/claimResolutionRepository";
 import { personCloudCreateCommandSchema } from "@/domain/trip/tripPersonCloudCreate";
@@ -54,7 +55,7 @@ export function createNativeDirectedInvitePorts(storage: SecureSessionStorage) {
       },
     },
     resolutionReader,
-    generalClaimIntake: createGeneralClaimIntake(storage, requireAdoptedUserId, resolutionReader.verifyOrigin),
+    generalClaimIntake: createGeneralClaimIntake(storage, requireAdoptedUserId, resolutionReader.verifyOrigin, readInvitationPreview),
     async prepareNewResolutionPerson(
       context: AccountRequestContext,
       displayName: string,
