@@ -740,10 +740,12 @@ export function ManualFlightForm({
               {showImport ? (
                 <>
                   {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
-                  <UiButton label={t(preparedImports.has(segment.key) ? "manualFlight.reviewDetails" : "manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
-                    setCreationBack("import");
-                    creation?.navigate("editor");
-                  }} />
+                  {preparedImports.has(segment.key) ? (
+                    <UiButton label={t("manualFlight.reviewDetails")} variant="text" disabled={frozen || picking} onPress={() => {
+                      setCreationBack("import");
+                      creation?.navigate("editor");
+                    }} />
+                  ) : null}
                 </>
               ) : null}
               {showEditor && hasCreation ? (
