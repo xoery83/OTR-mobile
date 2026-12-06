@@ -48,19 +48,13 @@ vi.mock("react", async (original) => ({
 vi.mock("react-native", () => ({
   Clipboard: { getString: runtime.clipboardGet },
   Keyboard: { dismiss() {} },
-  Modal: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? children : null,
-  ScrollView: ({ children }: { children: ReactNode }) => children,
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
 }));
-vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaProvider: ({ children }: { children: ReactNode }) => children,
-  SafeAreaView: ({ children }: { children: ReactNode }) => children,
-}));
-vi.mock("@/components/SheetHeader", () => ({
-  SheetHeader: ({ title, onLeft }: { title: string; onLeft(): void }) => {
-    runtime.actions.set("Close booking sheet", onLeft);
-    return createElement("h1", null, title);
+vi.mock("@/components/SheetActionOverlay", () => ({
+  SheetActionOverlay: ({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) => {
+    runtime.actions.set("Close booking sheet", onClose);
+    return createElement("section", null, createElement("h1", null, title), children);
   },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));

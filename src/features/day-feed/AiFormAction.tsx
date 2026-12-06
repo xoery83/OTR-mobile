@@ -2,9 +2,8 @@ import type { FormScanSource } from "./formScanSourceHandoff";
 import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Clipboard, Keyboard, Linking, Modal, ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { SheetHeader } from "@/components/SheetHeader";
+import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -653,41 +652,21 @@ function AiFormDraftAction<T extends object>({
       {!expanded && failure === 409 && !advice && (
         <UiText accessibilityRole="alert">{t("aiForm.stale")}</UiText>
       )}
-      <Modal
-        visible={isVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        allowSwipeDismissal={false}
-        onRequestClose={closeBooking}
-      >
-        <SafeAreaProvider style={styles.sheet}>
-          <SafeAreaView edges={["left", "right", "bottom"]} style={styles.sheet}>
-            <SheetHeader
-              category="form"
-              title={t("aiForm.importBooking")}
-              closeOnLeft
-              safeTop={false}
-              onLeft={closeBooking}
-            />
-            <ScrollView
-              style={styles.sheet}
-              contentContainerStyle={styles.sheetContent}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              automaticallyAdjustKeyboardInsets
-            >
-              {content}
-            </ScrollView>
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </Modal>
+      {isVisible && (
+        <SheetActionOverlay
+          title={t("aiForm.importBooking")}
+          closeOnLeft
+          busy={false}
+          onClose={closeBooking}
+        >
+          {content}
+        </SheetActionOverlay>
+      )}
     </>
   );
 }
 
 const createBookingImportStyles = (colors: UiColors) => StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background },
-  sheetContent: { padding: visual.space.card, width: "100%", maxWidth: 520, alignSelf: "center" },
   content: { gap: visual.space.card },
   intro: { gap: visual.space.heading },
   heading: { ...visual.type.section, color: colors.textPrimary },
