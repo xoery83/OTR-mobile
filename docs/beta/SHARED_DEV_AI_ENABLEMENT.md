@@ -143,6 +143,32 @@ command selectors passed offline qualification. The bundled runner also
 imported in the pinned Linux image with networking off and rejected the
 unprivileged identity before any credential read.
 
+A fresh scoped DEV read confirmed the existing administrator Gateway is
+NOLOGIN with zero sessions and zero active DEV admin grants. Four exact
+revoked rebind, open, close and independent readback phases passed in
+isolated PostgreSQL. Each phase rejected stale time, another active DEV
+grant and role drift. Closing restored the original role expiry and verified
+the exact revoked grant revision. The phase windows only constrain the
+protected operator. The resulting customer feature scope can remain active
+after the operator logs out.
+
+The four owning schema inputs also passed as one transaction against the
+captured functions in isolation. The five changed functions retained their
+original identities, owners, ACLs and runtime settings. The exact inverse
+restored the original routines and constraint in the isolated fixture. It
+refused to run after an open-ended scope or a protected command audit existed.
+The linked Shared DEV read confirmed that the five current definitions
+and the finite-expiry constraint match the exact forward preimage. The
+forward transaction checks those same definitions again before writing.
+The Sydney switch holds the existing exclusive Writer lock with both
+containers stopped until the independent schema readback is acknowledged.
+A missing, partial or invalid acknowledgement aborts the switch and
+restores the retained Writer. A transport interruption after a possible
+SQL commit requires read-only reconciliation of the original attempt.
+The schema and switch review index SHA-256 is
+`92c521a250e7a1b062b1c8f8f014910f1e6ce927d47f29d1de661abba7d4a8f9`.
+Shared DEV execution still requires the sealed current approval.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
