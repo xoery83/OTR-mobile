@@ -171,6 +171,7 @@ export function createSyncEngine(
     operation.operationType !== "CORE_V2_COMMAND" &&
     operation.operationType !== "CREATE_TRIP" &&
     operation.operationType !== "UPDATE_TRIP_METADATA" &&
+    operation.operationType !== "DELETE_TRIP" &&
     operation.operationType !== "TRIP_PERSON_CLOUD_CREATE" &&
     operation.operationType !== "TRIP_PERSON_MANAGE",
   localCaptureProcessing = false,

@@ -76,12 +76,14 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { readTripDeleteRepository } from "@/data/repositories/tripDeleteRepository";
 import type { BuiltInTripCoverId, Trip } from "@/domain/trip/types";
 import type { LocalPersonNameSlot } from "@/domain/trip/localTripPerson";
 import { localCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadModel";
 import { createUuid } from "@/domain/localId";
 import {
   readLocalTripRepository,
+  deleteGuestLocalTrip,
   readLocalTripPrincipal,
   kickLocalTripSync,
   readTripDayFeed,
@@ -324,6 +326,7 @@ function LocalTripContent({
         }
       : null);
   const [metadataBaseError, setMetadataBaseError] = useState(false);
+  const returnAfterTripDelete = useRef<string | null>(null);
   const metadataEditBase = useRef<StructuredTripMetadataSnapshot | null>(null);
   const [adoptedMetadataBase, setAdoptedMetadataBase] =
     useState<StructuredTripMetadataSnapshot | null>(null);
@@ -1684,6 +1687,46 @@ function LocalTripContent({
         </Text>
       </View>
     );
+  const finishTripDeletion = () => {
+    if (!returnAfterTripDelete.current || !alive.current || generation !== getAccountGeneration()) return;
+    returnAfterTripDelete.current = null;
+    onBackToTrips();
+  };
+  const prepareTripDelete = (id: string) => {
+    const isOwner = setup?.context.tripId === id &&
+      setup.members.state === "AVAILABLE" &&
+      setup.members.people.some(person => person.isCurrentActor && person.role === "owner");
+    if (guest !== true && (guest !== false || !isOwner ||
+        process.env.EXPO_PUBLIC_OTR_TRIP_DELETE !== "1")) return undefined;
+    function assertCurrent() {
+      if (!alive.current || generation !== getAccountGeneration())
+        throw Error("TRIP_METADATA_CONTEXT_CHANGED");
+    }
+    return async () => {
+      assertCurrent();
+      const prepared = guest === true ? {
+        recovering: false,
+        async execute() {
+          await deleteGuestLocalTrip(id);
+          return "DELETED" as const;
+        },
+      } : await (await readTripDeleteRepository()).prepare(id);
+      assertCurrent();
+      return {
+        recovering: prepared.recovering,
+        async execute() {
+          assertCurrent();
+          const result = await prepared.execute();
+          if (result !== "DELETED") return result;
+          if (!alive.current || generation !== getAccountGeneration()) return result;
+          request.current++;
+          returnAfterTripDelete.current = id;
+          setCoverOpen(false);
+          return result;
+        },
+      };
+    };
+  };
   // The retained local editor owns Guest cover/draft recovery; mount only one editor.
   const metadataEditor = !selected && editorTrip ? (
     <TripMetadataPresentation
@@ -1691,6 +1734,7 @@ function LocalTripContent({
       tripId={editorTrip.id}
       canOpen={canPresentMetadata}
       onOpenRefused={() => setCoverOpen(false)}
+      afterClose={finishTripDeletion}
       swipeEnabled={!editorSaving && !editorDirty && !editorFrozen}
       style={styles.modal}
       requestClose={() => {
@@ -1707,6 +1751,7 @@ function LocalTripContent({
             selectedCoverAssetIdRaw: displayCover?.selectedCoverAssetIdRaw,
           }}
           guestLocal={false}
+          prepareTripDelete={prepareTripDelete(editorTrip.id)}
           adoptedMetadataBase={remoteMetadataEditor?.snapshot}
           readAdoptedMetadataBase={remoteMetadataEditor ? async () => {
             const base = await readServerParentMetadataEditBase(remoteMetadataEditor.context, true);
@@ -2014,6 +2059,7 @@ function LocalTripContent({
             tripId={selected.id}
             canOpen={canPresentMetadata}
             onOpenRefused={() => setCoverOpen(false)}
+            afterClose={finishTripDeletion}
             swipeEnabled={!editorSaving && !editorDirty && !editorFrozen}
             style={styles.modal}
             requestClose={() => {
@@ -2030,6 +2076,7 @@ function LocalTripContent({
                   selectedCoverAssetIdRaw: displayCover?.selectedCoverAssetIdRaw,
                 }}
                 guestLocal={guest === true}
+                prepareTripDelete={prepareTripDelete(selected.id)}
                 adoptedMetadataBase={guest === false ? adoptedMetadataBase : null}
                 readAdoptedMetadataBase={async () => (await readLocalTripRepository()).readMetadataEditBase(selected.id)}
                 readGuestRecoveryContext={() => {

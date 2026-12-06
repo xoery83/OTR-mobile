@@ -1,0 +1,9 @@
+# OD01 first-party Delete Trip · Sydney Shared DEV
+
+The protected candidate installs the existing first-party App DELETE contract. It checks the metadata gateway and the current registered Trip Owner, compares metadata revision and an opaque authority fingerprint, and records the result in the existing immutable metadata journal. The deletion transaction closes old links and inserts revocations for the Owner and both membership representations. Legacy membership predicates deny deleted Trips. Financial, file, identity and Claim rows remain in place.
+
+The Shared DEV runtime requires both `OTR_DEV_TRIP_DELETE_ENABLED=1` and a comma-separated `OTR_DEV_TRIP_DELETE_TRIP_IDS` containing only the acceptance Trip IDs. A missing or malformed list keeps the first-party port closed. Existing MCP approval continues through its existing entry point. Deploy and drain through the protected Writer in the [DEV Backend Runbook](../../../docs/ops/DEV_BACKEND_RUNBOOK.md#database-change-procedure). Independently run `verify.sql` immediately after migration while the writer is still drained.
+
+Run `node isolated-check.mjs <read-only-catalog-preimage.json> <postgres-17-pglite-entry.js>` to exercise the exact routine preimages against the reduced schema and synthetic actors. The private preimage uses maps named `columns`, `definitions`, and `routineInfo`, populated from the PostgreSQL catalogs. Each routine's configuration is verified by definition hash, owner, and ACL. The harness never connects to Shared DEV.
+
+Use the inverse only before any first-party receipt exists and while affected writers remain drained. After receipt creation, retain the SQL, terminal denials, and history. Roll back the service and its configuration with the retained Writer revision. The original receipt endpoint remains recoverable by restoring the reviewed service build and exact Trip scope.

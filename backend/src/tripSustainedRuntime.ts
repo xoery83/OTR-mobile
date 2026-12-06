@@ -201,26 +201,34 @@ export function createSustainedDevTripPorts(
         }
       : {}),
   };
+  function guardLifecycle(port: Pick<TripLifecyclePort, "base" | "apply" | "receipt">) {
+    return {
+      async base(actor: string, trip: string) {
+        guard(actor);
+        const result = await port.base(actor, trip);
+        guard(actor);
+        return result;
+      },
+      async apply(...args: Parameters<TripLifecyclePort["apply"]>) {
+        guard(args[0]);
+        const result = await port.apply(...args);
+        guard(args[0]);
+        return result;
+      },
+      async receipt(actor: string, trip: string, operation: string) {
+        guard(actor);
+        const result = await port.receipt(actor, trip, operation);
+        guard(actor);
+        return result;
+      },
+    };
+  }
   const owningLifecycle = ports.lifecycle;
   const lifecycle: TripLifecyclePort | undefined = owningLifecycle && {
-    async base(actor, trip) {
-      guard(actor);
-      const result = await owningLifecycle.base(actor, trip);
-      guard(actor);
-      return result;
-    },
-    async apply(actor, request, ...admission) {
-      guard(actor);
-      const result = await owningLifecycle.apply(actor, request, ...admission);
-      guard(actor);
-      return result;
-    },
-    async receipt(actor, trip, operation) {
-      guard(actor);
-      const result = await owningLifecycle.receipt(actor, trip, operation);
-      guard(actor);
-      return result;
-    },
+    ...guardLifecycle(owningLifecycle),
+    ...(owningLifecycle.firstPartyDelete
+      ? { firstPartyDelete: guardLifecycle(owningLifecycle.firstPartyDelete) }
+      : {}),
   };
   return {
     tripCreatePort: create,

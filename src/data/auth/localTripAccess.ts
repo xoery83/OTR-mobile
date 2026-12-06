@@ -26,6 +26,11 @@ async function guestWorkspace() {
 export async function readLocalTripRepository() {
   return (await guestWorkspace())?.trips ?? readAccountTrips();
 }
+export async function deleteGuestLocalTrip(tripId: string) {
+  const workspace = await guestWorkspace();
+  if (!workspace) throw Error("LOCAL_GUEST_REQUIRED");
+  await workspace.trips.deleteLocalTrip(tripId);
+}
 export async function readTripDayFeed() {
   return (await guestWorkspace())?.days ?? readAccountDays();
 }

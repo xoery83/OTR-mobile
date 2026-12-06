@@ -196,13 +196,23 @@ export async function loadDevTripCreateRuntime(
     if (environment.OTR_DEV_TRIP_PARENT_RECEIPT_READ_ENABLED === "1")
       createPort.parentReceipt = createTripParentReceiptPgReader(tripConnection);
     const metadataConnection = createTripMetadataPgConnection(config.metadataPg);
-    const enableLifecycle = environment.OTR_DEV_MCP_BETA_LAYER1_ENABLED === "1";
+    const deletionScope = z.array(z.uuid()).safeParse(
+      environment.OTR_DEV_TRIP_DELETE_TRIP_IDS?.split(",").map((id) => id.trim()),
+    );
+    const firstPartyDeleteTripIds = new Set(
+      environment.OTR_DEV_TRIP_DELETE_ENABLED === "1" && deletionScope.success
+        ? deletionScope.data.map((id) => id.toLowerCase())
+        : [],
+    );
+    const enableMcpLifecycle = environment.OTR_DEV_MCP_BETA_LAYER1_ENABLED === "1";
     const sustained = createSustainedDevTripPorts(
       {
         create: createPort,
         metadata: createTripMetadataV2PgStorage(metadataConnection),
-        ...(enableLifecycle
-          ? { lifecycle: createTripLifecyclePgStorage(metadataConnection) }
+        ...((enableMcpLifecycle || firstPartyDeleteTripIds.size > 0)
+          ? { lifecycle: createTripLifecyclePgStorage(
+              metadataConnection, undefined, firstPartyDeleteTripIds,
+            ) }
           : {}),
         core: createCorePgHttpConnection(
           rawCoreConnection,
@@ -221,7 +231,7 @@ export async function loadDevTripCreateRuntime(
             ...(environment.OTR_DEV_MANUAL_FLIGHT_JOURNEY_READ_ENABLED === "1"
               ? { flightJourneyRead: true as const }
               : {}),
-            ...(enableLifecycle ? { betaLifecycle: true as const } : {}),
+            ...(enableMcpLifecycle ? { betaLifecycle: true as const } : {}),
             ...(readUniversalP1 ? { reviewedP1: true as const } : {}),
           },
           readUniversalP1,
@@ -234,7 +244,7 @@ export async function loadDevTripCreateRuntime(
       true,
     );
     if (!sustained) throw new Error("TRIP_CREATE_RUNTIME_UNAVAILABLE");
-    const managedTripLifecycleForGrant = enableLifecycle
+    const managedTripLifecycleForGrant = enableMcpLifecycle
       ? (grant: Parameters<typeof createMcpL3LifecyclePort>[1]) =>
           createMcpL3LifecyclePort(metadataConnection, grant)
       : undefined;

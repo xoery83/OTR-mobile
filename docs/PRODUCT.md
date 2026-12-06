@@ -24,6 +24,15 @@ A signed-in user with permission can create a flight or edit a permitted flight
 in an existing synchronized Trip on any device. An offline Trip still submits
 its original Trip creation before submitting its dependent flight items.
 
+## Delete Trip · OD01 Beta
+
+A Guest can delete their own local Trip while offline. An Account Owner can
+delete their own Trip, including a shared Trip, after confirming the effect
+on all members. Deletion removes the Trip from ordinary views. It preserves
+the original operation, required financial history and original files.
+Deleted Guest content stays outside Account adoption. Other Trip roles
+cannot delete the Trip.
+
 ## Stable Trip invitation links
 
 The Trip invitation link is a stable way to request organizer approval. An

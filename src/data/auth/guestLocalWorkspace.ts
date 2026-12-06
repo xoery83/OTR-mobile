@@ -71,6 +71,7 @@ import {
 } from "../repositories/tripCoreV2Repository";
 import { tripCoreSha256Hex } from "../repositories/tripCoreSha256";
 import { createTripRepository } from "../repositories/tripRepository";
+import { requireLocalTripPersonCreator } from "../repositories/localTripPersonRepository";
 import { createTripPreparationReader } from "../repositories/tripPreparationRepository";
 import { createTripJourneySnapshotReader } from "../repositories/tripJourneySnapshotRepository";
 import { createLedgerReportingRepository } from "../repositories/ledgerReportingRepository";
@@ -490,6 +491,26 @@ export function createGuestLocalWorkspaceOpener(deps: {
       createTrip: repository.createTrip,
       getTrip: repository.getTrip,
       listTrips: repository.listTrips,
+      async deleteLocalTrip(tripId: string) {
+        coreUuid.parse(tripId);
+        const context = { accountId: localId, tripId, generation };
+        await withAccountApplyGate(async () => {
+          await repositoryOwner();
+          await database.withTransactionAsync(async () => {
+            const creator = await requireLocalTripPersonCreator(
+              database, context, repositoryOwner,
+            );
+            if (creator.acceptedAt !== null)
+              throw Error("GUEST_TRIP_DELETE_LOCAL_CREATOR_REQUIRED");
+            await database.runAsync(
+              `INSERT INTO trip_deletion_tombstones(account_id,trip_id,deleted_at)
+               VALUES(?,?,?) ON CONFLICT(account_id,trip_id) DO NOTHING`,
+              localId, tripId, new Date().toISOString(),
+            );
+            await repositoryOwner();
+          });
+        });
+      },
       canUpdateMetadata: repository.canUpdateMetadata,
       readMetadataEditBase: repository.readMetadataEditBase,
       readDeferredMetadataEditBase: repository.readDeferredMetadataEditBase,

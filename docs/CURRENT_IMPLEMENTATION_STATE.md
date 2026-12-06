@@ -1,3 +1,39 @@
+## OD01 Delete Trip · 7 December 2026 NZDT
+
+- QA962 from candidate 43f5918b is installed on the Guest simulator and the
+  existing physical iPad. The simulator exercised Cancel, Delete, automatic
+  return to My Trips, exact-name Search with zero results, and cold My Trips.
+  SQLite verified the disposable Trip's durable tombstone and the unaffected
+  control Trip. Guest tombstones retain original rows and exclude supported
+  deleted Trip records from Account adoption. Wireless loss was not injected.
+- Physical iPad preserved its existing Account. The Owner Edit Trip sheet
+  displayed the Chinese Delete Trip action, and the linked Traveler could not
+  open editing on the paired shared Trip. Physical verification was read-only.
+- TypeScript, UI Guard, and 303 targeted tests passed on the candidate.
+- The App Owner path is scoped to a normal registered Account, keeps the exact
+  revision/hash and original deletion operation, and reads back a lost outcome
+  without a second submission. MCP continues using its existing approval path.
+- Follow-up candidate coverage confirms an uncertain response, a gateway
+  conflict without an owning receipt, and a temporarily forbidden receipt read
+  all retain the original operation. Reopened Edit Trip uses the pending
+  status action to check the same receipt. An offline-injected Guest test also
+  verified the active Trip's real adoption projection and zero fetch calls.
+- A verified Owner deletion receipt now closes current-account Core and
+  Ledger cache access in the same SQLite transaction as the tombstone. The
+  linked account's own cache and retained histories remain scoped. Tests
+  verified an old graph cannot refresh after local denial and that an injected
+  SQLite write failure rolls back both changes before the same receipt recovers.
+- The [OD01 migration candidate](../supabase/dev-forward/od01-trip-delete/README.md)
+  checked the recorded Sydney function definitions and grants. Isolated
+  PostgreSQL 17 passed forward and pre-use rollback, Owner-only standalone
+  and shared deletion, four account revocations, stable and directed invite
+  closure, failure rollback, immutable receipt recovery, and retained rows.
+  The Shared DEV App port requires an exact list of acceptance Trip IDs.
+  Protected deployment and simulator/iPad cloud acceptance remain open.
+- Simplification. Reuse Edit Trip's native confirmation, the existing lifecycle
+  contract, Sync Engine, and normal account authentication. No new dependency or
+  separate approval UI. Retain account/Trip authorization and original records.
+
 ## Day Feed expanded header · 7 December 2026 NZDT
 
 - **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule above the supplied mountains asset and a themed gradient. A default first-day hint with no measured scroll anchor enters at the Trip header. Saved anchors, explicit dates and collapsed navigation keep their existing paths.

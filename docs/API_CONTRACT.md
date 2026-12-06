@@ -283,6 +283,17 @@ The explicit trusted Host selection is mutually exclusive with paid transport,
 uses the fixed protected recovery config mount and expires within600seconds.
 This candidate does not imply deployment, Native Results or Admission PASS.
 
+## OD01 first-party Trip deletion
+
+The ordinary App uses the owner-scoped lifecycle base, immutable command
+and original result. The first-party route accepts only DELETE, with the
+same expected metadata revision, graph hash and idempotency key. It uses
+the normal registered Account session and the owning database role check.
+The MCP lifecycle path retains its existing explicit approval binding.
+A missing receipt after an uncertain dispatch requires lookup of the same
+operation. The local projection is a scoped tombstone and does not remove
+original files, financial records, or queued evidence.
+
 ## Trip metadata update — local implementation, Hosted port CLOSED
 
 Authenticated `POST /v2/trips/:tripId/metadata` accepts strict

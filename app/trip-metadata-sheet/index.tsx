@@ -16,7 +16,7 @@ export default function TripMetadataSheetRoute() {
   useUiLocale();
   const { invocation } = useLocalSearchParams<{ invocation?: string }>();
   const navigation = useNavigation();
-  const { requestClose, isExitPending } = useSheetMotion();
+  const { requestClose, requestCloseWithAction, isExitPending } = useSheetMotion();
   const sheet = useSyncExternalStore(subscribeTripMetadataSheet, () => readTripMetadataSheet(invocation));
   const opened = useRef(false);
   const route = useRoute();
@@ -25,8 +25,11 @@ export default function TripMetadataSheetRoute() {
   });
   useEffect(() => {
     if (sheet?.open) opened.current = true;
-    else if (opened.current) requestClose();
-  }, [requestClose, sheet]);
+    else if (opened.current) {
+      if (sheet?.afterClose) requestCloseWithAction(sheet.afterClose);
+      else requestClose();
+    }
+  }, [requestClose, requestCloseWithAction, sheet]);
   useEffect(() => () => {
     queueMicrotask(() => {
       releaseTripMetadataCoverOwner(invocation);

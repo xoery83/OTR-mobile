@@ -1771,4 +1771,17 @@ export const migrations: Migration[] = [
   tripPersonManagementMigration,
   tripCoreDocumentDependencyMigration,
   tripInvitationReviewsMigration,
+  {
+    id: 90,
+    name: "trip_deletion_tombstones",
+    sql: `
+      ALTER TABLE sync_operations ADD COLUMN trip_delete_dispatched_at TEXT;
+      CREATE TABLE trip_deletion_tombstones (
+        account_id TEXT NOT NULL,
+        trip_id TEXT NOT NULL,
+        deleted_at TEXT NOT NULL,
+        PRIMARY KEY(account_id, trip_id)
+      );
+    `,
+  },
 ];

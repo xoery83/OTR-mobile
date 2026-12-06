@@ -6,12 +6,13 @@ import {
   hostedTripMetadataEnabled, openTripMetadataSheet, readTripMetadataSheet, releaseTripMetadataSheet, updateTripMetadataSheet, type MetadataEditorElement,
 } from "./tripMetadataSheet";
 
-export function TripMetadataPresentation({ generation, tripId, canOpen, onOpenRefused, requestClose, swipeEnabled, style, children }: {
+export function TripMetadataPresentation({ generation, tripId, canOpen, onOpenRefused, requestClose, afterClose, swipeEnabled, style, children }: {
   generation: number;
   tripId: string;
   canOpen(): boolean;
   onOpenRefused(): void;
   requestClose(): void;
+  afterClose?(): void;
   swipeEnabled: boolean;
   style: StyleProp<ViewStyle>;
   children: MetadataEditorElement | null;
@@ -25,7 +26,7 @@ export function TripMetadataPresentation({ generation, tripId, canOpen, onOpenRe
   useLayoutEffect(() => {
     if (!hostedTripMetadataEnabled) return;
     const current = readTripMetadataSheet(invocation.current);
-    const value = { editor: children, requestClose };
+    const value = { editor: children, requestClose, afterClose };
     if (current) updateTripMetadataSheet(invocation.current, value);
     else if (children) {
       if (!canOpen()) {
@@ -49,6 +50,7 @@ export function TripMetadataPresentation({ generation, tripId, canOpen, onOpenRe
       presentationStyle="pageSheet"
       allowSwipeDismissal={swipeEnabled}
       onRequestClose={requestClose}
+      onDismiss={afterClose}
       animationType="slide"
     >
       <SafeAreaProvider style={style}>{children}</SafeAreaProvider>

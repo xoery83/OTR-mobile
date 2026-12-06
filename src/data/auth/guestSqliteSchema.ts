@@ -5,6 +5,20 @@ export async function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
+  if (version === 90) {
+    if (!(await isKnownGuestSqliteSchema(database, 84))) return false;
+    const marker = await database.getFirstAsync<{ n: number }>(`
+      SELECT COUNT(*) AS n FROM pragma_table_info('trip_deletion_tombstones')
+      WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE id=90 AND name='trip_deletion_tombstones')
+        AND EXISTS (
+          SELECT 1 FROM schema_migrations WHERE id=89 AND name='trip_invitation_review_summary'
+        )
+        AND ((name='account_id' AND type='TEXT' AND "notnull"=1 AND pk=1)
+          OR (name='trip_id' AND type='TEXT' AND "notnull"=1 AND pk=2)
+          OR (name='deleted_at' AND type='TEXT' AND "notnull"=1 AND pk=0))
+    `);
+    return marker?.n === 3;
+  }
   if (version === 84) {
     if (!(await isKnownGuestSqliteSchema(database, 83))) return false;
     const registered = await database.getFirstAsync<{ valid: number }>(`

@@ -67,8 +67,14 @@ export function createTripDiscoveryRepository(
       "SELECT trip_id FROM trip_core_scopes WHERE account_id=? AND revoked=1",
       scope.accountId,
     );
+    const deleted = await database.getFirstAsync(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='trip_deletion_tombstones'",
+    ) ? await database.getAllAsync<{ trip_id: string }>(
+      "SELECT trip_id FROM trip_deletion_tombstones WHERE account_id=?",
+      scope.accountId,
+    ) : [];
     await assertAccountRequestContext(scope, account);
-    return new Set(rows.map(({ trip_id }) => trip_id));
+    return new Set([...rows, ...deleted].map(({ trip_id }) => trip_id));
   }
   return {
     readRevokedTripIds,

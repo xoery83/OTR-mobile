@@ -3787,3 +3787,57 @@ it.each([false, true])("retains a local-only Guest Profile through ordinary logi
   await expect(restored.profile.read(guestScope)).rejects.toThrow();
   expect(await f.files.listAttempts()).toEqual([]);
 });
+
+it("keeps a Guest Trip deleted after cold reopen without adopting its retained graph", async () => {
+  const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("OFFLINE"));
+  const f = fixture();
+  const workspace = await f.newOpener()();
+  const removed = tripInput();
+  const kept = tripInput();
+  await workspace.trips.createTrip(removed);
+  await workspace.trips.createTrip(kept);
+  const draft = await workspace.plan.createDraft(removed.tripId);
+  await workspace.plan.save(draft, { ...draft.fields, title: "Deleted Trip plan", startDate: removed.startDate });
+
+  const actual = await vi.importActual<typeof import("../db/migrations")>("../db/migrations");
+  const db = f.opened.at(-1)!.sql;
+  for (const migration of actual.migrations.filter(({ id }) => id > 74)) {
+    db.exec(migration.sql);
+    db.prepare("INSERT INTO schema_migrations VALUES(?,?,?)")
+      .run(migration.id, migration.name, "test");
+  }
+  f.close();
+  const latest = await f.newOpener()();
+  await expect(latest.trips.deleteLocalTrip(randomUUID()))
+    .rejects.toThrow("TRIP_PERSON_LOCAL_CREATOR_REQUIRED");
+  await latest.trips.deleteLocalTrip(removed.tripId);
+  await latest.trips.deleteLocalTrip(removed.tripId);
+  f.close();
+
+  const restored = await f.newOpener()();
+  expect(await restored.trips.getTrip(removed.tripId)).toBeNull();
+  expect((await restored.trips.listTrips()).map(({ id }) => id)).toEqual([kept.tripId]);
+  const census = await restored.readCensus(completeExternalInventory(restored));
+  expect(census.tripIds).toEqual([kept.tripId]);
+  expect(census.totals).toMatchObject({ trips: 1, people: 1, p1Items: 0 });
+
+  const { readGuestTripP1Records } = await import("./guestTripP1Source");
+  const { guestCensusTablesSha256 } = await import("./guestRegisteredFileQualification");
+  const owner = async () => f.guestId;
+  const projected = await readGuestTripP1Records({
+    database: await f.connect(`otr-guest-${f.guestId}.db`),
+    scope: restored.scope,
+    owner,
+    assertCurrent: async () => {
+      expect(getAccountGeneration()).toBe(restored.scope.generation);
+    },
+    readCensus: restored.readCensus,
+  }, await guestCensusTablesSha256(census.tables));
+  expect(projected.trips.map(({ create }) => create.tripId)).toEqual([kept.tripId]);
+  expect(projected.trips[0]?.coreIntents).toEqual([]);
+  expect(network).not.toHaveBeenCalled();
+  const { sql } = f.opened.at(-1)!;
+  expect(sql.prepare("SELECT count(*) AS n FROM trip_deletion_tombstones").get()).toEqual({ n: 1 });
+  expect(sql.prepare("SELECT count(*) AS n FROM sync_operations WHERE trip_id=?").get(removed.tripId))
+    .toEqual({ n: 2 });
+});

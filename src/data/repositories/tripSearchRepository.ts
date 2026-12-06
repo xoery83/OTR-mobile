@@ -64,9 +64,12 @@ export type SearchPage = {
 // Account-local metadata only. Matching this cache is not Item admission. The
 // local Trip source wins; a remote summary exists only with its accepted cache.
 const roots = `WITH roots AS (
- SELECT id,name,destination,start_date,end_date FROM local_trip_containers WHERE account_id=?
+ SELECT id,name,destination,start_date,end_date FROM local_trip_containers l WHERE account_id=?
+ AND NOT EXISTS(SELECT 1 FROM trip_deletion_tombstones x WHERE x.account_id=l.account_id AND x.trip_id=l.id)
  UNION ALL SELECT d.id,d.name,d.destination,d.start_date,d.end_date FROM trip_discovery_summaries d
- WHERE d.account_id=? AND EXISTS(SELECT 1 FROM trip_discovery_snapshots s WHERE s.account_id=d.account_id)
+ WHERE d.account_id=?
+ AND NOT EXISTS(SELECT 1 FROM trip_deletion_tombstones x WHERE x.account_id=d.account_id AND x.trip_id=d.id)
+ AND EXISTS(SELECT 1 FROM trip_discovery_snapshots s WHERE s.account_id=d.account_id)
  AND NOT EXISTS(SELECT 1 FROM local_trip_containers l WHERE l.account_id=d.account_id AND l.id=d.id))`;
 const certificateFields =
   "epoch,revision,access_revision,applied_generation,actor_person_binding_hash,roster_hash,manifest_sha256,ordinary_order_version,business_version,read_version,temporal_version,complete";

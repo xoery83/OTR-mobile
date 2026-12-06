@@ -111,14 +111,25 @@ export function createGuestDatasetCensus(
         if (!(await isKnownGuestSqliteSchema(database, sqliteVersion)))
           blockers.push("SQLITE_SCHEMA_UNSUPPORTED");
         if (!external) blockers.push("FILE_AND_LIVE_DRAFT_COLLECTORS_REQUIRED");
-        const tripRows = await database.getAllAsync<{
+        const allTripRows = await database.getAllAsync<{
           id: string;
           accepted_at: string | null;
         }>(
           "SELECT id,accepted_at FROM local_trip_containers WHERE account_id=?",
           scope.localId,
         );
-        const tripIds = new Set(tripRows.map((trip) => coreUuid.parse(trip.id)));
+        const allTripIds = new Set(allTripRows.map((trip) => coreUuid.parse(trip.id)));
+        const tombstones = sqliteVersion >= 90 ? await database.getAllAsync<{
+          account_id: string;
+          trip_id: string;
+        }>("SELECT account_id,trip_id FROM trip_deletion_tombstones") : [];
+        for (const row of tombstones) {
+          if (row.account_id !== scope.localId || !allTripIds.has(row.trip_id))
+            throw Error("GUEST_CENSUS_FOREIGN_TRIP");
+        }
+        const deleted = new Set(tombstones.map((row) => row.trip_id));
+        const tripRows = allTripRows.filter((trip) => !deleted.has(trip.id));
+        const tripIds = new Set(tripRows.map((trip) => trip.id));
         if (tripRows.some((trip) => trip.accepted_at !== null))
           blockers.push("GUEST_HAS_CLOUD_ACCEPTANCE");
         for (const tripId of tripIds)
@@ -133,6 +144,7 @@ export function createGuestDatasetCensus(
           "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
         );
         for (const { name } of catalog) {
+          if (name === "trip_deletion_tombstones") continue;
           const table = quote(name);
           const count = (await database.getFirstAsync<{ n: number }>(
             `SELECT count(*) AS n FROM ${table}`,
@@ -169,7 +181,7 @@ export function createGuestDatasetCensus(
             )
               throw Error("GUEST_CENSUS_FOREIGN_OWNER");
           }
-          const tripColumn = columns.includes("trip_id")
+          const tripColumn = name === "local_trip_containers" ? "id" : columns.includes("trip_id")
             ? "trip_id"
             : columns.includes("journey_id")
               ? "journey_id"
@@ -181,7 +193,7 @@ export function createGuestDatasetCensus(
             if (
               references.some((row) => {
                 const id = row[tripColumn];
-                return id === null ? !captureTable : !id || !tripIds.has(id);
+                return id === null ? !captureTable : !id || !allTripIds.has(id);
               })
             )
               throw Error("GUEST_CENSUS_FOREIGN_TRIP");
@@ -191,9 +203,16 @@ export function createGuestDatasetCensus(
           const projection = captureTable && name === "local_capture_payloads"
             ? "account_id,id,byte_count,sha256,length(bytes) AS original_bytes"
             : "*";
-          const rows = await database.getAllAsync<Record<string, Json>>(
+          const allRows = await database.getAllAsync<Record<string, Json>>(
             `SELECT ${projection} FROM ${table}`,
           );
+          const rows = tripColumn
+            ? allRows.filter((row) => typeof row[tripColumn] !== "string" || !deleted.has(row[tripColumn] as string))
+            : allRows;
+          if (!rows.length) {
+            tables.push({ name, rows: 0, sha256: null });
+            continue;
+          }
           if (
             name === "local_trip_containers" ||
             name === "account_trip_cover_preferences"
@@ -276,7 +295,7 @@ export function createGuestDatasetCensus(
           }
           tables.push({
             name,
-            rows: count,
+            rows: rows.length,
             sha256: await sha(rows.map((row) => canonicalCoreJson(row)).sort()),
           });
           await localOwner();
