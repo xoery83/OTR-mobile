@@ -75,7 +75,11 @@ export function GlobalMenu({
   } | null>(null);
   const membersRequest = useRef(0);
   // The hosted roster changes the global route while its Trip screen remains mounted.
-  const ownerTripId = module === "TRIP" ? selectedTripMenuId("/trip", ownerParams) : null;
+  const ownerTripId = module === "TRIP"
+    ? selectedTripMenuId("/trip", ownerParams)
+    : module === "LEDGER"
+      ? (journeyId || null)
+      : null;
   const membersOwner = useMemo(
     () => ({ tripId: ownerTripId, generation }),
     [ownerTripId, generation],
@@ -198,6 +202,7 @@ export function GlobalMenu({
     }));
   const tripContextId = selectedTripMenuId(pathname, params);
   const hasTripItems = module === "TRIP" && !!tripContextId;
+  const membersTripId = module === "LEDGER" ? ownerTripId : hasTripItems ? tripContextId : null;
   const membersCurrent =
     membersRead?.context.tripId === ownerTripId &&
     membersRead.context.generation === generation;
@@ -219,14 +224,14 @@ export function GlobalMenu({
       currentReturn.current === returnLease &&
       isMembersOwner() &&
       request === membersRequest.current;
-    if (!tripContextId || tripContextId !== ownerTripId || !current()) return;
+    if (!membersTripId || membersTripId !== ownerTripId || !current()) return;
     try {
       const repository = await readTripPreparationSetupRepository();
       if (!current()) return;
-      const result = await repository.read(tripContextId);
+      const result = await repository.read(membersTripId);
       if (
         !current() ||
-        result.context.tripId !== tripContextId ||
+        result.context.tripId !== membersTripId ||
         result.context.generation !== generation
       )
         return;
@@ -246,23 +251,16 @@ export function GlobalMenu({
         };
         setMembersRead({ ...result, addGuestTraveler: saveGuest });
       } else setMembersRead(result);
-      setMembersVisible({ tripId: tripContextId, generation });
+      setMembersVisible({ tripId: membersTripId, generation });
     } catch {
       if (current()) {
         setMembersRead(null);
-        setMembersVisible({ tripId: tripContextId, generation });
+        setMembersVisible({ tripId: membersTripId, generation });
       }
     }
   };
   const tripItems: AppNavigationMenuItem[] = hasTripItems
     ? [
-        {
-          icon: "person.2",
-          label: t("people.title"),
-          onPress: () => {
-            void openMembers();
-          },
-        },
         {
           icon: "doc.text",
           label: t("tripHome.documents"),
@@ -290,26 +288,31 @@ export function GlobalMenu({
     ? formatUiNumber(unreadUpdates)
     : null;
   const sections: AppNavigationMenuItem[][] = [
-    ...(hasTripItems
-      ? [tripItems]
-      : [
-          [
-            {
-              icon: "doc.text" as const,
-              label: t("tripHome.documents"),
-              onPress: () => {
-                if (
-                  currentReturn.current === returnLease &&
-                  generation === getAccountGeneration()
-                )
-                  router.push({
-                    pathname: "/documents",
-                    params: workingTrip ? { tripId: workingTrip.tripId } : {},
-                  });
-              },
+    [
+      ...(membersTripId
+        ? [{
+            icon: "person.2" as const,
+            label: t("people.title"),
+            onPress: () => { void openMembers(); },
+          }]
+        : []),
+      ...(hasTripItems
+        ? tripItems
+        : [{
+            icon: "doc.text" as const,
+            label: t("tripHome.documents"),
+            onPress: () => {
+              if (
+                currentReturn.current === returnLease &&
+                generation === getAccountGeneration()
+              )
+                router.push({
+                  pathname: "/documents",
+                  params: workingTrip ? { tripId: workingTrip.tripId } : {},
+                });
             },
-          ],
-        ]),
+          }]),
+    ],
     ...(contextItems.length ? [contextItems] : []),
     ...(pathname === "/trip" &&
     !selectedTripMenuId(pathname, params) &&
@@ -374,11 +377,6 @@ export function GlobalMenu({
         icon: "gearshape",
         label: t("navigation.settings"),
         onPress: () => router.push("/settings" as never),
-      },
-      {
-        icon: "globe",
-        label: t("navigation.language"),
-        onPress: () => router.push("/settings-language"),
       },
     ],
     ...(identity
@@ -459,7 +457,7 @@ export function GlobalMenu({
         onSetup={setMembersRead}
         onAddTraveler={guestTraveler ?? onAddTraveler}
         onInvitePerson={
-          membersCurrent && !guestTraveler
+          membersCurrent && !guestLedger && !guestTraveler
             ? (personId) => {
                 if (isMembersOwner())
                   router.push({
