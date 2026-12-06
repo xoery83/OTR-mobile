@@ -3,7 +3,7 @@ DO $flight_beta_inverse$
 BEGIN
  IF encode(sha256(convert_to(pg_get_functiondef('public.cp_enrichment_validate_model_binding(jsonb,public.external_integration_calls,jsonb,boolean)'::regprocedure),'UTF8')),'hex') IS DISTINCT FROM '80486e1b7b9adb6d4d6a63d0fc1f5fb4aadd233082bbb1e67e59ef2cb81faddd' THEN RAISE EXCEPTION 'FLIGHT_BETA_USAGE_INVERSE_DRIFT: cp_enrichment_validate_model_binding'; END IF;
  IF encode(sha256(convert_to(pg_get_functiondef('public.flight_enrichment_mark_dispatch(jsonb,jsonb)'::regprocedure),'UTF8')),'hex') IS DISTINCT FROM 'bacb3e1ab5ae5de3e54e9ef427969f8171e135d34e872fc49eaac8d5f114e996' THEN RAISE EXCEPTION 'FLIGHT_BETA_USAGE_INVERSE_DRIFT: flight_enrichment_mark_dispatch'; END IF;
- IF encode(sha256(convert_to(pg_get_functiondef('public.flight_enrichment_reserve_step(jsonb,jsonb)'::regprocedure),'UTF8')),'hex') IS DISTINCT FROM 'aac9c0c0e9fb16af168b366e53a65cdfcec986bbd5bd1a35425c54bc880ac2e8' THEN RAISE EXCEPTION 'FLIGHT_BETA_USAGE_INVERSE_DRIFT: flight_enrichment_reserve_step'; END IF;
+ IF encode(sha256(convert_to(pg_get_functiondef('public.flight_enrichment_reserve_step(jsonb,jsonb)'::regprocedure),'UTF8')),'hex') IS DISTINCT FROM '5641f06796058ca1481d607cb590149a4d569f11983abd6c18f2a927ff068827' THEN RAISE EXCEPTION 'FLIGHT_BETA_USAGE_INVERSE_DRIFT: flight_enrichment_reserve_step'; END IF;
 END
 $flight_beta_inverse$;
 CREATE OR REPLACE FUNCTION public.cp_enrichment_validate_model_binding(b jsonb, r external_integration_calls, e jsonb, live boolean)

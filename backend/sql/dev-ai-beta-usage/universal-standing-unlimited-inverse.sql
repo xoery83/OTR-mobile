@@ -22,9 +22,13 @@ BEGIN
 
   FOR patch IN SELECT * FROM (VALUES
     ('public.flight_activation_reserve_call(jsonb,jsonb)',
-     '432177d95ce141d59c8e1e9c34661f07a0e71441a8d79422235f8f4df5658d39',
+     '14e791f64dbe53cbb2bba7249fa8bda8cc73d66e192d67adf1eb1797b7a0ace8',
      '23a802a5ca06d427006dd981465d91f29e771fe5b96739663a5a538e22c86cbf',
      $anchors$[
+      [
+            "if NOT enforce_standing_limits then\n  perform public.cp14_beta_owned_call_admission(r,sc,g.revision);\nelse\n  perform public.cp14_call_admission(r);\nend if;",
+            "perform public.cp14_call_admission(r);"
+      ],
       [
             "or (enforce_standing_limits AND ((select count(*) from public.flight_call_resource_holds where account_id=r.account_id and admission_day=day)>=sc.account_daily or (select count(*) from public.flight_call_resource_holds where admission_day=day)>=sc.dev_daily or (select count(*) from public.flight_call_resource_holds where provider_id='DeepSeek' and admission_day=day)>=sc.provider_daily)) then raise exception 'CP15_RESOURCE_LIMIT';end if;",
             "or (select count(*) from public.flight_call_resource_holds where account_id=r.account_id and admission_day=day)>=sc.account_daily or (select count(*) from public.flight_call_resource_holds where admission_day=day)>=sc.dev_daily or (select count(*) from public.flight_call_resource_holds where provider_id='DeepSeek' and admission_day=day)>=sc.provider_daily then raise exception 'CP15_RESOURCE_LIMIT';end if;"

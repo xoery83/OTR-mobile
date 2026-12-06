@@ -40,6 +40,8 @@ BEGIN
        'if NOT standing_beta AND NOT unpriced AND (worst>remaining'),
       (reserve_step, ' or ' || account_daily, ' or (NOT standing_beta AND (' || account_daily),
       (reserve_step, capacity_close, capacity_close || '))'),
+      (reserve_step, 'perform public.cp14_call_admission(r,true);',
+       'perform public.cp14_beta_owned_call_admission(r,s,g.revision);'),
       (mark_dispatch, 'ELSE h.worst_cost_nanos>s.call_cost_nanos OR',
        'ELSE (NOT public.cp14_standing_beta_unlimited(s) AND h.worst_cost_nanos>s.call_cost_nanos) OR'),
       -- The held liability can still be verified after the standing scope is superseded.
