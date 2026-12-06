@@ -201,6 +201,17 @@ scopes, receipts and usage. Keep TestFlight release governed by its existing gat
 
 The isolated Flight SQL fixture recovered the exact retained UNKNOWN with
 admission closed and preserved its two original calls. The current Flight HTTP
-boundary checks admission before reading that request. Closed-scope recovery
-through Native HTTP is unverified. It requires an existing receipt reader or
-an authorized read-only original lookup that never inserts a new request.
+boundary checks admission before reading the request journal. The route test
+verified that closure returns 503 without reaching the journal and that after
+reopening, submitting the exact original request returns the retained terminal
+result with one provider attempt and one usage settlement in total. The test
+uses a synthetic provider. Native memory of an advisory request ends with its
+editor session. Native cold recovery of a historical request remains open.
+A closed-scope operational check must use the original receipt or a read-only
+lookup that never creates a request.
+
+An independent Shared DEV read pinned the one existing Flight request to
+fingerprint `6d17284285a8050332fab70f5aedbb47697298f4eedaf5035e66c76171fcb86b`.
+It remains CLAIMED with zero children, holds and usage events. The original
+P3 operation `48809933-de87-49a7-bfec-839f27638eed` still has no receipt in its
+exact test Trip. Both checks were read-only and preserve the originals.
