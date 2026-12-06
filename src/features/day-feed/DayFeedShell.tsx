@@ -171,7 +171,7 @@ export function DayFeedIntroduction({
               appearance === "dark" && styles.darkMountains,
             ]}
           />
-          <View style={[styles.mountainsFade, {
+          <View style={[StyleSheet.absoluteFill, {
             experimental_backgroundImage: [{
               type: "linear-gradient",
               // ui-foundation-exception: string -- Native gradient direction identifier.
@@ -375,7 +375,6 @@ const createStyles = (colors: UiColors) =>
       overflow: "hidden",
     },
     mountains: { position: "absolute", top: 0, width: "100%" },
-    mountainsFade: { ...StyleSheet.absoluteFillObject },
     darkMountains: { tintColor: colors.accent, opacity: 0.42 },
     expandedDestination: {
       flexDirection: "row",
