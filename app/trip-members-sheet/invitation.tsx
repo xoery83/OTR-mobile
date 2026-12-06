@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Clipboard, Platform, Share, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, AppState, Clipboard, Platform, Share, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -214,12 +214,15 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
   }, [copied]);
 
   function copyLink() {
-    setCopied(false);
-    void controller.share(canPresent, async (url, deadline) => {
-      if (!canPresent() || (deadline !== null && Date.parse(deadline) <= Date.now())) return;
-      Clipboard.setString(url);
-      setCopied(true);
-    });
+    if (!activeLink || !canPresent()) return;
+    const current = controller.getSnapshot();
+    if (current.phase !== "READY" || current.inviteId !== activeLink.inviteId ||
+        current.cacheGeneration !== activeLink.cacheGeneration ||
+        (current.expiresAt === null ? null : Date.parse(current.expiresAt)) !== activeLink.expiresAt ||
+        (activeLink.expiresAt !== null && activeLink.expiresAt <= Date.now())) return;
+    Clipboard.setString(activeLink.url);
+    setCopied(true);
+    AccessibilityInfo.announceForAccessibility(t("people.tripLink.copied"));
   }
 
   async function authorizeQrSave(request: () => Promise<boolean>) {
@@ -280,11 +283,10 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
             <UiText style={styles.detail}>{t("people.tripLink.linkHelp")}</UiText>
             <View style={styles.linkBox}>
               <UiText numberOfLines={1} style={styles.url}>{activeLink.url}</UiText>
-              <UiButton label={t("people.tripLink.copy")}
+              <UiButton label={t(copied ? "people.tripLink.copied" : "people.tripLink.copy")}
                 icon={<AppIcon name={copied ? "checkmark" : "doc.on.doc"} color={colors.accent} size={15} />}
                 size="compact" variant="text" disabled={phase === "BUSY"} onPress={copyLink} />
             </View>
-            {copied ? <UiText accessibilityLiveRegion="polite" style={styles.feedback}>{t("people.tripLink.copied")}</UiText> : null}
             <UiButton label={t("people.tripLink.share")} size="compact"
               icon={<AppIcon name="square.and.arrow.up" color={colors.onAccent} size={17} />}
               disabled={phase === "BUSY"} onPress={() => { void controller.share(canPresent, openShareSheet); }} />
@@ -371,5 +373,4 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   actions: { flexDirection: "row", gap: visual.space.heading },
   action: { flex: 1, minWidth: 0 },
   center: { textAlign: "center" },
-  feedback: { ...visual.type.meta, color: colors.accent },
 });
