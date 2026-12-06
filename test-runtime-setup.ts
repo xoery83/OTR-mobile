@@ -8,5 +8,5 @@ import { vi } from "vitest";
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: ({ children }: { children: ReactNode }) => children,
   GestureHandlerRootView: ({ children }: { children: ReactNode }) => children,
-  useLongPressGesture: (config: unknown) => config,
+  usePanGesture: (config: unknown) => config,
 }));

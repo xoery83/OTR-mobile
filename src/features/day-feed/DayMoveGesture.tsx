@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { useLongPressGesture } from "react-native-gesture-handler";
+import { usePanGesture } from "react-native-gesture-handler";
 import type { PrepareDayMove } from "./P1Row";
 
 type MovePoint = { x: number; y: number };
@@ -29,10 +29,10 @@ export function useDayMoveGesture(handlers: MoveHandlers, enabled: boolean) {
     if (!held.current) candidate.current = { id, point, onPickup };
   }, []);
   // The viewport owns the whole gesture because the source row can be recycled.
-  const config = useMemo<Parameters<typeof useLongPressGesture>[0]>(() => ({
+  const config = useMemo<Parameters<typeof usePanGesture>[0]>(() => ({
     enabled,
-    minDuration: 450,
-    numberOfPointers: 1,
+    activateAfterLongPress: 450,
+    maxPointers: 1,
     shouldCancelWhenOutside: false,
     runOnJS: true,
     onActivate: ({ absoluteX, absoluteY }) => {
@@ -45,16 +45,9 @@ export function useDayMoveGesture(handlers: MoveHandlers, enabled: boolean) {
       target.onPickup?.();
       current.current.start(target.id, point);
     },
-    onTouchesMove: ({ changedTouches, numberOfTouches }) => {
+    onUpdate: ({ absoluteX, absoluteY }) => {
       if (!held.current) return;
-      if (numberOfTouches !== 1) {
-        held.current = null;
-        current.current.cancel();
-        return;
-      }
-      const touch = changedTouches[0];
-      if (!touch) return;
-      const point = { x: touch.absoluteX, y: touch.absoluteY };
+      const point = { x: absoluteX, y: absoluteY };
       held.current = point;
       current.current.change(point);
     },
@@ -67,5 +60,5 @@ export function useDayMoveGesture(handlers: MoveHandlers, enabled: boolean) {
     },
     onFinalize: () => { candidate.current = null; },
   }), [enabled]);
-  return { gesture: useLongPressGesture(config), prepare };
+  return { gesture: usePanGesture(config), prepare };
 }
