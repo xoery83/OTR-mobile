@@ -9,7 +9,7 @@
 | Local-first sync and collaboration | QA811 Everyone stay recovered by its original operation and independent APPLIED readback. Physical iPad P1 Expense and P1/P3 attachments survived offline cold launch and converged after reconnect. | Finish the outstanding distinct-account physical collaboration and offline overlap on the unified candidate. |
 | Ledger | QA833–834 proved distinct-account same-Expense conflict and cold reopen on two simulators with original receipts and unchanged allocations. QA866 also proved an already open saved PDF and editor close on receipt of the original live revoke after #264 deployment. QA867 verified the unavailable editor's Close on a simulator and the physical iPad. | Finish distinct-account physical overlap including offline network loss, and physical coverage of access loss during a live preview. |
 | People, Claim and invitations | QA849 verified original Person create, rename and remove. QA857 simulators verified the directed invite and revoke plus the two-manager stable invite handoff. QA842 independently verified offline QR and the actual PNG in Photos. | Verify remaining Account/Trip isolation and access-loss deltas on the unified candidate. The original R03/R07/R08 revocation and revoked-account cold read already have evidence. |
-| BETA-04 P1–P6 | QA883 iPhone P2 manual Create/Edit/Cancel and iPad P1/P3–P6 manual coverage now include Day, Immersive, cold reopen and independent original receipts. The iPad retained the P4 Participants subset and verified P1/P3–P6 draft discard. QA888 iPhone saved two P2 drafts as independent flights, verified both original APPLIED receipts and zero Journey links, and cold-opened Nz685 Details. QA888 iPhone also saved QA8882 offline, reopened it offline after process replacement and recovered its original APPLIED receipt on reconnect. QA888 iPad verified ordinary P6 Create, Day → Details, a unique original APPLIED receipt and cold reopen. It also verified P4 supplier edit, original APPLIED receipt and the unchanged one-person Participants selection after a cold reopen. QA894 physical iPad verified P2 QA8931 with one non-owner participant after the acknowledgement fix, one original APPLIED receipt each for Create and Participants, and the same companion selected after a cold reopen. QA894 also reopened all six exact synthetic items from Day on physical iPad with independent accepted readback. The same iPad verified P2 Stay and Discard on QA8931, cold Day → Details, the original departure date and exactly the two original APPLIED receipts. QA894 also created one ordinary P5 Train via Day Quick Add, reopened it from Day after cold launch, and independently verified both chosen endpoints and its sole original APPLIED receipt. | The Shared DEV P3 guard now admits the existing receipt-gated read revision. A separate QA891 iPad arrival instruction saved normally, yielded one original APPLIED receipt, and cold-opened in the same stay. Reconcile the original retained P3 operation, which still has no receipt after its earlier permission-guard rollback. Restore the existing metered V3 Form Assist scope and qualify metered Flight Search for ordinary Beta accounts with Trip access. The standard-signed QA894 simulator pair verified GROUP and PRIVATE scope through ordinary My Trips and Day after cold launch. Both accounts saw the shared P1. The linked counterpart opened its P1 Details and the Owner alone opened the private P2 from Day. The two physical QA894 devices verified linked GROUP and PRIVATE reads on the Google synthetic Trip. The signed QA901 pair verified Selected visibility with the [positive and negative controls](#beta-04-selected-visibility-physical-pair). QA8931 independently covers a Participants subset on a PRIVATE item in the Apple synthetic Trip. QA883 text submission reached the V3 capability check and returned unavailable. Verify suggestions, confirmed fields, original receipts and cold recovery. |
+| BETA-04 P1–P6 | The [physical manual matrix](#beta-04-manual-physical-coverage) records Create, Edit, Cancel, Day, Immersive and cold recovery on the tested devices. [QA926](#beta-04-qa926-unified-physical-acceptance) verifies live P2 Search on iPad, live P2 Import and Participants on iPhone, and paired GROUP, SELECTED_PERSONS and PRIVATE reads. | The historical P3 instruction still has no original receipt and remains on receipt-only recovery. Unsupported or untested cases remain scoped below. TestFlight is NO GO. |
 | DOC3 and Documents | QA869 offered the original private Trip PDF in the existing P1 attachment picker. A single Save produced one original APPLIED receipt each for metadata and linking. Independent Sydney readback matched both digests and the active edge. The same PDF rendered after cold launch and both older links remained. | Continue remaining distinct P1–P6 UI coverage. |
 | R22 structured Import and AI Form | #141 is installed. The existing Recipient Account and original Import opened on Xcode-signed QA870. The Batch, Job, manifest and all 626 input bytes matched. Sydney independently confirmed the inactive standing configuration and no Intake, Task, attempt or metering for that exact Batch. | Restore an established first-party session for the same authorized operator to activate the already approved standing scope. Resume the same Batch and verify real DeepSeek output, review, save and readback for Universal P1–P6 and P2–P5 Form Assist. |
 | First-use Guest, sign-in and adoption | QA883 passed Google on physical iPhone and Apple on physical iPad, including cold account restoration and one unshared cache-isolation marker. A clean QA883 simulator created its first local Guest Trip and recovered it after restart. Build705 supplies the original mixed Guest PUBLISHED receipt and independent account cold readback. | Preserve the separate Build691 UNKNOWN for receipt-only recovery. Broader cross-account authorization and live revocation remain in BETA-08. |
@@ -106,6 +106,58 @@ original APPLIED receipts per flight independently verified the saves. NZ401
 without matching date evidence remained reference-only. The retained historical
 P3 operation was checked after 22:06 NZDT and had zero original receipts.
 It was not resubmitted. TestFlight remains NO GO.
+
+## BETA-04 QA926 unified physical acceptance
+
+Both existing physical devices installed the same signed QA926 in place from
+Main `351853adbbb7faae176cead672354e3f8d8e7968`. Embedded JS SHA-256
+`d9fb281a77ad36ece99ca62f6c4827ecd8036cea5b8cf2e6f293df2c37665108`.
+Each restored its existing account after process replacement. The cases below
+use the established synthetic Apple and Google Trips.
+
+- **P2 Find on iPad.** Day → Quick Add → Itinerary → Flight → Find a flight
+  queried QF144 for 6 December once. One original request
+  `be10f8a8-817f-4da9-854e-d6637e0dffb0` succeeded through one SEARCH and one
+  EXTRACT, about 16.1 s from click to terminal observation. Estimated total
+  cost US$0.003284868. The review editor populated AKL → SYD, 13:25 → 14:42.
+  The saved PRIVATE item `aa1ca7bc-5c01-4c4c-b336-88be5fef5aec` reopened in
+  Immersive from cold Day. Independent Shared DEV matched original APPLIED
+  Create `1a4bf7ff-f8a0-4eee-8ae1-1f99c34fa3c4` and Details
+  `ec0499d9-44d0-4d0a-bf9c-e3de01d18751`, revision 2.
+- **P2 Import on iPhone.** The normal pasted-booking-text editor submitted NZ412
+  once and returned to the editable flight automatically. It populated 6 December,
+  WLG → AKL and departure 14:40. Arrival stayed unset in this fixture. The
+  Provider completion `c692b672-414c-8f8c-9f01-b3f1daea0fc8` took about 7 s from
+  click to terminal observation, with 1,157 input and 312 output tokens and an
+  estimated US$0.000458076. The PRIVATE item
+  `60afbe3c-f853-46c4-8300-79624654270c` reopened in Immersive from cold Day
+  with the pasted booking attachment. Independent Shared DEV matched original
+  APPLIED Create `5c2aa0d6-0634-4a07-bece-8746817cbc81` and Details
+  `207a2ef9-a5c5-4771-b467-6afbd81f89a8`.
+- **P2 Participants and access.** iPhone Edit saved only the existing linked
+  QA894IPAD participant. Shared DEV matched the original APPLIED operation
+  `e0513fb5-7f99-44c0-abb0-45a58835f68a`, exactly one active selected linked
+  Person, revision 3, and continuing PRIVATE visibility. The linked iPad
+  Traveler's exact Trip Search for NZ412 returned zero results.
+- **Shared and selected entrances.** On the cold Google Trip Day, the iPad
+  Traveler opened its included Selected P1 and the shared P3 Stay, P4 Rental,
+  P5 Train and P6 Activity from Day into Immersive. The Owner-only Selected P1
+  appeared on the iPhone Owner's Day and did not appear on the Traveler's Day.
+  The P5/P6 original APPLIED receipts, GROUP visibility and WHOLE_GROUP scope
+  matched the earlier scoped readback. The P2 findings above apply to the
+  PRIVATE routes exercised here. The separate [manual matrix](#beta-04-manual-physical-coverage)
+  supplies family-specific Create, Edit and Cancel evidence, including the P4
+  participant subset. An independent QA926 read matched the original APPLIED
+  Create and Edit receipts across the seven retained Apple P1–P6 controls. The
+  earlier [Shared DEV form evidence](SHARED_DEV_AI_ENABLEMENT.md#booking-image-and-pdf-acceptance--7-december-2026-nzdt)
+  remains scoped to its own build and file types.
+- **P1 held drag and historical recovery.** Physical iPhone released a held
+  drag into a valid 20:00 → 22:00 proposal, then closed it and still showed
+  20:00. QA925 separately saved a synthetic move and matched its original
+  APPLIED receipt. The exact historical P3 operation
+  `48809933-de87-49a7-bfec-839f27638eed` still had zero original receipts
+  in the QA926 independent read. Its original identity was preserved and it
+  was not resubmitted. TestFlight remains NO GO.
 
 ## BETA-04 manual physical coverage
 
