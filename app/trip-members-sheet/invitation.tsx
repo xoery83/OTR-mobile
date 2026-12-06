@@ -26,10 +26,10 @@ type Controller = ReturnType<typeof createGeneralTripInvitationController>;
 
 export default function TripInvitationLinkRoute() {
   useUiLocale();
-  const { invocation, rosterKey } = useLocalSearchParams<{ invocation?: string; rosterKey?: string }>();
+  const { invocation, rosterKey, shortcut } = useLocalSearchParams<{ invocation?: string; rosterKey?: string; shortcut?: string }>();
   const navigation = useNavigation();
   const { key } = useRoute();
-  const { isExitPending } = useSheetMotion();
+  const { isExitPending, requestClose } = useSheetMotion();
   const read = () => tripMembersInvocations.read(invocation);
   const entry = useSyncExternalStore(tripMembersInvocations.subscribe, read);
   const cachedInvitation = useCachedTripInvitation(entry?.tripId);
@@ -66,8 +66,10 @@ export default function TripInvitationLinkRoute() {
     // The owning invocation and Trip fence all reads and actions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invocation, key, rosterKey, tripId]);
+  const returnsToPeople = hasRosterPredecessor() && !(entry?.initialSection === "invitation" && shortcut === "1");
   return (
-    <SheetRoutePanel title={t("people.tripLink.sheetTitle")} leadingIcon="close" onBack={hasRosterPredecessor() ? () => { router.back(); } : undefined}>
+    <SheetRoutePanel title={t("people.tripLink.sheetTitle")}
+      leadingIcon="close" onBack={returnsToPeople ? () => { router.back(); } : requestClose}>
       {tripId && loaded?.tripId === tripId && loaded.invocation === invocation ? (
         <InvitationLinkContent controller={loaded.controller} isCurrent={current} canManage={() => current() && !!read()?.onInvitePerson} />
       ) : (

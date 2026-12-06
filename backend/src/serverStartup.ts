@@ -8,7 +8,7 @@ import { loadMcpQaRuntime } from "./mcpQaRuntime";
 import { guestAdoptionBodyLimit } from "./guestAdoptionHttp";
 import { createAccountProfileBootstrapPort } from "./accountProfileBootstrap";
 import { createServer } from "node:http";
-import { tripInvitationAssociationPath, tripInvitationPath } from "../../src/domain/trip/tripInvitationLink";
+import { compactTripInvitationPath, tripInvitationAssociationPath, tripInvitationPath } from "../../src/domain/trip/tripInvitationLink";
 
 import { z } from "zod";
 
@@ -194,6 +194,7 @@ export function startDevBackend(
     try {
       const incomingUrl = new URL(incoming.url ?? "/", "http://127.0.0.1");
       const invitationLanding = incomingUrl.pathname === tripInvitationPath ||
+        incomingUrl.pathname === compactTripInvitationPath ||
         incomingUrl.pathname === tripInvitationAssociationPath;
       const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);

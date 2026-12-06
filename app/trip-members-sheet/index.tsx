@@ -40,7 +40,7 @@ export default function TripMembersSheetIndex() {
         ? "/trip-members-sheet/invitation" : undefined;
     if (!child) return;
     launchedChild.current = invocation;
-    router.push({ pathname: child, params: { invocation, rosterKey } });
+    router.push({ pathname: child, params: { invocation, rosterKey, ...(section === "invitation" && { shortcut: "1" }) } });
   }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey]));
   const people = entry?.members?.state === "AVAILABLE" ? entry.members : null;
   const selected = managed?.invocation === invocation

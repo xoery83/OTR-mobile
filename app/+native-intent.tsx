@@ -1,4 +1,4 @@
-import { isDevTripInvitationEnvironment, readDevTripInvitationUrl, readTripInvitationParameters, tripInvitationPath } from "@/domain/trip/tripInvitationLink";
+import { compactTripInvitationPath, isDevTripInvitationEnvironment, readDevTripInvitationUrl, readTripInvitationParameters, tripInvitationPath } from "@/domain/trip/tripInvitationLink";
 
 export async function redirectSystemPath({ path }: { path: string; initial: boolean }) {
   try {
@@ -12,8 +12,10 @@ export async function redirectSystemPath({ path }: { path: string; initial: bool
       else if (segment && segment !== ".") route.push(segment);
     }
     // Other launch URLs keep Expo Router's existing handling.
-    if (route.join("/") !== tripInvitationPath.slice(1)) return path;
-    if (!query) return tripInvitationPath;
+    const pathRoute = route.join("/");
+    const compact = pathRoute === compactTripInvitationPath.slice(1) && /^https?:\/\//i.test(path);
+    if (pathRoute !== tripInvitationPath.slice(1) && !compact) return path;
+    if (!query) return compact ? `${tripInvitationPath}?invalid=1` : tripInvitationPath;
     const nativeLink = path.startsWith("otrmobile://") && !path.includes("#");
     const source = nativeLink ? readTripInvitationParameters(query)
       : isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT)
