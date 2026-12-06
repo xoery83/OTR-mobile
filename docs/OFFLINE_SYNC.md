@@ -1,5 +1,13 @@
 # OTR Mobile 2.0 Offline Sync Design
 
+## Compact invitation presentation
+
+The stable invitation cache keeps the existing issuer-scoped URL representation.
+When enabled, Native converts that exact URL into its shorter presentation at the
+sharing boundary. Display, clipboard, native share and QR use the converted URL.
+Conversion requires no network, write, reissue or cache migration. A rejected,
+revoked or expired cache entry stays ineligible under the existing rules.
+
 ## Trip invitation review summary
 
 The existing Updates refresh owns the bounded read of pending Claim requests.

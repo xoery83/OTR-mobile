@@ -1,5 +1,21 @@
 ## Universal Import V3 interpretation profile
 
+## Shared DEV compact Trip invitation links
+
+The opt-in Native share presentation can represent the current invitation as
+`https://api-dev.xoery.art/j#1.<packed-ids>.<token>`. It packs the two UUIDs
+without loss and carries the same opaque bearer in the fragment. The original
+HTTPS and Native link forms remain inbound contracts. Both HTTPS pages use the
+existing private, no-store landing behavior. The compact browser fallback
+copies the equivalent original HTTPS form for older installed clients.
+It never forwards a bearer to a server or custom scheme.
+
+Publish and verify the exact `/j` landing and App Site Association before
+turning on `EXPO_PUBLIC_OTR_DEV_COMPACT_INVITATION_LINKS=1` in a Shared DEV
+Native build. Leave the old-link emitter as the rollout fallback. Capability,
+credential issuance, invite identity, revocation, expiry, and Claim replay
+continue through the existing contract.
+
 Use the optional `X-OTR-Import-Time-Zone` header for the request's IANA zone.
 Universal Capture may specify the existing file ID of one explicit inline text
 note with `X-OTR-Import-Relative-Input`. New clients preserve the original JSON

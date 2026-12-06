@@ -1,5 +1,6 @@
 import devTripInvitation from "./devTripInvitation.json";
 
+export const compactTripInvitationPath = "/j";
 export const tripInvitationPath = "/trip-invitations/link";
 export const devTripInvitationHost = devTripInvitation.host;
 export const devTripInvitationOrigin = `https://${devTripInvitationHost}`;
@@ -32,7 +33,42 @@ export function readTripInvitationParameters(value: string) {
   return { tripId, inviteId, token, purpose: "PERSON_CLAIM" as const };
 }
 
+
+// Compact links encode the two UUIDs losslessly and leave the opaque bearer intact.
+const packedInvite = /^1\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{1,512})$/;
+const inviteUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function encodeInviteIds(bytes: string) {
+  return btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function decodeInviteIds(value: string) {
+  try {
+    const bytes = atob(value.replaceAll("-", "+").replaceAll("_", "/") + "=");
+    if (bytes.length !== 32 || encodeInviteIds(bytes) !== value) return null;
+    const hex = Array.from(bytes, byte => byte.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    const uuid = (id: string) => id.replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
+    return { tripId: uuid(hex.slice(0, 32)), inviteId: uuid(hex.slice(32)) };
+  } catch {
+    return null;
+  }
+}
+
+export function compactDevTripInvitationUrl(url: string) {
+  const input = readDevTripInvitationUrl(url);
+  if (!input || !inviteUuid.test(input.tripId) || !inviteUuid.test(input.inviteId) ||
+      !/^[A-Za-z0-9_-]{1,512}$/.test(input.token)) return url;
+  const hex = (input.tripId + input.inviteId).replaceAll("-", "");
+  const bytes = (hex.match(/../g) ?? []).map(pair => Number.parseInt(pair, 16));
+  return `${devTripInvitationOrigin}${compactTripInvitationPath}#1.${encodeInviteIds(String.fromCharCode(...bytes))}.${input.token}`;
+}
 export function readDevTripInvitationUrl(value: string) {
   const prefix = `${devTripInvitationOrigin}${tripInvitationPath}#`;
-  return value.startsWith(prefix) ? readTripInvitationParameters(value.slice(prefix.length)) : null;
+  if (value.startsWith(prefix)) return readTripInvitationParameters(value.slice(prefix.length));
+  const compactPrefix = `${devTripInvitationOrigin}${compactTripInvitationPath}#`;
+  if (!value.startsWith(compactPrefix)) return null;
+  const packed = packedInvite.exec(value.slice(compactPrefix.length));
+  if (!packed || packed[0] !== value.slice(compactPrefix.length)) return null;
+  const ids = decodeInviteIds(packed[1]);
+  return ids ? { ...ids, token: packed[2], purpose: "PERSON_CLAIM" as const } : null;
 }
