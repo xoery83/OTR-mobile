@@ -1,4 +1,5 @@
-import { StyleSheet, View, type ComponentProps } from "react-native";
+import type { ComponentProps } from "react";
+import { StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiFormRow } from "@/ui/forms";
 import type { UiColors } from "@/ui/palette";

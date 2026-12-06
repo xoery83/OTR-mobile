@@ -648,7 +648,7 @@ function AiFormDraftAction<T extends object>({
     </View>
   );
   useLayoutEffect(() => {
-    if (isVisible && hostedBooking) booking.view.publish(content);
+    if (bookingSheet && isVisible && hostedBooking) booking.view.publish(content);
   });
   useLayoutEffect(() => () => booking.view.publish(null), [booking]);
 
