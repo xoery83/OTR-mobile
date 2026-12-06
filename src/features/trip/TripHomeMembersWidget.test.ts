@@ -74,7 +74,6 @@ vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
 }));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
-vi.mock("@/ui/controls", () => ({ UiSection: "UiSection", UiText: "UiText" }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },

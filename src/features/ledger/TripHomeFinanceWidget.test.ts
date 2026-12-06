@@ -21,7 +21,8 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
 };
 const state = vi.hoisted(() => ({
   buttons: [] as { label: string; variant: string; size: string; icon: { props: { name: string } }; onPress(): void }[],
-  actionWidths: [] as string[],
+  pairedColumns: [] as number[],
+  fontScale: 1,
   rows: [] as { onPress(): void; accessibilityRole: string }[],
   money: [] as any[],
   push: vi.fn(),
@@ -55,9 +56,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   View: (p: any) => {
-    if (Array.isArray(p.style) && p.style[0]?.flexBasis === "45%") {
-      state.actionWidths.push(p.style[1]?.flexBasis ?? p.style[0].flexBasis);
-    }
+    if (p.children?.props?.size === "compact") state.pairedColumns.push(p.style?.flex ?? 0);
     return createElement("div", null, p.children);
   },
   Pressable: (p: any) => {
@@ -65,7 +64,7 @@ vi.mock("react-native", () => ({
     return createElement("button", null, p.children);
   },
   StyleSheet: { create: (s: any) => s },
-  useWindowDimensions: () => ({ fontScale: 1 }),
+  useWindowDimensions: () => ({ fontScale: state.fontScale }),
 }));
 vi.mock("expo-router", () => ({
   router: { push: state.push },
@@ -173,7 +172,8 @@ beforeEach(() => {
   state.cursor = 0;
   state.focus = [];
   state.buttons = [];
-  state.actionWidths = [];
+  state.pairedColumns = [];
+  state.fontScale = 1;
   state.rows = [];
   state.money = [];
   state.push.mockReset();
@@ -236,7 +236,7 @@ it("keeps real amounts and recent category context without repeated expense coun
 });
 it("opens real scoped Spending, Settlement, Analysis and expense detail; stale account callbacks cannot navigate", () => {
   render(snapshot(), "Active");
-  expect(state.actionWidths).toEqual(["45%", "45%"]);
+  expect(state.pairedColumns).toEqual([1, 1]);
   expect(state.buttons.map(({ size, variant, icon }) => [size, variant, icon.props.name])).toEqual([
     ["compact", "primary", "list.bullet.rectangle"],
     ["compact", "outline", "chart.bar"],
@@ -258,7 +258,9 @@ it("opens real scoped Spending, Settlement, Analysis and expense detail; stale a
     params: { journeyId: "trip", memberId: "mine", scope: "MINE" },
   });
   state.buttons = [];
+  state.pairedColumns = [];
   render(snapshot(), "Past");
+  expect(state.pairedColumns).toEqual([0, 0, 0]);
   const open = state.buttons.find((b) => b.label === "ledger.settlement")!.onPress;
   open();
   expect(state.push).toHaveBeenLastCalledWith({
@@ -270,6 +272,11 @@ it("opens real scoped Spending, Settlement, Analysis and expense detail; stale a
   open();
   expenseOpen();
   expect(state.push).not.toHaveBeenCalled();
+});
+it("stacks both widget actions when accessibility text grows", () => {
+  state.fontScale = 2;
+  render(snapshot(), "Active");
+  expect(state.pairedColumns).toEqual([0, 0]);
 });
 function HookHarness({
   tripId,

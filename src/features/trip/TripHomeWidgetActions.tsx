@@ -16,11 +16,12 @@ export function TripHomeWidgetActions({ actions }: { actions: readonly WidgetAct
   const colors = useUiTheme();
   const { fontScale } = useWindowDimensions();
   if (!actions.length) return null;
+  const paired = actions.length === 2 && fontScale < 1.6;
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.actions, paired && styles.paired]}>
       {actions.map(({ key, label, icon, press }, index) => (
-        <View key={key} style={[styles.action, fontScale >= 1.6 && styles.fullWidth]}>
+        <View key={key} style={paired ? styles.column : undefined}>
           <UiButton
             size="compact"
             variant={index === 0 ? "primary" : "outline"}
@@ -35,7 +36,7 @@ export function TripHomeWidgetActions({ actions }: { actions: readonly WidgetAct
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading },
-  action: { flexBasis: "45%", flexGrow: 1, minWidth: 0 },
-  fullWidth: { flexBasis: "100%" },
+  actions: { gap: visual.space.heading },
+  paired: { flexDirection: "row" },
+  column: { flex: 1, minWidth: 0 },
 });
