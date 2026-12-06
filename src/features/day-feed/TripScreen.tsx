@@ -206,9 +206,10 @@ function TripContent({
   const appearance = useUiAppearance();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const dayTitleMaxWidth = Math.max(0, Math.min(520,
+  const dayTitleMaxWidth = Math.max(
+    0,
     width - insets.left - insets.right - 2 * (44 + visual.space.page + visual.space.heading),
-  ));
+  );
   const measuredHeader = useHeaderHeight();
   const [retainedHeader, setRetainedHeader] = useState(
     Math.max(measuredHeader, insets.top),
