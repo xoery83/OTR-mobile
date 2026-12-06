@@ -67,9 +67,35 @@ revision 1, with original APPLIED CREATE_ITEM `8a48ab4c-ff26-4608-9fd8-a29e22237
 The live request sequence had no standalone capability request. An App process replacement reopened the saved Transport on 7 December.
 
 The earlier unconfirmed Form Assist attempt was preserved. Photo and PDF picker
-checks above cover local attachment intake. The live Stay photo exercised fail-closed evidence handling. Positive photo autofill, Provider PDF extraction, complex Universal Import extraction and physical Camera remain open. The output caps
+checks above cover local attachment intake. The live Stay photo exercised fail-closed evidence handling. See the 7 December result below for positive photo and PDF backfill. The output caps
 are recorded as configured. The current simple P2 runs do not establish the
 right cap for the full Universal mixed-document envelope.
+
+## Booking image and PDF acceptance · 7 December 2026 NZDT
+
+PR #330 merged as `f7bf9c6e`. Sydney verified the Capture bundle
+`b7dd031ed356c73114a5f67be89196b435aac4809efdfcc0343737876b48ad27`
+on Writer `bd89a3c41b2a`. The predecessor `fcfeea8ead7b` is retained.
+The image request identifies each image, its digest and its pixel coordinate
+space next to the source. The registered system prompt, output schema, and
+coordinate and digest verification retain their original contracts.
+
+- Stay photo used normal Photos in QA919 with an ordinary account. The
+  Provider emitted eight IMAGE citations and valid JSON with `stop`. The
+  original operation completed 8.5 seconds after Extract. A read-only status
+  check returned to the same form with the hotel, address, dates and times.
+  One Provider completion used 1,636 input and 768 output tokens for an
+  estimated US$0.001148976. The original Create `ebc7a3f2-a962-43fc-a902-4ca3908805bb`
+  independently returned APPLIED for item `24c8cc1e-22af-4035-9378-d3a4dc720476`.
+- Selectable rental PDF used normal Files. The app returned to the form with
+  the rental name, dates, times and return location. The pickup location was
+  set manually. One Provider completion used 1,190 input and 302 output tokens
+  for an estimated US$0.000455976 and completed 6.2 seconds after Extract.
+  The original Create `2f2ac288-cbb0-4a21-b863-420c8774bb82` independently
+  returned APPLIED for item `c913ec54-ebf0-4360-b2f4-f178d27271bf`.
+- The two saved plans remained visible after replacing the app process and
+  loading the same trip. Scanned-only PDF, complex Universal Import and
+  physical Camera are pending.
 
 ## Historical rollout inventory
 
