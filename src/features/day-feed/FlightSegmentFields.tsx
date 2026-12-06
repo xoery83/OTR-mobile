@@ -203,7 +203,7 @@ export function FlightSegmentFields({
       <UiText style={styles.caption}>{label}</UiText>
       <UiTextInput
         accessibilityLabel={label}
-        placeholder={field === "originTerminal" || field === "destinationTerminal" ? undefined : label}
+        placeholder={field === "flightNumberLiteral" ? label : undefined}
         value={value[field]}
         maxLength={
           field === "originTerminal" || field === "destinationTerminal" ? 128 : 255
