@@ -211,15 +211,27 @@ it("retains both civil clocks without a timezone prompt when END is unqualified"
 });
 it("native long press forwards the pickup point and suppresses its following normal tap", () => {
   const start = vi.fn(),
-    onDepth = vi.fn();
+    onDepth = vi.fn(),
+    touchHandlers = { onTouchMove: vi.fn(), onTouchEnd: vi.fn() };
+  const held = { nativeEvent: { pageX: 200, pageY: 450, touches: [{}] } };
+  const released = { nativeEvent: { pageX: 200, pageY: 500, touches: [] } };
   renderToStaticMarkup(
-    createElement(P1Row, { event: event(), depth: "B", onDepth, moveGesture: { start } }),
+    createElement(P1Row, {
+      event: event(), depth: "B", onDepth, moveGesture: { start, touchHandlers },
+    }),
   );
   const target = state.nodes.find((n) => n.onLongPress);
   target.onPressIn();
-  target.onLongPress({ nativeEvent: { pageX: 200, pageY: 450 } });
+  target.onTouchMove(held);
+  expect(touchHandlers.onTouchMove).not.toHaveBeenCalled();
+  target.onLongPress(held);
+  target.onTouchMove(held);
+  expect(target.onPressOut).toBeUndefined();
+  target.onTouchEnd(released);
   target.onPress();
   expect(start).toHaveBeenCalledWith({ x: 200, y: 450 });
+  expect(touchHandlers.onTouchMove).toHaveBeenCalledExactlyOnceWith(held);
+  expect(touchHandlers.onTouchEnd).toHaveBeenCalledExactlyOnceWith(released);
   expect(onDepth).not.toHaveBeenCalled();
 });
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {

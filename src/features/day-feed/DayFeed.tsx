@@ -94,6 +94,7 @@ export type DayFeedPresentation = {
     side: "BEFORE" | "AFTER",
   ): void;
   scrollEnabled?: boolean;
+  canCancelContentTouches?: boolean;
   // Optional presentation-only integration seams; composition and Reader authority stay unchanged.
   renderDayHeading?: (date: string, empty: boolean) => ReactNode;
   wrapDayRow?: (date: string, content: ReactNode) => ReactNode;
@@ -719,6 +720,7 @@ function AcceptedDayFeed({
         >
           <WindowedDayList
             scrollEnabled={presentation?.scrollEnabled}
+            canCancelContentTouches={presentation?.canCancelContentTouches}
             listRef={(value) => {
               scroll.current = value;
               presentation?.listRef?.(value);

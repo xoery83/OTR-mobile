@@ -2,7 +2,13 @@ import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCa
 import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { useRef, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+} from "react-native";
 import { type DayEvent } from "@/domain/trip/dayReadModel";
 import { AppIcon } from "@/components/AppIcon";
 import { SheetHeader } from "@/components/SheetHeader";
@@ -57,8 +63,13 @@ export type P1RowDisplay = Pick<
   };
 };
 
+type MoveTouchHandlers = {
+  onTouchMove(event: GestureResponderEvent): void;
+  onTouchEnd(event: GestureResponderEvent): void;
+};
 export type P1MoveInteraction = {
   canMove(id: string): boolean;
+  touchHandlers?: MoveTouchHandlers;
   start(id: string, point: { x: number; y: number }): void;
   wrapRow(key: string, date: string, content: ReactNode): ReactNode;
   wrapClock(key: string, date: string, minute: number, content: ReactNode): ReactNode;
@@ -118,6 +129,7 @@ export function P1Row({
   wrapMoveClock?: (role: "PRIMARY" | "SECONDARY", content: ReactNode) => ReactNode;
   moveGesture?: {
     start(point: { x: number; y: number }): void;
+    touchHandlers?: MoveTouchHandlers;
   };
 }) {
   useUiLocale();
@@ -398,6 +410,12 @@ export function P1Row({
                 }
               : undefined
           }
+          onTouchMove={moveGesture?.touchHandlers ? (event) => {
+            if (longPress.current) moveGesture.touchHandlers?.onTouchMove(event);
+          } : undefined}
+          onTouchEnd={moveGesture?.touchHandlers ? (event) => {
+            if (longPress.current) moveGesture.touchHandlers?.onTouchEnd(event);
+          } : undefined}
           onPress={() => {
             if (!longPress.current) onDepth(focused ? "B" : "F");
           }}

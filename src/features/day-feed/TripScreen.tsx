@@ -1615,8 +1615,7 @@ function TripContent({
         tripId: requested,
         generation,
         owner: dayChromeOwner,
-        navigationVisible:
-          !moveActive && (!dayPastIntroduction || dayShell.navigationVisible),
+        navigationVisible: !dayPastIntroduction || dayShell.navigationVisible,
       },
       dayChromeOwner,
     );
@@ -1629,7 +1628,6 @@ function TripContent({
     dayChromeOwner,
     dayShell.navigationVisible,
     dayPastIntroduction,
-    moveActive,
     publishDayShellChrome,
     navigation,
   ]);
@@ -1647,15 +1645,15 @@ function TripContent({
     const nativeEdge =
       Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26;
     navigation.setOptions({
-      // Native Stack falls back to the route name when a custom title renders null.
-      title: moveActive ? "" : headerTitle,
+      // Keep the native header and recognizers mounted throughout a held Day touch.
+      title: headerTitle,
       headerTransparent: true,
-      headerShown: !!params.importJobId || !dayActive || (!readingOnly && !moveActive),
-      gestureEnabled: !moveActive,
-      fullScreenGestureEnabled: !moveActive && (immersiveHome || pathname === "/trip-day"),
+      headerShown: !!params.importJobId || !dayActive || !readingOnly,
+      gestureEnabled: true,
+      fullScreenGestureEnabled: immersiveHome || pathname === "/trip-day",
       headerStyle: {
         backgroundColor:
-          dayActive && !dayPastIntroduction && !moveActive
+          dayActive && !dayPastIntroduction
             ? colors.tripIntroduction
             : collapsedHome
               ? colors.background
@@ -1664,13 +1662,13 @@ function TripContent({
       headerShadowVisible: false,
       // Modern UIKit uses its soft scroll edge instead of the legacy rectangular bar blur.
       headerBlurEffect:
-        dayActive && (moveActive || !dayShell.navigationVisible)
+        dayActive && !dayShell.navigationVisible
           ? "none"
-          : !moveActive && blurHeader && !nativeEdge
+          : blurHeader && !nativeEdge
             ? "systemUltraThinMaterial"
             : undefined,
       scrollEdgeEffects:
-        collapsedHome || (dayActive && (moveActive || !dayShell.navigationVisible))
+        collapsedHome || (dayActive && !dayShell.navigationVisible)
           ? { top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" }
           : blurHeader
             ? {
@@ -1682,9 +1680,7 @@ function TripContent({
             : undefined,
       statusBarStyle:
         (immersiveHome && heroBehindStatus) || appearance === "dark" ? "light" : "dark",
-      headerTitle: moveActive
-        ? () => null
-        : immersiveHome
+      headerTitle: immersiveHome
           ? undefined
           : ({ onLayout }: { onLayout?: import("react-native").TextProps["onLayout"] }) =>
             dayActive ? (
@@ -1743,12 +1739,12 @@ function TripContent({
     dayTitle,
     dayShell.navigationVisible,
     dayPastIntroduction,
-    moveActive,
     openCalendar,
   ]);
   const moveInteraction = {
     canMove: move.canMove,
     start: move.handlers.start,
+    touchHandlers: move.touchHandlers,
     wrapRow: move.wrapRow,
     wrapClock: move.wrapClock,
   };
@@ -1866,7 +1862,9 @@ function TripContent({
             bottomInset={bottomBarHeight}
             presentation={{
               localOnly: guest,
-              scrollEnabled: dayActive && !move.active,
+              // Changing the native scroll recognizer at pickup interrupts the held touch.
+              scrollEnabled: dayActive,
+              canCancelContentTouches: !moveActive,
               p1Move: moveInteraction,
               localContextForDate: (date) =>
                 !appearanceToday

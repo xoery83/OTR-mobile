@@ -86,3 +86,13 @@ it("empty and NTC-only days expose concrete times over their own height", () => 
     minute: 1439,
   });
 });
+
+it("can schedule later than the final clock on the last visible day", () => {
+  const date = "2027-01-16";
+  const anchors = [{ y: 420, minute: 1200 }];
+  expect(movePlacementAtY(date, anchors, 600, 30, 1200, 780)).toEqual({
+    date,
+    minute: 1320,
+  });
+  expect(movePlacementAtY(date, anchors, 780, 30, 1200, 780).minute).toBe(1439);
+});

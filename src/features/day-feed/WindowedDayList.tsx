@@ -48,6 +48,7 @@ export function WindowedDayList<T>({
   bottomInset = 0,
   rowSpacing = 0,
   scrollEnabled = true,
+  canCancelContentTouches,
   style,
   contentContainerStyle,
   header,
@@ -72,6 +73,7 @@ export function WindowedDayList<T>({
   bottomInset?: number;
   rowSpacing?: number;
   scrollEnabled?: boolean;
+  canCancelContentTouches?: boolean;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   header?: ReactNode;
@@ -674,6 +676,7 @@ export function WindowedDayList<T>({
   return (
     <FlatList
       scrollEnabled={scrollEnabled}
+      canCancelContentTouches={canCancelContentTouches}
       scrollsToTop={scrollEnabled}
       keyboardShouldPersistTaps="handled"
       key={`${scopeKey}:${windowStart.scopeKey === scopeKey ? windowStart.revision : 0}`}
