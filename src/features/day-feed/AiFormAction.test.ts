@@ -7,7 +7,8 @@ import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 const runtime = vi.hoisted(() => ({
   state: [] as unknown[],
   refs: [] as { current: unknown }[],
-  effects: [] as (() => void)[],
+  effects: [] as (void | (() => void))[],
+  effectDeps: [] as (readonly unknown[])[],
   stateIndex: 0,
   refIndex: 0,
   effectIndex: 0,
@@ -34,10 +35,13 @@ vi.mock("react", async (original) => ({
   useRef(initial: unknown) {
     return (runtime.refs[runtime.refIndex++] ??= { current: initial });
   },
-  useLayoutEffect(effect: () => () => void) {
+  useLayoutEffect(effect: () => void | (() => void), deps: readonly unknown[]) {
     const i = runtime.effectIndex++;
-    if (!(i in runtime.effects)) {
+    const previous = runtime.effectDeps[i];
+    if (!previous || deps.some((value, index) => !Object.is(value, previous[index]))) {
+      runtime.effects[i]?.();
       runtime.effects[i] = effect();
+      runtime.effectDeps[i] = deps;
     }
   },
 }));
@@ -111,6 +115,7 @@ const fixture = (
   dedicatedFlightImport = false,
 ) => {
   let fields = initialFields;
+  let presenting = true;
   let mountedKey: string | null = null;
   const actions = {
     applied: vi.fn((changes: Partial<typeof fields>) => {
@@ -127,6 +132,7 @@ const fixture = (
       family: flight || dedicatedFlightImport ? "P2" : "transportType" in fields ? "P5" : "P3",
       flight,
       dedicatedFlightImport,
+      presenting,
       binding,
       disabled: false,
       fields: () => fields,
@@ -140,6 +146,7 @@ const fixture = (
       runtime.state = [];
       runtime.refs = [];
       runtime.effects = [];
+      runtime.effectDeps = [];
       mountedKey = action.key;
     }
     return renderToStaticMarkup(action);
@@ -153,6 +160,7 @@ const fixture = (
   }
   return {
     ...actions, render, fields: () => fields,
+    showImport(visible: boolean) { presenting = visible; return render(); },
     editTitle(title: string) { fields = { ...fields, title }; },
     switchTarget(next: AiBinding) {
       binding = next;
@@ -165,6 +173,7 @@ beforeEach(() => {
   runtime.state = [];
   runtime.refs = [];
   runtime.effects = [];
+  runtime.effectDeps = [];
   runtime.requestFormAdvice.mockReset();
   runtime.requestMeteredFormAdvice.mockReset();
 });
@@ -336,6 +345,22 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   });
   await settle();
   expect(editor.applied).toHaveBeenCalledOnce();
+});
+
+it("stages a completed suggestion when the user has left dedicated Flight Import", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, true);
+  runtime.inputs.get("Booking information")!("Synthetic booking");
+  editor.render();
+  let complete!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  press("Extract flight details");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
+  editor.showImport(false);
+  complete(ready("Recognized fields"));
+  await settle();
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.showImport(true)).toContain("Recognized fields");
+  expect(editor.applied).not.toHaveBeenCalled();
 });
 
 it("presents dedicated flight sources before booking text and only reads clipboard after Paste", async () => {
