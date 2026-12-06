@@ -213,6 +213,9 @@ describe("new Expense requested from an Item", () => {
       f.sql.prepare(`INSERT INTO ledger_actor_context
         (user_id,journey_id,member_id,role,capabilities_json,updated_at) VALUES(?,?,?,'owner','{}',?)`)
         .run(account, trip, person, stamp);
+      expect(await f.repo.readNewExpenseItemSource(ctx, item)).toMatchObject({
+        title: "QA P1", family: "P1",
+      });
       const ledger = createLedgerExpenseRepository(
         f.database, async () => account, f.repo.readNewExpenseItemSourceWithinTransaction,
       );

@@ -200,7 +200,7 @@ export async function readNewExpenseItemSource(itemId: string, tripId: string, g
   if (scope.generation !== generation) return null;
   try {
     const source = await repository.readNewExpenseItemSource(scope, itemId);
-    return source && { itemId, generation, title: source.title };
+    return source && { itemId, generation, title: source.title, family: source.family };
   } catch (error) {
     if (error instanceof Error &&
         ["CORE_ACCESS_REVOKED", "CORE_READ_VERSION_MISMATCH"].includes(error.message)) return null;
