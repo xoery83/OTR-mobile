@@ -7,7 +7,7 @@ export type NewExpenseItemSource = Readonly<{ itemId: string; generation: number
 
 export type NewExpenseItemOrigin = Readonly<{
   title: string;
-  family: CoreItem["experience_family"];
+  family?: CoreItem["experience_family"];
   epoch: string | null;
   itemCreate: { operationId: string; intentSha256: string } | null;
 }>;
