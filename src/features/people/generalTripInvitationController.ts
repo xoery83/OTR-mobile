@@ -2,7 +2,7 @@ import type { AccountRequestContext } from "@/data/auth/accountRequestContext";
 import { isRetryableGeneralInviteDeliveryError, type createGeneralInviteRepository } from "@/data/repositories/generalInviteRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import { shareableGeneralInviteReceipt, type GeneralInviteCommand } from "@/domain/auth/generalInviteContracts";
-import { shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
+import { compactDevTripInvitationUrl, isDevTripInvitationEnvironment, shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { createUuid } from "@/domain/localId";
 import type { createTripInvitationSharingCache } from "@/data/repositories/tripInvitationSharingCache";
 import { createPeopleFlowView } from "./directedInviteControllers";
@@ -10,6 +10,11 @@ import { createPeopleFlowView } from "./directedInviteControllers";
 type Attempts = Pick<ReturnType<typeof createMemberClaimAttemptRepository>,
   "readGeneralInvite" | "executeGeneralInviteOnce" | "recoverGeneralInvite" | "clearResolvedGeneralInvite">;
 type ShareIdentity = { inviteId: string; issueOperationId: string };
+function sharePresentation(url: string) {
+  return process.env.EXPO_PUBLIC_OTR_DEV_COMPACT_INVITATION_LINKS === "1" &&
+    isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT)
+    ? compactDevTripInvitationUrl(url) : url;
+}
 type PresentLink = (url: string, expiresAt: string | null, identity?: ShareIdentity) => Promise<unknown>;
 type Shareable = NonNullable<ReturnType<typeof shareableGeneralInviteReceipt>>;
 type Phase = "LOADING" | "EMPTY" | "BUSY" | "MANAGE" | "READY" | "UNKNOWN" | "OTHER_ORIGINAL" | "UNAVAILABLE";
@@ -160,7 +165,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
         const url = shareTripInvitationUrl({
           tripId: delivery.tripId, inviteId: delivery.inviteId, token: delivery.token,
         }, process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT);
-        try { await openShareSheet(url, delivery.expiresAt); }
+        try { await openShareSheet(sharePresentation(url), delivery.expiresAt); }
         catch { shareFailed = true; }
       }
     }
@@ -175,7 +180,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     if (local?.status === "OPEN" && local.url && isCurrent() &&
         cacheGeneration === model.getSnapshot().cacheGeneration &&
         (local.expiresAt === null || Date.parse(local.expiresAt) > Date.now()))
-      await present(local.url, local.expiresAt, {
+      await present(sharePresentation(local.url), local.expiresAt, {
         inviteId: local.inviteId, issueOperationId: local.issueOperationId,
       });
   }
@@ -207,7 +212,7 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
           stableReadGeneration === model.getSnapshot().cacheGeneration &&
           (stableSnapshot.expiresAt === null || Date.parse(stableSnapshot.expiresAt) > Date.now()) &&
           acceptedInvite?.inviteId === stableSnapshot.inviteId && acceptedInvite.operationId === stableSnapshot.issueOperationId)
-        await openShareSheet(stableSnapshot.url, stableSnapshot.expiresAt, {
+        await openShareSheet(sharePresentation(stableSnapshot.url), stableSnapshot.expiresAt, {
           inviteId: stableSnapshot.inviteId, issueOperationId: stableSnapshot.issueOperationId,
         });
       return;

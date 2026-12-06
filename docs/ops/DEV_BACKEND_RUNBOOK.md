@@ -13,13 +13,15 @@ unrelated `/opt/otr` AI/media project.
 
 ## Routine incremental Shared DEV releases
 
-Shared DEV uses the normal incremental release path. Routine Backend, Gateway
-and MCP fixes and performance changes can ship within existing DEV authority
-without a separate Owner approval for each update. Reuse GitHub, the Hetzner
-Host Writer, Docker, Supabase and the existing deploy and rollback scripts.
-Automate repeatable build, checks and readback in those scripts. The unified
-integration and historical finite-window procedures apply only to their
-recorded releases.
+Native V3 coordinates one Shared DEV release at a time through the active
+Sydney Writer. After code review, applicable CI and focused regression checks,
+ship approved Beta features, defect fixes and UI improvements within existing
+engineering authority. Use the same GitHub, Docker, Supabase, deployment and
+rollback workflow. Complete the live business readback before closing the
+release. Routine changes do not require a separate Owner scheduling decision.
+The Hetzner procedure below records the former deployment path. Production,
+destructive SQL, DNS, permission expansion, additional spend and formal
+distribution retain their own approvals.
 
 For a software-only change:
 

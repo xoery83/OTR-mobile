@@ -107,7 +107,7 @@ export default function OpenTripInvitationRoute() {
   async function open() {
     if (!entry || opening.current || !isCurrent()) return;
     if (!current?.accountLabel) {
-      router.push("/account");
+      router.push({ pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" } });
       return;
     }
     opening.current = true;

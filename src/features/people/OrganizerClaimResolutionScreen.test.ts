@@ -224,3 +224,23 @@ it("existing-person consent uses only the authorized preview matching the propos
   mismatch.props.onPress();
   expect(c.consent).toHaveBeenCalledOnce();
 });
+
+it("opens the matched Trip only for a claimant with verified membership", () => {
+  const c = controller();
+  const onOpenTrip = vi.fn();
+  store.current.view.snapshot.state = "LINKED";
+  store.current.view.snapshot.claimantAccountId = c.context.accountId;
+  const open = () => nodes(OrganizerClaimResolutionScreen({ controller: c as never, onOpenTrip }))
+    .find(n => n.props.label === "people.claimResolution.openTrip");
+  expect(open()).toBeUndefined();
+  store.current.memberReadbackVerified = true;
+  open().props.onPress();
+  expect(onOpenTrip).toHaveBeenCalledOnce();
+  const stale = open();
+  store.current = { ...store.current, memberReadbackVerified: false };
+  stale.props.onPress();
+  expect(onOpenTrip).toHaveBeenCalledOnce();
+  store.current.memberReadbackVerified = true;
+  store.current.view.snapshot.claimantAccountId = randomUUID();
+  expect(open()).toBeUndefined();
+});

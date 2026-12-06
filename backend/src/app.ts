@@ -1,4 +1,5 @@
-import { tripInvitationLanding } from "./tripInvitationLanding";
+import { isTripInvitationLandingHost, tripInvitationLanding } from "./tripInvitationLanding";
+import { createTripInvitationPreviewHandler, tripInvitationPreviewPath, type TripInvitationPreviewReader } from "./tripInvitationPreview";
 import { tripClaimResolutionBoundary, type ClaimResolutionLog } from "./tripClaimResolutionHttp";
 import { tripClaimOriginBoundary } from "./tripClaimOriginHttp";
 import { tripGeneralInviteBoundary, type GeneralInviteLog } from "./tripGeneralInviteHttp";
@@ -718,6 +719,7 @@ export type BackendDependencies = {
   claimResolutionPort?: ClaimResolutionAuthority;
   claimOriginPort?: ClaimOriginAuthority;
   generalInvitePort?: GeneralInviteAuthority;
+  tripInvitationPreviewReader?: TripInvitationPreviewReader;
   directedInviteReadPort?: DirectedInviteReadPort;
   universalImportPort?: UniversalPort;
   universalV3Intake?: UniversalV3Intake;
@@ -2649,6 +2651,7 @@ export function createDevBackendHandler({
   claimResolutionPort,
   claimOriginPort,
   generalInvitePort,
+  tripInvitationPreviewReader,
   directedInviteReadPort,
   universalImportPort,
   universalV3Intake,
@@ -2767,6 +2770,8 @@ export function createDevBackendHandler({
       throw new AiFormError(409, "AI_EDIT_STALE");
   };
 
+  const readTripInvitationPreview = createTripInvitationPreviewHandler(tripInvitationPreviewReader);
+
   return async function handle(request: Request) {
     const startedAt = now();
     const requestId = randomUUID();
@@ -2782,7 +2787,10 @@ export function createDevBackendHandler({
     try {
       const url = new URL(request.url);
       const invitationLanding = tripInvitationLanding(request, url);
-      if (invitationLanding) {
+      if (url.pathname === tripInvitationPreviewPath && isTripInvitationLandingHost(url)) {
+        route = tripInvitationPreviewPath;
+        response = await readTripInvitationPreview(request, url);
+      } else if (invitationLanding) {
         route = url.pathname;
         response = invitationLanding;
       } else if (mcpHttp && mcpIngressBodyLimit(url.pathname, request.method, !!managedNativeConsent) !== null) {

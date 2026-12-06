@@ -15,7 +15,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Keyboard, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SheetRouteContext } from "@/components/sheetRouteContext";
 import { SheetScrollView } from "@/components/SheetScrollView";
@@ -740,10 +740,12 @@ export function ManualFlightForm({
               {showImport ? (
                 <>
                   {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
-                  <UiButton label={t(preparedImports.has(segment.key) ? "manualFlight.reviewDetails" : "manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
-                    setCreationBack("import");
-                    creation?.navigate("editor");
-                  }} />
+                  {preparedImports.has(segment.key) ? (
+                    <UiButton label={t("manualFlight.reviewDetails")} variant="text" disabled={frozen || picking} onPress={() => {
+                      setCreationBack("import");
+                      creation?.navigate("editor");
+                    }} />
+                  ) : null}
                 </>
               ) : null}
               {showEditor && hasCreation ? (
@@ -1015,11 +1017,25 @@ export function ManualFlightEditor({
   const isCreation = !itemId && !initialSuggestion;
   const isEntry = isCreation && page === "entry";
   const isFullEditor = isCreation && page === "editor";
+  const compactTextPage = isCreation && (page === "import" || page === "find");
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   useLayoutEffect(() => {
-    if (!measureBody || !reportFullEditor || !isFullEditor) return;
+    if (!compactTextPage || !measureBody || !reportFullEditor) return;
+    setKeyboardVisible(Keyboard.isVisible());
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [compactTextPage, measureBody, reportFullEditor]);
+  const usesNativeInsets = isFullEditor || (compactTextPage && keyboardVisible);
+  useLayoutEffect(() => {
+    if (!measureBody || !reportFullEditor || !usesNativeInsets) return;
     reportFullEditor(true);
     return () => reportFullEditor(false);
-  }, [isFullEditor, measureBody, reportFullEditor]);
+  }, [measureBody, reportFullEditor, usesNativeInsets]);
   useLayoutEffect(() => {
     if (isCreation) formScroll.current?.scrollTo({ y: 0, animated: false });
   }, [isCreation, page]);

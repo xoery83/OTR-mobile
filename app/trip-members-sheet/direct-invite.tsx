@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useIsFocused, useRoute } from "expo-router/react-navigation";
 import { useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
@@ -45,7 +45,12 @@ export default function TripMembersDirectedInviteRoute() {
       } : undefined}>
       {tripId
         ? <DirectedInviteFlow key={JSON.stringify([invocation, rosterKey, tripId, personId])}
-          tripId={tripId} personId={personId} />
+          tripId={tripId} personId={personId}
+          onShareTripLink={() => {
+            if (owningStack() && navigation.isFocused() && !exitPending &&
+                tripMembersInvocations.read(invocation)?.onInvitePerson)
+              router.replace({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
+          }} />
         : <UiSection><UiText>{t("people.directedInvite.unavailable")}</UiText></UiSection>}
     </SheetRoutePanel>
   );

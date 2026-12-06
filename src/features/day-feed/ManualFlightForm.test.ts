@@ -14,7 +14,10 @@ vi.mock("./FlightEnrichmentAction", () => ({
 vi.mock("./AiFormAction", () => ({
   get aiFormEnabled() { return state.aiFormEnabled; },
   AiDraftReferences: () => null,
-  AiFormAction: () => createElement("span", null, "flight-ai-form"),
+  AiFormAction: (props: { onAdviceUsed?: () => void; presenting?: boolean }) => {
+    if (props.presenting) state.nodes.push({ ...props, label: "FLIGHT_IMPORT_ACTION" });
+    return createElement("span", null, "flight-ai-form");
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div" }));
 vi.mock("@/components/SheetHeader", () => ({
@@ -606,6 +609,29 @@ it("uses the query anchors in the same editor when the user continues manually",
   expect(state.nodes.filter((entry) => entry.label === "manualFlight.saveOne")).toHaveLength(1);
   expect(node("manualFlight.find")).toBeUndefined();
   expect(node("manualFlight.import")).toBeUndefined();
+});
+
+it("shows Review only after using an import suggestion and omits the manual link below Import", async () => {
+  editorMode = true;
+  state.aiFormEnabled = true;
+  state.factory.mockResolvedValue({
+    createDraft: vi.fn(async () => ({ itemId: "item-a", persistence: "FORMAL_MANUAL" })),
+    save: vi.fn(),
+  });
+  render();
+  await flush();
+  render();
+  expect(node("manualFlight.manual")).toBeDefined();
+  node("manualFlight.import").onPress();
+  render();
+  expect(node("manualFlight.manualInstead")).toBeUndefined();
+  expect(node("manualFlight.reviewDetails")).toBeUndefined();
+  node("FLIGHT_IMPORT_ACTION").onAdviceUsed();
+  render();
+  expect(node("manualFlight.manualInstead")).toBeUndefined();
+  node("manualFlight.reviewDetails").onPress();
+  render();
+  expect(node("SEGMENT_FIELDS")).toMatchObject({ lookupOnly: false, full: true });
 });
 
 it("organizes independent drafts and retries the original failed Flight only", async () => {

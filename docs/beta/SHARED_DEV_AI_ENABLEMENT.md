@@ -181,6 +181,29 @@ read-only mode confirmed `exact_schema_preimage=true` and
 Writer and configuration review index SHA-256 is
 `55b56c9a415f6cc425bfafc2fb23515d17d2cb09e63e0fb29b2ebfbf858f1961`.
 
+## Current Sydney Writer reconciliation
+
+The 6 December read-only comparison found a healthy active Sydney Writer with
+the deployed invitation fix from Main #312. Its container identity, runtime
+config, host config, bind list and Capture asset differ from the earlier
+reviewed Flight switch pins. The image, canonical Universal mount and Writer
+lock still match. Invitation preview is enabled. The Flight configuration and
+custody mounts are absent.
+
+The existing standing AI branch now includes Main through #321. A fresh Capture
+build from the combined source passed the legacy invitation page, short route,
+AASA and same-origin preview checks. It also rejected the cross-origin preview.
+The focused Native, Flight, startup and invitation suite passed 155 tests, and
+the two isolated accounting tests and one invitation SQL test also passed.
+TypeScript and UI guard passed. The review build SHA-256 was
+`fd8f9241295e0211341a7dde58fd5e8c6fd4416fa59055fcd9cebd451a7cc10a`.
+
+Retain the active invitation configuration and mounts when refreshing the
+sealed release evidence. The earlier switch packet targets a predecessor
+container. Review and seal the current Capture bundle, host preimage, exact
+admin envelopes and rollback before the approved normal operator opens scope.
+This check made zero hosted writes and zero paid calls.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host

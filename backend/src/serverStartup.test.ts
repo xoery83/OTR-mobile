@@ -125,7 +125,7 @@ it("rejects a retained PNG GET carrying a body before Auth or Core", async () =>
 it("serves public invitation links through the DEV host without buffering request bodies", async () => {
   const { startDevBackend } = await import("./serverStartup");
   const base = await address(startDevBackend());
-  const paths = ["/trip-invitations/link", "/.well-known/apple-app-site-association"];
+  const paths = ["/trip-invitations/link", "/j", "/.well-known/apple-app-site-association"];
   const headers = { Host: "api-dev.xoery.art" };
   const requestLanding = (url: string, method: string) => new Promise<{
     status: number | undefined; cacheControl: string | undefined; text: string;
@@ -146,7 +146,7 @@ it("serves public invitation links through the DEV host without buffering reques
     const response = await requestLanding(url, "GET");
     expect(response.status).toBe(200);
     expect(response.cacheControl).toContain("no-store");
-    expect(response.text).toContain(path === paths[0] ? "Copy invitation link" : "art.xoery.otr");
+    expect(response.text).toContain(path !== "/.well-known/apple-app-site-association" ? "Copy invitation link" : "art.xoery.otr");
     expect(await requestLanding(url, "HEAD")).toMatchObject({ status: 200, text: "" });
     expect((await requestLanding(url, "POST")).status).toBe(405);
     expect(await chunked(url, "GET", ["unexpected"], undefined, headers)).toBe(400);

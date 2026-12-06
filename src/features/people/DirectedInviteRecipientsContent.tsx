@@ -11,6 +11,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiChoiceChip } from "@/ui/forms";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
+import { t } from "@/ui/locale";
 import { visual } from "@/ui/visual";
 
 export type DirectedInviteCopy = Readonly<
@@ -37,6 +38,7 @@ export function DirectedInviteRecipientsContent({
   onSelect,
   onSend,
   onCheckOriginal,
+  onShareTripLink,
 }: {
   context: AccountRequestContext;
   recipients: z.infer<typeof directedInviteRecipientsSchema>;
@@ -46,6 +48,7 @@ export function DirectedInviteRecipientsContent({
   onSelect(accountId: string): void;
   onSend(): void;
   onCheckOriginal(): void;
+  onShareTripLink?(): void;
 }) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -61,6 +64,7 @@ export function DirectedInviteRecipientsContent({
     onSelect,
     onSend,
     onCheckOriginal,
+  onShareTripLink,
   };
   const latest = useRef<typeof view | null>(view);
   useLayoutEffect(() => {
@@ -120,6 +124,11 @@ export function DirectedInviteRecipientsContent({
           <UiText accessibilityLiveRegion="polite" style={styles.text}>
             {message}
           </UiText>
+        ) : null}
+        {editable && recipients.recipients.length === 0 && onShareTripLink ? (
+          <UiButton label={t("people.directedInvite.shareTripLink")} onPress={() => {
+            if (current()) onShareTripLink();
+          }} />
         ) : null}
         {editable && recipients.recipients.length > 0 ? (
           <UiButton

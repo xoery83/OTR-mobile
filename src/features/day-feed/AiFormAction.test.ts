@@ -13,6 +13,7 @@ const runtime = vi.hoisted(() => ({
   effectIndex: 0,
   actions: new Map<string, () => void>(),
   inputs: new Map<string, (text: string) => void>(),
+  clipboardGet: vi.fn(),
   requestFormAdvice: vi.fn(),
   requestMeteredFormAdvice: vi.fn(),
 }));
@@ -41,7 +42,14 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
+  Clipboard: { getString: runtime.clipboardGet },
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+}));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
+vi.mock("@/ui/theme", () => ({
+  useUiTheme: () => ({}),
+  useThemedStyles: (build: (colors: object) => unknown) => build({}),
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale() {} }));
 vi.mock("@/ui/controls", () => ({
@@ -55,8 +63,9 @@ vi.mock("@/ui/controls", () => ({
     disabled?: boolean;
   }) => {
     if (!disabled) runtime.actions.set(label, onPress);
-    return null;
+    return createElement("button", { disabled }, label);
   },
+  UiSection: ({ children }: { children: ReactNode }) => createElement("section", null, children),
   UiText: ({ children }: { children: ReactNode }) =>
     createElement("span", null, children),
 }));
@@ -99,6 +108,7 @@ const fixture = (
   initialFields: {
     title: string; location: string; transportType?: string; departureLocation?: string;
   } = { title: "My stay", location: "" },
+  dedicatedFlightImport = false,
 ) => {
   let fields = initialFields;
   let mountedKey: string | null = null;
@@ -114,8 +124,9 @@ const fixture = (
     runtime.inputs.clear();
     const action = AiFormAction<typeof fields>({
       tripId: "trip",
-      family: flight ? "P2" : "transportType" in fields ? "P5" : "P3",
+      family: flight || dedicatedFlightImport ? "P2" : "transportType" in fields ? "P5" : "P3",
       flight,
+      dedicatedFlightImport,
       binding,
       disabled: false,
       fields: () => fields,
@@ -134,7 +145,7 @@ const fixture = (
     return renderToStaticMarkup(action);
   };
   render();
-  if (!flight) {
+  if (!flight && !dedicatedFlightImport) {
     press("Fill from booking details");
     render();
     runtime.inputs.get("Paste booking details")!("Synthetic booking");
@@ -325,4 +336,24 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   });
   await settle();
   expect(editor.applied).toHaveBeenCalledOnce();
+});
+
+it("presents dedicated flight sources before booking text and only reads clipboard after Paste", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, undefined, true);
+  const initial = editor.render();
+  const labels = ["Use your booking information", "Camera", "Photos", "Files", "or paste text", "Booking information", "Extract flight details"];
+  for (const [index, label] of labels.entries()) {
+    expect(initial).toContain(label);
+    if (index) expect(initial.indexOf(label)).toBeGreaterThan(initial.indexOf(labels[index - 1]!));
+  }
+  expect(runtime.clipboardGet).not.toHaveBeenCalled();
+  expect(runtime.actions.has("Extract flight details")).toBe(false);
+  runtime.clipboardGet.mockResolvedValueOnce("NZ507 AKL to CHC");
+  press("Paste");
+  await vi.waitFor(() => {
+    editor.render();
+    expect(runtime.actions.has("Extract flight details")).toBe(true);
+  });
+  expect(runtime.clipboardGet).toHaveBeenCalledOnce();
+  expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
 });
