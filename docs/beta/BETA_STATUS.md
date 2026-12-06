@@ -51,6 +51,12 @@ On the signed QA909 iPad, the Apple Owner opened the existing private flight QA8
 
 An independent read of the active Sydney service at 19:19 NZDT found it healthy. Its Flight Enrichment runtime configuration and custody mounts were absent. The Flight and Universal Import workload scopes remained inactive at the latest readback. The physical discard closes the private P2 Participants cancel check. Metered P2 acceptance and the retained historical P3 receipt remain open.
 
+## BETA-04 physical P2 manual fallback save
+
+On signed QA909, the iPad Apple Owner opened Day → New flight → Find a flight in the authorized Apple synthetic Trip. With Find reporting its unavailable state, the Owner typed `QA9226` and entered the existing manual fallback. The editor carried both the flight number and 6 December. The Owner selected AKL and CHC and saved once. After a cold launch, Day → Immersive opened the exact flight with both airports and the original date.
+
+The Owner then reopened Edit, saved the AKL `domestic` terminal and discarded a separate CHC terminal draft through the normal unsaved-changes prompt. A replacement process opened the same flight from Day in Immersive with the saved AKL terminal and no CHC terminal. Shared DEV independently verified `9bc744d2-8068-4046-bed5-41521ef07d09` as PRIVATE revision 3 and zero Journey links. Its only APPLIED operations were Create `48de8dbb-fb5a-43a7-8125-4fe6b2ce3a17`, authored airports `42d925f4-8c66-4f48-998a-a2d3975eb3ec` and terminal patch `63beac1f-557b-49fd-865b-14bfb792607c`. All three original receipt hashes matched after Discard. This qualifies the manual fallback through Create, Edit, Cancel, Day, Immersive and cold recovery. Real metered Flight Search and Import output remain open.
+
 ## BETA-04 physical shared P5 and P6
 
 On signed QA909, the physical iPhone Owner used Day Quick Add in the authorized `Qa1206googleonly` Trip to save one Train, `qa909 p5 shared`, and one Activity, `qa909 p6 shared`, both dated 6 December. The Owner's replacement process reopened both items on the same Day.
