@@ -73,7 +73,10 @@ vi.mock("@/ui/controls", () => ({ UiText: "text", UiButton: "button" }));
 vi.mock("@/components/SheetHeader", () => ({ SheetHeader: "header" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key, formatUiDate: () => "Jan16" }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
+vi.mock("@/ui/theme", () => ({
+  useThemedStyles: (create: (colors: Record<string, string>) => unknown) =>
+    create({ accent: "accent", accentSurface: "accentSurface" }),
+}));
 vi.mock("@/features/day-feed/P1Row", () => ({ P1Row: () => null }));
 vi.mock("./P1FixtureNowMarker", () => ({ P1FixtureNowMarker: () => null }));
 const real = vi.hoisted(() => ({ generation: 5, read: vi.fn(), save: vi.fn() }));
@@ -386,7 +389,7 @@ it("keeps larger text within the usable viewport without inserting row padding",
   expect(line.props.style[1].top).toBeGreaterThanOrEqual(248);
   move.handlers.cancel();
 });
-it("confirmation explicitly labels original and destination without a date-only action", () => {
+it("emphasizes original and proposed start clocks in both confirmation containers", () => {
   let move = render();
   move.handlers.start("syn-p1-exact", { x: 200, y: 450 });
   move = render();
@@ -403,8 +406,22 @@ it("confirmation explicitly labels original and destination without a date-only 
           ? [value, ...walk(value.props?.children)]
           : [];
   const nodes = walk(move.confirmation);
-  expect(nodes.some((node) => node.props?.children === "fidelity.moveFrom")).toBe(true);
-  expect(nodes.some((node) => node.props?.children === "fidelity.moveTo")).toBe(true);
+  const readPlacement = (label: string) => {
+    const placement = nodes.find((node) => node.type === "view" &&
+      node.props.children?.[0]?.props.children === label);
+    return placement.props.children;
+  };
+  const [, originalLabel, originalTime, originalDate] = readPlacement("fidelity.moveFrom");
+  const [, proposedLabel, proposedTime, proposedDate] = readPlacement("fidelity.moveTo");
+  expect(originalLabel.props.children).toBe("fidelity.start");
+  expect(proposedLabel.props.children).toBe("fidelity.start");
+  expect(originalTime.props.children).toMatch(/^\d{2}:\d{2}$/);
+  expect(proposedTime.props.children).toMatch(/^\d{2}:\d{2}$/);
+  expect(proposedTime.props.children).not.toBe(originalTime.props.children);
+  expect(originalTime.props.style[0].fontSize).toBeGreaterThan(originalDate.props.style.fontSize);
+  expect(proposedTime.props.style[0].fontSize).toBeGreaterThan(proposedDate.props.style.fontSize);
+  expect(proposedTime.props.style[1].color).toBe("accent");
+  expect(walk(move.confirmationModel?.body)).toContain(proposedTime);
   expect(nodes.some((node) => node.props?.label === "fidelity.moveDateOnly")).toBe(false);
 });
 

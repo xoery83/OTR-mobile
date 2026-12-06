@@ -491,45 +491,49 @@ export function useP1Move(
     setConfirmation(null);
     return true;
   };
-  const titleKey = confirmation?.item.clockRole ? "bookingRead.moveStay" : "fidelity.moveTitle";
+  const clockRole = confirmation?.item.clockRole;
+  const titleKey = clockRole ? "bookingRead.moveStay" : "fidelity.moveTitle";
+  const clockLabel = clockRole
+    ? t(clockRole === "CHECKIN" ? "p3.role.checkin" : "p3.role.checkout")
+    : t("fidelity.start");
   const confirmationBody = (
     <>
       <UiText style={styles.title}>{confirmation?.item.title}</UiText>
-      <View style={styles.placements}>
+      <View style={[styles.placements, fontScale >= 1.7 && styles.placementsStacked]}>
         {[
-          { label: t("fidelity.moveFrom"), value: confirmation?.item },
-          { label: t("fidelity.moveTo"), value: confirmation?.proposal },
-        ].map(({ label, value }) => (
-          <View key={label} style={styles.placement}>
-            <UiText style={styles.meta}>{label}</UiText>
-            <UiText style={styles.title}>
-              {value?.date
-                ? formatUiDate(new Date(`${value.date}T12:00:00Z`), {
+          { label: t("fidelity.moveFrom"), value: confirmation?.item, destination: false },
+          { label: t("fidelity.moveTo"), value: confirmation?.proposal, destination: true },
+        ].map(({ label, value, destination }) => {
+          const time = value?.time ?? t("fidelity.moveNoTime");
+          return (
+            <View key={label} style={[styles.placement, destination && styles.destinationPlacement]}>
+              <UiText style={styles.meta}>{label}</UiText>
+              <UiText style={styles.meta}>{clockLabel}</UiText>
+              <UiText style={[styles.moveTime, destination && styles.destinationTime]}>
+                {time}
+              </UiText>
+              {value?.date ? (
+                <UiText style={styles.meta}>
+                  {formatUiDate(new Date(`${value.date}T12:00:00Z`), {
                     month: "short",
                     day: "numeric",
                     year: "numeric",
                     timeZone: "UTC",
-                  })
-                : ""}
-            </UiText>
-            <UiText style={styles.meta}>
-              {confirmation?.item.clockRole
-                ? `${t(confirmation.item.clockRole === "CHECKIN" ? "p3.role.checkin" : "p3.role.checkout")} · ${value?.time ?? t("fidelity.moveNoTime")}`
-                : t("fidelity.moveStartTime", {
-                    time: value?.time ?? t("fidelity.moveNoTime"),
                   })}
-            </UiText>
-            {!confirmation?.item.clockRole ? (
-              <UiText style={styles.meta}>
-                {t("fidelity.moveEndTime", {
-                  time: value?.endTime
-                    ? `${value.endDate && value.endDate !== value.date ? formatUiDate(new Date(`${value.endDate}T12:00:00Z`), { month: "short", day: "numeric", timeZone: "UTC" }) + " · " : ""}${value.endTime}`
-                    : t("fidelity.moveNoTime"),
-                })}
-              </UiText>
-            ) : null}
-          </View>
-        ))}
+                </UiText>
+              ) : null}
+              {!clockRole ? (
+                <UiText style={styles.meta}>
+                  {t("fidelity.moveEndTime", {
+                    time: value?.endTime
+                      ? `${value.endDate && value.endDate !== value.date ? formatUiDate(new Date(`${value.endDate}T12:00:00Z`), { month: "short", day: "numeric", timeZone: "UTC" }) + " · " : ""}${value.endTime}`
+                      : t("fidelity.moveNoTime"),
+                  })}
+                </UiText>
+              ) : null}
+            </View>
+          );
+        })}
       </View>
       {confirmation?.proposal.status !== "READY" ? (
         <UiText style={styles.meta}>
@@ -814,6 +818,10 @@ const makeStyles = (c: UiColors) =>
     meta: { ...visual.type.meta, color: c.textSecondary },
     backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: c.overlay },
     placements: { flexDirection: "row", gap: visual.space.card },
+    placementsStacked: { flexDirection: "column" },
+    moveTime: { ...visual.type.metric, color: c.textPrimary },
+    destinationTime: { color: c.accent },
+    destinationPlacement: { backgroundColor: c.accentSurface },
     placement: {
       flex: 1,
       minWidth: 0,
