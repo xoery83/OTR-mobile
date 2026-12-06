@@ -18,6 +18,11 @@
   all retain the original operation. Reopened Edit Trip uses the pending
   status action to check the same receipt. An offline-injected Guest test also
   verified the active Trip's real adoption projection and zero fetch calls.
+- A verified Owner deletion receipt now closes current-account Core and
+  Ledger cache access in the same SQLite transaction as the tombstone. The
+  linked account's own cache and retained histories remain scoped. Tests
+  verified an old graph cannot refresh after local denial and that an injected
+  SQLite write failure rolls back both changes before the same receipt recovers.
 - Cloud activation remains closed. The first-party database base, command,
   result, and atomic shared-access/invitation cleanup are still pending the
   protected Shared DEV path. The OD01 goal remains active. No iPhone use.

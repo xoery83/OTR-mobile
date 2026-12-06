@@ -219,6 +219,44 @@ function ttrFence(
   if (invalidate || !scopes.has(key)) scopes.set(key, {});
   return scopes.get(key)!;
 }
+// Callers hold the account gate and transaction and have authoritative loss evidence.
+// A Trip deletion has its own receipt; it never supplies a new Core access revision.
+export async function revokeTripAccessWithinTransaction(
+  database: CoreDatabase,
+  ctx: AccountRequestContext,
+  accessRevision?: number,
+) {
+  const prior = await database.getFirstAsync<{ revoked: number; access_revision: number }>(
+    "SELECT revoked,access_revision FROM trip_core_scopes WHERE account_id=? AND trip_id=?",
+    ctx.accountId,
+    ctx.tripId,
+  );
+  // A newly fenced, uncertified scope needs the minimum value required by SQLite.
+  const revision = accessRevision ?? prior?.access_revision ?? 1;
+  if (prior?.revoked === 1 && prior.access_revision >= revision) return;
+  ttrFence(database, ctx, true);
+  await database.runAsync(
+    "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,?,1) ON CONFLICT(account_id,trip_id) DO UPDATE SET revoked=1,refresh_generation=refresh_generation+1,access_revision=MAX(access_revision,excluded.access_revision)",
+    ctx.accountId,
+    ctx.tripId,
+    revision,
+  );
+  await database.runAsync(
+    "DELETE FROM trip_invitation_sharing_cache WHERE account_id=? AND trip_id=?",
+    ctx.accountId,
+    ctx.tripId,
+  );
+  await database.runAsync(
+    "DELETE FROM trip_invitation_review_summary WHERE account_id=? AND trip_id=?",
+    ctx.accountId,
+    ctx.tripId,
+  );
+  await database.runAsync(
+    "UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status<>'COMPLETED'",
+    ctx.accountId,
+    ctx.tripId,
+  );
+}
 function fieldType(schema: any): string {
   while (["nullable", "optional"].includes(schema.def.type))
     schema = schema.def.innerType;
@@ -3211,36 +3249,9 @@ export function createTripCoreV2Repository(
       throw new Error("INVALID_ACCESS_REVISION");
     await withAccountApplyGate(async () => {
       await assertContext(ctx);
-      await database.withTransactionAsync(async () => {
-        const prior = await database.getFirstAsync<{ revoked: number; access_revision: number }>(
-          "SELECT revoked,access_revision FROM trip_core_scopes WHERE account_id=? AND trip_id=?",
-          ctx.accountId, ctx.tripId,
-        );
-        // The first verified denial fences access; repeated evidence is already applied.
-        if (prior?.revoked === 1 && prior.access_revision >= accessRevision) return;
-        ttrFence(database, ctx, true);
-        await database.runAsync(
-          "INSERT INTO trip_core_scopes(account_id,trip_id,refresh_generation,access_revision,revoked) VALUES(?,?,1,?,1) ON CONFLICT(account_id,trip_id) DO UPDATE SET revoked=1,refresh_generation=refresh_generation+1,access_revision=MAX(access_revision,excluded.access_revision)",
-          ctx.accountId,
-          ctx.tripId,
-          accessRevision,
-        );
-        await database.runAsync(
-          "DELETE FROM trip_invitation_sharing_cache WHERE account_id=? AND trip_id=?",
-          ctx.accountId,
-          ctx.tripId,
-        );
-        await database.runAsync(
-          "DELETE FROM trip_invitation_review_summary WHERE account_id=? AND trip_id=?",
-          ctx.accountId,
-          ctx.tripId,
-        );
-        await database.runAsync(
-          "UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status<>'COMPLETED'",
-          ctx.accountId,
-          ctx.tripId,
-        );
-      });
+      await database.withTransactionAsync(() =>
+        revokeTripAccessWithinTransaction(database, ctx, accessRevision),
+      );
     }, () => notifyTripInvitationReadback(ctx));
   }
   async function projection(

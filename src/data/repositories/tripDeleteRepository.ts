@@ -17,7 +17,11 @@ import {
   type TripLifecycleRequest,
 } from "@/domain/trip/tripLifecycleContract";
 import { createUuid } from "@/domain/localId";
-import type { CoreDatabase } from "./tripCoreV2Repository";
+import {
+  revokeTripAccessWithinTransaction,
+  type CoreDatabase,
+} from "./tripCoreV2Repository";
+import { notifyTripInvitationReadback } from "../sync/tripInvitationReadback";
 import { readInitializedDatabase } from "../db/database";
 import { createSyncEngine, SyncConflictError } from "../sync/syncEngine";
 import { createSyncOperationRepository } from "../sync/syncOperationRepository";
@@ -72,6 +76,7 @@ export function createTripDeleteRepository(
     scope: AccountScope,
     request: TripLifecycleRequest,
     receipt: TripLifecycleReceipt,
+    background: boolean,
   ) {
     if (
       receipt.actorAccountId !== scope.accountId ||
@@ -87,19 +92,38 @@ export function createTripDeleteRepository(
         receipt.resultMetadataRevision <= request.expectedMetadataRevision)
     )
       throw Error("TRIP_DELETE_RECEIPT_MISMATCH");
-    await withAccountApplyGate(async () => {
-      await assertAccountRequestContext(scope, account);
-      await database.withTransactionAsync(async () => {
-        await database.runAsync(
-          `INSERT INTO trip_deletion_tombstones(account_id,trip_id,deleted_at)
-           VALUES(?,?,?) ON CONFLICT(account_id,trip_id) DO NOTHING`,
-          scope.accountId,
-          request.tripId,
-          receipt.committedAt,
-        );
+    const context = { ...scope, tripId: request.tripId };
+    await withAccountApplyGate(
+      async () => {
         await assertAccountRequestContext(scope, account);
-      });
-    });
+        await database.withTransactionAsync(async () => {
+          await revokeTripAccessWithinTransaction(database, context);
+          await database.runAsync(
+            `INSERT INTO trip_deletion_tombstones(account_id,trip_id,deleted_at)
+           VALUES(?,?,?) ON CONFLICT(account_id,trip_id) DO NOTHING`,
+            scope.accountId,
+            request.tripId,
+            receipt.committedAt,
+          );
+          await assertAccountRequestContext(scope, account);
+        });
+      },
+      () => {
+        notifyTripInvitationReadback(context);
+        if (background) {
+          void import("../sync/ledgerOperationalSync")
+            .then(({ notifyLedgerReadCompletion }) => {
+              notifyLedgerReadCompletion({
+                ...scope,
+                journeyIds: [request.tripId],
+                discoveryChanged: true,
+                accessRevoked: true,
+              });
+            })
+            .catch(() => undefined);
+        }
+      },
+    );
   }
   async function run(scope: AccountScope, tripId?: string) {
     const queue = createSyncOperationRepository(database, account, now);
@@ -125,7 +149,7 @@ export function createTripDeleteRepository(
           });
           await assertAccountRequestContext(scope, account);
           if (existing) {
-            await accept(scope, request, existing);
+            await accept(scope, request, existing, tripId === undefined);
             return;
           }
           // The durable marker is written before the one authorized POST. Unknown outcomes recover by receipt.
@@ -160,7 +184,7 @@ export function createTripDeleteRepository(
               throw Error("TRIP_DELETE_OUTCOME_UNKNOWN", { cause: error });
             receipt = originalReceipt;
           }
-          await accept(scope, request, receipt);
+          await accept(scope, request, receipt, tripId === undefined);
         },
       },
       undefined,

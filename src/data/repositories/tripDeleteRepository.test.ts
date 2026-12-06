@@ -10,9 +10,12 @@ import {
 import { serializeDatabaseTransactions } from "../db/databaseConnection";
 import { migrations } from "../db/migrations";
 import { createTripDeleteRepository } from "./tripDeleteRepository";
+import { createTripCoreV2Repository } from "./tripCoreV2Repository";
+import { notifyLedgerReadCompletion } from "../sync/ledgerOperationalSync";
 
 vi.mock("../auth/authRepository", () => ({ requireActiveUserId: vi.fn() }));
 vi.mock("../db/database", () => ({ readInitializedDatabase: vi.fn() }));
+vi.mock("../sync/ledgerOperationalSync", () => ({ notifyLedgerReadCompletion: vi.fn() }));
 
 it.each(["transport loss", "unverified gateway conflict"])(
   "keeps one original delete across %s and hides the Trip only after receipt recovery",
@@ -43,6 +46,17 @@ it.each(["transport loss", "unverified gateway conflict"])(
     });
     const actor = randomUUID();
     const tripId = randomUUID();
+    const other = randomUUID();
+    const before = sqlite.prepare("INSERT INTO trip_core_scopes VALUES(?,?,3,7,0)");
+    before.run(actor, tripId);
+    before.run(other, tripId);
+    const insertReview = sqlite.prepare(
+      "INSERT INTO trip_invitation_review_summary VALUES(?,?,?,1)",
+    );
+    insertReview.run(actor, tripId, randomUUID());
+    insertReview.run(other, tripId, randomUUID());
+    vi.mocked(notifyLedgerReadCompletion).mockClear();
+
     const scope = { accountId: actor, generation: getAccountGeneration() };
     const hash = "a".repeat(64);
     let time = new Date("2026-12-07T00:00:00Z");
@@ -125,15 +139,70 @@ it.each(["transport loss", "unverified gateway conflict"])(
       fetcher.mock.calls.filter(([, options]) => options?.method === "POST");
     expect(posts()).toHaveLength(1);
     expect(
+      sqlite
+        .prepare("SELECT revoked FROM trip_core_scopes WHERE account_id=?")
+        .get(actor),
+    ).toEqual({ revoked: 0 });
+    expect(notifyLedgerReadCompletion).not.toHaveBeenCalled();
+    expect(
       sqlite.prepare("SELECT COUNT(*) AS n FROM trip_deletion_tombstones").get(),
     ).toEqual({ n: 0 });
 
     time = new Date(time.valueOf() + 300_000);
     receiptTemporarilyForbidden = false;
     receiptVisible = true;
+    sqlite.exec(`
+      CREATE TEMP TRIGGER fail_trip_tombstone BEFORE INSERT ON trip_deletion_tombstones
+      BEGIN SELECT RAISE(ABORT, 'injected local write failure'); END;
+    `);
+    await reopen().resume(scope);
+    expect(await reopen().isPending(tripId)).toBe(true);
+    expect(
+      sqlite
+        .prepare("SELECT revoked FROM trip_core_scopes WHERE account_id=?")
+        .get(actor),
+    ).toEqual({ revoked: 0 });
+    expect(notifyLedgerReadCompletion).not.toHaveBeenCalled();
+
+    sqlite.exec("DROP TRIGGER fail_trip_tombstone");
+    time = new Date(time.valueOf() + 300_000);
     await reopen().resume(scope);
     expect(await reopen().isPending(tripId)).toBe(false);
     expect(posts()).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(notifyLedgerReadCompletion).toHaveBeenCalledWith({
+        ...scope,
+        journeyIds: [tripId],
+        discoveryChanged: true,
+        accessRevoked: true,
+      }),
+    );
+    expect(
+      sqlite
+        .prepare(
+          "SELECT revoked,access_revision FROM trip_core_scopes WHERE account_id=?",
+        )
+        .get(actor),
+    ).toEqual({ revoked: 1, access_revision: 7 });
+    expect(
+      sqlite
+        .prepare(
+          "SELECT revoked,access_revision FROM trip_core_scopes WHERE account_id=?",
+        )
+        .get(other),
+    ).toEqual({ revoked: 0, access_revision: 7 });
+    expect(
+      sqlite.prepare("SELECT account_id FROM trip_invitation_review_summary").all(),
+    ).toEqual([{ account_id: other }]);
+    const core = createTripCoreV2Repository(
+      database,
+      async () => actor,
+      async () => hash,
+    );
+    await expect(core.beginRefresh({ ...scope, tripId }, 8)).rejects.toThrow(
+      "CORE_ACCESS_REVOKED",
+    );
+
     expect(
       sqlite.prepare("SELECT account_id,trip_id FROM trip_deletion_tombstones").all(),
     ).toEqual([{ account_id: actor, trip_id: tripId }]);
