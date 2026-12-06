@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 import { describe, expect, it, vi } from "vitest";
 import { devTripInvitationOrigin, shareTripInvitationUrl, compactDevTripInvitationUrl } from "../../src/domain/trip/tripInvitationLink";
-import { createTripInvitationPreviewHandler, tripInvitationPreviewPath } from "./tripInvitationPreview";
+import { composeTripInvitationPreview, createTripInvitationPreviewHandler, tripInvitationPreviewPath } from "./tripInvitationPreview";
 
 const route = new URL(tripInvitationPreviewPath, devTripInvitationOrigin);
 const invitation = { tripId: randomUUID(), inviteId: randomUUID(), token: "synthetic-bearer" };
@@ -62,4 +63,33 @@ describe("public invitation preview", () => {
     await expect(first).resolves.toHaveProperty("status", 404);
     await expect(second).resolves.toHaveProperty("status", 404);
   });
+});
+
+it.each([false, true])("ends the read-only Core lease when the projection fails=%s", async failure => {
+  const sql = "SELECT public.trip_invitation_public_preview($1::uuid,$2::uuid,$3::text) AS summary";
+  const answer = { status: "VALID", tripName: "Synthetic trip" };
+  const executionError = new Error("synthetic read failure");
+  const lease: CorePgLease = {
+    retire: vi.fn(),
+    query: vi.fn(async statement => {
+      if (statement !== sql) return { rows: [] };
+      if (failure) throw executionError;
+      return { rows: [{ summary: answer }] };
+    }),
+  };
+  const connection: CorePgConnection = {
+    async withLease(work) {
+      try { return await work(lease); }
+      finally {
+        expect(vi.mocked(lease.query).mock.calls.map(([s]) => s)).toEqual([
+          "BEGIN READ ONLY", sql, failure ? "ROLLBACK" : "COMMIT",
+        ]);
+      }
+    },
+  };
+  const read = composeTripInvitationPreview(connection, () => {});
+  const result = read(invitation, new AbortController().signal);
+  if (failure) await expect(result).rejects.toBe(executionError);
+  else await expect(result).resolves.toEqual(answer);
+  expect(lease.query).toHaveBeenCalledWith(sql, [invitation.tripId, invitation.inviteId, invitation.token]);
 });
