@@ -9,7 +9,43 @@ budget and integration settings own runtime availability. A customer call never
 requires an operator to stay logged in. See [Product](../PRODUCT.md) and
 [API contract](../API_CONTRACT.md#persistent-shared-dev-ai--owner-decision-6-december-2026).
 
-## Capability inventory
+## Shared DEV model settings and live checks · 6 December 2026
+
+PR #297 removed standing Beta product quotas and dollar caps for both metering
+lanes. The Sydney Writer uses Capture bundle `ee1efd0379114794a2319ae082c630aa062a0b707238f355742e07f9b4502f3a`.
+PRs #326 and #328 changed the Flight request and its exact protected protocol.
+PR #327 repaired the standing V3 validator. The database readback matched the
+original scope revisions, permissions, function identities and metering.
+
+| Entry | Model, mode and output limit | Prompt and output validation |
+| --- | --- | --- |
+| Find a flight search | DeepSeek Search, five results with content. No completion token setting. | Flight number and departure date with bounded context. Empty evidence ends the lookup before extraction. |
+| Find a flight extraction | `deepseek-flash`, thinking disabled, 1,200 output tokens, JSON object. | `ENRICHMENT_EXTRACTION_SYSTEM_PROMPT` requires literal source IDs and quotes. The decoder requires `stop` and valid proposal JSON. The projector separately verifies requested-date coverage before offering fields. |
+| P2–P5 Form Assist and Universal Import | Sydney V3 structured profile, `deepseek-flash`, thinking disabled, 4,096 output tokens, JSON object. | `universalV3StructuredInstruction` binds facts to explicit source evidence and the form type. The decoder preserves actual usage for a completed provider call even when output is truncated, absent or invalid. Only validated advice is published to the form. |
+| Device receipt OCR | Apple Vision text recognition, revision 3. No remote model, prompt or completion tokens. | Accurate recognition with language correction. Receipt review validates the locally recognized fields before Save. |
+| Local Capture assistance | Apple Foundation Models when supported. Literal flight extraction uses 512 response tokens. Semantic grouping uses the system setting under the existing deadline and output-byte bound. | Generated Swift types and a dynamic schema. Existing error states cover unavailability, context limits, decode problems, cancellation and timeouts. Device smoke evidence is separate. |
+| Historical synchronous Form Assist and Flight interpretation | Their source retains non-thinking JSON requests at 8,192 and 2,048 output tokens respectively. Sydney's synchronous Form Assist enable opt-in is absent. | Existing field and source validators and recovery interfaces remain. Current ordinary Form Assist uses V3. |
+
+| Real Shared DEV sample | Input / reasoning / output tokens | Completion and estimated cost |
+| --- | --- | --- |
+| NZ401 before the Flight fix | 4,986 / 1,200 / 1,200 | `length` with zero visible characters. App response was `MALFORMED_OUTPUT`. Extraction US$0.002935800. |
+| NZ401 after the Flight fix | 4,961 / unreported / 341 | Reference only, zero suggested fields and no automatic changes because date coverage was insufficient. Search plus extraction US$0.002647500. |
+| QF144 after the Flight fix | 5,819 / unreported / 680 | `stop`, valid JSON, eight suggestions, about 8.6 seconds from click to extraction terminal readback. Search plus extraction US$0.003311700. |
+| NZ412 pasted booking text | 1,138 / unreported / 286 | `stop`, valid JSON, about 8.2 seconds from click to terminal readback. US$0.000421176. |
+| Historical Universal Import, five synthetic sources | 1,858 / unreported / 413 | One original provider call and five verified saves. US$0.000676680. Historical grant 5 and older build, so current mixed/PDF latency and output headroom require a fresh run. |
+
+Both current P2 successes used an ordinary simulator account and the same
+synthetic Trip. The normal app populated an editable form, saved on explicit
+confirmation and reopened from Day after process replacement. QF144 item
+`24e99d18-4bb0-451a-aa91-5755ea22bda4` and NZ412 item
+`5c5b77ff-6345-4617-826f-5b3fbb2f798e` each had the original
+`CREATE_SPARSE_FLIGHT` and `SET_AUTHORED_FLIGHT_DETAILS` receipts APPLIED.
+The earlier unconfirmed Form Assist attempt was preserved. Current live
+P3, P4, P5, ticket/photo and complex document cases remain open. The output caps
+are recorded as configured. The current simple P2 runs do not establish the
+right cap for the full Universal mixed-document envelope.
+
+## Historical rollout inventory
 
 | Capability | Owning path and identity | Current DEV observation | Remaining integration |
 | --- | --- | --- | --- |
