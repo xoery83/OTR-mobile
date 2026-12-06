@@ -344,10 +344,10 @@ describe("Ledger read repository", () => {
       updatedAt: "2026-09-11T00:00:00.000001Z",
     }];
     const read = db.getFirstAsync;
-    db.getFirstAsync = async (sql, ...params) => sql.includes("display_name AS displayName")
+    db.getFirstAsync = async (sql) => sql.includes("display_name AS displayName")
       ? ({ journeyId, displayName: "Renamed", updatedAt: "2026-09-11T00:00:00.000002Z",
           active: null, revision: null } as never)
-      : read(sql, ...params);
+      : read(sql);
     response.expenses = [
       {
         ...expense,
