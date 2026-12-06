@@ -355,7 +355,7 @@ const createStyles = (colors: UiColors) =>
     },
     ridge: {
       position: "absolute",
-      height: 49,
+      height: 88,
       borderTopLeftRadius: "50%",
       borderTopRightRadius: "50%",
       overflow: "hidden",
@@ -365,14 +365,14 @@ const createStyles = (colors: UiColors) =>
         direction: "to bottom",
         colorStops: [
           { color: colors.accent, positions: ["0%"] },
-          { color: colors.transparent, positions: ["85%"] },
+          { color: colors.transparent, positions: ["40%"] },
         ],
       }],
     },
-    backRidge: { top: 18, left: "39%", width: "45%", opacity: 0.08 },
-    centerRidge: { top: 13, left: "13%", width: "48%", opacity: 0.12 },
-    leftRidge: { top: 6, left: "-23%", width: "63%", opacity: 0.19 },
-    rightRidge: { top: 2, right: "-24%", width: "67%", opacity: 0.2 },
+    backRidge: { top: 17, left: "36%", width: "55%", opacity: 0.08 },
+    centerRidge: { top: 13, left: "11%", width: "59%", opacity: 0.13 },
+    leftRidge: { top: 6, left: "-24%", width: "68%", opacity: 0.19 },
+    rightRidge: { top: 2, right: "-23%", width: "69%", opacity: 0.21 },
     expandedDestination: {
       flexDirection: "row",
       alignItems: "center",
