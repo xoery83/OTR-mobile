@@ -1,10 +1,15 @@
 ## OD01 Delete Trip · 7 December 2026 NZDT
 
-- Candidate development only. The Guest path retains a scoped SQLite tombstone,
-  keeps original rows, and excludes deleted Trip content from ordinary Trip reads
-  and supported Guest adoption projections. The QA960 Guest simulator exercised
-  cancel, confirm and cold My Trips on a disposable Trip. The original QA control
-  remained. Native return sequencing was adjusted after this pass.
+- QA962 from candidate 43f5918b is installed on the Guest simulator and the
+  existing physical iPad. The simulator exercised Cancel, Delete, automatic
+  return to My Trips, exact-name Search with zero results, and cold My Trips.
+  SQLite verified the disposable Trip's durable tombstone and the unaffected
+  control Trip. Guest tombstones retain original rows and exclude supported
+  deleted Trip records from Account adoption. Wireless loss was not injected.
+- Physical iPad preserved its existing Account. The Owner Edit Trip sheet
+  displayed the Chinese Delete Trip action, and the linked Traveler could not
+  open editing on the paired shared Trip. Physical verification was read-only.
+- TypeScript, UI Guard, and 303 targeted tests passed on the candidate.
 - The App Owner path is scoped to a normal registered Account, keeps the exact
   revision/hash and original deletion operation, and reads back a lost outcome
   without a second submission. MCP continues using its existing approval path.
