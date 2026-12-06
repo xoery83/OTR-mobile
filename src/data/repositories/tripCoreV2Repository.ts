@@ -3225,6 +3225,11 @@ export function createTripCoreV2Repository(
           ctx.tripId,
         );
         await database.runAsync(
+          "DELETE FROM trip_invitation_review_summary WHERE account_id=? AND trip_id=?",
+          ctx.accountId,
+          ctx.tripId,
+        );
+        await database.runAsync(
           "UPDATE sync_operations SET status='DEPENDENCY_BLOCKED' WHERE owner_user_id=? AND trip_id=? AND operation_type='CORE_V2_COMMAND' AND status<>'COMPLETED'",
           ctx.accountId,
           ctx.tripId,

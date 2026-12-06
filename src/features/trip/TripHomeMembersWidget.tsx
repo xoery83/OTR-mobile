@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { router, useNavigation } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -9,7 +9,7 @@ import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
 import { PersonAvatar, PersonIdentity, PersonRow } from "@/features/people/PersonRow";
 import { readObservedOutgoingPersonInvitations, subscribeOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
 import { executeOutgoingPersonInvitation, type OutgoingPersonInvite } from "@/features/people/useOutgoingPersonInvitations";
-import { readTripInvitationReviews, subscribeTripInvitationReviews } from "@/features/people/tripInvitationReviewProjection";
+import { hydrateTripInvitationReviews, readTripInvitationReviews, subscribeTripInvitationReviews } from "@/features/people/tripInvitationReviewProjection";
 import { useCachedTripInvitationState } from "@/features/people/useCachedTripInvitation";
 import { UiButton, UiText } from "@/ui/controls";
 import { formatUiNumber, t } from "@/ui/locale";
@@ -66,6 +66,13 @@ export function useTripHomeMembersWidget({
   const [opened, setOpened] = useState<{ scope: string; section: Section } | null>(null);
   const canManageInvitations = showInvitation && roster?.canManageTravelers === true;
   const canReview = canManageInvitations;
+  useEffect(() => {
+    if (!canReview || !context) return;
+    let current = true;
+    void hydrateTripInvitationReviews(context, () => current).catch(() => {});
+    return () => { current = false; };
+  }, [canReview, context]);
+
   const readReviews = () => readTripInvitationReviews(canReview ? context : undefined);
   const reviews = useSyncExternalStore(subscribeTripInvitationReviews, readReviews, readReviews)
     .filter(review => review.expiresAt > now);

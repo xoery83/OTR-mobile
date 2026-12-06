@@ -49,6 +49,17 @@ vi.mock("@/data/repositories/tripDiscoveryRepository", () => ({
   readLocalTripDiscoveryRepository: run.discovery,
 }));
 vi.mock("./useTripInvitations", () => ({ useTripInvitations: () => ({ pending: run.incoming }) }));
+vi.mock("./tripInvitationReviewProjection", async importOriginal => {
+  const projection = await importOriginal<typeof import("./tripInvitationReviewProjection")>();
+  return {
+    ...projection,
+    replaceTripInvitationReviews: async (...args: Parameters<typeof projection.replaceTripInvitationReviews>) => {
+      const [context, version, rows, current] = args;
+      if (current()) projection.publishTripInvitationReviews(context, version, rows);
+    },
+  };
+});
+
 const nodes = (v: any): any[] => Array.isArray(v) ? v.flatMap(nodes) : v?.props ? [v, ...nodes(v.props.children)] : [];
 
 it("shows no My Trips notice for an empty list and routes a positive count to the sheet", () => {

@@ -11,6 +11,7 @@ const s = vi.hoisted(() => ({
   versions: {} as Record<string, string>,
   importRead: vi.fn(),
   versionRead: vi.fn(),
+  claimRead: vi.fn(),
   activity: null as null | ((accountId: string) => void),
   appChange: null as null | ((state: string) => void),
 }));
@@ -71,6 +72,9 @@ vi.mock("@/data/auth/accountRequestContext", () => ({
     if (context.generation !== s.generation) throw Error("ACCOUNT_CHANGED");
   },
 }));
+vi.mock("./refreshTripInvitationReviews", () => ({
+  refreshTripInvitationReviews: (...args: unknown[]) => s.claimRead(...args),
+}));
 vi.mock("@/data/operations/defaultUpdatesInbox", () => ({
   openDefaultUpdatesInbox: () => s.open(),
 }));
@@ -111,6 +115,7 @@ beforeEach(() => {
   s.effects = [];
   s.generation = 1;
   s.importCards = [];
+  s.claimRead.mockReset().mockResolvedValue(undefined);
   s.versions = {};
   s.versionRead.mockReset().mockImplementation(async () => ({ ...s.versions }));
   s.importRead.mockReset().mockImplementation(async (_trip, current, onCards) => {
@@ -345,4 +350,28 @@ it("known non-notification legacy Waiting does not hide a real unread V3 Review"
   SignalHarness();
   await flush();
   expect(SignalHarness()).toBe(1);
+});
+
+
+it("refreshes review data from the existing trip shell on foreground and navigation, never from the timer", async () => {
+  SignalHarness("a");
+  await vi.dynamicImportSettled();
+  expect(s.claimRead).toHaveBeenCalledExactlyOnceWith("a", expect.any(Function));
+  const original = s.claimRead.mock.calls[0][1] as () => boolean;
+  expect(original()).toBe(true);
+
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(s.claimRead).toHaveBeenCalledTimes(1);
+  s.appChange?.("background");
+  expect(original()).toBe(false);
+  s.appChange?.("active");
+  await vi.dynamicImportSettled();
+  expect(s.claimRead).toHaveBeenCalledTimes(2);
+
+  SignalHarness("b", "/updates");
+  await vi.dynamicImportSettled();
+  expect(s.claimRead).toHaveBeenCalledTimes(2); // The owning Updates page loads this scope.
+  SignalHarness("b", "/trip-day");
+  await vi.dynamicImportSettled();
+  expect(s.claimRead).toHaveBeenLastCalledWith("b", expect.any(Function));
 });
