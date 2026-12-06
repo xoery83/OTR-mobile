@@ -440,6 +440,16 @@ it.skipIf(!modulePath || !parentPath).each(["fresh", "prior-origin"] as const)(
           RETURN result;
         END $$;
         REVOKE EXECUTE ON FUNCTION public.trip_person_cloud_create_command(uuid,uuid,uuid,jsonb) FROM PUBLIC;`);
+      if (preimage === "prior-origin") {
+        // The installed older Claim context requires a v2 Trip-create receipt.
+        await db.exec(`DO $legacy$
+          DECLARE routine text:=pg_get_functiondef('public.trip_claim_resolution_state(text,uuid,uuid,jsonb)'::regprocedure);
+          BEGIN
+            EXECUTE replace(routine, $original$RETURN (SELECT jsonb_build_object('version',1,'actorAccountId',actor,'tripId',trip,'requestId',r.request_id,'requestRevision',r.revision,
+   'expectedEpoch',c.epoch,'expectedAccessRevision',c.access_revision) FROM public.trip_core_read_state c WHERE c.trip_id=trip);$original$,
+              $legacy_context$RETURN 'null'::jsonb;$legacy_context$);
+          END $legacy$;`);
+      }
       await db.exec(await sql("tripClaimUnlistedTraveler.sql"));
       const newAccount = randomUUID();
       const newScope = { actorAccountId: newAccount, tripId: trip };

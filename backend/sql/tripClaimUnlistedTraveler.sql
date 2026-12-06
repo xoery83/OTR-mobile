@@ -43,6 +43,14 @@ BEGIN
      $old$AND ((payload->>'afterRequestId') IS NULL OR q.request_id>(payload->>'afterRequestId')::uuid)$old$,
      $new$AND (payload->'includeUnlisted' IS DISTINCT FROM 'false'::jsonb OR q.original_person_id IS NOT NULL)
     AND ((payload->>'afterRequestId') IS NULL OR q.request_id>(payload->>'afterRequestId')::uuid)$new$),
+    ('public.trip_claim_resolution_state(text,uuid,uuid,jsonb)',
+     $old$IF origin_fact->'sourceCurrent' IS DISTINCT FROM 'true'::jsonb THEN RETURN 'null'::jsonb;END IF;$old$,
+     $new$IF origin_fact->'sourceCurrent' IS DISTINCT FROM 'true'::jsonb THEN RETURN 'null'::jsonb;END IF;
+  IF r.original_person_id IS NULL THEN
+   RETURN (SELECT jsonb_build_object('version',1,'actorAccountId',actor,'tripId',trip,'requestId',r.request_id,
+    'requestRevision',r.revision,'expectedEpoch',c.epoch,'expectedAccessRevision',c.access_revision)
+    FROM public.trip_core_read_state c WHERE c.trip_id=trip);
+  END IF;$new$),
     ('public.trip_claim_resolution_finalize(uuid,uuid,text)',
      $old$ OR (cmd->>'kind'='CONSENT_TO_RESOLUTION'$old$,
      $new$ OR (cmd->>'kind'='RESOLVE_CLAIM_REQUEST' AND cmd->'decision'->>'kind'='CREATE_NEW'
