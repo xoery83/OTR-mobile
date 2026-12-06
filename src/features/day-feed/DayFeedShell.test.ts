@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   nodes: [] as any[],
   texts: [] as any[],
   views: [] as any[],
+  images: [] as any[],
+  width: 390,
   palette: {} as any,
   values: [] as any[],
   refs: [] as any[],
@@ -41,6 +43,11 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: state.width }),
+  Image: (p: any) => {
+    state.images.push(p);
+    return null;
+  },
   View: (p: any) => {
     state.views.push(p);
     return createElement("div", null, p.children);
@@ -61,12 +68,15 @@ vi.mock("@/ui/controls", () => ({
 vi.mock("@/ui/theme", () => ({
   useThemedStyles: (fn: any) => fn(state.palette),
   useUiTheme: () => state.palette,
+  useUiAppearance: () => state.palette === darkPalette ? "dark" : "light",
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 beforeEach(() => {
   state.nodes = [];
   state.texts = [];
   state.views = [];
+  state.images = [];
+  state.width = 390;
   state.palette = lightPalette;
   state.values = [];
   state.refs = [];
@@ -292,11 +302,13 @@ it.each([lightPalette, darkPalette])("themes the expanded gradient and puts the 
   expect(style.experimental_backgroundImage[0].colorStops.map((stop: any) => stop.color))
     .toEqual([palette.tripIntroduction, palette.accentSurface, palette.dayFuture]);
   expect(state.texts.every((node) => node.style.color === palette.accent)).toBe(true);
-  const ridges = state.views.find((node) => node.accessibilityElementsHidden);
-  expect(ridges).toMatchObject({ pointerEvents: "none", accessible: false });
-  expect(ridges.children).toHaveLength(4);
-  expect(ridges.children[0].props.style[0].experimental_backgroundImage[0].colorStops[0].color)
-    .toBe(palette.accent);
+  const mountains = state.views.find((node) => node.accessibilityElementsHidden);
+  expect(mountains).toMatchObject({ pointerEvents: "none", accessible: false });
+  expect(mountains.style.height).toBe(44);
+  expect(state.images[0]).toMatchObject({ resizeMode: "stretch", accessible: false });
+  const imageStyle = Object.assign({}, ...state.images[0].style);
+  expect(imageStyle).toMatchObject({ width: "100%", height: 65 });
+  expect(imageStyle.tintColor).toBe(palette === darkPalette ? palette.accent : undefined);
 });
 
 it("compresses Native Chinese parts that mislabel the full date as year", () => {

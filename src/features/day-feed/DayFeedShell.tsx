@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiText } from "@/ui/controls";
 import { getFormatLocale } from "@/ui/locale";
-import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { useThemedStyles, useUiAppearance, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
+import dayFeedMountains from "../../../assets/tripxo-dayfeed-mountains.png";
 import {
   initialDayFeedShellDates,
   initialDayFeedShellScroll,
@@ -73,6 +74,9 @@ export function DayFeedIntroduction({
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
+  const appearance = useUiAppearance();
+  const { width } = useWindowDimensions();
+  const mountainsHeight = Math.max(60, Math.min(80, width / 6));
   const location = locationSummary?.trim();
   const locationRow = location ? (
     <View style={fidelity ? styles.expandedDestination : styles.contextRow}>
@@ -94,7 +98,7 @@ export function DayFeedIntroduction({
         fidelity && styles.expandedIntroduction,
         fidelity && !rangeLabel && !location && styles.emptyExpandedIntroduction,
         fidelity && backgroundEnd ? [
-          styles.expandedWithRidges,
+          styles.expandedWithMountains,
           {
             experimental_backgroundImage: [{
               type: "linear-gradient",
@@ -155,12 +159,29 @@ export function DayFeedIntroduction({
           accessible={false}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={styles.ridges}
+          style={styles.mountainsBand}
         >
-          <View style={[styles.ridge, styles.backRidge]} />
-          <View style={[styles.ridge, styles.centerRidge]} />
-          <View style={[styles.ridge, styles.leftRidge]} />
-          <View style={[styles.ridge, styles.rightRidge]} />
+          <Image
+            accessible={false}
+            source={dayFeedMountains}
+            resizeMode="stretch"
+            style={[
+              styles.mountains,
+              { height: mountainsHeight },
+              appearance === "dark" && styles.darkMountains,
+            ]}
+          />
+          <View style={[styles.mountainsFade, {
+            experimental_backgroundImage: [{
+              type: "linear-gradient",
+              // ui-foundation-exception: string -- Native gradient direction identifier.
+              direction: "to bottom",
+              colorStops: [
+                { color: colors.transparent, positions: ["0%", "55%"] },
+                { color: backgroundEnd, positions: ["100%"] },
+              ],
+            }],
+          }]} />
         </View>
       ) : null}
     </View>
@@ -345,34 +366,17 @@ const createStyles = (colors: UiColors) =>
       borderBottomRightRadius: 0,
       backgroundColor: colors.tripIntroduction,
     },
-    expandedWithRidges: { paddingBottom: 0 },
-    ridges: {
+    expandedWithMountains: { paddingBottom: 0 },
+    mountainsBand: {
       alignSelf: "stretch",
       height: 44,
       marginHorizontal: -visual.space.page,
       marginTop: -visual.space.heading,
       overflow: "hidden",
     },
-    ridge: {
-      position: "absolute",
-      height: 88,
-      borderTopLeftRadius: "50%",
-      borderTopRightRadius: "50%",
-      overflow: "hidden",
-      experimental_backgroundImage: [{
-        type: "linear-gradient",
-        // ui-foundation-exception: string -- Native gradient direction identifier.
-        direction: "to bottom",
-        colorStops: [
-          { color: colors.accent, positions: ["0%"] },
-          { color: colors.transparent, positions: ["40%"] },
-        ],
-      }],
-    },
-    backRidge: { top: 17, left: "36%", width: "55%", opacity: 0.08 },
-    centerRidge: { top: 13, left: "11%", width: "59%", opacity: 0.13 },
-    leftRidge: { top: 6, left: "-24%", width: "68%", opacity: 0.19 },
-    rightRidge: { top: 2, right: "-23%", width: "69%", opacity: 0.21 },
+    mountains: { position: "absolute", top: 0, width: "100%" },
+    mountainsFade: { ...StyleSheet.absoluteFillObject },
+    darkMountains: { tintColor: colors.accent, opacity: 0.42 },
     expandedDestination: {
       flexDirection: "row",
       alignItems: "center",
