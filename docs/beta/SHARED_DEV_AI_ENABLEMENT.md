@@ -68,8 +68,12 @@ input and USD 1.20 output per million tokens. Direct Search is USD 0.75 per
 3. Use the same verified R22 operator through the existing Admin Gateway.
    Bind only the fresh command digests and revisions for the two integrations.
    Publish Universal's new standing scope. Publish Flight's current pricing,
-   standing scope and release of its integration emergency stop. Verify
-   scope, cost guard and both prices against independent database readback.
+   standing scope and release of its integration emergency stop. Flight also
+   requires the existing DEV-only runtime control, which is currently off at
+   environment revision 22. The live inventory contains only these two DEV
+   integrations. Use the existing audited runtime command and leave the
+   environment emergency stop independently available. Verify all settings,
+   scopes and prices against independent database readback.
    Revoke the operator execution grants and restore the Gateway login state.
    Keep the committed scopes active. Preserve the platform emergency stop.
 4. Verify both flows through ordinary App accounts, plus the original

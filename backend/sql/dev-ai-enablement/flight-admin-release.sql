@@ -12,14 +12,17 @@ DECLARE
     IF bounded->>'purpose' = 'UNIVERSAL_DEV_STANDING_SCOPE_RELEASE' THEN
 $old$;
   replacement constant text := $new$
-     or command->>'integration_id' is distinct from bounded->>'integration_id'
+     or (command->>'integration_id' is distinct from bounded->>'integration_id' and not coalesce(
+       bounded->>'purpose' = 'FLIGHT_DEV_STANDING_RELEASE' and kind = 'flight_activation_runtime'
+       and command->>'integration_id' is null, false))
      or (jsonb_typeof(row_data) is distinct from 'object' and not coalesce(
-       bounded->>'purpose' = 'FLIGHT_DEV_STANDING_RELEASE' and kind = 'external_integration_set_kill', false))
+       bounded->>'purpose' = 'FLIGHT_DEV_STANDING_RELEASE'
+       and kind in ('external_integration_set_kill','flight_activation_runtime'), false))
     then raise exception 'CP14_DEV_ADMIN_SCOPE' using errcode='42501';end if;
     perform public.cp14_scope_lock('DEV',bounded->>'integration_id');
     IF bounded->>'purpose' = 'FLIGHT_DEV_STANDING_RELEASE' THEN
       IF NOT coalesce(
-        command->>'integration_id' = 'otr-flight-enrichment-v1'
+        bounded->>'integration_id' = 'otr-flight-enrichment-v1'
         AND context->>'verified_environment' = 'DEV'
         AND jsonb_typeof(bounded->'commands'->kind) = 'array'
         AND (bounded->'commands'->kind) ? (command->>'request_sha256')
@@ -40,6 +43,8 @@ $old$;
                 ELSE false
               END
             WHEN 'external_integration_set_kill' THEN jsonb_typeof(command->'kill_switch') = 'boolean'
+            WHEN 'flight_activation_runtime' THEN command->>'integration_id' is null
+              AND jsonb_typeof(command->'runtime_enabled') = 'boolean'
             ELSE false
           END
           ELSE false
