@@ -5,6 +5,7 @@ import { SheetHeader, sheetIndicatorHeight } from "./SheetHeader";
 import { SheetHost, useSheetMotion } from "./SheetHost";
 import { SheetScrollView } from "./SheetScrollView";
 import { visual } from "@/ui/visual";
+import { useUiTheme } from "@/ui/theme";
 
 type Props = {
   title: string;
@@ -53,6 +54,7 @@ function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, c
   onBodyHeight?(height: number): void;
 }) {
   const { requestClose } = useSheetMotion();
+  const colors = useUiTheme();
   const header = (
     <SheetHeader category={action ? "form" : editor || onHeaderHeight ? "action" : "picker"}
       title={title} titleContent={titleContent} closeOnLeft={closeOnLeft} safeTop={false} onLeft={requestClose} leftDisabled={busy}
@@ -71,6 +73,7 @@ function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, c
       <SheetScrollView
         automaticallyAdjustKeyboardInsets={!editor}
         preferNativeScroll={editor}
+        style={editor ? { backgroundColor: colors.background } : undefined}
         keyboardShouldPersistTaps="handled"
         dismissFromBody={!editor && !onBodyHeight}
         onContentSizeChange={onBodyHeight ? (_width, measured) => onBodyHeight(measured) : undefined}
