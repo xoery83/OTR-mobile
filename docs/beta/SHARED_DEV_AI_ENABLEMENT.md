@@ -32,6 +32,8 @@ original scope revisions, permissions, function identities and metering.
 | NZ401 after the Flight fix | 4,961 / unreported / 341 | Reference only, zero suggested fields and no automatic changes because date coverage was insufficient. Search plus extraction US$0.002647500. |
 | QF144 after the Flight fix | 5,819 / unreported / 680 | `stop`, valid JSON, eight suggestions, about 8.6 seconds from click to extraction terminal readback. Search plus extraction US$0.003311700. |
 | NZ412 pasted booking text | 1,138 / unreported / 286 | `stop`, valid JSON, about 8.2 seconds from click to terminal readback. US$0.000421176. |
+| Stay pasted booking text | 1,143 / unreported / 278 | Successful terminal completion, about 3.3 seconds from dispatch. US$0.000413076. |
+| Rental pasted booking text | 1,142 / unreported / 296 | Successful terminal completion, about 4.1 seconds from dispatch. US$0.000434376. |
 | Historical Universal Import, five synthetic sources | 1,858 / unreported / 413 | One original provider call and five verified saves. US$0.000676680. Historical grant 5 and older build, so current mixed/PDF latency and output headroom require a fresh run. |
 
 Both current P2 successes used an ordinary simulator account and the same
@@ -40,8 +42,21 @@ confirmation and reopened from Day after process replacement. QF144 item
 `24e99d18-4bb0-451a-aa91-5755ea22bda4` and NZ412 item
 `5c5b77ff-6345-4617-826f-5b3fbb2f798e` each had the original
 `CREATE_SPARSE_FLIGHT` and `SET_AUTHORED_FLIGHT_DETAILS` receipts APPLIED.
-The earlier unconfirmed Form Assist attempt was preserved. Current live
-P3, P4, P5, ticket/photo and complex document cases remain open. The output caps
+The ordinary simulator also filled dates and times from text for the Stay and
+Rental forms and saved each with a single APPLIED CREATE_ITEM receipt. Independent
+DEV readback confirmed Stay `f0014489-4d65-4dce-ba8a-bce6f95e2294` and Rental
+`baaf9b56-631f-4ae4-ae4d-56ad0c92e9df`. The Rental route took about eight
+seconds from the first Sydney request to the result read. The recorded click
+preceded the first server request by 50 seconds. Its cause is unverified.
+
+PR #330 removes the separate Form Assist capability read before intake. That
+read took 765 ms on the recorded Flight text sample and 597 ms on Rental.
+Server authorization remains on both manifest and file intake. The same
+change moves Add another below the active Stay, Rental or Transport form and
+opens the shared booking import UI above the same draft.
+
+The earlier unconfirmed Form Assist attempt was preserved. Current live P5,
+ticket/photo and complex document cases remain open. The output caps
 are recorded as configured. The current simple P2 runs do not establish the
 right cap for the full Universal mixed-document envelope.
 
