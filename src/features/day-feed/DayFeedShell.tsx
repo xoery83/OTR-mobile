@@ -93,18 +93,21 @@ export function DayFeedIntroduction({
         styles.introduction,
         fidelity && styles.expandedIntroduction,
         fidelity && !rangeLabel && !location && styles.emptyExpandedIntroduction,
-        fidelity && backgroundEnd ? {
-          experimental_backgroundImage: [{
-            type: "linear-gradient",
-            // ui-foundation-exception: string -- Native gradient direction identifier.
-            direction: "to bottom",
-            colorStops: [
-              { color: colors.tripIntroduction, positions: ["0%"] },
-              { color: colors.accentSurface, positions: ["60%"] },
-              { color: backgroundEnd, positions: ["100%"] },
-            ],
-          }],
-        } : null,
+        fidelity && backgroundEnd ? [
+          styles.expandedWithRidges,
+          {
+            experimental_backgroundImage: [{
+              type: "linear-gradient",
+              // ui-foundation-exception: string -- Native gradient direction identifier.
+              direction: "to bottom",
+              colorStops: [
+                { color: colors.tripIntroduction, positions: ["0%"] },
+                { color: colors.accentSurface, positions: ["54%"] },
+                { color: backgroundEnd, positions: ["100%"] },
+              ],
+            }],
+          },
+        ] : null,
       ]}
     >
       {!fidelity ? (
@@ -146,6 +149,20 @@ export function DayFeedIntroduction({
         )
       ) : null}
       {!fidelity ? locationRow : null}
+      {fidelity && backgroundEnd ? (
+        <View
+          pointerEvents="none"
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.ridges}
+        >
+          <View style={[styles.ridge, styles.backRidge]} />
+          <View style={[styles.ridge, styles.centerRidge]} />
+          <View style={[styles.ridge, styles.leftRidge]} />
+          <View style={[styles.ridge, styles.rightRidge]} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -328,6 +345,34 @@ const createStyles = (colors: UiColors) =>
       borderBottomRightRadius: 0,
       backgroundColor: colors.tripIntroduction,
     },
+    expandedWithRidges: { paddingBottom: 0 },
+    ridges: {
+      alignSelf: "stretch",
+      height: 44,
+      marginHorizontal: -visual.space.page,
+      marginTop: -visual.space.heading,
+      overflow: "hidden",
+    },
+    ridge: {
+      position: "absolute",
+      height: 49,
+      borderTopLeftRadius: "50%",
+      borderTopRightRadius: "50%",
+      overflow: "hidden",
+      experimental_backgroundImage: [{
+        type: "linear-gradient",
+        // ui-foundation-exception: string -- Native gradient direction identifier.
+        direction: "to bottom",
+        colorStops: [
+          { color: colors.accent, positions: ["0%"] },
+          { color: colors.transparent, positions: ["85%"] },
+        ],
+      }],
+    },
+    backRidge: { top: 18, left: "39%", width: "45%", opacity: 0.08 },
+    centerRidge: { top: 13, left: "13%", width: "48%", opacity: 0.12 },
+    leftRidge: { top: 6, left: "-23%", width: "63%", opacity: 0.19 },
+    rightRidge: { top: 2, right: "-24%", width: "67%", opacity: 0.2 },
     expandedDestination: {
       flexDirection: "row",
       alignItems: "center",

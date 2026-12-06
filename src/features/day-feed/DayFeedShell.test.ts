@@ -288,10 +288,15 @@ it.each([lightPalette, darkPalette])("themes the expanded gradient and puts the 
   }));
   expect(html).toContain(locationSummary);
   expect(html.indexOf(locationSummary)).toBeLessThan(html.indexOf(rangeLabel));
-  const style = Object.assign({}, ...state.views[0].style);
+  const style = Object.assign({}, ...state.views[0].style.flat());
   expect(style.experimental_backgroundImage[0].colorStops.map((stop: any) => stop.color))
     .toEqual([palette.tripIntroduction, palette.accentSurface, palette.dayFuture]);
   expect(state.texts.every((node) => node.style.color === palette.accent)).toBe(true);
+  const ridges = state.views.find((node) => node.accessibilityElementsHidden);
+  expect(ridges).toMatchObject({ pointerEvents: "none", accessible: false });
+  expect(ridges.children).toHaveLength(4);
+  expect(ridges.children[0].props.style[0].experimental_backgroundImage[0].colorStops[0].color)
+    .toBe(palette.accent);
 });
 
 it("compresses Native Chinese parts that mislabel the full date as year", () => {
