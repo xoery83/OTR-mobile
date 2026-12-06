@@ -40,7 +40,7 @@ export function JoinTripContent({ preview, account, canSwitch, canRecover, onAcc
         </View>
         <UiText accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
           {t(preview?.status === "EXPIRED" ? "people.directedClaim.expired"
-            : preview?.status === "UNAVAILABLE" ? "people.pendingClaim.invalidLink"
+            : preview?.status === "UNAVAILABLE" ? "people.joinTrip.unavailable"
               : summary?.issuerName ? "people.joinTrip.invitedBy" : "people.joinTrip.generic", { name: summary?.issuerName ?? "" })}
         </UiText>
       </View>
