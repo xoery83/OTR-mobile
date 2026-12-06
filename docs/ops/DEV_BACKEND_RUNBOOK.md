@@ -270,6 +270,17 @@ real-user impact, destructive or nonrecoverable operations, material product
 decisions, and new or unbounded third-party costs. Ordinary technical
 recovery stays with the execution owner within the task and actual authority.
 
+For the Owner-approved Shared DEV Beta AI usage change, install the common
+quota fragment and the Flight and Universal monetary admission fragments in
+one protected transaction. Use the existing meter-owner edge open and close
+fragments for the owning function replacements. Read back the exact routines,
+the original permissions and the existing standing configurations before
+switching the sole Capture Writer. The approved scope remains priced.
+Use the inverse fragments in reverse order before removing the shared predicate.
+Check for accepted attempts that rely on the new admission mode before restoring
+an old runtime or schema. Retain and settle original attempts before restoring
+any incompatible limit.
+
 ## R3 accepted installation and remaining device gate
 
 2026-10-08: Owner accepted same-project DEV `tuqigdxrvrerfewsxqgm`, CLOSED-only

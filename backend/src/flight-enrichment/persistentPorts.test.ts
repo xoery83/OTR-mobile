@@ -7,7 +7,8 @@ import {
 import { createConfiguredFlightEnrichmentService } from "./runtime";
 import { createFlightHttpsSend } from "../flightHttpsTransport";
 import { registeredFlightEnrichmentProfile as profile } from "./registeredProfile";
-import type { TrustedContext } from "./ports";
+import { DEFAULT_PLAN } from "./ports";
+import type { TrustedContext, UsageIdentity } from "./ports";
 import type { createClosedPersistenceGateway } from "../externalIntegrationPersistence";
 
 const context: TrustedContext = {
@@ -373,4 +374,29 @@ it("requires a standing metering scope for the ordinary runtime and keeps legacy
   expect(await setup({ standing: true }).ports.available(ctx)).toBe(false);
   expect(await setup({ grantRevision: 0 }).ports.available(ctx)).toBe(false);
   expect(await setup().ports.available(ctx)).toBe(true);
+});
+
+it("keeps meter admission for standing scopes above the legacy estimate ceiling", async () => {
+  const identity: UsageIdentity = {
+    feature: "FLIGHT_ENRICHMENT",
+    accountId: ctx.accountId,
+    actorId: ctx.actorId,
+    tripId: ctx.tripId,
+    requestId: "standing-r1",
+    idempotencyKey: "standing-r1",
+    requestDigest: "a".repeat(64),
+  };
+  const plan = { ...DEFAULT_PLAN, estimatedNanos: "10000001", cacheHit: false };
+  const signal = new AbortController().signal;
+  const standing = setup({ standing: true, grantRevision: 0 }).ports.usage(ctx);
+  const finite = setup().ports.usage(ctx);
+
+  await expect(standing.admit(identity, plan, signal)).resolves.toMatchObject({
+    allowed: true,
+    receiptId: expect.any(String),
+  });
+  await expect(finite.admit(identity, plan, signal)).rejects.toThrow("ENRICHMENT_METER_PLAN");
+  await expect(standing.admit(identity, { ...plan, cacheHit: true }, signal)).rejects.toThrow(
+    "ENRICHMENT_METER_PLAN",
+  );
 });

@@ -293,8 +293,10 @@ export function createPersistentFlightEnrichmentPorts(deps: {
           plan.maxSearchCalls !== 1 ||
           plan.maxLlmCalls !== 1 ||
           plan.currency !== "USD" ||
-          BigInt(deps.costGuardEnabled === false ? plan.searchEstimateNanos : plan.estimatedNanos) >
-            BigInt(profile.target_nanos)
+          (current.grant_revision !== 0 &&
+            BigInt(
+              deps.costGuardEnabled === false ? plan.searchEstimateNanos : plan.estimatedNanos,
+            ) > BigInt(profile.target_nanos))
         )
           throw Error("ENRICHMENT_METER_PLAN");
         return { allowed: true, receiptId: current.logical_request_id };

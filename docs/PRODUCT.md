@@ -418,14 +418,14 @@ flows. Necessary, bounded real Provider calls are authorized for routine
 development and acceptance. Per-test approvals or windows, per-account QA
 allowlists and separately provisioned account or Trip budgets are retired.
 
-For Beta and Production, registration automatically receives the Account
-allowance set by common product policy. Usage across Trips counts toward that
-Account. Administrators manage platform Provider, model, price, allowance
-policy and operations. Plans, free allowances, prices and reset periods remain
-future product decisions. Keep actual usage and cost records, platform cost
-limits, rate limits and duplicate-charge protection. Account/Trip data
-authorization, privacy, revocation and original recovery rules still apply.
-Beta and TestFlight publication require Owner approval.
+For the standing Shared DEV Beta workloads, the Owner's 6 December decision
+removes product usage quotas and spend caps for approved AI features. Actual
+usage and cost records remain attributed to the Account across Trips.
+Administrators retain Provider, model, pricing and emergency controls.
+Account/Trip access, privacy, revocation and duplicate-charge protection still
+apply. Production allowance policy, plans, prices and reset periods remain
+separate product decisions. Beta and TestFlight publication require Owner
+approval.
 
 ## Universal Import AI output — Owner decision 2 December 2026
 

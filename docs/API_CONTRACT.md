@@ -141,6 +141,20 @@ runtime. The authenticated request owns those identities. Keep immutable
 attempt bindings and the existing reserve, dispatch, receipt and recovery
 contracts for both lookup stages.
 
+## Shared DEV Beta AI usage — Owner decision 6 December 2026
+
+Standing Shared DEV Beta Form Assist, Universal Import and Find a flight are
+available through their existing authenticated entry points without product
+usage quotas or spend caps. This replaces the cost and rate limit policy for
+these standing DEV scopes only. Legacy and finite scopes, other integrations,
+and Production continue to use their configured policies.
+
+Keep the existing price and usage records, immutable call identities, attempts
+and receipts, and reconciliation for UNKNOWN outcomes. Keep authentication,
+Trip access, input and transport limits, the Provider's external policies, and
+the existing emergency stop. A repeated request still recovers the original
+operation. Production allowance policy will be defined separately.
+
 ## DEV V3 default Account AI budget candidate — 2 December 2026
 
 An authenticated normal Account can use ordinary V3 Form and Universal Import
