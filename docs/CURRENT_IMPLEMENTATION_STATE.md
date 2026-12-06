@@ -1,3 +1,7 @@
+## BETA-04 physical QA926 · 7 December 2026 NZDT
+
+- Both physical devices restored their existing accounts after upgrading to the same signed Main `351853ad`. iPad live P2 Find and iPhone live P2 Import saved, reopened from cold Day into Immersive, and matched their original APPLIED receipts. iPhone also saved one linked participant on the PRIVATE NZ412. Exact Traveler search returned zero. The linked iPad reopened Selected P1 and shared P3–P6 from Day. The physical iPhone held-drag confirmation and cancel preserved the original time. Historical P3 still has zero original receipts and remains on receipt-only recovery. [QA926 evidence and scope](beta/BETA_STATUS.md#beta-04-qa926-unified-physical-acceptance). TestFlight remains NO GO.
+
 ## Day Feed time move · 7 December 2026 NZDT
 
 - **QA925 P1 time move.** The Day viewport retains the native held pan when a row is recycled. A normal simulator long press and drag changed a synthetic P1 from 20:00 to 20:30 on December 6 through the existing confirmation. A separate canceled move left the original time in place. Cold Day showed 20:30. Sydney independently matched original APPLIED receipt `00e89c31-a21d-4c3d-ac60-fe989d4fca07` and stored 20:30 at revision 2. Focused suite 197 passed. Physical drag and the wider BETA-04 device matrix remain open.
