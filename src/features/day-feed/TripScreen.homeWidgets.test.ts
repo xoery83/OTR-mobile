@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   focusCleanups: [] as (() => void)[],
   dispatch: vi.fn(),
   platform: "ios",
+  appearance: "light",
   platformVersion: "25.0",
   hooks: [] as unknown[],
   setOptions: vi.fn(),
@@ -258,7 +259,7 @@ vi.mock("@/ui/locale", () => ({
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
 vi.mock("@/ui/theme", () => ({
   useThemedStyles: () => ({}),
-  useUiAppearance: () => "light",
+  useUiAppearance: () => state.appearance,
   useUiTheme: () => ({
     transparent: "transparent",
     surface: "surface",
@@ -365,6 +366,7 @@ beforeEach(() => {
   state.observeReadingMotion.mockClear();
   vi.stubGlobal("__DEV__", true);
   state.appActive = null;
+  state.appearance = "light";
   state.discovery = [];
   state.localMetadata = null;
   state.quickActions = null;
@@ -890,6 +892,16 @@ it("shows the iOS wordmark until the My Trips body heading leaves and restores i
     accessible: true,
     accessibilityRole: "image",
   });
+  expect(image().key).toBe("light");
+  state.appearance = "dark";
+  state.mount = true;
+  render();
+  expect(image().key).toBe("dark");
+  state.appearance = "light";
+  state.mount = true;
+  render();
+  expect(image().key).toBe("light");
+
   heading.onLayout({ nativeEvent: { layout: { y: 16, height: 32 } } });
   scroll.onScroll({ nativeEvent: { contentOffset: { y: 47 } } });
   state.mount = true;

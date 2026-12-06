@@ -146,6 +146,9 @@ describe("UI foundation", () => {
     expect(luminance(darkPalette.textSecondary)).toBeGreaterThan(
       luminance(darkPalette.textTertiary),
     );
+    expect(contrast(darkPalette.wordmarkTint!, darkPalette.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(darkPalette.wordmarkTint!, darkPalette.surface)).toBeGreaterThanOrEqual(4.5);
+    expect(uiPalette("light").wordmarkTint).toBeUndefined();
     expect(uiPalette("dark")).toBe(darkPalette);
     expect(uiPalette("light")).toBe(lightPalette);
   });

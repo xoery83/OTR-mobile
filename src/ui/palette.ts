@@ -45,7 +45,10 @@ export const lightPalette = {
   chart5: "#B84900",
   chart6: "#6D55B5",
 } as const;
-export type UiColors = { [K in keyof typeof lightPalette]: string };
+export type UiColors = { [K in keyof typeof lightPalette]: string } & {
+  wordmarkTint?: string;
+};
+const darkAccent = "#78D6C5";
 export const darkPalette: UiColors = {
   background: "#101112",
   tripIntroduction: "#153B34",
@@ -61,7 +64,8 @@ export const darkPalette: UiColors = {
   textSecondary: "#BCC0C4",
   textTertiary: "#9EA3A8",
   separator: "#2C2E30",
-  accent: "#78D6C5",
+  accent: darkAccent,
+  wordmarkTint: darkAccent,
   accentSurface: "#193A34",
   expandedSurface: "#1B1C1E",
   selected: "#193A34",
