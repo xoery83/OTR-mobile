@@ -513,7 +513,7 @@ function P1MoveTarget({ move, start, children }: {
     callbacks.current = { move, start };
   }, [move, start]);
   useLayoutEffect(() => () => {
-    if (heldPoint.current) callbacks.current.move.cancel();
+    if (heldPoint.current) { console.info("p1_native_unmount"); callbacks.current.move.cancel(); }
   }, []);
   // Keep the native recognizer configured once while the overlay and row redraw.
   const config = useMemo<Parameters<typeof useLongPressGesture>[0]>(() => ({
@@ -527,6 +527,7 @@ function P1MoveTarget({ move, start, children }: {
       callbacks.current.start(point);
     },
     onTouchesMove: ({ changedTouches, numberOfTouches }) => {
+      console.info("p1_native_motion", numberOfTouches, changedTouches.length);
       if (!heldPoint.current) return;
       if (numberOfTouches !== 1) {
         heldPoint.current = null;
@@ -539,7 +540,9 @@ function P1MoveTarget({ move, start, children }: {
       heldPoint.current = point;
       callbacks.current.move.change(point);
     },
+    onTouchesCancel: () => console.info("p1_native_touch_cancel"),
     onDeactivate: ({ canceled }) => {
+      console.info("p1_native_deactivate", canceled);
       const point = heldPoint.current;
       heldPoint.current = null;
       if (!point) return;
