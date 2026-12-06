@@ -4,7 +4,7 @@ import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
 import { ItineraryEntryRow } from "./ItineraryEntryRow";
-import { createBookingImportView, OpenBookingImportContext } from "./bookingImportHandoff";
+import { createBookingImportView, OpenBookingImportContext, type BookingImportEntry } from "./bookingImportHandoff";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
@@ -150,7 +150,7 @@ function AiFormDraftAction<T extends object>({
   const isVisible = presenting && (!bookingSheet || expanded);
   const visible = useRef(isVisible);
   useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
-  const [booking] = useState(() => ({
+  const [booking] = useState<BookingImportEntry>(() => ({
     view: createBookingImportView(),
     title: importTitle,
     onDismiss() {
