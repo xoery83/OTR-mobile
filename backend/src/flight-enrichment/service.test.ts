@@ -626,3 +626,29 @@ test("enabled Host adapter delegates bounded search without secrets", async () =
   assert.equal(JSON.parse(captured.body).need_content, true);
   assert.ok(!captured.body.includes(context.accountId));
 });
+test("Host extraction requests final JSON without spending its output on reasoning", async () => {
+  const provider = createHostLookupProvider(async (call) => {
+    const body = JSON.parse(call.body);
+    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.response_format, { type: "json_object" });
+    return {
+      body: Buffer.from('{}'),
+      observation: observation(),
+      receiptId: "x",
+      httpStatus: 200,
+    };
+  }, true);
+  await provider.execute(
+    {
+      kind: "EXTRACTION",
+      stepId: "x",
+      receiptId: "u",
+      signal: AbortSignal.timeout(100),
+      maxResponseBytes: 131072,
+      maxRequestBytes: 24000,
+      request: query(),
+      evidence: [],
+    },
+    context,
+  );
+});
