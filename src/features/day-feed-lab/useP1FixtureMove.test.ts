@@ -59,6 +59,7 @@ vi.mock("react", async (original) => {
 });
 vi.mock("react-native", () => ({
   Modal: "modal",
+  ScrollView: "scroll",
   View: "view",
   StyleSheet: { absoluteFill: {}, create: (x: any) => x },
   useWindowDimensions: () => ({ width: 402, height: 874, fontScale: hooks.scale }),
@@ -423,6 +424,15 @@ it("emphasizes original and proposed start clocks in both confirmation container
   expect(proposedTime.props.style[1].color).toBe("accent");
   expect(walk(move.confirmationModel?.body)).toContain(proposedTime);
   expect(nodes.some((node) => node.props?.label === "fidelity.moveDateOnly")).toBe(false);
+
+  hooks.scale = 2;
+  move = render();
+  const enlarged = walk(move.confirmation);
+  const panel = enlarged.find((node) => node.props?.style?.maxHeight === "100%");
+  const scroll = panel.props.children.find((node: any) => node.type === "scroll");
+  expect(scroll.props.style.flexShrink).toBe(1);
+  expect(walk(scroll).some((node) => node.props?.style?.[1]?.flexDirection === "column")).toBe(true);
+  expect(panel.props.children[0].type).toBe("header");
 });
 
 it("middle drag holds the feed still; edge scrolling stops as soon as finger returns", () => {

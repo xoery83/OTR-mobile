@@ -10,6 +10,7 @@ import {
 import {
   AppState,
   Modal,
+  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -732,7 +733,13 @@ export function useP1Move(
               rightDisabled={saving || confirmation?.proposal.status !== "READY"}
               onRight={() => void apply()}
             />
-            {confirmationBody}
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={styles.confirmScroll}
+              contentContainerStyle={styles.confirmContent}
+            >
+              {confirmationBody}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -830,7 +837,10 @@ const makeStyles = (c: UiColors) =>
       padding: visual.space.card,
       gap: 6,
     },
+    confirmScroll: { flexGrow: 0, flexShrink: 1, backgroundColor: c.background },
+    confirmContent: { gap: visual.space.card },
     confirm: {
+      maxHeight: "100%",
       backgroundColor: c.background,
       borderTopLeftRadius: visual.radius.sheet,
       borderTopRightRadius: visual.radius.sheet,
