@@ -147,7 +147,9 @@ use the established synthetic Apple and Google Trips.
   matched the earlier scoped readback. The P2 findings above apply to the
   PRIVATE routes exercised here. The separate [manual matrix](#beta-04-manual-physical-coverage)
   supplies family-specific Create, Edit and Cancel evidence, including the P4
-  participant subset. The earlier [Shared DEV form evidence](SHARED_DEV_AI_ENABLEMENT.md#booking-image-and-pdf-acceptance--7-december-2026-nzdt)
+  participant subset. An independent QA926 read matched the original APPLIED
+  Create and Edit receipts across the seven retained Apple P1–P6 controls. The
+  earlier [Shared DEV form evidence](SHARED_DEV_AI_ENABLEMENT.md#booking-image-and-pdf-acceptance--7-december-2026-nzdt)
   remains scoped to its own build and file types.
 - **P1 held drag and historical recovery.** Physical iPhone released a held
   drag into a valid 20:00 → 22:00 proposal, then closed it and still showed
