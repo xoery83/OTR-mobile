@@ -1719,6 +1719,8 @@ function TripContent({
               ) : null
             ) : showTripXoWordmark ? (
               <Image
+                // iOS reapplies template rendering when the image loads.
+                key={appearance}
                 accessible
                 accessibilityRole="image"
                 accessibilityLabel={headerTitle}
