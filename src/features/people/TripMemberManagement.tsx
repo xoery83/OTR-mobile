@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Alert } from "react-native";
-import { ActionSheetRow, PersonActionSheet } from "./PersonActionSheet";
+import { ActionSheetRow, PersonActionSheet, type PersonActionSheetProps } from "./PersonActionSheet";
 import type { PersonPresentation } from "./PersonRow";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
@@ -25,7 +25,7 @@ function invitationDetail(invite: OutgoingPersonInvite) {
   return formatUiDate(new Date(invite.expiresAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
-export function TripMemberManagement({ tripId, person, isCurrent, onClose, canManageLinkedMembers, canEditUnlinked, onPeopleChanged, outgoing, cancellation, refreshInvitations, onInvite }: {
+export function TripMemberManagement({ tripId, person, isCurrent, onClose, canManageLinkedMembers, canEditUnlinked, onPeopleChanged, outgoing, cancellation, refreshInvitations, onInvite, Surface = PersonActionSheet }: {
   tripId: string;
   person: PersonPresentation | null;
   canManageLinkedMembers?: boolean;
@@ -37,6 +37,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
   onInvite?(): void;
   isCurrent(): boolean;
   onClose(): void;
+  Surface?: ComponentType<PersonActionSheetProps>;
 }) {
   useUiLocale();
   const { textSecondary } = useUiTheme();
@@ -212,7 +213,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
   const identifiableInvites = actionsByInvite.filter(item =>
     actionsByInvite.every(other => other === item || other.detail !== item.detail));
   return (
-    <PersonActionSheet person={person} busy={busy} onClose={onClose}>
+    <Surface person={person} busy={busy} isBusy={() => running.current} onClose={onClose}>
       {personChangeFailed ? <UiText accessibilityRole="alert" style={noticeStyle}>{t("people.personChangeFailed")}</UiText> : null}
       {editor !== null ? <>
         <UiTextInput value={editor} onChangeText={setEditor} maxLength={256} editable={!busy}
@@ -227,7 +228,7 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
           !invitations.length ? (
         <ActionSheetRow icon="person.badge.plus"
           label={t(person.invitation === "EXPIRED" ? "people.inviteAgain" : "people.inviteToTrip")} disabled={busy}
-          onPress={() => { if (current()) onInvite(); }} />
+          onPress={() => { if (!running.current && current()) onInvite(); }} />
       ) : null}
       {identifiableInvites.map(({ invite, detail }) => (
         <ActionSheetRow key={invite.inviteId} icon="square.and.arrow.up"
@@ -284,6 +285,6 @@ export function TripMemberManagement({ tripId, person, isCurrent, onClose, canMa
           ])} />
       ) : null}
       </>}
-    </PersonActionSheet>
+    </Surface>
   );
 }

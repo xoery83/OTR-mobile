@@ -1,3 +1,4 @@
+import { personTimestampMicros } from "@/domain/trip/tripPersonManagement";
 import { ApiClientError } from "@/data/api/client";
 import { localPersonCreateKind } from "@/domain/trip/localTripPerson";
 import {
@@ -737,9 +738,12 @@ async function applyJourney(
       journeyId: string;
       active: number | null;
       revision: number | null;
+      displayName: string;
+      updatedAt: string;
     }>(
       `SELECT journey_id AS journeyId, participation_active AS active,
-        participation_revision AS revision FROM ledger_members WHERE id = ?`,
+        participation_revision AS revision, display_name AS displayName,
+        updated_at AS updatedAt FROM ledger_members WHERE id = ?`,
       member.id,
     );
     if (existing && existing.journeyId !== response.journey.id)
@@ -774,6 +778,10 @@ async function applyJourney(
         revision = member.participationRevision;
       }
     }
+    const newerName = existing &&
+      personTimestampMicros(existing.updatedAt) > personTimestampMicros(member.updatedAt)
+      ? existing
+      : member;
     await database.runAsync(
       `INSERT INTO ledger_members (
         id, journey_id, display_name, role, status, updated_at,
@@ -785,10 +793,10 @@ async function applyJourney(
         participation_revision = excluded.participation_revision`,
       member.id,
       response.journey.id,
-      member.displayName,
+      newerName.displayName,
       member.role,
       member.status,
-      member.updatedAt,
+      newerName.updatedAt,
       active,
       revision,
     );

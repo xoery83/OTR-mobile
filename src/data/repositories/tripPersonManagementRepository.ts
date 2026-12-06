@@ -10,6 +10,7 @@ import { createUuid } from "@/domain/localId";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import {
+  personTimestampMicros,
   tripPersonManagementCommand,
   tripPersonManagementContext,
   type TripPersonManagementCommand,
@@ -37,11 +38,6 @@ export type TripPersonManagementOverlay = {
   errorCode?: string;
 };
 const json = (value: unknown) => canonicalCoreJson(value as Json);
-function localTimestampMicros(value: string) {
-  const milliseconds = Date.parse(value);
-  const suffix = value.match(/\.(\d{4,6})(?:Z|[+-]\d\d:\d\d)$/)?.[1];
-  return milliseconds * 1000 + (suffix ? Number(suffix.slice(3).padEnd(3, "0")) : 0);
-}
 
 // Ledger's group_member projection may represent a Core Organizer. The exact
 // server context is the mutation capability. SQLite proves current Trip scope.
@@ -113,7 +109,7 @@ export function createTripPersonManagementRepository(
           throw new Error("PERSON_MANAGEMENT_CONTEXT_MISMATCH");
         const previous = await readCache(scope, personId);
         if (previous && (previous.accessRevision > value.accessRevision ||
-            localTimestampMicros(previous.personUpdatedAt) > localTimestampMicros(value.personUpdatedAt))) return;
+            personTimestampMicros(previous.personUpdatedAt) > personTimestampMicros(value.personUpdatedAt))) return;
         await database.runAsync(
           `INSERT INTO trip_person_management_context (account_id,trip_id,person_id,context_json)
            VALUES (?,?,?,?) ON CONFLICT(account_id,trip_id,person_id)
@@ -234,6 +230,21 @@ export function createTripPersonManagementRepository(
         );
         if (updated.changes !== 1) throw new Error("PERSON_MANAGEMENT_CLAIM_CHANGED");
         if (next.receipt) {
+          const receipt = next.receipt;
+          if (receipt.request.command === "RENAME" && samePersonManagementReceipt(receipt, scope, next.request)) {
+            const member = await database.getFirstAsync<{ updated_at: string }>(
+              `SELECT updated_at FROM ledger_members
+               WHERE journey_id=? AND id=? AND status IN ('unlinked','invite_pending')`,
+              scope.tripId, op.entityId,
+            );
+            if (member && personTimestampMicros(member.updated_at) <= personTimestampMicros(receipt.personUpdatedAt)) {
+              await database.runAsync(
+                `UPDATE ledger_members SET display_name=?, updated_at=?
+                 WHERE journey_id=? AND id=? AND updated_at=?`,
+                receipt.displayName, receipt.personUpdatedAt, scope.tripId, op.entityId, member.updated_at,
+              );
+            }
+          }
           await database.runAsync(
             "DELETE FROM trip_person_management_context WHERE account_id=? AND trip_id=? AND person_id=?",
             scope.accountId, scope.tripId, op.entityId,
@@ -277,8 +288,8 @@ export function createTripPersonManagementRepository(
         if (receipt?.actorAccountId === scope.accountId && json(receipt.request) === json(intent.request)) {
           item.state = "CONFIRMED";
           if (receipt.removed) item.removed = true;
-          else if (!row.latest || !Number.isFinite(localTimestampMicros(row.latest)) ||
-              localTimestampMicros(row.latest) <= localTimestampMicros(receipt.personUpdatedAt))
+          else if (!row.latest || !Number.isFinite(personTimestampMicros(row.latest)) ||
+              personTimestampMicros(row.latest) <= personTimestampMicros(receipt.personUpdatedAt))
             item.displayName = receipt.displayName;
         } else if (["PENDING", "PROCESSING", "RETRYABLE", "DEPENDENCY_BLOCKED"].includes(row.status)) {
           item.state = "PENDING";
