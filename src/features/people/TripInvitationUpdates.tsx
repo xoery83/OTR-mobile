@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
-import { AppState } from "react-native";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/AppIcon";
 import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import { readTripInvitationReviewIndex } from "@/data/repositories/tripInvitationReviewIndex";
-import { UiFormRow } from "@/ui/forms";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
+import type { UiColors } from "@/ui/palette";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { visual } from "@/ui/visual";
 import { useTripInvitations } from "./useTripInvitations";
 import { TripInvitationsNotice } from "./TripInvitationsNotice";
 import { replaceTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
@@ -16,19 +20,20 @@ import type { UpdatesFilter } from "@/domain/updates/updatesInbox";
 type RequestRow = {
   tripId: string;
   requestId: string;
-  label: string;
+  tripName?: string;
+  travelerName?: string;
   status: "UNKNOWN" | "PENDING_REVIEW" | "AWAITING_CONSENT" | "LINKED" | "REJECTED" | "EXPIRED";
   actionable: boolean;
   recoverInviteId?: string;
 };
 
 const statusText = {
-  UNKNOWN: "people.claimResolution.unknown",
+  UNKNOWN: "people.joinRequestUpdate.unknown",
   PENDING_REVIEW: "people.claimResolution.pendingReview",
-  AWAITING_CONSENT: "people.claimResolution.awaitingConsent",
-  LINKED: "people.claimResolution.processed",
-  REJECTED: "people.claimResolution.rejected",
-  EXPIRED: "people.claimResolution.expired",
+  AWAITING_CONSENT: "people.joinRequestUpdate.awaitingConsent",
+  LINKED: "people.joinRequestUpdate.processed",
+  REJECTED: "people.joinRequestUpdate.rejected",
+  EXPIRED: "people.joinRequestUpdate.expired",
 } as const;
 
 export function TripInvitationUpdates({ filter, generation, refreshKey, onVisible }: {
@@ -37,6 +42,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   refreshKey: number;
   onVisible(count: number): void;
 }) {
+  const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
   const remembered = useRef<readonly RequestRow[]>([]);
   const [rows, setRows] = useState<readonly RequestRow[]>([]);
   const [displayed, setDisplayed] = useState<{ tripId: string | null; refreshKey: number } | null>(null);
@@ -88,7 +95,7 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
           ids.delete(unresolved.requestId);
           found.push({
             tripId: id, requestId: unresolved.requestId,
-            label: names.get(id) || "",
+            tripName: names.get(id),
             status: "UNKNOWN", actionable: true,
             ...(unresolved.kind === "SUBMIT_PENDING_CLAIM" ? { recoverInviteId: unresolved.inviteId } : {}),
           });
@@ -100,7 +107,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
           if (!view) continue;
           found.push({
             tripId: id, requestId,
-            label: [names.get(id), view.proposalPreview?.displayName].filter(Boolean).join(" · "),
+            tripName: names.get(id),
+            travelerName: view.proposalPreview?.displayName,
             status: view.snapshot.state,
             actionable: view.canConsent || view.eligibleActions.length > 0,
           });
@@ -142,8 +150,9 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   const showNotice = matches(notification) && filter.category !== "ACTIVITY" && !filter.unreadOnly;
   const incoming = useTripInvitations(false);
   const count = incoming?.pending.filter((row) => !tripId || row.tripId === tripId).length ?? 0;
+  const requestTitle = t("people.joinRequestUpdate.title");
   const visible = displayed?.tripId === tripId && displayed.refreshKey === refreshKey ? rows.filter((row) =>
-    matches(row.label || t("people.claimResolution.title")) &&
+    matches([requestTitle, row.tripName, row.travelerName, t(statusText[row.status])].filter(Boolean).join(" · ")) &&
     (filter.category !== "NEEDS_ATTENTION" || row.actionable) &&
     !filter.unreadOnly &&
     (filter.category !== "ACTIVITY" || !row.actionable)
@@ -156,8 +165,10 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
     <>
       {showNotice ? <TripInvitationsNotice tripId={tripId ?? undefined} /> : null}
       {visible.map((row) => (
-        <UiFormRow key={row.requestId} label={row.label || t("people.claimResolution.title")}
-          value={t(statusText[row.status])}
+        <Pressable
+          key={row.requestId}
+          accessibilityRole="button"
+          style={styles.card}
           onPress={() => {
             if (generation !== getAccountGeneration()) return;
             if (row.recoverInviteId) {
@@ -166,8 +177,34 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
               router.push({ pathname: "/trip-invitations/resolve", params: { tripId: row.tripId, requestId: row.requestId } });
             }
           }}
-        />
+        >
+          <AppIcon name="envelope" size={18} color={colors.accent} />
+          <View style={styles.copy}>
+            <UiText style={row.tripName ? styles.secondary : styles.title}>{requestTitle}</UiText>
+            {row.tripName ? <UiText style={styles.title} numberOfLines={2}>{row.tripName}</UiText> : null}
+            {row.travelerName ? <UiText style={styles.secondary} numberOfLines={2}>{row.travelerName}</UiText> : null}
+            <UiText style={row.actionable ? styles.attention : styles.status}>{t(statusText[row.status])}</UiText>
+          </View>
+          <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
+        </Pressable>
       ))}
     </>
   );
 }
+
+
+const createStyles = (colors: UiColors) => StyleSheet.create({
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: visual.space.heading,
+    padding: visual.space.card,
+    backgroundColor: colors.surface,
+    borderRadius: visual.radius.card,
+  },
+  copy: { flex: 1, gap: 3 },
+  title: { color: colors.textPrimary, ...visual.type.row },
+  secondary: { color: colors.textSecondary, ...visual.type.meta },
+  status: { color: colors.textSecondary, ...visual.type.action },
+  attention: { color: colors.accent, ...visual.type.action },
+});
