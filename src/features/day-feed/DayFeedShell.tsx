@@ -60,6 +60,7 @@ export function DayFeedIntroduction({
   locationSummary,
   openCalendarLabel,
   onOpenCalendar,
+  backgroundEnd,
 }: {
   fidelity?: boolean;
   tripName: string;
@@ -67,72 +68,84 @@ export function DayFeedIntroduction({
   locationSummary?: string | null;
   openCalendarLabel?: string;
   onOpenCalendar?(): void;
+  backgroundEnd?: string;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
-  if (fidelity && !rangeLabel && !locationSummary)
-    return <View style={styles.emptyFidelityIntroduction} />;
+  const location = locationSummary?.trim();
+  const locationRow = location ? (
+    <View style={fidelity ? styles.expandedDestination : styles.contextRow}>
+      <AppIcon
+        name="mappin.and.ellipse"
+        size={18}
+        color={fidelity ? colors.accent : colors.textSecondary}
+      />
+      <UiText style={fidelity ? styles.expandedDestinationLabel : [styles.meta, styles.flexible]}>
+        {location}
+      </UiText>
+    </View>
+  ) : null;
+  const rangeIconColor = fidelity ? colors.accent : colors.textSecondary;
   return (
     <View
-      style={
-        fidelity
-          ? [styles.introduction, styles.fidelityIntroduction]
-          : styles.introduction
-      }
+      style={[
+        styles.introduction,
+        fidelity && styles.expandedIntroduction,
+        fidelity && !rangeLabel && !location && styles.emptyExpandedIntroduction,
+        fidelity && backgroundEnd ? {
+          experimental_backgroundImage: [{
+            type: "linear-gradient",
+            // ui-foundation-exception: string -- Native gradient direction identifier.
+            direction: "to bottom",
+            colorStops: [
+              { color: colors.tripIntroduction, positions: ["0%"] },
+              { color: colors.accentSurface, positions: ["60%"] },
+              { color: backgroundEnd, positions: ["100%"] },
+            ],
+          }],
+        } : null,
+      ]}
     >
       {!fidelity ? (
-        <View
-          pointerEvents="none"
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={styles.decoration}
-        />
-      ) : null}
-      {!fidelity ? (
-        <UiText accessibilityRole="header" style={styles.heading}>
-          {tripName}
-        </UiText>
-      ) : null}
-      {fidelity && locationSummary ? (
-        <UiText style={styles.fidelityDestination}>{locationSummary}</UiText>
-      ) : null}
+        <>
+          <View
+            pointerEvents="none"
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={styles.decoration}
+          />
+          <UiText accessibilityRole="header" style={styles.heading}>
+            {tripName}
+          </UiText>
+        </>
+      ) : locationRow}
       {rangeLabel ? (
         onOpenCalendar ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={openCalendarLabel}
+            accessibilityValue={{ text: rangeLabel }}
             onPress={onOpenCalendar}
-            style={
-              fidelity ? [styles.rangeTarget, styles.fidelityRange] : styles.rangeTarget
-            }
+            style={fidelity ? [styles.rangeTarget, styles.expandedRange] : styles.rangeTarget}
           >
-            {!fidelity ? (
-              <AppIcon name="calendar" size={18} color={colors.textSecondary} />
-            ) : null}
-            <UiText
-              style={
-                fidelity ? styles.fidelityRangeLabel : [styles.meta, styles.flexible]
-              }
-            >
+            <AppIcon name="calendar" size={18} color={rangeIconColor} />
+            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
               {rangeLabel}
             </UiText>
-            <AppIcon name="chevron.down" size={12} color={colors.textSecondary} />
+            <AppIcon name="chevron.down" size={12} color={rangeIconColor} />
           </Pressable>
         ) : (
           <View style={styles.contextRow}>
-            <AppIcon name="calendar" size={18} color={colors.textSecondary} />
-            <UiText style={[styles.meta, styles.flexible]}>{rangeLabel}</UiText>
+            <AppIcon name="calendar" size={18} color={rangeIconColor} />
+            <UiText style={fidelity ? styles.expandedRangeLabel : [styles.meta, styles.flexible]}>
+              {rangeLabel}
+            </UiText>
           </View>
         )
       ) : null}
-      {!fidelity && locationSummary ? (
-        <View style={styles.contextRow}>
-          <AppIcon name="mappin.and.ellipse" size={18} color={colors.textSecondary} />
-          <UiText style={[styles.meta, styles.flexible]}>{locationSummary}</UiText>
-        </View>
-      ) : null}
+      {!fidelity ? locationRow : null}
     </View>
   );
 }
@@ -306,30 +319,41 @@ const createStyles = (colors: UiColors) =>
       textAlign: "center",
       flexShrink: 1,
     },
-    emptyFidelityIntroduction: { height: visual.space.heading },
-    fidelityIntroduction: {
-      minHeight: 111,
-      paddingTop: 13,
-      paddingBottom: 18,
-      paddingHorizontal: 20,
+    emptyExpandedIntroduction: { paddingTop: 0, paddingBottom: visual.space.heading },
+    expandedIntroduction: {
+      paddingTop: visual.space.heading,
+      paddingBottom: visual.space.card,
       alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
       backgroundColor: colors.tripIntroduction,
     },
-    fidelityDestination: {
-      ...visual.type.row,
-      fontWeight: "400",
-      color: colors.textSecondary,
-      textAlign: "center",
+    expandedDestination: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: visual.space.heading,
+      maxWidth: "100%",
     },
-    fidelityRange: { justifyContent: "center", gap: 6 },
-    fidelityRangeLabel: {
+    expandedDestinationLabel: {
       ...visual.type.row,
-      fontWeight: "700",
-      color: colors.textSecondary,
+      color: colors.accent,
+      textAlign: "center",
+      flexShrink: 1,
+    },
+    expandedRange: {
+      justifyContent: "center",
+      maxWidth: "100%",
+      paddingHorizontal: visual.space.page,
+      paddingVertical: visual.space.heading,
+      borderRadius: visual.radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.floatingSurface,
+      backgroundColor: colors.floatingSelected,
+    },
+    expandedRangeLabel: {
+      ...visual.type.row,
+      color: colors.accent,
       textAlign: "center",
       flexShrink: 1,
     },

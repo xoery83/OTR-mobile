@@ -368,9 +368,17 @@ function AcceptedDayFeed({
     (entry.kind !== "RESUME" || entry.reading.offset > 0 || entry.reading.anchoredDate)
       ? { key: `day:${date}`, date, within: entry.reading.offset }
       : null);
-  // Tab/Home resume restores the browsed Day below navigation; Focus/Immersive keeps its Item anchor.
-  const initialAnchor =
-    dates && entry?.kind === "RESUME" && !entry.reading.focus && savedEntryAnchor
+  // A first-day bookmark with no within-row reading position opens the Trip introduction.
+  const resumesAtIntroduction =
+    presentation?.header != null &&
+    entry?.kind === "RESUME" &&
+    !entry.reading.focus &&
+    savedEntryAnchor?.key === `day:${calendar[0]}` &&
+    savedEntryAnchor.within === 0;
+  // Later Day bookmarks align below navigation; Focus/Immersive keeps its Item anchor.
+  const initialAnchor = resumesAtIntroduction
+    ? null
+    : dates && entry?.kind === "RESUME" && !entry.reading.focus && savedEntryAnchor
       ? { key: `day:${savedEntryAnchor.date}`, date: savedEntryAnchor.date, within: 0 }
       : savedEntryAnchor;
   useLayoutEffect(() => {

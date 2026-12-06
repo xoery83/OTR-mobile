@@ -197,6 +197,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   ScrollView: "ScrollView",
   Modal: "Modal",
+  useWindowDimensions: () => ({ width: 390 }),
   StyleSheet: { create: (s: unknown) => s },
   AppState: {
     addEventListener: (_: string, onChange: (state: string) => void) => {
@@ -1360,6 +1361,8 @@ it("keeps the native toolbar transparent with a single measured Day boundary", a
   expect(title.type).toBe("ThemedText");
   expect(typeof title.props.children).toBe("string");
   expect(title.props.onPress).toBeUndefined();
+  expect(title.props).toMatchObject({ numberOfLines: 2, ellipsizeMode: "tail" });
+  expect(title.props.style.at(-1)).toEqual({ maxWidth: 252 });
   expect(find(node, DayFeed).presentation.topInset).toBe(103);
 });
 
