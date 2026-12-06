@@ -9,6 +9,7 @@ export type DayWindowRow<T> = {
   isDayHeader?: boolean;
 };
 export type DayScrollAnchor = { key: string; date: string; within: number };
+export const dayFeedTripHeaderKey = "trip-header";
 export function dayFeedEntryAnchor(
   entry: DayEntry | undefined,
   date: string,

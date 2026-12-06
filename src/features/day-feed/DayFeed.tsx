@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { WindowedDayList, type DayListHandle } from "./WindowedDayList";
 import {
   dayFeedEntryAnchor,
+  dayFeedTripHeaderKey,
   summarizeDay,
   type DayScrollAnchor,
   type DayWindowRow,
@@ -368,7 +369,8 @@ function AcceptedDayFeed({
   );
   // Tab/Home resume restores the browsed Day below navigation; Focus/Immersive keeps its Item anchor.
   const initialAnchor =
-    dates && entry?.kind === "RESUME" && !entry.reading.focus && savedEntryAnchor
+    dates && entry?.kind === "RESUME" && !entry.reading.focus &&
+    savedEntryAnchor && savedEntryAnchor.key !== dayFeedTripHeaderKey
       ? { key: `day:${savedEntryAnchor.date}`, date: savedEntryAnchor.date, within: 0 }
       : savedEntryAnchor;
   useLayoutEffect(() => {
