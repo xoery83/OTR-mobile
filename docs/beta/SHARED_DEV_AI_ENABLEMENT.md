@@ -80,6 +80,24 @@ input and USD 1.20 output per million tokens. Direct Search is USD 0.75 per
    retention, revoke, budget, retry and restart checks below. Recover
    retained UNKNOWN attempts using their original identities.
 
+## Protected admin preimage
+
+The same actor's CONFIG_ADMIN revision 13 and SECURITY_ADMIN revision 45
+are both revoked. The Admin Gateway remains NOLOGIN with connection limit
+1 and zero sessions. The issued-grant trigger restricts changes to an
+existing non-null scope. The current exception is specific to renewal of
+the original Universal SECURITY scope. It does not cover changing the
+revoked CONFIG scope or temporarily binding the Flight release scope.
+Candidate SQL that admits a digest at the gateway therefore cannot, by
+itself, issue those release grants. The protected execution plan needs
+exact issuer transitions using the existing postgres identity and the
+same Actor. Restore the original issuer guard and NOLOGIN after the
+bounded execution and leave customer eligibility in the persisted scopes.
+
+The six-family device pass and the AI candidate are separate evidence.
+After aligning this candidate to Main including #299, 189 targeted tests
+and Native typecheck passed. The live platform state has not changed.
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
