@@ -47,6 +47,15 @@ requires an operator to stay logged in. See [Product](../PRODUCT.md) and
 
 ## Shared DEV release scope
 
+The independent 6 December DEV read found that the Universal price at scope
+revision 34 is current through 10 December 21:32 NZDT. Flight's linked model
+and Search prices both expired on 29 October. A standing release therefore
+requires new current schedules for both integrations. The existing peak rates
+match the provider's published rates, USD 0.006 cached input, USD 0.30 uncached
+input and USD 1.20 output per million tokens. Direct Search is USD 0.75 per
+1,000 successful requests. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+
 1. Obtain a fresh host, database and admin preimage. Apply the standing expiry,
    Flight accounting, call-gateway grammar and digest-bound Flight admin SQL
    in one reviewed transaction. Scope approval remains separate from the
@@ -54,9 +63,8 @@ requires an operator to stay logged in. See [Product](../PRODUCT.md) and
 2. Stage the reviewed Sydney Backend with the existing cost guard on, the
    ordinary Universal mount and the new pinned Flight mount. Use the registered
    Flight Provider in existing custody. Price both the direct Search API and
-   Flash Extraction through the owning accounting gateway. Use the existing
-   accounting policy for off-peak and peak prices and enforce the approved
-   budgets. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+   Flash Extraction through the owning accounting gateway. Use the existing peak upper-bound accounting for model tokens and
+   retain the approved request and cost budgets. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
 3. Use the same verified R22 operator through the existing Admin Gateway.
    Bind only the fresh command digests and revisions for the two integrations.
    Publish Universal's new standing scope. Publish Flight's current pricing,
@@ -85,3 +93,9 @@ negative unauthorized role or object cases. Check App and Mac restart, Backend
 restart, administrator logout, ordinary account relogin and a normal Shared DEV
 deployment using the committed settings. Use existing inspections of active
 scopes, receipts and usage. Keep TestFlight release governed by its existing gate.
+
+The isolated Flight SQL fixture recovered the exact retained UNKNOWN with
+admission closed and preserved its two original calls. The current Flight HTTP
+boundary checks admission before reading that request. Closed-scope recovery
+through Native HTTP is unverified. It requires an existing receipt reader or
+an authorized read-only original lookup that never inserts a new request.
