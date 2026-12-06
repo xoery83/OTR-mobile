@@ -62,6 +62,7 @@ vi.mock("react-native", () => ({
   View: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
   StyleSheet: { create: (styles: unknown) => styles },
+  useWindowDimensions: () => ({ fontScale: 1 }),
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ exitPending: state.exit, isExitPending: () => state.exit }) }));

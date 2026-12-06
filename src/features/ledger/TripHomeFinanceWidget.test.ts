@@ -20,7 +20,8 @@ const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/serve
   renderToStaticMarkup(node: ReactNode): string;
 };
 const state = vi.hoisted(() => ({
-  buttons: [] as { label: string; onPress(): void }[],
+  buttons: [] as { label: string; variant: string; size: string; icon: { props: { name: string } }; onPress(): void }[],
+  actionWidths: [] as string[],
   rows: [] as { onPress(): void; accessibilityRole: string }[],
   money: [] as any[],
   push: vi.fn(),
@@ -53,7 +54,12 @@ vi.mock("react", async (original) => ({
   useSyncExternalStore: (_subscribe: any, read: () => number) => read(),
 }));
 vi.mock("react-native", () => ({
-  View: (p: any) => createElement("div", null, p.children),
+  View: (p: any) => {
+    if (Array.isArray(p.style) && p.style[0]?.flexBasis === "45%") {
+      state.actionWidths.push(p.style[1]?.flexBasis ?? p.style[0].flexBasis);
+    }
+    return createElement("div", null, p.children);
+  },
   Pressable: (p: any) => {
     state.rows.push(p);
     return createElement("button", null, p.children);
@@ -82,7 +88,8 @@ vi.mock("@/ui/controls", () => ({
     return createElement("button", null, p.label);
   },
 }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/ui/locale", () => ({
   t: (key: string, args: any) => key + (args ? ":" + args.count : ""),
 }));
@@ -166,6 +173,7 @@ beforeEach(() => {
   state.cursor = 0;
   state.focus = [];
   state.buttons = [];
+  state.actionWidths = [];
   state.rows = [];
   state.money = [];
   state.push.mockReset();
@@ -228,6 +236,11 @@ it("keeps real amounts and recent category context without repeated expense coun
 });
 it("opens real scoped Spending, Settlement, Analysis and expense detail; stale account callbacks cannot navigate", () => {
   render(snapshot(), "Active");
+  expect(state.actionWidths).toEqual(["45%", "45%"]);
+  expect(state.buttons.map(({ size, variant, icon }) => [size, variant, icon.props.name])).toEqual([
+    ["compact", "primary", "list.bullet.rectangle"],
+    ["compact", "outline", "chart.bar"],
+  ]);
   const expenseOpen = state.rows[0].onPress;
   expenseOpen();
   expect(state.push).toHaveBeenLastCalledWith({
