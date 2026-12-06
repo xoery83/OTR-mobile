@@ -750,7 +750,6 @@ const createStyles = (c: UiColors) =>
       gap: visual.space.heading,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.separator,
-      backgroundColor: c.background,
     },
     focused: {
       backgroundColor: c.surface,
