@@ -10,6 +10,7 @@ import {
   preservesExpenseValuation,
   proposedExpenseDate,
   suggestExpenseCategory,
+  expenseCategoryForItemFamily,
   shouldShowGroupSettlement,
 } from "./expenseDraft";
 
@@ -206,4 +207,12 @@ describe("Expense currency and date correction", () => {
       ),
     ).toBe(false);
   });
+});
+
+
+it("defaults linked expenses from known itinerary families and leaves P1 open", () => {
+  expect(["P1", "P2", "P3", "P4", "P5", "P6"].map(expenseCategoryForItemFamily))
+    .toEqual([undefined, "flight", "hotel", "car", "transport", "activity"]);
+  expect(expenseCategoryForItemFamily("other")).toBeUndefined();
+  expect(expenseCategoryForItemFamily(["P2"])).toBeUndefined();
 });

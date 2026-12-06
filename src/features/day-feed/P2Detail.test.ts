@@ -234,6 +234,7 @@ it("passes the shared expense section the original Trip and departure date witho
       suggestedDate: "2026-10-26",
       mode: "manual",
       sourceItemId: "flight",
+      sourceItemFamily: "P2",
       sourceItemGeneration: "1",
     },
   });

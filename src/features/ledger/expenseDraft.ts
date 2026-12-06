@@ -44,6 +44,18 @@ export function shouldShowGroupSettlement(participantIds: string[], payerId: str
 
 type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+// Trip-item defaults use the Ledger's existing category IDs.
+export function expenseCategoryForItemFamily(family: unknown): ExpenseCategory | undefined {
+  switch (family) {
+    case "P2": return "flight";
+    case "P3": return "hotel";
+    case "P4": return "car";
+    case "P5": return "transport";
+    case "P6": return "activity";
+    default: return undefined;
+  }
+}
+
 // Stable category IDs stay separate from language-specific matching words.
 const CATEGORY_KEYWORDS: Record<string, Partial<Record<ExpenseCategory, string[]>>> = {
   en: {

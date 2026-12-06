@@ -142,6 +142,7 @@ export function P5Detail() {
               tripId,
               itemId,
               generation,
+              "P5",
               visible.presentation.title,
               date ?? visible.presentation.facts.origin.date,
             ),

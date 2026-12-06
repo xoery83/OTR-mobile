@@ -135,6 +135,7 @@ export function P4Detail() {
               tripId,
               itemId,
               generation,
+              "P4",
               visible.presentation.title,
               date ?? visible.presentation.facts.pickup.date,
             ),

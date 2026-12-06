@@ -193,6 +193,7 @@ export function P2Detail() {
             tripId,
             itemId,
             generation,
+            "P2",
             typeof visible.item.title === "string"
               ? visible.item.title
               : segment.flightNumberLiteral,
