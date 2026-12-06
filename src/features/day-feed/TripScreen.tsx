@@ -2355,7 +2355,11 @@ const createStyles = (c: UiColors) =>
       textAlign: "center",
       flexShrink: 1,
     },
-    navWordmark: { width: (24 * 402) / 110, height: 24 },
+    navWordmark: {
+      width: (24 * 402) / 110,
+      height: 24,
+      tintColor: c.wordmarkTint,
+    },
     heading: { ...visual.type.metric, color: c.textPrimary },
     meta: { ...visual.type.meta, color: c.textSecondary },
   });
