@@ -35,6 +35,7 @@ original scope revisions, permissions, function identities and metering.
 | Stay pasted booking text | 1,143 / unreported / 278 | Successful terminal completion, about 3.3 seconds from dispatch. US$0.000413076. |
 | Rental pasted booking text | 1,142 / unreported / 296 | Successful terminal completion, about 4.1 seconds from dispatch. US$0.000434376. |
 | QA919 Transport booking text | 1,150 / unreported / 294 | Successful terminal completion, about 3.2 seconds from dispatch and 7.3 seconds from click to result read. US$0.000434376. |
+| QA919 Stay reservation image | 1,523 / unreported / 318 | `stop` and valid JSON, about 4.0 seconds from dispatch and 8.1 seconds to provider terminal. US$0.000537444. Eight P3 facts carried TEXT evidence for an IMAGE source. The projector rejected those citations and the manual draft remained unchanged. Explicit Check processing status recovered the original result with one billed provider call. |
 | Historical Universal Import, five synthetic sources | 1,858 / unreported / 413 | One original provider call and five verified saves. US$0.000676680. Historical grant 5 and older build, so current mixed/PDF latency and output headroom require a fresh run. |
 
 Both current P2 successes used an ordinary simulator account and the same
@@ -63,11 +64,10 @@ departure date was corrected manually and the destination remained empty.
 Add another created an empty second draft and preserved the first. Independent
 DEV readback confirmed Transport `480bf4a0-f5fc-4e5d-9801-f4ed931b28a8`,
 revision 1, with original APPLIED CREATE_ITEM `8a48ab4c-ff26-4608-9fd8-a29e22237597`.
-The live request sequence had no standalone capability request.
+The live request sequence had no standalone capability request. An App process replacement reopened the saved Transport on 7 December.
 
 The earlier unconfirmed Form Assist attempt was preserved. Photo and PDF picker
-checks above cover local attachment intake. Fresh paid photo/ticket and complex
-Universal Import extraction and physical Camera remain open. The output caps
+checks above cover local attachment intake. The live Stay photo exercised fail-closed evidence handling. Positive photo autofill, Provider PDF extraction, complex Universal Import extraction and physical Camera remain open. The output caps
 are recorded as configured. The current simple P2 runs do not establish the
 right cap for the full Universal mixed-document envelope.
 
