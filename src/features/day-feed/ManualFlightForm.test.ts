@@ -250,6 +250,11 @@ async function ready(
   render();
   return { repo, draft };
 }
+it("keeps lookup available for an unsaved flight opened directly", async () => {
+  await ready();
+  expect(render()).toContain("flight-lookup");
+});
+
 it("opens an existing flight with full manual fields and booking import, without in-editor lookup", async () => {
   state.aiFormEnabled = true;
   props.itemId = "item-a";

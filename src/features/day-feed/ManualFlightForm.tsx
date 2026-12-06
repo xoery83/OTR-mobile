@@ -776,6 +776,14 @@ export function ManualFlightForm({
                       }}
                     />
                   </View>
+                ) : !hasCreation && !itemId && ready ? (
+                  <FlightEnrichmentAction
+                    tripId={tripId}
+                    value={segment}
+                    editing={false}
+                    disabled={frozen}
+                    onApply={(changes) => applyAdvice(segment.key, changes)}
+                  />
                 ) : null}
                 full
                 disabled={frozen}
