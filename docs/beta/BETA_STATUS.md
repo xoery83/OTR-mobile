@@ -18,6 +18,21 @@
 
 Retain historical UNKNOWN records with their original receipt-only recovery path. Keep Hh and Kk as historical unsynced records. Advanced Safe Remove, cloud sync for original attachment bytes, and separate Photos product work remain deferred. Routine performance work continues using normal Beta samples and the shared database layer. Preserve the completed R10/N25 and R15 scope.
 
+## BETA-04 manual physical coverage
+
+The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.
+
+| Family | Create | Edit | Cancel and cold Detail |
+| --- | --- | --- | --- |
+| P1 | QA883 iPad, Qa1206 plan | QA883 iPad, rename to Qa1206 plan verified | QA883 iPad discarded title edits and cold-opened the saved title. |
+| P2 | QA883 iPhone, QA1206. QA893 iPad, QA8931 | QA883 iPhone, manual route, clocks, terminals and zones. QA894 iPad, exact single companion on QA8931 | QA883 iPhone and QA894 iPad discarded edits on their respective flights and reopened the originals. QA888 iPhone also cold-opened an offline save and recovered its original receipt on reconnect. |
+| P3 | QA883 iPad, A1206 stays | QA894 iPad, ordinary name edit to Qa853 stay QA894. QA891 iPad already verified a separate arrival instruction on the same stay | QA883 iPad discarded title and participation edits. QA894 iPad cold-opened the ordinary rename from Day. The historical instruction operation on A1206 stays retains its original receipt-only recovery. |
+| P4 | QA883 iPad, Qa1206 rental | QA883 iPad, one participant. QA888 iPad, supplier | QA883 iPad discarded title edits. QA888 iPad cold-opened the supplier and same participant. |
+| P5 | QA894 iPad, QA894 P5 Transport Create | QA883 iPad, destination on Qa1206 rail | QA883 iPad discarded title edits. QA894 iPad cold-opened the new Train from Day. |
+| P6 | QA888 iPad, QA888 P6 Create | QA883 iPad, rename to Qa1206 event verified | QA883 iPad discarded an activity title edit and cold-opened the saved title. QA888 iPad cold-opened the separate new activity. |
+
+Metered P2 Flight Search and AI Form, the original P3 instruction receipt, and physical paired-account and SELECTED_PERSONS visibility remain open. TestFlight remains NO GO.
+
 ## Historical reference checkpoint — Push91 / REPAIRING_NORMAL_REFERENCE_PATH · 15 October 2026 NZDT
 
 Production code baseline **3f6e9b9fc9e03f69870749a6b4d2f971c25f86fe (Push91)**; this records-only publication changes no runtime code (its Git tip is recorded in `/private/tmp/otr-beta-records-intake-92-source61/push-receipt.json`); index empty and original dirtysix preserved. Source SQLite registry is63; Camera64 is an isolated forward reservation, not a device-schema claim. Full real Create→accepted Day→Offline **0**; full-L1/protected ready requests **0**; current stable Owner prototype READY **0**. Root product code0, prior technical scopes39/solicited Owner responses10 unchanged; no new manual intervention counted this cycle.
