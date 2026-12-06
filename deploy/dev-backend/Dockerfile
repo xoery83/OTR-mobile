@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 COPY backend ./backend
+COPY assets/TripXO-AppIcon.png ./assets/TripXO-AppIcon.png
 COPY src/data ./src/data
 COPY src/domain ./src/domain
 COPY scripts/source-pdf-v2-linux/profile.mjs ./scripts/source-pdf-v2-linux/profile.mjs

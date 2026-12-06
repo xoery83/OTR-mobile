@@ -8,7 +8,9 @@ import { loadMcpQaRuntime } from "./mcpQaRuntime";
 import { guestAdoptionBodyLimit } from "./guestAdoptionHttp";
 import { createAccountProfileBootstrapPort } from "./accountProfileBootstrap";
 import { createServer } from "node:http";
-import { compactTripInvitationPath, tripInvitationAssociationPath, tripInvitationPath } from "../../src/domain/trip/tripInvitationLink";
+import { tripInvitationBrandPath } from "./tripInvitationLanding";
+import { tripInvitationPreviewLimit, tripInvitationPreviewPath } from "./tripInvitationPreview";
+import { brandedTripInvitationPath, compactTripInvitationPath, tripInvitationAssociationPath, tripInvitationPath } from "../../src/domain/trip/tripInvitationLink";
 
 import { z } from "zod";
 
@@ -61,6 +63,7 @@ export function startDevBackend(
     | "claimResolutionPort"
     | "claimOriginPort"
     | "generalInvitePort"
+    | "tripInvitationPreviewReader"
     | "directedInviteReadPort"
     | "selfTripNicknamePort"
     | "tripMetadataPort"
@@ -144,6 +147,7 @@ export function startDevBackend(
     claimResolutionPort: startOptions.claimResolutionPort,
     claimOriginPort: startOptions.claimOriginPort,
     generalInvitePort: startOptions.generalInvitePort,
+    tripInvitationPreviewReader: startOptions.tripInvitationPreviewReader,
     directedInviteReadPort: startOptions.directedInviteReadPort,
     selfTripNicknamePort: startOptions.selfTripNicknamePort,
     tripMetadataPort: startOptions.tripMetadataPort,
@@ -195,7 +199,10 @@ export function startDevBackend(
       const incomingUrl = new URL(incoming.url ?? "/", "http://127.0.0.1");
       const invitationLanding = incomingUrl.pathname === tripInvitationPath ||
         incomingUrl.pathname === compactTripInvitationPath ||
+        incomingUrl.pathname === brandedTripInvitationPath ||
+        incomingUrl.pathname === tripInvitationBrandPath ||
         incomingUrl.pathname === tripInvitationAssociationPath;
+      const invitationPreview = incomingUrl.pathname === tripInvitationPreviewPath;
       const claimResolutionRoute = /^\/v2\/trips\/[^/]+\/(?:claim-requests(?:\/.*)?|claim-request-operations(?:\/recovery)?|general-invite-operations(?:\/(?:recovery|delivery))?|claim-origins\/(?:verify|[^/]+\/requests\/[^/]+\/people))$/.test(incomingUrl.pathname);
       const v3 = universalV3IntakePath.exec(incomingUrl.pathname);
       const v3File = incoming.method === "PUT" && !!v3?.[2];
@@ -242,6 +249,10 @@ export function startDevBackend(
       let byteCount = 0;
       for await (const chunk of streamBody ? [] : incoming) {
         byteCount += chunk.length;
+        if (invitationPreview && byteCount > tripInvitationPreviewLimit) {
+          outgoing.writeHead(413, { "Cache-Control": "private, no-store" }).end();
+          return;
+        }
         if (invitationLanding && byteCount > 0) {
           outgoing.statusCode = 400;
           outgoing.setHeader("Cache-Control", "private, no-store");

@@ -92,7 +92,10 @@ export default function PendingClaimRoute() {
       <SheetRoutePanel title={t("people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
         <View style={styles.screen}>
         {entry?.key === key ? (
-          <PendingClaimSubmissionScreen controller={entry.controller} />
+          <PendingClaimSubmissionScreen controller={entry.controller} onReviewRequest={recordedRequestId => {
+            if (tripId && navigation.isFocused() && generation === getAccountGeneration())
+              router.replace({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: recordedRequestId } });
+          }} />
         ) : (
           <View>
             <UiText>

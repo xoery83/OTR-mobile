@@ -1,3 +1,4 @@
+import { composeTripInvitationPreview } from "./tripInvitationPreview";
 import { readFlightJourneyWriteScope } from "./tripSustainedGate";
 import { composeClaimResolutionPg, composeClaimOriginPg, composeGeneralInvitePg } from "./tripClaimResolutionPg";
 import { createClaimResolutionSqlEffects } from "./tripClaimResolutionCore";
@@ -274,6 +275,8 @@ export async function loadDevTripCreateRuntime(
     })();
     const claimOriginPort = composeClaimOriginPg(rawCoreConnection, true, claimGuard);
     const generalInvitePort = composeGeneralInvitePg(rawCoreConnection, true, claimGuard);
+    const tripInvitationPreviewReader = environment.OTR_DEV_TRIP_INVITATION_PREVIEW === "true"
+      ? composeTripInvitationPreview(rawCoreConnection, claimGuard) : undefined;
     const reader = composeDirectedInviteReader(rawCoreConnection, { enabled: true });
     const readGuard = () => {
       if (closed) throw Error("DIRECTED_INVITE_READ_CLOSED");
@@ -386,6 +389,7 @@ export async function loadDevTripCreateRuntime(
       ...(claimResolutionPort ? { claimResolutionPort } : {}),
       ...(claimOriginPort ? { claimOriginPort } : {}),
       ...(generalInvitePort ? { generalInvitePort } : {}),
+      ...(tripInvitationPreviewReader ? { tripInvitationPreviewReader } : {}),
       ...(directedInviteReadPort ? { directedInviteReadPort } : {}),
       ...(selfTripNicknamePort ? { selfTripNicknamePort } : {}),
       tripPersonCloudCreatePort,

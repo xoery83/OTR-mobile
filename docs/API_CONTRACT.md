@@ -1,5 +1,42 @@
 ## Universal Import V3 interpretation profile
 
+## Trip.XO invitation landing and public preview
+
+The public HTML route contains localized branding and generic Open Graph
+metadata. Its fragment is browser-only. The browser can explicitly send the
+same original invite credential in a bounded, same-origin POST to
+`/trip-invitations/preview`. No Trip detail API or anonymous database role
+is exposed. The preview is private/no-store and returns only status, an allowed
+issuer display name, Trip name, destination, civil dates and approved aggregate
+People/Joined counts. Missing fields are omitted. The card does not resolve
+media or item data through private or account-level APIs. The holder of the
+current general invitation must prove the exact token before any field appears.
+Revoked, expired, exhausted, removed and unrelated invites cannot return a
+summary. Anonymous preview has no membership identity.
+
+Preview validates the current owning invitation and issuer, receipt, token and
+lifetime without calling the mutating Claim-origin binding. The browser never
+accepts a Claim. A deliberate click opens the existing iOS intake Universal Link.
+The brand `/join` page points its button directly at the existing
+`api-dev.xoery.art` App domain and carries the same Trip ID, invitation ID and
+bearer in the fragment. The legacy DEV landing remains compatible with the
+existing App link and paste intake. Its same-host Safari button can remain in
+the browser. Deployment of public preview requires the reviewed read-only SQL
+grant and the existing Shared DEV runtime gate. Production routing and
+installation publication are separate.
+
+For Nelson invitation acceptance, use one authorized synthetic invitation
+throughout. Open the landing in WeChat on a physical iPhone and tap Accept
+invitation. If WeChat retains the page, repeat from Safari through the
+browser menu. Verify the distinct-host button opens the exact original invite
+in the existing Auth and Claim flow. Repeat on a device without the App,
+verify the approved iOS installation entry, install, then reopen the original
+WeChat message and verify the same invitation. Use a separate test device or
+profile for the uninstalled case. Record WeChat and Safari results separately
+and preserve the existing signed-in test devices and their local data.
+Post-install recovery uses the original link; there is no inferred install
+state or deferred clipboard capture.
+
 ## Shared DEV compact Trip invitation links
 
 The opt-in Native share presentation can represent the current invitation as
