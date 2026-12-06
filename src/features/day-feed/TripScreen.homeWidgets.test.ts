@@ -186,7 +186,7 @@ vi.mock("react", async (original) => ({
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: { children: import("react").ReactNode }) => children,
   GestureDetector: ({ children }: { children: import("react").ReactNode }) => children,
-  usePanGesture: (config: unknown) => config,
+  useLongPressGesture: (config: unknown) => config,
 }));
 vi.mock("react-native", () => ({
   Platform: {

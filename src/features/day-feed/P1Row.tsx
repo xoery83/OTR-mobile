@@ -1,8 +1,8 @@
 import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCard";
 import { ImmersiveActions } from "./ImmersiveActions";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, useLongPressGesture } from "react-native-gesture-handler";
 import { PendingSyncDot } from "./PendingSyncDot";
-import { useRef, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -507,18 +507,48 @@ function P1MoveTarget({ move, start, children }: {
   start(point: MovePoint): void;
   children: ReactElement;
 }) {
-  const pan = usePanGesture({
-    activateAfterLongPress: 450,
-    maxPointers: 1,
+  const callbacks = useRef({ move, start });
+  const heldPoint = useRef<MovePoint | null>(null);
+  useLayoutEffect(() => {
+    callbacks.current = { move, start };
+  }, [move, start]);
+  useLayoutEffect(() => () => {
+    if (heldPoint.current) callbacks.current.move.cancel();
+  }, []);
+  // Keep the native recognizer configured once while the overlay and row redraw.
+  const config = useMemo<Parameters<typeof useLongPressGesture>[0]>(() => ({
+    minDuration: 450,
+    numberOfPointers: 1,
+    shouldCancelWhenOutside: false,
     runOnJS: true,
-    onActivate: ({ absoluteX, absoluteY }) => start({ x: absoluteX, y: absoluteY }),
-    onUpdate: ({ absoluteX, absoluteY }) => move.change({ x: absoluteX, y: absoluteY }),
-    onDeactivate: ({ absoluteX, absoluteY, canceled }) => {
-      if (canceled) move.cancel();
-      else move.release({ x: absoluteX, y: absoluteY });
+    onActivate: ({ absoluteX, absoluteY }) => {
+      const point = { x: absoluteX, y: absoluteY };
+      heldPoint.current = point;
+      callbacks.current.start(point);
     },
-  });
-  return <GestureDetector gesture={pan}>{children}</GestureDetector>;
+    onTouchesMove: ({ changedTouches, numberOfTouches }) => {
+      if (!heldPoint.current) return;
+      if (numberOfTouches !== 1) {
+        heldPoint.current = null;
+        callbacks.current.move.cancel();
+        return;
+      }
+      const touch = changedTouches[0];
+      if (!touch) return;
+      const point = { x: touch.absoluteX, y: touch.absoluteY };
+      heldPoint.current = point;
+      callbacks.current.move.change(point);
+    },
+    onDeactivate: ({ canceled }) => {
+      const point = heldPoint.current;
+      heldPoint.current = null;
+      if (!point) return;
+      if (canceled) callbacks.current.move.cancel();
+      else callbacks.current.move.release(point);
+    },
+  }), []);
+  const gesture = useLongPressGesture(config);
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
 const createStyles = (c: UiColors) =>
   StyleSheet.create({
