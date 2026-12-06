@@ -1,5 +1,32 @@
 ## Universal Import V3 interpretation profile
 
+## Trip.XO invitation landing and public preview
+
+The public HTML route contains localized branding and generic Open Graph
+metadata. Its fragment is browser-only. The browser can explicitly send the
+same original invite credential in a bounded, same-origin POST to
+`/trip-invitations/preview`. No Trip detail API or anonymous database role
+is exposed. The preview is private/no-store and returns only status, an allowed
+issuer display name, Trip name, destination, civil dates and approved aggregate
+People/Joined counts. Missing fields are omitted. The card does not resolve
+media or item data through private or account-level APIs. The holder of the
+current general invitation must prove the exact token before any field appears.
+Revoked, expired, exhausted, removed and unrelated invites cannot return a
+summary. Anonymous preview has no membership identity.
+
+Preview validates the current owning invitation and issuer, receipt, token and
+lifetime without calling the mutating Claim-origin binding. The browser never
+accepts a Claim. A deliberate click opens the existing iOS intake Universal Link.
+Safari may keep a same-domain link in the browser, so existing paste intake and
+the original link remain available. The planned brand `/join` can point its
+button at the currently associated app domain once DNS, HTTPS, routing and AASA
+are qualified. An installed client uses its existing Auth and original-intake
+continuation. An uninstalled client returns to the original link after a
+verified distribution page. There is no inferred install state or deferred
+clipboard capture. Deployment of public preview requires the reviewed read-only
+SQL grant and the existing Shared DEV runtime gate. Production routing and
+installation publication are separate.
+
 ## Shared DEV compact Trip invitation links
 
 The opt-in Native share presentation can represent the current invitation as

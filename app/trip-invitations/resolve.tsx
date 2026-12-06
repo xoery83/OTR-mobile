@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { View, StyleSheet } from "react-native";
+import { useSheetMotion } from "@/components/SheetHost";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { requireAdoptedUserId } from "@/data/auth/authRepository";
 import {
@@ -27,6 +28,7 @@ type Controller = ReturnType<typeof createClaimResolutionController>;
 export default function ClaimResolutionRoute() {
   useUiLocale();
   const navigation = useNavigation();
+  const { requestCloseWithAction } = useSheetMotion();
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; requestId?: string }>();
   const generation = useSyncExternalStore(
@@ -77,7 +79,13 @@ export default function ClaimResolutionRoute() {
       <SheetRoutePanel title={t("people.claimResolution.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
         <View style={styles.screen}>
         {entry?.key === key ? (
-          <OrganizerClaimResolutionScreen controller={entry.controller} />
+          <OrganizerClaimResolutionScreen controller={entry.controller} onOpenTrip={() => {
+            if (tripId && navigation.isFocused() && generation === getAccountGeneration())
+              requestCloseWithAction(() => {
+                if (generation === getAccountGeneration())
+                  router.push({ pathname: "/trip-home", params: { tripId, view: "home" } });
+              });
+          }} />
         ) : (
           <View>
             <UiText>

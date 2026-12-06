@@ -1,5 +1,7 @@
 import devTripInvitation from "./devTripInvitation.json";
 
+export const brandedTripInvitationPath = "/join";
+export const brandedTripInvitationHost = "trip.xoery.com";
 export const compactTripInvitationPath = "/j";
 export const tripInvitationPath = "/trip-invitations/link";
 export const devTripInvitationHost = devTripInvitation.host;

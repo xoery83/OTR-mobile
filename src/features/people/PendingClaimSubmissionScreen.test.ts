@@ -114,3 +114,17 @@ it("missing preview cannot submit", () => {
   button.props.onPress();
   expect(s.c.submit).not.toHaveBeenCalled();
 });
+
+it("uses the recorded original request reference for the review link", () => {
+  const { c } = setup("RECORDED");
+  const onReviewRequest = vi.fn();
+  const tree = nodes(PendingClaimSubmissionScreen({ controller: c as never, onReviewRequest }));
+  const review = tree.find(n => n.props.label === "people.pendingClaim.viewRequest");
+  expect(review).toBeDefined();
+  review.props.onPress();
+  expect(onReviewRequest).toHaveBeenCalledExactlyOnceWith("real-request");
+  expect(c.submit).not.toHaveBeenCalled();
+  run.generation++;
+  review.props.onPress();
+  expect(onReviewRequest).toHaveBeenCalledOnce();
+});

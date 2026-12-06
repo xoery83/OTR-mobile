@@ -17,7 +17,10 @@ const terminalInvitationMessage = {
 } as const;
 type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 // Auth owns the original intent, receipt and lifecycle; opening this view never submits.
-export function PendingClaimSubmissionScreen({ controller }: { controller: Controller }) {
+export function PendingClaimSubmissionScreen({ controller, onReviewRequest }: {
+  controller: Controller;
+  onReviewRequest?(requestId: string): void;
+}) {
   useUiLocale();
   const state = useSyncExternalStore(
     controller.subscribe,
@@ -101,6 +104,11 @@ export function PendingClaimSubmissionScreen({ controller }: { controller: Contr
                 void controller.submit();
             }}
           />
+        ) : null}
+        {state.phase === "RECORDED" && state.requestId && onReviewRequest ? (
+          <UiButton label={t("people.pendingClaim.viewRequest")} variant="secondary" onPress={() => {
+            if (current() && state.requestId) onReviewRequest(state.requestId);
+          }} />
         ) : null}
         {state.phase === "UNKNOWN" ? (
           <UiButton

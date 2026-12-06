@@ -18,8 +18,10 @@ type Controller = ReturnType<typeof createClaimResolutionController>;
 // The route owns load/dispose; Auth owns the controlled state and all commands.
 export function OrganizerClaimResolutionScreen({
   controller,
+  onOpenTrip,
 }: {
   controller: Controller;
+  onOpenTrip?(): void;
 }) {
   useUiLocale();
   const state = useSyncExternalStore(
@@ -77,6 +79,15 @@ export function OrganizerClaimResolutionScreen({
       </UiSection>
     );
   const snapshot = state.view.snapshot;
+  if (state.phase === "READY" && state.memberReadbackVerified && snapshot.state === "LINKED" &&
+      snapshot.claimantAccountId === controller.context.accountId) return (
+    <UiSection>
+      <UiText>{t("people.claimResolution.joined")}</UiText>
+      {onOpenTrip ? <UiButton label={t("people.claimResolution.openTrip")} onPress={() => {
+        if (current()) onOpenTrip();
+      }} /> : null}
+    </UiSection>
+  );
   const people = state.people.map((person) => ({
     ...person,
     displayName: person.displayName.trim()
