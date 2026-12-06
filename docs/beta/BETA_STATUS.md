@@ -76,6 +76,21 @@ separate surface and Immersive keeps its existing layout. This is
 simulator visual evidence. The physical QA909 matrix remains scoped
 to its signed build.
 
+## BETA-04 QA912 physical transport follow-up
+
+The authorized physical iPhone Owner and iPad Traveler both installed in
+place and cold-opened the existing Google synthetic Trip on signed QA912,
+from Main `406acc14122f1f57f042c4b9c8f5f9c7ab640e16`. The embedded JS
+SHA-256 was `27b721d561aa075b0da296133f890004a790f46888aa1cff7537f39c757dc951`.
+Both devices showed the same shared Auckland → Hamilton Train on the
+surrounding Day surface without the gray rectangle. The shared P6 Activity
+also appeared on both. Independent DEV readback matched both original
+APPLIED Create operation IDs, revision 1, GROUP visibility and WHOLE_GROUP
+participation. The iPad Traveler also saw its selected control while the
+Owner saw both controls. This was a visual and read-only regression pass.
+The manual matrix below retains its original device and build scope.
+Metered P2 and historical P3 receipt recovery remain open. TestFlight is NO GO.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.
