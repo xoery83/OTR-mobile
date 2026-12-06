@@ -26,7 +26,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import type { DayRowRendererProps } from "./rendererContribution";
-import { timeRailWidth } from "./visualTokens";
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 export { transportMapUrl } from "./transportReadPresentation";
 
 type Endpoint = Readonly<{
@@ -348,7 +348,7 @@ export function ScheduledTransportContent({
       </View>
       {sparse ? (
         <View style={styles.sparse}>
-          <Text style={styles.title}>
+          <Text style={styles.sparseTitle}>
             {facts.title}
             {facts.pending ? <PendingSyncDot /> : null}
           </Text>
@@ -630,7 +630,13 @@ export function ScheduledTransportContent({
           {compactSummary}
         </Pressable>
         {focused ? (
-          <View style={!immersive ? styles.expansion : styles.section}>
+          <View
+            style={
+              immersive
+                ? styles.section
+                : [styles.expansion, { marginLeft: timeRailWidth(fontScale) + timeRailGap }]
+            }
+          >
             {!sparse ? (
               <View style={styles.section}>
                 <Text style={styles.title}>
@@ -774,20 +780,20 @@ const createStyles = (c: UiColors) =>
     note: { ...visual.type.row, fontWeight: "400", color: c.textPrimary },
     costGrid: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.row },
     costColumn: { flexGrow: 1, gap: visual.space.heading },
-    compact: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-    rail: { alignSelf: "flex-start", gap: 3 },
-    departureClock: { ...visual.type.meta, fontWeight: "700", color: c.textSecondary },
-    arrivalClock: { fontSize: 11, color: c.textSecondary },
+    compact: { flexDirection: "row", gap: timeRailGap, alignItems: "flex-start" },
+    rail: { alignSelf: "flex-start", flexShrink: 0, gap: 3 },
+    departureClock: { ...dayFeedClock, color: c.textSecondary },
+    arrivalClock: { ...visual.type.feedEndClock, color: c.textSecondary },
     offset: { fontSize: 10, fontWeight: "700", color: c.accent },
     route: { flex: 1, flexDirection: "row", gap: 8, alignItems: "flex-start" },
-    endpoint: { flex: 1, fontSize: 15, fontWeight: "600", color: c.textPrimary },
+    endpoint: { flex: 1, ...visual.type.feedTitle, color: c.textPrimary },
     destination: { textAlign: "right" },
     service: { width: 52, alignItems: "center", gap: 3 },
     serviceLabel: { ...visual.type.meta, fontWeight: "600", color: c.textPrimary },
     glyph: { flexDirection: "row", alignItems: "center", gap: 4 },
     rule: { width: 8, height: StyleSheet.hairlineWidth, backgroundColor: c.separator },
     sparse: { flex: 1, gap: 6 },
-    expansion: { marginLeft: 60, gap: 8 },
+    expansion: { gap: 8 },
     tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
     tag: {
       ...visual.type.meta,
@@ -798,6 +804,7 @@ const createStyles = (c: UiColors) =>
       paddingVertical: 4,
     },
     hit: { minHeight: 44, gap: visual.space.heading },
+    sparseTitle: { ...visual.type.feedTitle, color: c.textPrimary },
     title: { ...visual.type.section, color: c.textPrimary },
     bigTitle: { ...visual.type.metric, color: c.textPrimary },
     body: { ...visual.type.row, color: c.textPrimary },

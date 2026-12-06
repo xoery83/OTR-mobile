@@ -1,7 +1,6 @@
 import type { CoreDayRow } from "@/domain/trip/tripCoreV2Day";
-// A same-day Flight leg is displayed once; its sort clock is the real departure row.
-// No qualified instant/Reader position is changed, and other multi-role families stay untouched.
-export function flightDisplayOwningRow(
+// A same-day transport leg is displayed once and uses its departure clock.
+export function transportDisplayOwningRow(
   rows: readonly CoreDayRow[],
 ): CoreDayRow | undefined {
   if (rows.length === 1) return rows[0];
@@ -11,9 +10,10 @@ export function flightDisplayOwningRow(
   if (
     !origin ||
     !destination ||
+    !["P2", "P5"].includes(origin.family) ||
     rows.some(
       (row) =>
-        row.family !== "P2" ||
+        row.family !== origin.family ||
         row.itemRef !== origin.itemRef ||
         row.rowKey.itemId !== origin.rowKey.itemId ||
         row.rowKey.localDate !== origin.rowKey.localDate ||

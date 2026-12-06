@@ -1,4 +1,4 @@
-import { flightDisplayOwningRow } from "./flightDisplayOwningRow";
+import { transportDisplayOwningRow } from "./transportDisplayOwningRow";
 import { localDayDisplayOrder, mixedDayDisplayOrder } from "./localDayDisplayOrder";
 import { LocalManualDayFeed, LocalManualDayRows } from "./LocalManualDayFeed";
 import type { LocalManualRead } from "@/data/repositories/tripLocalManualReadRepository";
@@ -629,7 +629,7 @@ function AcceptedDayFeed({
           : [];
       itemRows.push({
         position: entry.kind === "ITEM" ? entry.row.position : undefined,
-        owningRow: flightDisplayOwningRow(owningRows),
+        owningRow: transportDisplayOwningRow(owningRows),
         key: entry.kind === "ITEM" ? entry.row.key : entry.block.key,
         date: section.date,
         value: () =>

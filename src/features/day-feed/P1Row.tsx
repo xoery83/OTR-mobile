@@ -1,3 +1,4 @@
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import { ImmersiveSectionCard, ImmersiveSectionBody } from "./ImmersiveSectionCard";
 import { ImmersiveActions } from "./ImmersiveActions";
 import { PendingSyncDot } from "./PendingSyncDot";
@@ -404,7 +405,7 @@ export function P1Row({
         if (!longPress.current) onDepth(focused ? "B" : "F");
       }}
     >
-      <View style={[styles.rail, { width: 54 * Math.max(1, fontScale) }]}>
+      <View style={[styles.rail, { width: timeRailWidth(fontScale) }]}>
         {occurrence === "END" ? (
           <Text style={styles.endRole}>
             {t(clocks.primary ? "fidelity.endAt" : "fidelity.end")}
@@ -506,14 +507,13 @@ const createStyles = (c: UiColors) =>
     },
     main: {
       flexDirection: "row",
-      gap: 12,
+      gap: timeRailGap,
       paddingVertical: 13,
-      paddingHorizontal: 2,
       minHeight: 69,
     },
     focusMain: { paddingHorizontal: 11, paddingBottom: 0 },
-    rail: { width: 54, flexShrink: 0, paddingTop: 2 },
-    clock: { ...visual.type.feedClock, color: c.textSecondary },
+    rail: { flexShrink: 0 },
+    clock: { ...dayFeedClock, color: c.textSecondary },
     endClock: { ...visual.type.feedEndClock, color: c.textSecondary, marginTop: 3 },
     endRole: { ...visual.type.feedTag, color: c.accent },
     offset: { ...visual.type.feedEndClock, color: c.accent, fontWeight: "700" },

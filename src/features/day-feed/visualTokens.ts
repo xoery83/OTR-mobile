@@ -57,5 +57,11 @@ export const experienceVisualTokens = {
   },
 } as const;
 
+export const timeRailGap = visual.space.card;
+export const dayFeedClock = {
+  ...visual.type.feedClock,
+  lineHeight: visual.type.feedTitle.lineHeight,
+};
+
 // Bound the shared rail so enlarged clocks do not consume the Event title width.
-export const timeRailWidth = (fontScale: number) => 48 * Math.min(fontScale, 5 / 3);
+export const timeRailWidth = (fontScale: number) => 54 * Math.min(Math.max(fontScale, 1), 2);

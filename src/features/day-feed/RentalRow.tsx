@@ -5,6 +5,7 @@ import {
   BookingInsert,
   bookingReadStyles,
 } from "./BookingReadUi";
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import { ReadFactTag } from "./P1Row";
 import { formatDayFeedVisibleDates } from "./DayFeedShell";
 import { PendingSyncDot } from "./PendingSyncDot";
@@ -498,7 +499,7 @@ export function RentalContent({
     <View>
       {insert("BEFORE")}
       <View style={[styles.row, focused && styles.focus]}>
-        <View style={[styles.rail, { width: 54 * Math.max(1, fontScale) }]}>
+        <View style={[styles.rail, { width: timeRailWidth(fontScale) }]}>
           {current.time ? <Text style={styles.clock}>{current.time}</Text> : null}
           {withinMarker}
         </View>
@@ -574,7 +575,7 @@ const createStyles = (c: UiColors) =>
     row: {
       paddingVertical: 17,
       flexDirection: "row",
-      gap: 12,
+      gap: timeRailGap,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.separator,
     },
@@ -587,12 +588,12 @@ const createStyles = (c: UiColors) =>
       backgroundColor: c.surface,
     },
     immersive: { gap: 12, paddingVertical: 20 },
-    rail: { alignSelf: "flex-start" },
+    rail: { alignSelf: "flex-start", flexShrink: 0 },
     content: { flex: 1, minWidth: 0, gap: 14 },
     heading: { gap: 7 },
     role: { flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" },
     roleLabel: { fontSize: 11, fontWeight: "600", color: c.accent },
-    clock: { ...visual.type.feedClock, color: c.textSecondary },
+    clock: { ...dayFeedClock, color: c.textSecondary },
     title: { ...visual.type.feedTitle, color: c.textPrimary },
     bigTitle: { ...visual.type.immersiveTitle, color: c.textPrimary },
     meta: { ...visual.type.meta, lineHeight: 18, color: c.textSecondary },

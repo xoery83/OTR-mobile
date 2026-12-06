@@ -432,7 +432,7 @@ it("F1 A3/B5: P1/P2 rails share width for normal and enlarged text", () => {
   const f = faroeNegativeFixtures();
   const clockWidth = () => state.nodes
     .map((node) => Object.assign({}, ...[node.style].flat().filter(Boolean)))
-    .find((style) => style.flexShrink === 0 && style.paddingTop === 2)?.width;
+    .find((style) => style.flexShrink === 0 && typeof style.width === "number")?.width;
   const widths = [];
   for (const scale of [1, 2.4]) {
     state.scale = scale;

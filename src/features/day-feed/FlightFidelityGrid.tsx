@@ -1,3 +1,4 @@
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import type { FlightSegmentDraft } from "./manualFlightFormFields";
 import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
@@ -84,7 +85,7 @@ export function FlightFidelityGrid({
   const duration = "authored" in flight ? null : durationMinutes(flight);
   const middleWidth =
     (focused || immersive ? (pending ? 68 : 52) : 68) * (stacked ? fontScale : 1);
-  const gap = focused || immersive ? 8 : 12;
+  const gap = focused || immersive ? 8 : timeRailGap;
   const hasAirport = !!(
     origin.code ||
     origin.name ||
@@ -121,10 +122,10 @@ export function FlightFidelityGrid({
   );
   return (
     <View testID="flight-fidelity-grid" style={styles.root}>
-      <View style={[styles.grid, { gap }, stacked && styles.stacked]}>
-        <View
-          style={{ width: 54 * Math.max(1, fontScale), flexShrink: 0, paddingTop: 2 }}
-        >
+      <View
+        style={[styles.grid, { gap: immersive ? gap : timeRailGap }, stacked && styles.stacked]}
+      >
+        <View style={{ width: timeRailWidth(fontScale), flexShrink: 0 }}>
           {!hasAirport && !departure?.local_time ? (
             <View style={styles.sparsePlane}>
               <AppIcon name="airplane" size={18} color={colors.accent} />
@@ -255,8 +256,8 @@ const createStyles = (c: UiColors) =>
     middle: { alignItems: "center", gap: 4, flexShrink: 0 },
     planeLine: { flexDirection: "row", alignItems: "center", gap: 3, width: "100%" },
     line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.separator },
-    sparsePlane: { alignItems: "center", minHeight: 22 },
-    start: { ...visual.type.feedClock, color: c.textSecondary },
+    sparsePlane: { minHeight: 22 },
+    start: { ...dayFeedClock, color: c.textSecondary },
     end: { ...visual.type.feedEndClock, color: c.textSecondary, marginTop: 3 },
     code: { ...visual.type.feedTitle, color: c.textPrimary },
     name: { ...visual.type.feedNote, lineHeight: 16.8, color: c.textSecondary },
