@@ -29,6 +29,12 @@ Both physical devices ran signed QA901 from the source tree of Main `ed790eea`. 
 
 Independent DEV readback matched both receipt digests, revision 1 on each Item and exactly one different visibility grant per Item. Existing invitation, Claim, membership and historical operations were preserved. This qualifies the physical P1 Selected Day and Details reads. QA901 Copy is separately verified on iPhone. TestFlight remains NO GO.
 
+## BETA-04 P2 entry and retained P3 recovery
+
+On the signed QA901 iPhone, the Google Owner opened Day → Quick Add → Itinerary → Flight in the existing synthetic Trip. Find a flight displayed the lookup-unavailable state. Its manual fallback opened the ordinary editor with the same selected date, and Back returned to Find. Import flight details offered pasted text, camera, photo and file. Back and Close returned to the originating Day. This pass made no submission. Shared DEV readback found metered Flight Search revision 6 and Universal Import / Form Assist revision 34 inactive. The existing Flight request remains CLAIMED with zero child calls, holds or usage. Real Provider output, review and save remain open.
+
+The QA901 iPad's SQLite retained the exact P3 `APPEND_INSTRUCTION` operation `48809933-de87-49a7-bfec-839f27638eed` with status RETRYABLE, seven recorded attempts and `CORE_OUTCOME_UNKNOWN`. Its next eligible receipt check was recorded for 6 December 2026 at 22:06 NZDT. A scoped independent Shared DEV read found zero receipts for the original. The worker checks that receipt before dispatch and preserves UNKNOWN when it is absent. The original remains open for receipt recovery. TestFlight remains NO GO.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.
