@@ -39,7 +39,10 @@ it("limits app association to the existing OTR bundle and only the two exact lan
   expect(get("/health")).toBeNull();
 });
 
-it("copies the compatible full link entirely inside the browser for compact URLs", async () => {
+it.each([
+  { browser: "MicroMessenger", brand: false },
+  { browser: "Safari", brand: true },
+])("preserves the same invitation when opening or copying from $browser", async ({ browser, brand }) => {
   const input = {
     tripId: "11111111-1111-4111-8111-111111111111",
     inviteId: "22222222-2222-4222-8222-222222222222",
@@ -47,7 +50,9 @@ it("copies the compatible full link entirely inside the browser for compact URLs
   };
   const original = shareTripInvitationUrl(input, "https://api-dev.xoery.art", "dev");
   const compact = new URL(compactDevTripInvitationUrl(original));
-  const response = get(compact.pathname)!;
+  const landing = brand ? new URL(`https://trip.xoery.com/join${compact.hash}`) : compact;
+  if (brand) vi.stubEnv("OTR_TRIP_XO_BRAND_LANDING", "true");
+  const response = tripInvitationLanding(new Request(landing), landing)!;
   const html = await response.text();
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toContain("no-store");
@@ -72,8 +77,8 @@ it("copies the compatible full link entirely inside the browser for compact URLs
   runInNewContext(script, {
     document: { documentElement: { lang: "en" }, getElementById: getNode, createElement: node,
       querySelector: getNode, querySelectorAll: () => [] },
-    location: compact,
-    navigator: { clipboard: { writeText }, userAgent: "MicroMessenger" },
+    location: landing,
+    navigator: { clipboard: { writeText }, userAgent: browser },
     atob, btoa, URLSearchParams, AbortController, setTimeout, clearTimeout, fetch: fetcher,
     addEventListener: (event: string, handler: () => void) => listeners.set(event, handler),
   });
@@ -82,11 +87,12 @@ it("copies the compatible full link entirely inside the browser for compact URLs
   await onClick();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(original);
   expect(getNode("accept").href).toBe(original);
-  expect(getNode("wechat").hidden).toBe(false);
+  if (brand) expect(new URL(getNode("accept").href).origin).not.toBe(landing.origin);
+  expect(getNode("wechat").hidden).toBe(brand);
   expect(fetcher).toHaveBeenCalledWith("/trip-invitations/preview", expect.objectContaining({
     method: "POST", credentials: "omit", referrerPolicy: "no-referrer", body: JSON.stringify({ link: compact.href }),
   }));
-  compact.hash = "#invalid";
+  landing.hash = "#invalid";
   listeners.get("hashchange")?.();
   expect(getNode("preview").hidden).toBe(true);
   expect(getNode("accept").hidden).toBe(true);

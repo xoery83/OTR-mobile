@@ -17,15 +17,25 @@ summary. Anonymous preview has no membership identity.
 Preview validates the current owning invitation and issuer, receipt, token and
 lifetime without calling the mutating Claim-origin binding. The browser never
 accepts a Claim. A deliberate click opens the existing iOS intake Universal Link.
-Safari may keep a same-domain link in the browser, so existing paste intake and
-the original link remain available. The planned brand `/join` can point its
-button at the currently associated app domain once DNS, HTTPS, routing and AASA
-are qualified. An installed client uses its existing Auth and original-intake
-continuation. An uninstalled client returns to the original link after a
-verified distribution page. There is no inferred install state or deferred
-clipboard capture. Deployment of public preview requires the reviewed read-only
-SQL grant and the existing Shared DEV runtime gate. Production routing and
+The brand `/join` page points its button directly at the existing
+`api-dev.xoery.art` App domain and carries the same Trip ID, invitation ID and
+bearer in the fragment. The legacy DEV landing remains compatible with the
+existing App link and paste intake. Its same-host Safari button can remain in
+the browser. Deployment of public preview requires the reviewed read-only SQL
+grant and the existing Shared DEV runtime gate. Production routing and
 installation publication are separate.
+
+For Nelson invitation acceptance, use one authorized synthetic invitation
+throughout. Open the landing in WeChat on a physical iPhone and tap Accept
+invitation. If WeChat retains the page, repeat from Safari through the
+browser menu. Verify the distinct-host button opens the exact original invite
+in the existing Auth and Claim flow. Repeat on a device without the App,
+verify the approved iOS installation entry, install, then reopen the original
+WeChat message and verify the same invitation. Use a separate test device or
+profile for the uninstalled case. Record WeChat and Safari results separately
+and preserve the existing signed-in test devices and their local data.
+Post-install recovery uses the original link; there is no inferred install
+state or deferred clipboard capture.
 
 ## Shared DEV compact Trip invitation links
 
