@@ -19,7 +19,7 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import type { DayRowRendererProps } from "./rendererContribution";
-import { timeRailWidth } from "./visualTokens";
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import { transportMapUrl } from "./transportReadPresentation";
 import { ImmersiveParticipantsCard, BookingCard, BookingGlyph, BookingInsert } from "./BookingReadUi";
 import { ImmersiveActions } from "./ImmersiveActions";
@@ -543,7 +543,7 @@ export function TicketedActivityContent({
           </View>
         </Pressable>
         {focused ? (
-          <View style={[styles.expansion, { marginLeft: timeRailWidth(fontScale) + 12 }]}>
+          <View style={[styles.expansion, { marginLeft: timeRailWidth(fontScale) + timeRailGap }]}>
             {!past && arrival ? (
               <Text style={styles.meta}>
                 {t("p6.arrive")} · {clockLabel(arrival)}
@@ -648,12 +648,12 @@ const createStyles = (c: UiColors) =>
       backgroundColor: c.surface,
       padding: visual.space.row,
     },
-    hit: { minHeight: 44, flexDirection: "row", gap: 12 },
-    rail: { gap: 3, alignSelf: "flex-start" },
+    hit: { minHeight: 44, flexDirection: "row", gap: timeRailGap },
+    rail: { gap: 3, alignSelf: "flex-start", flexShrink: 0 },
     content: { flex: 1, gap: 6 },
-    clock: { fontSize: 13, fontWeight: "700", color: c.textSecondary },
-    secondary: { fontSize: 11, color: c.textSecondary },
-    title: { fontSize: 15, fontWeight: "600", color: c.textPrimary },
+    clock: { ...dayFeedClock, color: c.textSecondary },
+    secondary: { ...visual.type.feedEndClock, color: c.textSecondary },
+    title: { ...visual.type.feedTitle, color: c.textPrimary },
     bigTitle: { ...visual.type.metric, color: c.textPrimary },
     body: { ...visual.type.row, color: c.textPrimary },
     meta: { ...visual.type.meta, color: c.textSecondary },

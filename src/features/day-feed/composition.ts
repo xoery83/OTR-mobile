@@ -1,4 +1,5 @@
 import { civilClockDisplayOrder } from "./localDayDisplayOrder";
+import { transportDisplayOwningRow } from "./transportDisplayOwningRow";
 import { localCalendarDate, type DayQuery } from "@/domain/trip/dayReadModel";
 import type { CoreDayRow } from "@/domain/trip/tripCoreV2Day";
 import { placeNow } from "@/domain/trip/experience/nowIndicator";
@@ -153,7 +154,9 @@ export function composeDayStream(
       ) ?? [],
   }));
   const ordered = civilClockDisplayOrder(grouped, (pair) =>
-    pair.coreRows.length === 1 ? pair.coreRows[0] : undefined,
+    pair.item.anchor === null && !pair.coreRows.some((row) => row.position === "BASE")
+      ? transportDisplayOwningRow(pair.coreRows)
+      : undefined,
   );
   const members = ordered.map((pair) => pair.item);
   const owningRows = ordered.map((pair) => pair.coreRows);

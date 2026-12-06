@@ -1,3 +1,4 @@
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import { PendingSyncDot } from "./PendingSyncDot";
 import { useRef, type ReactNode } from "react";
 import {
@@ -71,7 +72,7 @@ export function StayReadRow({
   const s = useThemedStyles(styles),
     c = useUiTheme();
   const { fontScale } = useWindowDimensions();
-  const railWidth = 54 * Math.max(1, fontScale);
+  const railWidth = timeRailWidth(fontScale);
   const pickedUp = useRef(false);
   const time =
     role === "CHECKIN"
@@ -146,7 +147,7 @@ export function StayReadRow({
         </Pressable>
         {focused ? (
           <>
-            <View style={[s.extra, { marginLeft: railWidth + 12 }]}>
+            <View style={[s.extra, { marginLeft: railWidth + timeRailGap }]}>
               {stay.bookings?.some((b) => b.reference) ? (
                 <UiText style={s.meta}>
                   {t("bookingRead.reference")}{" "}
@@ -388,16 +389,16 @@ const styles = (c: UiColors) =>
     schedule: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
     scheduleCell: { flexBasis: "45%", flexGrow: 1, gap: 5 },
     main: { flexDirection: "row", minHeight: 44 },
-    rail: { width: 54, marginRight: 12 },
+    rail: { flexShrink: 0, marginRight: timeRailGap },
     text: { flex: 1, gap: 7 },
-    time: { ...visual.type.feedClock, color: c.textSecondary },
+    time: { ...dayFeedClock, color: c.textSecondary },
     rowTitle: { ...visual.type.feedTitle, color: c.textPrimary },
     role: { flexDirection: "row", gap: 5, alignItems: "center" },
     roleLabel: { fontSize: 11, fontWeight: "600", color: c.accent },
     address: { fontSize: 14, lineHeight: 19, color: c.textSecondary },
     meta: { fontSize: 13, lineHeight: 18, color: c.textSecondary },
     value: { color: c.textPrimary },
-    extra: { marginLeft: 66, gap: 12, marginTop: 14 },
+    extra: { gap: 12, marginTop: 14 },
     icons: { flexDirection: "row", justifyContent: "flex-end", marginTop: 4 },
     heading: { paddingVertical: 20, gap: 8 },
     title: { ...visual.type.immersiveTitle, color: c.textPrimary },

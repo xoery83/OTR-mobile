@@ -1,3 +1,4 @@
+import { dayFeedClock, timeRailGap, timeRailWidth } from "./visualTokens";
 import type { FlightSegmentDraft } from "./manualFlightFormFields";
 import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
@@ -84,7 +85,7 @@ export function FlightFidelityGrid({
   const duration = "authored" in flight ? null : durationMinutes(flight);
   const middleWidth =
     (focused || immersive ? (pending ? 68 : 52) : 68) * (stacked ? fontScale : 1);
-  const gap = focused || immersive ? 8 : 12;
+  const gap = focused || immersive ? 8 : timeRailGap;
   const hasAirport = !!(
     origin.code ||
     origin.name ||
@@ -121,17 +122,25 @@ export function FlightFidelityGrid({
   );
   return (
     <View testID="flight-fidelity-grid" style={styles.root}>
-      <View style={[styles.grid, { gap }, stacked && styles.stacked]}>
+      <View
+        style={[styles.grid, { gap: immersive ? gap : timeRailGap }, stacked && styles.stacked]}
+      >
         <View
-          style={{ width: 54 * Math.max(1, fontScale), flexShrink: 0, paddingTop: 2 }}
+          style={[
+            styles.rail,
+            { width: immersive ? 54 * Math.max(1, fontScale) : timeRailWidth(fontScale) },
+            immersive && styles.immersiveRail,
+          ]}
         >
           {!hasAirport && !departure?.local_time ? (
-            <View style={styles.sparsePlane}>
+            <View style={[styles.sparsePlane, immersive && styles.immersivePlane]}>
               <AppIcon name="airplane" size={18} color={colors.accent} />
             </View>
           ) : null}
           {departure?.local_time ? (
-            <UiText style={styles.start}>{departure.local_time.slice(0, 5)}</UiText>
+            <UiText style={immersive ? styles.immersiveStart : styles.start}>
+              {departure.local_time.slice(0, 5)}
+            </UiText>
           ) : null}
           {arrival?.local_time ? (
             <UiText style={styles.end}>
@@ -255,8 +264,12 @@ const createStyles = (c: UiColors) =>
     middle: { alignItems: "center", gap: 4, flexShrink: 0 },
     planeLine: { flexDirection: "row", alignItems: "center", gap: 3, width: "100%" },
     line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: c.separator },
-    sparsePlane: { alignItems: "center", minHeight: 22 },
-    start: { ...visual.type.feedClock, color: c.textSecondary },
+    rail: { flexShrink: 0 },
+    immersiveRail: { paddingTop: 2 },
+    sparsePlane: { minHeight: 22 },
+    immersivePlane: { alignItems: "center" },
+    immersiveStart: { ...visual.type.feedClock, color: c.textSecondary },
+    start: { ...dayFeedClock, color: c.textSecondary },
     end: { ...visual.type.feedEndClock, color: c.textSecondary, marginTop: 3 },
     code: { ...visual.type.feedTitle, color: c.textPrimary },
     name: { ...visual.type.feedNote, lineHeight: 16.8, color: c.textSecondary },

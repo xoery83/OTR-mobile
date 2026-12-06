@@ -2,6 +2,8 @@
 
 - **Simplification.** The existing native toolbar keeps Menu and Search around a wrapping Trip title. Day uses a compact destination and date capsule above the supplied mountains asset and a themed gradient. A default first-day hint with no measured scroll anchor enters at the Trip header. Saved anchors, explicit dates and collapsed navigation keep their existing paths.
 
+- **Day rows.** P1–P6 compact rows share the same leading clock rail and title column. A single same-day Flight or Train row uses its departure clock for floating-time ordering. Qualified instant order, Base and NOW retain their existing projections.
+
 ## Booking import presentation · 7 December 2026 NZDT
 
 - **Simplification.** P3–P5 use the Flight import action row and open as a child of the existing itinerary Sheet. Native scroll owns the keyboard insets. The original editor remains responsible for intake, advice, undo and Save. Independently presented forms use the shared Sheet host with editor controls.

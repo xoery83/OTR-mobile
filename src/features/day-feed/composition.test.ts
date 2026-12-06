@@ -645,3 +645,66 @@ it("orders accepted floating P3/P4/P1 occurrences by displayed civil clock, not 
   expect(stream.rows.every((row) => row.position === "TNS")).toBe(true);
   expect(JSON.stringify(input)).toBe(before);
 });
+
+it("places a same-day 07:30 train before afternoon flights using its departure occurrence", () => {
+  const { query } = setup();
+  const items = query.timed.slice(0, 3).map((item) => ({
+    ...item,
+    anchor: null,
+    roles: ["ORIGIN" as const, "DESTINATION" as const],
+  }));
+  expect(items).toHaveLength(3);
+  const coreRows: CoreDayRow[] = items.flatMap((item, index) =>
+    item.roles.map((role, endpoint) => ({
+      rowKey: { itemId: item.event.id, projectionRole: role, localDate: syntheticDate },
+      itemRef: item.event.id,
+      itemRevision: 1,
+      projectionVersion: 2,
+      certificateGeneration: 1,
+      family: index === 2 ? "P5" : "P2",
+      title: item.event.title,
+      status: "planned",
+      position: "TNS",
+      displayTime: {
+        comparable: false,
+        localTime: [["12:00", "13:00"], ["14:40", "15:40"], ["07:30", "08:30"]][index][endpoint],
+      },
+      capabilities: closedItemCapabilities,
+    })),
+  );
+  const stream = composeDayStream({ ...query, timed: [], nonComparable: items, coreRows }, now);
+  expect(stream.entries.map((entry) => entry.kind === "ITEM" && entry.row.item.event.id))
+    .toEqual([items[2].event.id, items[0].event.id, items[1].event.id]);
+  expect(stream.rows[0].coreRowKeys).toHaveLength(2);
+  expect(stream.now.mode).toBe("HIDDEN");
+
+  const flightAnchor = `${syntheticDate}T12:00:00Z`;
+  const trainArrivalAnchor = `${syntheticDate}T13:00:00Z`;
+  const setQualified = (row: CoreDayRow, instant: string): CoreDayRow => ({
+    ...row,
+    position: "TIMELINE",
+    displayTime: { ...row.displayTime, comparable: true, instant },
+  });
+  const mixed = composeDayStream({
+    ...query,
+    timed: [
+      { ...items[0], anchor: flightAnchor },
+      { ...items[2], anchor: trainArrivalAnchor },
+    ],
+    nonComparable: [items[1]],
+    coreRows: coreRows.map((row) =>
+      row.itemRef === items[0].event.id && row.rowKey.projectionRole === "ORIGIN"
+        ? setQualified(row, flightAnchor)
+        : row.itemRef === items[2].event.id && row.rowKey.projectionRole === "DESTINATION"
+          ? setQualified(row, trainArrivalAnchor)
+          : row.itemRef === items[1].event.id && row.rowKey.projectionRole === "ORIGIN"
+            ? { ...row, displayTime: { comparable: false, localTime: "06:00" } }
+            : row,
+    ),
+  }, now);
+  expect(mixed.rows.map((row) => [row.item.event.id, row.position])).toEqual([
+    [items[0].event.id, "TIMELINE"],
+    [items[2].event.id, "TIMELINE"],
+    [items[1].event.id, "TNS"],
+  ]);
+});
