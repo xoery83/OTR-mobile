@@ -82,7 +82,7 @@ export function createCoreP1Renderer(
           : undefined,
         withinMarker,
         moveGesture: move
-          ? { start: (point) => move.start(event.id, point), touchHandlers: move.touchHandlers }
+          ? { start: (point) => move.start(event.id, point), native: move.native }
           : undefined,
         wrapMoveClock: move && rowKey && date && clockTime
           ? (role, clock) => role === "PRIMARY"

@@ -137,7 +137,6 @@ export function LocalManualDayFeed({
   return (
     <WindowedDayList
       scrollEnabled={presentation?.scrollEnabled}
-      canCancelContentTouches={presentation?.canCancelContentTouches}
       rows={rows}
       renderRow={({ value, date }) =>
         presentation?.wrapDayRow ? (
@@ -539,7 +538,7 @@ function LocalP1Row({
         occurrence === "START" && move?.canMove(item.itemId)
           ? {
               start: (point) => move.start(item.itemId, point),
-              touchHandlers: move.touchHandlers,
+              native: move.native,
             }
           : undefined
       }

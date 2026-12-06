@@ -596,6 +596,10 @@ export function useP1Move(
     handlers: {
       start,
       change: update,
+      release(point: MovePoint) {
+        update(point);
+        end();
+      },
       end,
       cancel,
     },

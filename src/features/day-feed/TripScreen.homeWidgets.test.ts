@@ -183,6 +183,11 @@ vi.mock("react", async (original) => ({
   },
   useRef: (initial: unknown) => (state.refs[state.refCursor++] ??= { current: initial }),
 }));
+vi.mock("react-native-gesture-handler", () => ({
+  GestureHandlerRootView: ({ children }: { children: import("react").ReactNode }) => children,
+  GestureDetector: ({ children }: { children: import("react").ReactNode }) => children,
+  usePanGesture: (config: unknown) => config,
+}));
 vi.mock("react-native", () => ({
   Platform: {
     get OS() {

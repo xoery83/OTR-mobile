@@ -1,3 +1,4 @@
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { createP3SourceScanPort } from "@/native/p3FormScan";
 import { localInsertionTime } from "./localInsertionTime";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
@@ -1744,7 +1745,7 @@ function TripContent({
   const moveInteraction = {
     canMove: move.canMove,
     start: move.handlers.start,
-    touchHandlers: move.touchHandlers,
+    native: move.handlers,
     wrapRow: move.wrapRow,
     wrapClock: move.wrapClock,
   };
@@ -1857,14 +1858,13 @@ function TripContent({
   const dayContent =
     visibleTrip && dayContext && (visibleTrip.localManual || visibleTrip.observed) ? (
       <>
-        <View style={styles.root} {...move.touchHandlers}>
+        <GestureHandlerRootView style={styles.root}>
           <DayFeed
             bottomInset={bottomBarHeight}
             presentation={{
               localOnly: guest,
               // Changing the native scroll recognizer at pickup interrupts the held touch.
               scrollEnabled: dayActive,
-              canCancelContentTouches: !moveActive,
               p1Move: moveInteraction,
               localContextForDate: (date) =>
                 !appearanceToday
@@ -2200,7 +2200,7 @@ function TripContent({
             </View>
           ) : null}
           {move.overlay}
-        </View>
+        </GestureHandlerRootView>
         {showLegacyMoveConfirmation ? move.confirmation : null}
         <DayFeedCalendarSheet
           hostedScope={requested}

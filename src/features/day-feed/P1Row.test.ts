@@ -5,7 +5,11 @@ import { P1Row } from "./P1Row";
 import { LocalManualDayRows } from "./LocalManualDayFeed";
 import { place, boundary } from "@/features/day-feed-lab/fixtureFacts";
 import { lightPalette } from "@/ui/palette";
-const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1 }));
+const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1, pan: undefined as any }));
+vi.mock("react-native-gesture-handler", () => ({
+  usePanGesture: (config: unknown) => (state.pan = config),
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("react-native", () => ({
   View: (p: any) => createElement("div", null, p.children),
   Pressable: (p: any) => {
@@ -58,6 +62,7 @@ const node = (label: string) => state.nodes.find((n) => n.accessibilityLabel ===
 beforeEach(() => {
   state.nodes = [];
   state.scale = 1;
+  state.pan = undefined;
 });
 it.each(["FUTURE", "TODAY", "PAST"] as const)(
   "P1 %s Focus uses only the approved context facts/actions",
@@ -209,30 +214,33 @@ it("retains both civil clocks without a timezone prompt when END is unqualified"
   expect(html).toContain("12:00");
   expect(html).not.toContain("Timezone not confirmed");
 });
-it("native long press forwards the pickup point and suppresses its following normal tap", () => {
-  const start = vi.fn(),
-    onDepth = vi.fn(),
-    touchHandlers = { onTouchMove: vi.fn(), onTouchEnd: vi.fn() };
-  const held = { nativeEvent: { pageX: 200, pageY: 450, touches: [{}] } };
-  const released = { nativeEvent: { pageX: 200, pageY: 500, touches: [] } };
+it("keeps tap focus separate from a native held move and commits only on release", () => {
+  const start = vi.fn(), onDepth = vi.fn();
+  const native = { change: vi.fn(), release: vi.fn(), cancel: vi.fn() };
   renderToStaticMarkup(
     createElement(P1Row, {
-      event: event(), depth: "B", onDepth, moveGesture: { start, touchHandlers },
+      event: event(), depth: "B", onDepth, moveGesture: { start, native },
     }),
   );
-  const target = state.nodes.find((n) => n.onLongPress);
+  const target = state.nodes.find((n) => n.onPressIn);
+  expect(target.onLongPress).toBeUndefined();
   target.onPressIn();
-  target.onTouchMove(held);
-  expect(touchHandlers.onTouchMove).not.toHaveBeenCalled();
-  target.onLongPress(held);
-  target.onTouchMove(held);
-  expect(target.onPressOut).toBeUndefined();
-  target.onTouchEnd(released);
   target.onPress();
-  expect(start).toHaveBeenCalledWith({ x: 200, y: 450 });
-  expect(touchHandlers.onTouchMove).toHaveBeenCalledExactlyOnceWith(held);
-  expect(touchHandlers.onTouchEnd).toHaveBeenCalledExactlyOnceWith(released);
-  expect(onDepth).not.toHaveBeenCalled();
+  expect(onDepth).toHaveBeenCalledExactlyOnceWith("F");
+  expect(state.pan).toMatchObject({ activateAfterLongPress: 450, maxPointers: 1 });
+  target.onPressIn();
+  state.pan.onActivate({ absoluteX: 200, absoluteY: 450 });
+  state.pan.onUpdate({ absoluteX: 220, absoluteY: 490 });
+  state.pan.onDeactivate({ absoluteX: 220, absoluteY: 500, canceled: false });
+  target.onPress();
+  expect(start).toHaveBeenCalledExactlyOnceWith({ x: 200, y: 450 });
+  expect(native.change).toHaveBeenCalledExactlyOnceWith({ x: 220, y: 490 });
+  expect(native.release).toHaveBeenCalledExactlyOnceWith({ x: 220, y: 500 });
+  expect(onDepth).toHaveBeenCalledOnce();
+  state.pan.onActivate({ absoluteX: 180, absoluteY: 480 });
+  state.pan.onDeactivate({ absoluteX: 180, absoluteY: 480, canceled: true });
+  expect(native.cancel).toHaveBeenCalledOnce();
+  expect(native.release).toHaveBeenCalledOnce();
 });
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
   const addExpense = vi.fn();
