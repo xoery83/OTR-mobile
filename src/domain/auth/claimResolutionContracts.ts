@@ -5,6 +5,8 @@ import {
   personCloudCreateCommandSchema, personCloudCreateCommandReceiptSchema,
 } from "../trip/tripPersonCloudCreate";
 
+export const unlistedClaimSupportHeader = "X-OTR-Unlisted-Claim";
+
 const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const time = z.iso.datetime({ offset: true });
@@ -12,12 +14,15 @@ export const claimResolutionScopeSchema = z.strictObject({
   actorAccountId: coreUuid,
   tripId: coreUuid,
 });
+const requestedIdentity = { requestedPersonId: coreUuid.nullable(), requestedDisplayName: personCloudCreateSchema.shape.displayName.optional() };
+const validRequestedIdentity = (value: { requestedPersonId: string | null; requestedDisplayName?: string }) =>
+  value.requestedPersonId === null ? !!value.requestedDisplayName : value.requestedDisplayName === undefined;
 export const pendingClaimPreviewInputSchema = z.strictObject({
   requestId: coreUuid,
   inviteId: coreUuid,
-  requestedPersonId: coreUuid,
-});
-export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.extend({
+  ...requestedIdentity,
+}).refine(validRequestedIdentity);
+export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.safeExtend({
   tripId: coreUuid,
   claimantAccountId: coreUuid,
   proposedAccess: z.enum(["READ", "COLLABORATE"]),
@@ -25,6 +30,7 @@ export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.extend({
   expiresAt: time,
 });
 const proposal = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("UNLISTED"), displayName: personCloudCreateSchema.shape.displayName }),
   z.strictObject({ kind: z.literal("EXISTING_PERSON"), personId: coreUuid }),
   z.strictObject({ kind: z.literal("NEW_PERSON"), create: personCloudCreateCommandSchema }),
 ]);
@@ -69,7 +75,7 @@ export const claimRequestSnapshotSchema = z
     requestId: coreUuid,
     tripId: coreUuid,
     claimantAccountId: coreUuid,
-    originalPersonId: coreUuid,
+    originalPersonId: coreUuid.nullable(),
     revision,
     state,
     proposal,
@@ -91,6 +97,7 @@ export const claimRequestSnapshotSchema = z
       v.consent.proposalDigest !== v.proposalDigest ||
       (v.consent.state === "RECORDED") !== (v.consent.operationId !== null) ||
       (v.state === "LINKED" && v.consent.state !== "RECORDED") ||
+      (v.proposal.kind === "UNLISTED" && (v.originalPersonId !== null || !["PENDING_REVIEW", "REJECTED", "EXPIRED"].includes(v.state))) ||
       (v.proposal.kind === "NEW_PERSON" && v.proposal.create.tripId !== v.tripId) ||
       (v.provisionalGrant &&
         (v.provisionalGrant.requestId !== v.requestId ||
@@ -108,10 +115,10 @@ export const claimResolutionCommandSchema = z.discriminatedUnion("kind", [
     kind: z.literal("SUBMIT_PENDING_CLAIM"),
     expectedRevision: z.null(),
     inviteId: coreUuid,
-    requestedPersonId: coreUuid,
+    ...requestedIdentity,
     expectedPreviewDigest: digest,
     explicitConsent: z.literal(true),
-  }),
+  }).refine(validRequestedIdentity),
   z.strictObject({
     ...intent,
     kind: z.literal("RESOLVE_CLAIM_REQUEST"),
@@ -193,6 +200,17 @@ export const claimResolutionRecoverySchema = z.union([
 ]);
 export type ClaimResolutionScope = z.infer<typeof claimResolutionScopeSchema>;
 export type ClaimResolutionCommand = z.infer<typeof claimResolutionCommandSchema>;
+// Exact approval can create and link in the organizer's own operation.
+export function isApprovedUnlistedClaimReceipt(
+  command: ClaimResolutionCommand,
+  receipt: z.infer<typeof claimResolutionReceiptSchema>,
+) {
+  if (command.kind !== "RESOLVE_CLAIM_REQUEST" || command.decision.kind !== "CREATE_NEW" || receipt.outcome !== "LINKED")
+    return false;
+  const child = receipt.effects.personCreateReceipt;
+  return child?.actorAccountId === receipt.actorAccountId &&
+    JSON.stringify(child.request) === JSON.stringify(command.decision.create);
+}
 export const claimResolutionRequestViewSchema = z.strictObject({
   accountId: coreUuid, tripId: coreUuid, requestId: coreUuid,
   snapshot: claimRequestSnapshotSchema,
@@ -206,7 +224,8 @@ export const claimResolutionRequestViewSchema = z.strictObject({
       (v.eligibleActions.includes("CONFIRM") && (v.snapshot.state !== "PENDING_REVIEW" || v.snapshot.consent.state !== "RECORDED")) ||
       (v.canConsent && (v.snapshot.state !== "AWAITING_CONSENT" || v.snapshot.claimantAccountId !== v.accountId || v.snapshot.consent.state !== "REQUIRED")))
     c.addIssue({ code: "custom", message: "CLAIM_RESOLUTION_VIEW_BINDING" });
-  const personId = v.snapshot.proposal.kind === "EXISTING_PERSON" ? v.snapshot.proposal.personId : v.snapshot.proposal.create.personId;
+  const proposal = v.snapshot.proposal;
+  const personId = proposal.kind === "EXISTING_PERSON" ? proposal.personId : proposal.kind === "NEW_PERSON" ? proposal.create.personId : null;
   if (v.proposalPreview && v.proposalPreview.personId !== personId)
     c.addIssue({ code: "custom", message: "CLAIM_RESOLUTION_PREVIEW_PERSON_BINDING" });
 });
@@ -214,7 +233,7 @@ export const claimResolutionRequestIndexSchema = z.strictObject({
   accountId: coreUuid, tripId: coreUuid,
   entries: z.array(z.strictObject({
     requestId: coreUuid, inviteId: coreUuid, initialOperationId: coreUuid,
-    claimantAccountId: coreUuid, originalPersonId: coreUuid,
+    claimantAccountId: coreUuid, originalPersonId: coreUuid.nullable(),
     revision, state: z.enum(["PENDING_REVIEW", "AWAITING_CONSENT"]), expiresAt: time,
   })).max(50),
   nextRequestId: coreUuid.nullable(),

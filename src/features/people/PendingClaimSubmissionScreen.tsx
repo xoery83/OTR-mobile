@@ -8,7 +8,7 @@ import {
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
-import { ClaimIdentityCard, ClaimIdentityChoices } from "./ClaimIdentityChoices";
+import { ClaimIdentityCard, ClaimIdentityChoices, ClaimTripSummary } from "./ClaimIdentityChoices";
 import { visual } from "@/ui/visual";
 import type { createPendingClaimSubmissionController } from "./pendingClaimSubmissionController";
 
@@ -56,21 +56,23 @@ export function PendingClaimSubmissionScreen({ controller, onReviewRequest, onMy
     getAccountGeneration() === controller.context.generation;
   const selectedPerson = state.generalPersons?.persons.find(person => person.personId === state.selectedGeneralPersonId);
   const tripName = state.generalPersons?.tripName ?? state.invitation?.tripName;
+  const selectedName = selectedPerson?.displayName ?? state.requestedDisplayName ?? (state.preview ? state.invitation?.personName : undefined);
   const showTrip = tripName && ["CHOOSE_PERSON", "READY", "RECORDED"].includes(state.phase);
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
       <View style={{ gap: visual.space.card }}>
-        {showTrip ? <UiSection title={tripName}>
-          {issuerName ? <UiText>{t("people.joinTrip.identity.from", { name: issuerName })}</UiText> : null}
-        </UiSection> : null}
+        {showTrip ? <ClaimTripSummary tripName={tripName} issuerName={issuerName} /> : null}
         {state.phase === "CHOOSE_PERSON" && state.generalPersons ? <ClaimIdentityChoices
           people={state.generalPersons.persons} accountName={accountName} hasMore={!!state.generalPersons.nextPersonId}
           onChoose={personId => { if (current()) controller.choosePerson(personId); }}
-          onMore={() => { if (current()) void controller.loadMorePeople(); }} /> : null}
-        {selectedPerson && state.phase === "READY" ? <UiSection title={t("people.joinTrip.identity.who")}>
-          <ClaimIdentityCard person={selectedPerson} />
+          onMore={() => { if (current()) void controller.loadMorePeople(); }}
+          onNew={name => { if (current()) controller.chooseNewPerson(name); }} /> : null}
+        {selectedName && state.phase === "READY" ? <UiSection title={t("people.joinTrip.identity.who")}>
+          <ClaimIdentityCard name={selectedName} isNew={!!state.requestedDisplayName} />
+          {state.generalPersons ? (
           <UiButton label={t("people.joinTrip.identity.other")} variant="text"
             onPress={() => { if (current()) controller.chooseAnotherPerson(); }} />
+          ) : null}
         </UiSection> : null}
         {state.phase !== "CHOOSE_PERSON" ? <UiSection>
         {state.phase === "RECORDED" ? <UiText accessibilityRole="header">{t("people.joinTrip.pendingTitle")}</UiText> : null}
@@ -82,13 +84,12 @@ export function PendingClaimSubmissionScreen({ controller, onReviewRequest, onMy
                   : state.phase === "EXPIRED" || state.phase === "CLAIMED" || state.phase === "REVOKED"
                     ? terminalInvitationMessage[state.phase] : "people.claimResolution.unavailable")}
         </UiText>
-        {state.invitation && state.phase === "READY" ? <UiText>{state.invitation.personName}</UiText> : null}
         {state.phase === "READY" ? (
           <UiButton
             label={t("people.pendingClaim.submit")}
-            disabled={!selectedPerson && !(state.preview && state.invitation)}
+            disabled={!selectedName}
             onPress={() => {
-              if (current() && (selectedPerson || (state.preview && state.invitation)))
+              if (current() && selectedName)
                 void controller.submit();
             }}
           />

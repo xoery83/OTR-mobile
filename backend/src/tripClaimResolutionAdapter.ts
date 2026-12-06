@@ -10,6 +10,7 @@ import {
   pendingClaimPreviewSchema,
   type ClaimResolutionAuthority,
   claimResolutionIntentText,
+  isApprovedUnlistedClaimReceipt,
 } from "../../src/data/api/claimResolutionContracts";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 
@@ -52,7 +53,7 @@ export function createClaimResolutionAdapter(
             result.claimantAccountId !== scope.actorAccountId ||
             result.requestId !== request.requestId ||
             result.inviteId !== request.inviteId ||
-            result.requestedPersonId !== request.requestedPersonId)
+            result.requestedPersonId !== request.requestedPersonId || result.requestedDisplayName !== request.requestedDisplayName)
         )
           mismatch();
         return result;
@@ -109,7 +110,8 @@ export function createClaimResolutionAdapter(
           receipt.intentDigest !== expectedDigest ||
           receipt.commandKind !== command.kind ||
           receipt.beforeRevision !== command.expectedRevision ||
-          (receipt.outcome !== expectedState && receipt.outcome !== "EXPIRED")
+          (receipt.outcome !== expectedState && receipt.outcome !== "EXPIRED" &&
+            !isApprovedUnlistedClaimReceipt(command, receipt))
         )
           mismatch();
         const snapshot = result.snapshot;
@@ -139,14 +141,16 @@ export function createClaimResolutionAdapter(
         if (
           snapshot &&
           command.kind === "SUBMIT_PENDING_CLAIM" &&
-          snapshot.originalPersonId !== command.requestedPersonId
+          (snapshot.originalPersonId !== command.requestedPersonId ||
+            (snapshot.revision === 1 && command.requestedPersonId === null &&
+              (snapshot.proposal.kind !== "UNLISTED" || snapshot.proposal.displayName !== command.requestedDisplayName)))
         )
           mismatch();
         if (snapshot?.revision === receipt.afterRevision) {
           const target =
             snapshot.proposal.kind === "EXISTING_PERSON"
               ? snapshot.proposal.personId
-              : snapshot.proposal.create.personId;
+              : snapshot.proposal.kind === "NEW_PERSON" ? snapshot.proposal.create.personId : null;
           if (receipt.outcome === "LINKED" && receipt.effects.linkedPersonId !== target)
             mismatch();
           if (

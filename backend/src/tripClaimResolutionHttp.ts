@@ -4,7 +4,7 @@ import {
   readBoundedJson,
 } from "../../src/data/api/requestBoundary";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
-import { claimResolutionRequestViewSchema, claimResolutionRequestIndexSchema, claimCreatePersonContextSchema, type ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
+import { claimResolutionRequestViewSchema, claimResolutionRequestIndexSchema, claimCreatePersonContextSchema, unlistedClaimSupportHeader, type ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
 import { claimProvisionalViewSchema } from "../../src/data/api/claimProvisionalContracts";
 import {
   createClaimResolutionAdapter,
@@ -16,7 +16,7 @@ import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualifi
 const reply = (status: number, body: unknown) =>
   Response.json(body, {
     status,
-    headers: { "Cache-Control": "private, no-store", Vary: "Authorization" },
+    headers: { "Cache-Control": "private, no-store", Vary: `Authorization, ${unlistedClaimSupportHeader}` },
   });
 const failure = (status: number, code: string) => reply(status, { error: { code } });
 
@@ -37,6 +37,7 @@ export async function tripClaimResolutionBoundary(
   if (!isNormalAccount(user))
     return failure(403, "CLAIM_RESOLUTION_NORMAL_ACCOUNT_REQUIRED");
   const url = new URL(request.url);
+  const includeUnlisted = request.headers.get(unlistedClaimSupportHeader) === "1";
   const index = /^\/v2\/trips\/([^/]+)\/claim-requests$/.exec(url.pathname);
   if (index) {
     const trip = coreUuid.safeParse(index[1]);
@@ -48,7 +49,7 @@ export async function tripClaimResolutionBoundary(
     if (!authority?.listRequests) return failure(503, "CLAIM_RESOLUTION_CLOSED");
     if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
     try {
-      const parsed = claimResolutionRequestIndexSchema.nullable().safeParse(await authority.listRequests({ actorAccountId: user.id, tripId: trip.data }, cursor));
+      const parsed = claimResolutionRequestIndexSchema.nullable().safeParse(await authority.listRequests({ actorAccountId: user.id, tripId: trip.data }, cursor, includeUnlisted));
       if (!parsed.success || request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
       if (!parsed.data) return failure(403, "CLAIM_REQUEST_NOT_VISIBLE");
       if (parsed.data.accountId !== user.id || parsed.data.tripId !== trip.data) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
@@ -121,11 +122,12 @@ export async function tripClaimResolutionBoundary(
         if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
         if (value && (value.accountId !== user.id || value.tripId !== trip.data || value.requestId !== requestId.data))
           return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
-        return value === null ? failure(404, "CLAIM_REQUEST_NOT_VISIBLE") : reply(200, value);
+        return value === null || (!includeUnlisted && value.snapshot.originalPersonId === null)
+          ? failure(404, "CLAIM_REQUEST_NOT_VISIBLE") : reply(200, value);
       }
       const value = await adapter.read(scope, requestId.data);
       if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
-      return value === null
+      return value === null || (!includeUnlisted && value.originalPersonId === null)
         ? failure(404, "CLAIM_REQUEST_NOT_VISIBLE")
         : reply(200, value);
     }

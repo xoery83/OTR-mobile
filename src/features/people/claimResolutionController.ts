@@ -79,6 +79,7 @@ export function createClaimResolutionController(context: AccountRequestContext, 
       model.update({ view: value, needsMemberReadback: true, eligibleActions: [] });
       const read = await certifiedPeople();
       const proposal = value.snapshot.proposal;
+      if (proposal.kind === "UNLISTED") throw Error("CLAIM_LINK_TARGET_REQUIRED");
       const personId = proposal.kind === "EXISTING_PERSON" ? proposal.personId : proposal.create.personId;
       const own = read.accepted.people.filter(person => person.isCurrentActor);
       if (own.length !== 1 || own[0].personId !== personId || !own[0].connected)
@@ -178,7 +179,12 @@ export function createClaimResolutionController(context: AccountRequestContext, 
     }),
     choose(choice: ClaimResolutionChoice) {
       const state = model.getSnapshot();
-      if (state.phase === "READY" && state.eligibleActions.includes(choice)) model.update({ choice });
+      if (state.phase === "READY" && state.eligibleActions.includes(choice)) model.update({
+        choice,
+        ...(choice === "CREATE_NEW" && state.view?.snapshot.proposal.kind === "UNLISTED" && !state.newPersonName
+          ? { newPersonName: state.view.snapshot.proposal.displayName }
+          : {}),
+      });
     },
     selectPerson(personId: string) {
       const state = model.getSnapshot();

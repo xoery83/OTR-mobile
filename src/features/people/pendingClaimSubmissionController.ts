@@ -8,6 +8,7 @@ import type { createDirectedInviteReadRepository } from "@/data/repositories/dir
 import type { createClaimResolutionRepository } from "@/data/repositories/claimResolutionRepository";
 import { resolutionReceiptForCommand } from "@/data/repositories/claimResolutionRepository";
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
+import { personCloudCreateSchema } from "@/domain/trip/tripPersonCloudCreate";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
 import { createPeopleFlowView } from "./directedInviteControllers";
@@ -36,6 +37,7 @@ export type PendingClaimSubmissionState = Readonly<{
   phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
   generalPersons?: GeneralPersons | null;
   selectedGeneralPersonId?: string;
+  requestedDisplayName?: string;
   invitation: Detail["invitation"] | null;
   preview: Preview | null;
   requestId: string | null;
@@ -86,8 +88,9 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     catch { /* A different or unreadable original must remain untouched. */ }
     await model.fail({ phase: "UNAVAILABLE", invitation: null, preview: null });
   }
-  async function readPreview(requestId: string, personId: string) {
-    const selection = { requestId, inviteId, requestedPersonId: personId };
+  async function readPreview(requestId: string, personId: string | null, requestedDisplayName?: string) {
+    const selection = { requestId, inviteId, requestedPersonId: personId,
+      ...(requestedDisplayName ? { requestedDisplayName } : {}) };
     const result = await ports.reader.preview(context, selection).catch(async error => {
       if (!(error instanceof ApiClientError) || error.status !== 503 ||
           error.code !== "CLAIM_RESOLUTION_UNAVAILABLE") throw error;
@@ -100,7 +103,7 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     if (!preview) return null;
     if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId ||
         preview.requestId !== requestId || preview.inviteId !== inviteId ||
-        preview.requestedPersonId !== personId)
+        preview.requestedPersonId !== personId || preview.requestedDisplayName !== requestedDisplayName)
       throw Error("PENDING_CLAIM_PREVIEW_SCOPE_MISMATCH");
     return preview;
   }
@@ -128,7 +131,7 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
       running = true;
       try {
         await model.guard();
-        model.update({ phase: "LOADING", invitation: null, preview: null });
+        model.update({ phase: "LOADING", invitation: null, preview: null, selectedGeneralPersonId: undefined, requestedDisplayName: undefined });
         if (await restore()) return;
         if (general) {
           const verified = await general.verify(context, { requestId: general.requestId, inviteId });
@@ -166,12 +169,18 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
       const { phase, generalPersons } = model.getSnapshot();
       const person = generalPersons?.persons.find(candidate => candidate.personId === personId);
       if (running || phase !== "CHOOSE_PERSON" || !generalPersons || !person) return;
-      model.update({ phase: "READY", selectedGeneralPersonId: personId });
+      model.update({ phase: "READY", selectedGeneralPersonId: personId, requestedDisplayName: undefined });
+    },
+    chooseNewPerson(displayName: string) {
+      const { phase, generalPersons } = model.getSnapshot();
+      const name = personCloudCreateSchema.shape.displayName.safeParse(displayName.trim());
+      if (!running && phase === "CHOOSE_PERSON" && generalPersons && name.success)
+        model.update({ phase: "READY", selectedGeneralPersonId: undefined, requestedDisplayName: name.data });
     },
     chooseAnotherPerson() {
-      const { phase, generalPersons, selectedGeneralPersonId } = model.getSnapshot();
-      if (!running && phase === "READY" && generalPersons && selectedGeneralPersonId)
-        model.update({ phase: "CHOOSE_PERSON", selectedGeneralPersonId: undefined });
+      const { phase, generalPersons } = model.getSnapshot();
+      if (!running && phase === "READY" && generalPersons)
+        model.update({ phase: "CHOOSE_PERSON", selectedGeneralPersonId: undefined, requestedDisplayName: undefined });
     },
     async submit() {
       if (running || model.getSnapshot().phase !== "READY") return;
@@ -180,8 +189,8 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         await model.guard();
         const state = model.getSnapshot();
         model.update({ phase: "BUSY" });
-        const preview = general && state.selectedGeneralPersonId
-          ? await readPreview(general.requestId, state.selectedGeneralPersonId)
+        const preview = general && (state.selectedGeneralPersonId || state.requestedDisplayName)
+          ? await readPreview(general.requestId, state.selectedGeneralPersonId ?? null, state.requestedDisplayName)
           : state.preview;
         if (!preview || (general && preview.proposedAccess !== "READ")) {
           model.update({ phase: "NOT_VISIBLE" });
@@ -192,6 +201,7 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
         // Existing repository checkpoints before POST; no automatic retry on response loss.
         await ports.attempts.executeResolutionOnce(context, { kind: "SUBMIT_PENDING_CLAIM", operationId,
           requestId: preview.requestId, inviteId, requestedPersonId: preview.requestedPersonId,
+          ...(preview.requestedDisplayName ? { requestedDisplayName: preview.requestedDisplayName } : {}),
           expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true },
           general?.assertRequestWithinGate
             ? scope => general.assertRequestWithinGate!(scope, preview.requestId)

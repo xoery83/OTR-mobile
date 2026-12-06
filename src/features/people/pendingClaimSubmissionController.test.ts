@@ -16,7 +16,7 @@ async function fixture() {
   const invitation = vi.fn(async () => ({ version: 1 as const, accountId: context.accountId,
     invitation: { inviteId, tripId: context.tripId, personId, personName: "Traveler 李", tripName: "Trip QA",
       status: "PENDING" as const, expiresAt: "2026-11-22T00:00:00Z" } }));
-  const preview = vi.fn(async (_context: typeof context, input: { requestId: string; inviteId: string; requestedPersonId: string }) => ({
+  const preview = vi.fn(async (_context: typeof context, input: { requestId: string; inviteId: string; requestedPersonId: string | null; requestedDisplayName?: string }) => ({
     ...input, tripId: context.tripId, claimantAccountId: context.accountId, proposedAccess: "READ" as const,
     previewDigest: "a".repeat(64), expiresAt: "2026-11-22T00:00:00Z",
   }));
@@ -247,6 +247,27 @@ it("does not expose the shared Trip roster if verification returns a different r
   expect(c.getSnapshot().phase).toBe("UNAVAILABLE");
   expect(people).not.toHaveBeenCalled();
   expect(f.preview).not.toHaveBeenCalled();
+});
+
+it("submits an unlisted traveler from an empty roster without selecting or creating a Person", async () => {
+  const f = await fixture(), requestId = randomUUID();
+  const binding = { requestId, inviteId: f.inviteId, tripId: f.context.tripId,
+    accountId: f.context.accountId, expiresAt: "2026-12-10T00:00:00Z" };
+  const c = createPendingClaimSubmissionController(f.context, f.inviteId, f.ports, {
+    requestId, verify: async () => binding,
+    people: async () => ({ ...binding, version: 1, tripName: "Trip", persons: [], nextPersonId: null }),
+  });
+  await c.load();
+  c.chooseNewPerson("   ");
+  expect(c.getSnapshot().phase).toBe("CHOOSE_PERSON");
+  c.chooseNewPerson("  小黎  ");
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", requestedDisplayName: "小黎" });
+  expect(f.execute).not.toHaveBeenCalled();
+  await Promise.all([c.submit(), c.submit()]);
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.execute.mock.calls[0][1]).toMatchObject({ requestId,
+    requestedPersonId: null, requestedDisplayName: "小黎", explicitConsent: true });
+  expect(c.getSnapshot().phase).toBe("RECORDED");
 });
 
 it("releases the shared link after a verified receipt and archives the original", async () => {

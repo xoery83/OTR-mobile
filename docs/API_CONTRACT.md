@@ -1861,3 +1861,17 @@ The outgoing directed invitation reader returns authorized, account-scoped
 recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
+
+
+### General invitation without a matching Person
+
+The existing Claim preview and submit accept `requestedPersonId: null` with a validated
+`requestedDisplayName` for a verified general invitation only. The original intent
+records the submitted name and the request remains `PENDING_REVIEW` with no access
+grant or Person. The organizer resolves the same request using the existing
+`CREATE_NEW` decision. Exact approval of the requested name can return `LINKED`
+with the bound child Person receipt. A changed name or target still requires consent.
+
+Current Native sends `X-OTR-Unlisted-Claim: 1` on Claim reads. The legacy pending
+index and request views omit requests whose initial submission had no Person.
+They retain the ordinary filtered pagination and existing Claim response shapes.

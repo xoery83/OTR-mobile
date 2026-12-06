@@ -8,7 +8,7 @@ import { assertAccountRequestContext, type AccountRequestContext } from "@/data/
 import {
   claimResolutionCommandSchema, claimResolutionResultSchema, claimResolutionRecoverySchema,
   claimResolutionReceiptSchema, claimRequestSnapshotSchema, pendingClaimPreviewInputSchema,
-  pendingClaimPreviewSchema, claimResolutionIntentText, type ClaimResolutionCommand,
+  pendingClaimPreviewSchema, claimResolutionIntentText, isApprovedUnlistedClaimReceipt, unlistedClaimSupportHeader, type ClaimResolutionCommand,
   claimResolutionRequestViewSchema,
   claimResolutionRequestIndexSchema,
   claimCreatePersonContextSchema,
@@ -31,7 +31,7 @@ export function resolutionReceiptForCommand(scope: AccountRequestContext, comman
       receipt.operationId !== command.operationId || receipt.requestId !== command.requestId ||
       receipt.commandKind !== command.kind || receipt.beforeRevision !== command.expectedRevision ||
       receipt.intentDigest !== resolutionIntentDigest(scope, command) ||
-      (receipt.outcome !== expected && receipt.outcome !== "EXPIRED"))
+      (receipt.outcome !== expected && receipt.outcome !== "EXPIRED" && !isApprovedUnlistedClaimReceipt(command, receipt)))
     throw Error("CLAIM_RESOLUTION_RECEIPT_SCOPE_MISMATCH");
   return receipt;
 }
@@ -51,7 +51,9 @@ export function createClaimResolutionRepository(
       ...options, ...responseOptions,
       fetchImplementation: async (url, init) => {
         await assertAccountRequestContext(context, account);
-        const response = await (options.fetchImplementation ?? fetch)(url, { ...init, redirect: "error" });
+        const headers = new Headers(init?.headers);
+        headers.set(unlistedClaimSupportHeader, "1");
+        const response = await (options.fetchImplementation ?? fetch)(url, { ...init, headers, redirect: "error" });
         if (![403, 404, 409, 503].includes(response.status)) return response;
         const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined);
         try {
@@ -139,7 +141,7 @@ export function createClaimResolutionRepository(
       const value = await client.post(`${path}/claim-requests/preview`, inputValue, pendingClaimPreviewSchema.nullable());
       await assertAccountRequestContext(context, account);
       if (value && (value.claimantAccountId !== context.accountId || value.tripId !== context.tripId ||
-          value.requestId !== inputValue.requestId || value.inviteId !== inputValue.inviteId || value.requestedPersonId !== inputValue.requestedPersonId))
+          value.requestId !== inputValue.requestId || value.inviteId !== inputValue.inviteId || value.requestedPersonId !== inputValue.requestedPersonId || value.requestedDisplayName !== inputValue.requestedDisplayName))
         throw Error("CLAIM_RESOLUTION_PREVIEW_SCOPE_MISMATCH");
       return value;
     },

@@ -14,7 +14,7 @@ export interface ClaimResolutionAuthority {
   readProvisionalView?(scope: ClaimResolutionScope, requestId: string):
     Promise<import("./claimProvisionalContracts").ClaimProvisionalView | null>;
   listRequests?(
-    scope: ClaimResolutionScope, afterRequestId: string | null,
+    scope: ClaimResolutionScope, afterRequestId: string | null, includeUnlisted?: boolean,
   ): Promise<z.infer<typeof claimResolutionRequestIndexSchema> | null>;
   readRequestView?(
     scope: ClaimResolutionScope, requestId: string,
