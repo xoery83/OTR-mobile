@@ -91,6 +91,22 @@ Owner saw both controls. This was a visual and read-only regression pass.
 The manual matrix below retains its original device and build scope.
 Metered P2 and historical P3 receipt recovery remain open. TestFlight is NO GO.
 
+## BETA-04 current P2 Provider and physical candidate checkpoint
+
+Signed QA917 from Main `782735ac` installed in place on the physical iPad.
+A replacement process restored the existing account and opened the Google
+synthetic Trip as the linked Traveler. The physical iPhone was unavailable
+during this build pass. No current cross-device or physical P2 provider pass
+is claimed.
+
+An ordinary QA simulator account used both provider paths against the updated
+Sydney Shared DEV Writer. NZ412 pasted booking text and QF144 dated search
+backfilled their editable forms, saved and reopened from cold Day. Two
+original APPLIED receipts per flight independently verified the saves. NZ401
+without matching date evidence remained reference-only. The retained historical
+P3 operation was checked after 22:06 NZDT and had zero original receipts.
+It was not resubmitted. TestFlight remains NO GO.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.

@@ -5,6 +5,7 @@ import { createTripMetadataV2PgStorage } from "./tripMetadataV2PgStorage";
 import { createTripPersonCloudCreatePgPort } from "./tripPersonCloudCreatePg";
 import { runSourcePdfTimings, type CorePgStep } from "./sourcePdfTiming";
 import { withCorePgStorageTransaction } from "./tripCoreV2PgStorage";
+import { universalPgTransaction } from "./universalPg";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createCorePgConnection,
@@ -13,6 +14,7 @@ import {
   createTripPgConnection,
   createTripMetadataPgConnection,
   createPersonPgConnection,
+  createModelTaskPgConnection,
 } from "./tripCoreV2PgConnection";
 const f = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
@@ -1253,3 +1255,23 @@ it.each(["principal", "role", "result", "missing", "set"] as const)(
     }
   },
 );
+
+
+it("serializes model-task adapters on the shared workload login", async () => {
+  f.principal = "otr_external_integration_call_gateway";
+  const flight = createModelTaskPgConnection(config);
+  const imports = createModelTaskPgConnection({ ...config });
+  expect(flight).toBe(imports);
+  let unblock!: () => void;
+  const blocked = new Promise<void>((resolve) => { unblock = resolve; });
+  const first = universalPgTransaction(flight, async () => {
+    await blocked;
+    return "search";
+  });
+  const other = vi.fn(async () => "import");
+  const second = universalPgTransaction(imports, other);
+  expect(other).not.toHaveBeenCalled();
+  unblock();
+  await expect(Promise.all([first, second])).resolves.toEqual(["search", "import"]);
+  expect(f.connect).toHaveBeenCalledTimes(2);
+});

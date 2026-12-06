@@ -616,14 +616,15 @@ it.each([true, false])("reads a fresh bound Form before staging, Trip access=%s"
       tokenProvider: async () => ({ userId: account, token: "synthetic" }),
     });
     const context = await captureAccountRequestContext(trip, getAccount);
-    const result = await readMeteredFormAdvice(context, {
+    const result = readMeteredFormAdvice(context, {
       version: "otr.form-assist/1", requestId: randomUUID(), formId: randomUUID(), family: "P3",
       binding: { mode: "CREATE" },
       materials: [{ kind: "TEXT", id: "original", label: "Original", text: "Synthetic stay" }],
     }, {}, transport, () => {});
-    expect(result.state).toBe(allowed ? "REVIEW_READY" : "UNAVAILABLE");
+    if (allowed) await expect(result).resolves.toMatchObject({ state: "REVIEW_READY" });
+    else await expect(result).rejects.toMatchObject({ status: 403 });
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(
-      allowed ? ["GET", "GET", "POST", "PUT", "GET"] : ["GET", "GET"],
+      allowed ? ["GET", "POST", "PUT", "GET"] : ["GET", "POST"],
     );
     const analysisId = new URL(fetcher.mock.calls[0][0]).pathname.split("/")[3];
     expect(fetcher.mock.calls.every(([url]) => url.includes(`/import-batches/${analysisId}/`))).toBe(true);

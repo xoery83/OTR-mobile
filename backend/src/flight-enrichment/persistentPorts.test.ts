@@ -7,7 +7,8 @@ import {
 import { createConfiguredFlightEnrichmentService } from "./runtime";
 import { createFlightHttpsSend } from "../flightHttpsTransport";
 import { registeredFlightEnrichmentProfile as profile } from "./registeredProfile";
-import type { TrustedContext } from "./ports";
+import { DEFAULT_PLAN } from "./ports";
+import type { TrustedContext, UsageIdentity } from "./ports";
 import type { createClosedPersistenceGateway } from "../externalIntegrationPersistence";
 
 const context: TrustedContext = {
@@ -20,7 +21,7 @@ const context: TrustedContext = {
 const ctx = { ...context, actorId: context.accountId };
 const now = () => "2026-10-27T00:00:00.000Z";
 const hash = (v: Uint8Array) => createHash("sha256").update(v).digest("hex");
-function setup() {
+function setup({ standing = false, grantRevision = 1 } = {}) {
   const logicalId = randomUUID();
   const scopeId = randomUUID();
   const materials = new Map<
@@ -52,7 +53,7 @@ function setup() {
       if (revoked) throw Error("ACCOUNT_CLOSED");
       return {
         scope: { scope_id: scopeId, revision: 1, scope_sha256: "a".repeat(64) },
-        grant_revision: 1,
+        grant_revision: grantRevision,
         logical_request_id: c.idempotency_key ? logicalId : null,
         search_nanos_per_request: "1000",
         price_units: ["input_tokens", "cached_input_tokens", "output_tokens"].map(
@@ -156,6 +157,7 @@ function setup() {
   }));
   const ports = createPersistentFlightEnrichmentPorts({
     gateway,
+    requireStandingScope: standing,
     stores,
     resolveCredential: credential,
     now,
@@ -364,4 +366,37 @@ it("availability remains closed and diagnoses gateway versus scope-parse failure
   } finally {
     log.mockRestore();
   }
+});
+
+
+it("requires a standing metering scope for the ordinary runtime and keeps legacy mounts separate", async () => {
+  expect(await setup({ standing: true, grantRevision: 0 }).ports.available(ctx)).toBe(true);
+  expect(await setup({ standing: true }).ports.available(ctx)).toBe(false);
+  expect(await setup({ grantRevision: 0 }).ports.available(ctx)).toBe(false);
+  expect(await setup().ports.available(ctx)).toBe(true);
+});
+
+it("keeps meter admission for standing scopes above the legacy estimate ceiling", async () => {
+  const identity: UsageIdentity = {
+    feature: "FLIGHT_ENRICHMENT",
+    accountId: ctx.accountId,
+    actorId: ctx.actorId,
+    tripId: ctx.tripId,
+    requestId: "standing-r1",
+    idempotencyKey: "standing-r1",
+    requestDigest: "a".repeat(64),
+  };
+  const plan = { ...DEFAULT_PLAN, estimatedNanos: "10000001", cacheHit: false };
+  const signal = new AbortController().signal;
+  const standing = setup({ standing: true, grantRevision: 0 }).ports.usage(ctx);
+  const finite = setup().ports.usage(ctx);
+
+  await expect(standing.admit(identity, plan, signal)).resolves.toMatchObject({
+    allowed: true,
+    receiptId: expect.any(String),
+  });
+  await expect(finite.admit(identity, plan, signal)).rejects.toThrow("ENRICHMENT_METER_PLAN");
+  await expect(standing.admit(identity, { ...plan, cacheHit: true }, signal)).rejects.toThrow(
+    "ENRICHMENT_METER_PLAN",
+  );
 });

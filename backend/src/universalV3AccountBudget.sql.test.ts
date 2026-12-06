@@ -121,11 +121,12 @@ it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract o
   const { PGlite } = await import(pathToFileURL(fixture!).href);
   const db = new PGlite();
   const load = (name: string) => readFile(new URL(`../sql/${name}`, import.meta.url), "utf8");
-  const [authority, provider, task, patch] = await Promise.all([
+  const [authority, provider, task, patch, standingExpiry] = await Promise.all([
     load("universal_sustained_source_candidate.sql"),
     load("universal_sustained_provider_candidate.sql"),
     load("universal_model_task_dependency_candidate.sql"),
     load("dev-v3-account-budget/candidate.sql"),
+    load("flight-enrichment-standing/standing-expiry.sql"),
   ]);
   const anchor = (sql: string, prefix: string) => {
     const line = sql.split("\n").find((candidate) => candidate.startsWith(prefix));
@@ -194,8 +195,10 @@ it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract o
       ${memberCode}
       CREATE TABLE public.external_integration_calls(call_id uuid primary key,account_id uuid,trip_id uuid);
       CREATE TABLE public.flight_activation_scopes(scope_id uuid primary key, expires_at timestamptz,
-        call_cost_nanos numeric,account_day_cost_nanos numeric,dev_day_cost_nanos numeric);
-      INSERT INTO public.flight_activation_scopes VALUES ('${scope}',now()+interval '1 day',10,15,100);
+        call_cost_nanos numeric,account_day_cost_nanos numeric,dev_day_cost_nanos numeric,
+        environment text NOT NULL, workload text NOT NULL,
+        CONSTRAINT flight_activation_scopes_expires_at_check CHECK (isfinite(expires_at)));
+      INSERT INTO public.flight_activation_scopes VALUES ('${scope}',now()+interval '1 day',10,15,100,'DEV','UNIVERSAL_IMPORT_V1');
       CREATE TABLE public.flight_activation_account_grants(scope_id uuid,account_id uuid,revision bigint,
         expires_at timestamptz,revoked boolean,primary key(scope_id,account_id));
       CREATE TABLE public.flight_call_resource_holds(call_id uuid primary key,scope_id uuid,account_id uuid,
@@ -270,6 +273,12 @@ it.skipIf(!fixture)("runs the patched CP15 account selection and hold contract o
     await expect(select(actor, first)).rejects.toThrow("TRIP");
     await db.exec("SET SESSION AUTHORIZATION postgres");
     await apply(pins);
+    await db.exec(standingExpiry);
+    await expect(db.exec("UPDATE public.flight_activation_scopes SET environment='PROD',expires_at='infinity'"))
+      .rejects.toThrow("flight_activation_scopes_expires_at_check");
+    await expect(db.exec("UPDATE public.flight_activation_scopes SET workload='OUT_OF_SCOPE',expires_at='infinity'"))
+      .rejects.toThrow("flight_activation_scopes_expires_at_check");
+    await db.exec("UPDATE public.flight_activation_scopes SET expires_at='infinity'");
     await expect(select(actor, first)).resolves.toEqual({ revision: 0 });
     await expect(select(actor, second)).resolves.toEqual({ revision: 0 });
     await expect(select(actor, foreign)).rejects.toThrow("TRIP");
