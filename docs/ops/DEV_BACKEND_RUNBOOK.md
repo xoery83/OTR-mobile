@@ -164,6 +164,49 @@ data. Take a fresh backup or exercise restoration when the risk or recovery
 needs require it. Reuse the established backup and isolated restore procedure.
 Keep the recovery reference separate and retain original operation receipts.
 
+#### Replacing routines owned by protected database roles
+
+Use the existing linked DEV migration issuer and Writer. Before approving a
+routine replacement, record the exact signatures, owners, definition hashes,
+execution grants, security mode, function configuration and dependencies. Check
+the issuer has effective owner privileges. For a migration that needs an
+existing owner role, also record the exact owner role memberships, grantors and
+effective `USAGE` and `SET` options. Check the target version of PostgreSQL,
+schema CREATE authority and dependent table constraints in isolation.
+
+Where the DEV issuer already has ADMIN OPTION and a matching non-inheritable
+self-granted edge, the reviewed migration may temporarily enable INHERIT on
+that single existing edge. Apply only the named routine replacements and
+restore the same edge to its original options in the same transaction. Guard
+both states against the exact catalog preimages. Preserve the original owners,
+ACLs, execution roles, security mode, search path and all other role edges.
+Do not grant SET, schema CREATE, or any new login or membership to make the
+migration work. Keep application execution separate from its migration issuer.
+
+Pin the forward, eligible inverse and independent catalog reads. Prove a
+failed statement rolls back both DDL and membership options on the same
+PostgreSQL version. Reconcile an uncertain submission read-only against its
+original operation. If the existing issuer cannot open and restore the exact
+edge, use the owning team's authorized database migration path for the named
+routines. Do not substitute a runtime identity or transfer object ownership.
+
+After the transaction, independently verify the original membership and
+privileges and the exact routine postimage. Gate a schema inverse on the
+affected workload's durable history. Once new data or paid audit history
+exists, preserve it and use that workload's existing operational stop or
+repair forward. A separate workload's successful configuration is neither a
+prerequisite for this migration nor a reason to revert its data.
+
+The Flight [owner-edge precheck and opening SQL](../../backend/sql/flight-enrichment-standing/meter-owner-edge-open.sql)
+and [restoration SQL](../../backend/sql/flight-enrichment-standing/meter-owner-edge-close.sql)
+are transaction fragments. Use the existing local PGlite fixture to verify the
+non-superuser issuer and failure rollback before live review.
+
+```sh
+OTR_R22_PGLITE_ENTRY=/absolute/path/to/pglite/dist/index.js \
+  npm test -- backend/src/flightStandingOwnerBridge.sql.test.ts
+```
+
 #### Standard Shared DEV PostgreSQL backup
 
 Use the existing database login for **OTR Development**. Get its connection
