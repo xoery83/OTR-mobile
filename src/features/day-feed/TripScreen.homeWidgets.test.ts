@@ -1792,17 +1792,22 @@ it("opens real P2 through the native detail route with the originating Item", as
   });
 });
 
-it("keeps Day native Back available before and after drag mode", async () => {
+it("keeps the native Day header and gesture configuration stable during a held move", async () => {
   state.routeMode = "day";
   state.pathname = "/trip-day";
   state.mount = true;
   render(true, true, true);
-  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(true);
+  const options = state.setOptions.mock.lastCall?.[0];
+  expect(options.gestureEnabled).toBe(true);
   expect(state.preventRemove).toBeNull();
   state.moveCapture = true;
   state.mount = true;
   render(true, true, true);
-  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(false);
+  expect(state.setOptions.mock.lastCall?.[0]).toMatchObject({
+    headerShown: options.headerShown,
+    gestureEnabled: options.gestureEnabled,
+    fullScreenGestureEnabled: options.fullScreenGestureEnabled,
+  });
   state.moveCapture = false;
   state.mount = true;
   render(true, true, true);
