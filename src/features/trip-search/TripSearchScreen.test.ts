@@ -107,10 +107,6 @@ vi.mock("@/ui/controls", () => ({
   UiText: (p: any) => createElement("span", {}, p.children),
 }));
 vi.mock("@/ui/forms", () => ({
-  UiFormRow: (p: any) => {
-    state.actions.push(p);
-    return createElement("button", {}, p.label);
-  },
   UiChoiceChip: (p: any) => {
     state.actions.push(p);
     return createElement("button", {}, p.label);
@@ -374,6 +370,13 @@ it("restores the pre-navigation position when the native stack resets the covere
   state.list.onScrollToTop();
   state.list.onContentSizeChange();
   expect(state.scroll).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+});
+it("shows the standard search field and recent searches on the empty screen", () => {
+  const html = render();
+  expect(state.input.variant).toBe("search");
+  expect(html).toContain("Recent Searches");
+  expect(html).not.toContain("Browse Categories");
+  expect(state.actions).toEqual([]);
 });
 it("offers Clear only for the current scope and sends that scope to the repository", async () => {
   const global = { query: "Tokyo", tripId: null };
