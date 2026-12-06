@@ -18,6 +18,7 @@ import { ItineraryClockHandoffContext, OpenItineraryClockContext } from "@/featu
 import { HostedPlaceSearchHandoffContext, OpenHostedPlaceSearchContext, type PlaceSearchSheetProps } from "@/features/place-search/hostedPlaceSearch";
 import { FormScanSourceHandoffContext, OpenFormScanSourceContext, type FormScanSourceEntry } from "@/features/day-feed/formScanSourceHandoff";
 import { OpenTransportTypeContext, TransportTypeHandoffContext, type TransportTypeEntry } from "@/features/day-feed/transportTypePickerHandoff";
+import { BookingImportHandoffContext, OpenBookingImportContext } from "@/features/day-feed/bookingImportHandoff";
 import { t } from "@/ui/locale";
 
 export default function QuickAddItineraryEditorRoute() {
@@ -41,6 +42,7 @@ function HostedQuickAddEditor() {
   const calendar = useContext(CalendarRangePickerHandoffContext);
   const clock = useContext(ItineraryClockHandoffContext);
   const place = useContext(HostedPlaceSearchHandoffContext);
+  const bookingImport = useContext(BookingImportHandoffContext);
   const scanSource = useContext(FormScanSourceHandoffContext);
   const transportType = useContext(TransportTypeHandoffContext);
   const { isExitPending, exitPending, requestClose, requestCloseWithAction } = useSheetMotion();
@@ -320,9 +322,21 @@ function HostedQuickAddEditor() {
                 <OpenHostedPlaceSearchContext.Provider value={openPlaceSearch}>
                   <OpenFormScanSourceContext.Provider value={openScanSource}>
                     <OpenTransportTypeContext.Provider value={openTransportType}>
-                      {DetailEditor
-                        ? <DetailEditor {...presentation} />
-                        : <ManualItineraryContent {...entry} {...presentation} hostedFamily={familyAllowed} />}
+                      <OpenBookingImportContext.Provider value={child => {
+                        if (!bookingImport || !canOpenPicker()) return false;
+                        const owner = readManualItinerary(invocation);
+                        const selection = bookingImport.stage(() =>
+                          owner && readManualItinerary(invocation) === owner && canEdit() ? child : null);
+                        if (!selection) return false;
+                        activePicker.current = () => bookingImport.read(selection);
+                        router.push({ pathname: "/import-plans/quick-add-booking-import",
+                          params: { invocation, selection, editorKey: route.key } });
+                        return true;
+                      }}>
+                        {DetailEditor
+                          ? <DetailEditor {...presentation} />
+                          : <ManualItineraryContent {...entry} {...presentation} hostedFamily={familyAllowed} />}
+                      </OpenBookingImportContext.Provider>
                     </OpenTransportTypeContext.Provider>
                   </OpenFormScanSourceContext.Provider>
                 </OpenHostedPlaceSearchContext.Provider>

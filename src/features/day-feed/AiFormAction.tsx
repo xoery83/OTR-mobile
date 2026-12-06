@@ -1,8 +1,10 @@
 import type { FormScanSource } from "./formScanSourceHandoff";
 import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
+import { ItineraryEntryRow } from "./ItineraryEntryRow";
+import { createBookingImportView, OpenBookingImportContext } from "./bookingImportHandoff";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
@@ -139,15 +141,25 @@ function AiFormDraftAction<T extends object>({
   const [checkingStatus, setCheckingStatus] = useState(false);
   const adviceDraft = useRef<T | undefined>(undefined);
   const [expanded, setExpanded] = useState(false);
+  const openHostedBooking = useContext(OpenBookingImportContext);
+  const hostedBooking = Boolean(openHostedBooking);
   const bookingSheet = family !== "P2" && !flight;
   const structured = dedicatedFlightImport || bookingSheet;
   const isVisible = presenting && (!bookingSheet || expanded);
   const visible = useRef(isVisible);
   useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
+  const [booking] = useState(() => ({
+    view: createBookingImportView(),
+    onDismiss() {
+      visible.current = false;
+      Keyboard.dismiss();
+      setExpanded(false);
+    },
+  }));
+  const intakeIsOpen = () => visible.current && (!hostedBooking || !bookingSheet || booking.view.isActive());
   const closeBooking = () => {
-    visible.current = false;
-    Keyboard.dismiss();
-    setExpanded(false);
+    if (hostedBooking) booking.view.dismiss();
+    else booking.onDismiss();
   };
   const finishBooking = () => {
     setAdvice(undefined);
@@ -218,11 +230,11 @@ function AiFormDraftAction<T extends object>({
       additional?.(response.objects.filter((_, i) => i !== index).map(suggest));
     }
     setUsed(true);
-    onAdviceUsed?.(visible.current && plan.conflicts.length === 0);
+    onAdviceUsed?.(intakeIsOpen() && plan.conflicts.length === 0);
     const after = fields();
     if (after && plan.conflicts.length)
       setPending({ fields: after, patch: plan.replacement, conflicts: plan.conflicts });
-    else if (bookingSheet && visible.current && filled !== snapshot && Object.keys(plan.blank).length)
+    else if (bookingSheet && intakeIsOpen() && filled !== snapshot && Object.keys(plan.blank).length)
       finishBooking();
   };
   const analyze = async () => {
@@ -301,7 +313,7 @@ function AiFormDraftAction<T extends object>({
         return;
       }
       if (
-        (!structured || visible.current) &&
+        (!structured || intakeIsOpen()) &&
         (response.objects.length === 1 ||
           (!flight && binding.mode === "CREATE" && additional && response.objects.length > 1))
       )
@@ -333,10 +345,10 @@ function AiFormDraftAction<T extends object>({
     setActivity("PASTE");
     try {
       const value = await Clipboard.getString();
-      if (current() && visible.current && value.trim())
+      if (current() && intakeIsOpen() && value.trim())
         editInput(() => setText(value.slice(0, 32768)));
     } catch {
-      if (current() && visible.current) setFailure(422);
+      if (current() && intakeIsOpen()) setFailure(422);
     } finally {
       if (current()) setActivity(undefined);
     }
@@ -347,7 +359,7 @@ function AiFormDraftAction<T extends object>({
     try {
       const { pickAiFormOriginal } = await import("@/native/aiFormMaterial");
       const file = structured
-        ? await pickAiFormOriginal(source, () => current() && visible.current)
+        ? await pickAiFormOriginal(source, () => current() && intakeIsOpen())
         : await pickAiFormOriginal();
       if (file && current())
         editInput(() => {
@@ -366,7 +378,7 @@ function AiFormDraftAction<T extends object>({
     setActivity("PREVIEW");
     try {
       const { previewAiFormOriginal } = await import("@/native/aiFormMaterial");
-      await previewAiFormOriginal(original, () => current() && visible.current);
+      await previewAiFormOriginal(original, () => current() && intakeIsOpen());
     } catch {
       if (current()) setFailure(404);
     } finally {
@@ -383,15 +395,15 @@ function AiFormDraftAction<T extends object>({
       trigger: "USER_CLICK",
       ...flight,
     }).success;
-  if (!flight && !expanded && !structured)
-    return (
+  const inlineClosed = !flight && !expanded && !structured;
+  const inlineTrigger = inlineClosed ? (
       <UiButton
         label={t("aiForm.open")}
         variant="secondary"
         disabled={disabled}
         onPress={() => setExpanded(true)}
       />
-    );
+    ) : null;
   const undoAction = undo ? (
     <UiButton
       label={t("aiForm.undo")}
@@ -636,14 +648,21 @@ function AiFormDraftAction<T extends object>({
       )}
     </View>
   );
-  if (!bookingSheet) return content;
+  useLayoutEffect(() => {
+    if (bookingSheet && isVisible && hostedBooking) booking.view.publish(content);
+  });
+  useLayoutEffect(() => () => booking.view.publish(null), [booking]);
+
+  if (!bookingSheet) return inlineTrigger ?? content;
   return (
     <>
-      <UiButton
-        label={t("aiForm.open")}
-        variant="secondary"
+      <ItineraryEntryRow
+        label={t("aiForm.importBooking")}
+        hint={t("manualFlight.importHint")}
+        icon="doc.text.viewfinder"
         disabled={disabled}
         onPress={() => {
+          if (openHostedBooking && !openHostedBooking(booking)) return;
           Keyboard.dismiss();
           setExpanded(true);
         }}
@@ -652,9 +671,10 @@ function AiFormDraftAction<T extends object>({
       {!expanded && failure === 409 && !advice && (
         <UiText accessibilityRole="alert">{t("aiForm.stale")}</UiText>
       )}
-      {isVisible && (
+      {isVisible && !hostedBooking && (
         <SheetActionOverlay
           title={t("aiForm.importBooking")}
+          editor
           closeOnLeft
           busy={false}
           onClose={closeBooking}

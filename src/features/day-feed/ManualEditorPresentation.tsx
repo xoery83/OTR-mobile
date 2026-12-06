@@ -7,6 +7,7 @@ import { OpenCalendarRangePickerContext } from "./calendarRangePickerHandoff";
 import { OpenItineraryClockContext } from "./itineraryClockPicker";
 import { OpenHostedPlaceSearchContext } from "@/features/place-search/hostedPlaceSearch";
 import { OpenFormScanSourceContext } from "./formScanSourceHandoff";
+import { OpenBookingImportContext } from "./bookingImportHandoff";
 import { OpenTransportTypeContext } from "./transportTypePickerHandoff";
 
 // The type chooser expands its existing native sheet; existing direct editor callers keep theirs.
@@ -44,7 +45,9 @@ export function ManualEditorPresentation({
                 <OpenHostedPlaceSearchContext.Provider value={null}>
                   <OpenFormScanSourceContext.Provider value={null}>
                     <OpenTransportTypeContext.Provider value={null}>
-                      {children}
+                      <OpenBookingImportContext.Provider value={null}>
+                        {children}
+                      </OpenBookingImportContext.Provider>
                     </OpenTransportTypeContext.Provider>
                   </OpenFormScanSourceContext.Provider>
                 </OpenHostedPlaceSearchContext.Provider>
