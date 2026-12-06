@@ -229,6 +229,7 @@ it("keeps a Guest invite's Auth form in the Account page and returns to the invi
   await loadFocused();
   const signIn = render().find(node => node.type === "OtpSignIn");
   expect(signIn).toBeDefined();
+  expect(render().some(node => node.props.label === "account.addLogin")).toBe(false);
   expect(state.stageSignIn).not.toHaveBeenCalled();
   expect(state.push).not.toHaveBeenCalled();
   signIn.props.onCancel();

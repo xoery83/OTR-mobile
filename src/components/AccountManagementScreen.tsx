@@ -376,7 +376,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
         ) : null}
 
         <View style={styles.actions}>
-          <ActionRow
+          {!(joinInvitation && showLogin && !adoption && !adoptionCheckFailed) ? <ActionRow
             icon="person.badge.plus"
             label={t("account.addLogin")}
             onPress={() => {
@@ -384,7 +384,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
               if (useHostedSignIn && !devSelector) openHostedSignIn();
               else setShowLogin((visible) => !visible);
             }}
-          />
+          /> : null}
           {active ? (
             <ActionRow
               destructive
