@@ -65,6 +65,17 @@ On signed QA909, the physical iPhone Owner used Day Quick Add in the authorized 
 - An independent Shared DEV read verified both items were `GROUP` with `WHOLE_GROUP` participation at revision 1. P5 `f60ef716-9000-4f53-89f5-a4f950dde5db` had sole APPLIED Create receipt `78295347-2306-4928-9657-9f3de5112a2b`. P6 `c2571810-2fc4-442a-b6e4-b8a1c56fd775` had sole APPLIED Create receipt `28c6bf93-5723-4ba3-b14b-2bad31349d5d`.
 - This adds normal Owner creation and linked Traveler readback for the two shared families. The manual Edit and Cancel cases below retain their specific evidence. Original P3 operation `48809933-de87-49a7-bfec-839f27638eed` still had zero receipts at 19:04 NZDT on 6 December. TestFlight remains NO GO.
 
+## BETA-04 compact transport surface
+
+On the iPhone QA simulator, the existing synthetic QA819 P5 Train had an
+opaque gray rectangle in compact Day Feed before the fix. Signed QA911
+from product commit `8f37dd37` cold-opened the same Train in place. Its
+compact row inherited the surrounding day surface, matching adjacent
+rows. Independent source review confirmed that Focus keeps its
+separate surface and Immersive keeps its existing layout. This is
+simulator visual evidence. The physical QA909 matrix remains scoped
+to its signed build.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.
