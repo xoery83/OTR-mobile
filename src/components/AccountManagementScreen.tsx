@@ -65,6 +65,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const params = useLocalSearchParams<{ mode?: string; returnTo?: string }>();
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
+  const joinInvitation = params.mode === "join-invitation" && returnTo === "/trip-invitations/link?pending=account";
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
@@ -106,7 +107,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
     const next = await readAccountView();
     if (signal?.aborted || generation !== getAccountGeneration()) return;
     setAccountView({ ...next, generation });
-    if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
+    if (authBoundary || joinInvitation) setShowLogin(!next.accounts.some((account) => account.active));
   };
 
   useFocusEffect(useCallback(() => {
@@ -125,7 +126,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
       .then(async (next) => {
         if (!current()) return;
         setAccountView({ ...next, generation: loadGeneration });
-        if (authBoundary) setShowLogin(!next.accounts.some((account) => account.active));
+        if (authBoundary || joinInvitation) setShowLogin(!next.accounts.some((account) => account.active));
         if (process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev") {
           try {
             const pending = await readPendingGuestAdoption(signal);
@@ -145,7 +146,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
         }
       });
     return () => { active = false; };
-  }, [authBoundary, getScreenScope, loadGeneration, loadAttempt, setAdoption,
+  }, [authBoundary, joinInvitation, getScreenScope, loadGeneration, loadAttempt, setAdoption,
     setAdoptionCheckFailed, setBusy, setError, setLoadedGeneration, setLoading, setShowLogin]));
 
   useEffect(() => {
@@ -300,11 +301,11 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const openSignInAtBoundary = useEffectEvent(openHostedSignIn);
 
   useEffect(() => {
-    if (!hostedSignInEnabled || !authBoundary || devSelector || loadingAccount || error ||
+    if (!hostedSignInEnabled || !(authBoundary || joinInvitation) || devSelector || loadingAccount || error ||
         loadAttempt > 0 || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
+  }, [authBoundary, joinInvitation, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
 
   const current = accountView?.generation === accountGeneration ? accountView : null;
   const accounts = current?.accounts ?? [];

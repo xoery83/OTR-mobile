@@ -12,7 +12,11 @@ People/Joined counts. Missing fields are omitted. The card does not resolve
 media or item data through private or account-level APIs. The holder of the
 current general invitation must prove the exact token before any field appears.
 Revoked, expired, exhausted, removed and unrelated invites cannot return a
-summary. Anonymous preview has no membership identity.
+summary. Anonymous preview has no membership identity. Native Join Trip uses the same
+status and summary contract through the existing request-scoped secure intake.
+Only the fixed invitation origin receives the credential. A transport failure
+leaves the original intent available, including any receipt recovery. The
+preview is transient and provides no additional Trip or Person access.
 
 Preview validates the current owning invitation and issuer, receipt, token and
 lifetime without calling the mutating Claim-origin binding. The browser never

@@ -7,6 +7,8 @@ import { assertAccountRequestContext, withAccountApplyGate, type AccountRequestC
 import { claimOriginVerificationInputSchema, claimOriginVerificationSchema } from "@/data/api/claimOriginContracts";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
+import type { InvitationPreviewResult } from "@/data/api/tripInvitationPreviewTransport";
+
 const reference = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, requestId: coreUuid });
 const source = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, purpose: z.literal("PERSON_CLAIM"), token: z.string().min(1) });
 const retained = source.extend({
@@ -24,6 +26,7 @@ export function createGeneralClaimIntake(
   storage: Pick<SecureSessionStorage, "getItem" | "setItem" | "deleteItem">,
   account: () => Promise<string>,
   verifyOrigin: (context: AccountRequestContext, input: z.infer<typeof claimOriginVerificationInputSchema>) => Promise<z.infer<typeof claimOriginVerificationSchema>>,
+  readPreview?: (input: z.infer<typeof source>, signal: AbortSignal) => Promise<InvitationPreviewResult>,
 ) {
   async function read() {
     try {
@@ -66,6 +69,19 @@ export function createGeneralClaimIntake(
         catch { return null; }
         return { reference: ref(saved), requiresAccountConfirmation: false };
       });
+    },
+    async preview(requestId: string, signal: AbortSignal): Promise<InvitationPreviewResult> {
+      const continuation = await this.continuationReference();
+      if (!readPreview || signal.aborted || continuation?.reference.requestId !== requestId)
+        return { status: "TEMPORARY" };
+      const generation = getAccountGeneration();
+      const saved = await read();
+      if (!saved || saved.requestId !== requestId || signal.aborted || generation !== getAccountGeneration())
+        return { status: "TEMPORARY" };
+      const result = await readPreview(source.parse({ tripId: saved.tripId, inviteId: saved.inviteId, purpose: saved.purpose, token: saved.token }), signal);
+      const current = await this.continuationReference();
+      return !signal.aborted && generation === getAccountGeneration() && current?.reference.requestId === requestId
+        ? result : { status: "TEMPORARY" };
     },
     capture(input: z.infer<typeof source>, admit?: () => boolean) {
       const generation = getAccountGeneration();

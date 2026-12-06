@@ -17,9 +17,10 @@ const terminalInvitationMessage = {
 } as const;
 type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 // Auth owns the original intent, receipt and lifecycle; opening this view never submits.
-export function PendingClaimSubmissionScreen({ controller, onReviewRequest }: {
+export function PendingClaimSubmissionScreen({ controller, onReviewRequest, onMyTrips }: {
   controller: Controller;
   onReviewRequest?(requestId: string): void;
+  onMyTrips?(): void;
 }) {
   useUiLocale();
   const state = useSyncExternalStore(
@@ -53,6 +54,11 @@ export function PendingClaimSubmissionScreen({ controller, onReviewRequest }: {
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
       <UiSection>
+        {state.phase === "RECORDED" ? <UiText accessibilityRole="header">{t("people.joinTrip.pendingTitle")}</UiText> : null}
+        {state.phase === "CHOOSE_PERSON" ? <UiText accessibilityRole="header">{t("people.joinTrip.confirmTitle")}</UiText> : null}
+        {state.phase === "RECORDED" && (state.generalPersons?.tripName || state.invitation?.tripName) ? (
+          <UiText>{state.generalPersons?.tripName ?? state.invitation?.tripName}</UiText>
+        ) : null}
         <UiText accessibilityLiveRegion="polite">
           {t(
             state.phase === "CHOOSE_PERSON"
@@ -70,7 +76,7 @@ export function PendingClaimSubmissionScreen({ controller, onReviewRequest }: {
                       : "people.claimResolution.unavailable",
           )}
         </UiText>
-        {state.invitation ? (
+        {state.invitation && state.phase !== "RECORDED" && state.phase !== "EXPIRED" && state.phase !== "REVOKED" ? (
           <>
             <UiText>{state.invitation.tripName}</UiText>
             <UiText>{state.invitation.personName}</UiText>
@@ -105,8 +111,11 @@ export function PendingClaimSubmissionScreen({ controller, onReviewRequest }: {
             }}
           />
         ) : null}
+        {state.phase === "RECORDED" && onMyTrips ? (
+          <UiButton label={t("people.joinTrip.myTrips")} onPress={() => { if (current()) onMyTrips(); }} />
+        ) : null}
         {state.phase === "RECORDED" && state.requestId && onReviewRequest ? (
-          <UiButton label={t("people.pendingClaim.viewRequest")} variant="secondary" onPress={() => {
+          <UiButton label={t("people.pendingClaim.viewRequest")} variant={onMyTrips ? "text" : "secondary"} onPress={() => {
             if (current() && state.requestId) onReviewRequest(state.requestId);
           }} />
         ) : null}

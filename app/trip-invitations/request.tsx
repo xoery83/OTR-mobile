@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { View, StyleSheet } from "react-native";
+import { useSheetMotion } from "@/components/SheetHost";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import {
@@ -26,6 +27,7 @@ type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 export default function PendingClaimRoute() {
   useUiLocale();
   const navigation = useNavigation();
+  const { requestCloseWithAction } = useSheetMotion();
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; inviteId?: string; generalRequestId?: string }>();
   const generation = useSyncExternalStore(
@@ -89,10 +91,15 @@ export default function PendingClaimRoute() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <SheetRoutePanel title={t("people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+      <SheetRoutePanel title={t("people.joinTrip.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll compact>
         <View style={styles.screen}>
         {entry?.key === key ? (
-          <PendingClaimSubmissionScreen controller={entry.controller} onReviewRequest={recordedRequestId => {
+          <PendingClaimSubmissionScreen controller={entry.controller} onMyTrips={() => {
+            if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
+            requestCloseWithAction(() => {
+              if (generation === getAccountGeneration()) router.dismissTo("/");
+            });
+          }} onReviewRequest={recordedRequestId => {
             if (tripId && navigation.isFocused() && generation === getAccountGeneration())
               router.replace({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: recordedRequestId } });
           }} />

@@ -4,22 +4,9 @@ import { createRequestBoundary, readBoundedJson } from "../../src/data/api/reque
 import { readDevTripInvitationUrl } from "../../src/domain/trip/tripInvitationLink";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
 
-export const tripInvitationPreviewPath = "/trip-invitations/preview";
-export const tripInvitationPreviewLimit = 4608;
+import { tripInvitationPreviewPath, tripInvitationPreviewLimit, tripInvitationPreviewSchema } from "../../src/domain/trip/tripInvitationPreview";
+export { tripInvitationPreviewPath, tripInvitationPreviewLimit } from "../../src/domain/trip/tripInvitationPreview";
 
-const preview = z.discriminatedUnion("status", [
-  z.strictObject({
-    status: z.literal("VALID"),
-    issuerName: z.string().max(150).optional(),
-    tripName: z.string().max(256).optional(),
-    destination: z.string().max(256).optional(),
-    startDate: z.iso.date().optional(),
-    endDate: z.iso.date().optional(),
-    people: z.number().int().nonnegative().max(10_000).optional(),
-    joined: z.number().int().nonnegative().max(10_000).optional(),
-  }),
-  z.strictObject({ status: z.literal("EXPIRED") }),
-]);
 type Invitation = Readonly<{ tripId: string; inviteId: string; token: string }>;
 export type TripInvitationPreviewReader = (invite: Invitation, signal: AbortSignal) => Promise<unknown>;
 
@@ -75,7 +62,7 @@ export function createTripInvitationPreviewHandler(reader?: TripInvitationPrevie
       active += 1;
       acquired = true;
       const raw = await reader({ tripId: source.tripId, inviteId: source.inviteId, token: source.token }, boundary.signal);
-      const result = preview.nullable().safeParse(raw);
+      const result = tripInvitationPreviewSchema.nullable().safeParse(raw);
       if (!result.success || boundary.signal.aborted) return response(503, { status: "TEMPORARY" });
       if (!result.data) return response(404, { status: "UNAVAILABLE" });
       return response(200, result.data);
