@@ -10,6 +10,7 @@ type WidgetAction = {
   label: string;
   icon: ComponentProps<typeof AppIcon>["name"];
   press(): void;
+  disabled?: boolean;
 };
 
 export function TripHomeWidgetActions({ actions }: { actions: readonly WidgetAction[] }) {
@@ -20,13 +21,14 @@ export function TripHomeWidgetActions({ actions }: { actions: readonly WidgetAct
 
   return (
     <View style={[styles.actions, paired && styles.paired]}>
-      {actions.map(({ key, label, icon, press }, index) => (
+      {actions.map(({ key, label, icon, press, disabled }, index) => (
         <View key={key} style={paired ? styles.column : undefined}>
           <UiButton
             size="compact"
             variant={index === 0 ? "primary" : "outline"}
             label={label}
             icon={<AppIcon name={icon} size={14} color={index === 0 ? colors.onAccent : colors.accent} />}
+            disabled={disabled}
             onPress={press}
           />
         </View>

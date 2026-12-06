@@ -972,8 +972,7 @@ function TripContent({
           params: { tripId: requested, date, zone: context.zone ?? "", viewMode: context.viewMode, view: "day" },
         });
       }
-    : reviewZone
-    ? async ({
+    : async ({
         scope,
         epoch,
         candidateDays,
@@ -984,7 +983,10 @@ function TripContent({
         const ticket = request.current;
         const resolved = await (
           await readTripJourneySnapshot()
-        ).resolveDayContext(requested, epoch, date, reviewZone);
+        ).resolveDayContext(requested, epoch, date, reviewZone || {
+          zone: null,
+          viewMode: "FLOATING",
+        });
         if (
           !resolved ||
           ticket !== request.current ||
@@ -993,16 +995,22 @@ function TripContent({
           generation !== getAccountGeneration()
         )
           throw new Error("HOME_HEADER_UNAVAILABLE");
+        const context = viewContext(resolved.date, resolved);
         enterHeader(
-          { tripId: requested, date: resolved.date, zone: resolved.zone, generation },
+          { tripId: requested, ...context, generation },
           "FIRST_VALID_PAST_DAY_HEADER",
         );
         router.push({
           pathname: "/trip-day",
-          params: { tripId: requested, date: resolved.date, zone: resolved.zone, view: "day" },
+          params: {
+            tripId: requested,
+            date: context.date,
+            zone: context.zone ?? "",
+            view: "day",
+            ...(context.viewMode === "FLOATING" ? { viewMode: context.viewMode } : {}),
+          },
         });
-      }
-    : undefined;
+      };
   const openAcceptedPlan = async (
     itemId: string,
     expectedRevision: number,

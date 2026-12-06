@@ -243,12 +243,23 @@ function TripHomeMembersContent({
       ) : (
         <>
           <View style={styles.summary}>
-            <View style={styles.avatars}>{avatars.slice(0, 5).map(person => (
-              <PersonAvatar key={person.personId} name={name(person)} connected={!guest && person.connection === "CONNECTED" && !person.localState} />
-            ))}
-            {avatars.length > 5 ? <PersonAvatar name={t("tripHome.members.moreAvatars", {
-              count: formatUiNumber(avatars.length - 5),
-            })} literal /> : null}</View>
+            <View style={styles.avatars}>
+              {avatars.slice(0, 5).map((person, index) => (
+                <PersonAvatar
+                  key={person.personId}
+                  name={name(person)}
+                  connected={!guest && person.connection === "CONNECTED" && !person.localState}
+                  stack={index === 0 ? "first" : "overlap"}
+                />
+              ))}
+              {avatars.length > 5 ? (
+                <PersonAvatar
+                  name={t("tripHome.members.moreAvatars", { count: formatUiNumber(avatars.length - 5) })}
+                  stack="overlap"
+                  literal
+                />
+              ) : null}
+            </View>
             <UiText style={styles.name}>{t(people.length === 1 ? "tripHome.members.people.one" : "tripHome.members.people.many", {
               count: formatUiNumber(people.length),
             })}</UiText>
@@ -293,6 +304,6 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
     borderRadius: visual.radius.control, alignItems: "flex-start" },
   name: { ...visual.type.row, color: colors.textPrimary },
   summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: visual.space.heading },
-  avatars: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading, flexShrink: 1 },
+  avatars: { flexDirection: "row", alignItems: "center" },
   person: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
 });

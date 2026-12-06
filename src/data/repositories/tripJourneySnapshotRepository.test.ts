@@ -157,6 +157,11 @@ it("normal reader requires installed certificates, counts whole Trip, and rechec
     expect(day?.date).toBe("2027-01-27");
     expect(day?.projection.version).toBe(2);
     expect(day?.projection.query("2027-01-27", "UTC").coreRows).toHaveLength(1);
+    const floating = { zone: null, viewMode: "FLOATING" } as const;
+    const floatingDay = await reader.resolveDayContext(tripId, epoch, "2027-01-27", floating);
+    expect(floatingDay).toMatchObject(floating);
+    expect(floatingDay?.projection.query("2027-01-27", floating).coreRows).toHaveLength(1);
+    expect(await reader.resolveDayContext(tripId, randomUUID(), "2027-01-27", floating)).toBeNull();
     expect(
       await reader.resolveDayContext(tripId, randomUUID(), "2027-01-27", "UTC"),
     ).toBeNull();

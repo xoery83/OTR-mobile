@@ -33,6 +33,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   View: "View",
+  useWindowDimensions: () => ({ fontScale: 1 }),
   Pressable: "Pressable",
   AppState: { addEventListener: (_name: string, cb: (state: string) => void) => {
     state.appState = cb;

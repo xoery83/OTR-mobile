@@ -15,7 +15,7 @@ import {
   journeySnapshotDayCandidates,
   type SnapshotTripFacts,
 } from "@/domain/trip/journeySnapshot";
-import { localCalendarDate, validateCalendarDate } from "@/domain/trip/dayReadModel";
+import { dayViewContext, validateCalendarDate, type DayViewContext } from "@/domain/trip/dayReadModel";
 import { projectCoreP6Feed } from "@/domain/trip/tripCoreV2P6DayFeed";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import type { LocalManualRead } from "./tripLocalManualReadRepository";
@@ -93,12 +93,10 @@ export function createTripJourneySnapshotReader(
       tripId: string,
       expectedEpoch: string | null,
       date: string,
-      zone: string,
+      context: string | DayViewContext,
     ) {
       validateCalendarDate(date);
-      if (!zone.trim() || zone !== zone.trim() || /^[+-]/.test(zone))
-        throw new Error("DAY_ZONE_INVALID");
-      localCalendarDate("2000-01-01T00:00:00Z", zone);
+      const day = dayViewContext(context);
       const result = await current(tripId);
       if (
         !result?.snapshot ||
@@ -113,7 +111,7 @@ export function createTripJourneySnapshotReader(
         coreDayProjectionContext(result.snapshot, result.context.generation),
         result.snapshot.participatingPersonIds,
       );
-      projection.query(date, zone);
+      projection.query(date, day);
       return {
         scope: result.context,
         epoch: c?.epoch ?? null,
@@ -126,7 +124,7 @@ export function createTripJourneySnapshotReader(
           ]),
         ),
         date,
-        zone,
+        ...day,
       };
     },
     async resolveItem(tripId: string, itemId: string, expectedEpoch: string | null) {

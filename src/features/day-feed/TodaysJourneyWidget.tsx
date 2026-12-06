@@ -13,6 +13,7 @@ import {
   type createTripTodaysJourneyReader,
 } from "@/data/repositories/tripTodaysJourneyRepository";
 import { readDiagnosticsDebugMode } from "@/data/repositories/defaultLedgerReportingRepository";
+import { TripHomeWidgetActions } from "@/features/trip/TripHomeWidgetActions";
 import { UiButton, UiText as Text } from "@/ui/controls";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -534,28 +535,20 @@ export function TodaysJourneyWidget({
           ) : null}
           {(today.empty && (onAddPlan || onImport)) ||
           (today.primary && !today.later.length && !today.earlierCount && onAddPlan) ? (
-            <View style={styles.actions}>
-              {onAddPlan ? (
-                <View style={styles.copy}>
-                  <UiButton
-                    label={t("tripHome.today.add")}
-                    variant={today.empty ? "primary" : "text"}
-                    size="compact"
-                    onPress={() => onAddPlan(today.date)}
-                  />
-                </View>
-              ) : null}
-              {today.empty && onImport ? (
-                <View style={styles.copy}>
-                  <UiButton
-                    label={t("tripHome.today.import")}
-                    variant={onAddPlan ? "outline" : "primary"}
-                    size="compact"
-                    onPress={onImport}
-                  />
-                </View>
-              ) : null}
-            </View>
+            <TripHomeWidgetActions actions={[
+              ...(onAddPlan ? [{
+                key: "add",
+                label: t("tripHome.today.add"),
+                icon: "plus" as const,
+                press: () => onAddPlan(today.date),
+              }] : []),
+              ...(today.empty && onImport ? [{
+                key: "import",
+                label: t("tripHome.today.import"),
+                icon: "tray.and.arrow.down" as const,
+                press: onImport,
+              }] : []),
+            ]} />
           ) : null}
         </>
       ) : loadedKey !== readKey || status === "LOADING" ? (
@@ -700,7 +693,6 @@ const createStyles = (colors: UiColors) =>
     meta: { ...visual.type.meta, color: colors.textSecondary },
     accent: { ...visual.type.meta, color: colors.accent, flexShrink: 1 },
     airport: { ...visual.type.section, color: colors.textPrimary },
-    actions: { flexDirection: "row", gap: visual.space.heading },
     calendar: {
       minWidth: 44,
       padding: visual.space.heading,
