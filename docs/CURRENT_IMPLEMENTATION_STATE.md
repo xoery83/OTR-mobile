@@ -1,3 +1,7 @@
+## Day Feed time move · 7 December 2026 NZDT
+
+- **QA925 P1 time move.** The Day viewport retains the native held pan when a row is recycled. A normal simulator long press and drag changed a synthetic P1 from 20:00 to 20:30 on December 6 through the existing confirmation. A separate canceled move left the original time in place. Cold Day showed 20:30. Sydney independently matched original APPLIED receipt `00e89c31-a21d-4c3d-ac60-fe989d4fca07` and stored 20:30 at revision 2. Focused suite 197 passed. Physical drag and the wider BETA-04 device matrix remain open.
+
 ## Form Assist materials · 7 December 2026 NZDT
 
 - **Shared DEV photo and PDF.** Main `f7bf9c6e` Capture is live on Sydney Writer `bd89a3c41b2a`. Ordinary QA919 saved a Stay from a real photo extraction and a Rental from selectable PDF. Both have independently verified original APPLIED receipts and cold Day readback. The PDF pickup location required manual input. [Evidence and remaining checks](beta/SHARED_DEV_AI_ENABLEMENT.md#booking-image-and-pdf-acceptance--7-december-2026-nzdt).
