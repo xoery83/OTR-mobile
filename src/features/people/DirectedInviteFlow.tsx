@@ -20,7 +20,7 @@ import { visual } from "@/ui/visual";
 
 type Controller = ReturnType<typeof createDirectedInviteController>;
 // The authorized recipient Reader, not the route or roster label, qualifies each invitation.
-export function DirectedInviteFlow(params: { tripId?: string; personId?: string }) {
+export function DirectedInviteFlow(params: { tripId?: string; personId?: string; onShareTripLink?(): void }) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
     getAccountGeneration,
@@ -69,6 +69,7 @@ export function DirectedInviteFlow(params: { tripId?: string; personId?: string 
       {entry?.key === key ? (
         <DirectedInviteScreen
           controller={entry.controller}
+          onShareTripLink={params.onShareTripLink}
           copy={{
             unnamed: t("people.directedInvite.unnamed"),
             send: t("people.directedInvite.send"),

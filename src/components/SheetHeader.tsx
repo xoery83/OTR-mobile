@@ -22,6 +22,7 @@ export function SheetHeader({
   onRight,
   rightDisabled = false,
   wrapActions = false,
+  closeOnLeft = false,
   safeTop = true,
   surface = "surface",
 }: {
@@ -35,6 +36,7 @@ export function SheetHeader({
   onRight?: () => void;
   rightDisabled?: boolean;
   wrapActions?: boolean;
+  closeOnLeft?: boolean;
   safeTop?: boolean;
   surface?: "surface" | "background";
 }) {
@@ -46,7 +48,13 @@ export function SheetHeader({
   const lightweight = category === "action" || category === "composer";
   const standard = category !== "legacy";
   const hasTitleContent = lightweight && titleContent != null;
-  const left = lightweight ? null : (
+  const close = lightweight ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")}
+      accessibilityState={{ disabled: leftDisabled }} disabled={leftDisabled} onPress={onLeft} style={styles.close}>
+      <AppIcon name="xmark" size={20} color={styles.closeIcon.color} />
+    </Pressable>
+  ) : null;
+  const left = lightweight ? (closeOnLeft ? close : null) : (
     <Action
       disabled={leftDisabled}
       label={leftLabel ?? t(standard ? "common.cancel" : "common.close")}
@@ -55,18 +63,7 @@ export function SheetHeader({
       wrap={wrapActions}
     />
   );
-  const right = lightweight ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("common.close")}
-      accessibilityState={{ disabled: leftDisabled }}
-      disabled={leftDisabled}
-      onPress={onLeft}
-      style={styles.close}
-    >
-      <AppIcon name="xmark" size={20} color={styles.closeIcon.color} />
-    </Pressable>
-  ) : onRight ? (
+  const right = lightweight ? (closeOnLeft ? null : close) : onRight ? (
     <Action disabled={rightDisabled} label={rightLabel} onPress={onRight} wrap={wrapActions} />
   ) : null;
   // Accessibility exception: large text keeps two title lines above the actions.
@@ -109,8 +106,9 @@ export function SheetHeader({
         >
           {hasTitleContent ? (
             <>
+              {closeOnLeft ? left : null}
               <View style={[styles.customTitle, largeText && styles.largeCustomTitle]}>{titleContent}</View>
-              {largeText ? <View style={[styles.actions, styles.closeActions]}>{right}</View> : right}
+              {right && (largeText ? <View style={[styles.actions, styles.closeActions]}>{right}</View> : right)}
             </>
           ) : largeText ? (
             <>

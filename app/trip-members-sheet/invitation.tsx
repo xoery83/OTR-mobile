@@ -27,6 +27,7 @@ type Controller = ReturnType<typeof createGeneralTripInvitationController>;
 export default function TripInvitationLinkRoute() {
   useUiLocale();
   const { invocation, rosterKey, shortcut } = useLocalSearchParams<{ invocation?: string; rosterKey?: string; shortcut?: string }>();
+  const colors = useUiTheme();
   const navigation = useNavigation();
   const { key } = useRoute();
   const { isExitPending, requestClose } = useSheetMotion();
@@ -69,7 +70,8 @@ export default function TripInvitationLinkRoute() {
   const returnsToPeople = hasRosterPredecessor() && !(entry?.initialSection === "invitation" && shortcut === "1");
   return (
     <SheetRoutePanel title={t("people.tripLink.sheetTitle")}
-      leadingIcon="close" onBack={returnsToPeople ? () => { router.back(); } : requestClose}>
+      leadingIcon="close" bodyStyle={{ backgroundColor: colors.surface }} preferNativeScroll
+      onBack={returnsToPeople ? () => { router.back(); } : requestClose}>
       {tripId && loaded?.tripId === tripId && loaded.invocation === invocation ? (
         <InvitationLinkContent controller={loaded.controller} isCurrent={current} canManage={() => current() && !!read()?.onInvitePerson} />
       ) : (

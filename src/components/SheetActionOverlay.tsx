@@ -11,6 +11,7 @@ type Props = {
   titleContent?: ReactNode;
   children: ReactNode;
   busy: boolean;
+  closeOnLeft?: boolean;
   onClose(): void;
   action?: { label: string; onPress(): void; disabled: boolean };
 };
@@ -45,14 +46,14 @@ export function SheetActionOverlay({
   );
 }
 
-function ActionPanel({ title, titleContent, action, busy, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
+function ActionPanel({ title, titleContent, action, busy, closeOnLeft, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
   onHeaderHeight?(height: number): void;
   onBodyHeight?(height: number): void;
 }) {
   const { requestClose } = useSheetMotion();
   const header = (
     <SheetHeader category={action ? "form" : onHeaderHeight ? "action" : "picker"}
-      title={title} titleContent={titleContent} safeTop={false} onLeft={requestClose} leftDisabled={busy}
+      title={title} titleContent={titleContent} closeOnLeft={closeOnLeft} safeTop={false} onLeft={requestClose} leftDisabled={busy}
       rightLabel={action?.label} rightDisabled={action?.disabled} onRight={action?.onPress} />
   );
   return (

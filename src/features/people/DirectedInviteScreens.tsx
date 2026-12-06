@@ -39,8 +39,10 @@ function useControllerLifetime(controller: { load(): Promise<void>; dispose(): v
 export function DirectedInviteScreen({
   controller,
   copy,
+  onShareTripLink,
 }: {
   controller: ReturnType<typeof createDirectedInviteController>;
+  onShareTripLink?(): void;
   copy: DirectedInviteCopy & StatusCopy;
 }) {
   const styles = useThemedStyles(createStyles);
@@ -65,6 +67,7 @@ export function DirectedInviteScreen({
           selectedAccountId={state.selectedAccountId}
           state={state.phase}
           copy={copy}
+          onShareTripLink={onShareTripLink}
           onSelect={(id) => {
             void controller.select(id);
           }}
