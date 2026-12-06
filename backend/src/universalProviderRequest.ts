@@ -1,10 +1,10 @@
-import { imageDimensions } from "../frozen-workbench/scripts/import-workbench/llm-first";
 import { createHash } from "node:crypto";
 import type { UniversalProvider } from "./universalImport";
 import { COMPACT_PROMPT_VERSION } from "../frozen-workbench/scripts/import-workbench/real-llm-compact";
 import { universalInstruction, universalAdvisoryInstruction } from "./universalPrompt";
 import {
   allowedPaths,
+  imageDimensions,
   subtypes,
 } from "../frozen-workbench/scripts/import-workbench/llm-first";
 
