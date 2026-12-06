@@ -26,17 +26,24 @@ export function PersonStatus({ person }: { person: PersonPresentation }) {
   return value ? <UiText style={styles.meta}>{value}</UiText> : null;
 }
 
-export function PersonAvatar({ name, connected, hidden, literal }: {
+export function PersonAvatar({ name, connected, hidden, literal, stack }: {
   name: string;
   connected?: boolean;
   hidden?: boolean;
   literal?: boolean;
+  stack?: "first" | "overlap";
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const initial = literal ? name : Array.from(name.trim())[0]?.toLocaleUpperCase();
   return (
-    <View style={[styles.avatar, connected && styles.connectedAvatar]}
+    <View style={[
+      styles.avatar,
+      connected && styles.connectedAvatar,
+      stack && styles.stackedAvatar,
+      stack === "overlap" && styles.overlap,
+      stack && literal && styles.overflowAvatar,
+    ]}
       accessible={!hidden} accessibilityLabel={hidden ? undefined : name}
       accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? "no-hide-descendants" : undefined}>
       {initial
@@ -82,6 +89,9 @@ const createStyles = (c: UiColors) => StyleSheet.create({
     paddingVertical: visual.space.heading, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator },
   avatar: { height: 38, width: 38, borderRadius: visual.radius.pill, backgroundColor: c.controlTrack,
     alignItems: "center", justifyContent: "center" },
+  stackedAvatar: { borderWidth: 2, borderColor: c.surface },
+  overlap: { marginStart: -8 },
+  overflowAvatar: { minWidth: 38, width: "auto", paddingHorizontal: 5 },
   connectedAvatar: { backgroundColor: c.selected },
   identity: { flex: 1, minWidth: 0 },
   initial: { ...visual.type.meta, color: c.textSecondary },

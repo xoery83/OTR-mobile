@@ -2,7 +2,8 @@ import { DayReadSkeleton } from "./DayReadSkeleton";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
-import { UiButton, UiText as Text } from "@/ui/controls";
+import { TripHomeWidgetActions } from "@/features/trip/TripHomeWidgetActions";
+import { UiText as Text } from "@/ui/controls";
 import { formatUiNumber } from "@/ui/locale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -217,12 +218,13 @@ export function JourneySnapshotWidget({
           {copy.unavailable}
         </Text>
       ) : null}
-      <UiButton
-        label={copy.review}
-        variant="text"
-        disabled={!visible || !onReviewItinerary || !visible.candidateDays.length}
-        onPress={() => void review()}
-      />
+      <TripHomeWidgetActions actions={[{
+        key: "review",
+        label: copy.review,
+        icon: "list.bullet",
+        disabled: !visible || !onReviewItinerary || !visible.candidateDays.length,
+        press: () => void review(),
+      }]} />
     </View>
   );
 }

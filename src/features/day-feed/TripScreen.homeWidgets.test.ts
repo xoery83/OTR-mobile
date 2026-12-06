@@ -483,11 +483,30 @@ it("marks the Today destination explicitly so the ordinary root stays My Trips",
   });
   expect(state.saveReading).not.toHaveBeenCalled();
 });
-it("connects only a current owning Snapshot page and disables Review without a lawful saved zone", async () => {
+it("opens a verified past itinerary in Floating mode when no named zone is known", async () => {
+  state.resolveDay.mockResolvedValueOnce({
+    scope: state.snapshot.scope,
+    date: "2026-01-01",
+    zone: null,
+    viewMode: "FLOATING",
+  });
   const p = page(await loaded());
   expect(p.id).toBe("journey-snapshot");
   expect(p.content.type).toBe(JourneySnapshotWidget);
-  expect(p.content.props.onReviewItinerary).toBeUndefined();
+  await p.content.props.onReviewItinerary(state.snapshot);
+  expect(state.resolveDay).toHaveBeenCalledWith(reference, "epoch", "2026-01-01", {
+    zone: null,
+    viewMode: "FLOATING",
+  });
+  expect(state.enterHeader).toHaveBeenCalledWith(
+    { tripId: reference, date: "2026-01-01", zone: null, viewMode: "FLOATING", generation: 5 },
+    "FIRST_VALID_PAST_DAY_HEADER",
+  );
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/trip-day",
+    params: { tripId: reference, date: "2026-01-01", zone: "", viewMode: "FLOATING", view: "day" },
+  });
+  expect(state.saveReading).not.toHaveBeenCalled();
 });
 it.each(["null", "epoch", "foreign"])(
   "omits the Snapshot when owning data is %s",
