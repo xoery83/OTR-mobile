@@ -37,7 +37,7 @@ export function PersonActionSheet({ person, busy, onClose, children }: {
 }) {
   return (
     <SheetActionOverlay title={person.displayName} titleContent={<PersonIdentity person={person} wrap />}
-      fitContent busy={busy} onClose={onClose}>
+      fitContent closeOnLeft busy={busy} onClose={onClose}>
       {children}
     </SheetActionOverlay>
   );

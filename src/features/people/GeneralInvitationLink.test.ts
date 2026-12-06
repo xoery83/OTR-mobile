@@ -90,3 +90,25 @@ it("parses the same HTTPS fragment for manual paste without accepting native sch
   expect(readDevTripInvitationUrl(value + "&next=https%3A%2F%2Fexample.invalid")).toBeNull();
   expect(readDevTripInvitationUrl(value + "&token=duplicate")).toBeNull();
 });
+
+it("decodes a shorter DEV URL without changing the trip, invitation or token", async () => {
+  const { compactDevTripInvitationUrl, readDevTripInvitationUrl, shareTripInvitationUrl } =
+    await import("@/domain/trip/tripInvitationLink");
+  const input = { tripId: randomUUID(), inviteId: randomUUID(), token: "synthetic-url-safe-token_123" };
+  const full = shareTripInvitationUrl(input, "https://api-dev.xoery.art", "dev");
+  const compact = compactDevTripInvitationUrl(full);
+  const requestId = randomUUID();
+  expect(compact).toMatch(/^https:\/\/api-dev\.xoery\.art\/j#1\./);
+  expect(full.length - compact.length).toBeGreaterThanOrEqual(65);
+  expect(readDevTripInvitationUrl(compact)).toEqual({ ...input, purpose: "PERSON_CLAIM" });
+  expect(compactDevTripInvitationUrl(full + "%2B")).toBe(full + "%2B");
+  for (const invalid of [
+    compact.replace("#1.", "#2."), compact + "&next=x", compact + "\n",
+    compact.replace("/j#", "/j?fake=1#"), compact.replace("api-dev.xoery.art", "example.invalid"),
+  ]) expect(readDevTripInvitationUrl(invalid)).toBeNull();
+  capture.mockClear().mockResolvedValueOnce({ requestId });
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://api-dev.xoery.art");
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
+  expect(await redirectSystemPath({ path: compact, initial: true })).toBe(`/trip-invitations/link?requestId=${requestId}`);
+  expect(capture).toHaveBeenCalledExactlyOnceWith({ ...input, purpose: "PERSON_CLAIM" });
+});

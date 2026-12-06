@@ -62,6 +62,7 @@ vi.mock("react-native", () => ({
   View: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
   StyleSheet: { create: (styles: unknown) => styles },
+  useWindowDimensions: () => ({ fontScale: 1 }),
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ exitPending: state.exit, isExitPending: () => state.exit }) }));
@@ -73,7 +74,6 @@ vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
 }));
 vi.mock("@/features/people/TripMemberManagement", () => ({ TripMemberManagement: "TripMemberManagement" }));
 vi.mock("@/ui/forms", () => ({ UiFormRow: "UiFormRow" }));
-vi.mock("@/ui/controls", () => ({ UiSection: "UiSection", UiText: "UiText" }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation,
   subscribeAccountGeneration: (fn: () => void) => { state.generationChanged = fn; },
@@ -177,7 +177,7 @@ it("loads the directed invite only within the owning focused roster and derives 
   }
 });
 
-it("opens the original stable QR child once, using its exact focused roster predecessor and permission", () => {
+it("opens the stable invitation shortcut once and records its focused roster predecessor", () => {
   state.invocation = tripMembersInvocations.stage({
     visible: true, tripId: "t", members: null, onClose: () => {}, initialSection: "invitation",
   });
@@ -191,7 +191,7 @@ it("opens the original stable QR child once, using its exact focused roster pred
   state.exit = false;
   draw(); draw();
   expect(state.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/trip-members-sheet/invitation",
-    params: { invocation: state.invocation, rosterKey: "people-route-key" } });
+    params: { invocation: state.invocation, rosterKey: "people-route-key", shortcut: "1" } });
   tripMembersInvocations.release(state.invocation);
 });
 

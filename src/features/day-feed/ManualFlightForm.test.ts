@@ -14,7 +14,10 @@ vi.mock("./FlightEnrichmentAction", () => ({
 vi.mock("./AiFormAction", () => ({
   get aiFormEnabled() { return state.aiFormEnabled; },
   AiDraftReferences: () => null,
-  AiFormAction: () => createElement("span", null, "flight-ai-form"),
+  AiFormAction: (props: { onAdviceUsed?: (canOpenReview: boolean) => void; presenting?: boolean }) => {
+    if (props.presenting) state.nodes.push({ ...props, label: "FLIGHT_IMPORT_ACTION" });
+    return createElement("span", null, "flight-ai-form");
+  },
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div" }));
 vi.mock("@/components/SheetHeader", () => ({
@@ -229,8 +232,9 @@ async function ready(
     status: "LOCAL_COMMITTED",
     itemId: "item-a",
   })),
+  formal = false,
 ) {
-  const draft = { itemId: "item-a" };
+  const draft = { itemId: "item-a", ...(formal ? { persistence: "FORMAL_MANUAL" } : {}) };
   const repo = { createDraft: vi.fn(async () => draft), save };
   state.factory.mockResolvedValue(repo);
   render();
@@ -246,12 +250,38 @@ async function ready(
   render();
   return { repo, draft };
 }
-it("retains the normal Flight lookup when the AI form is enabled but the draft has no AI binding", async () => {
-  state.aiFormEnabled = true;
+it("keeps lookup available for an unsaved flight opened directly", async () => {
   await ready();
+  expect(render()).toContain("flight-lookup");
+});
+
+it("opens an existing flight with full manual fields and booking import, without in-editor lookup", async () => {
+  state.aiFormEnabled = true;
+  props.itemId = "item-a";
+  const repo = {
+    readForForm: vi.fn(async () => ({
+      itemId: props.itemId,
+      itemRevision: 4,
+      details: { flightNumberLiteral: "NZ405" },
+      schedule: { start: { localDate: "2026-12-06" } },
+      participation: { mode: "WHOLE_GROUP", personIds: [] },
+    })),
+    createDraft: vi.fn(async () => ({ persistence: "FORMAL_MANUAL", itemId: props.itemId, expectedRevision: 4 })),
+    acceptedParticipantOptions: vi.fn(async () => []),
+  };
+  state.factory.mockResolvedValue(repo);
+  render();
+  await flush();
   const html = render();
-  expect(html).toContain("flight-lookup");
-  expect(html).not.toContain("flight-ai-form");
+
+  expect(node("SEGMENT_FIELDS")).toMatchObject({ full: true, participantsLast: true });
+  expect(node("LOOKUP")).toBeUndefined();
+  expect(node("manualFlight.manualDetails")).toBeUndefined();
+  expect(html.indexOf("flight-ai-form")).toBeLessThan(html.indexOf("NZ405"));
+  expect(node("FLIGHT_IMPORT_ACTION")).toMatchObject({
+    dedicatedFlightImport: false,
+    binding: { mode: "EDIT", targetItemId: "item-a", targetRevision: 4 },
+  });
 });
 
 it("requires explicit number/date and reports save only after the repository's committed outcome", async () => {
@@ -387,8 +417,6 @@ it("can retry hosted Flight dismissal after interruption, while a stale owner ca
 
 it("saves manually entered endpoint fields without truncating to the sparse writer", async () => {
   const { repo } = await ready();
-  node("manualFlight.manualDetails").onPress();
-  render();
   expect(node("SEGMENT_FIELDS").full).toBe(true);
   node("SEGMENT_FIELDS").onChange({ originCode: "AKL", departureTime: "09:00" });
   expect(render()).not.toContain("manualFlight.detailsPending");
@@ -597,6 +625,34 @@ it("uses the query anchors in the same editor when the user continues manually",
   expect(state.nodes.filter((entry) => entry.label === "manualFlight.saveOne")).toHaveLength(1);
   expect(node("manualFlight.find")).toBeUndefined();
   expect(node("manualFlight.import")).toBeUndefined();
+});
+
+it("opens the editable Flight form after applying an import suggestion", async () => {
+  editorMode = true;
+  state.aiFormEnabled = true;
+  state.factory.mockResolvedValue({
+    createDraft: vi.fn(async () => ({ itemId: "item-a", persistence: "FORMAL_MANUAL" })),
+    save: vi.fn(),
+  });
+  render();
+  await flush();
+  render();
+  expect(node("manualFlight.manual")).toBeDefined();
+  node("manualFlight.import").onPress();
+  render();
+  expect(node("manualFlight.manualInstead")).toBeUndefined();
+  expect(node("manualFlight.reviewDetails")).toBeUndefined();
+  const importAction = node("FLIGHT_IMPORT_ACTION");
+  importAction.onAdviceUsed(false);
+  render();
+  expect(node("manualFlight.reviewDetails")).toBeDefined();
+  importAction.apply({ arrivalTime: "11:25" });
+  importAction.onAdviceUsed(true);
+  expect(render()).toContain("manualFlight.detailsExtracted");
+  expect(node("manualFlight.reviewDetails")).toBeUndefined();
+  expect(node("SEGMENT_FIELDS")).toMatchObject({
+    lookupOnly: false, full: true, value: { arrivalTime: "11:25" },
+  });
 });
 
 it("organizes independent drafts and retries the original failed Flight only", async () => {

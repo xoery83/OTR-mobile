@@ -4,23 +4,25 @@ import { useCallback, useLayoutEffect, useState, type ComponentProps } from "rea
 import { useSheetMotion } from "./SheetHost";
 import { t } from "@/ui/locale";
 
-export function SheetNavigationHeader({ title, level, onLeadingAction, leadingDisabled, action, nativeBackGesture = true }: {
+export function SheetNavigationHeader({ title, level, onLeadingAction, leadingDisabled, action, nativeBackGesture = true, leadingIcon }: {
   title: string;
   level: "root" | "child";
   onLeadingAction(): void;
   leadingDisabled?: boolean;
   nativeBackGesture?: boolean;
+  leadingIcon?: "close";
   action?: { label: string; icon?: ComponentProps<typeof Stack.Toolbar.Button>["icon"]; onPress(): void; disabled?: boolean };
 }) {
   const { exitPending } = useSheetMotion();
+  const close = level === "root" || leadingIcon === "close";
   const canSwipeBack = level === "child" && nativeBackGesture && !exitPending && !leadingDisabled;
   return (
     <>
       <Stack.Screen options={{ title, gestureEnabled: canSwipeBack, fullScreenGestureEnabled: canSwipeBack }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button
-          icon={level === "root" ? "xmark" : "chevron.left"}
-          accessibilityLabel={t(level === "root" ? "common.close" : "common.back")}
+          icon={close ? "xmark" : "chevron.left"}
+          accessibilityLabel={t(close ? "common.close" : "common.back")}
           onPress={onLeadingAction}
           disabled={exitPending || leadingDisabled}
         />

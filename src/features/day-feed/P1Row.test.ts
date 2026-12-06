@@ -5,7 +5,7 @@ import { P1Row } from "./P1Row";
 import { LocalManualDayRows } from "./LocalManualDayFeed";
 import { place, boundary } from "@/features/day-feed-lab/fixtureFacts";
 import { lightPalette } from "@/ui/palette";
-const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1 }));
+const state = vi.hoisted(() => ({ nodes: [] as any[], scale: 1,  }));
 vi.mock("react-native", () => ({
   View: (p: any) => createElement("div", null, p.children),
   Pressable: (p: any) => {
@@ -209,18 +209,23 @@ it("retains both civil clocks without a timezone prompt when END is unqualified"
   expect(html).toContain("12:00");
   expect(html).not.toContain("Timezone not confirmed");
 });
-it("native long press forwards the pickup point and suppresses its following normal tap", () => {
-  const start = vi.fn(),
-    onDepth = vi.fn();
-  renderToStaticMarkup(
-    createElement(P1Row, { event: event(), depth: "B", onDepth, moveGesture: { start } }),
-  );
-  const target = state.nodes.find((n) => n.onLongPress);
-  target.onPressIn();
-  target.onLongPress({ nativeEvent: { pageX: 200, pageY: 450 } });
+it("registers the row for a held move while preserving ordinary tap focus", () => {
+  const onDepth = vi.fn();
+  const prepare = vi.fn();
+  renderToStaticMarkup(createElement(P1Row, {
+    event: event(), depth: "B", context: "TODAY", onDepth,
+    moveGesture: { start: vi.fn(), prepare },
+  }));
+  const target = state.nodes.find((entry) => entry.onPressIn);
+  const touch = { nativeEvent: { pageX: 200, pageY: 450 } };
+  target.onPressIn(touch);
   target.onPress();
-  expect(start).toHaveBeenCalledWith({ x: 200, y: 450 });
-  expect(onDepth).not.toHaveBeenCalled();
+  expect(onDepth).toHaveBeenCalledExactlyOnceWith("F");
+  target.onPressIn(touch);
+  expect(prepare).toHaveBeenLastCalledWith({ x: 200, y: 450 }, expect.any(Function));
+  prepare.mock.lastCall?.[1]();
+  target.onPress();
+  expect(onDepth).toHaveBeenCalledOnce();
 });
 it("Immersive hides link expense without a callback and disables unavailable add actions", () => {
   const addExpense = vi.fn();

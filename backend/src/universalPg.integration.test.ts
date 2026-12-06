@@ -6,6 +6,7 @@ import { createModelTaskPgConnection } from "./tripCoreV2PgConnection";
 import { universalPgTransaction } from "./universalPg";
 import { createUniversalTaskReceiptChecks } from "./universalTaskReceipt";
 import { createUniversalPersistenceHost } from "./universalPersistenceHost";
+import { mapDeepSeekFlightUsage } from "./deepSeekFlight";
 import type { Attempt, Task } from "../../src/domain/intelligence/persistence";
 import type { UniversalResult } from "./universalImport";
 const f = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ vi.mock("pg", () => ({
             },
           ],
         };
-      if (sql.includes("universal_import_read_scope")) {
+      if (sql.includes("universal_import_read_scope") || sql.includes("universal_import_read_continuous_scope")) {
         if (f.error) throw Error("CP14_ADMISSION_CLOSED");
         return { rows: [{ scope: f.scope }] };
       }
@@ -96,7 +97,7 @@ it("full actual SQL Call/admission/completion projects strictly through the conc
   expect(f.queries).toContain("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY");
   expect(f.queries.at(-1)).toBe("COMMIT");
 });
-it("scope price read traverses the real connector and commits a locking read transaction", async () => {
+it.each([false, true])("scope price read and settlement preserve priced metering (standing unlimited=%s)", async (unlimited) => {
   const { a, task } = identities(),
     c = sqlReceipt.call,
     q = sqlReceipt.admission;
@@ -123,6 +124,14 @@ it("scope price read traverses the real connector and commits a locking read tra
     input_ceiling: 32768,
     output_ceiling: 4096,
     max_cost_nanos: "1000000000",
+    ...(unlimited && {
+      scope_id: "11111111-1111-4111-8111-111111111111",
+      scope_revision: 35,
+      scope_sha256: "a".repeat(64),
+      grant_revision: 0,
+      execution_pins: { provider_request_sha256: "f".repeat(64) },
+      standing_beta_unlimited: true,
+    }),
     starts_at: new Date(Date.now() - 1000).toISOString(),
     expires_at: new Date(Date.now() + 600000).toISOString(),
     priceUnits: ["input_tokens", "cached_input_tokens", "output_tokens"].map((unit) => ({
@@ -132,9 +141,14 @@ it("scope price read traverses the real connector and commits a locking read tra
       definition: { relationship: "DISJOINT", billable: true },
     })),
   };
+  const invoke = vi.fn();
   const host = createUniversalPersistenceHost({
     connection: createModelTaskPgConnection(config),
-    gateway: { invoke: vi.fn() } as never,
+    gateway: { invoke } as never,
+    ...(unlimited && {
+      accountScope: { accountId: a.account_id, tripId: c.trip_id },
+      continuous: { priceScheduleId: c.price_schedule_id, providerRequestSha256: "f".repeat(64) },
+    }),
     stores: {} as never,
     attempt: a,
     requestMaterialByteCount: sqlReceipt.admission.request_snapshot.input.byte_count,
@@ -144,6 +158,38 @@ it("scope price read traverses the real connector and commits a locking read tra
   await expect(host.priceSchedule()).resolves.toMatchObject({ currency: "USD" });
   expect(f.queries).toContain("BEGIN ISOLATION LEVEL READ COMMITTED");
   expect(f.queries.at(-1)).toBe("COMMIT");
+  const settlement = {
+    accountId: a.account_id,
+    taskId: a.task_id,
+    requestSha256: "f".repeat(64),
+    responseSha256: sqlReceipt.completion.response_sha256,
+    providerRequestId: "provider-fixture",
+    usage: mapDeepSeekFlightUsage({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }),
+    costNanos: "1000000001",
+  };
+  if (unlimited) {
+    expect(f.queries).toContainEqual(
+      expect.stringContaining("set_config('otr.ai_cost_guard', 'on', true)"),
+    );
+    await expect(host.custody.settle(settlement)).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith("external_integration_usage_append", expect.objectContaining({
+      call_id: c.call_id,
+      row: expect.objectContaining({
+        cost_nanos: settlement.costNanos,
+        price_schedule_id: c.price_schedule_id,
+        usage_quality: "ACTUAL_REPORTED",
+      }),
+    }));
+    expect(invoke).toHaveBeenCalledWith("external_integration_observe_call", expect.objectContaining({
+      call_id: c.call_id,
+      dispatch_state: "TERMINAL",
+    }));
+    await expect(host.custody.settle({ ...settlement, costNanos: null }))
+      .rejects.toThrow("UNIVERSAL_USAGE_BOUND_UNRESOLVED");
+  } else {
+    await expect(host.custody.settle(settlement)).rejects.toThrow("UNIVERSAL_USAGE_BOUND_UNRESOLVED");
+    expect(invoke).not.toHaveBeenCalled();
+  }
   f.error = true;
   await expect(host.priceSchedule()).rejects.toThrow("CP14_ADMISSION_CLOSED");
   expect(f.queries.at(-1)).toBe("ROLLBACK");

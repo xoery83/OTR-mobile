@@ -541,7 +541,7 @@ export function LedgerSearchScreen() {
         onChangeText={setQueryText}
         placeholder={t("ledger.searchExpenses")}
         returnKeyType="search"
-        style={styles.search}
+        variant="search"
         value={queryText}
       /> : null}
       {linkRouteCurrent && labels.length ? (
@@ -1332,15 +1332,6 @@ function StatusCard({ busy, text }: { busy?: boolean; text: string }) {
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     flex: { backgroundColor: colors.background, flex: 1 },
-    search: {
-      backgroundColor: colors.surface,
-      borderBottomColor: colors.separator,
-      borderBottomWidth: 1,
-      color: colors.textPrimary,
-      fontSize: 17,
-      minHeight: 54,
-      paddingHorizontal: 16,
-    },
     chipBar: { backgroundColor: colors.background, flexGrow: 0, maxHeight: 58 },
     chipBarLarge: { maxHeight: 96 },
     chips: { gap: 8, paddingHorizontal: 16, paddingVertical: 7 },

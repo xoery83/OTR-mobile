@@ -13,7 +13,6 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  type TextInput,
 } from "react-native";
 import { useNetworkState } from "expo-network";
 import { AppIcon } from "@/components/AppIcon";
@@ -42,7 +41,7 @@ import {
 } from "@/domain/trip/tripSearch";
 import { createLatestRequest } from "@/features/ledger/latestRequest";
 import { UiButton, UiText as Text } from "@/ui/controls";
-import { UiChoiceChip, UiFormRow, UiTextInput } from "@/ui/forms";
+import { UiChoiceChip, UiTextInput } from "@/ui/forms";
 import { formatUiDate, formatUiNumber, t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -113,7 +112,6 @@ function SearchContent({
   const list = useRef<FlatList<SearchResult>>(null);
   const offset = useRef(0);
   const returnOffset = useRef<number | null>(null);
-  const searchInput = useRef<TextInput>(null);
   const [page, setPage] = useState<SearchPage | null>(null);
   const [busy, setBusy] = useState(false),
     [unavailable, setUnavailable] = useState(false);
@@ -418,67 +416,64 @@ function SearchContent({
       <Stack.Screen
         options={{ title: t("comprehensiveSearch.title"), headerShown: true }}
       />
-      <View style={styles.controls}>
-        <View style={styles.searchField}>
-          <AppIcon name="magnifyingglass" color={colors.textSecondary} />
-          <UiTextInput
-            ref={searchInput}
-            variant="bare"
-            style={styles.input}
-            accessibilityLabel={t("comprehensiveSearch.query")}
-            placeholder={t("comprehensiveSearch.query")}
-            value={input.query}
-            onChangeText={editQuery}
-            autoCorrect={false}
-            returnKeyType="done"
-            clearButtonMode="while-editing"
-            onSubmitEditing={() => {
-              Keyboard.dismiss();
-              if (visiblePage) void remember();
-            }}
-          />
+      <UiTextInput
+        variant="search"
+        accessibilityLabel={t("comprehensiveSearch.query")}
+        placeholder={t("comprehensiveSearch.query")}
+        value={input.query}
+        onChangeText={editQuery}
+        autoCorrect={false}
+        returnKeyType="done"
+        clearButtonMode="while-editing"
+        onSubmitEditing={() => {
+          Keyboard.dismiss();
+          if (visiblePage) void remember();
+        }}
+      />
+      {input.tripId || input.query.trim() || offline || unavailable ? (
+        <View style={styles.controls}>
+          {input.tripId ? (
+            <Text style={styles.note}>
+              {scopeName
+                ? t("comprehensiveSearch.inTrip", { trip: scopeName })
+                : t("comprehensiveSearch.scopeCurrent")}
+            </Text>
+          ) : null}
+          {input.query.trim() ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chips}
+              keyboardShouldPersistTaps="handled"
+            >
+              {categories.map((category) => (
+                <View key={category} style={!count(category) ? styles.zero : undefined}>
+                  <UiChoiceChip
+                    selected={input.category === category}
+                    label={t("comprehensiveSearch.categoryCount", {
+                      category: t(categoryKey[category]),
+                      count: visiblePage
+                        ? `${formatUiNumber(count(category))}${visiblePage.cursor ? "+" : ""}`
+                        : "…",
+                    })}
+                    onPress={() => changeCategory(category)}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
+          {offline ? (
+            <Text accessibilityLiveRegion="polite" style={styles.note}>
+              {t("comprehensiveSearch.offline")}
+            </Text>
+          ) : null}
+          {unavailable ? (
+            <Text accessibilityLiveRegion="polite" style={styles.note}>
+              {t("comprehensiveSearch.unavailable")}
+            </Text>
+          ) : null}
         </View>
-        {input.tripId ? (
-          <Text style={styles.note}>
-            {scopeName
-              ? t("comprehensiveSearch.inTrip", { trip: scopeName })
-              : t("comprehensiveSearch.scopeCurrent")}
-          </Text>
-        ) : null}
-        {input.query.trim() ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chips}
-            keyboardShouldPersistTaps="handled"
-          >
-            {categories.map((category) => (
-              <View key={category} style={!count(category) ? styles.zero : undefined}>
-                <UiChoiceChip
-                  selected={input.category === category}
-                  label={t("comprehensiveSearch.categoryCount", {
-                    category: t(categoryKey[category]),
-                    count: visiblePage
-                      ? `${formatUiNumber(count(category))}${visiblePage.cursor ? "+" : ""}`
-                      : "…",
-                  })}
-                  onPress={() => changeCategory(category)}
-                />
-              </View>
-            ))}
-          </ScrollView>
-        ) : null}
-        {offline ? (
-          <Text accessibilityLiveRegion="polite" style={styles.note}>
-            {t("comprehensiveSearch.offline")}
-          </Text>
-        ) : null}
-        {unavailable ? (
-          <Text accessibilityLiveRegion="polite" style={styles.note}>
-            {t("comprehensiveSearch.unavailable")}
-          </Text>
-        ) : null}
-      </View>
+      ) : null}
       {!input.query.trim() ? (
         <ScrollView style={styles.home} keyboardShouldPersistTaps="handled">
           <View style={styles.recentHeading}>
@@ -526,20 +521,6 @@ function SearchContent({
               </Pressable>
             </View>
           ))}
-          <Text style={styles.section}>{t("comprehensiveSearch.browse")}</Text>
-          {categories
-            .filter((category) => category !== "ALL")
-            .map((category) => (
-              <UiFormRow
-                key={category}
-                label={t(categoryKey[category])}
-                value=""
-                onPress={() => {
-                  changeCategory(category);
-                  searchInput.current?.focus();
-                }}
-              />
-            ))}
         </ScrollView>
       ) : (
         <FlatList
@@ -658,16 +639,6 @@ const createStyles = (colors: UiColors) =>
       paddingVertical: visual.space.heading,
       gap: visual.space.heading,
     },
-    searchField: {
-      flexDirection: "row",
-      alignItems: "center",
-      backgroundColor: colors.controlTrack,
-      borderRadius: visual.radius.control,
-      paddingHorizontal: visual.space.card,
-      minHeight: 44,
-      gap: visual.space.heading,
-    },
-    input: { flex: 1, minWidth: 0 },
     chips: {
       flexDirection: "row",
       gap: visual.space.heading,

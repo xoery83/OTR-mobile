@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   focusCleanups: [] as (() => void)[],
   dispatch: vi.fn(),
   platform: "ios",
+  appearance: "light",
   platformVersion: "25.0",
   hooks: [] as unknown[],
   setOptions: vi.fn(),
@@ -197,6 +198,7 @@ vi.mock("react-native", () => ({
   Text: "Text",
   ScrollView: "ScrollView",
   Modal: "Modal",
+  useWindowDimensions: () => ({ width: 390 }),
   StyleSheet: { create: (s: unknown) => s },
   AppState: {
     addEventListener: (_: string, onChange: (state: string) => void) => {
@@ -257,7 +259,7 @@ vi.mock("@/ui/locale", () => ({
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
 vi.mock("@/ui/theme", () => ({
   useThemedStyles: () => ({}),
-  useUiAppearance: () => "light",
+  useUiAppearance: () => state.appearance,
   useUiTheme: () => ({
     transparent: "transparent",
     surface: "surface",
@@ -364,6 +366,7 @@ beforeEach(() => {
   state.observeReadingMotion.mockClear();
   vi.stubGlobal("__DEV__", true);
   state.appActive = null;
+  state.appearance = "light";
   state.discovery = [];
   state.localMetadata = null;
   state.quickActions = null;
@@ -889,6 +892,16 @@ it("shows the iOS wordmark until the My Trips body heading leaves and restores i
     accessible: true,
     accessibilityRole: "image",
   });
+  expect(image().key).toBe("light");
+  state.appearance = "dark";
+  state.mount = true;
+  render();
+  expect(image().key).toBe("dark");
+  state.appearance = "light";
+  state.mount = true;
+  render();
+  expect(image().key).toBe("light");
+
   heading.onLayout({ nativeEvent: { layout: { y: 16, height: 32 } } });
   scroll.onScroll({ nativeEvent: { contentOffset: { y: 47 } } });
   state.mount = true;
@@ -1360,6 +1373,8 @@ it("keeps the native toolbar transparent with a single measured Day boundary", a
   expect(title.type).toBe("ThemedText");
   expect(typeof title.props.children).toBe("string");
   expect(title.props.onPress).toBeUndefined();
+  expect(title.props).toMatchObject({ numberOfLines: 2, ellipsizeMode: "tail" });
+  expect(title.props.style.at(-1)).toEqual({ maxWidth: 252 });
   expect(find(node, DayFeed).presentation.topInset).toBe(103);
 });
 
@@ -1792,17 +1807,22 @@ it("opens real P2 through the native detail route with the originating Item", as
   });
 });
 
-it("keeps Day native Back available before and after drag mode", async () => {
+it("keeps the native Day header and gesture configuration stable during a held move", async () => {
   state.routeMode = "day";
   state.pathname = "/trip-day";
   state.mount = true;
   render(true, true, true);
-  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(true);
+  const options = state.setOptions.mock.lastCall?.[0];
+  expect(options.gestureEnabled).toBe(true);
   expect(state.preventRemove).toBeNull();
   state.moveCapture = true;
   state.mount = true;
   render(true, true, true);
-  expect(state.setOptions.mock.lastCall?.[0].gestureEnabled).toBe(false);
+  expect(state.setOptions.mock.lastCall?.[0]).toMatchObject({
+    headerShown: options.headerShown,
+    gestureEnabled: options.gestureEnabled,
+    fullScreenGestureEnabled: options.fullScreenGestureEnabled,
+  });
   state.moveCapture = false;
   state.mount = true;
   render(true, true, true);

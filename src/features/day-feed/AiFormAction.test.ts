@@ -2,17 +2,20 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AiFormAction } from "./AiFormAction";
+import { OpenBookingImportContext } from "./bookingImportHandoff";
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 
 const runtime = vi.hoisted(() => ({
   state: [] as unknown[],
   refs: [] as { current: unknown }[],
-  effects: [] as (() => void)[],
+  effects: [] as (void | (() => void))[],
+  effectDeps: [] as (readonly unknown[])[],
   stateIndex: 0,
   refIndex: 0,
   effectIndex: 0,
   actions: new Map<string, () => void>(),
   inputs: new Map<string, (text: string) => void>(),
+  clipboardGet: vi.fn(),
   requestFormAdvice: vi.fn(),
   requestMeteredFormAdvice: vi.fn(),
 }));
@@ -33,15 +36,32 @@ vi.mock("react", async (original) => ({
   useRef(initial: unknown) {
     return (runtime.refs[runtime.refIndex++] ??= { current: initial });
   },
-  useLayoutEffect(effect: () => () => void) {
+  useLayoutEffect(effect: () => void | (() => void), deps: readonly unknown[]) {
     const i = runtime.effectIndex++;
-    if (!(i in runtime.effects)) {
+    const previous = runtime.effectDeps[i];
+    if (!previous || deps.some((value, index) => !Object.is(value, previous[index]))) {
+      runtime.effects[i]?.();
       runtime.effects[i] = effect();
+      runtime.effectDeps[i] = deps;
     }
   },
 }));
 vi.mock("react-native", () => ({
+  Clipboard: { getString: runtime.clipboardGet },
+  Keyboard: { dismiss() {} },
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: ({ children }: { children: ReactNode }) => createElement("div", null, children),
+}));
+vi.mock("@/components/SheetActionOverlay", () => ({
+  SheetActionOverlay: ({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) => {
+    runtime.actions.set("Close booking sheet", onClose);
+    return createElement("section", null, createElement("h1", null, title), children);
+  },
+}));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
+vi.mock("@/ui/theme", () => ({
+  useUiTheme: () => ({}),
+  useThemedStyles: (build: (colors: object) => unknown) => build({}),
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale() {} }));
 vi.mock("@/ui/controls", () => ({
@@ -55,10 +75,17 @@ vi.mock("@/ui/controls", () => ({
     disabled?: boolean;
   }) => {
     if (!disabled) runtime.actions.set(label, onPress);
-    return null;
+    return createElement("button", { disabled }, label);
   },
+  UiSection: ({ children }: { children: ReactNode }) => createElement("section", null, children),
   UiText: ({ children }: { children: ReactNode }) =>
     createElement("span", null, children),
+}));
+vi.mock("./ItineraryEntryRow", () => ({
+  ItineraryEntryRow: ({ label, hint, onPress }: { label: string; hint: string; onPress(): void }) => {
+    runtime.actions.set(label, onPress);
+    return createElement("button", null, label, hint);
+  },
 }));
 vi.mock("@/ui/forms", () => ({
   UiTextInput: ({
@@ -99,9 +126,30 @@ const fixture = (
   initialFields: {
     title: string; location: string; transportType?: string; departureLocation?: string;
   } = { title: "My stay", location: "" },
+  dedicatedFlightImport = false,
+  hosted = false,
+  editFlight = false,
 ) => {
   let fields = initialFields;
+  let presenting = true;
   let mountedKey: string | null = null;
+  type OpenBooking = NonNullable<React.ContextType<typeof OpenBookingImportContext>>;
+  let booking: Parameters<OpenBooking>[0] | undefined;
+  let bookingRouteIsActive = false;
+  const openBooking: OpenBooking = entry => {
+    booking = entry;
+    bookingRouteIsActive = true;
+    entry.view.registerRoute({
+      isActive: () => bookingRouteIsActive,
+      dismiss() {
+        booking = undefined;
+        bookingRouteIsActive = false;
+        entry.onDismiss();
+        return true;
+      },
+    });
+    return true;
+  };
   const actions = {
     applied: vi.fn((changes: Partial<typeof fields>) => {
       fields = { ...fields, ...changes };
@@ -114,8 +162,10 @@ const fixture = (
     runtime.inputs.clear();
     const action = AiFormAction<typeof fields>({
       tripId: "trip",
-      family: flight ? "P2" : "transportType" in fields ? "P5" : "P3",
+      family: flight || dedicatedFlightImport || editFlight ? "P2" : "transportType" in fields ? "P5" : "P3",
       flight,
+      dedicatedFlightImport,
+      presenting,
       binding,
       disabled: false,
       fields: () => fields,
@@ -129,19 +179,25 @@ const fixture = (
       runtime.state = [];
       runtime.refs = [];
       runtime.effects = [];
+      runtime.effectDeps = [];
       mountedKey = action.key;
     }
-    return renderToStaticMarkup(action);
+    const html = renderToStaticMarkup(createElement(OpenBookingImportContext.Provider, {
+      value: hosted ? openBooking : null,
+    }, action));
+    return hosted ? html + renderToStaticMarkup(booking?.view.read()) : html;
   };
   render();
-  if (!flight) {
-    press("Fill from booking details");
+  if (!flight && !dedicatedFlightImport) {
+    press(editFlight ? "Import flight details" : "Import booking details");
     render();
-    runtime.inputs.get("Paste booking details")!("Synthetic booking");
+    runtime.inputs.get("Booking information")!("Synthetic booking");
     render();
   }
   return {
     ...actions, render, fields: () => fields,
+    popBookingBeforeUnmount() { bookingRouteIsActive = false; },
+    showImport(visible: boolean) { presenting = visible; return render(); },
     editTitle(title: string) { fields = { ...fields, title }; },
     switchTarget(next: AiBinding) {
       binding = next;
@@ -154,6 +210,7 @@ beforeEach(() => {
   runtime.state = [];
   runtime.refs = [];
   runtime.effects = [];
+  runtime.effectDeps = [];
   runtime.requestFormAdvice.mockReset();
   runtime.requestMeteredFormAdvice.mockReset();
 });
@@ -162,7 +219,7 @@ it("starts only on click, fills blanks and presents one conflict decision with u
   const editor = fixture();
   expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
   runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Scanned stay", "Other stay"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
   await settle();
   expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({
@@ -187,7 +244,7 @@ it("starts only on click, fills blanks and presents one conflict decision with u
 it("lets Edit choose the target's suggestion before retaining other objects separately", async () => {
   const editor = fixture({ mode: "EDIT", targetItemId: "existing", targetRevision: 7 });
   runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Other stay", "Existing stay"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   editor.render();
@@ -211,7 +268,7 @@ it("keeps an edited train's route unchanged until the ferry suggestion is accept
       fields: { transportType: "FERRY", departureLocation: "Wellington" },
     }] },
   });
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(runtime.requestMeteredFormAdvice.mock.calls[0][1]).toMatchObject({ family: "P5" });
   expect(editor.fields()).toEqual(existing);
@@ -223,10 +280,10 @@ it("keeps an edited train's route unchanged until the ferry suggestion is accept
   expect(editor.fields()).toEqual(existing);
 });
 
-it("keeps the draft unchanged when an empty or cancelled request returns", async () => {
+it("keeps the draft unchanged after an empty result or while the booking sheet is closed", async () => {
   const editor = fixture();
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready());
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   expect(editor.render()).toContain("No matching items");
   expect(editor.applied).not.toHaveBeenCalled();
@@ -238,14 +295,30 @@ it("keeps the draft unchanged when an empty or cancelled request returns", async
         resolve = done;
       }),
   );
-  press("Analyze with AI");
+  press("Extract booking details");
   await settle();
   editor.render();
-  press("Cancel");
+  press("Close booking sheet");
+  expect(editor.render()).not.toContain("<h1>Import booking details</h1>");
   resolve(ready("Late"));
   await settle();
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.additional).not.toHaveBeenCalled();
+  press("Import booking details");
+  expect(editor.render()).toContain("Late");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2);
+});
+
+it("fills the already open form and closes the booking sheet after successful extraction", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" });
+  runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("Scanned stay"));
+  expect(editor.render()).toContain("Import booking details");
+  press("Extract booking details");
+  await vi.waitFor(() => expect(editor.fields()).toEqual({ title: "Scanned stay", location: "Harbour" }));
+  const manualForm = editor.render();
+  expect(manualForm).not.toContain("<h1>Import booking details</h1>");
+  expect(manualForm).toContain("Undo filled values");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
 });
 
 it("keeps multiple Flight Search matches as references after a single click", async () => {
@@ -271,7 +344,7 @@ it("keeps multiple Flight Search matches as references after a single click", as
 it("keeps the manual draft and leaves the next check explicit for an unconfirmed analysis", async () => {
   const editor = fixture();
   runtime.requestMeteredFormAdvice.mockResolvedValue({ state: "OUTCOME_UNKNOWN" });
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(editor.render()).toContain("The result is unconfirmed"));
   expect(editor.fields()).toEqual({ title: "My stay", location: "" });
   expect(editor.applied).not.toHaveBeenCalled();
@@ -280,7 +353,7 @@ it("keeps the manual draft and leaves the next check explicit for an unconfirmed
   const [, original, draft] = runtime.requestMeteredFormAdvice.mock.calls[0];
   editor.editTitle("Manually revised");
   editor.render();
-  expect(runtime.actions.has("Analyze with AI")).toBe(false);
+  expect(runtime.actions.has("Extract booking details")).toBe(false);
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce({ state: "UNAVAILABLE" });
   press("Check processing status");
   await vi.waitFor(() => expect(editor.render()).toContain("Suggestions are unavailable"));
@@ -301,7 +374,7 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   const editor = fixture({ mode: "EDIT", targetItemId: "first", targetRevision: 1 });
   let resolve!: (result: ReturnType<typeof ready>) => void;
   runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
   const originalSignal: AbortSignal = runtime.requestMeteredFormAdvice.mock.calls[0][3];
   editor.switchTarget({ mode: "EDIT", targetItemId: "second", targetRevision: 1 });
@@ -311,13 +384,13 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.fields()).toEqual({ title: "My stay", location: "" });
 
-  press("Fill from booking details");
+  press("Import booking details");
   editor.render();
-  expect(runtime.actions.has("Analyze with AI")).toBe(false);
-  runtime.inputs.get("Paste booking details")!("New booking material");
+  expect(runtime.actions.has("Extract booking details")).toBe(false);
+  runtime.inputs.get("Booking information")!("New booking material");
   editor.render();
   runtime.requestMeteredFormAdvice.mockResolvedValueOnce(ready("New suggestion"));
-  press("Analyze with AI");
+  press("Extract booking details");
   await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledTimes(2));
   expect(runtime.requestMeteredFormAdvice.mock.calls[1][1]).toMatchObject({
     binding: { mode: "EDIT", targetItemId: "second", targetRevision: 1 },
@@ -325,4 +398,80 @@ it("aborts an old analysis when the editor changes target and lets the new edito
   });
   await settle();
   expect(editor.applied).toHaveBeenCalledOnce();
+});
+
+it("stages a completed suggestion when the user has left dedicated Flight Import", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, true);
+  runtime.inputs.get("Booking information")!("Synthetic booking");
+  editor.render();
+  let complete!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  press("Extract flight details");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
+  editor.showImport(false);
+  complete(ready("Recognized fields"));
+  await settle();
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.showImport(true)).toContain("Recognized fields");
+  expect(editor.applied).not.toHaveBeenCalled();
+});
+
+it("presents dedicated flight sources before booking text and only reads clipboard after Paste", async () => {
+  const editor = fixture({ mode: "CREATE" }, undefined, undefined, true);
+  const initial = editor.render();
+  const labels = ["Use your booking information", "Camera", "Photos", "Files", "or paste text", "Booking information", "Extract flight details"];
+  for (const [index, label] of labels.entries()) {
+    expect(initial).toContain(label);
+    if (index) expect(initial.indexOf(label)).toBeGreaterThan(initial.indexOf(labels[index - 1]!));
+  }
+  expect(runtime.clipboardGet).not.toHaveBeenCalled();
+  expect(runtime.actions.has("Extract flight details")).toBe(false);
+  runtime.clipboardGet.mockResolvedValueOnce("NZ507 AKL to CHC");
+  press("Paste");
+  await vi.waitFor(() => {
+    editor.render();
+    expect(runtime.actions.has("Extract flight details")).toBe(true);
+  });
+  expect(runtime.clipboardGet).toHaveBeenCalledOnce();
+  expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
+});
+
+it("publishes into the hosted Sheet and closes it after filling the same draft", async () => {
+  runtime.requestMeteredFormAdvice.mockResolvedValue(ready("Hosted stay"));
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, false, true);
+
+  expect(editor.render()).toContain("Use an image, PDF or pasted booking text.");
+  expect(editor.render()).toContain("Extract booking details");
+  expect(runtime.actions.has("Close booking sheet")).toBe(false);
+  press("Extract booking details");
+
+  await vi.waitFor(() => expect(editor.fields()).toEqual({ title: "Hosted stay", location: "Harbour" }));
+  expect(editor.render()).not.toContain("Extract booking details");
+  expect(editor.render()).toContain("Undo filled values");
+  expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce();
+});
+
+it("does not auto-fill the draft if system Back removes the booking route before cleanup", async () => {
+  let resolve!: (result: ReturnType<typeof ready>) => void;
+  runtime.requestMeteredFormAdvice.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const editor = fixture({ mode: "CREATE" }, undefined, { title: "", location: "" }, false, true);
+  press("Extract booking details");
+  await vi.waitFor(() => expect(runtime.requestMeteredFormAdvice).toHaveBeenCalledOnce());
+
+  editor.popBookingBeforeUnmount();
+  resolve(ready("Late booking result"));
+  await settle();
+
+  expect(editor.applied).not.toHaveBeenCalled();
+  expect(editor.fields()).toEqual({ title: "", location: "" });
+});
+
+it("opens a flight edit import with the shared hosted card and flight-specific labels", () => {
+  const editor = fixture({ mode: "EDIT", targetItemId: "flight", targetRevision: 4 }, undefined, undefined, false, true, true);
+  const html = editor.render();
+  expect(html).toContain("Import flight details");
+  expect(html).toContain("Use an image, PDF or pasted booking text.");
+  expect(html).toContain("Extract flight details");
+  expect(html).not.toContain("Extract booking details");
+  expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
 });

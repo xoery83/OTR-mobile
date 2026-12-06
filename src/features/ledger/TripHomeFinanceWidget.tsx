@@ -13,7 +13,8 @@ import {
 import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
 import type { TripHomeWidgetSignal } from "@/features/trip/tripHomeWidgetOrder";
 import type { TripHomeWidget } from "@/features/trip/TripHomeWidgetHost";
-import { UiButton, UiText } from "@/ui/controls";
+import { TripHomeWidgetActions } from "@/features/trip/TripHomeWidgetActions";
+import { UiText } from "@/ui/controls";
 import { categoryLabel } from "@/ui/domainLabels";
 import { t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
@@ -260,37 +261,32 @@ export function TripHomeFinanceWidget({
         </View>
       ) : null}
       <View style={styles.actions}>
-        <UiButton
-          label={t("tripHome.finance.openSpending")}
-          variant="secondary"
-          onPress={openSpending}
-        />
-        {lifecycle === "Past" ? (
-          <UiButton
-            label={t("ledger.settlement")}
-            variant="text"
-            onPress={() =>
-              open({
-                pathname: "/expenses/settlement",
-                params: { journeyId: journey.journeyId, journeyTitle: journey.title },
-              })
-            }
-          />
-        ) : null}
-        <UiButton
-          label={t("ledger.seeAnalysis")}
-          variant="secondary"
-          onPress={() =>
-            open({
+        <TripHomeWidgetActions actions={[
+          {
+            key: "spending",
+            label: t("tripHome.finance.openSpending"),
+            icon: "list.bullet.rectangle",
+            press: openSpending,
+          },
+          ...(lifecycle === "Past" ? [{
+            key: "settlement",
+            label: t("ledger.settlement"),
+            icon: "arrow.left.arrow.right" as const,
+            press: () => open({
+              pathname: "/expenses/settlement",
+              params: { journeyId: journey.journeyId, journeyTitle: journey.title },
+            }),
+          }] : []),
+          {
+            key: "analysis",
+            label: t("ledger.seeAnalysis"),
+            icon: "chart.bar",
+            press: () => open({
               pathname: "/expenses/analysis",
-              params: {
-                journeyId: journey.journeyId,
-                memberId: data.memberId,
-                scope: "MINE",
-              },
-            })
-          }
-        />
+              params: { journeyId: journey.journeyId, memberId: data.memberId, scope: "MINE" },
+            }),
+          },
+        ]} />
       </View>
     </View>
   );
@@ -298,12 +294,7 @@ export function TripHomeFinanceWidget({
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
     content: { gap: visual.space.card },
-    actions: {
-      paddingTop: visual.space.card,
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: visual.space.heading,
-    },
+    actions: { paddingTop: visual.space.card },
     section: { gap: visual.space.heading },
     metrics: { gap: visual.space.card, flexDirection: "row", flexWrap: "wrap" },
     metric: { gap: visual.space.heading, minWidth: 0, flexBasis: "45%", flexGrow: 1 },

@@ -1,33 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
-import { AppState } from "react-native";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/AppIcon";
 import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
-import { UiFormRow } from "@/ui/forms";
+import { readTripInvitationReviewIndex } from "@/data/repositories/tripInvitationReviewIndex";
+import { UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
+import type { UiColors } from "@/ui/palette";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { visual } from "@/ui/visual";
 import { useTripInvitations } from "./useTripInvitations";
 import { TripInvitationsNotice } from "./TripInvitationsNotice";
-import { publishTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
+import { replaceTripInvitationReviews, tripInvitationReviewVersion } from "./tripInvitationReviewProjection";
 import type { UpdatesFilter } from "@/domain/updates/updatesInbox";
 
 type RequestRow = {
   tripId: string;
   requestId: string;
-  label: string;
+  tripName?: string;
+  travelerName?: string;
   status: "UNKNOWN" | "PENDING_REVIEW" | "AWAITING_CONSENT" | "LINKED" | "REJECTED" | "EXPIRED";
   actionable: boolean;
   recoverInviteId?: string;
 };
 
 const statusText = {
-  UNKNOWN: "people.claimResolution.unknown",
+  UNKNOWN: "people.joinRequestUpdate.unknown",
   PENDING_REVIEW: "people.claimResolution.pendingReview",
-  AWAITING_CONSENT: "people.claimResolution.awaitingConsent",
-  LINKED: "people.claimResolution.processed",
-  REJECTED: "people.claimResolution.rejected",
-  EXPIRED: "people.claimResolution.expired",
+  AWAITING_CONSENT: "people.joinRequestUpdate.awaitingConsent",
+  LINKED: "people.joinRequestUpdate.processed",
+  REJECTED: "people.joinRequestUpdate.rejected",
+  EXPIRED: "people.joinRequestUpdate.expired",
 } as const;
 
 export function TripInvitationUpdates({ filter, generation, refreshKey, onVisible }: {
@@ -36,6 +42,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   refreshKey: number;
   onVisible(count: number): void;
 }) {
+  const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
   const remembered = useRef<readonly RequestRow[]>([]);
   const [rows, setRows] = useState<readonly RequestRow[]>([]);
   const [displayed, setDisplayed] = useState<{ tripId: string | null; refreshKey: number } | null>(null);
@@ -76,54 +84,35 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         ]);
         for (const requestId of history) ids.add(requestId);
         if (original?.receipt) ids.add(original.original.requestId);
-        let after: string | null = null;
-        let complete = true;
-        const indexed = new Set<string>();
-        do {
-          if (!current()) return [];
-          const page: Awaited<ReturnType<typeof ports.resolutionReader.pending>> | null =
-            await ports.resolutionReader.pending(context, after).catch(() => null);
-          if (!page) complete = false;
-          for (const row of page?.entries ?? []) {
-            ids.add(row.requestId);
-            indexed.add(row.requestId);
-          }
-          const next: string | null = page?.nextRequestId ?? null;
-          if (next && after && next <= after) { complete = false; break; }
-          after = next;
-        } while (after);
-        const found: RequestRow[] = [];
         const unresolved = original && !original.receipt &&
           !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION") ? original.original : null;
+        const index = await readTripInvitationReviewIndex(ports.resolutionReader, context, current, unresolved?.requestId);
+        if (!index) return [];
+        review.rows = index.reviews;
+        for (const requestId of index.requests.keys()) ids.add(requestId);
+        const found: RequestRow[] = [];
         if (unresolved) {
           ids.delete(unresolved.requestId);
           found.push({
             tripId: id, requestId: unresolved.requestId,
-            label: names.get(id) || "",
+            tripName: names.get(id),
             status: "UNKNOWN", actionable: true,
             ...(unresolved.kind === "SUBMIT_PENDING_CLAIM" ? { recoverInviteId: unresolved.inviteId } : {}),
           });
         }
         for (const requestId of ids) {
           if (!current()) return [];
-          const view = await ports.resolutionReader.readView(context, requestId).catch(() => null);
-          if (!view) {
-            if (indexed.has(requestId)) complete = false;
-            continue;
-          }
-          if (indexed.has(requestId) && view.accountId === context.accountId && view.tripId === context.tripId &&
-              view.requestId === requestId && view.snapshot.state === "PENDING_REVIEW" && view.eligibleActions.length) {
-            const expiresAt = Date.parse(view.snapshot.expiresAt);
-            if (expiresAt > Date.now()) review.rows.push({ requestId, expiresAt });
-          }
+          const view = index.requests.get(requestId) ??
+            await ports.resolutionReader.readView(context, requestId).catch(() => null);
+          if (!view) continue;
           found.push({
             tripId: id, requestId,
-            label: [names.get(id), view.proposalPreview?.displayName].filter(Boolean).join(" · "),
+            tripName: names.get(id),
+            travelerName: view.proposalPreview?.displayName,
             status: view.snapshot.state,
             actionable: view.canConsent || view.eligibleActions.length > 0,
           });
         }
-        if (!complete) review.rows = [];
         return found;
       }
       for (let index = 0; index < trips.length; index += 4) {
@@ -133,7 +122,8 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
       }
       await assertAccountRequestContext(scope, requireAdoptedUserId);
       if (current()) {
-        for (const review of reviews) publishTripInvitationReviews(review.context, review.version, review.rows);
+        for (const review of reviews)
+          void replaceTripInvitationReviews(review.context, review.version, review.rows, current).catch(() => {});
         const prior = new Map(remembered.current.map((row) => [row.requestId, row]));
         for (const row of result) prior.set(row.requestId, row);
         remembered.current = [...prior.values()];
@@ -160,8 +150,9 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   const showNotice = matches(notification) && filter.category !== "ACTIVITY" && !filter.unreadOnly;
   const incoming = useTripInvitations(false);
   const count = incoming?.pending.filter((row) => !tripId || row.tripId === tripId).length ?? 0;
+  const requestTitle = t("people.joinRequestUpdate.title");
   const visible = displayed?.tripId === tripId && displayed.refreshKey === refreshKey ? rows.filter((row) =>
-    matches(row.label || t("people.claimResolution.title")) &&
+    matches([requestTitle, row.tripName, row.travelerName, t(statusText[row.status])].filter(Boolean).join(" · ")) &&
     (filter.category !== "NEEDS_ATTENTION" || row.actionable) &&
     !filter.unreadOnly &&
     (filter.category !== "ACTIVITY" || !row.actionable)
@@ -174,8 +165,10 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
     <>
       {showNotice ? <TripInvitationsNotice tripId={tripId ?? undefined} /> : null}
       {visible.map((row) => (
-        <UiFormRow key={row.requestId} label={row.label || t("people.claimResolution.title")}
-          value={t(statusText[row.status])}
+        <Pressable
+          key={row.requestId}
+          accessibilityRole="button"
+          style={styles.card}
           onPress={() => {
             if (generation !== getAccountGeneration()) return;
             if (row.recoverInviteId) {
@@ -184,8 +177,34 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
               router.push({ pathname: "/trip-invitations/resolve", params: { tripId: row.tripId, requestId: row.requestId } });
             }
           }}
-        />
+        >
+          <AppIcon name="envelope" size={18} color={colors.accent} />
+          <View style={styles.copy}>
+            <UiText style={row.tripName ? styles.secondary : styles.title}>{requestTitle}</UiText>
+            {row.tripName ? <UiText style={styles.title} numberOfLines={2}>{row.tripName}</UiText> : null}
+            {row.travelerName ? <UiText style={styles.secondary} numberOfLines={2}>{row.travelerName}</UiText> : null}
+            <UiText style={row.actionable ? styles.attention : styles.status}>{t(statusText[row.status])}</UiText>
+          </View>
+          <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
+        </Pressable>
       ))}
     </>
   );
 }
+
+
+const createStyles = (colors: UiColors) => StyleSheet.create({
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: visual.space.heading,
+    padding: visual.space.card,
+    backgroundColor: colors.surface,
+    borderRadius: visual.radius.card,
+  },
+  copy: { flex: 1, gap: 3 },
+  title: { color: colors.textPrimary, ...visual.type.row },
+  secondary: { color: colors.textSecondary, ...visual.type.meta },
+  status: { color: colors.textSecondary, ...visual.type.action },
+  attention: { color: colors.accent, ...visual.type.action },
+});

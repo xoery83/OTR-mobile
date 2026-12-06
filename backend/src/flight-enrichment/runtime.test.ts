@@ -78,12 +78,14 @@ function setup() {
   });
   return { gateway, meter, service, http, usage, reserve };
 }
-it("composes authenticated route→private request claim→one Search→usage→terminal replay, without public cache", async () => {
+it("retains terminal Flight Search results across admission closure and replays the original after reopening", async () => {
   const f = setup();
+  let available = true;
   const route = createFlightEnrichmentBoundary({
     resolve: async () => context,
     service: f.service,
     enabled: true,
+    available: async () => available,
   });
   const post = () =>
     route(
@@ -103,6 +105,13 @@ it("composes authenticated route→private request claim→one Search→usage→
     llmCalls: 0,
     providerCostNanos: "0",
   });
+  available = false;
+  const closed = (await post())!;
+  expect(closed.status).toBe(503);
+  expect(await closed.json()).toEqual({ error: "ENRICHMENT_PROFILE_CLOSED" });
+  expect(f.gateway).toHaveBeenCalledOnce();
+
+  available = true;
   expect(responseSchema.parse(await (await post())!.json())).toEqual(first);
   expect(f.http).toHaveBeenCalledOnce();
   expect(f.reserve).toHaveBeenCalledOnce();

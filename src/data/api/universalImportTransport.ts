@@ -6,7 +6,6 @@ import {
   universalV3IntakeStatus,
   universalV3Capability,
   universalV3Form,
-  universalV3FormCapability,
   type UniversalV3Form,
   universalV3ExecutionStatus,
   universalV3TaskBindingQuery,
@@ -56,6 +55,7 @@ export function createUniversalImportTransport(
   async function scoped<T>(
     context: AccountRequestContext,
     work: (api: ReturnType<typeof createApiClient>) => Promise<T>,
+    timeoutMs = 90_000,
   ) {
     const check = () => {
       options.assertCurrent?.();
@@ -71,7 +71,7 @@ export function createUniversalImportTransport(
       baseUrl: origin.origin,
       fetchImplementation: options.fetchImplementation ?? expoFetch,
       signal: options.signal,
-      timeoutMs: 90000,
+      timeoutMs,
       maxResponseBytes: 2097152,
       assertRequestCurrent: check,
       accessTokenProvider: async (forceRefresh, rejectedToken) => {
@@ -189,21 +189,9 @@ export function createUniversalImportTransport(
         }
       });
     },
-    async localFirstFormCapability(context: AccountRequestContext, analysisId: string, form: UniversalV3Form) {
-      return scoped(context, async (api) => {
-        try {
-          return await api.get(
-            `${path(z.uuid().parse(analysisId))}/intake/capability?tripId=${context.tripId}&form=${encodeURIComponent(JSON.stringify(universalV3Form.parse(form)))}`,
-            universalV3FormCapability,
-          );
-        } catch (error) {
-          if (error instanceof ApiClientError && (error.status === 404 || error.status === 400 || error.code === "INVALID_RESPONSE"))
-            return { available: false };
-          throw error;
-        }
-      });
-    },
-    async readLocalFirstExecution(context: AccountRequestContext, analysisId: string, form?: UniversalV3Form) {
+    async readLocalFirstExecution(
+      context: AccountRequestContext, analysisId: string, form?: UniversalV3Form, timeoutMs?: number,
+    ) {
       return scoped(context, async (api) => {
         try {
           const binding = form ? "&form=" + encodeURIComponent(JSON.stringify(universalV3Form.parse(form))) : "";
@@ -213,7 +201,7 @@ export function createUniversalImportTransport(
               error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE") return null;
           throw error;
         }
-      });
+      }, timeoutMs);
     },
     async startLocalFirst(context: AccountRequestContext, analysisId: string, input: UniversalV3Manifest) {
       const manifest = universalV3Manifest.parse(input);

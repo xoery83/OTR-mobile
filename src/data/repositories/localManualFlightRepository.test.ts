@@ -897,10 +897,17 @@ it("formal P2 refuses stale open drafts, changed account, closed intent and old 
   expect((await closed.createDraft(normal.tripId)).persistence).toBeUndefined();
 });
 
-async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = false, sparseOnly = false) {
-  const { repo, tripId } = await normalFormalTrip(f),
-    draft = await repo.createDraft(tripId);
-  await repo.save(draft, formalFields(), () => true);
+async function acceptedFormalFlight(
+  f: ReturnType<typeof fixture>,
+  source = false,
+  sparseOnly = false,
+  options?: {
+    companionPersonId: string;
+    beforeAccept?(create: Parameters<ReturnType<typeof createLocalManualFlightRepository>["save"]>[0]): Promise<void>;
+  },
+) {
+  const { repo, tripId } = await normalFormalTrip(f);
+  const { companionPersonId } = options ?? {};
   const ctx = await f.core.captureContext(tripId);
   const { readLocalManualSnapshotWithinTransaction } =
     await import("./tripLocalManualReadRepository");
@@ -917,13 +924,41 @@ async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = fals
   const { buildCoreActorCollection } =
     await import("../../../backend/src/tripCoreV2Collection");
   let graph = emptyCoreGraph();
+  const actor = companionPersonId
+    ? { ...snapshot.actor, personIds: [...snapshot.actor.personIds, companionPersonId] }
+    : snapshot.actor;
+  const bindings = [{
+    person_id: snapshot.actor.personId!,
+    account_id: f.accountId as string | null,
+    active: true,
+    participating: true,
+    revision: 1,
+  }];
+  if (companionPersonId) bindings.push({
+    person_id: companionPersonId,
+    account_id: null,
+    active: true,
+    participating: true,
+    revision: 1,
+  });
+  const epoch = randomUUID();
+  if (options?.beforeAccept) {
+    const initial = await buildCoreActorCollection(
+      graph, actor, { epoch, revision: 1, accessRevision: 1, generatedAt: localTestStamp },
+      bindings, localTestHash,
+    );
+    await f.core.refresh(ctx, { collection: async () => initial });
+  }
+  const draft = await repo.createDraft(tripId);
+  await repo.save(draft, options ? fields : formalFields(), () => true);
+  await options?.beforeAccept?.(draft);
   const commands = (await f.core.pending(ctx)).map((x) => x.command);
   for (const command of sparseOnly ? commands.slice(0, 1) : commands) {
     const result = await executeCoreCommandV2(
       {
         withLockedCommand: async (_scope, work) =>
           work({
-            actor: snapshot.actor,
+            actor,
             readReceipt: async () => null,
             hasLegacyOperation: async () => false,
             canReadReceipt: async () => true,
@@ -953,24 +988,8 @@ async function acceptedFormalFlight(f: ReturnType<typeof fixture>, source = fals
       .run(command.operationId);
   }
   const bundle = await buildCoreActorCollection(
-    graph,
-    snapshot.actor,
-    {
-      epoch: randomUUID(),
-      revision: 2,
-      accessRevision: 1,
-      generatedAt: localTestStamp,
-    },
-    [
-      {
-        person_id: snapshot.actor.personId!,
-        account_id: f.accountId,
-        active: true,
-        participating: true,
-        revision: 1,
-      },
-    ],
-    localTestHash,
+    graph, actor, { epoch, revision: 2, accessRevision: 1, generatedAt: localTestStamp },
+    bindings, localTestHash,
   );
   await f.core.refresh(ctx, { collection: async () => bundle });
   if (source) {
@@ -1252,6 +1271,40 @@ it("direct P2 participants retain the precise admitted authored segment and orig
   const after = await repo.readForForm(tripId, itemId);
   expect(after.schedule).toEqual(before.schedule);
   expect(after.details).toEqual(before.details);
+});
+
+it("saves an open Participants edit after the same sparse Create is acknowledged", async () => {
+  const f = fixture();
+  const companion = randomUUID();
+  const repo = createLocalManualFlightRepository(f.core, f.account, randomUUID, {
+    database: f.db,
+    scope: accountId => ({
+      accountId, newTripsFrom: "1970-01-01T00:00:00Z", acceptedCloudTrip: true,
+    }),
+  });
+  let edit: Awaited<ReturnType<typeof repo.createDraft>> | undefined;
+  let original: Awaited<ReturnType<typeof repo.readForForm>> | undefined;
+  const { tripId, itemId } = await acceptedFormalFlight(f, false, false, {
+    companionPersonId: companion,
+    beforeAccept: async ({ tripId, itemId }) => {
+      original = await repo.readForForm(tripId, itemId);
+      expect(await repo.acceptedParticipantOptions(tripId)).toContainEqual(
+        expect.objectContaining({ personId: companion }),
+      );
+      edit = await repo.createDraft(tripId, itemId, Number(original.itemRevision));
+    },
+  });
+  const participation = { mode: "SELECTED_MEMBERS" as const, people: [companion], selfPersonId: null };
+  if (!edit) throw Error("PARTICIPANTS_DRAFT_REQUIRED");
+  await expect(repo.saveParticipation(edit, participation, () => true)).resolves.toMatchObject({ itemId });
+  const ctx = await f.core.captureContext(tripId);
+  expect((await f.core.pending(ctx)).map(({ command }) => command)).toMatchObject([{
+    operationId: edit.operationId, command: "SET_ITEM_PARTICIPATION", target: { id: itemId },
+    payload: { participation },
+  }]);
+  const after = await repo.readForForm(tripId, itemId);
+  expect(after.schedule).toEqual(original?.schedule);
+  expect(after.details).toEqual(original?.details);
 });
 
 it("existing Trip without an active linked Person cannot enter normal P2 creation", async () => {

@@ -137,3 +137,11 @@ it("keeps a fit-to-content chooser compact and lets the full editor own keyboard
   navigation.fullEditor = true;
   expect(hostProps()).toMatchObject({ height: { mode: "immersive" }, keyboardAvoidingEnabled: false });
 });
+
+it("lets an immersive text route own its keyboard insets", () => {
+  const panel = SheetRouteLayout({ immersive: true, nativeKeyboardInsets: true, dismissFromBody: false });
+  const host = panel.props.children as ReactElement<ComponentProps<typeof SheetHost>>;
+  expect(host.props.height).toEqual({ mode: "immersive" });
+  expect(host.props.keyboardAvoidingEnabled).toBe(false);
+  expect(host.props.dismissFromBody).toBe(false);
+});

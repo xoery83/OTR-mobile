@@ -57,7 +57,7 @@ const fields = {
 } satisfies Record<FormRequest["family"], Record<string, string[]>>;
 
 type V3Transport = Pick<ReturnType<typeof createUniversalImportTransport>,
-  "localFirstFormCapability" | "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
+  "readLocalFirstExecution" | "startLocalFirst" | "uploadLocalFirst">;
 
 export async function readMeteredFormAdvice(
   context: AccountRequestContext,
@@ -65,7 +65,7 @@ export async function readMeteredFormAdvice(
   draft: object,
   transport: V3Transport,
   assertCurrent: () => void,
-  options: { readOnly?: boolean } = {},
+  options: { readOnly?: boolean; waitForResult?: boolean } = {},
 ) {
   const originalMaterials = input.materials;
   input = formRequest.parse(input);
@@ -103,9 +103,7 @@ export async function readMeteredFormAdvice(
     return { state: status.state } as const;
   if (status?.state !== "REVIEW_READY") {
     if (options.readOnly) return { state: "UNAVAILABLE" } as const;
-    const capability = await transport.localFirstFormCapability(context, analysis, form);
-    assertCurrent();
-    if (!capability.available) return { state: "UNAVAILABLE" } as const;
+    // Manifest creation and file intake each authorize the bound form before accepting data.
     let stageFailure: ApiClientError | undefined;
     try {
       const { missingFiles } = status?.state === "WAITING_INPUT"
@@ -126,6 +124,9 @@ export async function readMeteredFormAdvice(
       }
     } catch (error) {
       assertCurrent();
+      if (error instanceof ApiClientError && error.kind === "http" &&
+          error.status === 403 && error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE")
+        return { state: "UNAVAILABLE" } as const;
       if (!(error instanceof ApiClientError) ||
           (error.kind === "http" && (error.status ?? 0) < 500))
         throw error;
@@ -139,10 +140,36 @@ export async function readMeteredFormAdvice(
         throw stageFailure ?? error;
       });
     assertCurrent();
+    if (options.waitForResult) {
+      // The upload starts one job. A short series of reads can pick up its result.
+      const deadline = Date.now() + 7_000;
+      for (const delay of [1_000, 1_000, 2_000, 2_000]) {
+        if (status?.state !== "PROCESSING") break;
+        const wait = Math.min(delay, deadline - Date.now());
+        if (wait <= 0) break;
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+        assertCurrent();
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        try {
+          status = await transport.readLocalFirstExecution(
+            context, analysis, form, Math.min(remaining, 2_000),
+          ) ?? status;
+        } catch (error) {
+          assertCurrent();
+          if (!(error instanceof ApiClientError) || error.kind === "validation" ||
+              (error.kind === "http" && (error.status ?? 0) < 500))
+            throw error;
+          break;
+        }
+        assertCurrent();
+      }
+    }
     if (status?.state === "OUTCOME_UNKNOWN" || status?.state === "PROCESSING")
       return { state: status.state } as const;
     if (status?.state !== "REVIEW_READY") {
-      if (stageFailure) throw stageFailure;
+      if (stageFailure && !(stageFailure.status === 503 &&
+          stageFailure.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE")) throw stageFailure;
       return { state: "UNAVAILABLE" } as const;
     }
   }
@@ -212,5 +239,5 @@ export async function requestMeteredFormAdvice(
   const context = await captureAccountRequestContext(tripId, requireActiveUserId);
   return readMeteredFormAdvice(context, input, draft, createUniversalImportTransport(
     requireActiveUserId, { baseUrl, signal, assertCurrent },
-  ), assertCurrent, options);
+  ), assertCurrent, { ...options, waitForResult: !options.readOnly });
 }

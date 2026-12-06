@@ -221,6 +221,7 @@ async function main() {
       ...(trip && "claimResolutionPort" in trip ? { claimResolutionPort: trip.claimResolutionPort } : {}),
       ...(trip && "claimOriginPort" in trip ? { claimOriginPort: trip.claimOriginPort } : {}),
       ...(trip && "generalInvitePort" in trip ? { generalInvitePort: trip.generalInvitePort } : {}),
+      ...(trip && "tripInvitationPreviewReader" in trip ? { tripInvitationPreviewReader: trip.tripInvitationPreviewReader } : {}),
       ...(trip && "directedInviteReadPort" in trip ? { directedInviteReadPort: trip.directedInviteReadPort } : {}),
       tripCreatePort: trip?.tripCreatePort,
       ...(trip && "tripPersonCloudCreatePort" in trip

@@ -1,8 +1,8 @@
 import type { AiBinding } from "@/domain/intelligence/aiFormContracts";
 import { AiDraftReferences, AiFormAction, aiFormEnabled } from "./AiFormAction";
+import { ItineraryEntryRow } from "./ItineraryEntryRow";
 import { planFormPopulation, type FormSuggestion } from "./aiFormPopulation";
-import { UiChoiceChip, UiFormRow } from "@/ui/forms";
-import { AppIcon } from "@/components/AppIcon";
+import { UiChoiceChip } from "@/ui/forms";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
 import type { ManualFlightJourneyDraft } from "@/data/repositories/manualFlightFormalPersistence";
 import { FlightEnrichmentAction } from "./FlightEnrichmentAction";
@@ -15,13 +15,13 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Keyboard, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SheetRouteContext } from "@/components/sheetRouteContext";
 import { SheetScrollView } from "@/components/SheetScrollView";
 import { HostedManualEditorBodySize, HostedManualEditorIntent, ManualEditorHeader } from "./ManualEditorHeader";
 import { ManualEditorPresentation } from "./ManualEditorPresentation";
-import { useThemedStyles, useUiTheme } from "@/ui/theme";
+import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
@@ -98,7 +98,6 @@ export function ManualFlightForm({
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const colors = useUiTheme();
   const creationOptions = [
     { page: "find", title: t("manualFlight.find"), hint: t("manualFlight.findHint"), icon: "magnifyingglass" },
     { page: "import", title: t("manualFlight.import"), hint: t("manualFlight.importHint"), icon: "doc.text.viewfinder" },
@@ -108,7 +107,6 @@ export function ManualFlightForm({
     emptyFlightSegment("flight-1", initialDate ? validateCalendarDate(initialDate) : ""),
   ];
   const [segments, setSegments] = useState<FlightSegmentDraft[]>(initial),
-    [fullSegments, setFullSegments] = useState<ReadonlySet<string>>(new Set()),
     [participantOptions, setParticipantOptions] = useState<
       readonly ManualParticipantOption[]
     >([]),
@@ -271,7 +269,6 @@ export function ManualFlightForm({
             originals.current.set(seed.key, initialSuggestion.originals);
             if (plan.blank.arrivalDate) setExplicitArrival(new Set([seed.key]));
             setSegments(fields.current);
-            setFullSegments(new Set([seed.key]));
           }
           segmentDrafts.current.set("flight-1", identity);
           if (identity.persistence !== "FORMAL_MANUAL") {
@@ -548,8 +545,6 @@ export function ManualFlightForm({
     publish([...fields.current, ...added]);
     setAdditionalSuggestions((existing) => existing.slice(added.length));
   };
-  const revealDetails = (key: string) =>
-    setFullSegments((known) => known.has(key) ? known : new Set([...known, key]));
   const applyAdvice = (
     key: string,
     changes: Partial<FlightSegmentDraft>,
@@ -575,7 +570,6 @@ export function ManualFlightForm({
         entry.key === key ? { ...entry, ...changes, key } : entry,
       ),
     );
-    revealDetails(key);
   };
   const removeAdditional = (index: number) => {
     setAdditionalIndex(null);
@@ -624,14 +618,11 @@ export function ManualFlightForm({
     <View style={[styles.form, creationPage === "entry" && styles.entry]}>
       <AiDraftReferences suggestion={initialSuggestion} />
       {creationPage === "entry" ? creationOptions.map(({ page, title, hint, icon }) => (
-        <UiFormRow
+        <ItineraryEntryRow
           key={page}
-          variant="action"
-          compact
           label={title}
-          value={hint}
-          leading={<View style={styles.entryIcon}><AppIcon name={icon} color={colors.accent} /></View>}
-          trailing={<AppIcon name="chevron.right" size={14} color={colors.textSecondary} />}
+          hint={hint}
+          icon={icon}
           onPress={() => {
             setCreationBack("entry");
             if (page === "find" && activeKey) setVisitedLookup((known) => new Set([...known, activeKey]));
@@ -684,7 +675,6 @@ export function ManualFlightForm({
           const showImport = isActive && creationPage === "import";
           const showEditor = hasCreation ? isActive && creationPage === "editor" : !grouped || segment.key === expandedKey;
           const collapsed = hasCreation ? !showFind && !showImport && !showEditor : !showEditor;
-          const full = fullSegments.has(segment.key);
           const binding: AiBinding | null =
             ready && aiFormEnabled
               ? (advisoryBindings[segment.key] ??
@@ -717,6 +707,12 @@ export function ManualFlightForm({
                   )}
                 </UiText>
               ) : null}
+              {showImport && preparedImports.has(segment.key) ? (
+                <UiButton label={t("manualFlight.reviewDetails")} disabled={frozen || picking} onPress={() => {
+                  setCreationBack("import");
+                  creation?.navigate("editor");
+                }} />
+              ) : null}
               {binding && (
                 <View style={hasCreation && !showImport && styles.collapsed}>
                 <AiFormAction
@@ -729,7 +725,13 @@ export function ManualFlightForm({
                     onDirtyChange(true);
                   }}
                   presenting={showImport || !hasCreation}
-                  onAdviceUsed={() => setPreparedImports((known) => new Set([...known, segment.key]))}
+                  onAdviceUsed={(canOpenReview) => {
+                    setPreparedImports((known) => new Set([...known, segment.key]));
+                    if (hasCreation && canOpenReview) {
+                      setCreationBack("import");
+                      creation?.navigate("editor");
+                    }
+                  }}
                   additional={(suggestions) => {
                     if (hasCreation) setAdditionalBySegment((existing) => ({ ...existing, [segment.key]: suggestions }));
                     else setAdditionalSuggestions((existing) => [...existing, ...suggestions]);
@@ -740,10 +742,6 @@ export function ManualFlightForm({
               {showImport ? (
                 <>
                   {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
-                  <UiButton label={t(preparedImports.has(segment.key) ? "manualFlight.reviewDetails" : "manualFlight.manualInstead")} variant="text" disabled={frozen || picking} onPress={() => {
-                    setCreationBack("import");
-                    creation?.navigate("editor");
-                  }} />
                 </>
               ) : null}
               {showEditor && hasCreation ? (
@@ -755,78 +753,39 @@ export function ManualFlightForm({
               <View style={hasCreation && !showFind && !showEditor && styles.collapsed}>
               <FlightSegmentFields
                 lookupOnly={showFind}
-                participantsLast={hasCreation}
+                participantsLast
                 value={segment}
                 explicitArrivalDate={explicitArrival.has(segment.key)}
-                lookupAction={
-                  <>
-                    {hasCreation ? visitedLookup.has(segment.key) && ready ? (
-                      <View style={!showFind && styles.collapsed}>
-                      <FlightEnrichmentAction
-                        tripId={tripId}
-                        value={segment}
-                        editing={false}
-                        disabled={frozen || picking}
-                        dedicated
-                        presenting={showFind}
-                        onApply={(changes) => applyAdvice(segment.key, changes)}
-                        canAutoApply={(changes) => Object.keys(changes).every((key) => !touched.current.get(segment.key)?.has(key))}
-                        onReliableResult={(changes) => {
-                          if (!mutable()) return;
-                          applyAdvice(segment.key, changes);
-                          setLookupResults((known) => new Set([...known, segment.key]));
-                          setCreationBack("find");
-                          creation?.navigate("editor");
-                        }}
-                      />
-                      </View>
-                    ) : null : binding ? (
-                      <AiFormAction
-                        {...adviceProps}
-                        key={JSON.stringify([
-                          segment.flightNumberLiteral,
-                          segment.departureDate,
-                        ])}
-                        binding={binding}
-                        flight={{
-                          flightNumber: segment.flightNumberLiteral
-                            .toUpperCase()
-                            .replace(/\s/g, ""),
-                          departureDate: segment.departureDate,
-                        }}
-                      />
-                    ) : ready ? (
-                      <FlightEnrichmentAction
-                        tripId={tripId}
-                        value={segment}
-                        editing={Boolean(itemId)}
-                        disabled={frozen}
-                        onApply={(changes) => {
-                          if (!mutable()) return;
-                          publish(
-                            fields.current.map((entry) =>
-                              entry.key === segment.key
-                                ? { ...entry, ...changes, key: entry.key }
-                                : entry,
-                            ),
-                          );
-                          revealDetails(segment.key);
-                        }}
-                      />
-                    ) : null}
-                    {!hasCreation && !full ? (
-                      <UiButton
-                        label={t("manualFlight.manualDetails")}
-                        variant="secondary"
-                        disabled={frozen}
-                        onPress={() => {
-                          if (mutable()) revealDetails(segment.key);
-                        }}
-                      />
-                    ) : null}
-                  </>
-                }
-                full={hasCreation || full}
+                lookupAction={hasCreation && visitedLookup.has(segment.key) && ready ? (
+                  <View style={!showFind && styles.collapsed}>
+                    <FlightEnrichmentAction
+                      tripId={tripId}
+                      value={segment}
+                      editing={false}
+                      disabled={frozen || picking}
+                      dedicated
+                      presenting={showFind}
+                      onApply={(changes) => applyAdvice(segment.key, changes)}
+                      canAutoApply={(changes) => Object.keys(changes).every((key) => !touched.current.get(segment.key)?.has(key))}
+                      onReliableResult={(changes) => {
+                        if (!mutable()) return;
+                        applyAdvice(segment.key, changes);
+                        setLookupResults((known) => new Set([...known, segment.key]));
+                        setCreationBack("find");
+                        creation?.navigate("editor");
+                      }}
+                    />
+                  </View>
+                ) : !hasCreation && !itemId && ready ? (
+                  <FlightEnrichmentAction
+                    tripId={tripId}
+                    value={segment}
+                    editing={false}
+                    disabled={frozen}
+                    onApply={(changes) => applyAdvice(segment.key, changes)}
+                  />
+                ) : null}
+                full
                 disabled={frozen}
                 participantOptions={participantOptions}
                 initialNavigationDate={tripStartDate}
@@ -1030,11 +989,25 @@ export function ManualFlightEditor({
   const isCreation = !itemId && !initialSuggestion;
   const isEntry = isCreation && page === "entry";
   const isFullEditor = isCreation && page === "editor";
+  const compactTextPage = isCreation && (page === "import" || page === "find");
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   useLayoutEffect(() => {
-    if (!measureBody || !reportFullEditor || !isFullEditor) return;
+    if (!compactTextPage || !measureBody || !reportFullEditor) return;
+    setKeyboardVisible(Keyboard.isVisible());
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [compactTextPage, measureBody, reportFullEditor]);
+  const usesNativeInsets = isFullEditor || (compactTextPage && keyboardVisible);
+  useLayoutEffect(() => {
+    if (!measureBody || !reportFullEditor || !usesNativeInsets) return;
     reportFullEditor(true);
     return () => reportFullEditor(false);
-  }, [isFullEditor, measureBody, reportFullEditor]);
+  }, [measureBody, reportFullEditor, usesNativeInsets]);
   useLayoutEffect(() => {
     if (isCreation) formScroll.current?.scrollTo({ y: 0, animated: false });
   }, [isCreation, page]);
@@ -1169,7 +1142,6 @@ const createStyles = (colors: UiColors) =>
     form: { alignSelf: "center", width: "100%", maxWidth: 680, gap: visual.space.section },
     entry: { gap: visual.space.heading },
     entrySurface: { backgroundColor: colors.surface },
-    entryIcon: { padding: visual.space.heading, borderRadius: visual.radius.card, backgroundColor: colors.accentSurface },
     summaryList: { gap: visual.space.heading },
     segment: { gap: visual.space.heading },
     collapsed: { display: "none" },

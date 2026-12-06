@@ -13,13 +13,15 @@ unrelated `/opt/otr` AI/media project.
 
 ## Routine incremental Shared DEV releases
 
-Shared DEV uses the normal incremental release path. Routine Backend, Gateway
-and MCP fixes and performance changes can ship within existing DEV authority
-without a separate Owner approval for each update. Reuse GitHub, the Hetzner
-Host Writer, Docker, Supabase and the existing deploy and rollback scripts.
-Automate repeatable build, checks and readback in those scripts. The unified
-integration and historical finite-window procedures apply only to their
-recorded releases.
+Native V3 coordinates one Shared DEV release at a time through the active
+Sydney Writer. After code review, applicable CI and focused regression checks,
+ship approved Beta features, defect fixes and UI improvements within existing
+engineering authority. Use the same GitHub, Docker, Supabase, deployment and
+rollback workflow. Complete the live business readback before closing the
+release. Routine changes do not require a separate Owner scheduling decision.
+The Hetzner procedure below records the former deployment path. Production,
+destructive SQL, DNS, permission expansion, additional spend and formal
+distribution retain their own approvals.
 
 For a software-only change:
 
@@ -162,6 +164,49 @@ data. Take a fresh backup or exercise restoration when the risk or recovery
 needs require it. Reuse the established backup and isolated restore procedure.
 Keep the recovery reference separate and retain original operation receipts.
 
+#### Replacing routines owned by protected database roles
+
+Use the existing linked DEV migration issuer and Writer. Before approving a
+routine replacement, record the exact signatures, owners, definition hashes,
+execution grants, security mode, function configuration and dependencies. Check
+the issuer has effective owner privileges. For a migration that needs an
+existing owner role, also record the exact owner role memberships, grantors and
+effective `USAGE` and `SET` options. Check the target version of PostgreSQL,
+schema CREATE authority and dependent table constraints in isolation.
+
+Where the DEV issuer already has ADMIN OPTION and a matching non-inheritable
+self-granted edge, the reviewed migration may temporarily enable INHERIT on
+that single existing edge. Apply only the named routine replacements and
+restore the same edge to its original options in the same transaction. Guard
+both states against the exact catalog preimages. Preserve the original owners,
+ACLs, execution roles, security mode, search path and all other role edges.
+Do not grant SET, schema CREATE, or any new login or membership to make the
+migration work. Keep application execution separate from its migration issuer.
+
+Pin the forward, eligible inverse and independent catalog reads. Prove a
+failed statement rolls back both DDL and membership options on the same
+PostgreSQL version. Reconcile an uncertain submission read-only against its
+original operation. If the existing issuer cannot open and restore the exact
+edge, use the owning team's authorized database migration path for the named
+routines. Do not substitute a runtime identity or transfer object ownership.
+
+After the transaction, independently verify the original membership and
+privileges and the exact routine postimage. Gate a schema inverse on the
+affected workload's durable history. Once new data or paid audit history
+exists, preserve it and use that workload's existing operational stop or
+repair forward. A separate workload's successful configuration is neither a
+prerequisite for this migration nor a reason to revert its data.
+
+The Flight [owner-edge precheck and opening SQL](../../backend/sql/flight-enrichment-standing/meter-owner-edge-open.sql)
+and [restoration SQL](../../backend/sql/flight-enrichment-standing/meter-owner-edge-close.sql)
+are transaction fragments. Use the existing local PGlite fixture to verify the
+non-superuser issuer and failure rollback before live review.
+
+```sh
+OTR_R22_PGLITE_ENTRY=/absolute/path/to/pglite/dist/index.js \
+  npm test -- backend/src/flightStandingOwnerBridge.sql.test.ts
+```
+
 #### Standard Shared DEV PostgreSQL backup
 
 Use the existing database login for **OTR Development**. Get its connection
@@ -224,6 +269,17 @@ Escalate new or expanded privilege or security policy, Production or
 real-user impact, destructive or nonrecoverable operations, material product
 decisions, and new or unbounded third-party costs. Ordinary technical
 recovery stays with the execution owner within the task and actual authority.
+
+For the Owner-approved Shared DEV Beta AI usage change, install the common
+quota fragment and the Flight and Universal monetary admission fragments in
+one protected transaction. Use the existing meter-owner edge open and close
+fragments for the owning function replacements. Read back the exact routines,
+the original permissions and the existing standing configurations before
+switching the sole Capture Writer. The approved scope remains priced.
+Use the inverse fragments in reverse order before removing the shared predicate.
+Check for accepted attempts that rely on the new admission mode before restoring
+an old runtime or schema. Retain and settle original attempts before restoring
+any incompatible limit.
 
 ## R3 accepted installation and remaining device gate
 

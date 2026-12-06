@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { router, useNavigation } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
@@ -9,7 +9,7 @@ import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
 import { PersonAvatar, PersonIdentity, PersonRow } from "@/features/people/PersonRow";
 import { readObservedOutgoingPersonInvitations, subscribeOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
 import { executeOutgoingPersonInvitation, type OutgoingPersonInvite } from "@/features/people/useOutgoingPersonInvitations";
-import { readTripInvitationReviews, subscribeTripInvitationReviews } from "@/features/people/tripInvitationReviewProjection";
+import { hydrateTripInvitationReviews, readTripInvitationReviews, subscribeTripInvitationReviews } from "@/features/people/tripInvitationReviewProjection";
 import { useCachedTripInvitationState } from "@/features/people/useCachedTripInvitation";
 import { UiButton, UiText } from "@/ui/controls";
 import { formatUiNumber, t } from "@/ui/locale";
@@ -17,6 +17,7 @@ import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
+import { TripHomeWidgetActions } from "./TripHomeWidgetActions";
 import type { TripHomeWidget } from "./TripHomeWidgetHost";
 
 type Roster = Extract<TripPreparationSetup["members"], { state: "AVAILABLE" }>;
@@ -66,6 +67,13 @@ export function useTripHomeMembersWidget({
   const [opened, setOpened] = useState<{ scope: string; section: Section } | null>(null);
   const canManageInvitations = showInvitation && roster?.canManageTravelers === true;
   const canReview = canManageInvitations;
+  useEffect(() => {
+    if (!canReview || !context) return;
+    let current = true;
+    void hydrateTripInvitationReviews(context, () => current).catch(() => {});
+    return () => { current = false; };
+  }, [canReview, context]);
+
   const readReviews = () => readTripInvitationReviews(canReview ? context : undefined);
   const reviews = useSyncExternalStore(subscribeTripInvitationReviews, readReviews, readReviews)
     .filter(review => review.expiresAt > now);
@@ -269,13 +277,7 @@ function TripHomeMembersContent({
           ))}
         </>
       )}
-      {actions.length ? <View style={styles.actions}>{actions.map((action, index) => (
-        <View key={action.key} style={styles.action}>
-          <UiButton size="compact" variant={index === 0 ? "primary" : "outline"} label={action.label}
-            icon={<AppIcon name={action.icon} size={14} color={index === 0 ? colors.onAccent : colors.accent} />}
-            onPress={action.press} />
-        </View>
-      ))}</View> : null}
+      <TripHomeWidgetActions actions={actions} />
     </View>
   );
 }
@@ -293,6 +295,4 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: visual.space.heading },
   avatars: { flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading, flexShrink: 1 },
   person: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
-  actions: { flexDirection: "row", gap: visual.space.heading },
-  action: { flex: 1 },
 });

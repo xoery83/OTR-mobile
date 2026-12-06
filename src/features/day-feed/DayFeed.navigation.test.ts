@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { DayFeed } from "./DayFeed";
+import { dayFeedTripHeaderKey } from "./dayFeedWindow";
 import { wholeTripCalendarDates } from "./tripListPresentation";
 import { itemsForLocalDate } from "@/domain/trip/dayReadModel";
 import { faroeNegativeFixtures, syntheticDate } from "./faroeNegative.test.fixtures";
@@ -507,6 +508,42 @@ it.each(["accepted", "local"])(
     );
   },
 );
+it.each(["accepted", "local"])(
+  "%s opens the introduction for a default first-day hint and keeps measured reading anchors",
+  (kind) => {
+    const later = "2027-02-04";
+    const entryFor = (date: string, revision: number, measured = false) => ({
+      revision,
+      kind: "RESUME",
+      reading: {
+        layout: "WHOLE_TRIP",
+        offset: 0,
+        focus: null,
+        anchoredDate: date,
+        ...(measured ? { anchor: { key: `day:${date}`, date, within: 0 } } : {}),
+      },
+    });
+    const props = {
+      ...(kind === "local" ? { projection: undefined, localManual: localManual() } : {}),
+      dates: [syntheticDate, later],
+      presentation: { header: createElement("span", {}, "introduction") },
+    };
+    render({ ...props, entry: entryFor(syntheticDate, 1) });
+    expect(state.window.initialAnchor).toBeNull();
+
+    render({ ...props, entry: entryFor(syntheticDate, 2, true) });
+    expect(state.window.initialAnchor).toEqual({ key: `day:${syntheticDate}`, date: syntheticDate, within: 0 });
+
+    const headerEntry = entryFor(syntheticDate, 3, true);
+    const header = { key: dayFeedTripHeaderKey, date: syntheticDate, within: 0 };
+    render({ ...props, entry: { ...headerEntry, reading: { ...headerEntry.reading, anchor: header } } });
+    expect(state.window.initialAnchor).toEqual(header);
+
+    render({ ...props, date: later, entry: entryFor(later, 4) });
+    expect(state.window.initialAnchor).toEqual({ key: `day:${later}`, date: later, within: 0 });
+  },
+);
+
 it("unknown-schedule prefix cannot replace the explicit first date Header index", async () => {
   render({
     query: (date: string, zone: string) => ({

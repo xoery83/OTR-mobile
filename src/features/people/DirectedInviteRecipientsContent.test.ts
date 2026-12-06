@@ -180,3 +180,22 @@ it("an uncertain original shows only its explicit selected recipient", () => {
   expect(rows).toHaveLength(1);
   expect(rows[0].key).toBe(original.accountId);
 });
+
+it("opens the ordinary trip link only from the authorized empty-recipient state", () => {
+  const p = props();
+  const onShareTripLink = vi.fn();
+  const empty = {
+    ...p, onShareTripLink, recipients: { ...p.recipients, recipients: [] },
+  };
+  const action = (input: Parameters<typeof DirectedInviteRecipientsContent>[0]) =>
+    nodes(DirectedInviteRecipientsContent(input)).find(n => n.type === "Button");
+  action(empty).props.onPress();
+  expect(onShareTripLink).toHaveBeenCalledOnce();
+  expect(p.onSend).not.toHaveBeenCalled();
+  expect(action({ ...empty, state: "UNAVAILABLE" })).toBeUndefined();
+  expect(action({ ...p, onShareTripLink }).props.label).toBe(p.copy.send);
+  const stale = action(empty);
+  scope.generation++;
+  stale.props.onPress();
+  expect(onShareTripLink).toHaveBeenCalledOnce();
+});

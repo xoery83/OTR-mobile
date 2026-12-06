@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   nodes: [] as any[],
   texts: [] as any[],
   views: [] as any[],
+  images: [] as any[],
+  width: 390,
   palette: {} as any,
   values: [] as any[],
   refs: [] as any[],
@@ -41,6 +43,11 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: state.width }),
+  Image: (p: any) => {
+    state.images.push(p);
+    return null;
+  },
   View: (p: any) => {
     state.views.push(p);
     return createElement("div", null, p.children);
@@ -49,7 +56,7 @@ vi.mock("react-native", () => ({
     state.nodes.push(p);
     return createElement("button", null, p.children);
   },
-  StyleSheet: { create: (s: any) => s },
+  StyleSheet: { create: (s: any) => s, hairlineWidth: 1 },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: () => null }));
 vi.mock("@/ui/controls", () => ({
@@ -61,12 +68,15 @@ vi.mock("@/ui/controls", () => ({
 vi.mock("@/ui/theme", () => ({
   useThemedStyles: (fn: any) => fn(state.palette),
   useUiTheme: () => state.palette,
+  useUiAppearance: () => state.palette === darkPalette ? "dark" : "light",
 }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
 beforeEach(() => {
   state.nodes = [];
   state.texts = [];
   state.views = [];
+  state.images = [];
+  state.width = 390;
   state.palette = lightPalette;
   state.values = [];
   state.refs = [];
@@ -250,7 +260,8 @@ it("opens Calendar from the initial Trip date row while the floating title is bl
 it("keeps an empty fidelity introduction compact and preserves the date action when present", () => {
   const props = { fidelity: true, tripName: "A short trip" };
   renderToStaticMarkup(createElement(DayFeedIntroduction, props));
-  expect(state.views[0].style.height).toBeLessThan(24);
+  const empty = Object.assign({}, ...state.views[0].style);
+  expect(empty.paddingTop + empty.paddingBottom).toBeLessThan(24);
   expect(state.nodes).toHaveLength(0);
 
   const onOpenCalendar = vi.fn();
@@ -263,8 +274,43 @@ it("keeps an empty fidelity introduction compact and preserves the date action w
     }),
   );
   const calendar = state.nodes.find((node) => node.accessibilityLabel === "Choose date");
+  expect(calendar.accessibilityValue).toEqual({ text: "Nov 22, 2026" });
+  expect(Object.assign({}, ...calendar.style)).toMatchObject({
+    minHeight: 44,
+    maxWidth: "100%",
+    backgroundColor: lightPalette.floatingSelected,
+  });
   calendar.onPress();
   expect(onOpenCalendar).toHaveBeenCalledOnce();
+});
+
+it.each([lightPalette, darkPalette])("themes the expanded gradient and puts the actual destination before the range", (palette) => {
+  state.palette = palette;
+  const rangeLabel = "Dec 10–19, 2026 · 10 days";
+  const locationSummary = "Nelson · Abel Tasman";
+  const html = renderToStaticMarkup(createElement(DayFeedIntroduction, {
+    fidelity: true,
+    tripName: "Trip Title is owned by the native header",
+    locationSummary,
+    rangeLabel,
+    backgroundEnd: palette.dayFuture,
+    onOpenCalendar: vi.fn(),
+  }));
+  expect(html).toContain(locationSummary);
+  expect(html.indexOf(locationSummary)).toBeLessThan(html.indexOf(rangeLabel));
+  const style = Object.assign({}, ...state.views[0].style.flat());
+  expect(style.experimental_backgroundImage[0].colorStops.map((stop: any) => stop.color))
+    .toEqual([palette.tripIntroduction, palette.accentSurface, palette.dayFuture]);
+  expect(state.texts.every((node) => node.style.color === palette.accent)).toBe(true);
+  const mountains = state.views.find((node) => node.accessibilityElementsHidden);
+  expect(mountains).toMatchObject({ pointerEvents: "none", accessible: false });
+  expect(mountains.style.height).toBe(44);
+  expect(state.images[0]).toMatchObject({ resizeMode: "stretch", accessible: false });
+  const imageStyle = Object.assign({}, ...state.images[0].style);
+  expect(imageStyle).toMatchObject({ width: "100%", height: 65 });
+  expect(imageStyle.tintColor).toBe(palette === darkPalette ? palette.accent : undefined);
+  const fade = mountains.children[1].props.style[1].experimental_backgroundImage[0].colorStops;
+  expect(fade.map((stop: any) => stop.color)).toEqual([`${palette.dayFuture}00`, palette.dayFuture]);
 });
 
 it("compresses Native Chinese parts that mislabel the full date as year", () => {
@@ -311,8 +357,9 @@ it.each([lightPalette, darkPalette])(
     );
     expect(html).toContain(name);
     expect(html).toContain("Auckland · 奥克兰");
-    expect(state.views[0].style.backgroundColor).toBe(palette.accentSurface);
-    expect(state.views[0].style.height).toBeUndefined();
+    const introductionStyle = Object.assign({}, ...state.views[0].style);
+    expect(introductionStyle.backgroundColor).toBe(palette.accentSurface);
+    expect(introductionStyle.height).toBeUndefined();
     const decoration = state.views.find((v) => v.pointerEvents === "none");
     expect(decoration.accessible).toBe(false);
     expect(decoration.accessibilityElementsHidden).toBe(true);

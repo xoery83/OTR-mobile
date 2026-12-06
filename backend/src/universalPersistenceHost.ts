@@ -43,6 +43,7 @@ const scopeSchema = z.object({
   input_ceiling: z.number().int().positive(),
   output_ceiling: z.number().int().positive(),
   max_cost_nanos: z.union([z.string(), z.number()]).transform(String),
+  standing_beta_unlimited: z.boolean().optional(),
   starts_at: z.string(),
   expires_at: z.string(),
   priceUnits: z
@@ -470,13 +471,16 @@ export function createUniversalPersistenceHost(deps: {
       },
       async settle(input) {
         const { scope } = await currentScope();
+        const standingUnlimited = deps.accountScope && scope.grant_revision === 0 &&
+          scope.standing_beta_unlimited === true;
         if (
           input.accountId !== a.account_id ||
           input.taskId !== a.task_id ||
           input.requestSha256 !== scope.provider_request_sha256 ||
           (costGuardEnabled
             ? input.costNanos === null ||
-              BigInt(input.costNanos) > BigInt(scope.max_cost_nanos)
+              (!standingUnlimited &&
+                BigInt(input.costNanos) > BigInt(scope.max_cost_nanos))
             : input.costNanos !== null) ||
           input.usage.usage_quality !== "ACTUAL_REPORTED" ||
           input.usage.input_tokens === null ||
