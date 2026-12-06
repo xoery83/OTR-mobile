@@ -96,8 +96,8 @@ function InvitationLinkContent({ controller, isCurrent, canManage }: {
   const { reportFullEditor } = useSheetRouteLayout();
   useLayoutEffect(() => {
     if (!showQr) return;
-    reportFullEditor(true);
-    return () => reportFullEditor(false);
+    reportFullEditor?.(true);
+    return () => reportFullEditor?.(false);
   }, [reportFullEditor, showQr]);
   const [copied, setCopied] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
