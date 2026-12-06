@@ -31,7 +31,7 @@ The table combines matching saved-item and receipt evidence from the recorded de
 | P5 | QA894 iPad, QA894 P5 Transport Create | QA883 iPad, destination on Qa1206 rail | QA883 iPad discarded title edits. QA894 iPad cold-opened the new Train from Day. |
 | P6 | QA888 iPad, QA888 P6 Create | QA883 iPad, rename to Qa1206 event verified | QA883 iPad discarded an activity title edit and cold-opened the saved title. QA888 iPad cold-opened the separate new activity. |
 
-Metered P2 Flight Search and AI Form, the original P3 instruction receipt, and physical paired-account and SELECTED_PERSONS visibility remain open. TestFlight remains NO GO.
+The iPhone and iPad now run the same signed QA894. The iPhone cold-opened QA8882 from the Google test Trip and could not read the separate Apple test Trip before membership, consistent with independent DEV role readback. Metered P2 Flight Search and AI Form, the original P3 instruction receipt, the linked-counterpart read on both physical devices and SELECTED_PERSONS visibility remain open. TestFlight remains NO GO.
 
 ## Historical reference checkpoint — Push91 / REPAIRING_NORMAL_REFERENCE_PATH · 15 October 2026 NZDT
 
