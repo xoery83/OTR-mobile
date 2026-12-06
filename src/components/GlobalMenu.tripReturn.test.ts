@@ -104,9 +104,9 @@ vi.mock("@/data/repositories/tripPreparationSetupRepository", () => ({
 }));
 vi.mock("@/features/updates/useUpdatesSignal", () => ({ useUpdatesSignal: () => null }));
 vi.mock("./AppNavigationMenu", () => ({ AppNavigationMenu: "Menu" }));
-const renderTree = (module: GlobalMenuModule = "TRIP") => {
+const renderTree = (module: GlobalMenuModule = "TRIP", journeyId?: string, guestLedger = false) => {
   state.cursor = state.refCursor = state.stateCursor = state.layoutCursor = 0;
-  return GlobalMenu({ module }).props.children;
+  return GlobalMenu({ module, journeyId, guestLedger }).props.children;
 };
 const render = (module: GlobalMenuModule = "TRIP") => renderTree(module)[0];
 const back = () =>
@@ -496,3 +496,47 @@ it("keeps the already-read roster mounted when its hosted route takes focus", as
   opened.onInvitePerson("member-a");
   expect(state.push).not.toHaveBeenCalled();
 });
+
+
+it.each(["TRIP", "LEDGER", "TODAY", "CAPTURE", "UPDATES"] as const)(
+  "keeps Settings available and removes its duplicate Language shortcut from %s",
+  (module) => {
+    const labels = render(module).props.sections.flat().map((item: any) => item.label);
+    expect(labels).toContain("navigation.settings");
+    expect(labels).not.toContain("navigation.language");
+  },
+);
+
+it.each([false, true])(
+  "opens the current Ledger trip in the existing People sheet (guest %s)",
+  async (guest) => {
+    state.path = "/expenses";
+    state.params = { tripId: "other", view: "home" };
+    const context = { tripId: "ledger-trip", accountId: guest ? "guest" : "account", generation: 1 };
+    const members = { state: "AVAILABLE", people: [] };
+    state.readMembers.mockResolvedValue({ context, members });
+    if (guest) state.guestSave = vi.fn();
+    const people = (tree: any[]) => tree[0].props.sections.flat().find(
+      (item: any) => item.label === "people.title",
+    );
+    expect(people(renderTree("LEDGER"))).toBeUndefined();
+    const old = people(renderTree("LEDGER", "old-ledger-trip", guest));
+    const entry = people(renderTree("LEDGER", "ledger-trip", guest));
+    old.onPress();
+    await Promise.resolve();
+    expect(state.readMembers).not.toHaveBeenCalled();
+    await Promise.resolve();
+    entry.onPress();
+    await vi.waitFor(() => expect(state.setters[1]).toHaveBeenLastCalledWith({
+      tripId: "ledger-trip", generation: 1,
+    }));
+    expect(state.readMembers).toHaveBeenCalledExactlyOnceWith("ledger-trip");
+    state.mountedRoster = [state.setters[0].mock.lastCall[0], state.setters[1].mock.lastCall[0]];
+    state.path = "/trip-members-sheet";
+    expect(renderTree("LEDGER", "ledger-trip", guest)[1].props).toMatchObject({
+      tripId: "ledger-trip", visible: true, members,
+      accountId: guest ? undefined : "account",
+    });
+    expect(renderTree("LEDGER", "next-ledger-trip", guest)[1].props.visible).toBe(false);
+  },
+);
