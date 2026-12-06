@@ -352,7 +352,7 @@ export function useP1Move(
     onResponderRelease: end,
     onResponderTerminate: cancel,
     // Pickup happens after touch start. A newer touch cancels an unfinished pickup.
-    onTouchStart: cancel,
+    onTouchStart: (_event: GestureResponderEvent) => cancel(),
     onTouchMove: (event: GestureResponderEvent) => {
       if (!drag.current) return;
       if (event.nativeEvent.touches.length !== 1) return cancel();
