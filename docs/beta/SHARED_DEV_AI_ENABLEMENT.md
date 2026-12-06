@@ -30,24 +30,52 @@ requires an operator to stay logged in. See [Product](../PRODUCT.md) and
 - Normal Native flight creation and edit now share the v1 metered lookup
   entry. Document Form Assist remains in its own V3 flow. Older clients retain
   their legacy endpoint contract.
-- Shared DEV revision 34 is priced, unexpired and inactive. The previously
-  approved revision 35 is a protected configuration action. The documented Host helper refreshed and verified the same first-party operator on 6 December. The Admin Gateway still needs its authorized scoped execution path. The current Admin Gateway has no login and there are no alternate live security-admin grants; the existing actor’s previous scoped grants were revoked. The previous approved revision 35 also has a finite expiry and would not close the standing requirement by itself. They do not impose customer
-  Account, Trip, Form or Batch approval. The existing Host renewal helper
-  validates the same identity via Auth before the Admin Gateway can act. The recovery ran once inside the retained Host custody and returned the verified same-Actor result. It did not publish a scope or issue grants. A normal Native sign-in does not publish an operator session into that custody.
-- The standing Flight Host candidate takes Account and Trip from the
-  authenticated request, requires cost protection and refuses a scope that
-  carries a historical per-account grant. Existing pinned runtime inputs
-  preserve compatibility. The live SQL lookup, reservation and dispatch still
-  require compatible standing accounting before the candidate can be enabled.
+- Universal/Form Assist share priced, inactive scope revision 34. Previously
+  approved revision 35 expires on 11 December at 21:32 NZDT. The documented
+  Host helper recovered and verified the same first-party operator on
+  6 December. Its session authorizes the Admin Gateway transaction. Customer
+  execution uses the stored configuration after the operator logs out.
+- The Flight candidate uses the verified Account and Trip, checks current
+  authorization at lookup and dispatch, and accounts for both paid stages.
+  An explicit revoked grant still denies new work. Prior positive-revision
+  holds keep their original accounting and recovery. The shared SQL constraint
+  allows open-ended scopes only for the two existing DEV workloads.
 - Preserve actual Provider credentials and prices, normal authorization,
   existing admission budgets and rate limits, idempotent dispatch, original
   UNKNOWN recovery and audited platform emergency stop. No Production
   changes or new AI abilities are included.
 
+## Shared DEV release scope
+
+1. Obtain a fresh host, database and admin preimage. Apply the standing expiry,
+   Flight accounting, call-gateway grammar and digest-bound Flight admin SQL
+   in one reviewed transaction. Scope approval remains separate from the
+   runtime deployment. The SQL itself issues no user grants or paid calls.
+2. Stage the reviewed Sydney Backend with the existing cost guard on, the
+   ordinary Universal mount and the new pinned Flight mount. Use the registered
+   Flight Provider in existing custody. Price both the direct Search API and
+   Flash Extraction through the owning accounting gateway. Use the existing
+   accounting policy for off-peak and peak prices and enforce the approved
+   budgets. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+3. Use the same verified R22 operator through the existing Admin Gateway.
+   Bind only the fresh command digests and revisions for the two integrations.
+   Publish Universal's new standing scope. Publish Flight's current pricing,
+   standing scope and release of its integration emergency stop. Verify
+   scope, cost guard and both prices against independent database readback.
+   Revoke the operator execution grants and restore the Gateway login state.
+   Keep the committed scopes active. Preserve the platform emergency stop.
+4. Verify both flows through ordinary App accounts, plus the original
+   retention, revoke, budget, retry and restart checks below. Recover
+   retained UNKNOWN attempts using their original identities.
+
 ## Acceptance and persistence
 
-Status: **Shared DEV standing enablement in progress**. The flight Host candidate
-is locally tested. No new real Provider call or standing activation is claimed.
+Status: **Shared DEV standing enablement in progress**. The Native and Host
+candidate passed focused tests. Isolated PostgreSQL checks used the captured
+Flight routines and verified both metered stages, Account/Trip checks,
+emergency stop, the bounded admin digest checks, and ordinary Universal
+reserve/replay under an open-ended scope. There is no hosted standing
+activation or new paid Provider evidence yet.
 
 Use ordinary Resend-registered Accounts across independently authorized Trips,
 including a new Trip and new Draft. For each capability verify the normal App
