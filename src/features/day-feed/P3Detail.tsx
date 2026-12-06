@@ -174,6 +174,7 @@ export function P3Detail() {
               tripId,
               itemId,
               generation,
+              "P3",
               visible.presentation.title,
               date ?? visible.presentation.start,
             ),

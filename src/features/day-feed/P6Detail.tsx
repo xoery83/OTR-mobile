@@ -139,6 +139,7 @@ export function P6Detail() {
               tripId,
               itemId,
               generation,
+              "P6",
               visible.presentation.title,
               date ?? visible.presentation.facts.start.date,
             ),

@@ -141,6 +141,7 @@ export function P1Detail() {
             tripId,
             itemId,
             generation,
+            "P1",
             visible.presentation.display.title,
             visible.presentation.display.clocks.start?.local_date ?? undefined,
           ),

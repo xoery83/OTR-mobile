@@ -98,6 +98,7 @@ import {
   currencyAmountInput,
   type DraftMember,
   EXPENSE_CATEGORIES,
+  expenseCategoryForItemFamily,
   formatMinorInput,
   parseCurrencyAmount,
   parsePercentageUnits,
@@ -199,6 +200,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     correctionRootId?: string;
     correctionReason?: string;
     sourceItemId?: string;
+    sourceItemFamily?: string;
     sourceItemGeneration?: string;
   }>();
   const navigation = useNavigation();
@@ -206,6 +208,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     params.returnTo === "source" && !params.expenseId && !params.correctionRootId
       ? params.sourceItemId
       : undefined;
+  const sourceItemFamily = sourceItemId === undefined ? undefined : params.sourceItemFamily;
   const sourceItemGeneration = sourceItemId === undefined ? undefined : params.sourceItemGeneration;
   // Toggling the native header remounts the expense editor on iOS.
   const [receiptSourceInvocation, setReceiptSourceInvocation] = useState<string>();
@@ -257,7 +260,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
   const expenseSourceKey = JSON.stringify([
     params.expenseId, params.correctionRootId, params.journeyId, params.receiptId,
     params.mode, params.suggestedTitle, params.suggestedDate, params.focusDate,
-    sourceItemId, sourceItemGeneration,
+    sourceItemId, sourceItemFamily, sourceItemGeneration,
   ]);
   const loadedExpense = useRef<{ sourceKey: string } | null>(null);
   const [revokedSource, setRevokedSource] = useState<string>();
@@ -426,17 +429,29 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
           if (sourceGeneration !== getAccountGeneration()) throw Error(t("entry.contextUnavailable"));
           if (!sourceItem && !guest) throw Error(t("entry.expenseSourceUnavailable"));
         }
+        const useItemCategory = !value.existing && !params.receiptId &&
+          (params.mode === undefined || params.mode === "manual");
+        const categoryFromFamily = useItemCategory
+          ? expenseCategoryForItemFamily(sourceItemFamily)
+          : undefined;
+        const fallbackCategory = useItemCategory && sourceItemFamily === "P1"
+          ? suggestExpenseCategory(value.draft.title)
+          : value.draft.category;
+        const initialDraft = {
+          ...value.draft,
+          category: categoryFromFamily ?? fallbackCategory,
+        };
         loadedExpense.current = { sourceKey: expenseSourceKey };
         setSourcePlan(sourceItem ? { sourceKey: expenseSourceKey, item: sourceItem } : null);
         setContext(value.context);
         setExisting(value.existing);
         setExistingReceipts(value.receipts);
         setRemovedReceiptIds([]);
-        setDraft(value.draft);
+        setDraft(initialDraft);
         currencyChosen.current = value.currencyChosen;
         setReceiptId(params.receiptId ?? null);
-        setCategoryManual(Boolean(value.existing));
-        setInitialSnapshot(JSON.stringify(value.draft));
+        setCategoryManual(Boolean(value.existing || categoryFromFamily));
+        setInitialSnapshot(JSON.stringify(initialDraft));
         if (!params.expenseId)
           await restoreExpenseReceiptDrafts(value.context.journeyId)
             .then((recovered) => {
@@ -543,6 +558,7 @@ function LedgerExpenseEntryBody({ generation }: { generation: number }) {
     params.mode,
     params.correctionRootId,
     sourceItemId,
+    sourceItemFamily,
     sourceItemGeneration,
     discardPendingScan,
   ]);
