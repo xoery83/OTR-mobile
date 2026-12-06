@@ -1,8 +1,11 @@
-import { formScanSourceOptions, type FormScanSource } from "./formScanSourceHandoff";
+import type { FormScanSource } from "./formScanSourceHandoff";
 import { visual } from "@/ui/visual";
 import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { Clipboard, Linking, StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/AppIcon";
+import type { UiColors } from "@/ui/palette";
+import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { isCaptureRequestError } from "@/data/operations/captureRequestError";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { ManualFormOriginal } from "@/data/repositories/manualFormDocuments";
@@ -15,7 +18,7 @@ import {
   type AiMaterial,
   type FormRequest,
 } from "@/domain/intelligence/aiFormContracts";
-import { UiButton, UiText } from "@/ui/controls";
+import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiFormRow, UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -26,6 +29,11 @@ import {
 } from "./aiFormPopulation";
 
 export const aiFormEnabled = isDevSyncTransport();
+const flightImportSources = [
+  ["camera", "ui.camera", "camera"],
+  ["photos", "capture.composer.photos", "photo"],
+  ["files", "ui.files", "doc.badge.arrow.up"],
+] as const;
 
 function priorValues<T extends object>(fields: T, patch: Partial<T>): Partial<T> {
   return Object.fromEntries(
@@ -114,11 +122,13 @@ function AiFormDraftAction<T extends object>({
   presenting = true,
 }: AiFormActionProps<T>) {
   useUiLocale();
+  const colors = useUiTheme();
+  const styles = useThemedStyles(createFlightImportStyles);
   const [formId] = useState(createUuid);
   const [text, setText] = useState("");
   const [original, setOriginal] = useState<ManualFormOriginal>();
   const [page, setPage] = useState("");
-  const [activity, setActivity] = useState<"ANALYZE" | "PICK" | "PREVIEW">();
+  const [activity, setActivity] = useState<"ANALYZE" | "PICK" | "PREVIEW" | "PASTE">();
   const visible = useRef(presenting);
   useLayoutEffect(() => { visible.current = presenting; }, [presenting]);
   const working = activity !== undefined;
@@ -301,6 +311,19 @@ function AiFormDraftAction<T extends object>({
     setFailure(undefined);
     setReferences([]);
   };
+  const paste = async () => {
+    if (disabled || working || checkingStatus || request.current || !current()) return;
+    setActivity("PASTE");
+    try {
+      const value = await Clipboard.getString();
+      if (current() && visible.current && value.trim())
+        editInput(() => setText(value.slice(0, 32768)));
+    } catch {
+      if (current() && visible.current) setFailure(422);
+    } finally {
+      if (current()) setActivity(undefined);
+    }
+  };
   const pick = async (source: FormScanSource = "files") => {
     if (disabled || working || checkingStatus || request.current || !current()) return;
     setActivity("PICK");
@@ -353,31 +376,54 @@ function AiFormDraftAction<T extends object>({
       />
     );
   return (
-    <View style={dedicatedFlightImport ? { gap: visual.space.heading } : undefined}>
+    <View style={dedicatedFlightImport ? styles.content : undefined}>
       {!flight && (
         <>
-          <UiTextInput
-            value={text}
-            placeholder={t(dedicatedFlightImport ? "manualFlight.pasteText" : "aiForm.text")}
-            accessibilityLabel={t(dedicatedFlightImport ? "manualFlight.pasteText" : "aiForm.text")}
-            editable={!disabled && !working && !(dedicatedFlightImport && checkingStatus)}
-            multiline
-            maxLength={32768}
-            onChangeText={(value) => editInput(() => setText(value))}
-          />
           {dedicatedFlightImport ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: visual.space.heading }}>
-              {formScanSourceOptions.map(([source, label]) => (
-                <UiButton key={source} variant="secondary" label={t(label)} disabled={disabled || working || checkingStatus} onPress={() => void pick(source)} />
-              ))}
-            </View>
+            <>
+              <View style={styles.intro}>
+                <UiText accessibilityRole="header" style={styles.heading}>{t("manualFlight.bookingTitle")}</UiText>
+                <UiText style={styles.meta}>{t("manualFlight.bookingHelp")}</UiText>
+              </View>
+              <UiSection>
+                <View style={styles.sourceRow}>
+                  {flightImportSources.map(([source, label, icon]) => (
+                    <View key={source} style={styles.source}>
+                      <UiButton variant="secondary" size="large" label={t(label)}
+                        icon={<View style={styles.sourceIcon}><AppIcon name={icon} color={colors.accent} /></View>}
+                        disabled={disabled || working || checkingStatus}
+                        onPress={() => void pick(source)} />
+                    </View>
+                  ))}
+                </View>
+                <UiText style={[styles.meta, styles.center]}>{t("manualFlight.attachBooking")}</UiText>
+              </UiSection>
+              <View style={styles.alternative}>
+                <View style={styles.rule} />
+                <UiText style={styles.meta}>{t("manualFlight.orPaste")}</UiText>
+                <View style={styles.rule} />
+              </View>
+              <UiSection>
+                <View style={styles.bookingHeader}>
+                  <UiText style={styles.bookingLabel}>{t("manualFlight.bookingInformation")}</UiText>
+                  <UiButton variant="text" size="compact" label={t("manualFlight.paste")}
+                    icon={<AppIcon name="doc.on.clipboard" color={colors.accent} size={16} />}
+                    disabled={disabled || working || checkingStatus} onPress={() => void paste()} />
+                </View>
+                <UiTextInput variant="bare" value={text} style={styles.bookingInput}
+                  placeholder={t("manualFlight.pasteText")} accessibilityLabel={t("manualFlight.bookingInformation")}
+                  editable={!disabled && !working && !checkingStatus} multiline maxLength={32768}
+                  onChangeText={(value) => editInput(() => setText(value))} />
+              </UiSection>
+            </>
           ) : (
-            <UiButton
-              variant="secondary"
-              label={t("aiForm.chooseFile")}
-              disabled={disabled || working}
-              onPress={() => void pick()}
-            />
+            <>
+              <UiTextInput value={text} placeholder={t("aiForm.text")} accessibilityLabel={t("aiForm.text")}
+                editable={!disabled && !working} multiline maxLength={32768}
+                onChangeText={(value) => editInput(() => setText(value))} />
+              <UiButton variant="secondary" label={t("aiForm.chooseFile")}
+                disabled={disabled || working} onPress={() => void pick()} />
+            </>
           )}
           {original && (
             <>
@@ -407,6 +453,8 @@ function AiFormDraftAction<T extends object>({
       )}
       {!dedicatedFlightImport || !advice?.objects.length ? <UiButton
         variant={dedicatedFlightImport ? "primary" : "secondary"}
+        size={dedicatedFlightImport ? "compact" : "regular"}
+        icon={dedicatedFlightImport ? <AppIcon name="sparkles" color={colors.onAccent} size={17} /> : undefined}
         label={t(
           working ? "aiForm.working" : flight ? "aiForm.searchFlight"
             : checkingStatus ? "capture.ai.check" : dedicatedFlightImport ? "manualFlight.extract" : "aiForm.analyze",
@@ -416,6 +464,9 @@ function AiFormDraftAction<T extends object>({
         }
         onPress={() => void analyze()}
       /> : null}
+      {dedicatedFlightImport && !advice?.objects.length ? (
+        <UiText style={[styles.meta, styles.center]}>{t("manualFlight.reviewBeforeSaving")}</UiText>
+      ) : null}
       {activity === "ANALYZE" && (
         <UiButton
           variant="text"
@@ -564,3 +615,19 @@ function AiFormDraftAction<T extends object>({
     </View>
   );
 }
+
+const createFlightImportStyles = (colors: UiColors) => StyleSheet.create({
+  content: { gap: visual.space.card },
+  intro: { gap: visual.space.heading },
+  heading: { ...visual.type.section, color: colors.textPrimary },
+  meta: { ...visual.type.meta, color: colors.textSecondary },
+  center: { textAlign: "center" },
+  sourceRow: { flexDirection: "row", gap: visual.space.heading },
+  source: { flex: 1, minWidth: 0 },
+  sourceIcon: { marginBottom: visual.space.heading },
+  alternative: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.separator },
+  bookingHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  bookingLabel: { ...visual.type.row, color: colors.textPrimary, flexShrink: 1 },
+  bookingInput: { backgroundColor: colors.surface, minHeight: 72, textAlignVertical: "top" },
+});
