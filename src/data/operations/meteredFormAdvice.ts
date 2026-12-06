@@ -141,12 +141,19 @@ export async function readMeteredFormAdvice(
     assertCurrent();
     if (options.waitForResult) {
       // The upload starts one job. A short series of reads can pick up its result.
+      const deadline = Date.now() + 7_000;
       for (const delay of [1_000, 1_000, 2_000, 2_000]) {
         if (status?.state !== "PROCESSING") break;
-        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        const wait = Math.min(delay, deadline - Date.now());
+        if (wait <= 0) break;
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
         assertCurrent();
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
         try {
-          status = await transport.readLocalFirstExecution(context, analysis, form) ?? status;
+          status = await transport.readLocalFirstExecution(
+            context, analysis, form, Math.min(remaining, 2_000),
+          ) ?? status;
         } catch (error) {
           assertCurrent();
           if (!(error instanceof ApiClientError) || error.kind === "validation" ||

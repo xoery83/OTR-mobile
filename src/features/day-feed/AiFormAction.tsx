@@ -282,11 +282,9 @@ function AiFormDraftAction<T extends object>({
         return;
       }
       if (
-        response.objects.length === 1 ||
-        (!flight &&
-          binding.mode === "CREATE" &&
-          additional &&
-          response.objects.length > 1)
+        (!dedicatedFlightImport || visible.current) &&
+        (response.objects.length === 1 ||
+          (!flight && binding.mode === "CREATE" && additional && response.objects.length > 1))
       )
         receive(response, 0, !flight);
     } catch (error) {

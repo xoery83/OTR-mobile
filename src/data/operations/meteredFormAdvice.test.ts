@@ -95,7 +95,7 @@ describe("metered ordinary form suggestions", () => {
       expect(t.startLocalFirst).toHaveBeenCalledOnce();
       expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
       const [, analysisId, manifest] = t.startLocalFirst.mock.calls[0];
-      expect(t.readLocalFirstExecution).toHaveBeenLastCalledWith(context, analysisId, manifest.form);
+      expect(t.readLocalFirstExecution).toHaveBeenLastCalledWith(context, analysisId, manifest.form, 2_000);
     } finally {
       vi.useRealTimers();
     }
