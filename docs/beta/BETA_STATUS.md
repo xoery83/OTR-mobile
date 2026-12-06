@@ -65,6 +65,32 @@ On signed QA909, the physical iPhone Owner used Day Quick Add in the authorized 
 - An independent Shared DEV read verified both items were `GROUP` with `WHOLE_GROUP` participation at revision 1. P5 `f60ef716-9000-4f53-89f5-a4f950dde5db` had sole APPLIED Create receipt `78295347-2306-4928-9657-9f3de5112a2b`. P6 `c2571810-2fc4-442a-b6e4-b8a1c56fd775` had sole APPLIED Create receipt `28c6bf93-5723-4ba3-b14b-2bad31349d5d`.
 - This adds normal Owner creation and linked Traveler readback for the two shared families. The manual Edit and Cancel cases below retain their specific evidence. Original P3 operation `48809933-de87-49a7-bfec-839f27638eed` still had zero receipts at 19:04 NZDT on 6 December. TestFlight remains NO GO.
 
+## BETA-04 compact transport surface
+
+On the iPhone QA simulator, the existing synthetic QA819 P5 Train had an
+opaque gray rectangle in compact Day Feed before the fix. Signed QA911
+from product commit `8f37dd37` cold-opened the same Train in place. Its
+compact row inherited the surrounding day surface, matching adjacent
+rows. Independent source review confirmed that Focus keeps its
+separate surface and Immersive keeps its existing layout. This is
+simulator visual evidence. The physical QA909 matrix remains scoped
+to its signed build.
+
+## BETA-04 QA912 physical transport follow-up
+
+The authorized physical iPhone Owner and iPad Traveler both installed in
+place and cold-opened the existing Google synthetic Trip on signed QA912,
+from Main `406acc14122f1f57f042c4b9c8f5f9c7ab640e16`. The embedded JS
+SHA-256 was `27b721d561aa075b0da296133f890004a790f46888aa1cff7537f39c757dc951`.
+Both devices showed the same shared Auckland → Hamilton Train on the
+surrounding Day surface without the gray rectangle. The shared P6 Activity
+also appeared on both. Independent DEV readback matched both original
+APPLIED Create operation IDs, revision 1, GROUP visibility and WHOLE_GROUP
+participation. The iPad Traveler also saw its selected control while the
+Owner saw both controls. This was a visual and read-only regression pass.
+The manual matrix below retains its original device and build scope.
+Metered P2 and historical P3 receipt recovery remain open. TestFlight is NO GO.
+
 ## BETA-04 manual physical coverage
 
 The table combines matching saved-item and receipt evidence from the recorded device builds. QA894 separately opened all six families from Day in Immersive on the physical iPad. The accepted scope here is manual Create, Edit, Cancel and saved-item cold recovery.

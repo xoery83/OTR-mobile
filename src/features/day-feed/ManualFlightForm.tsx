@@ -717,6 +717,12 @@ export function ManualFlightForm({
                   )}
                 </UiText>
               ) : null}
+              {showImport && preparedImports.has(segment.key) ? (
+                <UiButton label={t("manualFlight.reviewDetails")} disabled={frozen || picking} onPress={() => {
+                  setCreationBack("import");
+                  creation?.navigate("editor");
+                }} />
+              ) : null}
               {binding && (
                 <View style={hasCreation && !showImport && styles.collapsed}>
                 <AiFormAction
@@ -729,7 +735,13 @@ export function ManualFlightForm({
                     onDirtyChange(true);
                   }}
                   presenting={showImport || !hasCreation}
-                  onAdviceUsed={() => setPreparedImports((known) => new Set([...known, segment.key]))}
+                  onAdviceUsed={(canOpenReview) => {
+                    setPreparedImports((known) => new Set([...known, segment.key]));
+                    if (hasCreation && canOpenReview) {
+                      setCreationBack("import");
+                      creation?.navigate("editor");
+                    }
+                  }}
                   additional={(suggestions) => {
                     if (hasCreation) setAdditionalBySegment((existing) => ({ ...existing, [segment.key]: suggestions }));
                     else setAdditionalSuggestions((existing) => [...existing, ...suggestions]);
@@ -740,12 +752,6 @@ export function ManualFlightForm({
               {showImport ? (
                 <>
                   {!binding ? <UiText accessibilityRole="alert" style={styles.meta}>{t(ready ? "manualFlight.importUnavailable" : "dayFeed.loading")}</UiText> : null}
-                  {preparedImports.has(segment.key) ? (
-                    <UiButton label={t("manualFlight.reviewDetails")} variant="text" disabled={frozen || picking} onPress={() => {
-                      setCreationBack("import");
-                      creation?.navigate("editor");
-                    }} />
-                  ) : null}
                 </>
               ) : null}
               {showEditor && hasCreation ? (

@@ -72,6 +72,35 @@ describe("metered ordinary form suggestions", () => {
     expect(plan.replacement).toHaveProperty(field, value);
   });
 
+  it("picks up a completed original job after processing without another upload", async () => {
+    vi.useFakeTimers();
+    try {
+      const { input, t } = fixture("P2");
+      t.readLocalFirstExecution
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ state: "PROCESSING", taskId })
+        .mockImplementationOnce(async () => ({
+          state: "REVIEW_READY", taskId,
+          candidates: [{
+            kind: "P2", subtype: "FLIGHT", candidateId: randomUUID(),
+            fields: { flight_number: "NZ507" },
+            documentIds: [t.startLocalFirst.mock.calls[0][2].files[0].documentId],
+          }],
+        }));
+      const result = readMeteredFormAdvice(context, input, {}, t, current, { waitForResult: true });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await result).toMatchObject({
+        state: "REVIEW_READY", advice: { objects: [{ fields: { flightNumberLiteral: "NZ507" } }] },
+      });
+      expect(t.startLocalFirst).toHaveBeenCalledOnce();
+      expect(t.uploadLocalFirst).toHaveBeenCalledOnce();
+      const [, analysisId, manifest] = t.startLocalFirst.mock.calls[0];
+      expect(t.readLocalFirstExecution).toHaveBeenLastCalledWith(context, analysisId, manifest.form, 2_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses validated business fields while leaving a noncanonical optional value out", async () => {
     const { input, t } = fixture("P3");
     const draft = { title: "Draft" };

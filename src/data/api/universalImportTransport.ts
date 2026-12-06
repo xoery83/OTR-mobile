@@ -56,6 +56,7 @@ export function createUniversalImportTransport(
   async function scoped<T>(
     context: AccountRequestContext,
     work: (api: ReturnType<typeof createApiClient>) => Promise<T>,
+    timeoutMs = 90_000,
   ) {
     const check = () => {
       options.assertCurrent?.();
@@ -71,7 +72,7 @@ export function createUniversalImportTransport(
       baseUrl: origin.origin,
       fetchImplementation: options.fetchImplementation ?? expoFetch,
       signal: options.signal,
-      timeoutMs: 90000,
+      timeoutMs,
       maxResponseBytes: 2097152,
       assertRequestCurrent: check,
       accessTokenProvider: async (forceRefresh, rejectedToken) => {
@@ -203,7 +204,9 @@ export function createUniversalImportTransport(
         }
       });
     },
-    async readLocalFirstExecution(context: AccountRequestContext, analysisId: string, form?: UniversalV3Form) {
+    async readLocalFirstExecution(
+      context: AccountRequestContext, analysisId: string, form?: UniversalV3Form, timeoutMs?: number,
+    ) {
       return scoped(context, async (api) => {
         try {
           const binding = form ? "&form=" + encodeURIComponent(JSON.stringify(universalV3Form.parse(form))) : "";
@@ -213,7 +216,7 @@ export function createUniversalImportTransport(
               error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE") return null;
           throw error;
         }
-      });
+      }, timeoutMs);
     },
     async startLocalFirst(context: AccountRequestContext, analysisId: string, input: UniversalV3Manifest) {
       const manifest = universalV3Manifest.parse(input);
