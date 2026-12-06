@@ -232,6 +232,34 @@ Independent review found the proposed Flight emergency authority expires
 before the Universal phase completes. Arm usable exact recovery for both
 workloads after the forward phases before opening either paid scope.
 
+## Independent Universal activation and Flight migration
+
+The combined schema attempt did not commit. The original Writer was restored
+and independent readback matched the original preimage. The managed
+`postgres` issuer could not replace three Flight routines owned by the meter
+writer. Form Assist was released independently. The narrower expiry-only
+transaction and restarted Sydney Writer verified under index
+`ece24cd26f4a1df9a81bb039c404e4c7189dec230971605934a7d4de74fba177`.
+
+Universal price and standing scope revision 35 have exact accepted audits.
+The scope is active and open-ended. The Admin Gateway was independently
+verified closed. A regular registered account created synthetic Trip
+`88b7b675-0496-40ed-9669-196709c7fa7b` and submitted a new Flight Form Assist
+draft. Its first original call had one admission, one start and one
+completion. The old App required one read-only status check to show the
+result. QA913 on the same registered account then cold-opened the Trip after
+the Backend restart and automatically displayed the populated editable
+Flight form for a separate new draft. Save required explicit confirmation.
+
+The Flight-only migration subsequently passed independent preimage and
+postimage checks, and the same Sydney Writer restarted healthy. The
+migration used only the existing PostgreSQL meter-writer membership
+INHERIT option inside the transaction. Its original value was restored
+before commit. Routine identity, owner, ACL and SECURITY DEFINER settings
+were verified. The bounded Flight admin CHECK keeps both Universal
+alternatives. The retained historical Flight request was preserved. See
+[protected database migration procedure](../ops/DEV_BACKEND_RUNBOOK.md).
+
 ## Acceptance and persistence
 
 Status: **Shared DEV standing enablement in progress**. The Native and Host
