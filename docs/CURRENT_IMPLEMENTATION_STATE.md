@@ -1,3 +1,7 @@
+## Form Assist materials · 7 December 2026 NZDT
+
+- **Shared DEV photo and PDF.** Main `f7bf9c6e` Capture is live on Sydney Writer `bd89a3c41b2a`. Ordinary QA919 saved a Stay from a real photo extraction and a Rental from selectable PDF. Both have independently verified original APPLIED receipts and cold Day readback. The PDF pickup location required manual input. [Evidence and remaining checks](beta/SHARED_DEV_AI_ENABLEMENT.md#booking-image-and-pdf-acceptance--7-december-2026-nzdt).
+
 ## Native Beta checkpoint · 6 December 2026 NZDT
 
 - **Form Assist booking sheets and intake time.** Ordinary Shared DEV simulator confirmed P3 Stay and P4 Rental pasted-text autofill and independently verified one APPLIED Create receipt each. PR #330 removes the redundant preflight and puts the shared Camera, Photos, Files and text sheet above the open P3–P5 draft. Add another follows the draft fields. QA919 verified all three new panels, synthetic Photos/PDF selection, and a real P5 text result in 7.3 seconds through the first ready read. It reopened the same editable draft, added a separate empty draft from the footer and independently verified the original Transport Save receipt. The Stay image Provider returned TEXT citations for an IMAGE source, so the existing validator published no suggestions. The scoped 215 tests, typecheck, lint and UI guard pass. See [Shared DEV model checks](beta/SHARED_DEV_AI_ENABLEMENT.md#shared-dev-model-settings-and-live-checks--6-december-2026) for timings and remaining device acceptance.
