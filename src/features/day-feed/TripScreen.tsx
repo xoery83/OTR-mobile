@@ -1866,7 +1866,8 @@ function TripContent({
             bottomInset={bottomBarHeight}
             presentation={{
               localOnly: guest,
-              scrollEnabled: dayActive && !move.active,
+              // Changing the native scroll recognizer at pickup interrupts the held touch.
+              scrollEnabled: dayActive,
               p1Move: moveInteraction,
               localContextForDate: (date) =>
                 !appearanceToday

@@ -60,12 +60,15 @@ export function movePlacementAtY(
   y: number,
   step: MoveStep,
   fallback: number,
+  dayEndY?: number,
 ) {
   const points = anchors
     .filter((a) => Number.isFinite(a.y))
     .slice()
     .sort((a, b) => a.y - b.y);
   if (!points.length) return { date, minute: fallback };
+  if (dayEndY !== undefined && dayEndY > points[points.length - 1].y)
+    points.push({ y: dayEndY, minute: 1439 });
   const nearest = points.reduce((best, point) =>
     Math.abs(point.y - y) < Math.abs(best.y - y) ? point : best,
   );
