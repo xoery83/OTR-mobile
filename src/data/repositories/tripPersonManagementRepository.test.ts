@@ -129,6 +129,8 @@ it("saves offline from a confirmed local capability, coalesces unsent renames an
     displayName: "Latest name",
   });
   expect(f.sql.prepare("SELECT status FROM sync_operations").get()).toMatchObject({ status: "COMPLETED" });
+  expect(f.sql.prepare("SELECT display_name, updated_at FROM ledger_members WHERE id=?")
+    .get(f.personId)).toMatchObject({ display_name: "Latest name", updated_at: acceptedTime });
   expect(await f.repository.overlay(f.tripId)).toEqual([{ personId: f.personId, displayName: "Latest name", state: "CONFIRMED" }]);
   f.sql.prepare("UPDATE ledger_members SET updated_at=?").run(afterCommitTime);
   expect(await f.repository.overlay(f.tripId)).toEqual([{ personId: f.personId, state: "CONFIRMED" }]);

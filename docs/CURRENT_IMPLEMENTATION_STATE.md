@@ -10,6 +10,8 @@
 
 - Members uses overlapping avatars. Today and Journey Snapshot use the same primary and secondary actions as Members. Past Trip review opens the first valid Day in Floating mode when the Trip has no named zone.
 
+- **People.** Ledger opens the current trip roster. Member actions use a compact native child sheet in the People stack. A verified rename receipt updates the local member label alongside the queued operation. Older Ledger snapshots retain the newer label.
+
 ## Booking import presentation · 7 December 2026 NZDT
 
 - **Simplification.** P3–P5 use the Flight import action row and open as a child of the existing itinerary Sheet. Native scroll owns the keyboard insets. The original editor remains responsible for intake, advice, undo and Save. Independently presented forms use the shared Sheet host with editor controls.

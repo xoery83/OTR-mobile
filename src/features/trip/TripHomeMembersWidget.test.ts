@@ -11,6 +11,7 @@ import { publishObservedOutgoingPersonInvitations } from "@/features/people/outg
 import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
 import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
 import TripMembersDirectedInviteRoute from "../../../app/trip-members-sheet/direct-invite";
+import TripMemberActionsRoute from "../../../app/trip-members-sheet/person-actions";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -44,7 +45,7 @@ vi.mock("react", async importOriginal => ({
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
 vi.mock("expo-router", () => ({
-  router: { push: state.push }, useNavigation: () => ({
+  router: { push: state.push, replace: state.push }, useNavigation: () => ({
     isFocused: () => state.focused,
     getState: () => ({ index: 1, key: "people-stack", routes: [{ key: state.predecessor }, { key: "direct-invite-key" }] }),
     dispatch: state.dispatch,
@@ -57,6 +58,7 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-router/react-navigation", () => ({
   useRoute: () => ({ key: state.directRoute ? "direct-invite-key" : "people-route-key" }),
   useIsFocused: () => state.focused,
+  usePreventRemove: vi.fn(),
 }));
 vi.mock("react-native", () => ({
   View: ({ children, accessibilityLabel }: { children: ReactNode; accessibilityLabel?: string }) =>
@@ -267,7 +269,7 @@ it("promotes only exact previously verified reviews and drops expiry, resolution
 });
 
 
-it("mounts selected Person actions in the route overlay and closes only those actions", () => {
+it("opens selected Person actions inside the roster's hosted stack", () => {
   const onClose = vi.fn();
   const input = props();
   const invocation = tripMembersInvocations.stage({
@@ -275,31 +277,18 @@ it("mounts selected Person actions in the route overlay and closes only those ac
     onInvitePerson: vi.fn(), memberManagement: true,
   });
   state.invocation = invocation;
-  const draw = () => {
-    state.cursor = 0;
-    return TripMembersSheetIndex().props;
-  };
   try {
-    const before = draw();
-    expect(before.overlay).toBeUndefined();
-    const row = Children.toArray(before.children).find(node => isValidElement(node) && node.type === "TripMembersRoster");
+    state.cursor = 0;
+    const panel = TripMembersSheetIndex().props;
+    expect(panel.overlay).toBeUndefined();
+    const row = Children.toArray(panel.children).find(node => isValidElement(node) && node.type === "TripMembersRoster");
     if (!isValidElement<{ onSelect(person: (typeof input.setup.members.people)[number]): void }>(row))
       throw new Error("Missing roster");
     const person = input.setup.members.people.find(item => item.personId === "unlinked0")!;
     row.props.onSelect(person);
-    const during = draw();
-    expect(during.overlay.props.person).toMatchObject({ personId: person.personId });
-    expect(Children.toArray(during.children).some(node =>
-      isValidElement(node) && node.type === "TripMemberManagement")).toBe(false);
-    during.overlay.props.onClose();
-    expect(draw().overlay).toBeUndefined();
-    expect(onClose).not.toHaveBeenCalled();
-    row.props.onSelect(person);
-    draw().overlay.props.onInvite();
-    expect(draw().overlay).toBeUndefined();
     expect(state.push).toHaveBeenCalledWith({
-      pathname: "/trip-members-sheet/direct-invite",
-      params: { invocation, rosterKey: "people-route-key", personId: "unlinked0" },
+      pathname: "/trip-members-sheet/person-actions",
+      params: { invocation, rosterKey: "people-route-key", personId: person.personId },
     });
     expect(onClose).not.toHaveBeenCalled();
   } finally {
@@ -372,4 +361,39 @@ it("does not infer an uninvited Person from an Organizer's partial invitation re
   expect(render(organizer).html).not.toContain("Not invited");
   expect(state.buttons.has("Invite Other0")).toBe(false);
   expect(state.buttons.has("Invite people")).toBe(true);
+});
+
+
+it("binds Person actions to the owning roster and uses the native sheet panel", () => {
+  const onClose = vi.fn();
+  const input = props();
+  const invocation = tripMembersInvocations.stage({
+    visible: true, tripId: "t", members: input.setup.members, onClose, onInvitePerson: vi.fn(),
+  });
+  state.invocation = invocation;
+  state.directRoute = true;
+  const draw = () => { state.cursor = 0; return TripMemberActionsRoute(); };
+  try {
+    const route = draw();
+    const management = route.props.children;
+    expect(management.type).toBe("TripMemberManagement");
+    expect(management.props).toMatchObject({ tripId: "t", person: { personId: "unlinked0" } });
+    expect(management.props.isCurrent()).toBe(true);
+    expect(typeof management.props.Surface).toBe("function");
+    management.props.onClose();
+    expect(state.dispatch).toHaveBeenCalledWith({
+      type: "GO_BACK", target: "people-stack", source: "direct-invite-key",
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    management.props.onInvite();
+    expect(state.push).toHaveBeenCalledWith({
+      pathname: "/trip-members-sheet/direct-invite",
+      params: { invocation, rosterKey: "people-route-key", personId: "unlinked0" },
+    });
+    state.predecessor = "different";
+    expect(management.props.isCurrent()).toBe(false);
+    expect(draw().props.children).toBeNull();
+  } finally {
+    tripMembersInvocations.release(invocation);
+  }
 });

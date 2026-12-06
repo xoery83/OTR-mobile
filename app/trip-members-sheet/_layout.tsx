@@ -8,7 +8,8 @@ export const unstable_settings = { initialRouteName: "index" };
 
 export default function TripMembersSheetLayout() {
   const colors = useUiTheme();
-  const invitation = usePathname() === "/trip-members-sheet/invitation";
+  const pathname = usePathname();
+  const compact = pathname === "/trip-members-sheet/invitation" || pathname === "/trip-members-sheet/person-actions";
   const handler = useRef<(() => void) | null>(null);
   const allowed = useRef(false);
   const exit = useMemo(() => ({
@@ -29,8 +30,8 @@ export default function TripMembersSheetLayout() {
   }, []);
   return (
     <TripMembersExitContext.Provider value={exit}>
-      <SheetRouteLayout immersive={!invitation} fitToContent={invitation} interceptClose={interceptClose}
-        safeAreaBackgroundColor={invitation ? colors.surface : undefined} />
+      <SheetRouteLayout immersive={!compact} fitToContent={compact} interceptClose={interceptClose}
+        safeAreaBackgroundColor={compact ? colors.surface : undefined} />
     </TripMembersExitContext.Provider>
   );
 }

@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { View, StyleSheet } from "react-native";
 import { visual } from "@/ui/visual";
 import { useRoute } from "expo-router/react-navigation";
@@ -26,7 +26,6 @@ export default function TripMembersSheetIndex() {
   const { key: rosterKey } = useRoute();
   const { isExitPending } = useSheetMotion();
   const colors = useUiTheme();
-  const [managed, setManaged] = useState<{ invocation?: string; personId: string } | null>(null);
   const current = () => navigation.isFocused() && !isExitPending() && Boolean(read());
   const cachedInvitation = useCachedTripInvitation(entry?.tripId);
   const launchedChild = useRef<string | undefined>(undefined);
@@ -43,8 +42,6 @@ export default function TripMembersSheetIndex() {
     router.push({ pathname: child, params: { invocation, rosterKey, ...(section === "invitation" && { shortcut: "1" }) } });
   }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey]));
   const people = entry?.members?.state === "AVAILABLE" ? entry.members : null;
-  const selected = managed?.invocation === invocation
-    ? people?.people.find(person => person.personId === managed?.personId) : undefined;
   const outgoing = useOutgoingPersonInvitations(entry?.onInvitePerson ? entry.tripId : undefined);
   const pendingByPerson = useMemo(() => {
     const byPerson = new Map<string, OutgoingPersonInvite[]>();
@@ -65,36 +62,17 @@ export default function TripMembersSheetIndex() {
   const canManage = (person: PersonPresentation) => !person.isCurrentActor && !person.localState &&
     person.connection === "CONNECTED" && !!people?.canManageLinkedMembers;
   const canSelect = (person: PersonPresentation) => canInvite(person) || canManage(person);
-  const managedPerson = selected && canSelect(selected)
-    ? { ...selected, invitation: invitationStatus(selected.personId) } : null;
-  const invite = (id: string) => {
-    const latest = read();
-    const person = latest?.members?.state === "AVAILABLE"
-      ? latest.members.people.find(row => row.personId === id) : undefined;
-    if (!invocation || !current() || !latest?.tripId || !person || !canInvite(person) || invitationStatus(id) === "PENDING") return;
-    setManaged(null);
-    router.push({ pathname: "/trip-members-sheet/direct-invite", params: { invocation, rosterKey, personId: id } });
-  };
   useEffect(() => () => {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
   }, [invocation]);
 
-  // A nested modal must be a sibling of the roster scroll surface so its drag stays local.
-  const management = entry?.tripId && (entry.memberManagement || managedPerson) ? (
-    <TripMemberManagement key={JSON.stringify([invocation, managedPerson?.personId])}
-      tripId={entry.tripId} person={managedPerson} isCurrent={current}
-      canManageLinkedMembers={people?.canManageLinkedMembers}
-      canEditUnlinked={people?.canManageTravelers}
-      onPeopleChanged={() => read()?.onPeopleChanged?.()}
-      outgoing={managedPerson ? pendingByPerson.get(managedPerson.personId) : undefined}
-      cancellation={managedPerson && outgoing.cancellation?.personId === managedPerson.personId ? outgoing.cancellation : undefined}
-      refreshInvitations={outgoing.refresh}
-      onInvite={managedPerson && canInvite(managedPerson) ? () => invite(managedPerson.personId) : undefined}
-      onClose={() => setManaged(null)} />
+  const management = entry?.tripId && entry.memberManagement ? (
+    <TripMemberManagement key={invocation} tripId={entry.tripId} person={null} isCurrent={current}
+      onPeopleChanged={() => read()?.onPeopleChanged?.()} onClose={() => {}} />
   ) : null;
 
   return (
-    <SheetRoutePanel title={t("people.title")} overlay={managedPerson ? management : undefined}
+    <SheetRoutePanel title={t("people.title")}
       action={entry?.onAddTraveler && entry.members?.state === "AVAILABLE" ? {
         label: t("people.addTraveler"),
         // ui-foundation-exception: string -- Native SF Symbol for the Add Traveler action.
@@ -105,7 +83,7 @@ export default function TripMembersSheetIndex() {
           router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
         },
       } : undefined}>
-      {!managedPerson ? management : null}
+      {management}
       {entry?.onInvitePerson || cachedInvitation ? (
         <View style={styles.tripLink}><UiFormRow variant="action" compact label={t("people.tripLink.title")} value={t("people.tripLink.hint")}
           leading={<AppIcon name="link" size={20} color={colors.accent} />}
@@ -116,7 +94,8 @@ export default function TripMembersSheetIndex() {
           }} /></View>
       ) : null}
       <TripMembersRoster members={entry?.members ?? null} canSelect={canSelect} invitationStatus={invitationStatus} onSelect={person => {
-        if (current() && canSelect(person)) setManaged({ personId: person.personId, invocation });
+        if (invocation && current() && canSelect(person))
+          router.push({ pathname: "/trip-members-sheet/person-actions", params: { invocation, rosterKey, personId: person.personId } });
       }} />
     </SheetRoutePanel>
   );

@@ -29,12 +29,15 @@ export function ActionSheetRow({ icon, label, detail, disabled, destructive, onP
   );
 }
 
-export function PersonActionSheet({ person, busy, onClose, children }: {
+export type PersonActionSheetProps = {
   person: PersonPresentation;
   busy: boolean;
+  isBusy?(): boolean;
   onClose(): void;
   children: ReactNode;
-}) {
+};
+
+export function PersonActionSheet({ person, busy, onClose, children }: PersonActionSheetProps) {
   return (
     <SheetActionOverlay title={person.displayName} titleContent={<PersonIdentity person={person} wrap />}
       fitContent closeOnLeft busy={busy} onClose={onClose}>

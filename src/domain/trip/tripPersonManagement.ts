@@ -53,3 +53,9 @@ export const tripPersonManagementReceipt = z.strictObject({
 export type TripPersonManagementCommand = z.infer<typeof tripPersonManagementCommand>;
 export type TripPersonManagementContext = z.infer<typeof tripPersonManagementContext>;
 export type TripPersonManagementReceipt = z.infer<typeof tripPersonManagementReceipt>;
+
+export function personTimestampMicros(value: string) {
+  const milliseconds = Date.parse(value);
+  const suffix = value.match(/\.(\d{4,6})(?:Z|[+-]\d\d:\d\d)$/)?.[1];
+  return milliseconds * 1000 + (suffix ? Number(suffix.slice(3).padEnd(3, "0")) : 0);
+}
