@@ -128,6 +128,7 @@ const fixture = (
   } = { title: "My stay", location: "" },
   dedicatedFlightImport = false,
   hosted = false,
+  editFlight = false,
 ) => {
   let fields = initialFields;
   let presenting = true;
@@ -161,7 +162,7 @@ const fixture = (
     runtime.inputs.clear();
     const action = AiFormAction<typeof fields>({
       tripId: "trip",
-      family: flight || dedicatedFlightImport ? "P2" : "transportType" in fields ? "P5" : "P3",
+      family: flight || dedicatedFlightImport || editFlight ? "P2" : "transportType" in fields ? "P5" : "P3",
       flight,
       dedicatedFlightImport,
       presenting,
@@ -188,7 +189,7 @@ const fixture = (
   };
   render();
   if (!flight && !dedicatedFlightImport) {
-    press("Import booking details");
+    press(editFlight ? "Import flight details" : "Import booking details");
     render();
     runtime.inputs.get("Booking information")!("Synthetic booking");
     render();
@@ -463,4 +464,14 @@ it("does not auto-fill the draft if system Back removes the booking route before
 
   expect(editor.applied).not.toHaveBeenCalled();
   expect(editor.fields()).toEqual({ title: "", location: "" });
+});
+
+it("opens a flight edit import with the shared hosted card and flight-specific labels", () => {
+  const editor = fixture({ mode: "EDIT", targetItemId: "flight", targetRevision: 4 }, undefined, undefined, false, true, true);
+  const html = editor.render();
+  expect(html).toContain("Import flight details");
+  expect(html).toContain("Use an image, PDF or pasted booking text.");
+  expect(html).toContain("Extract flight details");
+  expect(html).not.toContain("Extract booking details");
+  expect(runtime.requestMeteredFormAdvice).not.toHaveBeenCalled();
 });

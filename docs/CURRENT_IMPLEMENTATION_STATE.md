@@ -2,6 +2,8 @@
 
 - **Simplification.** P3–P5 use the Flight import action row and open as a child of the existing itinerary Sheet. Native scroll owns the keyboard insets. The original editor remains responsible for intake, advice, undo and Save. Independently presented forms use the shared Sheet host with editor controls.
 
+- **P2 Edit.** An existing flight opens directly with all editable fields and the shared import action row. The import child Sheet brings results back to the same draft. Flight lookup remains an option in the separate New flight chooser.
+
 ## BETA-04 physical QA926 · 7 December 2026 NZDT
 
 - Both physical devices restored their existing accounts after upgrading to the same signed Main `351853ad`. iPad live P2 Find and iPhone live P2 Import saved, reopened from cold Day into Immersive, and matched their original APPLIED receipts. iPhone also saved one linked participant on the PRIVATE NZ412. Exact Traveler search returned zero. The linked iPad reopened Selected P1 and shared P3–P6 from Day. The physical iPhone held-drag confirmation and cancel preserved the original time. Historical P3 still has zero original receipts and remains on receipt-only recovery. [QA926 evidence and scope](beta/BETA_STATUS.md#beta-04-qa926-unified-physical-acceptance). TestFlight remains NO GO.

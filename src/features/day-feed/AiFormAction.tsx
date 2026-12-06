@@ -4,7 +4,7 @@ import { isDevSyncTransport } from "@/data/operations/transportMode";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Clipboard, Keyboard, Linking, StyleSheet, View } from "react-native";
 import { ItineraryEntryRow } from "./ItineraryEntryRow";
-import { createBookingImportView, OpenBookingImportContext } from "./bookingImportHandoff";
+import { createBookingImportView, OpenBookingImportContext, type BookingImportEntry } from "./bookingImportHandoff";
 import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { AppIcon } from "@/components/AppIcon";
 import type { UiColors } from "@/ui/palette";
@@ -143,13 +143,16 @@ function AiFormDraftAction<T extends object>({
   const [expanded, setExpanded] = useState(false);
   const openHostedBooking = useContext(OpenBookingImportContext);
   const hostedBooking = Boolean(openHostedBooking);
-  const bookingSheet = family !== "P2" && !flight;
+  const bookingSheet = !dedicatedFlightImport && !flight;
+  const flightIntake = family === "P2";
+  const importTitle = flightIntake ? "manualFlight.import" : "aiForm.importBooking";
   const structured = dedicatedFlightImport || bookingSheet;
   const isVisible = presenting && (!bookingSheet || expanded);
   const visible = useRef(isVisible);
   useLayoutEffect(() => { visible.current = isVisible; }, [isVisible]);
-  const [booking] = useState(() => ({
+  const [booking] = useState<BookingImportEntry>(() => ({
     view: createBookingImportView(),
+    title: importTitle,
     onDismiss() {
       visible.current = false;
       Keyboard.dismiss();
@@ -395,15 +398,6 @@ function AiFormDraftAction<T extends object>({
       trigger: "USER_CLICK",
       ...flight,
     }).success;
-  const inlineClosed = !flight && !expanded && !structured;
-  const inlineTrigger = inlineClosed ? (
-      <UiButton
-        label={t("aiForm.open")}
-        variant="secondary"
-        disabled={disabled}
-        onPress={() => setExpanded(true)}
-      />
-    ) : null;
   const undoAction = undo ? (
     <UiButton
       label={t("aiForm.undo")}
@@ -425,7 +419,7 @@ function AiFormDraftAction<T extends object>({
             <>
               <View style={styles.intro}>
                 <UiText accessibilityRole="header" style={styles.heading}>{t("manualFlight.bookingTitle")}</UiText>
-                <UiText style={styles.meta}>{t(bookingSheet ? "aiForm.bookingHelp" : "manualFlight.bookingHelp")}</UiText>
+                <UiText style={styles.meta}>{t(flightIntake ? "manualFlight.bookingHelp" : "aiForm.bookingHelp")}</UiText>
               </View>
               <UiSection>
                 <View style={styles.sourceRow}>
@@ -438,7 +432,7 @@ function AiFormDraftAction<T extends object>({
                     </View>
                   ))}
                 </View>
-                <UiText style={[styles.meta, styles.center]}>{t(bookingSheet ? "aiForm.attachBooking" : "manualFlight.attachBooking")}</UiText>
+                <UiText style={[styles.meta, styles.center]}>{t(flightIntake ? "manualFlight.attachBooking" : "aiForm.attachBooking")}</UiText>
               </UiSection>
               <View style={styles.alternative}>
                 <View style={styles.rule} />
@@ -499,7 +493,7 @@ function AiFormDraftAction<T extends object>({
         icon={structured ? <AppIcon name="sparkles" color={colors.onAccent} size={17} /> : undefined}
         label={t(
           working ? "aiForm.working" : flight ? "aiForm.searchFlight"
-            : checkingStatus ? "capture.ai.check" : structured ? (bookingSheet ? "aiForm.extractDetails" : "manualFlight.extract") : "aiForm.analyze",
+            : checkingStatus ? "capture.ai.check" : structured ? (flightIntake ? "manualFlight.extract" : "aiForm.extractDetails") : "aiForm.analyze",
         )}
         disabled={
           disabled || working || !flightValid || (!flight && !original && !text.trim())
@@ -653,11 +647,11 @@ function AiFormDraftAction<T extends object>({
   });
   useLayoutEffect(() => () => booking.view.publish(null), [booking]);
 
-  if (!bookingSheet) return inlineTrigger ?? content;
+  if (!bookingSheet) return content;
   return (
     <>
       <ItineraryEntryRow
-        label={t("aiForm.importBooking")}
+        label={t(importTitle)}
         hint={t("manualFlight.importHint")}
         icon="doc.text.viewfinder"
         disabled={disabled}
@@ -673,7 +667,7 @@ function AiFormDraftAction<T extends object>({
       )}
       {isVisible && !hostedBooking && (
         <SheetActionOverlay
-          title={t("aiForm.importBooking")}
+          title={t(importTitle)}
           editor
           closeOnLeft
           busy={false}
