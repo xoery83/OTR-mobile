@@ -6,6 +6,12 @@ const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({
   readNativeDirectedInvitePorts: async () => ({ generalClaimIntake: { capture } }),
 }));
+it("opens the invitation input without capturing an invitation from the native handoff", async () => {
+  capture.mockClear();
+  expect(await redirectSystemPath({ path: "otrmobile:///trip-invitations/link", initial: true }))
+    .toBe("/trip-invitations/link");
+  expect(capture).not.toHaveBeenCalled();
+});
 it("retains only the exact invitation and routes without exposing its token", async () => {
   const tripId = randomUUID(), inviteId = randomUUID(), requestId = randomUUID();
   const token = "opaque+token#with&delimiter";

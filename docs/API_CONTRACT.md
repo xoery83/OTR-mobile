@@ -19,9 +19,10 @@ lifetime without calling the mutating Claim-origin binding. The browser never
 accepts a Claim. A deliberate click opens the existing iOS intake Universal Link.
 The brand `/join` page points its button directly at the existing
 `api-dev.xoery.art` App domain and carries the same Trip ID, invitation ID and
-bearer in the fragment. The legacy DEV landing remains compatible with the
-existing App link and paste intake. Its same-host Safari button can remain in
-the browser. Deployment of public preview requires the reviewed read-only SQL
+bearer in the fragment. The same-origin DEV landing offers an explicit
+credential-free link to the existing native invitation input. The separate copy
+action preserves the original HTTPS invitation for pasting in the App. Copy
+success or failure stays visible in the browser. Deployment of public preview requires the reviewed read-only SQL
 grant and the existing Shared DEV runtime gate. Production routing and
 installation publication are separate.
 

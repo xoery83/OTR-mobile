@@ -17,7 +17,7 @@ it("serves a private-cache web fallback with no remote script and no browser-to-
   expect(response.headers.get("Cache-Control")).toContain("no-store");
   expect(response.headers.get("Location")).toBeNull();
   expect(text).toContain("复制邀请链接");
-  expect(text).not.toContain("otrmobile:");
+  expect(text).not.toMatch(/otrmobile:[^"\s]*[?#]/);
   const inline = text.match(/<script>([\s\S]+)<\/script>/)?.[1] ?? "";
   const hash = createHash("sha256").update(inline).digest("base64");
   expect(response.headers.get("Content-Security-Policy")).toContain(`script-src 'sha256-${hash}'`);
@@ -41,6 +41,7 @@ it("limits app association to the existing OTR bundle and only the two exact lan
 
 it.each([
   { browser: "MicroMessenger", brand: false },
+  { browser: "CriOS", brand: false },
   { browser: "Safari", brand: true },
 ])("preserves the same invitation when opening or copying from $browser", async ({ browser, brand }) => {
   const input = {
@@ -57,13 +58,13 @@ it.each([
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toContain("no-store");
   expect(html).not.toContain(input.token);
-  expect(html).not.toContain("otrmobile:");
+  expect(html).not.toMatch(/otrmobile:[^"\s]*[?#]/);
   const script = html.match(/<script>([\s\S]+)<\/script>/)?.[1] ?? "";
   expect(response.headers.get("Content-Security-Policy")).toContain(
     createHash("sha256").update(script).digest("base64"),
   );
   const node = () => ({
-    addEventListener: vi.fn(), dataset: {}, hidden: false, textContent: "", href: "",
+    addEventListener: vi.fn(), dataset: { copy: undefined as string | undefined }, hidden: false, textContent: "", href: "",
     replaceChildren: vi.fn(), append: vi.fn(), removeAttribute: vi.fn(), childElementCount: 0,
   });
   const nodes = new Map<string, ReturnType<typeof node>>();
@@ -86,9 +87,21 @@ it.each([
   const onClick = getNode("copy").addEventListener.mock.calls[0][1];
   await onClick();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(original);
-  expect(getNode("accept").href).toBe(original);
-  if (brand) expect(new URL(getNode("accept").href).origin).not.toBe(landing.origin);
-  expect(getNode("wechat").hidden).toBe(brand);
+  const accept = getNode("accept");
+  if (brand) {
+    expect(accept.href).toBe(original);
+    expect(new URL(accept.href).origin).not.toBe(landing.origin);
+  } else {
+    expect(accept.href).toBe("otrmobile:///trip-invitations/link");
+    expect(accept.dataset.copy).toBe("openApp");
+    expect(getNode("handoff").hidden).toBe(false);
+    writeText.mockRejectedValueOnce(new Error("Clipboard access denied"));
+    await onClick();
+    expect(getNode("output").textContent).toMatch(/copy/i);
+    expect(accept.addEventListener).not.toHaveBeenCalled();
+    expect(accept.href).toBe("otrmobile:///trip-invitations/link");
+  }
+  expect(getNode("wechat").hidden).toBe(browser !== "MicroMessenger");
   expect(fetcher).toHaveBeenCalledWith("/trip-invitations/preview", expect.objectContaining({
     method: "POST", credentials: "omit", referrerPolicy: "no-referrer", body: JSON.stringify({ link: compact.href }),
   }));

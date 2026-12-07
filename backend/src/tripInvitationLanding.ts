@@ -20,8 +20,9 @@ const copy = {
   en: {
     title: "You’re invited to a trip",
     valid: "Trip invitation", generic: "Open Trip.XO to review and accept this invitation.",
-    accept: "Accept invitation", copied: "Invitation link copied.",
+    accept: "Accept invitation", openApp: "Open Trip.XO", copied: "Invitation link copied.",
     copy: "Copy invitation link", paste: "If the app does not open, copy the invitation link and paste it in Trip.XO under Settings → Open invitation link.",
+    continueInApp: "Copy this invitation link so you can paste it in Trip.XO. If an earlier invitation is already open in the app, finish it first.",
     install: "After installing Trip.XO on iPhone or iPad, return to the original message and tap the invitation again.",
     beta: "Install Trip.XO Beta with TestFlight",
     wechatTitle: "Open in your browser",
@@ -39,8 +40,9 @@ const copy = {
   "zh-Hans": {
     title: "你收到了一份旅行邀请",
     valid: "旅行邀请", generic: "打开 Trip.XO 查看并接受邀请。",
-    accept: "接受邀请", copied: "已复制邀请链接。",
+    accept: "接受邀请", openApp: "打开 Trip.XO", copied: "已复制邀请链接。",
     copy: "复制邀请链接", paste: "如果应用没有打开，请复制邀请链接，然后在 Trip.XO 的「设置」→「打开邀请链接」粘贴。",
+    continueInApp: "请先复制此邀请链接，再到 Trip.XO 中粘贴。如果应用里还有一条待处理的邀请，请先处理那条邀请。",
     install: "在 iPhone 或 iPad 安装 Trip.XO 后，请返回原来的消息并重新点击邀请链接。",
     beta: "通过 TestFlight 安装 Trip.XO Beta",
     wechatTitle: "在浏览器中打开",
@@ -126,6 +128,7 @@ function page(language: Language, install: string | null) {
 <section class="card" id="preview" hidden><h2 id="trip"></h2><p class="muted" id="destination" hidden></p><p class="muted" id="dates" hidden></p><dl class="stats" id="stats" hidden></dl></section>
 <p id="status" aria-live="polite" data-status="loading">${message.loading}</p>
 <a class="primary" id="accept" data-copy="accept" hidden>${message.accept}</a>
+<p class="muted" id="handoff" data-copy="continueInApp" hidden></p>
 <section class="install" id="install" hidden>${install ? `<a class="secondary" data-copy="beta" href="${escape(install)}" rel="noreferrer">${message.beta}</a>` : ""}
 <p class="muted" data-copy="install">${message.install}</p></section>
 <footer id="fallback" hidden><button type="button" id="copy" data-copy="copy">${message.copy}</button><output aria-live="polite"></output>
