@@ -4,6 +4,7 @@ import PendingClaimRoute from "../../../app/trip-invitations/request";
 const run = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   generation: 3,
+  focused: true,
   accountId: "",
   cursor: 0,
   hooks: [] as any[],
@@ -46,7 +47,7 @@ vi.mock("expo-router", () => ({
   useNavigation: () => ({ getState: () => ({ index: 0 }), isFocused: () => true }),
   useLocalSearchParams: () => run.params,
 }));
-vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
+vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => run.focused }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("react-native", () => ({
   View: "View",
@@ -88,6 +89,7 @@ const effects = async () => {
 beforeEach(() => {
   run.params = {};
   run.generation = 3;
+  run.focused = true;
   run.accountId = randomUUID();
   run.session.mockReset().mockImplementation(async () => ({
     identity: { userId: run.accountId, displayName: "Recipient Account", email: "private@example.test" },
@@ -225,4 +227,31 @@ it("routes to the exact Trip Home only after the Native controller verified join
   run.generation++;
   props.onJoined();
   expect(run.dismissTo).toHaveBeenCalledOnce();
+});
+
+it("waits for Account to return focus before opening the original invitation with the newly signed-in account", async () => {
+  const tripId = randomUUID(), inviteId = randomUUID();
+  run.params = { tripId, inviteId };
+  render();
+  await effects();
+  const original = run.create.mock.results[0].value;
+
+  run.focused = false;
+  run.generation++;
+  run.accountId = randomUUID();
+  render();
+  await effects();
+  expect(original.dispose).toHaveBeenCalledOnce();
+  expect(run.session).toHaveBeenCalledTimes(1);
+
+  run.focused = true;
+  render();
+  await effects();
+  expect(run.create).toHaveBeenLastCalledWith(
+    { accountId: run.accountId, tripId, generation: 4 },
+    inviteId,
+    expect.any(Object),
+    undefined,
+  );
+  expect(render().find((node) => node.type === "ResolutionScreen")?.props.controller).not.toBe(original);
 });
