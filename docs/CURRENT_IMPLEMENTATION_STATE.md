@@ -52,6 +52,9 @@
   fallback, same-Account independent readback and preserved Trip/Membership.
   Qualify alternate Apple identity authorization and disconnection separately
   from account merging or a change of device-wide Apple Account.
+- Shared person avatars display two initials where the name provides them.
+  Simplified Chinese uses 通知 for the Updates tab, menu, and inbox.
+  Include both presentation checks in the iPad and Simulator pass.
 - Keep the original Profile/Contact Email/Identity goals in scope. Required
   closure includes iPad and Simulator, ordinary Provider login and re-login,
   successful real Contact Email and Apple Private Relay delivery, Nelson

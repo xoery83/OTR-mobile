@@ -1,3 +1,4 @@
+import { personInitials } from "@/ui/personInitials";
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -183,10 +184,9 @@ export function PlanParticipantsPicker({ value, options, disabled, onDone, child
               name={checked ? "checkmark.square.fill" : "square"}
               color={checked ? colors.accent : colors.textSecondary}
             />
-            <View style={styles.avatar}>
-              <UiText style={styles.initial}>
-                {Array.from(displayName(person).trim())[0]?.toLocaleUpperCase() ??
-                  ""}
+            <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <UiText style={styles.initial} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {personInitials(displayName(person))}
               </UiText>
             </View>
             <UiText style={styles.name}>{displayName(person)}</UiText>

@@ -73,6 +73,8 @@ filenames, currency codes, notes and remote evidence remain original data.
 | Expense / ordinary fee-cost prose            | 支出 / 费用 or 成本                                      | Bank fees and other costs are not automatically Expense entities.                    |
 | Receipt / user document data                 | 收据 / original data                                     | Do not translate filenames, image pixels or remote evidence.                         |
 
+Use 通知 for the Updates tab, menu, and notification inbox. Keep 更新 for the action of updating data.
+
 Plural/grammar/action phrasing can vary naturally. Pending needs an object such as
 待同步、待处理、待发布; no universal financial Pending state is introduced.
 

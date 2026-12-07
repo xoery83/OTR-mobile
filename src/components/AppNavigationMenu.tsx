@@ -140,7 +140,7 @@ export function AppNavigationMenu({
                   style={styles.identity}
                 >
                   {identity.initial ? (
-                    <Text style={styles.identityInitial} accessible={false}>{identity.initial}</Text>
+                    <Text style={styles.identityInitial} accessible={false} numberOfLines={1} maxFontSizeMultiplier={1.2}>{identity.initial}</Text>
                   ) : <AppIcon color={colors.accent} name="person.crop.circle" size={24} />}
                   <View style={styles.identityCopy}>
                     <Text
@@ -248,7 +248,7 @@ const createStyles = (colors: UiColors) =>
     identityInitial: {
       ...visual.type.row,
       color: colors.accent,
-      width: 24,
+      minWidth: 24,
       textAlign: "center",
     },
     identity: {

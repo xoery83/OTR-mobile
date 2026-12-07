@@ -1,3 +1,4 @@
+import { personInitials } from "@/ui/personInitials";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { t } from "@/ui/locale";
@@ -577,6 +578,7 @@ function AccountRow({
     .join(" · ");
   const presentationName = displayName || accountPresentationName(account);
   const name = presentationName ?? t("common.currentAccount");
+  const initials = personInitials(presentationName);
   return (
     <View style={styles.accountRow}>
       <Pressable
@@ -591,9 +593,9 @@ function AccountRow({
         onPress={onPress}
         style={styles.accountMain}
       >
-        {active && presentationName ? (
-          <Text style={styles.accountInitial} accessible={false}>
-            {Array.from(presentationName.trim())[0]?.toLocaleUpperCase()}
+        {active && initials ? (
+          <Text style={styles.accountInitial} accessible={false} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+            {initials}
           </Text>
         ) : <AppIcon color={colors.textSecondary} name="person.crop.circle" size={24} />}
         <View style={styles.accountCopy}>
@@ -709,7 +711,7 @@ const createStyles = (colors: UiColors) =>
       paddingVertical: 9,
     },
     accountInitial: {
-      width: 24,
+      minWidth: 24,
       textAlign: "center",
       color: colors.accent,
       fontWeight: "600",
