@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   install: vi.fn(),
   release: vi.fn(),
+  recordHistory: vi.fn().mockResolvedValue(undefined),
   session: {
     accessToken: "access-a",
     refreshToken: "refresh-a",
@@ -32,6 +33,7 @@ vi.mock("./authRepository", () => ({
   selectLocalAccount: vi.fn(),
   writeLocalSession: vi.fn(),
   prepareSessionInstall: mocks.prepare,
+  recordSuccessfulSignIn: mocks.recordHistory,
 }));
 vi.mock("./accountLocalState", () => ({ adoptLegacyAccountState: vi.fn() }));
 vi.mock("@/data/db/database", () => ({ openDatabase: vi.fn() }));
@@ -107,6 +109,8 @@ it("wires the owning session preparation into normal activation", async () => {
   expect(mocks.prepare).toHaveBeenCalledBefore(clear);
   expect(mocks.install).toHaveBeenCalledOnce();
   expect(mocks.release).toHaveBeenCalledOnce();
+  expect(mocks.recordHistory).toHaveBeenCalledExactlyOnceWith(mocks.session, getAccountGeneration());
+  expect(mocks.restart).toHaveBeenCalledBefore(mocks.recordHistory);
 });
 
 it.each(["preparation", "sync drain"] as const)(
@@ -138,6 +142,7 @@ it.each(["preparation", "sync drain"] as const)(
     expect(getAccountGeneration()).toBe(generation);
     expect(mocks.install).not.toHaveBeenCalled();
     expect(mocks.clear).not.toHaveBeenCalled();
+    expect(mocks.recordHistory).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
     expect(mocks.release).toHaveBeenCalledOnce();
     expect(mocks.pause).toHaveBeenCalledTimes(stage === "preparation" ? 0 : 1);

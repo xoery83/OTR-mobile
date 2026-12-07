@@ -2,7 +2,12 @@
 
 - Settings now leads with the active Account summary. Manage Account reads
   authoritative Apple, Google and Email identities. Current sign-in and the
-  device's last-used hint come from successful typed login results.
+  device's Last used overlay come from successfully activated typed logins.
+  Device and per-Account history use the existing secure Account index.
+  The ordinary and invitation sheets only prefill a verified Email OTP
+  address. Add-account shows the method and opens with a blank email.
+  Logout keeps history, explicit local Account removal clears its record,
+  and token refresh, restore and linking do not record a new login.
 - Explicit Apple and Google connection keeps the same Account and checks the
   provider set independently. Shared DEV read-only Auth audit found 39 normal
   accounts, no observed cross-account email collision and no recorded audit

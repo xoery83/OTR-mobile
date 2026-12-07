@@ -284,9 +284,13 @@ export function AccountManagementScreen({ authBoundary = false }) {
     };
   }
 
+  const historyContext = authBoundary || returnsToDirectedInvitation ||
+    returnTo === "/trip-invitations/link?pending=account" ? "ordinary" : "add-account";
+
   function openHostedSignIn() {
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
     const invocation = stageSignIn({
+      historyContext,
       onBusyChange: setBusy,
       async authenticate(session, generation, signal) {
         const result = await authenticateOtp(session, generation, signal);
@@ -443,6 +447,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
 
         {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
           <EmailOtpSignIn
+            historyContext={historyContext}
             onBusyChange={setBusy}
             onCancel={() => setShowLogin(false)}
             onAuthenticated={async (session, generation) => {

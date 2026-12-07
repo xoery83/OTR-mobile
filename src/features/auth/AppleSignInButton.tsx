@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- older QA binaries lack this native module */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { View, StyleSheet } from "react-native";
 import { loadNativeApple } from "@/data/auth/appleSignIn";
 import { useUiAppearance } from "@/ui/theme";
@@ -10,11 +10,13 @@ export function AppleSignInButton({
   height = 48,
   pill = false,
   onPress,
+  overlay,
 }: {
   disabled: boolean;
   height?: number;
   pill?: boolean;
   onPress(): void;
+  overlay?: ReactNode;
 }) {
   const appearance = useUiAppearance();
   const [available, setAvailable] = useState(false);
@@ -48,6 +50,7 @@ export function AppleSignInButton({
           if (!disabled) onPress();
         }}
       />
+      {overlay}
     </View>
   );
 }

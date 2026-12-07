@@ -16,6 +16,7 @@ export type AccountSignInMethod = "apple" | "google" | "email";
 
 export type LocalSession = {
   signInMethod?: AccountSignInMethod;
+  verifiedEmailOtpAddress?: string;
   accessToken: string | null;
   refreshToken: string | null;
   expiresAt: string | null;

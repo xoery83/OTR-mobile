@@ -66,9 +66,12 @@ export const writeLocalSession = authRepository.writeLocalSession;
 export const prepareSessionInstall = authRepository.prepareSessionInstall;
 export const clearLocalSession = authRepository.clearLocalSession;
 export const listLocalAccounts = authRepository.listAccounts;
-export const readLastSignInMethod = authRepository.readLastSignInMethod;
+export const readSignInHistory = authRepository.readSignInHistory;
+export const recordSuccessfulSignIn = authRepository.recordSuccessfulSignIn;
 export const selectLocalAccount = authRepository.selectAccount;
-export const removeLocalAccount = authRepository.removeAccount;
+export function removeLocalAccount(userId: string) {
+  return withAccountApplyGate(() => authRepository.removeAccount(userId));
+}
 // Internal adoption token provider; its methods retain Guest/binding/apply-gate checks.
 export const guestVerificationSession = authRepository.guestVerification;
 

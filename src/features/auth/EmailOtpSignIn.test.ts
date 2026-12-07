@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   cursor: 0,
   refCursor: 0,
   verify: vi.fn(),
+  readHistory: vi.fn(),
+  focus: undefined as (() => void | (() => void)) | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -41,7 +43,13 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (v: unknown) => v },
   View: "View",
 }));
-vi.mock("expo-router", () => ({ useFocusEffect: vi.fn() }));
+vi.mock("expo-router", () => ({
+  useFocusEffect: (run: typeof state.focus) => { state.focus = run; },
+}));
+vi.mock("@/data/auth/authRepository", async (original) => ({
+  ...(await original<typeof import("@/data/auth/authRepository")>()),
+  readSignInHistory: state.readHistory,
+}));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => 1 }));
 vi.mock("@/data/auth/devProvisionalSignIn", () => ({
   createDevProvisionalSignIn: () => ({ verify: state.verify, cancel: vi.fn() }),
@@ -106,6 +114,7 @@ beforeEach(() => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.mocked(requestSupabaseDevEmailOtp).mockReset().mockResolvedValue(undefined);
   state.verify.mockReset();
+  state.readHistory.mockReset().mockResolvedValue(null);
 });
 it("makes an invalid/expired OTP failure visible before the field without installing a session", async () => {
   input("account.email", "qa@example.invalid");
@@ -215,4 +224,50 @@ it("tells a user with an interrupted local move how to finish from normal sign-i
   expect(render().find(node => node.props.accessibilityRole === "alert")?.props.children)
     .toBe("auth.adoptionResume");
   expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
+});
+
+
+it.each(["google", "apple", "email"] as const)("puts the %s hint on its control only", async (method) => {
+  const hosted = { ...props, hosted: true };
+  const initial = render(hosted);
+  expect(initial.every((node) => !node.props.testID?.startsWith("login-last-used-"))).toBe(true);
+  state.readHistory.mockResolvedValue({
+    method,
+    ...(method === "email" ? { email: "qa@example.test" } : {}),
+  });
+  state.focus?.();
+  const badges = (tree: Node[]) => [
+    ...tree,
+    ...children(tree.find((node) => node.type === "AppleButton")?.props.overlay),
+  ].filter((node) => node.props.testID?.startsWith("login-last-used-"));
+  await vi.waitFor(() => {
+    expect(badges(render(hosted)).map((node) => node.props.testID)).toEqual([`login-last-used-${method}`]);
+  });
+  expect(badges(render(hosted))[0].props.pointerEvents).toBe("none");
+  const email = () => render(hosted).find((node) => node.props.accessibilityLabel === "account.email")!.props;
+  expect(email().value).toBe(method === "email" ? "qa@example.test" : "");
+  expect(email().autoFocus).toBeUndefined();
+  expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
+  if (method === "email") {
+    render(hosted).find((node) => node.props.accessibilityLabel === "auth.clearEmail")!.props.onPress();
+    expect(email().value).toBe("");
+    email().onChangeText("changed@example.test");
+    state.focus?.();
+    await vi.waitFor(() => expect(state.readHistory).toHaveBeenCalledTimes(2));
+    expect(email().value).toBe("changed@example.test");
+    expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
+  }
+});
+
+it("forwards the add-account context and preserves typing during the history lookup", async () => {
+  let resolve!: (value: { method: "email" }) => void;
+  state.readHistory.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  const hosted = { ...props, hosted: true, historyContext: "add-account" as const };
+  render(hosted);
+  state.focus?.();
+  render(hosted).find((node) => node.props.accessibilityLabel === "account.email")!.props.onChangeText("new@example.test");
+  await vi.waitFor(() => expect(state.readHistory).toHaveBeenCalledWith("add-account"));
+  resolve({ method: "email" });
+  await vi.waitFor(() => expect(render(hosted).some((node) => node.props.testID === "login-last-used-email")).toBe(true));
+  expect(render(hosted).find((node) => node.props.accessibilityLabel === "account.email")!.props.value).toBe("new@example.test");
 });

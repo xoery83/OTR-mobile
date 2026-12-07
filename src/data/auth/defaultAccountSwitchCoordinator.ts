@@ -14,6 +14,7 @@ import {
   selectLocalAccount,
   writeLocalSession,
   prepareSessionInstall,
+  recordSuccessfulSignIn,
 } from "./authRepository";
 import { createAccountSwitchCoordinator } from "./accountSwitchCoordinator";
 import { assertAccountRequestGeneration } from "./accountRequestContext";
@@ -54,6 +55,7 @@ export function createDefaultAccountSwitchCoordinator(input: {
     readSession: readLocalSession,
     writeSession: writeLocalSession,
     prepareSessionInstall,
+    recordSuccessfulSignIn,
     clearSession: clearLocalSession,
     selectAccount: selectLocalAccount,
     adoptLocalState: async (userId) => {

@@ -22,6 +22,7 @@ export default function AccountSignInRoute() {
   return (
     <EmailOtpSignIn
       hosted
+      historyContext={entry.owner.historyContext}
       onBusyChange={entry.owner.onBusyChange}
       onCancel={motion.requestClose}
       isExitPending={motion.isExitPending}

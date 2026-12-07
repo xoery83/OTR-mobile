@@ -238,11 +238,12 @@ export async function verifySupabaseDevEmailOtp(
   email: string,
   code: string,
   options: DevAuthOptions = {},
-) {
+): Promise<LocalSession> {
+  const verifiedEmailOtpAddress = z.email().parse(email.trim());
   const value = await authRequest(
     "/verify",
     {
-      email: z.email().parse(email.trim()),
+      email: verifiedEmailOtpAddress,
       token: z
         .string()
         .regex(/^\d{6,8}$/)
@@ -251,7 +252,7 @@ export async function verifySupabaseDevEmailOtp(
     },
     options,
   );
-  return sessionFromToken(value, undefined, "email");
+  return { ...sessionFromToken(value, undefined, "email"), verifiedEmailOtpAddress };
 }
 
 export async function authenticateSupabaseDevProvider(

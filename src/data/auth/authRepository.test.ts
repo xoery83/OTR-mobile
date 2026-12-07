@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { getAccountGeneration } from "./accountGeneration";
 import { createAuthRepository, type SecureSessionStorage } from "./authSessionRepository";
 
 function createMemoryStorage(): SecureSessionStorage {
@@ -46,15 +47,39 @@ function jwt(payload: Record<string, unknown>) {
 }
 
 describe("auth repository", () => {
-  it("keeps only the last known sign-in method across restart and sign-out", async () => {
+  it("records only committed logins and restores scoped history across logout and restart", async () => {
     const storage = createMemoryStorage();
     const writer = createAuthRepository(storage);
-    expect(await writer.readLastSignInMethod()).toBeNull();
-    await writer.writeLocalSession({ ...session(), signInMethod: "apple" });
+    const a = { ...session(), signInMethod: "email" as const, verifiedEmailOtpAddress: "typed@example.test" };
+    const b = { ...session(accountB), signInMethod: "google" as const };
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+    await writer.recordSuccessfulSignIn(a, getAccountGeneration());
+    await writer.writeLocalSession(a);
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+    await writer.recordSuccessfulSignIn(a, getAccountGeneration() - 1);
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+    await writer.recordSuccessfulSignIn(a, getAccountGeneration());
+    expect(await writer.readSignInHistory("ordinary")).toEqual({
+      method: "email",
+      email: "typed@example.test",
+    });
+    expect(await writer.readSignInHistory("add-account")).toEqual({ method: "email", email: undefined });
+    await writer.writeLocalSession(b);
+    await writer.recordSuccessfulSignIn(b, getAccountGeneration());
+    expect(await writer.readSignInHistory("ordinary")).toEqual({ method: "google", email: undefined });
+    await writer.writeLocalSession({ ...b, signInMethod: "apple" });
+    expect(await writer.readSignInHistory("ordinary")).toEqual({ method: "google", email: undefined });
     await writer.clearLocalSession();
     const restarted = createAuthRepository(storage);
     expect(await restarted.readLocalSession()).toBeNull();
-    expect(await restarted.readLastSignInMethod()).toBe("apple");
+    expect(await restarted.readSignInHistory({ accountId: "unknown" })).toBeNull();
+    expect(await restarted.readSignInHistory({ accountId: accountA.userId })).toMatchObject({
+      method: "email", email: "typed@example.test",
+    });
+    expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toEqual({ method: "google", email: undefined });
+    await restarted.removeAccount(accountB.userId);
+    expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toBeNull();
+    expect(await restarted.readSignInHistory("ordinary")).toMatchObject({ method: "email" });
   });
   it("restores Apple's optional first-name suggestion within its own Account after repository recreation", async () => {
     const storage = createMemoryStorage();

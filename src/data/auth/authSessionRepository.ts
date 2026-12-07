@@ -19,7 +19,6 @@ import {
   identityFromAccessToken,
   type AccountIdentity,
   type LocalSession,
-  type AccountSignInMethod,
 } from "@/domain/auth/localSession";
 
 const legacySessionStorageKey = "otr.mobile.session.v1";
@@ -33,10 +32,26 @@ const guestComposerTargetSchema = z.strictObject({
   inventorySha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
-const signInMethodSchema = z.enum(["apple", "google", "email"]);
+const signInHistorySchema = z.object({
+  accountId: z.string().min(1),
+  method: z.enum(["apple", "google", "email"]),
+  email: z.email().optional(),
+});
+
+export type SignInHistoryContext = "ordinary" | "add-account" | { accountId: string };
+type SignInHistory = z.infer<typeof signInHistorySchema>;
+
+function signInHistory(index: AccountIndex): SignInHistory[] {
+  return Array.isArray(index.signInHistory)
+    ? index.signInHistory.flatMap((value) => {
+      const parsed = signInHistorySchema.safeParse(value);
+      return parsed.success ? [parsed.data] : [];
+    })
+    : [];
+}
 
 type AccountIndex = {
-  lastSignInMethod?: AccountSignInMethod;
+  signInHistory?: SignInHistory[];
   activeUserId: string | null;
   accounts: AccountIdentity[];
 };
@@ -172,7 +187,6 @@ export function createAuthRepository(
       ...index,
       activeUserId: session.identity.userId,
       accounts,
-      lastSignInMethod: session.signInMethod ?? index.lastSignInMethod,
     });
     await storage.deleteItem(legacySessionStorageKey);
   }
@@ -245,8 +259,40 @@ export function createAuthRepository(
       });
     },
 
-    async readLastSignInMethod() {
-      return signInMethodSchema.safeParse((await readIndex()).lastSignInMethod).data ?? null;
+    async readSignInHistory(context: SignInHistoryContext) {
+      const history = signInHistory(await readIndex());
+      const latest = typeof context === "object"
+        ? history.find((entry) => entry.accountId === context.accountId)
+        : history[0];
+      if (!latest) return null;
+      return {
+        method: latest.method,
+        email: latest.method === "email" && context !== "add-account" ? latest.email : undefined,
+      };
+    },
+
+    async recordSuccessfulSignIn(session: LocalSession, generation: number) {
+      const accountId = session.identity?.userId;
+      if (!accountId || !session.signInMethod) return;
+      const parsed = signInHistorySchema.safeParse({
+        accountId,
+        method: session.signInMethod,
+        email: session.signInMethod === "email" ? session.verifiedEmailOtpAddress : undefined,
+      });
+      if (!parsed.success) return;
+      await withAccountApplyGate(async () => {
+        if (generation !== getAccountGeneration() || !(await hasCommittedAccount(accountId))) return;
+        const index = await readIndex();
+        const history = signInHistory(index);
+        const email = parsed.data.email ?? history.find((entry) => entry.accountId === accountId)?.email;
+        await writeIndex({
+          ...index,
+          signInHistory: [
+            { ...parsed.data, email },
+            ...history.filter((entry) => entry.accountId !== accountId),
+          ],
+        });
+      });
     },
 
     async listAccounts() {
@@ -277,6 +323,7 @@ export function createAuthRepository(
       await writeIndex({
         ...index,
         activeUserId: index.activeUserId === userId ? null : index.activeUserId,
+        signInHistory: signInHistory(index).filter((entry) => entry.accountId !== userId),
         accounts: index.accounts.filter((account) => account.userId !== userId),
       });
     },
@@ -387,7 +434,6 @@ export function createAuthRepository(
             await writeIndex({
               activeUserId: binding.targetAccountId,
               accounts: [verified.session.identity],
-              lastSignInMethod: verified.session.signInMethod,
             });
             await launch.markPreviouslySignedIn();
           },
@@ -513,7 +559,6 @@ export function createAuthRepository(
             await writeIndex({
               activeUserId: identity.userId,
               accounts: [identity],
-              lastSignInMethod: candidate.signInMethod,
             });
             await launch.markPreviouslySignedIn();
           } catch (error) {

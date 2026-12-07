@@ -143,6 +143,7 @@ export function createGuestAdoptionTransport(
       await verification.store(binding, {
         ...updated,
         ...(session.signInMethod ? { signInMethod: session.signInMethod } : {}),
+        ...(session.verifiedEmailOtpAddress ? { verifiedEmailOtpAddress: session.verifiedEmailOtpAddress } : {}),
       }, session.refreshToken ?? undefined);
       return (await stored()).accessToken;
     })();
