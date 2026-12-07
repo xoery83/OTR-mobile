@@ -19,6 +19,21 @@ an independent read. An identity conflict keeps both Accounts separate. Profile
 contact information has no role in authentication or candidate selection.
 The production authentication policy and historical Account mappings keep their
 current configuration.
+Beta uses the hosted service's authenticated native ID-token Connect flow for
+Apple and Google. The two-email confirmation flow uses the existing authenticated
+email-change contract for explicit Email connection, subject to same-Account
+qualification. The project-level `security_manual_linking_enabled` stays off
+while hosted Auth exposes browser linking and Identity DELETE under one switch.
+Disconnect requires hosted Auth to serialize removals for one Account and check
+the remaining usable login methods in the same transaction. A future release
+must prove this through the public Auth endpoint with ordinary Accounts.
+
+The existence of an Email Identity and the ability to sign in using OTP at the
+canonical Auth address are separate facts. Disconnect Email requires preventing
+subsequent OTP sign-in through that method, including when the canonical address
+is also supplied by a remaining OAuth provider. Verify that capability with a
+fresh sign-in attempt before marking Email disconnected. Contact Email never
+participates in those checks.
 
 AUTH-C03 private Profile owns the registered Account's display name, Unicode
 travel document name, and global aliases. The Account-private local editor
@@ -27,6 +42,9 @@ can enter sync only after an explicit save by its owner. Use the original
 operation and receipt, revision checks and independent readback. Guest fields
 stay local to the Guest workspace. Account-private Profile and contact fields
 are excluded from Trip member projections, invitation discovery and MCP.
+The initial Native DEV qualification enables the Profile worker only for the
+committed registered Account matched by its QA build configuration. The server
+independently applies its own Account authorization and rollout scope.
 
 Contact Email is an optional, Account-private server fact and its verification
 has a distinct purpose from Email OTP login. An add/change verifies an exact
@@ -48,13 +66,29 @@ expiring mount. A candidate can be scoped to specific registered Accounts.
 Contact Email takes a dedicated PostgreSQL login, Resend sender and verifier
 key from that mount. The ordinary server starts with both routes closed.
 Shared DEV activation, initial contact provisioning and real email delivery
-remain subject to qualification. For Email OTP connection, qualify Supabase’s authenticated
-email-change flow in an isolated Auth project. Upstream verifies both addresses
-when secure change applies and creates an Email identity after confirmation.
-An unchanged Auth email is a no-op. Test that branch and relay accessibility
-before exposing Connect Email. Read the new identity and complete ordinary
-Email OTP sign-in to the same Account before qualification. Keep provider
-verification and Contact Email verification independent.
+remain subject to qualification. Explicit Email connection uses authenticated
+`PUT /user` and the separate `email_change` verification purpose. An unchanged
+Auth email is a no-op. Where secure change requires both addresses, the first
+confirmation remains pending. The device reads the original Account's Auth
+user and confirms the exact verified Email identity before reporting success.
+Any session minted by the confirmation is separate from the current App
+session. Confirmation does not activate an Account or update Last used.
+Manage Account exposes Connect Email in builds using
+`EXPO_PUBLIC_OTR_DEV_EMAIL_CONNECTION=1`. Keep the flag off in shared builds
+until real DEV delivery qualifies, including the original Account's ordinary
+OTP re-login and Apple relay delivery. Contact Email verification remains a
+separate purpose.
+
+## Shared email verification presentation
+
+The App shares input and presentation across email credentials and private
+Contact Email. Each caller owns the challenge, verification, resend and
+original-operation recovery. The Sydney Auth project currently uses eight
+digits and a one-minute email send interval. Contact Email continues enforcing
+its separate server-owned challenge and interval. A numeric Retry-After or
+HTTP date returned by Auth takes priority over the standard resend interval
+when that response limits sending. No verification is triggered by typing or
+AutoFill.
 
 ## Universal Import V3 interpretation profile
 

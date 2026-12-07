@@ -40,6 +40,7 @@ export class SupabaseDevAuthError extends Error {
     public readonly status?: number,
     public readonly invalidSessionReason?: "provider_refresh_rejected",
     public readonly identityConflict = false,
+    public readonly retryAt?: number,
   ) {
     super(message);
   }
@@ -156,13 +157,22 @@ async function authRequest(
             "user_not_found",
           ].includes(code),
         );
+      const rateLimited = response.status === 429 || codes.some((code) =>
+        code === "over_email_send_rate_limit" || code === "over_request_rate_limit");
+      const otpRejected = path === "/verify" && [400, 401, 403, 422].includes(response.status)
+        && (codes.length === 0 || codes.includes("otp_expired"));
+      const retryAfter = rateLimited ? response.headers.get("Retry-After") : null;
+      const now = Date.now();
+      const retry = retryAfter === null ? NaN : /^[0-9]+$/.test(retryAfter)
+        ? now + Number(retryAfter) * 1000
+        : Date.parse(retryAfter);
       throw new SupabaseDevAuthError(
         "Supabase Dev authentication failed.",
-        response.status === 429
+        rateLimited
           ? "rate_limited"
           : refreshing && [400, 401, 403].includes(response.status) && rejectedRefresh
             ? "invalid_session"
-            : path === "/verify" && [400, 401, 403, 422].includes(response.status)
+            : otpRejected
               ? "invalid_code"
               : "temporary",
         response.status,
@@ -172,8 +182,9 @@ async function authRequest(
           rejectedRefresh
           ? "provider_refresh_rejected"
           : undefined,
-        body?.link_identity === true &&
+        (body?.link_identity === true || (path === "/user" && method === "PUT" && typeof body?.email === "string")) &&
           codes.some((code) => code === "identity_already_exists" || code === "email_exists"),
+        Number.isFinite(retry) && retry > now ? retry : undefined,
       );
     }
     if (response.status === 204 || path === "/logout?scope=local") return null;
@@ -330,22 +341,130 @@ const identityUserSchema = z.object({
   id: z.string(),
   identities: z.array(z.object({ provider: z.string() })),
 });
+const emailConnectionUserSchema = identityUserSchema.extend({
+  email: z.email().nullable().optional(),
+  new_email: z.email().nullable().optional(),
+  identities: z.array(z.object({
+    provider: z.string(),
+    identity_data: z.unknown().optional(),
+  })),
+});
+
+export async function readSupabaseDevEmailConnection(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = emailConnectionUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+  const currentEmail = user.email?.toLowerCase() ?? null;
+  const pendingEmail = user.new_email?.toLowerCase() ?? null;
+  const emailIdentities = user.identities.filter((identity) => identity.provider === "email");
+  const verified = z.object({ email: z.email(), email_verified: z.literal(true) })
+    .safeParse(emailIdentities[0]?.identity_data);
+  return {
+    currentEmail,
+    pendingEmail,
+    hasEmailIdentity: emailIdentities.length > 0,
+    verifiedEmail: emailIdentities.length === 1 && verified.success &&
+      verified.data.email.toLowerCase() === currentEmail ? currentEmail : null,
+  };
+}
+
+export async function requestSupabaseDevEmailConnection(
+  email: string,
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions & { resend?: boolean } = {},
+) {
+  const address = z.email().parse(email.trim().toLowerCase());
+  const current = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (current.verifiedEmail === address) return { status: "CONNECTED" } as const;
+  if (options.resend) {
+    if (current.pendingEmail !== address) return { status: "CHANGED" } as const;
+    if (!current.currentEmail) return { status: "RESEND_UNAVAILABLE" } as const;
+    // Resend the server's existing email-change challenge. Only an explicit
+    // address change sends a destination to the user update endpoint.
+    await authRequest("/resend", { email: current.currentEmail, type: "email_change" },
+      options, false, accessToken);
+    return { status: "RESENT" } as const;
+  }
+  if (current.hasEmailIdentity) throw new Error("ACCOUNT_EMAIL_IDENTITY_ALREADY_CONNECTED");
+  if (current.currentEmail === address) return { status: "UNCHANGED" } as const;
+  if (current.pendingEmail === address) return { status: "PENDING" } as const;
+  const accepted = z.object({ id: z.string(), new_email: z.email() }).parse(
+    await authRequest("/user", { email: address }, options, false, accessToken, "PUT"),
+  );
+  if (accepted.id !== accountId || accepted.new_email.toLowerCase() !== address)
+    throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+  return { status: "PENDING" } as const;
+}
+
+export async function verifySupabaseDevEmailConnection(
+  pendingEmail: string,
+  recipientEmail: string,
+  code: string,
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const address = z.email().parse(pendingEmail.trim().toLowerCase());
+  const recipient = z.email().parse(recipientEmail.trim().toLowerCase());
+  const token = z.string().regex(/^\d{6,8}$/).parse(code.trim());
+  const current = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (current.verifiedEmail === address) return { status: "CONNECTED" } as const;
+  if (current.pendingEmail !== address || (recipient !== address && recipient !== current.currentEmail))
+    throw new Error("ACCOUNT_EMAIL_CHALLENGE_CHANGED");
+  const result = await authRequest("/verify", { email: recipient, token, type: "email_change" }, options);
+  const intermediate = z.object({
+    code: z.literal("200"),
+    msg: z.literal("Confirmation link accepted. Please proceed to confirm link sent to the other email"),
+  }).safeParse(result);
+  if (!intermediate.success) {
+    const proof = tokenResponseSchema.parse(result);
+    if (proof.user?.id !== accountId || proof.access_token === accessToken ||
+        identityFromAccessToken(proof.access_token)?.userId !== accountId)
+      throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+    // The email-change response issues a separate session. The existing session remains active.
+    await revokeSupabaseDevSession(proof.access_token, options).catch(() => undefined);
+  }
+  const confirmed = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (confirmed.verifiedEmail === address && !confirmed.pendingEmail)
+    return { status: "CONNECTED" } as const;
+  if (intermediate.success && confirmed.pendingEmail === address)
+    return { status: "AWAITING_OTHER", recipient: recipient === address ? current.currentEmail : address } as const;
+  throw new Error("ACCOUNT_EMAIL_CONNECTION_UNCONFIRMED");
+}
+
+async function readSupabaseDevIdentities(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions,
+) {
+  const user = identityUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
+  return user.identities;
+}
+
+function methodsFromIdentities(identities: z.infer<typeof identityUserSchema>["identities"]) {
+  const methods = new Set<AccountSignInMethod>();
+  for (const identity of identities) {
+    const parsed = linkedMethod.safeParse(identity.provider);
+    if (parsed.success) methods.add(parsed.data);
+  }
+  return [...methods];
+}
 
 export async function readSupabaseDevLoginMethods(
   accessToken: string,
   accountId: string,
   options: DevAuthOptions = {},
 ): Promise<AccountSignInMethod[]> {
-  const user = identityUserSchema.parse(
-    await authRequest("/user", null, options, false, accessToken, "GET"),
-  );
-  if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
-  const methods = new Set<AccountSignInMethod>();
-  for (const identity of user.identities) {
-    const parsed = linkedMethod.safeParse(identity.provider);
-    if (parsed.success) methods.add(parsed.data);
-  }
-  return [...methods];
+  return methodsFromIdentities(await readSupabaseDevIdentities(accessToken, accountId, options));
 }
 
 // Caller must explicitly authorize linking while signed into this exact Account.

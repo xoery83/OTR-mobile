@@ -4,6 +4,7 @@ import { AccountPrivateProfilePage } from "@/features/auth/AccountPrivateProfile
 export default function ProfileRoute() {
   return (
     <AccountPrivateProfilePage
+      syncAccountId={process.env.EXPO_PUBLIC_OTR_PRIVATE_PROFILE_QA_ACCOUNT_ID}
       onSaved={() => {
         if (router.canGoBack()) router.back();
         else router.replace("/settings");

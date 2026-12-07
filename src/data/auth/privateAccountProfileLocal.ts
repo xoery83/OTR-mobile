@@ -45,8 +45,13 @@ export async function readGuestPrivateProfile(
   database: Pick<PrivateProfileDatabase, "getFirstAsync">,
   localId: string,
 ) {
+  const hasPendingColumn = await database.getFirstAsync(
+    "SELECT 1 FROM pragma_table_info('account_private_profile_local') WHERE name='pending_operation_json'",
+  );
+  const pendingCheck = hasPendingColumn ? " OR pending_operation_json IS NOT NULL" : "";
   if (await database.getFirstAsync(
-    "SELECT 1 FROM account_private_profile_local WHERE account_id<>? OR accepted_snapshot_json IS NOT NULL LIMIT 1",
+    `SELECT 1 FROM account_private_profile_local
+     WHERE account_id<>? OR accepted_snapshot_json IS NOT NULL${pendingCheck} LIMIT 1`,
     localId,
   )) throw Error("GUEST_PRIVATE_PROFILE_SCOPE");
   const row = await database.getFirstAsync<{ draft_json: string }>(

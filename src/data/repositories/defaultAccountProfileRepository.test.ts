@@ -41,12 +41,22 @@ it("opens the existing Account-scoped local editor without network or migration"
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("only offers cloud sync to the committed Account in the Native qualification", async () => {
+  const qualified = await getDefaultAccountPrivateProfileEditor(a);
+  expect(qualified).toHaveProperty("sync");
+  if (!("sync" in qualified) || !qualified.sync) throw Error("EXPECTED_QUALIFIED_SYNC");
+  expect(qualified.sync.refresh).toEqual(expect.any(Function));
+  expect(await getDefaultAccountPrivateProfileEditor(b)).not.toHaveProperty("sync");
+  expect(await getDefaultAccountPrivateProfileEditor()).not.toHaveProperty("sync");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("opens the committed Guest profile from its own workspace and keeps it out of Account name projection", async () => {
   const scope = { kind: "GUEST" as const, localId: a, generation: getAccountGeneration() };
   const local = { read: vi.fn(), saveDraft: vi.fn() };
   vi.mocked(readCommittedLocalPrincipal).mockResolvedValue({ kind: "GUEST", localId: a });
   vi.mocked(openGuestLocalWorkspace).mockResolvedValueOnce({ scope, profile: local } as never);
-  await expect(getDefaultAccountPrivateProfileEditor()).resolves.toEqual({
+  await expect(getDefaultAccountPrivateProfileEditor(a)).resolves.toEqual({
     scope: { accountId: a, generation: scope.generation }, local,
   });
   await expect(readLocalAccountDisplayName(a)).resolves.toBeNull();

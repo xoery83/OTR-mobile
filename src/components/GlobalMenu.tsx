@@ -1,3 +1,4 @@
+import { personInitials } from "@/ui/personInitials";
 import { TripMembersSheet } from "@/features/day-feed/TripMembersSheet";
 import { useServerParentTripPeople } from "@/features/people/ServerParentTripPeople";
 import type { AddTravelerInput } from "@/features/people/AddTravelerSheet";
@@ -440,7 +441,7 @@ export function GlobalMenu({
         onVisibilityChange={setMenuVisible}
         identity={identity ? {
           primary: displayName || t("common.currentAccount"),
-          initial: Array.from(displayName?.trim() ?? "")[0]?.toLocaleUpperCase(),
+          initial: personInitials(displayName),
           secondary: detail || null,
         } : undefined}
         onIdentityPress={() => {

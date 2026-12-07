@@ -1,12 +1,28 @@
 import type { MigrationDatabase } from "../db/migrationRunner";
 
 // Layout compatibility only. Callers still require their existing row/file inventory.
-export async function isKnownGuestSqliteSchema(
+export function isKnownGuestSqliteSchema(
   database: Pick<MigrationDatabase, "getFirstAsync">,
   version: number,
 ) {
+  return isKnownGuestSqliteLayout(database, version, version === 91);
+}
+
+async function isKnownGuestSqliteLayout(
+  database: Pick<MigrationDatabase, "getFirstAsync">,
+  version: number,
+  hasPrivateProfileOperation: boolean,
+): Promise<boolean> {
+  if (version === 91) {
+    const marker = await database.getFirstAsync<{ present: number }>(`
+      SELECT 1 AS present FROM schema_migrations
+      WHERE id=91 AND name='account_private_profile_operation'
+    `);
+    return marker?.present === 1 &&
+      isKnownGuestSqliteLayout(database, 90, hasPrivateProfileOperation);
+  }
   if (version === 90) {
-    if (!(await isKnownGuestSqliteSchema(database, 84))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 84, hasPrivateProfileOperation))) return false;
     const marker = await database.getFirstAsync<{ n: number }>(`
       SELECT COUNT(*) AS n FROM pragma_table_info('trip_deletion_tombstones')
       WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE id=90 AND name='trip_deletion_tombstones')
@@ -20,7 +36,7 @@ export async function isKnownGuestSqliteSchema(
     return marker?.n === 3;
   }
   if (version === 84) {
-    if (!(await isKnownGuestSqliteSchema(database, 83))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 83, hasPrivateProfileOperation))) return false;
     const registered = await database.getFirstAsync<{ valid: number }>(`
       SELECT 1 AS valid FROM schema_migrations WHERE id=84 AND name='personal_payment_dispatch'
       AND EXISTS (
@@ -30,7 +46,7 @@ export async function isKnownGuestSqliteSchema(
     return registered?.valid === 1;
   }
   if (version === 83) {
-    if (!(await isKnownGuestSqliteSchema(database, 82))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 82, hasPrivateProfileOperation))) return false;
     const registered = await database.getFirstAsync<{ valid: number }>(`
       SELECT 1 AS valid FROM schema_migrations WHERE id=83 AND name='manual_form_local_documents'
       AND EXISTS (
@@ -40,7 +56,7 @@ export async function isKnownGuestSqliteSchema(
     return registered?.valid === 1;
   }
   if (version === 82) {
-    if (!(await isKnownGuestSqliteSchema(database, 81))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 81, hasPrivateProfileOperation))) return false;
     const registered = await database.getFirstAsync<{ valid: number }>(`
       SELECT 1 AS valid FROM schema_migrations WHERE id=82 AND name='core_flight_journey'
       AND EXISTS (
@@ -54,7 +70,7 @@ export async function isKnownGuestSqliteSchema(
     return registered?.valid === 1;
   }
   if (version === 81) {
-    if (!(await isKnownGuestSqliteSchema(database, 80))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 80, hasPrivateProfileOperation))) return false;
     const registration = await database.getFirstAsync<{ name: string }>(
       "SELECT name FROM schema_migrations WHERE id=81",
     );
@@ -75,7 +91,7 @@ export async function isKnownGuestSqliteSchema(
     return layout?.n === 15;
   }
   if (version === 80) {
-    if (!(await isKnownGuestSqliteSchema(database, 79))) return false;
+    if (!(await isKnownGuestSqliteLayout(database, 79, hasPrivateProfileOperation))) return false;
     const registration = await database.getFirstAsync<{ name: string }>(
       "SELECT name FROM schema_migrations WHERE id=80",
     );
@@ -84,14 +100,16 @@ export async function isKnownGuestSqliteSchema(
       "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='account_private_profile_local'",
     );
     if (table?.present !== 1) return false;
+    const columnCount = hasPrivateProfileOperation ? 5 : 4;
     const columns = await database.getFirstAsync<{ n: number }>(`
       SELECT COUNT(*) AS n FROM pragma_table_info('account_private_profile_local')
-      WHERE (SELECT COUNT(*) FROM pragma_table_info('account_private_profile_local'))=4 AND (
+      WHERE (SELECT COUNT(*) FROM pragma_table_info('account_private_profile_local'))=${columnCount} AND (
         (cid=0 AND name='account_id' AND type='TEXT' AND "notnull"=1 AND pk=1) OR
         (cid=1 AND name='accepted_snapshot_json' AND type='TEXT' AND "notnull"=0 AND pk=0) OR
         (cid=2 AND name='draft_json' AND type='TEXT' AND "notnull"=1 AND pk=0) OR
-        (cid=3 AND name='updated_at' AND type='TEXT' AND "notnull"=1 AND pk=0))`);
-    return columns?.n === 4;
+        (cid=3 AND name='updated_at' AND type='TEXT' AND "notnull"=1 AND pk=0) OR
+        (cid=4 AND name='pending_operation_json' AND type='TEXT' AND "notnull"=0 AND pk=0 AND dflt_value IS NULL))`);
+    return columns?.n === columnCount;
   }
   if (version === 74) return true;
   if (version === 79) {

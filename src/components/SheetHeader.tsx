@@ -15,6 +15,7 @@ export function SheetHeader({
   title,
   titleContent,
   leftLabel,
+  leadingIcon,
   category = "legacy",
   onLeft,
   leftDisabled = false,
@@ -30,6 +31,7 @@ export function SheetHeader({
   titleContent?: ReactNode;
   category?: "legacy" | "action" | "composer" | "form" | "picker";
   leftLabel?: string;
+  leadingIcon?: "back" | "close";
   onLeft: () => void;
   leftDisabled?: boolean;
   rightLabel?: string;
@@ -54,7 +56,13 @@ export function SheetHeader({
       <AppIcon name="xmark" size={20} color={styles.closeIcon.color} />
     </Pressable>
   ) : null;
-  const left = lightweight ? (closeOnLeft ? close : null) : (
+  const left = leadingIcon ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={t(leadingIcon === "back" ? "common.back" : "common.close")}
+      accessibilityState={{ disabled: leftDisabled }} disabled={leftDisabled} onPress={onLeft}
+      style={[styles.close, styles.roundLeading, leftDisabled && styles.disabled]}>
+      <AppIcon name={leadingIcon === "back" ? "chevron.left" : "xmark"} size={20} color={styles.closeIcon.color} />
+    </Pressable>
+  ) : lightweight ? (closeOnLeft ? close : null) : (
     <Action
       disabled={leftDisabled}
       label={leftLabel ?? t(standard ? "common.cancel" : "common.close")}
@@ -127,12 +135,12 @@ export function SheetHeader({
             </>
           ) : (
             <>
-              <View style={[styles.side, standard && styles.standardSide]}>{left}</View>
+              <View style={[styles.side, standard && styles.standardSide, leadingIcon && styles.iconSide]}>{left}</View>
               <Text key={fontScale} accessibilityRole="header" numberOfLines={1} style={styles.title}>
                 {title}
               </Text>
               <View
-                style={[styles.side, standard && styles.standardSide, styles.rightSide]}
+                style={[styles.side, standard && styles.standardSide, leadingIcon && styles.iconSide, styles.rightSide]}
               >
                 {right}
               </View>
@@ -211,7 +219,9 @@ const createStyles = (colors: UiColors) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    closeIcon: { color: colors.textSecondary },
+    iconSide: { width: 44 },
+  roundLeading: { borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
+  closeIcon: { color: colors.textSecondary },
     regularText: { fontWeight: "400" },
     disabledText: { color: colors.disabled },
     side: { width: 112 },

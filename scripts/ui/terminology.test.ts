@@ -74,6 +74,7 @@ it("resolves representative screen copy in both locales with approved distinctio
   try {
     const pairs = [
       ["navigation.ledger", "Ledger", "账本"],
+      ["updates.title", "Updates", "通知"],
       ["ledger.chooseJourney", "Choose a Journey", "选择行程"],
       ["ui.newExpense", "New Expense", "新建支出"],
       ["search.participant", "Participant", "参与者"],

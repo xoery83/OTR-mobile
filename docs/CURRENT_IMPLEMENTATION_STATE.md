@@ -22,12 +22,60 @@
   Contact Email connection. The contact adapter passed isolated SQL tests.
   Email OTP connection still needs Auth qualification of the exact
   same-Account flow. See [API contract](API_CONTRACT.md).
+- PR #359 merged as Main `8fb528155`. Shared DEV installed the Profile and
+  Contact Email schema candidates. Active Writer `70c24dacf972` exposes
+  Profile to the one qualified synthetic Account. Original Writer
+  `c6a0b0e54897` is retained. Contact Email has no LOGIN credential or sender
+  mount. A real registered Email OTP session wrote Profile revision 1.
+  Recovery returned original receipt `e3ef97ed-9408-4a8f-97e3-300af665d18e`
+  and independent readback matched the three private fields. The same
+  operation replay returned the same receipt. Native client qualification
+  requires the exact build-scoped Account and a cold-device readback.
+- Native QA976 completed ordinary Email OTP on the synthetic Account and
+  reproduced a Guest preflight failure before any recovery checkpoint. The
+  current SQLite 91 private Profile migration now has a scoped Guest layout
+  check. Guest Profile reads reject any staged Account operation. The original
+  Guest publish and receipt contract remains required.
 - Data path. C03 fields are owner-private, drafts and original pending
   operations are account-scoped in SQLite, and only an explicit edit queues a
   historical draft. C03 verifies the original receipt, server revision and
   private readback. Contact challenges and receipts are server-owned and UI
   must represent authoritative outcomes. Device L1 and deterministic L2 cover
   local state; qualified backend and real provider readback are required for L3.
+
+### Active Account delivery scope added by Owner
+
+- Last used includes the device-local provider badge, exact verified Email OTP
+  prefill, Add-account suppression, per-Account history, invitation reuse, removal
+  cleanup and actual Google, Apple and Email visual and signed-device acceptance.
+- The shared Verify email page covers normal sign-in and sign-up, invitation login,
+  Contact Email add/change and the explicit Email connection once that Auth
+  contract qualifies. It uses native editing and AutoFill with the owning
+  challenge length and real resend timing. Capture four actual App states and
+  update the existing Nelson Auth cases.
+- QA976 confirmed Email Last used after sign-out and cold start, exact Email OTP
+  relogin and blank Add-account Email. The Email hint anchors inside the text
+  field before the clear/send controls. Manage Account uses compact Connect tags
+  and distinguishes linked Identities from the method used for the current session.
+- Beta ships hosted native Connect independently of Disconnect. Leave the hosted
+  project's shared browser-linking and unlinking setting off. The isolated GoTrue
+  concurrency patch is a diagnostic candidate for Supabase, with no App or hosted
+  deployment path. Defer Disconnect pending provider support for the public route
+  and an explicit Email OTP stop contract. Retain those Nelson cases as deferred.
+- QA978 now includes Connect Email behind its DEV build flag. The paired
+  Auth v2.199.0 local SMTP test verified same-email re-login, occupied address
+  rejection and two-address confirmation with the original Account. The
+  release candidate installed on the iPad and phone simulator and read the
+  already connected QA Account. Live verification needs a test OAuth-only
+  Account and both inboxes. Sydney Contact Email remains pending the protected
+  Resend credential.
+- Shared person avatars display two initials where the name provides them.
+  Simplified Chinese uses 通知 for the Updates tab, menu, and inbox.
+  Include both presentation checks in the iPad and Simulator pass.
+- Keep the original Profile/Contact Email/Identity goals in scope. Required
+  closure includes iPad and Simulator, ordinary Provider login and re-login,
+  successful real Contact Email and Apple Private Relay delivery, Nelson
+  acceptance, Main integration and the exact Shared DEV evidence.
 
 ## Invitation browser handoff · 7 December 2026 NZDT
 

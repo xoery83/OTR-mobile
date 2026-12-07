@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet } from "react-native";
+import { ActivityIndicator, Modal, StyleSheet } from "react-native";
 import { ApiClientError } from "@/data/api/client";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 import { createAccountContactEmailRepository } from "@/data/auth/accountContactEmailRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
-import { accountContactEmailCommandSchema, type AccountContactEmailCommand, type AccountContactEmailReceipt, type AccountContactEmailSnapshot } from "@/domain/auth/accountContactEmail";
+import { accountContactEmailCommandSchema, contactEmailCodeLength, contactEmailSendCooldownMs, type AccountContactEmailCommand, type AccountContactEmailReceipt, type AccountContactEmailSnapshot } from "@/domain/auth/accountContactEmail";
+import { isCompleteEmailOtp } from "@/domain/auth/emailOtp";
 import { createUuid } from "@/domain/localId";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput } from "@/ui/forms";
@@ -12,6 +13,8 @@ import { t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles } from "@/ui/theme";
 import { visual } from "@/ui/visual";
+
+import { EmailVerification } from "./EmailVerification";
 
 type View = { snapshot: AccountContactEmailSnapshot; original: string | null };
 type Status = AccountContactEmailReceipt["status"] | "unavailable" | "uncertain";
@@ -32,6 +35,11 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [showChallenge, setShowChallenge] = useState(false);
+  const heldChallenge = useRef<AccountContactEmailSnapshot["pending"]>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [sentAgain, setSentAgain] = useState(false);
+  const [retryAt, setRetryAt] = useState<number>();
 
   async function run(input?: AccountContactEmailCommand) {
     const owner = lane.current;
@@ -41,6 +49,8 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
     if (!current()) return;
     owner.busy = true;
     setBusy(true);
+    setVerifying(input?.kind === "VERIFY");
+    setSentAgain(false);
     setStatus(undefined);
     const repo = createAccountContactEmailRepository(scope, owner.controller.signal);
     try {
@@ -50,8 +60,21 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
       const pending = await repo.rememberedOperation();
       if (!current()) return;
       setContact({ snapshot, original: pending });
+      if (snapshot.pending && snapshot.pending.challengeId !== heldChallenge.current?.challengeId) {
+        heldChallenge.current = snapshot.pending;
+        setCode("");
+      }
       if (original && !receipt) setStatus("uncertain");
       if (receipt) setStatus(receipt.status);
+      if (input?.kind === "REQUEST_VERIFICATION" && !original && receipt?.status === "SENT") {
+        setCode("");
+        setRetryAt(Date.parse(receipt.recordedAt) + contactEmailSendCooldownMs);
+        setSentAgain(showChallenge);
+      }
+      if (receipt?.status === "VERIFIED" || receipt?.status === "ALREADY_VERIFIED")
+        setShowChallenge(false);
+      else if ((input?.kind === "REQUEST_VERIFICATION" || showChallenge) && snapshot.pending)
+        setShowChallenge(true);
       if (snapshot.pending || receipt?.status === "VERIFIED") {
         setEditing(false);
         setEmail("");
@@ -68,7 +91,7 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
       owner.busy = false;
       if (current()) {
         setBusy(false);
-        setCode("");
+        setVerifying(false);
       }
     }
   }
@@ -86,7 +109,8 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
   const pending = contact?.snapshot.pending;
   const verifiedLabel = verified ? contactLabel(verified.email) : null;
   const emailInput = accountContactEmailCommandSchema.options[0].shape.email.safeParse(email);
-  const canVerify = /^\d{8}$/.test(code);
+  const canVerify = isCompleteEmailOtp(code, contactEmailCodeLength);
+  const challenge = pending ?? (showChallenge ? heldChallenge.current : null);
   const feedback = status && status !== "SENT" && status !== "VERIFIED" && status !== "ALREADY_VERIFIED";
   return (
     <UiSection title={t("contactEmail.title")}>
@@ -97,12 +121,48 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
       {pending && !editing ? <>
         <UiText>{contactLabel(pending.email).text}</UiText>
         <UiText style={styles.detail}>{t("contactEmail.pending")}</UiText>
-        <UiTextInput accessibilityLabel={t("contactEmail.code")} placeholder={t("contactEmail.code")}
-          value={code} onChangeText={setCode} inputMode="numeric" autoComplete="off"
-          textContentType="oneTimeCode" maxLength={8} editable={!busy} />
-        <UiButton label={t("contactEmail.verify")} disabled={busy || !canVerify || Boolean(contact?.original)}
-          onPress={() => void run({ kind: "VERIFY", operationId: createUuid(), challengeId: pending.challengeId, code })} />
+        <UiButton variant="secondary" label={t("auth.verifyTitle")} onPress={() => setShowChallenge(true)} />
       </> : null}
+      <Modal visible={showChallenge && Boolean(challenge)} presentationStyle="fullScreen"
+        animationType="slide" onRequestClose={() => { if (!busy) setShowChallenge(false); }}>
+        {challenge ? (
+          <EmailVerification
+            close
+            email={challenge.email} length={contactEmailCodeLength} code={code}
+            onCodeChange={(value) => {
+              setCode(value);
+              if (status === "INVALID_CODE") setStatus(undefined);
+            }}
+            onBack={() => { setCode(""); setShowChallenge(false); }}
+            onChangeEmail={() => {
+              setCode("");
+              setEmail(challenge.email);
+              setEditing(true);
+              setShowChallenge(false);
+              setRetryAt(undefined);
+            }}
+            onVerify={() => {
+              if (pending && canVerify)
+                void run({ kind: "VERIFY", operationId: createUuid(), challengeId: pending.challengeId, code });
+            }}
+            onResend={() => void run({ kind: "REQUEST_VERIFICATION", operationId: createUuid(), email: challenge.email })}
+            busy={busy}
+            verifying={verifying}
+            blocked={Boolean(contact?.original)}
+            verificationDisabled={!pending}
+            onRecover={contact?.original ? () => void run() : undefined}
+            retryAt={retryAt}
+            sentAgain={sentAgain}
+            error={status === "INVALID_CODE"
+              ? { tone: "code", title: t("auth.verifyIncorrect"), detail: t("auth.verifyCheckCode") }
+              : status === "EXPIRED"
+                ? { tone: "code", title: t("auth.verifyExpired"), detail: t("auth.verifyRequestNew") }
+                : feedback
+                  ? { tone: "warning", title: t(`contactEmail.status.${status}`) }
+                  : undefined}
+          />
+        ) : null}
+      </Modal>
       {contact && !busy && !editing && !contact.original ? (
         <UiButton variant={verified || pending ? "text" : "primary"}
           label={t(verifiedLabel?.relay ? "contactEmail.another" : verified || pending ? "contactEmail.change" : "contactEmail.add")}
@@ -120,7 +180,7 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
           onPress={() => { setEditing(false); setEmail(""); }} />
       </> : null}
       {busy ? <ActivityIndicator accessibilityLabel={t("common.loading")} /> : null}
-      {feedback ? <UiText accessibilityLiveRegion="polite" style={styles.detail}>{t(`contactEmail.status.${status}`)}</UiText> : null}
+      {feedback && !showChallenge ? <UiText accessibilityLiveRegion="polite" style={styles.detail}>{t(`contactEmail.status.${status}`)}</UiText> : null}
       {!busy && (contact?.original || status === "unavailable" || status === "uncertain") ?
         <UiButton variant="text" label={t(status === "unavailable" ? "common.tryAgain" : "contactEmail.check")} onPress={() => void run()} /> : null}
       {contact ? <UiText style={styles.detail}>{t("contactEmail.privacy")}</UiText> : null}

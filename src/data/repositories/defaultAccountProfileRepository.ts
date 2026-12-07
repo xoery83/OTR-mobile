@@ -8,7 +8,7 @@ import { readInitializedDatabase } from "@/data/db/database";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
 // Page entry uses the committed principal and startup-owned SQLite database.
-export async function getDefaultAccountPrivateProfileEditor(enableProfileSync = false) {
+export async function getDefaultAccountPrivateProfileEditor(syncAccountId?: string) {
   const generation = getAccountGeneration();
   const principal = await readCommittedLocalPrincipal();
   if (generation !== getAccountGeneration()) throw Error("Account changed during Profile entry.");
@@ -28,7 +28,7 @@ export async function getDefaultAccountPrivateProfileEditor(enableProfileSync = 
     {},
     undefined,
     database,
-    enableProfileSync ? {
+    scope.accountId === syncAccountId ? {
       async isOnline() {
         const { getNetworkStateAsync } = await import("expo-network");
         const state = await getNetworkStateAsync();

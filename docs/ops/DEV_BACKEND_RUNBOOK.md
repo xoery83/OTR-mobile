@@ -46,6 +46,10 @@ qualification. Schema changes, data migrations, grants and database policies
 follow the database section, including migrations that run at service startup.
 Physical-device business acceptance runs on its own schedule.
 
+An explicitly approved Shared DEV test Identity maintenance uses the
+[Auth test Identity maintenance procedure](SHARED_DEV_AUTH_IDENTITY_MAINTENANCE.md).
+It has its own write scope and durable audit receipt.
+
 PR #11 was the first incremental release under this workflow. It deployed
 only the Capture artifact. Health and both ordinary Forms QA reads passed,
 and the previous stable container and artifact remained available. The single

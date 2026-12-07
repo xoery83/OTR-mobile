@@ -149,6 +149,25 @@ describe("passwordless DEV authentication", () => {
     },
   );
 
+  it("keeps a coded authorization rejection out of the OTP error presentation", async () => {
+    const denied = options(Response.json({ error_code: "user_banned" }, { status: 403 }));
+    await expect(verifySupabaseDevEmailOtp(identity.email, "123456", denied))
+      .rejects.toMatchObject({ kind: "temporary" });
+    const otp = options(Response.json({ error_code: "otp_expired" }, { status: 403 }));
+    await expect(verifySupabaseDevEmailOtp(identity.email, "123456", otp))
+      .rejects.toMatchObject({ kind: "invalid_code" });
+  });
+
+  it("keeps a server supplied rate-limit deadline", async () => {
+    const retry = options(new Response(JSON.stringify({ error_code: "over_email_send_rate_limit" }), {
+      status: 429, headers: { "Retry-After": "24" },
+    }));
+    const requestedAt = Date.now();
+    const failure = await requestSupabaseDevEmailOtp(identity.email, retry).catch(error => error);
+    expect(failure.kind).toBe("rate_limited");
+    expect(failure.retryAt).toBeGreaterThanOrEqual(requestedAt + 24_000);
+  });
+
   it("canceled verification never returns or installs a session", async () => {
     const cancel = new AbortController();
     const config = options();

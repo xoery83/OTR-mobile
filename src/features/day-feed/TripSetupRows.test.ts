@@ -100,7 +100,7 @@ it("shows an unnamed current traveler first and derives overflow from the displa
   const avatars = Children.toArray(row.props.trailing.props.children) as any[];
   expect(avatars).toHaveLength(5);
   expect(avatars[0].props.children.props.name).toBe("person.fill");
-  expect(avatars[1].props.children.props.children).toBe("A");
+  expect(avatars[1].props.children.props.children).toBe("AL");
   expect(row.props.label).toBe("people.title");
   expect(row.props.value).toBe("");
   expect(row.props.accessibilityLabel).toContain("tripForm.peopleCount.many:5");
@@ -222,12 +222,12 @@ it("does not show missing destination setup when the ordered destination list is
   expect(JSON.stringify(metadata)).toBe(before);
 });
 
-it("uses the Account Display Name initial for the current traveler only", () => {
+it("uses the Account Display Name initials for the current traveler only", () => {
   if (setup.members.state !== "AVAILABLE") throw Error("Missing fixture");
   const [row] = Children.toArray(summary({
     ...setup, members: { ...setup.members, selfDisplayName: "Zoë" },
   }).props.children) as any[];
   const avatars = Children.toArray(row.props.trailing.props.children) as any[];
-  expect(avatars[0].props.children.props.children).toBe("Z");
-  expect(avatars[1].props.children.props.children).toBe("A");
+  expect(avatars[0].props.children.props.children).toBe("ZO");
+  expect(avatars[1].props.children.props.children).toBe("AL");
 });

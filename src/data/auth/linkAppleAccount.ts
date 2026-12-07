@@ -22,7 +22,7 @@ export async function readCurrentLoginMethods(signal: AbortSignal) {
   if (signal.aborted || current?.accessToken !== token || current.identity?.userId !== scope.accountId)
     throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
   const signInMethod = current.signInMethod;
-  return { methods, currentMethod: signInMethod && methods.includes(signInMethod) ? signInMethod : null };
+  return { methods, currentMethod: signInMethod ?? null };
 }
 
 export async function linkAppleToCurrentAccount(signal: AbortSignal) {

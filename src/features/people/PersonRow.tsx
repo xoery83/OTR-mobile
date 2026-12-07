@@ -1,3 +1,4 @@
+import { personInitials } from "@/ui/personInitials";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiText } from "@/ui/controls";
@@ -35,7 +36,7 @@ export function PersonAvatar({ name, connected, hidden, literal, stack }: {
 }) {
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
-  const initial = literal ? name : Array.from(name.trim())[0]?.toLocaleUpperCase();
+  const initial = literal ? name : personInitials(name);
   return (
     <View style={[
       styles.avatar,

@@ -1,3 +1,4 @@
+import { personInitials } from "@/ui/personInitials";
 import { router } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { useState } from "react";
@@ -194,7 +195,7 @@ function ScopedMembersSummary({
             {preview.map((person, index) => {
               const name = (person.isCurrentActor ? members?.selfDisplayName : undefined) ||
                 person.displayName.trim();
-              const initial = Array.from(name ?? "")[0]?.toLocaleUpperCase();
+              const initial = personInitials(name);
               return (
                 <View key={person.personId} style={[styles.avatar, index > 0 && styles.overlap, person.isCurrentActor && styles.ownAvatar]}>
                   {initial
@@ -261,7 +262,7 @@ const createStyles = (c: UiColors) =>
     },
     overlap: { marginStart: -8 },
     ownAvatar: { backgroundColor: c.accentSurface },
-    initial: { ...visual.type.action, color: c.textSecondary },
+    initial: { ...visual.type.meta, color: c.textSecondary },
     ownInitial: { color: c.accent },
     overflow: { minWidth: 30, width: "auto", paddingHorizontal: 4 },
   });

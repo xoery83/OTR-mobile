@@ -21,6 +21,17 @@ through the approved Hosted Dev gateway, and stores receipt objects in the exist
 performs no database writes. The existing `/health` response contains only `status` and
 the safe `development` environment name.
 
+## Hosted Auth configuration baseline
+
+Keep `security_manual_linking_enabled=false` for the current Sydney Shared DEV
+and Beta Connect release. The single hosted switch enables both browser linking
+and Identity DELETE. Smoke-test Apple and Google native ID-token linking and
+Email verification with ordinary Accounts. A future Disconnect release requires
+Supabase-supported server protection of the last usable method at the native
+Auth endpoint and Owner approval before a protected configuration change. Verify
+only the setting value in release output. App deployment uses no Auth management
+credential and does not reset hosted Auth configuration.
+
 ## Phase 0 Audit
 
 - Backend entry point: `backend/src/server.ts`; Node HTTP server with TypeScript/Zod.
