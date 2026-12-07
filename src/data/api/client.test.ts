@@ -408,3 +408,20 @@ it.each([
   const request = method === "GET" ? client.get(path, responseSchema) : client.post(path, {}, responseSchema);
   await expect(request).rejects.toMatchObject({status: 404, code: visible ? "NOT_FOUND" : undefined});
 });
+
+describe("directed invitation account mismatch", () => {
+  const invitation = "/v1/account/directed-invitations/0e683b9d-9864-4edf-b145-8708b149e821";
+  it.each([
+    [invitation, 404, "DIRECTED_INVITE_NOT_VISIBLE"],
+    [invitation, 503, undefined],
+    ["/v1/account/directed-invitations", 404, undefined],
+  ])("preserves only an authoritative detail absence from %s (%i)", async (path, status, code) => {
+    const client = createApiClient({
+      baseUrl: "https://api.example.com",
+      fetchImplementation: (async () => Response.json({
+        error: { code: "DIRECTED_INVITE_NOT_VISIBLE", message: "PRIVATE_BODY" },
+      }, { status })) as typeof fetch,
+    });
+    await expect(client.get(path, responseSchema)).rejects.toMatchObject({ status, code });
+  });
+});
