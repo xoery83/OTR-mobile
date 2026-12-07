@@ -31,6 +31,11 @@
   and independent readback matched the three private fields. The same
   operation replay returned the same receipt. Native client qualification
   requires the exact build-scoped Account and a cold-device readback.
+- Native QA976 completed ordinary Email OTP on the synthetic Account and
+  reproduced a Guest preflight failure before any recovery checkpoint. The
+  current SQLite 91 private Profile migration now has a scoped Guest layout
+  check. Guest Profile reads reject any staged Account operation. The original
+  Guest publish and receipt contract remains required.
 - Data path. C03 fields are owner-private, drafts and original pending
   operations are account-scoped in SQLite, and only an explicit edit queues a
   historical draft. C03 verifies the original receipt, server revision and

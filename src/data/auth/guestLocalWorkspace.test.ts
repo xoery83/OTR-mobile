@@ -2316,6 +2316,7 @@ const guestSchemaNames = {
   86: "trip_invitation_management_cache",
   87: "trip_person_management_context",
   88: "core_document_item_dependency",
+  91: "account_private_profile_operation",
 } as const;
 
 async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames = 80) {
@@ -2329,7 +2330,7 @@ async function useRegisteredGuestSchema(version: keyof typeof guestSchemaNames =
   cleanups.push(() => { migrations.splice(0, migrations.length, ...previous); });
 }
 
-it.each([76, 80, 83, 85, 86, 87, 88] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
+it.each([76, 80, 83, 85, 86, 87, 88, 91] as const)("installs and cold-restores a normal local Session from an empty migrated schema%i Guest", async (version) => {
   if (version === 76) await useRegisteredSchema76();
   else await useRegisteredGuestSchema(version);
   const { createAuthRepository } = await import("./authSessionRepository");
@@ -2369,8 +2370,26 @@ it.each([76, 80, 83, 85, 86, 87, 88] as const)("installs and cold-restores a nor
     f.opened[0].sql.prepare("SELECT id, name FROM schema_migrations ORDER BY id").all(),
   ).toEqual(migrations.map(({ id, name }) => ({ id, name })));
   const blockers = (await workspace.readCensus(completeExternalInventory(workspace))).blockers;
-  if (version === 76 || version >= 85) expect(blockers).toContain("SQLITE_SCHEMA_UNSUPPORTED");
+  if (version === 76 || (version >= 85 && version <= 88)) expect(blockers).toContain("SQLITE_SCHEMA_UNSUPPORTED");
   else expect(blockers).not.toContain("SQLITE_SCHEMA_UNSUPPORTED");
+
+  if (version === 91) {
+    const { readGuestPrivateProfile } = await import("./privateAccountProfileLocal");
+    const { isKnownGuestSqliteSchema } = await import("./guestSqliteSchema");
+    const database = await f.connect(`otr-guest-${f.guestId}.db`);
+    await database.withTransactionAsync(async () => {
+      await database.runAsync(
+        "INSERT INTO account_private_profile_local(account_id,draft_json,updated_at,pending_operation_json) VALUES(?,?,?,?)",
+        f.guestId, '{"displayName":"Guest"}', "test", "{}",
+      );
+      await expect(readGuestPrivateProfile(database, f.guestId))
+        .rejects.toThrow("GUEST_PRIVATE_PROFILE_SCOPE");
+      await database.runAsync("DELETE FROM account_private_profile_local WHERE account_id=?", f.guestId);
+      await database.execAsync("ALTER TABLE account_private_profile_local RENAME COLUMN pending_operation_json TO unknown_operation_json");
+      expect(await isKnownGuestSqliteSchema(database, 91)).toBe(false);
+      await database.execAsync("ALTER TABLE account_private_profile_local RENAME COLUMN unknown_operation_json TO pending_operation_json");
+    });
+  }
 
   const accountId = randomUUID();
   const coordinator = createAccountSwitchCoordinator({
