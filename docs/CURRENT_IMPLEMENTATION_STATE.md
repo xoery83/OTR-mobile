@@ -1,3 +1,15 @@
+## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
+
+- Main `2bea78736` includes the P0 request budget fixes, Profile conflict
+  compatibility and protected Ledger Review candidate. The separate [business
+  SQLSTATE candidate](../supabase/dev-forward/business-conflict-codes/README.md)
+  covers the verified Metadata, MCP approval, Person create, Standing
+  configuration and Auth QA closure signals. Its existing owning roles and
+  receipts apply. Person lock contention resumes the original Operation.
+- The isolated Backend and catalog checks support review. Shared DEV
+  installation, independent readback and business acceptance remain on the
+  protected release flow.
+
 ## Account and Profile consolidation · 7 December 2026 NZDT
 
 - Settings now leads with the active Account summary. Manage Account reads

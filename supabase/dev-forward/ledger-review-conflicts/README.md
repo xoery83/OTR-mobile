@@ -33,4 +33,9 @@ The Main audit covers 425 tracked SQL files, two SQL templates and source genera
 
 ### Separate protected packages
 
+The separate [business SQLSTATE follow-up](../business-conflict-codes/README.md) captures
+the effective Metadata, managed approval, Person create, CP14 and Auth QA
+closure definitions and qualifies the updated Backend mappings. The audit
+above describes the original baseline.
+
 For each remaining active domain tag, capture the installed function signature, definition fingerprint, owner, execute grants, security mode, search path and the tag with its exception code. Verify both the dedicated PostgreSQL caller and any authorized wrapper before choosing the owning API status. Test the old and new exact tag mappings alongside genuine database rollback errors, duplicate operations and response-loss recovery. Use the existing protected change flow to update the caller compatibility before the guarded SQL change. Preserve the least-privileged role and scope, and compare function ACLs and existing receipts after the change. Keep the native transport and its recovery contract aligned before reopening business acceptance.

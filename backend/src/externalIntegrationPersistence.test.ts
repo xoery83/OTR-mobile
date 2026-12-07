@@ -12,7 +12,7 @@ import {
 const actor = randomUUID(),
   client = randomUUID(),
   now = "2026-10-06T01:00:00.000Z";
-function fixture(overrides: Partial<VerifiedCallContextV1> = {}, missing = false) {
+function fixture(overrides: Partial<VerifiedCallContextV1> = {}, missing = false, failure?: Error) {
   const raw = {
     version: 1,
     environment: "TEST",
@@ -50,6 +50,7 @@ function fixture(overrides: Partial<VerifiedCallContextV1> = {}, missing = false
     },
     async execute() {
       calls++;
+      if (failure) throw failure;
       return { admitted: true };
     },
   });
@@ -151,6 +152,16 @@ describe("CP14 injectable host boundary (not a production verifier)", () => {
     expect(await f.gateway.invoke("external_integration_configure", f.body)).toEqual({
       admitted: true,
     });
+    expect(f.count()).toBe(1);
+  });
+  it.each([
+    ["40001", "CP14_STANDING_CONFIG_INTEGRATION_CAS"],
+    ["PT409", "CP14_STANDING_CONFIG_INTEGRATION_CAS"],
+    ["40001", "could not serialize access due to concurrent update"],
+  ] as const)("passes one owning admin attempt and keeps original Pg failure %s", async (code, message) => {
+    const error = Object.assign(new Error(message), { code });
+    const f = fixture({}, false, error);
+    await expect(f.gateway.invoke("external_integration_configure", f.body)).rejects.toBe(error);
     expect(f.count()).toBe(1);
   });
   it("without verified context fails closed", async () => {

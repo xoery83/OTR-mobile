@@ -17,6 +17,12 @@ on:
       - "scripts/ui/**"
       - "scripts/supabase/check-sqlstates*.mjs"
       - "supabase/dev-forward/ledger-review-conflicts/**"
+      - "supabase/dev-forward/business-conflict-codes/**"
+      - "backend/src/authQaCloseControl*.ts"
+      - "backend/src/externalIntegrationPersistence*.ts"
+      - "backend/src/mcpOperationApproval*.ts"
+      - "backend/src/tripMetadata*PgStorage*.ts"
+      - "backend/src/tripPersonCloudCreatePg*.ts"
       - "**/*.sql"
       - "**/*.sql.in"
       - "src/components/AccountManagementScreen.tsx"
@@ -71,6 +77,25 @@ jobs:
           npm install --prefix "$ledger_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
           node supabase/dev-forward/ledger-review-conflicts/isolated-check.mjs \
             "$ledger_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: Business SQLSTATE qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            supabase/dev-forward/business-conflict-codes \
+            backend/src/authQaCloseControl.ts backend/src/authQaCloseControl.test.ts \
+            backend/src/externalIntegrationPersistence.ts backend/src/externalIntegrationPersistence.test.ts \
+            backend/src/mcpOperationApproval.ts backend/src/mcpOperationApproval.test.ts \
+            backend/src/tripMetadataPgStorage.ts backend/src/tripMetadataPgStorage.test.ts \
+            backend/src/tripMetadataV2PgStorage.ts backend/src/tripMetadataV2PgStorage.test.ts \
+            backend/src/tripPersonCloudCreatePg.ts backend/src/tripPersonCloudCreatePg.test.ts; then
+            exit 0
+          fi
+          npm test -- backend/src/authQaCloseControl.test.ts backend/src/externalIntegrationPersistence.test.ts \
+            backend/src/mcpOperationApproval.test.ts backend/src/tripMetadataPgStorage.test.ts \
+            backend/src/tripMetadataV2PgStorage.test.ts backend/src/tripPersonCloudCreatePg.test.ts
+          sqlstate_fixture_deps="$RUNNER_TEMP/otr-business-sqlstate-pglite"
+          npm install --prefix "$sqlstate_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          node supabase/dev-forward/business-conflict-codes/isolated-check.mjs \
+            "$sqlstate_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \

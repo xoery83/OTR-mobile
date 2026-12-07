@@ -325,3 +325,26 @@ it("ends every approval storage lease explicitly and rolls back invalid records"
   );
   expect(sql.at(-1)).toBe("ROLLBACK");
 });
+
+it.each([
+  ["40001", "OPERATION_APPROVAL_STALE_REVISION", 409],
+  ["PT409", "OPERATION_APPROVAL_STALE_REVISION", 409],
+  ["40001", "could not serialize access due to concurrent update", 503],
+  ["40P01", "deadlock detected", 503],
+  ["40003", "statement completion unknown", 503],
+] as const)("keeps the original approval decision distinct from transaction SQL %s", async (code, message, status) => {
+  const sql: string[] = [];
+  const store = createMcpOperationApprovalStore({
+    withLease: async (work) => work({
+      retire: async () => {},
+      query: async (statement) => {
+        sql.push(statement);
+        if (statement.startsWith("SELECT")) throw Object.assign(new Error(message), { code });
+        return { rows: [] };
+      },
+    }),
+  }, "MANAGED_L3_TRIP_DELETE");
+  await expect(store("DECIDE", intent.accountId, randomUUID(), {}, true, randomUUID()))
+    .rejects.toMatchObject({ status, code: "OPERATION_APPROVAL_UNAVAILABLE" });
+  expect(sql).toEqual(["BEGIN", expect.stringContaining("mcp_managed_l3_trip_delete_approval"), "ROLLBACK"]);
+});
