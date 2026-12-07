@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  disconnectSupabaseDevProviderIdentity,
+  readSupabaseDevDisconnectableMethods,
   linkSupabaseDevAppleIdentity,
   linkSupabaseDevProviderIdentity,
   readSupabaseDevLoginMethods,
@@ -163,5 +165,54 @@ describe("authoritative login methods", () => {
     }))).mockResolvedValueOnce(new Response(JSON.stringify({ code: "identity_already_exists" }), { status: 422 }));
     await expect(linkSupabaseDevAppleIdentity(credential, session, o)).rejects.toMatchObject({ identityConflict: true });
     expect(o.fetchImplementation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("explicit identity disconnection", () => {
+  const apple = { provider: "apple", identity_id: "1a716eb1-463f-4e09-b842-8399d4431da2" };
+  const google = { provider: "google", identity_id: "de9c9dda-4b75-43cf-a2cb-bd58ff2fe996" };
+  const email = { provider: "email", identity_id: "fc45f673-569a-4480-9db7-3b9ee7abb759" };
+  const user = (identities: unknown[], id = "account-a") => ({ id, identities });
+  const response = (body: unknown) => Response.json(body);
+  const current = { ...session, signInMethod: "email" as const };
+
+  it("deletes only the selected Identity and verifies it without retrying a lost response", async () => {
+    const o = options(user([email, apple]));
+    o.fetchImplementation
+      .mockResolvedValueOnce(response(user([email, apple, google])))
+      .mockRejectedValueOnce(new TypeError("network failed"));
+    await expect(disconnectSupabaseDevProviderIdentity("google", current, o)).resolves.toBeUndefined();
+    expect(o.fetchImplementation.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "DELETE", "GET"]);
+    expect(o.fetchImplementation).toHaveBeenNthCalledWith(2,
+      expect.stringContaining(`/auth/v1/user/identities/${google.identity_id}`),
+      expect.objectContaining({
+        method: "DELETE",
+        headers: expect.objectContaining({ Authorization: "Bearer synthetic-access-a" }),
+      }));
+  });
+
+  it("blocks the current, last or ambiguous login method before sending a delete", async () => {
+    const knownCurrent = options(user([google, email]));
+    await expect(disconnectSupabaseDevProviderIdentity("google", { ...current, signInMethod: "google" }, knownCurrent)).rejects.toThrow("REQUIRES_OTHER_SIGN_IN");
+    expect(knownCurrent.fetchImplementation).not.toHaveBeenCalled();
+
+    for (const identities of [[google], [email, google, { ...google, identity_id: apple.identity_id }]]) {
+      const o = options(user(identities));
+      await expect(disconnectSupabaseDevProviderIdentity("google", current, o)).rejects.toThrow("REQUIRES_OTHER_SIGN_IN");
+      expect(o.fetchImplementation).toHaveBeenCalledTimes(1);
+      await expect(readSupabaseDevDisconnectableMethods("access", "account-a", o))
+        .resolves.toMatchObject({ disconnectable: [] });
+    }
+  });
+
+  it("requires an independent same-Account read proving the alternative Identity stayed", async () => {
+    const foreign = options(user([email], "account-b"));
+    foreign.fetchImplementation.mockResolvedValueOnce(response(user([google, email])))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(disconnectSupabaseDevProviderIdentity("google", current, foreign)).rejects.toThrow("ACCOUNT_IDENTITY_READ_MISMATCH");
+    const missingAlternative = options(user([apple]));
+    missingAlternative.fetchImplementation.mockResolvedValueOnce(response(user([google, email, apple])))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(disconnectSupabaseDevProviderIdentity("google", current, missingAlternative)).rejects.toThrow("ACCOUNT_DISCONNECT_READBACK_REQUIRED");
   });
 });

@@ -6,7 +6,7 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { SupabaseDevAuthError } from "@/data/auth/devSupabaseAuth";
 import { createAppleSignInAdapter } from "@/data/auth/appleSignIn";
 import { createGoogleSignInAdapter } from "@/data/auth/googleSignIn";
-import { linkProviderToCurrentAccount, readCurrentLoginMethods } from "@/data/auth/linkAppleAccount";
+import { disconnectProviderFromCurrentAccount, linkProviderToCurrentAccount, readCurrentLoginMethods } from "@/data/auth/linkAppleAccount";
 import type { AccountSignInMethod } from "@/domain/auth/localSession";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
@@ -16,7 +16,7 @@ import { visual } from "@/ui/visual";
 
 type Snapshot = Awaited<ReturnType<typeof readCurrentLoginMethods>>;
 type Provider = Exclude<AccountSignInMethod, "email">;
-type Status = "failed" | "conflict";
+type Status = "failed" | "conflict" | "disconnectUnconfirmed";
 
 export function AccountLoginMethods({ generation }: { generation: number }) {
   const colors = useUiTheme();
@@ -27,7 +27,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
   ] as const;
   const styles = useThemedStyles(createStyles);
   const scope = useRef<AbortController | null>(null);
-  const connecting = useRef(false);
+  const mutating = useRef(false);
   const [view, setView] = useState<{ generation: number; snapshot: Snapshot | null }>();
   const [available, setAvailable] = useState<ReadonlySet<Provider>>(new Set());
   const [busy, setBusy] = useState<Provider | null>(null);
@@ -65,8 +65,8 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
   }, [current, refresh]));
 
   async function connect(provider: Provider, owner: AbortController) {
-    if (!current(owner) || connecting.current) return;
-    connecting.current = true;
+    if (!current(owner) || mutating.current) return;
+    mutating.current = true;
     setBusy(provider);
     setStatus(null);
     try {
@@ -80,8 +80,27 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
       if (current(owner) && !verified?.methods.includes(provider))
         setStatus(error instanceof SupabaseDevAuthError && error.identityConflict ? "conflict" : "failed");
     } finally {
-      connecting.current = false;
+      mutating.current = false;
       if (current(owner)) setBusy(null);
+    }
+  }
+
+  async function disconnect(provider: Provider, owner: AbortController) {
+    if (!current(owner) || mutating.current) return;
+    mutating.current = true;
+    setBusy(provider);
+    setStatus(null);
+    try {
+      await disconnectProviderFromCurrentAccount(provider, owner.signal);
+    } catch {
+      // Read back the same Account after a refusal or lost response.
+    } finally {
+      const verified = await refresh(owner);
+      if (current(owner)) {
+        if (!verified || verified.methods.includes(provider)) setStatus("disconnectUnconfirmed");
+        setBusy(null);
+      }
+      mutating.current = false;
     }
   }
 
@@ -92,6 +111,9 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
       <UiText style={styles.detail}>{t("account.loginMethodsHint")}</UiText>
       {methods.map(({ id, icon, label }) => {
         const connected = snapshot?.methods.includes(id);
+        const disconnectable = id !== "email" && snapshot?.disconnectable.includes(id);
+        const currentMethod = snapshot?.currentMethod;
+        const canDisconnect = disconnectable && !!currentMethod && currentMethod !== id;
         const description = connected ? (snapshot?.currentMethod === id ? "account.methodCurrent" : "account.methodConnected")
           : snapshot ? "account.methodNotConnected" : visible ? "account.methodUnavailable" : "common.loading";
         return (
@@ -100,8 +122,26 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
             <View style={styles.labels}>
               <UiText style={styles.label}>{label}</UiText>
               <UiText style={styles.detail}>{t(description)}</UiText>
+              {disconnectable && !canDisconnect ? (
+                <UiText style={styles.detail}>{t("account.methodDisconnectUseAnother")}</UiText>
+              ) : null}
             </View>
-            {connected ? <AppIcon name="checkmark.circle" color={colors.accent} size={20} /> : null}
+            {connected && !canDisconnect ? <AppIcon name="checkmark.circle" color={colors.accent} size={20} /> : null}
+            {id !== "email" && canDisconnect ? (
+              <UiButton
+                variant="secondary"
+                label={t(busy === id ? "common.loading" : "account.methodDisconnect")}
+                disabled={busy !== null}
+                onPress={() => {
+                  const owner = scope.current;
+                  if (!owner || !current(owner)) return;
+                  Alert.alert(t("account.methodDisconnectTitle", { name: label }), t("account.methodDisconnectHint", { name: label }), [
+                    { text: t("account.cancel"), style: "cancel" },
+                    { text: t("account.methodDisconnect"), style: "destructive", onPress: () => void disconnect(id, owner) },
+                  ]);
+                }}
+              />
+            ) : null}
             {snapshot && !connected && id !== "email" && available.has(id) ? (
               <UiButton
                 variant="secondary"
@@ -125,7 +165,8 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
         if (owner && current(owner)) void refresh(owner);
       }} /> : null}
       {status ? <UiText accessibilityRole="alert" style={styles.error}>
-        {t(status === "conflict" ? "account.methodConflict" : "account.methodLinkFailed")}
+        {t(status === "conflict" ? "account.methodConflict" :
+          status === "disconnectUnconfirmed" ? "account.methodDisconnectUnconfirmed" : "account.methodLinkFailed")}
       </UiText> : null}
     </UiSection>
   );

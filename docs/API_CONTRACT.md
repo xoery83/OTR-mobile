@@ -19,6 +19,12 @@ an independent read. An identity conflict keeps both Accounts separate. Profile
 contact information has no role in authentication or candidate selection.
 The production authentication policy and historical Account mappings keep their
 current configuration.
+Explicit OAuth disconnection addresses the exact previously verified identity
+on the committed Account. The active sign-in method must be a different known
+method. Retain all other known identities and verify the original Account by
+reading the Auth user again, including after a lost response. The client never
+replays a destructive identity call automatically. Only an obsolete local
+history hint is cleared after confirmed disconnection.
 
 AUTH-C03 private Profile owns the registered Account's display name, Unicode
 travel document name, and global aliases. The Account-private local editor

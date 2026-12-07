@@ -95,7 +95,7 @@ async function authRequest(
   options: DevAuthOptions,
   refreshing = false,
   accessToken?: string,
-  method: "POST" | "PUT" | "GET" = "POST",
+  method: "POST" | "PUT" | "GET" | "DELETE" = "POST",
 ) {
   const config = configuration(options);
   const controller = new AbortController();
@@ -326,26 +326,82 @@ export async function saveSupabaseDevAppleName(
 }
 
 const linkedMethod = z.enum(["apple", "google", "email"]);
+type OAuthLoginMethod = Exclude<AccountSignInMethod, "email">;
 const identityUserSchema = z.object({
   id: z.string(),
-  identities: z.array(z.object({ provider: z.string() })),
+  identities: z.array(z.object({ provider: z.string(), identity_id: z.uuid().optional() })),
 });
+
+async function readSupabaseDevIdentities(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions,
+) {
+  const user = identityUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
+  return user.identities;
+}
+
+function methodsFromIdentities(identities: z.infer<typeof identityUserSchema>["identities"]) {
+  const methods = new Set<AccountSignInMethod>();
+  for (const identity of identities) {
+    const parsed = linkedMethod.safeParse(identity.provider);
+    if (parsed.success) methods.add(parsed.data);
+  }
+  return [...methods];
+}
 
 export async function readSupabaseDevLoginMethods(
   accessToken: string,
   accountId: string,
   options: DevAuthOptions = {},
 ): Promise<AccountSignInMethod[]> {
-  const user = identityUserSchema.parse(
-    await authRequest("/user", null, options, false, accessToken, "GET"),
-  );
-  if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
-  const methods = new Set<AccountSignInMethod>();
-  for (const identity of user.identities) {
-    const parsed = linkedMethod.safeParse(identity.provider);
-    if (parsed.success) methods.add(parsed.data);
+  return methodsFromIdentities(await readSupabaseDevIdentities(accessToken, accountId, options));
+}
+
+export async function readSupabaseDevDisconnectableMethods(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const identities = await readSupabaseDevIdentities(accessToken, accountId, options);
+  const methods = methodsFromIdentities(identities);
+  const disconnectable = (["apple", "google"] as const).filter((provider) => {
+    const matches = identities.filter((identity) => identity.provider === provider);
+    return matches.length === 1 && !!matches[0]?.identity_id && methods.length >= 2;
+  });
+  return { methods, disconnectable };
+}
+
+export async function disconnectSupabaseDevProviderIdentity(
+  provider: OAuthLoginMethod,
+  current: LocalSession,
+  options: DevAuthOptions = {},
+) {
+  const accessToken = current.accessToken;
+  const accountId = current.identity?.userId;
+  const activeMethod = current.signInMethod;
+  if (!accessToken || !accountId || !activeMethod || activeMethod === provider)
+    throw new Error("ACCOUNT_DISCONNECT_REQUIRES_OTHER_SIGN_IN");
+  const before = await readSupabaseDevIdentities(accessToken, accountId, options);
+  const matching = before.filter((identity) => identity.provider === provider);
+  const identityId = matching[0]?.identity_id;
+  if (matching.length !== 1 || !identityId || !methodsFromIdentities(before).includes(activeMethod))
+    throw new Error("ACCOUNT_DISCONNECT_REQUIRES_OTHER_SIGN_IN");
+
+  try {
+    await authRequest("/user/identities/" + identityId, null, options, false, accessToken, "DELETE");
+  } catch {
+    // A lost response may follow the committed deletion. Resolve by reading ownership.
   }
-  return [...methods];
+  const after = await readSupabaseDevIdentities(accessToken, accountId, options);
+  if (after.some((identity) => identity.provider === provider) ||
+      before.some((identity) => identity !== matching[0] &&
+        !after.some((retained) => retained.provider === identity.provider &&
+          retained.identity_id === identity.identity_id)))
+    throw new Error("ACCOUNT_DISCONNECT_READBACK_REQUIRED");
 }
 
 // Caller must explicitly authorize linking while signed into this exact Account.
