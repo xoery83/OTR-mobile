@@ -293,6 +293,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
           /^\/v2\/trips\/[0-9a-f-]{36}\/core\/collection$/.test(path);
         const unavailableClaimPreview = response.status === 503 && method === "POST" &&
           /^\/v2\/trips\/[0-9a-f-]{36}\/claim-requests\/preview$/.test(path);
+        const missingDirectedInvitation = response.status === 404 && method === "GET" &&
+          /^\/v1\/account\/directed-invitations\/[0-9a-f-]{36}$/i.test(path);
         const code =
           error.success &&
           ([
@@ -315,6 +317,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           ].includes(error.data.error.code) ||
             (error.data.error.code === "CORE_CONNECTION_BUSY" && busyCoreCollection) ||
             (error.data.error.code === "CLAIM_RESOLUTION_UNAVAILABLE" && unavailableClaimPreview) ||
+            (error.data.error.code === "DIRECTED_INVITE_NOT_VISIBLE" && missingDirectedInvitation) ||
             (error.data.error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" && missingFormExecution) ||
             (error.data.error.code === "NOT_FOUND" && method === "GET" &&
               /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\/capability(?:\?|$)/.test(path)))
