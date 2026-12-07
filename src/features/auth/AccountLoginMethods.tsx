@@ -129,7 +129,8 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
             {connected && !canDisconnect ? <AppIcon name="checkmark.circle" color={colors.accent} size={20} /> : null}
             {id !== "email" && canDisconnect ? (
               <UiButton
-                variant="secondary"
+                size="tag"
+                variant="destructive"
                 label={t(busy === id ? "common.loading" : "account.methodDisconnect")}
                 disabled={busy !== null}
                 onPress={() => {
@@ -144,6 +145,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
             ) : null}
             {snapshot && !connected && id !== "email" && available.has(id) ? (
               <UiButton
+                size="tag"
                 variant="secondary"
                 label={t(busy === id ? "common.loading" : "account.methodConnect")}
                 disabled={busy !== null}

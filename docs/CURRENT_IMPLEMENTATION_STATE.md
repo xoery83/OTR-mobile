@@ -53,6 +53,10 @@
   contract qualifies. It uses native editing and AutoFill with the owning
   challenge length and real resend timing. Capture four actual App states and
   update the existing Nelson Auth cases.
+- QA976 confirmed Email Last used after sign-out and cold start, exact Email OTP
+  relogin and blank Add-account Email. The Email hint anchors inside the text
+  field before the clear/send controls. Login-method actions use compact tags
+  with teal Connect and destructive Disconnect.
 - Manage Account includes safe disconnection of linked identities with a verified
   fallback, same-Account independent readback and preserved Trip/Membership.
   Qualify alternate Apple identity authorization and disconnection separately

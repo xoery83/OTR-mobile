@@ -322,25 +322,28 @@ export function EmailOtpSignIn({
             </View>
             <AppleSignInButton pill height={loginRowHeight} disabled={unavailable} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
             <View style={styles.emailField}>
-              <UiTextInput
-                accessibilityLabel={t("account.email")}
-                placeholder={t("account.email")}
-                autoCapitalize="none"
-                autoComplete="email"
-                autoCorrect={false}
-                keyboardType="email-address"
-                returnKeyType="send"
-                submitBehavior="submit"
-                variant="bare"
-                maxFontSizeMultiplier={1.5}
-                editable={!unavailable}
-                value={email}
-                style={styles.emailInput}
-                onChangeText={updateEmail}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                onSubmitEditing={() => void submit(false)}
-              />
+              <View style={styles.emailInputSlot}>
+                <UiTextInput
+                  accessibilityLabel={t("account.email")}
+                  placeholder={t("account.email")}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  returnKeyType="send"
+                  submitBehavior="submit"
+                  variant="bare"
+                  maxFontSizeMultiplier={1.5}
+                  editable={!unavailable}
+                  value={email}
+                  style={styles.emailInput}
+                  onChangeText={updateEmail}
+                  onFocus={() => setEmailFocused(true)}
+                  onBlur={() => setEmailFocused(false)}
+                  onSubmitEditing={() => void submit(false)}
+                />
+                {badge("email")}
+              </View>
               {clearEmail(unavailable)}
               {showSubmit ? (
                 <Pressable
@@ -354,7 +357,6 @@ export function EmailOtpSignIn({
                   <AppIcon name="arrow.right" color={canSend ? colors.surface : colors.textSecondary} />
                 </Pressable>
               ) : null}
-              {badge("email")}
             </View>
           </View>
         </View>
@@ -413,8 +415,9 @@ const createStyles = (colors: UiColors) =>
       borderColor: colors.disabled, borderRadius: visual.radius.pill, minHeight: loginRowHeight,
       paddingEnd: visual.space.row,
     },
+    emailInputSlot: { flex: 1, minWidth: 0 },
     emailInput: {
-      flex: 1, minWidth: 0, minHeight: loginRowHeight,
+      minHeight: loginRowHeight,
       paddingHorizontal: visual.space.page, backgroundColor: colors.transparent,
     },
     inlineEmailField: { flexDirection: "row", alignItems: "center" },

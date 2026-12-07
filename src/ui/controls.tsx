@@ -39,16 +39,18 @@ export function UiButton({
   onPress: () => void;
   variant?: "primary" | "secondary" | "outline" | "text" | "destructive";
   disabled?: boolean;
-  size?: "regular" | "large" | "tile" | "row" | "compact";
+  size?: "regular" | "large" | "tile" | "row" | "compact" | "tag";
   icon?: ReactNode;
 }) {
   const styles = useThemedStyles(createStyles);
   const row = size === "row";
+  const tag = size === "tag";
   const title = (
     <UiText style={[
       styles.label,
       size === "tile" && styles.tileLabel,
       size === "compact" && styles.compactLabel,
+      tag && styles.tagLabel,
       row && styles.rowLabel,
       variant === "primary" && !row && styles.onPrimary,
       variant === "destructive" && styles.danger,
@@ -67,16 +69,21 @@ export function UiButton({
         size === "large" && styles.largeButton,
         size === "tile" && styles.tileButton,
         size === "compact" && styles.compactButton,
-        row ? styles.rowButton : styles[variant],
+        row ? styles.rowButton : tag ? styles.tagTarget : styles[variant],
         size === "tile" && variant === "secondary" && styles.tileSurface,
         disabled && styles.disabled,
       ]}
     >
-      {icon}
+      {!tag && icon}
       {row ? (
         <View style={styles.rowCopy}>
           {title}
           {detail ? <UiText style={styles.rowDetail}>{detail}</UiText> : null}
+        </View>
+      ) : tag ? (
+        <View style={[styles.tagSurface, styles[variant]]}>
+          {icon}
+          {title}
         </View>
       ) : title}
     </Pressable>
@@ -109,6 +116,12 @@ const createStyles = (colors: UiColors) =>
     },
     compactButton: { flexDirection: "row", gap: 6, paddingHorizontal: 8 },
     compactLabel: { ...visual.type.action, flexShrink: 1, textAlign: "center" },
+    tagTarget: { minWidth: 44, paddingHorizontal: 0, paddingVertical: 0, flexShrink: 1 },
+    tagSurface: {
+      flexDirection: "row", alignItems: "center", gap: 6, borderRadius: visual.radius.pill,
+      paddingHorizontal: visual.space.heading, paddingVertical: 5,
+    },
+    tagLabel: { ...visual.type.tripSectionLabel, fontWeight: "600", flexShrink: 1, textAlign: "center" },
     tileButton: {
       minHeight: 58,
       borderRadius: visual.radius.feedFocus,

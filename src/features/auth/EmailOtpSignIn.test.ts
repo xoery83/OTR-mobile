@@ -241,6 +241,15 @@ it.each(["google", "apple", "email"] as const)("puts the %s hint on its control 
   expect(email().autoFocus).toBeUndefined();
   expect(requestSupabaseDevEmailOtp).not.toHaveBeenCalled();
   if (method === "email") {
+    const tree = render(hosted);
+    const emailSlot = tree.find((node) => {
+      const nested = children(node.props.children);
+      return nested.some((child) => child.props.accessibilityLabel === "account.email") &&
+        nested.some((child) => child.props.testID === "login-last-used-email") &&
+        !nested.some((child) => child.props.accessibilityLabel === "auth.sendCode");
+    });
+    expect(emailSlot).toBeDefined();
+    expect(tree.some((node) => node.props.accessibilityLabel === "auth.sendCode")).toBe(true);
     render(hosted).find((node) => node.props.accessibilityLabel === "auth.clearEmail")!.props.onPress();
     expect(email().value).toBe("");
     email().onChangeText("changed@example.test");

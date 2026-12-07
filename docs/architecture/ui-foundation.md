@@ -68,6 +68,8 @@ text identity refreshes on hot font-size changes, as `UiText` already does, to
 avoid stale intrinsic widths; parent selection and actions remain unchanged. `UiButton`
 offers `size="large"` for equal, prominent empty-workspace choices (88pt minimum);
 the default action size, semantic variants and disabled behavior stay unchanged.
+The tag size uses a small painted pill inside a 44pt action target for short
+row actions such as connecting and disconnecting a login method.
 
 Documents uses `UiFilterChipRow` and compact `UiChoiceChip` across Trip Documents,
 Personal Inbox and Import Activity. The row scrolls horizontally and, when nested
