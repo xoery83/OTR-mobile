@@ -4,6 +4,7 @@ import { clearLocalSession, readLocalSession, writeLocalSession } from "./authRe
 import {
   identityFromAccessToken,
   type AccountIdentity,
+  type AccountSignInMethod,
   type LocalSession,
 } from "@/domain/auth/localSession";
 
@@ -38,6 +39,7 @@ export class SupabaseDevAuthError extends Error {
       "network" | "temporary" | "invalid_session" | "invalid_code" | "rate_limited",
     public readonly status?: number,
     public readonly invalidSessionReason?: "provider_refresh_rejected",
+    public readonly identityConflict = false,
   ) {
     super(message);
   }
@@ -170,6 +172,8 @@ async function authRequest(
           rejectedRefresh
           ? "provider_refresh_rejected"
           : undefined,
+        body?.link_identity === true &&
+          codes.some((code) => code === "identity_already_exists" || code === "email_exists"),
       );
     }
     if (response.status === 204 || path === "/logout?scope=local") return null;
@@ -191,6 +195,7 @@ async function authRequest(
 function sessionFromToken(
   value: unknown,
   fallbackIdentity?: AccountIdentity,
+  signInMethod?: AccountSignInMethod,
 ): LocalSession {
   const token = tokenResponseSchema.parse(value);
   const expiresAt = new Date(Date.now() + token.expires_in * 1000).toISOString();
@@ -210,6 +215,7 @@ function sessionFromToken(
     refreshToken: token.refresh_token,
     expiresAt,
     identity,
+    ...(signInMethod ? { signInMethod } : {}),
   };
 }
 
@@ -245,7 +251,7 @@ export async function verifySupabaseDevEmailOtp(
     },
     options,
   );
-  return sessionFromToken(value);
+  return sessionFromToken(value, undefined, "email");
 }
 
 export async function authenticateSupabaseDevProvider(
@@ -278,6 +284,8 @@ export async function authenticateSupabaseDevProvider(
       },
       options,
     ),
+    undefined,
+    credential.provider,
   );
 }
 
@@ -316,31 +324,48 @@ export async function saveSupabaseDevAppleName(
   if (result.id !== session.identity.userId) throw new Error("APPLE_ACCOUNT_MISMATCH");
 }
 
+const linkedMethod = z.enum(["apple", "google", "email"]);
+const identityUserSchema = z.object({
+  id: z.string(),
+  identities: z.array(z.object({ provider: z.string() })),
+});
+
+export async function readSupabaseDevLoginMethods(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+): Promise<AccountSignInMethod[]> {
+  const user = identityUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
+  const methods = new Set<AccountSignInMethod>();
+  for (const identity of user.identities) {
+    const parsed = linkedMethod.safeParse(identity.provider);
+    if (parsed.success) methods.add(parsed.data);
+  }
+  return [...methods];
+}
+
 // Caller must explicitly authorize linking while signed into this exact Account.
-export async function linkSupabaseDevAppleIdentity(
-  credential: { provider: "apple"; idToken: string; nonce: string },
+export async function linkSupabaseDevProviderIdentity(
+  credential: { provider: "apple" | "google"; idToken: string; nonce: string },
   current: LocalSession,
   options: DevAuthOptions = {},
 ) {
   const accessToken = z.string().min(1).parse(current.accessToken);
   const identity = current.identity;
   if (!identity?.userId) throw new Error("APPLE_SESSION_REQUIRED");
-  const userSchema = z.object({
-    id: z.string(),
-    identities: z.array(z.object({ provider: z.string() })).optional(),
-  });
-  const before = userSchema.parse(
-    await authRequest("/user", null, options, false, accessToken, "GET"),
-  );
-  if (before.id !== identity.userId) throw new Error("APPLE_ACCOUNT_MISMATCH");
+  const before = await readSupabaseDevLoginMethods(accessToken, identity.userId, options);
+  if (before.includes(credential.provider)) return current;
   const fields = z
     .object({
-      provider: z.literal("apple"),
+      provider: z.enum(["apple", "google"]),
       idToken: z.string().min(1),
       nonce: z.string().min(1),
     })
     .parse(credential);
-  const linked = sessionFromToken(
+  sessionFromToken(
     await authRequest(
       "/token?grant_type=id_token",
       {
@@ -355,15 +380,18 @@ export async function linkSupabaseDevAppleIdentity(
     ),
     identity,
   );
-  const after = userSchema.parse(
-    await authRequest("/user", null, options, false, linked.accessToken!, "GET"),
-  );
-  if (
-    after.id !== identity.userId ||
-    !after.identities?.some((entry) => entry.provider === "apple")
-  )
-    throw new Error("APPLE_LINK_READBACK_FAILED");
-  return linked;
+  const after = await readSupabaseDevLoginMethods(accessToken, identity.userId, options);
+  if (!after.includes(fields.provider) || before.some((method) => !after.includes(method)))
+    throw new Error("ACCOUNT_LINK_READBACK_FAILED");
+  return current;
+}
+
+export function linkSupabaseDevAppleIdentity(
+  credential: { provider: "apple"; idToken: string; nonce: string },
+  current: LocalSession,
+  options: DevAuthOptions = {},
+) {
+  return linkSupabaseDevProviderIdentity(credential, current, options);
 }
 
 export function signInToSupabaseDev(
@@ -406,7 +434,13 @@ export async function revalidateStoredSupabaseDevSession(options: DevAuthOptions
   const session = await (options.readSession ?? readLocalSession)();
   if (!session?.refreshToken) return false;
 
-  await refreshSupabaseDevSession(session.refreshToken, options, session.identity);
+  await refreshSupabaseDevSession(session.refreshToken, {
+    ...options,
+    persistSession: (refreshed) => (options.persistSession ?? writeLocalSession)({
+      ...refreshed,
+      ...(session.signInMethod ? { signInMethod: session.signInMethod } : {}),
+    }),
+  }, session.identity);
   return true;
 }
 

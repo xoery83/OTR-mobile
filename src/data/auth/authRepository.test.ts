@@ -46,6 +46,16 @@ function jwt(payload: Record<string, unknown>) {
 }
 
 describe("auth repository", () => {
+  it("keeps only the last known sign-in method across restart and sign-out", async () => {
+    const storage = createMemoryStorage();
+    const writer = createAuthRepository(storage);
+    expect(await writer.readLastSignInMethod()).toBeNull();
+    await writer.writeLocalSession({ ...session(), signInMethod: "apple" });
+    await writer.clearLocalSession();
+    const restarted = createAuthRepository(storage);
+    expect(await restarted.readLocalSession()).toBeNull();
+    expect(await restarted.readLastSignInMethod()).toBe("apple");
+  });
   it("restores Apple's optional first-name suggestion within its own Account after repository recreation", async () => {
     const storage = createMemoryStorage();
     const appleIdentity = {

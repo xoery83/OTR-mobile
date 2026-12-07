@@ -1,3 +1,26 @@
+## Account and Profile consolidation · 7 December 2026 NZDT
+
+- Settings now leads with the active Account summary. Manage Account reads
+  authoritative Apple, Google and Email identities. Current sign-in and the
+  device's last-used hint come from successful typed login results.
+- Explicit Apple and Google connection keeps the same Account and checks the
+  provider set independently. Shared DEV read-only Auth audit found 39 normal
+  accounts, no observed cross-account email collision and no recorded audit
+  history. Keep the existing OAuth automatic-link policy and use signed-device
+  same-Account and conflict regressions before qualifying the new candidate.
+- Account-private AUTH-C03 Profile sync and separate contact verification have
+  source candidates. Shared DEV enablement requires the existing protected
+  Profile storage/runtime path and the Contact Email migration, runtime role
+  and sender configuration. The contact adapter passed isolated SQL tests.
+  Email OTP connection still needs Auth qualification of the exact
+  same-Account flow. See [API contract](API_CONTRACT.md).
+- Data path. C03 fields are owner-private, drafts and original pending
+  operations are account-scoped in SQLite, and only an explicit edit queues a
+  historical draft. C03 verifies the original receipt, server revision and
+  private readback. Contact challenges and receipts are server-owned and UI
+  must represent authoritative outcomes. Device L1 and deterministic L2 cover
+  local state; qualified backend and real provider readback are required for L3.
+
 ## Invitation browser handoff · 7 December 2026 NZDT
 
 - The same-origin DEV landing offers separate Copy invitation link and Open

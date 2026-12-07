@@ -4,13 +4,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { privateAccountProfileMigration } from "../db/privateAccountProfileMigration";
+import {
+  privateAccountProfileMigration,
+  privateAccountProfileOperationMigration,
+} from "../db/privateAccountProfileMigration";
 import { captureAccountScope } from "./accountRequestContext";
 import { advanceAccountGeneration } from "./accountGeneration";
 import { createPrivateProfileLocalStore, type PrivateProfileDatabase } from "./privateAccountProfileLocal";
 import { privateProfileDraft } from "@/domain/auth/privateAccountProfile";
 import { createAccountProfileRepository } from "./accountProfileRepository";
-import type { PrivateAccountProfileSnapshot } from "../api/privateAccountProfileContracts";
+import type {
+  PrivateAccountProfileMutation,
+  PrivateAccountProfileReceipt,
+  PrivateAccountProfileSnapshot,
+} from "../api/privateAccountProfileContracts";
 vi.mock("./sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }));
 const handles = new Set<DatabaseSync>();
 const folders: string[] = [];
@@ -141,4 +148,154 @@ it("caches only a successful matching scoped API response through the existing r
   expect(await repository.readPrivate(f.scope)).toEqual(f.snapshot);
   expect((await repository.local?.read(f.scope))?.accepted).toEqual(f.snapshot);
   expect(repository.local).not.toHaveProperty("cacheServer");
+});
+
+
+async function syncFixture(options: { historical?: boolean; revision?: number } = {}) {
+  const f = await fixture();
+  const draft = {
+    ...privateProfileDraft(),
+    displayName: "旅行者 e\u0301",
+    mode: "UNSPLIT" as const,
+    fullName: "Željko 王",
+    globalAkaDraft: ["  旅人  ", "Zoë"],
+  };
+  if (options.historical) await f.store.saveDraft(f.scope, draft);
+  f.sql().exec(privateAccountProfileOperationMigration.sql);
+  let snapshot: PrivateAccountProfileSnapshot = {
+    schemaId: "otr.auth.private-profile/1",
+    accountId: f.original,
+    revision: options.revision ?? 0,
+    fields: {},
+  };
+  let online = true;
+  let dropResponse = false;
+  let hideReceipt = false;
+  let receipt: PrivateAccountProfileReceipt | undefined;
+  const submitted: PrivateAccountProfileMutation[] = [];
+  const recovered: string[] = [];
+  const wire = vi.fn(async (target: RequestInfo | URL, request?: RequestInit) => {
+    const path = new URL(String(target)).pathname;
+    if (request?.method === "POST") {
+      const mutation = JSON.parse(String(request.body)) as PrivateAccountProfileMutation;
+      expect(request.headers).toMatchObject({ "Idempotency-Key": mutation.operationId });
+      expect(mutation.expectedRevision).toBe(snapshot.revision);
+      submitted.push(mutation);
+      snapshot = { ...snapshot, revision: snapshot.revision + 1, fields: { ...snapshot.fields, ...mutation.changes } };
+      receipt = {
+        schemaId: "otr.auth.private-profile-receipt/1",
+        accountId: f.original,
+        operationId: mutation.operationId,
+        revision: snapshot.revision,
+        recordedAt: "2026-12-07T05:00:00Z",
+      };
+      if (dropResponse) throw Error("Fixture lost response after commit");
+      return Response.json(receipt);
+    }
+    if (path.endsWith("/recovery")) {
+      recovered.push(path.split("/").at(-2)!);
+      return Response.json(!hideReceipt && receipt ? { status: "APPLIED", receipt } : { status: "ABSENT_UNCONFIRMED" });
+    }
+    return Response.json(snapshot);
+  });
+  function repository() {
+    return createAccountProfileRepository(f.account,
+      { baseUrl: "https://api.example.test", fetchImplementation: wire },
+      async () => ({ userId: await f.account(), token: "unit-only-token" }),
+      f.database, { isOnline: async () => online });
+  }
+  return {
+    ...f, repository, draft, wire, submitted, recovered,
+    offline() { online = false; },
+    reconnect() { online = true; },
+    loseResponse() { dropResponse = true; },
+    hideOriginalReceipt() { hideReceipt = true; },
+    exposeOriginalReceipt() { hideReceipt = false; },
+  };
+}
+
+it("keeps historical profile fields private until re-save and independently reads all accepted name fields", async () => {
+  const f = await syncFixture({ historical: true });
+  const profile = f.repository().sync!;
+  expect((await profile.refresh(f.scope))?.draft).toEqual(f.draft);
+  expect(f.submitted).toEqual([]);
+  const result = await profile.save(f.scope, f.draft);
+  expect(f.submitted).toHaveLength(1);
+  expect(f.submitted[0]?.changes).toEqual({
+    displayName: f.draft.displayName,
+    travelDocumentName: { mode: "UNSPLIT", fullName: f.draft.fullName },
+    globalAka: f.draft.globalAkaDraft,
+  });
+  expect(result?.accepted?.fields).toEqual(f.submitted[0]?.changes);
+  expect(result?.pending).toBeUndefined();
+  expect(f.wire.mock.calls.at(-1)?.[1]?.method).toBe("GET");
+});
+
+it("stages an offline save durably and sends its exact operation once across simultaneous cold refreshes", async () => {
+  const f = await syncFixture();
+  f.offline();
+  const pending = await f.repository().sync!.save(f.scope, f.draft);
+  expect(pending?.pending?.phase).toBe("STAGED");
+  expect(f.wire).not.toHaveBeenCalled();
+  f.reopen();
+  f.reconnect();
+  const first = f.repository();
+  const second = f.repository();
+  await Promise.all([first.sync!.refresh(f.scope), second.sync!.refresh(f.scope)]);
+  expect(f.submitted).toEqual([pending?.pending?.mutation]);
+  expect((await first.local!.read(f.scope))?.accepted?.revision).toBe(1);
+});
+
+it("recovers only the original operation after a lost response and leaves absent recovery unresolved", async () => {
+  const f = await syncFixture();
+  f.loseResponse();
+  const lost = await f.repository().sync!.save(f.scope, f.draft);
+  expect(lost?.pending?.phase).toBe("DISPATCHED");
+  expect(lost?.accepted).toBeNull();
+  const original = lost?.pending?.mutation.operationId;
+  f.reopen();
+  f.hideOriginalReceipt();
+  expect((await f.repository().sync!.refresh(f.scope))?.pending?.mutation.operationId).toBe(original);
+  f.exposeOriginalReceipt();
+  const result = await f.repository().sync!.refresh(f.scope);
+  expect(f.recovered).toEqual([original, original]);
+  expect(f.submitted).toHaveLength(1);
+  expect(result?.accepted?.revision).toBe(1);
+  expect(result?.pending).toBeUndefined();
+});
+
+it("never overwrites an independent server revision and preserves its explicitly saved draft", async () => {
+  const f = await syncFixture({ historical: true, revision: 2 });
+  const result = await f.repository().sync!.save(f.scope, f.draft);
+  expect(result?.accepted).toBeNull();
+  expect(result?.pending?.phase).toBe("CONFLICT");
+  expect(result?.draft).toEqual(f.draft);
+  expect(f.submitted).toEqual([]);
+  await f.repository().sync!.refresh(f.scope);
+  expect(f.submitted).toEqual([]);
+});
+
+it("fences a staged A operation from B, including after A→B→A", async () => {
+  const f = await syncFixture();
+  f.offline();
+  const pending = await f.repository().sync!.save(f.scope, f.draft);
+  expect(pending?.pending).toBeDefined();
+  f.reconnect();
+  f.switch();
+  await expect(f.repository().sync!.refresh(f.scope)).rejects.toThrow("Account changed");
+  const b = await captureAccountScope(f.account);
+  expect(await f.repository().local!.read(b)).toBeNull();
+  expect(f.wire).not.toHaveBeenCalled();
+  f.switch(f.original);
+  await expect(f.repository().sync!.refresh(f.scope)).rejects.toThrow("Account changed");
+  expect(f.wire).not.toHaveBeenCalled();
+});
+
+it("rejects an oversized multibyte Profile save before staging or calling the transport", async () => {
+  const f = await syncFixture();
+  const profile = f.repository();
+  await expect(profile.sync!.save(f.scope, { ...f.draft, displayName: "旅".repeat(5500) }))
+    .rejects.toThrow("PRIVATE_PROFILE_CHANGES_TOO_LARGE");
+  expect(await profile.local!.read(f.scope)).toBeNull();
+  expect(f.wire).not.toHaveBeenCalled();
 });

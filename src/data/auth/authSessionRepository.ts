@@ -19,6 +19,7 @@ import {
   identityFromAccessToken,
   type AccountIdentity,
   type LocalSession,
+  type AccountSignInMethod,
 } from "@/domain/auth/localSession";
 
 const legacySessionStorageKey = "otr.mobile.session.v1";
@@ -32,7 +33,10 @@ const guestComposerTargetSchema = z.strictObject({
   inventorySha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+const signInMethodSchema = z.enum(["apple", "google", "email"]);
+
 type AccountIndex = {
+  lastSignInMethod?: AccountSignInMethod;
   activeUserId: string | null;
   accounts: AccountIdentity[];
 };
@@ -164,7 +168,12 @@ export function createAuthRepository(
       accountSessionStorageKey(session.identity.userId),
       JSON.stringify(session),
     );
-    await writeIndex({ activeUserId: session.identity.userId, accounts });
+    await writeIndex({
+      ...index,
+      activeUserId: session.identity.userId,
+      accounts,
+      lastSignInMethod: session.signInMethod ?? index.lastSignInMethod,
+    });
     await storage.deleteItem(legacySessionStorageKey);
   }
 
@@ -228,11 +237,16 @@ export function createAuthRepository(
       }
       await storage.deleteItem(accountSessionStorageKey(index.activeUserId));
       await writeIndex({
+        ...index,
         activeUserId: null,
         accounts: index.accounts.filter(
           (account) => account.userId !== index.activeUserId,
         ),
       });
+    },
+
+    async readLastSignInMethod() {
+      return signInMethodSchema.safeParse((await readIndex()).lastSignInMethod).data ?? null;
     },
 
     async listAccounts() {
@@ -261,6 +275,7 @@ export function createAuthRepository(
       const index = await readIndex();
       await storage.deleteItem(accountSessionStorageKey(userId));
       await writeIndex({
+        ...index,
         activeUserId: index.activeUserId === userId ? null : index.activeUserId,
         accounts: index.accounts.filter((account) => account.userId !== userId),
       });
@@ -372,6 +387,7 @@ export function createAuthRepository(
             await writeIndex({
               activeUserId: binding.targetAccountId,
               accounts: [verified.session.identity],
+              lastSignInMethod: verified.session.signInMethod,
             });
             await launch.markPreviouslySignedIn();
           },
@@ -494,7 +510,11 @@ export function createAuthRepository(
             assertAccountTransitionLease(lease);
             assertNotCanceled();
             // This index is the visibility commit. The original Guest DB/files remain intact.
-            await writeIndex({ activeUserId: identity.userId, accounts: [identity] });
+            await writeIndex({
+              activeUserId: identity.userId,
+              accounts: [identity],
+              lastSignInMethod: candidate.signInMethod,
+            });
             await launch.markPreviouslySignedIn();
           } catch (error) {
             // Readback must independently prove no index commit and the original

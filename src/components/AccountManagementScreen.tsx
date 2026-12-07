@@ -28,6 +28,7 @@ import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccoun
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { authenticateDevAccount } from "@/data/auth/devAccountAuthentication";
 import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn } from "@/features/auth/hostedSignIn";
+import { AccountLoginMethods } from "@/features/auth/AccountLoginMethods";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
 import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
@@ -67,6 +68,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
   const returnsToDirectedInvitation = isDirectedInvitationAccountReturn(returnTo);
+  const manageMethods = !authBoundary && !devSelector && !returnsToDirectedInvitation;
   const invitationSignIn = returnsToDirectedInvitation && params.mode === "invite-sign-in";
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
@@ -335,27 +337,31 @@ export function AccountManagementScreen({ authBoundary = false }) {
         keyboardShouldPersistTaps="handled"
         ref={scrollRef}
       >
-        <Text accessibilityRole="header" style={styles.title}>
+        {!manageMethods ? <Text accessibilityRole="header" style={styles.title}>
           {devSelector ? t("account.testAccounts") : t("account.accounts")}
-        </Text>
+        </Text> : null}
 
         {active ? (
-          <AccountSection title={t("account.activeAccount")}>
+          <AccountSection title={t(manageMethods ? "account.yourTripAccount" : "account.activeAccount")}>
             <AccountRow
               account={active}
               active
               displayName={current?.displayName}
-              role={current?.role}
+              role={manageMethods ? undefined : current?.role}
             />
-            <ActionRow
+            {!manageMethods ? <ActionRow
               icon="person.crop.circle"
               label={t("privateProfile.title")}
               onPress={() => {
                 if (!busy && navigation.isFocused() && current?.generation === getAccountGeneration())
                   router.push("/profile");
               }}
-            />
+            /> : null}
           </AccountSection>
+        ) : null}
+
+        {active && manageMethods ? (
+          <AccountLoginMethods key={accountGeneration} generation={accountGeneration} />
         ) : null}
 
         {__DEV__ ? (
@@ -388,7 +394,10 @@ export function AccountManagementScreen({ authBoundary = false }) {
               else setShowLogin((visible) => !visible);
             }}
           />
-          {active ? (
+        </View>
+
+        {active ? (
+          <AccountSection title={t("account.security")}>
             <ActionRow
               destructive
               icon="arrow.right"
@@ -397,8 +406,8 @@ export function AccountManagementScreen({ authBoundary = false }) {
                 if (!busy) logout();
               }}
             />
-          ) : null}
-        </View>
+          </AccountSection>
+        ) : null}
 
         {adoption ? (
           <GuestAdoptionPanel

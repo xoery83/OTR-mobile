@@ -37,6 +37,7 @@ export function createAppleSignInAdapter(
   exchange = authenticateSupabaseDevProvider,
   makeNonce = createAppleNonce,
   saveName = saveSupabaseDevAppleName,
+  requestName = true,
 ): SignInAdapter {
   return {
     async capability() {
@@ -53,10 +54,9 @@ export function createAppleSignInAdapter(
       try {
         if (signal.aborted) throw new Error("APPLE_SIGN_IN_CANCELLED");
         const credential = await sdk.signInAsync({
-          requestedScopes: [
-            sdk.AppleAuthenticationScope.EMAIL,
-            sdk.AppleAuthenticationScope.FULL_NAME,
-          ],
+          requestedScopes: requestName
+            ? [sdk.AppleAuthenticationScope.EMAIL, sdk.AppleAuthenticationScope.FULL_NAME]
+            : [],
           nonce: nonce.digest,
         });
         if (signal.aborted) throw new Error("APPLE_SIGN_IN_CANCELLED");
@@ -67,9 +67,8 @@ export function createAppleSignInAdapter(
         );
         if (signal.aborted) throw new Error("APPLE_SIGN_IN_CANCELLED");
         if (
-          credential.fullName?.givenName ||
-          credential.fullName?.familyName ||
-          credential.fullName?.middleName
+          requestName && (credential.fullName?.givenName ||
+            credential.fullName?.familyName || credential.fullName?.middleName)
         ) {
           if (!session.identity) throw new Error("APPLE_SIGN_IN_FAILED");
           session.identity = {
@@ -105,6 +104,7 @@ export function createAppleSignInAdapter(
         ) {
           throw new Error("APPLE_SIGN_IN_CANCELLED");
         }
+        if (error instanceof SupabaseDevAuthError && error.identityConflict) throw error;
         // Native errors may contain identity credentials or provider diagnostics.
         throw new Error("APPLE_SIGN_IN_FAILED");
       }

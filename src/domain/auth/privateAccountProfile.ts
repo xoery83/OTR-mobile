@@ -57,6 +57,7 @@ export function privateProfileDraft(
     familyName: document?.mode === "SPLIT" ? document.familyName ?? "" : "",
     givenNames: document?.mode === "SPLIT" ? document.givenNames ?? "" : "",
     fullName: document?.mode === "UNSPLIT" ? document.fullName : "",
+    ...(fields.globalAka === undefined ? {} : { globalAkaDraft: fields.globalAka }),
   };
 }
 

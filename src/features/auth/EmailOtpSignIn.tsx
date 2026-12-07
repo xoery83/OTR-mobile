@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import type { LocalSession } from "@/domain/auth/localSession";
+import type { AccountSignInMethod, LocalSession } from "@/domain/auth/localSession";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { createDevProvisionalSignIn } from "@/data/auth/devProvisionalSignIn";
 import {
@@ -52,6 +52,7 @@ export function EmailOtpSignIn({
   const pending = useRef(false);
   const request = useRef<AbortController | null>(null);
   const [email, setEmail] = useState("");
+  const [lastUsed, setLastUsed] = useState<AccountSignInMethod | null>(null);
   const [emailFocused, setEmailFocused] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [closingOtp, setClosingOtp] = useState(false);
@@ -75,13 +76,20 @@ export function EmailOtpSignIn({
   useFocusEffect(
     useCallback(() => {
       alive.current = true;
+      let focused = true;
+      void import("@/data/auth/authRepository").then(({ readLastSignInMethod }) =>
+        readLastSignInMethod(),
+      ).then((method) => {
+        if (focused && getAccountGeneration() === generation) setLastUsed(method);
+      }).catch(() => {});
       return () => {
+        focused = false;
         alive.current = false;
         request.current?.abort();
         flow.cancel();
         onBusyChange(false);
       };
-    }, [flow, onBusyChange]),
+    }, [flow, generation, onBusyChange]),
   );
 
   async function submit(
@@ -213,6 +221,12 @@ export function EmailOtpSignIn({
     setCode("");
     setErrorKey(null);
   };
+  const lastUsedHint = lastUsed ? (
+    <UiText style={styles.body}>
+      {t("auth.lastUsed", { method: t(lastUsed === "apple" ? "account.methodApple"
+        : lastUsed === "google" ? "account.methodGoogle" : "account.methodEmail") })}
+    </UiText>
+  ) : null;
   const codeFields = challenge ? (
     <>
       <UiText style={styles.body}>{t("auth.codeSent", { email: challenge })}</UiText>
@@ -279,6 +293,7 @@ export function EmailOtpSignIn({
         <View style={styles.content}>
           <View style={styles.form}>
             {!challenge ? errorMessage : null}
+            {!challenge ? lastUsedHint : null}
             <GoogleSignInPill minHeight={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
             <AppleSignInButton pill height={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "apple")} />
             <View style={styles.emailField}>
@@ -323,6 +338,7 @@ export function EmailOtpSignIn({
   return (
     <UiSection title={t("auth.emailTitle")}>
       {errorMessage}
+      {!challenge ? lastUsedHint : null}
       {!challenge ? (
         <>
           <AppleSignInButton disabled={busy} onPress={() => void submit(true, "apple")} />

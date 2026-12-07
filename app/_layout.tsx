@@ -524,7 +524,7 @@ export default function RootLayout() {
             />
             <Stack.Screen
               name="account"
-              options={{ headerShown: true, headerTitle: t("navigation.account") }}
+              options={{ headerShown: true, headerTitle: t("settings.manageAccount") }}
             />
             <Stack.Screen
               name="settings"

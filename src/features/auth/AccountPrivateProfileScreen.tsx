@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Stack } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import type { createAccountProfileRepository } from "@/data/auth/accountProfileRepository";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 import {
@@ -15,6 +15,7 @@ import {
   type PendingProfileAlias,
   withPendingProfileAlias,
 } from "@/domain/auth/privateAccountProfile";
+import { PersonAvatar } from "@/features/people/PersonRow";
 import { UiButton, UiText } from "@/ui/controls";
 import { t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
@@ -34,16 +35,28 @@ type Lane = {
   draft: PrivateProfileNameDraft | null;
   pendingAlias: PendingProfileAlias | null;
 };
-type Feedback = "draftSaved" | "loadFailed" | "saveFailed";
+type ProfileSync = NonNullable<ReturnType<typeof createAccountProfileRepository>["sync"]>;
+type Feedback = "draftSaved" | "loadFailed" | "saveFailed" | "syncPending" | "syncConflict";
+type ProfileState = Awaited<ReturnType<LocalProfile["read"]>>;
+
+function syncFeedback(state: ProfileState): Feedback | undefined {
+  if (state?.pending?.phase === "CONFLICT") return "syncConflict";
+  if (state?.pending) return "syncPending";
+  return undefined;
+}
 
 // The native editor saves the existing account-scoped draft on this device.
 export function AccountPrivateProfileScreen({
   scope,
   local,
+  sync,
+  contactEmail,
   onSaved,
 }: {
   scope: AccountScope;
   local: LocalProfile;
+  sync?: ProfileSync;
+  contactEmail?: ReactNode;
   onSaved(): void;
 }) {
   useUiLocale();
@@ -79,7 +92,17 @@ export function AccountPrivateProfileScreen({
         if (value && value.accountId !== accountId)
           throw Error("PRIVATE_PROFILE_ACCOUNT_MISMATCH");
         current.draft = value?.draft ?? privateProfileDraft();
-        setView({ key, local, draft: current.draft, busy: false });
+        const openedDraft = current.draft;
+        setView({ key, local, draft: openedDraft, busy: false, feedback: syncFeedback(value) });
+        return sync?.refresh(Object.freeze({ accountId, generation: accountGeneration }))
+          .then((fresh) => {
+            if (!valid() || current.busy || current.draft !== openedDraft || !fresh) return;
+            if (fresh.accountId !== accountId) throw Error("PRIVATE_PROFILE_ACCOUNT_MISMATCH");
+            current.draft = fresh.draft;
+            setView({ key, local, draft: fresh.draft, busy: false, feedback: syncFeedback(fresh) });
+          })
+          .catch(() => {});
+
       })
       .catch(() => {
         if (valid())
@@ -94,7 +117,7 @@ export function AccountPrivateProfileScreen({
     return () => {
       current.active = false;
     };
-  }, [key, local, retry, accountId, accountGeneration]);
+  }, [key, local, sync, retry, accountId, accountGeneration]);
 
   const valid = (current: Lane | null): current is Lane =>
     !!current &&
@@ -112,11 +135,16 @@ export function AccountPrivateProfileScreen({
       const draft = privateProfileNameDraftSchema.parse(
         withPendingProfileAlias(current.draft, current.pendingAlias),
       );
-      const result = await local.saveDraft(Object.freeze({ ...scope }), draft);
+      const input = Object.freeze({ ...scope });
+      const result = await (sync ? sync.save(input, draft) : local.saveDraft(input, draft));
       if (!valid(current)) return;
-      if (result.accountId !== scope.accountId)
+      if (result?.accountId !== scope.accountId)
         throw Error("PRIVATE_PROFILE_ACCOUNT_MISMATCH");
-      setView((prior) => prior && { ...prior, busy: false, feedback: "draftSaved" });
+      const feedback = syncFeedback(result) ?? "draftSaved";
+      current.busy = feedback === "draftSaved";
+      const savedDraft = sync ? result.draft : draft;
+      current.draft = savedDraft;
+      setView((prior) => prior && { ...prior, draft: savedDraft, busy: false, feedback });
     } catch {
       if (!valid(current)) return;
       current.busy = false;
@@ -155,7 +183,15 @@ export function AccountPrivateProfileScreen({
         style={styles.screen}
         contentContainerStyle={styles.content}
       >
-        <UiText style={styles.hint}>{t("privateProfile.draftOnlyHint")}</UiText>
+        {visible?.draft ? (
+          <View style={styles.profile}>
+            <PersonAvatar name={visible.draft.displayName} connected={false} hidden />
+            <UiText style={styles.profileName}>
+              {visible.draft.displayName.trim() || t("privateProfile.title")}
+            </UiText>
+          </View>
+        ) : null}
+        <UiText style={styles.hint}>{t(sync ? "privateProfile.syncHint" : "privateProfile.draftOnlyHint")}</UiText>
         {!visible ? <ActivityIndicator accessibilityLabel={t("common.loading")} /> : null}
         {visible?.feedback && !readyToClose ? (
           <UiText
@@ -170,6 +206,7 @@ export function AccountPrivateProfileScreen({
             key={key}
             scope={scope}
             draft={visible.draft}
+            contactEmail={contactEmail}
             disabled={visible.busy || readyToClose}
             onPendingAliasChange={(pending) => {
               const current = lane.current;
@@ -205,6 +242,8 @@ const createStyles = (colors: UiColors) =>
       width: "100%", maxWidth: 640, alignSelf: "center",
       padding: visual.space.page, gap: visual.space.row,
     },
+    profile: { alignItems: "center", gap: visual.space.row, paddingVertical: visual.space.row },
+    profileName: { ...visual.type.section, color: colors.textPrimary, textAlign: "center" },
     hint: { ...visual.type.meta, color: colors.textSecondary },
     error: { ...visual.type.meta, color: colors.destructive },
   });

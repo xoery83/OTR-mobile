@@ -5,7 +5,7 @@ import { tripInvitationCacheMigration, tripInvitationManagementCacheMigration } 
 import { coreFlightJourneyMigration } from "./migrations/coreFlightJourney";
 import { manualFormDocumentsMigration } from "./migrations/manualFormDocuments";
 import { tripCoreTransportIdentityMigration } from "./migrations/tripCoreTransportIdentity";
-import { privateAccountProfileMigration } from "./privateAccountProfileMigration";
+import { privateAccountProfileMigration, privateAccountProfileOperationMigration } from "./privateAccountProfileMigration";
 import { captureV3PhotoDecisionsMigration } from "./migrations/captureV3PhotoDecisions";
 import { tripCoreLocalDocumentMigration } from "./migrations/tripCoreLocalDocument";
 import { captureFilePngPhotoDecisionsDefinition } from "./migrations/captureFilePngPhotoDecisions";
@@ -1784,4 +1784,5 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  privateAccountProfileOperationMigration,
 ];

@@ -1,6 +1,7 @@
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   privateAccountProfilePath,
+  privateAccountProfileMutationBytes,
   privateAccountProfileMutationSchema,
   privateAccountProfileReceiptSchema,
   privateAccountProfileSnapshotSchema,
@@ -94,7 +95,7 @@ export async function privateAccountProfileBoundary(
       let input: PrivateAccountProfileMutation;
       try {
         input = privateAccountProfileMutationSchema.parse(
-          await readBoundedJson(new Response(request.body), 16384, boundary),
+          await readBoundedJson(new Response(request.body), privateAccountProfileMutationBytes, boundary),
         );
       } catch {
         return failure(400, "PROFILE_INVALID");

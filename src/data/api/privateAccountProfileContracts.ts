@@ -2,6 +2,7 @@ import { z } from "zod";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { privateAccountProfileFieldsSchema } from "@/domain/auth/privateAccountProfile";
 
+export const privateAccountProfileMutationBytes = 16_384;
 export const privateAccountProfilePath = "/v1/account/private-profile";
 export const privateAccountProfileSnapshotSchema = z.strictObject({
   schemaId: z.literal("otr.auth.private-profile/1"),

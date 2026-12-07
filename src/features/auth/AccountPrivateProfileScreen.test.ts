@@ -56,6 +56,7 @@ vi.mock("expo-router/react-navigation", () => ({
   usePreventRemove: (blocked: boolean) => { hooks.preventRemove = blocked; },
 }));
 vi.mock("react-native", () => ({
+  View: "View",
   ScrollView: "Scroll",
   ActivityIndicator: "Loading",
   StyleSheet: { create: (v: unknown) => v },
@@ -76,6 +77,8 @@ vi.mock("@/data/auth/sessionAccessToken", () => ({ sessionAccessToken: vi.fn() }
 vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({
   getDefaultAccountPrivateProfileEditor: vi.fn(),
 }));
+vi.mock("@/features/people/PersonRow", () => ({ PersonAvatar: "Avatar" }));
+vi.mock("./AccountContactEmailSection", () => ({ AccountContactEmailSection: "ContactEmail" }));
 vi.mock("./PrivateProfileNameFields", () => ({ PrivateProfileNameFields: "Fields" }));
 
 const a = { accountId: "11111111-1111-4111-8111-111111111111", generation: 4 };
