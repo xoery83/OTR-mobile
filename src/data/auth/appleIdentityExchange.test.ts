@@ -205,6 +205,25 @@ describe("explicit identity disconnection", () => {
     }
   });
 
+  it("surfaces a closed manual-linking gate only after confirming the selected identity remains", async () => {
+    const o = options(user([email, google]));
+    o.fetchImplementation
+      .mockResolvedValueOnce(response(user([email, google])))
+      .mockResolvedValueOnce(Response.json({ error_code: "manual_linking_disabled" }, { status: 404 }));
+    await expect(disconnectSupabaseDevProviderIdentity("google", current, o))
+      .rejects.toMatchObject({ kind: "manual_linking_disabled", status: 404 });
+    expect(o.fetchImplementation.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "DELETE", "GET"]);
+  });
+
+  it("reports a last-method refusal after the alternate identity was removed in another session", async () => {
+    const o = options(user([google]));
+    o.fetchImplementation.mockResolvedValueOnce(response(user([google, email])))
+      .mockResolvedValueOnce(Response.json({ error_code: "single_identity_not_deletable" }, { status: 422 }));
+    await expect(disconnectSupabaseDevProviderIdentity("google", current, o))
+      .rejects.toMatchObject({ kind: "last_identity_required", status: 422 });
+    expect(o.fetchImplementation.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "DELETE", "GET"]);
+  });
+
   it("requires an independent same-Account read proving the alternative Identity stayed", async () => {
     const foreign = options(user([email], "account-b"));
     foreign.fetchImplementation.mockResolvedValueOnce(response(user([google, email])))

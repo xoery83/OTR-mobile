@@ -26,6 +26,21 @@ reading the Auth user again, including after a lost response. The client never
 replays a destructive identity call automatically. Only an obsolete local
 history hint is cleared after confirmed disconnection.
 
+Shared DEV and future Beta require persistent Manual Linking. Hosted Auth uses
+`security_manual_linking_enabled=true`, and routine releases read back that
+setting alongside an ordinary-Account smoke check. The native unbind route
+must serialize removals for one Account and check the remaining usable login
+methods in the same transaction. A successful release preserves the Account ID
+and other valid sessions, and proves that concurrent removals keep a usable
+method. The hosted provider must enforce this at its public Auth boundary.
+
+The existence of an Email Identity and the ability to sign in using OTP at the
+canonical Auth address are separate facts. Disconnect Email requires preventing
+subsequent OTP sign-in through that method, including when the canonical address
+is also supplied by a remaining OAuth provider. Verify that capability with a
+fresh sign-in attempt before marking Email disconnected. Contact Email never
+participates in those checks.
+
 AUTH-C03 private Profile owns the registered Account's display name, Unicode
 travel document name, and global aliases. The Account-private local editor
 preserves drafts and scopes sync to the committed Account. A historical draft
@@ -57,13 +72,18 @@ expiring mount. A candidate can be scoped to specific registered Accounts.
 Contact Email takes a dedicated PostgreSQL login, Resend sender and verifier
 key from that mount. The ordinary server starts with both routes closed.
 Shared DEV activation, initial contact provisioning and real email delivery
-remain subject to qualification. For Email OTP connection, qualify Supabase’s authenticated
-email-change flow in an isolated Auth project. Upstream verifies both addresses
-when secure change applies and creates an Email identity after confirmation.
-An unchanged Auth email is a no-op. Test that branch and relay accessibility
-before exposing Connect Email. Read the new identity and complete ordinary
-Email OTP sign-in to the same Account before qualification. Keep provider
-verification and Contact Email verification independent.
+remain subject to qualification. Explicit Email connection uses authenticated
+`PUT /user` and the separate `email_change` verification purpose. An unchanged
+Auth email is a no-op. Where secure change requires both addresses, the first
+confirmation remains pending. The device reads the original Account's Auth
+user and confirms the exact verified Email identity before reporting success.
+Any session minted by the confirmation is separate from the current App
+session. Confirmation does not activate an Account or update Last used.
+Manage Account exposes Connect Email in builds using
+`EXPO_PUBLIC_OTR_DEV_EMAIL_CONNECTION=1`. Keep the flag off in shared builds
+until real DEV delivery qualifies, including the original Account's ordinary
+OTP re-login and Apple relay delivery. Contact Email verification remains a
+separate purpose.
 
 ## Shared email verification presentation
 

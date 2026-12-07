@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Modal, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { SupabaseDevAuthError } from "@/data/auth/devSupabaseAuth";
@@ -13,10 +13,18 @@ import { t } from "@/ui/locale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
+import { AccountEmailConnectionSheet } from "./AccountEmailConnectionSheet";
 
 type Snapshot = Awaited<ReturnType<typeof readCurrentLoginMethods>>;
 type Provider = Exclude<AccountSignInMethod, "email">;
-type Status = "failed" | "conflict" | "disconnectUnconfirmed";
+const statusMessages = {
+  failed: "account.methodLinkFailed",
+  conflict: "account.methodConflict",
+  disconnectUnconfirmed: "account.methodDisconnectUnconfirmed",
+  disconnectDisabled: "account.methodDisconnectDisabled",
+  disconnectLast: "account.methodDisconnectLast",
+} as const;
+type Status = keyof typeof statusMessages;
 
 export function AccountLoginMethods({ generation }: { generation: number }) {
   const colors = useUiTheme();
@@ -32,6 +40,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
   const [available, setAvailable] = useState<ReadonlySet<Provider>>(new Set());
   const [busy, setBusy] = useState<Provider | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [emailConnectionGeneration, setEmailConnectionGeneration] = useState<number>();
 
   const current = useCallback((owner: AbortController) =>
     !owner.signal.aborted && scope.current === owner && getAccountGeneration() === generation,
@@ -50,6 +59,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
     setBusy(null);
     setStatus(null);
     setAvailable(new Set());
+    setEmailConnectionGeneration(undefined);
     void refresh(owner);
     void Promise.allSettled([
       createAppleSignInAdapter().capability(),
@@ -90,14 +100,20 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
     mutating.current = true;
     setBusy(provider);
     setStatus(null);
+    let refusal: Status = "disconnectUnconfirmed";
     try {
       await disconnectProviderFromCurrentAccount(provider, owner.signal);
-    } catch {
+    } catch (error) {
       // Read back the same Account after a refusal or lost response.
+      if (error instanceof SupabaseDevAuthError) {
+        if (error.kind === "manual_linking_disabled") refusal = "disconnectDisabled";
+        if (error.kind === "last_identity_required") refusal = "disconnectLast";
+      }
     } finally {
       const verified = await refresh(owner);
       if (current(owner)) {
-        if (!verified || verified.methods.includes(provider)) setStatus("disconnectUnconfirmed");
+        if (!verified) setStatus("disconnectUnconfirmed");
+        else if (verified.methods.includes(provider)) setStatus(refusal);
         setBusy(null);
       }
       mutating.current = false;
@@ -106,9 +122,21 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
 
   const visible = view?.generation === generation ? view : undefined;
   const snapshot = visible?.snapshot;
+  const emailConnectionOpen = emailConnectionGeneration === generation;
   return (
     <UiSection title={t("account.loginMethods")}>
       <UiText style={styles.detail}>{t("account.loginMethodsHint")}</UiText>
+      <Modal visible={emailConnectionOpen} presentationStyle="fullScreen" animationType="slide"
+        onRequestClose={() => setEmailConnectionGeneration(undefined)}>
+        {emailConnectionOpen ? <AccountEmailConnectionSheet
+          onClose={() => setEmailConnectionGeneration(undefined)}
+          onConnected={() => {
+            setEmailConnectionGeneration(undefined);
+            const owner = scope.current;
+            if (owner && current(owner)) void refresh(owner);
+          }}
+        /> : null}
+      </Modal>
       {methods.map(({ id, icon, label }) => {
         const connected = snapshot?.methods.includes(id);
         const disconnectable = id !== "email" && snapshot?.disconnectable.includes(id);
@@ -159,6 +187,13 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
                 }}
               />
             ) : null}
+            {id === "email" && snapshot && !connected && process.env.EXPO_PUBLIC_OTR_DEV_EMAIL_CONNECTION === "1" ? (
+              <UiButton size="tag" variant="secondary" label={t("account.methodConnect")}
+                disabled={busy !== null} onPress={() => {
+                  const owner = scope.current;
+                  if (owner && current(owner)) setEmailConnectionGeneration(generation);
+                }} />
+            ) : null}
           </View>
         );
       })}
@@ -167,8 +202,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
         if (owner && current(owner)) void refresh(owner);
       }} /> : null}
       {status ? <UiText accessibilityRole="alert" style={styles.error}>
-        {t(status === "conflict" ? "account.methodConflict" :
-          status === "disconnectUnconfirmed" ? "account.methodDisconnectUnconfirmed" : "account.methodLinkFailed")}
+        {t(statusMessages[status])}
       </UiText> : null}
     </UiSection>
   );

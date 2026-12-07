@@ -21,6 +21,17 @@ through the approved Hosted Dev gateway, and stores receipt objects in the exist
 performs no database writes. The existing `/health` response contains only `status` and
 the safe `development` environment name.
 
+## Hosted Auth configuration baseline
+
+Sydney Shared DEV and future Beta require persistent Manual Linking once the
+hosted Auth service enforces the last usable method in its public unlink route.
+Use the protected Auth release to update only `security_manual_linking_enabled`
+on the approved project. Verify the project and the resulting boolean through
+the Management API without recording the full Auth configuration. Recheck the
+boolean and the ordinary Account Auth smoke results after routine deployment
+and service restart. The app deployment uses no Auth management credential and
+does not reset hosted Auth configuration. Beta uses its own protected release.
+
 ## Phase 0 Audit
 
 - Backend entry point: `backend/src/server.ts`; Node HTTP server with TypeScript/Zod.

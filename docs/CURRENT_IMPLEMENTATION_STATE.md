@@ -61,6 +61,20 @@
   fallback, same-Account independent readback and preserved Trip/Membership.
   Qualify alternate Apple identity authorization and disconnection separately
   from account merging or a change of device-wide Apple Account.
+- Owner approved persistent Manual Linking for Sydney Shared DEV and future
+  Beta. Shared DEV activation is pending the hosted Auth concurrency protection
+  for the last usable method. Auth v2.199.0 checks identity count before its
+  unlink transaction. The ordinary public Auth route is part of qualification.
+  Email disconnect also requires an owning Auth contract for canonical-address
+  OTP, which can currently sign into an OAuth-only Account without an Email
+  Identity. Include both checks in the existing Nelson login-method cases.
+- QA978 now includes Connect Email behind its DEV build flag. The paired
+  Auth v2.199.0 local SMTP test verified same-email re-login, occupied address
+  rejection and two-address confirmation with the original Account. The
+  release candidate installed on the iPad and phone simulator and read the
+  already connected QA Account. Live verification needs a test OAuth-only
+  Account and both inboxes. Sydney Contact Email remains pending the protected
+  Resend credential.
 - Shared person avatars display two initials where the name provides them.
   Simplified Chinese uses 通知 for the Updates tab, menu, and inbox.
   Include both presentation checks in the iPad and Simulator pass.

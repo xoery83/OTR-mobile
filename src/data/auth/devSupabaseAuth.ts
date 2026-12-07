@@ -36,7 +36,8 @@ export class SupabaseDevAuthError extends Error {
   constructor(
     message: string,
     public readonly kind:
-      "network" | "temporary" | "invalid_session" | "invalid_code" | "rate_limited",
+      | "network" | "temporary" | "invalid_session" | "invalid_code" | "rate_limited"
+      | "manual_linking_disabled" | "last_identity_required",
     public readonly status?: number,
     public readonly invalidSessionReason?: "provider_refresh_rejected",
     public readonly identityConflict = false,
@@ -161,6 +162,13 @@ async function authRequest(
         code === "over_email_send_rate_limit" || code === "over_request_rate_limit");
       const otpRejected = path === "/verify" && [400, 401, 403, 422].includes(response.status)
         && (codes.length === 0 || codes.includes("otp_expired"));
+      let unlinkRefusal: "manual_linking_disabled" | "last_identity_required" | undefined;
+      if (method === "DELETE" && path.startsWith("/user/identities/")) {
+        if (response.status === 404 && codes.includes("manual_linking_disabled"))
+          unlinkRefusal = "manual_linking_disabled";
+        if (response.status === 422 && codes.includes("single_identity_not_deletable"))
+          unlinkRefusal = "last_identity_required";
+      }
       const retryAfter = rateLimited ? response.headers.get("Retry-After") : null;
       const now = Date.now();
       const retry = retryAfter === null ? NaN : /^[0-9]+$/.test(retryAfter)
@@ -168,13 +176,13 @@ async function authRequest(
         : Date.parse(retryAfter);
       throw new SupabaseDevAuthError(
         "Supabase Dev authentication failed.",
-        rateLimited
+        unlinkRefusal ?? (rateLimited
           ? "rate_limited"
           : refreshing && [400, 401, 403].includes(response.status) && rejectedRefresh
             ? "invalid_session"
             : otpRejected
               ? "invalid_code"
-              : "temporary",
+              : "temporary"),
         response.status,
         refreshing &&
           path === "/token?grant_type=refresh_token" &&
@@ -182,7 +190,7 @@ async function authRequest(
           rejectedRefresh
           ? "provider_refresh_rejected"
           : undefined,
-        body?.link_identity === true &&
+        (body?.link_identity === true || (path === "/user" && method === "PUT" && typeof body?.email === "string")) &&
           codes.some((code) => code === "identity_already_exists" || code === "email_exists"),
         Number.isFinite(retry) && retry > now ? retry : undefined,
       );
@@ -342,6 +350,93 @@ const identityUserSchema = z.object({
   id: z.string(),
   identities: z.array(z.object({ provider: z.string(), identity_id: z.uuid().optional() })),
 });
+const emailConnectionUserSchema = identityUserSchema.extend({
+  email: z.email().nullable().optional(),
+  new_email: z.email().nullable().optional(),
+  identities: z.array(z.object({
+    provider: z.string(),
+    identity_data: z.unknown().optional(),
+  })),
+});
+
+export async function readSupabaseDevEmailConnection(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = emailConnectionUserSchema.parse(
+    await authRequest("/user", null, options, false, accessToken, "GET"),
+  );
+  if (user.id !== accountId) throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+  const currentEmail = user.email?.toLowerCase() ?? null;
+  const pendingEmail = user.new_email?.toLowerCase() ?? null;
+  const emailIdentities = user.identities.filter((identity) => identity.provider === "email");
+  const verified = z.object({ email: z.email(), email_verified: z.literal(true) })
+    .safeParse(emailIdentities[0]?.identity_data);
+  return {
+    currentEmail,
+    pendingEmail,
+    hasEmailIdentity: emailIdentities.length > 0,
+    verifiedEmail: emailIdentities.length === 1 && verified.success &&
+      verified.data.email.toLowerCase() === currentEmail ? currentEmail : null,
+  };
+}
+
+export async function requestSupabaseDevEmailConnection(
+  email: string,
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions & { resend?: boolean } = {},
+) {
+  const address = z.email().parse(email.trim().toLowerCase());
+  const current = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (current.verifiedEmail === address) return { status: "CONNECTED" } as const;
+  if (current.hasEmailIdentity) throw new Error("ACCOUNT_EMAIL_IDENTITY_ALREADY_CONNECTED");
+  if (current.currentEmail === address) return { status: "UNCHANGED" } as const;
+  if (current.pendingEmail === address && !options.resend) return { status: "PENDING" } as const;
+  const accepted = z.object({ id: z.string(), new_email: z.email() }).parse(
+    await authRequest("/user", { email: address }, options, false, accessToken, "PUT"),
+  );
+  if (accepted.id !== accountId || accepted.new_email.toLowerCase() !== address)
+    throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+  return { status: "PENDING" } as const;
+}
+
+export async function verifySupabaseDevEmailConnection(
+  pendingEmail: string,
+  recipientEmail: string,
+  code: string,
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const address = z.email().parse(pendingEmail.trim().toLowerCase());
+  const recipient = z.email().parse(recipientEmail.trim().toLowerCase());
+  const token = z.string().regex(/^\d{6,8}$/).parse(code.trim());
+  const current = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (current.verifiedEmail === address) return { status: "CONNECTED" } as const;
+  if (current.pendingEmail !== address || (recipient !== address && recipient !== current.currentEmail))
+    throw new Error("ACCOUNT_EMAIL_CHALLENGE_CHANGED");
+  const result = await authRequest("/verify", { email: recipient, token, type: "email_change" }, options);
+  const intermediate = z.object({
+    code: z.literal("200"),
+    msg: z.literal("Confirmation link accepted. Please proceed to confirm link sent to the other email"),
+  }).safeParse(result);
+  if (!intermediate.success) {
+    const proof = tokenResponseSchema.parse(result);
+    if (proof.user?.id !== accountId || proof.access_token === accessToken ||
+        identityFromAccessToken(proof.access_token)?.userId !== accountId)
+      throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
+    // The email-change response issues a separate session. The existing session remains active.
+    await revokeSupabaseDevSession(proof.access_token, options).catch(() => undefined);
+  }
+  const confirmed = await readSupabaseDevEmailConnection(accessToken, accountId, options);
+  if (confirmed.verifiedEmail === address && !confirmed.pendingEmail)
+    return { status: "CONNECTED" } as const;
+  if (intermediate.success && confirmed.pendingEmail === address)
+    return { status: "AWAITING_OTHER", recipient: recipient === address ? current.currentEmail : address } as const;
+  throw new Error("ACCOUNT_EMAIL_CONNECTION_UNCONFIRMED");
+}
 
 async function readSupabaseDevIdentities(
   accessToken: string,
@@ -402,12 +497,16 @@ export async function disconnectSupabaseDevProviderIdentity(
   if (matching.length !== 1 || !identityId || !methodsFromIdentities(before).includes(activeMethod))
     throw new Error("ACCOUNT_DISCONNECT_REQUIRES_OTHER_SIGN_IN");
 
+  let refused: SupabaseDevAuthError | undefined;
   try {
     await authRequest("/user/identities/" + identityId, null, options, false, accessToken, "DELETE");
-  } catch {
+  } catch (error) {
     // A lost response may follow the committed deletion. Resolve by reading ownership.
+    if (error instanceof SupabaseDevAuthError &&
+        (error.kind === "manual_linking_disabled" || error.kind === "last_identity_required")) refused = error;
   }
   const after = await readSupabaseDevIdentities(accessToken, accountId, options);
+  if (refused && after.some((identity) => identity.identity_id === identityId)) throw refused;
   if (after.some((identity) => identity.provider === provider) ||
       before.some((identity) => identity !== matching[0] &&
         !after.some((retained) => retained.provider === identity.provider &&
