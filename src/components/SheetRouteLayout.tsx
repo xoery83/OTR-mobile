@@ -1,11 +1,11 @@
 import { Stack, router, useNavigation } from "expo-router";
 import { usePreventRemove, useRoute } from "expo-router/react-navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { SheetHost, useSheetMotion } from "@/components/SheetHost";
 import { SheetRouteContext } from "./sheetRouteContext";
 import { useUiTheme } from "@/ui/theme";
 
-export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBackdrop, dismissFromBody, nativeKeyboardInsets = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
+export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBackdrop, dismissFromBody, nativeKeyboardInsets = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor, children }: {
   immersive?: boolean;
   fitToContent?: boolean;
   dismissOnBackdrop?: boolean;
@@ -16,6 +16,7 @@ export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBac
   guardNativeBack?: boolean;
   onDismiss?(): void;
   safeAreaBackgroundColor?: string;
+  children?: ReactNode;
 }) {
   const colors = useUiTheme();
   const navigation = useNavigation("/");
@@ -73,7 +74,9 @@ export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBac
             gestureEnabled: false,
             orientation: "all",
           }}
-        />
+        >
+          {children}
+        </Stack>
       </SheetHost>
     </SheetRouteContext.Provider>
   );

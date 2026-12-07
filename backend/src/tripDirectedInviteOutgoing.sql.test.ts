@@ -14,7 +14,7 @@ const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url
 it.skipIf(!modulePath || !parentPath)("reads current sender state and preserves the exact Owner-only cancellation", async () => {
   const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, admin, owner, founder, traveler, trip, elsewhere, connection } = f;
-  const [person, firstRecipient, secondRecipient] = Array.from({ length: 3 }, randomUUID);
+  const [person, firstRecipient, secondRecipient, sameName, unrelatedTrip] = Array.from({ length: 5 }, randomUUID);
   const outgoing = composeDirectedInviteReader(connection, { enabled: true })!;
   const memberClaim = createTripMemberClaimPgPort(connection, { mode: "DIRECTED_MANAGEMENT" });
   const currentAccess = async () => {
@@ -42,7 +42,10 @@ it.skipIf(!modulePath || !parentPath)("reads current sender state and preserves 
     await db.exec("SET otr.auth.directed_issue_fixture='DISPOSABLE'");
     await db.exec(await file("docs/ops/r03-trip-authority-20261129/directed-issue.local.sql"));
     await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-      INSERT INTO auth.users(id) VALUES ('${firstRecipient}'),('${secondRecipient}');
+      INSERT INTO auth.users(id) VALUES ('${firstRecipient}'),('${secondRecipient}'),('${sameName}');
+      INSERT INTO public.trips(id,created_by) VALUES ('${unrelatedTrip}','${sameName}');
+      INSERT INTO public.journey_members(id,trip_id,user_id,display_name,role,status)
+        VALUES (gen_random_uuid(),'${unrelatedTrip}','${sameName}','Selected traveler','owner','linked');
       INSERT INTO public.journey_members(id,trip_id,display_name,role,status)
           VALUES ('${person}','${trip}','Selected traveler','group_member','unlinked');
       INSERT INTO public.journey_members(id,trip_id,user_id,role,status)
@@ -63,6 +66,13 @@ it.skipIf(!modulePath || !parentPath)("reads current sender state and preserves 
     expect(await catalog()).toEqual({ ...before, hash: expect.not.stringMatching(before.hash) });
 
     await appoint(true);
+    const chooser = await outgoing.recipients({ accountId: owner, tripId: trip });
+    expect(chooser?.recipients.map(({ accountId }) => accountId)).toEqual(
+      [f.other, firstRecipient, secondRecipient].sort(),
+    );
+    expect(chooser?.recipients.some(({ accountId }) => accountId === sameName)).toBe(false);
+    expect(chooser?.recipients.some(({ accountId }) => accountId === traveler)).toBe(false);
+
     const issue = (accountId: string) => ({
       kind: "ISSUE_TARGETED_INVITE" as const, operationId: randomUUID(), tripId: trip, personId: person,
       target: { kind: "REGISTERED_ACCOUNT" as const, accountId },
