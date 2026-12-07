@@ -13,7 +13,7 @@ import {
 } from "./privateAccountProfile";
 
 function failure(error: { code?: string }): never {
-  if (error.code === "40001")
+  if (error.code === "PT409" || error.code === "40001")
     throw new PrivateAccountProfileError(409, "PROFILE_CONFLICT");
   if (error.code === "23505")
     throw new PrivateAccountProfileError(409, "PROFILE_OPERATION_COLLISION");

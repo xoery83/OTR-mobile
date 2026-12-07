@@ -49,10 +49,10 @@ function fixture(mode = "existing") {
       return Response.json(mode === "disabled subject" ? null : mode === "foreign subject" ? randomUUID() : accountId);
     if (url.pathname === "/rest/v1/rpc/account_private_profile_save") {
       if (mode === "redirect rejected") throw TypeError("fixture redirect rejected");
-      if (mode === "conflict")
+      if (mode === "conflict" || mode === "legacy conflict")
         return Response.json(
-          { code: "40001", message: "private SQL detail" },
-          { status: 409 },
+          { code: mode === "conflict" ? "PT409" : "40001", message: "private SQL detail" },
+          { status: mode === "conflict" ? 409 : 500 },
         );
       if (mode === "denied")
         return Response.json(
@@ -188,15 +188,17 @@ it.each(["foreign profile", "malformed profile", "foreign mutation", "foreign re
 );
 
 it.each([
-  ["conflict", 409],
-  ["denied", 403],
-  ["unavailable", 503],
+  ["conflict", 409, "PROFILE_CONFLICT"],
+  ["legacy conflict", 409, "PROFILE_CONFLICT"],
+  ["denied", 403, "PROFILE_FORBIDDEN"],
+  ["unavailable", 503, "PROFILE_UNAVAILABLE"],
 ] as const)(
   "preserves classified errors without exposing provider diagnostics: %s",
-  async (mode, status) => {
+  async (mode, status, code) => {
     const f = fixture(mode);
     await expect(f.port.save(f.scope, f.input, f.signal)).rejects.toMatchObject({
       status,
+      code,
     });
     await expect(f.port.save(f.scope, f.input, f.signal)).rejects.not.toThrow(
       "private SQL detail",
