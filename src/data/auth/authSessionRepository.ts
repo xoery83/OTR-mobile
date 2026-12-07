@@ -32,7 +32,26 @@ const guestComposerTargetSchema = z.strictObject({
   inventorySha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+const signInHistorySchema = z.object({
+  accountId: z.string().min(1),
+  method: z.enum(["apple", "google", "email"]),
+  email: z.email().optional(),
+});
+
+export type SignInHistoryContext = "ordinary" | "add-account" | { accountId: string };
+type SignInHistory = z.infer<typeof signInHistorySchema>;
+
+function signInHistory(index: AccountIndex): SignInHistory[] {
+  return Array.isArray(index.signInHistory)
+    ? index.signInHistory.flatMap((value) => {
+      const parsed = signInHistorySchema.safeParse(value);
+      return parsed.success ? [parsed.data] : [];
+    })
+    : [];
+}
+
 type AccountIndex = {
+  signInHistory?: SignInHistory[];
   activeUserId: string | null;
   accounts: AccountIdentity[];
 };
@@ -164,7 +183,11 @@ export function createAuthRepository(
       accountSessionStorageKey(session.identity.userId),
       JSON.stringify(session),
     );
-    await writeIndex({ activeUserId: session.identity.userId, accounts });
+    await writeIndex({
+      ...index,
+      activeUserId: session.identity.userId,
+      accounts,
+    });
     await storage.deleteItem(legacySessionStorageKey);
   }
 
@@ -228,10 +251,49 @@ export function createAuthRepository(
       }
       await storage.deleteItem(accountSessionStorageKey(index.activeUserId));
       await writeIndex({
+        ...index,
         activeUserId: null,
         accounts: index.accounts.filter(
           (account) => account.userId !== index.activeUserId,
         ),
+      });
+    },
+
+    async readSignInHistory(context: SignInHistoryContext) {
+      const history = signInHistory(await readIndex());
+      const latest = typeof context === "object"
+        ? history.find((entry) => entry.accountId === context.accountId)
+        : history[0];
+      if (!latest) return null;
+      return {
+        method: latest.method,
+        email: latest.method === "email" && context !== "add-account" ? latest.email : undefined,
+      };
+    },
+
+    async recordSuccessfulSignIn(session: LocalSession, generation: number) {
+      const accountId = session.identity?.userId;
+      if (!accountId || !session.signInMethod) return;
+      const parsed = signInHistorySchema.safeParse({
+        accountId,
+        method: session.signInMethod,
+        email: session.signInMethod === "email" ? session.verifiedEmailOtpAddress : undefined,
+      });
+      if (!parsed.success) return;
+      await withAccountApplyGate(async () => {
+        if (generation !== getAccountGeneration() || !(await hasCommittedAccount(accountId))) return;
+        const index = await readIndex();
+        const history = signInHistory(index);
+        const email = parsed.data.method === "email"
+          ? parsed.data.email
+          : history.find((entry) => entry.accountId === accountId)?.email;
+        await writeIndex({
+          ...index,
+          signInHistory: [
+            { ...parsed.data, email },
+            ...history.filter((entry) => entry.accountId !== accountId),
+          ],
+        });
       });
     },
 
@@ -261,7 +323,9 @@ export function createAuthRepository(
       const index = await readIndex();
       await storage.deleteItem(accountSessionStorageKey(userId));
       await writeIndex({
+        ...index,
         activeUserId: index.activeUserId === userId ? null : index.activeUserId,
+        signInHistory: signInHistory(index).filter((entry) => entry.accountId !== userId),
         accounts: index.accounts.filter((account) => account.userId !== userId),
       });
     },
@@ -494,7 +558,10 @@ export function createAuthRepository(
             assertAccountTransitionLease(lease);
             assertNotCanceled();
             // This index is the visibility commit. The original Guest DB/files remain intact.
-            await writeIndex({ activeUserId: identity.userId, accounts: [identity] });
+            await writeIndex({
+              activeUserId: identity.userId,
+              accounts: [identity],
+            });
             await launch.markPreviouslySignedIn();
           } catch (error) {
             // Readback must independently prove no index commit and the original

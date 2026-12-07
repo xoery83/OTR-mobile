@@ -5,6 +5,7 @@ import {
   selectedTripMenuId,
   isApprovedDevIdentity,
   journeyRoleLabel,
+  accountPresentationName,
   maskEmail,
   moduleReturnPath,
 } from "./globalMenuModel";
@@ -25,6 +26,9 @@ describe("contextual global menu", () => {
     expect(journeyRoleLabel("owner")).toBe("Organizer");
     expect(journeyRoleLabel("member")).toBe("Member");
     expect(maskEmail("synthetic.owner@example.test")).toBe("s•••@example.test");
+    expect(accountPresentationName({ displayName: "Synthetic.Owner", email: "synthetic.owner@example.test" })).toBeNull();
+    expect(accountPresentationName({ displayName: "synthetic.owner@example.test", email: "synthetic.owner@example.test" })).toBeNull();
+    expect(accountPresentationName({ displayName: "Leon Li", email: "synthetic.owner@example.test" })).toBe("Leon Li");
     expect(moduleReturnPath("LEDGER")).toBe("/expenses");
     expect(moduleReturnPath("UPDATES")).toBe("/updates");
   });

@@ -19,6 +19,7 @@ export type AccountSwitchDependencies = {
   writeSession(session: LocalSession): Promise<void>;
   prepareSessionInstall?(session: LocalSession, signal?: AbortSignal): Promise<PreparedSessionInstall>;
   clearSession(): Promise<void>;
+  recordSuccessfulSignIn?(session: LocalSession, generation: number): Promise<void>;
   selectAccount(userId: string): Promise<boolean>;
   adoptLocalState(userId: string): Promise<void>;
   clearInMemoryState(): void | Promise<void>;
@@ -91,6 +92,7 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
     releasePrepared?: () => void,
     retainInstalled?: () => boolean,
     signal?: AbortSignal,
+    successfulSignIn?: LocalSession,
   ) {
     if (switching) throw new Error("An account transition is already in progress.");
     switching = true;
@@ -143,6 +145,10 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
       releasePreparation();
       await dependencies.bootstrapAccount(session);
       await dependencies.restartSync();
+      if (successfulSignIn && !signal?.aborted) {
+        // A preference write cannot invalidate a successfully activated Account.
+        await dependencies.recordSuccessfulSignIn?.(successfulSignIn, failed.generation).catch(() => {});
+      }
       return session;
     } catch (error) {
       if (lease) {
@@ -208,6 +214,7 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
         () => prepared?.release(),
         () => prepared?.retainSessionOnFailure === true,
         signal,
+        candidate,
       );
     },
     async logout() {

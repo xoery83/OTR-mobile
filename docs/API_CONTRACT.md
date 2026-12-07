@@ -1,3 +1,61 @@
+## Account Profile, Contact Email and Login Methods
+
+The authenticated Auth subject identifies the existing Trip.XO Account. Identity
+membership comes from the signed-in Account's authenticated Auth user read.
+The current session's method is recorded from successful typed authentication.
+Older sessions may have no specific method. Last used is a device-local
+preference in the existing secure Account index. A successful Account
+activation records the method and, for Email OTP, the exact address verified
+for that sign-in. Ordinary and invitation sign-in can prefill that address.
+Add-account only shows the method. A known-Account context uses its own
+history. Sign-out preserves history, and explicit local removal deletes the
+corresponding record. These hints have no authentication or authorization role.
+
+Ordinary OAuth retains Supabase's verified-email automatic identity linking.
+Returning provider subjects keep their owning Account. Explicit Apple or Google
+connection uses the current Account's authenticated link operation, verifies the
+same Account afterward, and confirms the previous methods and new method through
+an independent read. An identity conflict keeps both Accounts separate. Profile
+contact information has no role in authentication or candidate selection.
+The production authentication policy and historical Account mappings keep their
+current configuration.
+
+AUTH-C03 private Profile owns the registered Account's display name, Unicode
+travel document name, and global aliases. The Account-private local editor
+preserves drafts and scopes sync to the committed Account. A historical draft
+can enter sync only after an explicit save by its owner. Use the original
+operation and receipt, revision checks and independent readback. Guest fields
+stay local to the Guest workspace. Account-private Profile and contact fields
+are excluded from Trip member projections, invitation discovery and MCP.
+
+Contact Email is an optional, Account-private server fact and its verification
+has a distinct purpose from Email OTP login. An add/change verifies an exact
+Account, challenge and new address. Until that succeeds, existing verified
+contact remains current. Where initial contact is provisioned from authoritative
+auth evidence, require actual verified Email OTP, verified Google/Apple or a
+legitimate verified Apple relay. Later sign-ins must preserve a user's contact
+choice, including when Apple omits email on subsequent sign-ins.
+
+The Contact Email source candidate uses `GET /v1/account/contact-email`,
+`POST /v1/account/contact-email/operations`, and
+`GET /v1/account/contact-email/operations/{operationId}`. Only a normal
+authenticated Account can read its own snapshot and operation. Verification
+commands use the same request and header Operation ID, bounded attempt/expiry
+and a purpose-specific verifier. A lost result is recovered by its original
+Operation. A send transport error never authorizes another send for that
+Operation. The DEV host candidate composes AUTH-C03 and Contact Email from a protected,
+expiring mount. A candidate can be scoped to specific registered Accounts.
+Contact Email takes a dedicated PostgreSQL login, Resend sender and verifier
+key from that mount. The ordinary server starts with both routes closed.
+Shared DEV activation, initial contact provisioning and real email delivery
+remain subject to qualification. For Email OTP connection, qualify Supabase’s authenticated
+email-change flow in an isolated Auth project. Upstream verifies both addresses
+when secure change applies and creates an Email identity after confirmation.
+An unchanged Auth email is a no-op. Test that branch and relay accessibility
+before exposing Connect Email. Read the new identity and complete ordinary
+Email OTP sign-in to the same Account before qualification. Keep provider
+verification and Contact Email verification independent.
+
 ## Universal Import V3 interpretation profile
 
 ## Directed Account acceptance

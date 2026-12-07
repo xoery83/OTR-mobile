@@ -7,8 +7,8 @@ import {
 import { readInitializedDatabase } from "@/data/db/database";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
-// Page entry reads only the committed Account and startup-owned local database.
-export async function getDefaultAccountPrivateProfileEditor() {
+// Page entry uses the committed principal and startup-owned SQLite database.
+export async function getDefaultAccountPrivateProfileEditor(enableProfileSync = false) {
   const generation = getAccountGeneration();
   const principal = await readCommittedLocalPrincipal();
   if (generation !== getAccountGeneration()) throw Error("Account changed during Profile entry.");
@@ -23,14 +23,21 @@ export async function getDefaultAccountPrivateProfileEditor() {
   if (scope.generation !== generation) throw Error("Account changed during Profile entry.");
   const database = await readInitializedDatabase();
   await assertAccountRequestContext(scope, requireAdoptedUserId);
-  const { local } = createAccountProfileRepository(
+  const { local, sync } = createAccountProfileRepository(
     requireAdoptedUserId,
     {},
     undefined,
     database,
+    enableProfileSync ? {
+      async isOnline() {
+        const { getNetworkStateAsync } = await import("expo-network");
+        const state = await getNetworkStateAsync();
+        return state.isConnected === true && state.isInternetReachable === true;
+      },
+    } : undefined,
   );
   if (!local) throw Error("PRIVATE_PROFILE_LOCAL_UNAVAILABLE");
-  return { scope, local };
+  return { scope, local, registeredAccount: true as const, ...(sync ? { sync } : {}) };
 }
 
 // Only the saved name of the active Account is projected outside the Profile editor.

@@ -164,6 +164,41 @@ data. Take a fresh backup or exercise restoration when the risk or recovery
 needs require it. Reuse the established backup and isolated restore procedure.
 Keep the recovery reference separate and retain original operation receipts.
 
+#### Account Settings candidate
+
+Use [AUTH-C03 install](../../backend/sql/accountPrivateProfileInstallCandidate.sql)
+only against the verified absence of both Profile tables and both Profile
+functions. The candidate reuses the earlier installer preconditions and the
+reviewed Global AKA body. Isolated PostgreSQL verified missing-scope denial,
+unexpected default ACL rollback, duplicate-install denial, Unicode field
+round-trip, original receipt recovery after a second write, revision conflict,
+and foreign Account, Guest and delegated OAuth denial. QA/test claims in this
+fixture do not represent real Auth sessions.
+
+[Contact Email install](../../backend/src/accountContactEmailPg.install.sql)
+requires a separate exact preimage for the contact schema and its dedicated
+role. The candidate creates a NOLOGIN role. Login provisioning is a separate
+protected step for that role only, with a reviewed connection limit and
+credential custody. Keep the password, TLS root, verifier and purpose-specific
+Resend send key in the protected mount. Use an authorized verified sender and
+confirm Apple Private Relay sender eligibility before the delivery fixture.
+
+The opt-in Capture image reads `/run/otr/account-settings-runtime.json` on the
+Sydney Host only. Mount it as a root-owned, group 999, mode 0440 regular file.
+The first qualification sets `accountIds` to the exact test Accounts and
+`expiresAt` within 24 hours. `privateProfile` selects AUTH-C03.
+`contactEmail` selects Contact Email and holds `password`, `ca`, `resendKey`,
+`from` and a 32-byte hex `verifierKeyHex`. Retain the same verifier across a
+qualified restart so existing challenges and original receipts can recover.
+Mount validation, scoped operations and connection expiry are tested locally.
+
+Qualify Profile and Contact Email independently through the ordinary Account
+APIs. Obtain the original receipt and an independent readback before claiming
+a successful mutation. Use the retained service and removed Account Settings
+mount for runtime rollback. Preserve Profile, Contact Email state and original
+receipts once durable writes may have occurred. Reconcile uncertain database
+or provider outcomes against original receipts before any retry.
+
 #### Replacing routines owned by protected database roles
 
 Use the existing linked DEV migration issuer and Writer. Before approving a

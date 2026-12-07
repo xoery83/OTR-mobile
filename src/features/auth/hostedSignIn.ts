@@ -1,10 +1,12 @@
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import type { SignInHistoryContext } from "@/data/auth/authSessionRepository";
 import type { LocalSession } from "@/domain/auth/localSession";
 
 export const hostedSignInEnabled: boolean = true;
 
 type SignInResult = { generation: number; apply(): void };
 type SignInOwner = {
+  historyContext?: SignInHistoryContext;
   authenticate(session: LocalSession, generation: number, signal: AbortSignal): Promise<SignInResult>;
   onBusyChange(busy: boolean): void;
 };

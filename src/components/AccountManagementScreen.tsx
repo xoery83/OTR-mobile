@@ -28,6 +28,7 @@ import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccoun
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { authenticateDevAccount } from "@/data/auth/devAccountAuthentication";
 import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn } from "@/features/auth/hostedSignIn";
+import { AccountLoginMethods } from "@/features/auth/AccountLoginMethods";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
 import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
@@ -40,7 +41,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
-import { isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
+import { accountPresentationName, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
@@ -67,6 +68,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
   const returnsToDirectedInvitation = isDirectedInvitationAccountReturn(returnTo);
+  const manageMethods = !authBoundary && !devSelector && !returnsToDirectedInvitation;
   const invitationSignIn = returnsToDirectedInvitation && params.mode === "invite-sign-in";
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
@@ -282,9 +284,13 @@ export function AccountManagementScreen({ authBoundary = false }) {
     };
   }
 
+  const historyContext = authBoundary || returnsToDirectedInvitation ||
+    returnTo === "/trip-invitations/link?pending=account" ? "ordinary" : "add-account";
+
   function openHostedSignIn() {
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
     const invocation = stageSignIn({
+      historyContext,
       onBusyChange: setBusy,
       async authenticate(session, generation, signal) {
         const result = await authenticateOtp(session, generation, signal);
@@ -331,31 +337,35 @@ export function AccountManagementScreen({ authBoundary = false }) {
       style={styles.flex}
     >
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, manageMethods && styles.manageContent]}
         keyboardShouldPersistTaps="handled"
         ref={scrollRef}
       >
-        <Text accessibilityRole="header" style={styles.title}>
+        {!manageMethods ? <Text accessibilityRole="header" style={styles.title}>
           {devSelector ? t("account.testAccounts") : t("account.accounts")}
-        </Text>
+        </Text> : null}
 
         {active ? (
-          <AccountSection title={t("account.activeAccount")}>
+          <AccountSection title={t(manageMethods ? "account.yourTripAccount" : "account.activeAccount")}>
             <AccountRow
               account={active}
               active
               displayName={current?.displayName}
-              role={current?.role}
+              role={manageMethods ? undefined : current?.role}
             />
-            <ActionRow
+            {!manageMethods ? <ActionRow
               icon="person.crop.circle"
               label={t("privateProfile.title")}
               onPress={() => {
                 if (!busy && navigation.isFocused() && current?.generation === getAccountGeneration())
                   router.push("/profile");
               }}
-            />
+            /> : null}
           </AccountSection>
+        ) : null}
+
+        {active && manageMethods ? (
+          <AccountLoginMethods key={accountGeneration} generation={accountGeneration} />
         ) : null}
 
         {__DEV__ ? (
@@ -388,7 +398,10 @@ export function AccountManagementScreen({ authBoundary = false }) {
               else setShowLogin((visible) => !visible);
             }}
           />
-          {active ? (
+        </View>
+
+        {active ? (
+          <AccountSection title={t("account.security")}>
             <ActionRow
               destructive
               icon="arrow.right"
@@ -397,8 +410,8 @@ export function AccountManagementScreen({ authBoundary = false }) {
                 if (!busy) logout();
               }}
             />
-          ) : null}
-        </View>
+          </AccountSection>
+        ) : null}
 
         {adoption ? (
           <GuestAdoptionPanel
@@ -434,6 +447,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
 
         {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
           <EmailOtpSignIn
+            historyContext={historyContext}
             onBusyChange={setBusy}
             onCancel={() => setShowLogin(false)}
             onAuthenticated={async (session, generation) => {
@@ -561,7 +575,8 @@ function AccountRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  const name = displayName ?? account.displayName;
+  const presentationName = displayName || accountPresentationName(account);
+  const name = presentationName ?? t("common.currentAccount");
   return (
     <View style={styles.accountRow}>
       <Pressable
@@ -576,14 +591,14 @@ function AccountRow({
         onPress={onPress}
         style={styles.accountMain}
       >
-        {active && name.trim() ? (
+        {active && presentationName ? (
           <Text style={styles.accountInitial} accessible={false}>
-            {Array.from(name.trim())[0]?.toLocaleUpperCase()}
+            {Array.from(presentationName.trim())[0]?.toLocaleUpperCase()}
           </Text>
         ) : <AppIcon color={colors.textSecondary} name="person.crop.circle" size={24} />}
         <View style={styles.accountCopy}>
-          <Text style={styles.accountName}>{name}</Text>
-          {detail ? <Text style={styles.accountDetail}>{detail}</Text> : null}
+          <Text style={styles.accountName} numberOfLines={2}>{name}</Text>
+          {detail ? <Text style={styles.accountDetail} numberOfLines={1}>{detail}</Text> : null}
         </View>
         <Text style={active ? styles.activeLabel : styles.switchLabel}>
           {active ? t("account.active") : t("account.switch")}
@@ -670,6 +685,7 @@ const createStyles = (colors: UiColors) =>
       justifyContent: "center",
     },
     content: { gap: 22, padding: 20, paddingBottom: 40 },
+    manageContent: { width: "100%", maxWidth: 640, alignSelf: "center" },
     title: { color: colors.textPrimary, fontSize: 28, fontWeight: "800" },
     sectionWrap: { gap: 8 },
     sectionTitle: { color: colors.textSecondary, fontSize: 14, fontWeight: "700" },

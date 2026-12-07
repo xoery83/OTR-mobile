@@ -1,3 +1,4 @@
+import { loadDevAccountSettingsRuntime } from "./accountSettingsRuntime";
 import { runSourcePdfTimings } from "./sourcePdfTiming";
 import { reportEnrichmentDiagnostic } from "./flight-enrichment/diagnostics";
 import { loadDevFlightEnrichmentRuntime } from "./flight-enrichment/devRuntime";
@@ -88,6 +89,10 @@ async function main() {
   }
   let trip: Awaited<ReturnType<typeof loadDevTripCreateWithMemberClaimQaRuntime>>;
   let metadata: Awaited<ReturnType<typeof loadDevTripMetadataV2Runtime>>;
+  const accountSettings = await loadDevAccountSettingsRuntime(process.env).catch(() => {
+    console.info("ACCOUNT_SETTINGS_RUNTIME_CLOSED");
+    return undefined;
+  });
   let server: ReturnType<typeof startDevBackend>;
   try {
     try {
@@ -118,6 +123,12 @@ async function main() {
       console.info("TRIP_METADATA_RUNTIME_CLOSED");
     }
     server = startDevBackend({
+      ...(accountSettings?.privateAccountProfilePort && {
+        privateAccountProfilePort: accountSettings.privateAccountProfilePort,
+      }),
+      ...(accountSettings?.accountContactEmailPort && {
+        accountContactEmailPort: accountSettings.accountContactEmailPort,
+      }),
       ...(enrichment ? { flightEnrichmentService: enrichment.service, flightEnrichmentEnabled: true, flightEnrichmentAvailable: enrichment.available } : {}),
       universalV3Intake: v3?.intake ?? continuous?.universalV3Intake,
       universalV3Execution: v3?.execution ?? continuous?.universalV3Execution,
@@ -246,6 +257,7 @@ async function main() {
     if (metadata !== trip) await metadata?.close();
     await trip?.close();
     await runtime?.close();
+    await accountSettings?.close();
     throw error;
   }
   server.once("close", () => {
@@ -258,6 +270,7 @@ async function main() {
     if (metadata !== trip) void metadata?.close();
     void trip?.close();
     void runtime?.close();
+    void accountSettings?.close().catch(() => console.info("ACCOUNT_SETTINGS_RUNTIME_CLOSE_FAILED"));
   });
   process.once("SIGTERM", () => server.close());
   process.once("SIGINT", () => server.close());

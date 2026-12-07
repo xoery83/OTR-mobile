@@ -30,6 +30,13 @@ export function journeyRoleLabel(role: string | null) {
   return role === "owner" ? "Organizer" : "Member";
 }
 
+export function accountPresentationName(account: { displayName: string; email: string | null }) {
+  const name = account.displayName.trim();
+  const email = account.email?.trim().toLowerCase();
+  const label = name.toLowerCase();
+  return name && label !== email && label !== email?.split("@")[0] ? name : null;
+}
+
 export function maskEmail(email: string | null) {
   if (!email) return null;
   const [local, domain] = email.split("@");

@@ -1,18 +1,27 @@
 import { isDevTripInvitationEnvironment } from "@/domain/trip/tripInvitationLink";
-import { AppleAccountConnection } from "@/features/auth/AppleAccountConnection";
+import { PersonAvatar } from "@/features/people/PersonRow";
+import { UiSection, UiText } from "@/ui/controls";
+import { accountPresentationName, maskEmail } from "@/components/globalMenuModel";
 import {
   getUiAppearancePreference,
   subscribeUiAppearancePreference,
 } from "@/native/uiAppearancePreference";
 import { visual } from "@/ui/visual";
-import { readCommittedLocalPrincipal } from "@/data/auth/authRepository";
+import {
+  readCommittedLocalPrincipal,
+  readCommittedLocalSession,
+} from "@/data/auth/authRepository";
+import {
+  getDefaultAccountPrivateProfileEditor,
+  readLocalAccountDisplayName,
+} from "@/data/repositories/defaultAccountProfileRepository";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { systemMessage } from "@/ui/domainLabels";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -22,10 +31,39 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 
 import { AppIcon } from "@/components/AppIcon";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
+
+async function readAccountSummary() {
+  const principal = await readCommittedLocalPrincipal();
+  if (principal?.kind === "ACCOUNT") {
+    const [session, savedName] = await Promise.all([
+      readCommittedLocalSession(),
+      readLocalAccountDisplayName(principal.accountId),
+    ]);
+    const identity = session?.identity;
+    if (identity?.userId !== principal.accountId) return null;
+    return {
+      kind: principal.kind,
+      name: savedName || accountPresentationName(identity),
+      identifier: maskEmail(identity.email),
+    };
+  }
+  if (principal?.kind === "GUEST") {
+    const name = await getDefaultAccountPrivateProfileEditor()
+      .then(async ({ scope, local }) => scope.accountId === principal.localId
+        ? (await local.read(scope))?.draft.displayName.trim() ?? null
+        : null)
+      .catch(() => null);
+    return { kind: principal.kind, name, identifier: null };
+  }
+  if (principal?.kind === "SIGNED_OUT") {
+    return { kind: principal.kind, name: null, identifier: null };
+  }
+  return null;
+}
 
 export default function SettingsRoute() {
   const locale = useUiLocale();
@@ -39,19 +77,33 @@ export default function SettingsRoute() {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
   );
-  const [principal, setPrincipal] = useState<{ generation: number; kind: "GUEST" | "ACCOUNT" } | null>(null);
-  const kind = principal?.generation === generation ? principal.kind : null;
+  const [account, setAccount] = useState<{
+    generation: number;
+    summary: Awaited<ReturnType<typeof readAccountSummary>>;
+  } | null>(null);
+  const summary = account?.generation === generation ? account.summary : null;
+  const kind = summary?.kind;
   const developer = process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" && kind === "ACCOUNT";
-  useEffect(() => {
+  const accountName = summary?.name || t(
+    kind === "SIGNED_OUT" ? "navigation.signIn" : "common.currentAccount",
+  );
+  const accountStatus = t(kind === "ACCOUNT" ? "settings.accountSignedIn"
+    : kind === "GUEST" ? "settings.accountGuest" : "settings.accountSignedOut");
+  const openAccount = () => router.push(
+    kind === "GUEST" || kind === "SIGNED_OUT" ? "/foundation" : "/account",
+  );
+  useFocusEffect(useCallback(() => {
     let active = true;
-    void readCommittedLocalPrincipal().then((value) => {
-      if (active && generation === getAccountGeneration() &&
-        (value?.kind === "GUEST" || value?.kind === "ACCOUNT")) {
-        setPrincipal({ generation, kind: value.kind });
-      }
-    }).catch(() => undefined);
+    const current = () => active && generation === getAccountGeneration();
+    void readAccountSummary()
+      .then((value) => {
+        if (current()) setAccount({ generation, summary: value });
+      })
+      .catch(() => {
+        if (current()) setAccount({ generation, summary: null });
+      });
     return () => { active = false; };
-  }, [generation]);
+  }, [generation]));
   const [debugMode, setDebugMode] = useState(false);
   const [loadedGeneration, setLoadedGeneration] = useState<number | null>(null);
   const loading = loadedGeneration !== generation;
@@ -96,6 +148,30 @@ export default function SettingsRoute() {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
     >
+      {summary ? (
+        <UiSection>
+          <Pressable accessibilityRole="button"
+            onPress={kind === "SIGNED_OUT" ? openAccount : () => router.push("/profile")}
+            style={styles.accountSummary}>
+            <PersonAvatar name={summary.name ?? ""} connected={kind === "ACCOUNT"} hidden />
+            <View style={styles.grow}>
+              {kind !== "GUEST" || summary.name ? (
+                <UiText style={styles.accountName} numberOfLines={2}>{accountName}</UiText>
+              ) : null}
+              {summary.identifier ? <UiText style={styles.detail} numberOfLines={1}>{summary.identifier}</UiText> : null}
+              <View style={styles.accountStatus}>
+                {kind === "ACCOUNT" ? (
+                  <AppIcon color={colors.accent} name="checkmark.circle" size={14} />
+                ) : null}
+                <UiText style={kind === "ACCOUNT" ? styles.signedIn : styles.detail}>
+                  {accountStatus}
+                </UiText>
+              </View>
+            </View>
+            <AppIcon color={colors.textTertiary} name="chevron.right" size={14} />
+          </Pressable>
+        </UiSection>
+      ) : null}
       <Text accessibilityRole="header" style={styles.sectionTitle}>
         {t("navigation.account")}
       </Text>
@@ -103,29 +179,31 @@ export default function SettingsRoute() {
         <SettingRow
           icon="person.crop.circle"
           label={t("privateProfile.title")}
+          value={t("settings.profileDescription")}
           onPress={() => router.push("/profile")}
         />
         <SettingRow
-          icon="person"
-          label={t(kind === "GUEST" ? "navigation.signIn" : "settings.manageAccount")}
-          onPress={() => router.push(kind === "GUEST" ? "/foundation" : "/account")}
+          divider
+          icon="checkmark.shield"
+          label={t(kind === "GUEST" || kind === "SIGNED_OUT" ? "navigation.signIn" : "settings.manageAccount")}
+          value={kind === "ACCOUNT" ? t("settings.manageAccountDescription") : undefined}
+          onPress={openAccount}
         />
         {isDevTripInvitationEnvironment(process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT) ? (
           <SettingRow
+            divider
             icon="link"
             label={t("people.pendingClaim.openLink")}
             onPress={() => router.push("/trip-invitations/link")}
           />
         ) : null}
         <SettingRow
-          icon="link"
+          divider
+          icon="sparkles"
           label={t("capture.composer.aiTitle")}
           onPress={() => router.push("/settings-ai-connections")}
         />
       </View>
-      <AppleAccountConnection
-        headingStyle={[styles.sectionTitle, { textTransform: "none" }]}
-      />
       <Text accessibilityRole="header" style={styles.sectionTitle}>
         {t("settings.preferences")}
       </Text>
@@ -137,6 +215,7 @@ export default function SettingsRoute() {
           onPress={() => router.push("/settings-language")}
         />
         <SettingRow
+          divider
           icon="circle.lefthalf.filled"
           label={t("authSettings.appearance")}
           value={t(`authSettings.appearance.${appearance}`)}
@@ -148,7 +227,7 @@ export default function SettingsRoute() {
       </Text>
       <View style={styles.group}>
         <SettingRow
-          icon="checkmark.shield"
+          icon="arrow.triangle.2.circlepath"
           label={t("navigation.dataSync")}
           onPress={() => router.push("/data-sync")}
         />
@@ -195,11 +274,13 @@ export default function SettingsRoute() {
 }
 
 function SettingRow({
+  divider,
   icon,
   label,
   value,
   onPress,
 }: {
+  divider?: boolean;
   icon: Parameters<typeof AppIcon>[0]["name"];
   label: string;
   value?: string;
@@ -209,7 +290,8 @@ function SettingRow({
   const colors = useUiTheme();
   const styles = useThemedStyles(createStyles);
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={styles.row}>
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={[styles.row, divider && styles.rowDivider]}>
       <AppIcon color={colors.textSecondary} name={icon} size={20} />
       <View style={styles.grow}>
         <Text style={styles.label}>{label}</Text>
@@ -230,31 +312,36 @@ const createStyles = (colors: UiColors) =>
       alignSelf: "center",
     },
     sectionTitle: {
-      color: colors.textTertiary,
-      fontSize: 13,
-      fontWeight: "700",
-      marginBottom: 7,
-      marginLeft: 4,
-      marginTop: 24,
-      textTransform: "uppercase",
+      ...visual.type.meta,
+      color: colors.textSecondary,
+      marginBottom: visual.space.heading,
+      marginTop: visual.space.section,
     },
     group: {
       backgroundColor: colors.surface,
-      borderColor: colors.separator,
-      borderRadius: 12,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: visual.radius.card,
       overflow: "hidden",
     },
     row: {
       alignItems: "center",
       flexDirection: "row",
-      gap: 12,
+      gap: visual.space.row,
       minHeight: 58,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      paddingHorizontal: visual.space.row,
+      paddingVertical: visual.space.heading,
     },
-    grow: { flex: 1 },
-    label: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
-    detail: { color: colors.textTertiary, fontSize: 12, marginTop: 2 },
+    rowDivider: { borderTopColor: colors.separator, borderTopWidth: StyleSheet.hairlineWidth },
+    accountSummary: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: visual.space.row,
+      minHeight: 64,
+    },
+    accountName: { ...visual.type.section, color: colors.textPrimary },
+    accountStatus: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+    signedIn: { ...visual.type.meta, color: colors.accent, flexShrink: 1 },
+    grow: { flex: 1, minWidth: 0 },
+    label: { ...visual.type.row, color: colors.textPrimary },
+    detail: { ...visual.type.meta, color: colors.textSecondary, marginTop: 2, flexShrink: 1 },
     error: { color: colors.destructive, fontSize: 14, marginTop: 12 },
   });

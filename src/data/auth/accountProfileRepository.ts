@@ -1,5 +1,7 @@
 import { createAuthenticatedApiClient } from "@/data/api/authenticatedClient";
-import type { ApiClientOptions } from "@/data/api/client";
+import { ApiClientError, type ApiClientOptions } from "@/data/api/client";
+import { createUuid } from "@/domain/localId";
+import type { PrivateProfileNameDraft } from "@/domain/auth/privateAccountProfile";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import {
   privateAccountProfilePath,
@@ -18,6 +20,7 @@ import { assertAccountRequestContext, type AccountScope } from "./accountRequest
 import {
   createPrivateProfileLocalStore,
   type PrivateProfileDatabase,
+  type PrivateProfileLocalState,
 } from "./privateAccountProfileLocal";
 
 // Online sync preflight only. Launch/offline Session restoration must not await it.
@@ -26,9 +29,10 @@ export function createAccountProfileRepository(
   options: Omit<ApiClientOptions, "accessToken" | "accessTokenProvider"> = {},
   tokenProvider?: Parameters<typeof createAuthenticatedApiClient>[1],
   localDatabase?: PrivateProfileDatabase,
+  profileSync?: { isOnline(): Promise<boolean> },
 ) {
   const local = localDatabase
-    ? createPrivateProfileLocalStore(localDatabase, account)
+    ? createPrivateProfileLocalStore(localDatabase, account, undefined, undefined, Boolean(profileSync))
     : undefined;
   async function privateClient(input: AccountScope) {
     const scope = Object.freeze({ ...input });
@@ -50,7 +54,7 @@ export function createAccountProfileRepository(
     );
     return { scope, client };
   }
-  return {
+  const repository = {
     local: local ? { read: local.read, saveDraft: local.saveDraft } : undefined,
     async ensure(input: AccountScope) {
       const scope = Object.freeze({ ...input });
@@ -70,7 +74,7 @@ export function createAccountProfileRepository(
         throw Error("ACCOUNT_PROFILE_IDENTITY_REQUIRED");
       return result;
     },
-    // Optional private-profile API candidate; no Native caller or storage activation.
+    // Profile is independent of account bootstrap and offline session restoration.
     async readPrivate(input: AccountScope) {
       const { scope, client } = await privateClient(input);
       const result = await client.get(
@@ -133,6 +137,58 @@ export function createAccountProfileRepository(
       )
         throw Error("ACCOUNT_PROFILE_RECEIPT_REQUIRED");
       return result;
+    },
+  };
+
+  if (!local || !profileSync) return { ...repository, sync: undefined };
+  const store = local;
+  const connectivity = profileSync;
+  const refresh = async (scope: AccountScope): Promise<PrivateProfileLocalState | null> => {
+    const state = await store.read(scope);
+    try {
+      if (!(await connectivity.isOnline())) return state;
+      const pending = state?.pending;
+      if (!pending) {
+        await repository.readPrivate(scope);
+        return store.read(scope);
+      }
+      if (pending.phase === "CONFLICT") return state;
+      const { mutation } = pending;
+      if (pending.phase === "DISPATCHED") {
+        const original = await repository.recoverPrivate(scope, mutation);
+        if (original.status !== "APPLIED") return store.read(scope);
+      } else {
+        // Confirm capability and the saved CAS base before reserving the first send.
+        const base = await repository.readPrivate(scope);
+        if (base.revision > mutation.expectedRevision) {
+          await store.markConflict(scope, mutation.operationId, "STAGED");
+          return store.read(scope);
+        }
+        if (base.revision !== mutation.expectedRevision ||
+            !(await store.markDispatch(scope, mutation.operationId)))
+          return store.read(scope);
+        try {
+          await repository.savePrivate(scope, mutation);
+        } catch (error) {
+          if (error instanceof ApiClientError && error.status === 409)
+            await store.markConflict(scope, mutation.operationId, "DISPATCHED");
+          return store.read(scope);
+        }
+      }
+      const accepted = await repository.readPrivate(scope);
+      return await store.confirmReadback(scope, mutation.operationId, accepted);
+    } catch {
+      return store.read(scope);
+    }
+  };
+  return {
+    ...repository,
+    sync: {
+      refresh,
+      async save(scope: AccountScope, draft: PrivateProfileNameDraft) {
+        await store.stageSave(scope, draft, createUuid());
+        return refresh(scope);
+      },
     },
   };
 }

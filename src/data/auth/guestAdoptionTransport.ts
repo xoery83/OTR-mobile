@@ -140,7 +140,11 @@ export function createGuestAdoptionTransport(
     const work = (async () => {
       const updated = await refresh(session);
       await assertGuest();
-      await verification.store(binding, updated, session.refreshToken ?? undefined);
+      await verification.store(binding, {
+        ...updated,
+        ...(session.signInMethod ? { signInMethod: session.signInMethod } : {}),
+        ...(session.verifiedEmailOtpAddress ? { verifiedEmailOtpAddress: session.verifiedEmailOtpAddress } : {}),
+      }, session.refreshToken ?? undefined);
       return (await stored()).accessToken;
     })();
     pending.set(key, work);

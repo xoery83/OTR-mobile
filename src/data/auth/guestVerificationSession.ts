@@ -28,6 +28,8 @@ const recordSchema = bindingSchema.extend({
     .nullable(),
 });
 const sessionSchema = z.strictObject({
+  signInMethod: z.enum(["apple", "google", "email"]).optional(),
+  verifiedEmailOtpAddress: z.email().optional(),
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
   expiresAt: z.iso.datetime({ offset: true }),

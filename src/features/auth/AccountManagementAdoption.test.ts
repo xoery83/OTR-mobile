@@ -70,6 +70,7 @@ vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation, subscribeAccountGeneration: () => () => {},
 }));
+vi.mock("@/features/auth/AccountLoginMethods", () => ({ AccountLoginMethods: "AccountLoginMethods" }));
 vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: state.listAccounts }));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({
   activateSession: state.activateSession, switchAccount: state.switchAccount,

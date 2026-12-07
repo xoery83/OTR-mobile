@@ -24,6 +24,8 @@ import {
 } from "./accountProfileBootstrap";
 import { accountProfileBootstrapPath } from "@/data/api/accountProfileContracts";
 import { createSelfTripNicknameHttpHandler, isSelfTripNicknamePath, type SelfTripNicknamePort } from "./selfTripNicknameHttp";
+import { accountContactEmailPath } from "@/domain/auth/accountContactEmail";
+import { accountContactEmailBoundary, isAccountContactEmailPath, type ContactEmailPort } from "./accountContactEmailHttp";
 import { privateAccountProfilePath } from "@/data/api/privateAccountProfileContracts";
 import {
   isPrivateAccountProfilePath,
@@ -746,6 +748,7 @@ export type BackendDependencies = {
   captureMaterialCustody?: CaptureMaterialCustody;
   accountProfileBootstrapPort?: AccountProfileBootstrapPort;
   privateAccountProfilePort?: PrivateAccountProfilePort;
+  accountContactEmailPort?: ContactEmailPort;
   selfTripNicknamePort?: SelfTripNicknamePort;
   tripCreatePort?: TripCreatePort;
   tripMetadataPort?: TripMetadataPort;
@@ -2665,6 +2668,7 @@ export function createDevBackendHandler({
   captureMaterialCustody,
   accountProfileBootstrapPort,
   privateAccountProfilePort,
+  accountContactEmailPort,
   selfTripNicknamePort,
   tripCreatePort,
   tripMetadataPort,
@@ -2815,6 +2819,10 @@ export function createDevBackendHandler({
       } else if (selfTripNicknameHttp && isSelfTripNicknamePath(url.pathname)) {
         route = "/v1/trips/:tripId/persons/:personId/self-nickname/:resource";
         response = (await selfTripNicknameHttp(request))!;
+      } else if (isAccountContactEmailPath(url.pathname)) {
+        route = accountContactEmailPath;
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await accountContactEmailBoundary(request, actor, accountContactEmailPort);
       } else if (isPrivateAccountProfilePath(url.pathname)) {
         route = privateAccountProfilePath;
         const actor = await authenticateNormalAccount(request, gateway);

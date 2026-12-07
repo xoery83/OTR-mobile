@@ -116,7 +116,10 @@ async function refreshOwnedSession(
         )
           throw authContextChanged();
         assertTokenGeneration(context);
-        await dependencies.writeSession(refreshed);
+        await dependencies.writeSession({
+          ...refreshed,
+          ...(session.signInMethod ? { signInMethod: session.signInMethod } : {}),
+        });
       }),
     identity,
   );

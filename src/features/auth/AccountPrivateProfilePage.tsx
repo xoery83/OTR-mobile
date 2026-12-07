@@ -11,13 +11,15 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
+import { AccountContactEmailSection } from "./AccountContactEmailSection";
 import { AccountPrivateProfileScreen } from "./AccountPrivateProfileScreen";
 
 type Editor = Awaited<ReturnType<typeof getDefaultAccountPrivateProfileEditor>>;
 
 export function AccountPrivateProfilePage({
   onSaved,
-}: { onSaved(): void }) {
+  enableProfileSync = false,
+}: { onSaved(): void; enableProfileSync?: boolean }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const generation = useSyncExternalStore(
@@ -37,7 +39,7 @@ export function AccountPrivateProfilePage({
     lane.current = current;
     const valid = () =>
       current.active && lane.current === current && getAccountGeneration() === generation;
-    void getDefaultAccountPrivateProfileEditor()
+    void getDefaultAccountPrivateProfileEditor(enableProfileSync)
       .then((editor) => {
         if (!valid()) return;
         if (editor.scope.generation !== generation)
@@ -50,7 +52,7 @@ export function AccountPrivateProfilePage({
     return () => {
       current.active = false;
     };
-  }, [generation, retry]);
+  }, [generation, retry, enableProfileSync]);
 
   const closeLane = () => {
     const current = lane.current;
@@ -65,7 +67,17 @@ export function AccountPrivateProfilePage({
   };
   const visible = view?.generation === generation ? view : null;
   if (visible?.editor)
-    return <AccountPrivateProfileScreen {...visible.editor} onSaved={onSaved} />;
+    return (
+      <AccountPrivateProfileScreen
+        {...visible.editor}
+        onSaved={onSaved}
+        contactEmail={"registeredAccount" in visible.editor && visible.editor.registeredAccount
+          ? <AccountContactEmailSection
+            key={`${visible.editor.scope.accountId}:${generation}`}
+            scope={visible.editor.scope} />
+          : undefined}
+      />
+    );
   return (
     <ScrollView
       style={styles.screen}

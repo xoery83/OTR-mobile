@@ -274,6 +274,20 @@ ordinary Stack titles and the main line of a two-line Journey header. Subtitles
 use secondary text. Accent green identifies interactive controls, selected
 states, links/CTAs, and deliberate semantic emphasis; it is not a title color.
 
+## Account settings and login methods
+
+Settings identifies the active Account before opening Profile, Manage account,
+or preferences. Manage account reads linked providers from the authenticated
+Account's Auth identity list. It identifies the current method where the
+existing session carries the successful exchange's method. OAuth linking uses
+the existing authenticated explicit link operation and verifies the original
+Account, new identity, and retained methods before installing the returned
+session. Sign-in and Guest Adoption continue through their existing entry points.
+
+Contact Email has its own verification purpose and private Account ownership.
+Existing device Profile drafts retain their current contract while AUTH-C03
+cloud composition and deployment are qualified.
+
 ## Account Switching
 
 Account switching is a future Production capability, not a Dev-only role

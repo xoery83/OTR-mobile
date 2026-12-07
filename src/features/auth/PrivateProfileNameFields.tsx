@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pressable, StyleSheet, Switch, View, useWindowDimensions } from "react-native";
 import {
   getAccountGeneration,
@@ -24,12 +24,14 @@ export type { PrivateProfileNameDraft } from "@/domain/auth/privateAccountProfil
 export function PrivateProfileNameFields({
   scope,
   draft,
+  contactEmail,
   disabled = false,
   onChange,
   onPendingAliasChange,
 }: {
   scope: AccountScope;
   draft: PrivateProfileNameDraft;
+  contactEmail?: ReactNode;
   disabled?: boolean;
   onChange(draft: PrivateProfileNameDraft): void;
   onPendingAliasChange?(value: PendingProfileAlias | null): void;
@@ -108,6 +110,7 @@ export function PrivateProfileNameFields({
   return (
     <View style={styles.fields}>
       <UiSection>{input("displayName")}</UiSection>
+      {contactEmail}
       <UiSection>
         <View style={inlineCaption ? styles.captionRow : styles.stackedCaption}>
           <UiText accessibilityRole="header" style={[styles.heading, inlineCaption && styles.half]}>

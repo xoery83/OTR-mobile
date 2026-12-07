@@ -89,6 +89,9 @@ export function createTripMetadataPgConnection(input: CorePgConfig) {
     },
   });
 }
+export function createAccountContactEmailPgConnection(input: CorePgConfig) {
+  return createOwningPgConnection(input, "otr_account_contact_email_gateway");
+}
 export function createMcpOperationApprovalPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_operation_approval_gateway");
 }
@@ -118,6 +121,7 @@ export function createModelTaskPgConnection(input: CorePgConfig): CorePgConnecti
 function createOwningPgConnection(
   input: CorePgConfig,
   principal:
+    | "otr_account_contact_email_gateway"
     | "otr_trip_core_v2_gateway"
     | "otr_trip_person_command_gateway"
     | "otr_trip_source_command_gateway"

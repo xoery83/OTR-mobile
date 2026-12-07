@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import type { LocalSession } from "@/domain/auth/localSession";
+import type { AccountSignInMethod, LocalSession } from "@/domain/auth/localSession";
+import type { SignInHistoryContext } from "@/data/auth/authSessionRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { createDevProvisionalSignIn } from "@/data/auth/devProvisionalSignIn";
 import {
@@ -31,6 +32,7 @@ export function EmailOtpSignIn({
   onBusyChange,
   onCancel,
   hosted = false,
+  historyContext = "ordinary",
   isExitPending,
   exitPending = false,
   isCurrent,
@@ -39,6 +41,7 @@ export function EmailOtpSignIn({
   onBusyChange(busy: boolean): void;
   onCancel(): void;
   hosted?: boolean;
+  historyContext?: SignInHistoryContext;
   isExitPending?(): boolean;
   exitPending?: boolean;
   isCurrent?(): boolean;
@@ -52,6 +55,9 @@ export function EmailOtpSignIn({
   const pending = useRef(false);
   const request = useRef<AbortController | null>(null);
   const [email, setEmail] = useState("");
+  const emailEdited = useRef(false);
+  const appliedPrefill = useRef(false);
+  const [lastUsed, setLastUsed] = useState<AccountSignInMethod | null>(null);
   const [emailFocused, setEmailFocused] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [closingOtp, setClosingOtp] = useState(false);
@@ -75,13 +81,25 @@ export function EmailOtpSignIn({
   useFocusEffect(
     useCallback(() => {
       alive.current = true;
+      let focused = true;
+      void import("@/data/auth/authRepository").then(({ readSignInHistory }) =>
+        readSignInHistory(historyContext),
+      ).then((history) => {
+        if (!focused || getAccountGeneration() !== generation) return;
+        setLastUsed(history?.method ?? null);
+        if (!appliedPrefill.current && !emailEdited.current && history?.email) {
+          appliedPrefill.current = true;
+          setEmail(history.email);
+        }
+      }).catch(() => {});
       return () => {
+        focused = false;
         alive.current = false;
         request.current?.abort();
         flow.cancel();
         onBusyChange(false);
       };
-    }, [flow, onBusyChange]),
+    }, [flow, generation, historyContext, onBusyChange]),
   );
 
   async function submit(
@@ -213,6 +231,27 @@ export function EmailOtpSignIn({
     setCode("");
     setErrorKey(null);
   };
+  const updateEmail = (value: string) => {
+    emailEdited.current = true;
+    setEmail(value);
+  };
+  const badge = (method: AccountSignInMethod) => !challenge && lastUsed === method ? (
+    <View pointerEvents="none" style={styles.badge} testID={`login-last-used-${method}`}>
+      <UiText style={styles.badgeLabel}>{t("auth.lastUsed")}</UiText>
+    </View>
+  ) : null;
+  const clearEmail = (disabled: boolean) => email ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("auth.clearEmail")}
+      disabled={disabled}
+      hitSlop={4}
+      style={styles.clear}
+      onPress={() => updateEmail("")}
+    >
+      <AppIcon name="xmark.circle.fill" color={colors.textSecondary} size={18} />
+    </Pressable>
+  ) : null;
   const codeFields = challenge ? (
     <>
       <UiText style={styles.body}>{t("auth.codeSent", { email: challenge })}</UiText>
@@ -279,8 +318,11 @@ export function EmailOtpSignIn({
         <View style={styles.content}>
           <View style={styles.form}>
             {!challenge ? errorMessage : null}
-            <GoogleSignInPill minHeight={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
-            <AppleSignInButton pill height={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "apple")} />
+            <View>
+              <GoogleSignInPill minHeight={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
+              {badge("google")}
+            </View>
+            <AppleSignInButton pill height={loginRowHeight} disabled={unavailable} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
             <View style={styles.emailField}>
               <UiTextInput
                 accessibilityLabel={t("account.email")}
@@ -296,11 +338,12 @@ export function EmailOtpSignIn({
                 editable={!unavailable}
                 value={email}
                 style={styles.emailInput}
-                onChangeText={setEmail}
+                onChangeText={updateEmail}
                 onFocus={() => setEmailFocused(true)}
                 onBlur={() => setEmailFocused(false)}
                 onSubmitEditing={() => void submit(false)}
               />
+              {clearEmail(unavailable)}
               {showSubmit ? (
                 <Pressable
                   accessibilityRole="button"
@@ -313,6 +356,7 @@ export function EmailOtpSignIn({
                   <AppIcon name="arrow.right" color={canSend ? colors.surface : colors.textSecondary} />
                 </Pressable>
               ) : null}
+              {badge("email")}
             </View>
           </View>
         </View>
@@ -325,25 +369,30 @@ export function EmailOtpSignIn({
       {errorMessage}
       {!challenge ? (
         <>
-          <AppleSignInButton disabled={busy} onPress={() => void submit(true, "apple")} />
-          <GoogleSignInButton
-            disabled={busy}
-            onPress={() => void submit(true, "google")}
-          />
+          <AppleSignInButton disabled={busy} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
+          <View>
+            <GoogleSignInButton disabled={busy} onPress={() => void submit(true, "google")} />
+            {badge("google")}
+          </View>
         </>
       ) : null}
       {challenge ? codeFields : (
         <>
-          <UiTextInput
-            accessibilityLabel={t("account.email")}
-            placeholder={t("account.email")}
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            editable={!busy}
-            value={email}
-            onChangeText={setEmail}
-          />
+          <View style={styles.inlineEmailField}>
+            <UiTextInput
+              accessibilityLabel={t("account.email")}
+              placeholder={t("account.email")}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              editable={!busy}
+              value={email}
+              onChangeText={updateEmail}
+              style={styles.inlineEmailInput}
+            />
+            {clearEmail(busy)}
+            {badge("email")}
+          </View>
           <UiButton
             label={busy ? t("account.signingIn") : t("auth.sendCode")}
             disabled={busy || !email.trim()}
@@ -377,6 +426,15 @@ const createStyles = (colors: UiColors) =>
       flex: 1, minWidth: 0, minHeight: loginRowHeight,
       paddingHorizontal: visual.space.page, backgroundColor: colors.transparent,
     },
+    inlineEmailField: { flexDirection: "row", alignItems: "center" },
+    inlineEmailInput: { flex: 1, minWidth: 0 },
+    clear: { minWidth: 36, minHeight: sendTargetSize, alignItems: "center", justifyContent: "center" },
+    badge: {
+      position: "absolute", top: -8, right: visual.space.row, zIndex: 1,
+      borderWidth: 2, borderColor: colors.surface, borderRadius: 8,
+      paddingHorizontal: visual.space.heading, paddingVertical: 2, backgroundColor: colors.accentSurface,
+    },
+    badgeLabel: { ...visual.type.feedTag, fontWeight: "500", color: colors.accent },
     send: {
       minWidth: sendTargetSize, minHeight: sendTargetSize, alignItems: "center", justifyContent: "center",
       borderRadius: visual.radius.pill, backgroundColor: colors.textPrimary,

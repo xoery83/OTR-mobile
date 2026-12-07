@@ -50,16 +50,14 @@ beforeEach(() => {
   state.exchange.mockResolvedValue({ ...current, refreshToken: "linked-refresh" });
   state.signIn.mockResolvedValue(undefined);
 });
-it("installs the linked same-Account Session only after its Account fence passes", async () => {
+it("keeps the active Session after linking to the same Account", async () => {
   await linkAppleToCurrentAccount(new AbortController().signal);
   expect(state.exchange).toHaveBeenCalledWith(
     expect.objectContaining({ provider: "apple" }),
     current,
     expect.anything(),
   );
-  expect(state.write).toHaveBeenCalledWith(
-    expect.objectContaining({ refreshToken: "linked-refresh" }),
-  );
+  expect(state.write).not.toHaveBeenCalled();
 });
 it("rejects an Account switch during the Apple prompt before linking", async () => {
   state.signIn.mockImplementationOnce(async () => {
