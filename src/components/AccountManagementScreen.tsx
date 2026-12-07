@@ -333,7 +333,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
       style={styles.flex}
     >
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, manageMethods && styles.manageContent]}
         keyboardShouldPersistTaps="handled"
         ref={scrollRef}
       >
@@ -570,7 +570,8 @@ function AccountRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  const name = displayName ?? accountPresentationName(account) ?? t("common.currentAccount");
+  const presentationName = displayName || accountPresentationName(account);
+  const name = presentationName ?? t("common.currentAccount");
   return (
     <View style={styles.accountRow}>
       <Pressable
@@ -585,9 +586,9 @@ function AccountRow({
         onPress={onPress}
         style={styles.accountMain}
       >
-        {active && name.trim() ? (
+        {active && presentationName ? (
           <Text style={styles.accountInitial} accessible={false}>
-            {Array.from(name.trim())[0]?.toLocaleUpperCase()}
+            {Array.from(presentationName.trim())[0]?.toLocaleUpperCase()}
           </Text>
         ) : <AppIcon color={colors.textSecondary} name="person.crop.circle" size={24} />}
         <View style={styles.accountCopy}>
@@ -679,6 +680,7 @@ const createStyles = (colors: UiColors) =>
       justifyContent: "center",
     },
     content: { gap: 22, padding: 20, paddingBottom: 40 },
+    manageContent: { width: "100%", maxWidth: 640, alignSelf: "center" },
     title: { color: colors.textPrimary, fontSize: 28, fontWeight: "800" },
     sectionWrap: { gap: 8 },
     sectionTitle: { color: colors.textSecondary, fontSize: 14, fontWeight: "700" },
