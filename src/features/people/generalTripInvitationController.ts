@@ -301,3 +301,23 @@ export function createGeneralTripInvitationController(context: AccountRequestCon
     },
   };
 }
+
+export async function copyGeneralTripInvitation(
+  invitation: ReturnType<typeof createGeneralTripInvitationController>,
+  isCurrent: () => boolean,
+  write: (url: string) => void,
+) {
+  if (!isCurrent()) return false;
+  await invitation.load();
+  if (!isCurrent()) return false;
+  let copied = false;
+  const present: PresentLink = async (url, expiresAt) => {
+    if (!isCurrent() || (expiresAt !== null && Date.parse(expiresAt) <= Date.now())) return;
+    write(url);
+    copied = true;
+  };
+  const { phase } = invitation.getSnapshot();
+  if (phase === "READY") await invitation.share(isCurrent, present);
+  else if (phase === "EMPTY") await invitation.issueAndShare(isCurrent, present);
+  return copied;
+}

@@ -11,7 +11,7 @@ const modulePath = process.env.OTR_R03_PGLITE_MODULE;
 const parentPath = process.env.OTR_R03_MEMBER_SQL;
 const file = (path: string) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
 
-it.skipIf(!modulePath || !parentPath)("reads current sender state and preserves the exact Owner-only cancellation", async () => {
+it.skipIf(!modulePath || !parentPath)("filters eligible recipients and preserves the exact Owner-only cancellation", async () => {
   const f = await createClaimMembershipPgFixture(modulePath!, parentPath!);
   const { db, admin, owner, founder, traveler, trip, elsewhere, connection } = f;
   const [person, firstRecipient, secondRecipient, sameName, unrelatedTrip] = Array.from({ length: 5 }, randomUUID);
@@ -120,6 +120,11 @@ it.skipIf(!modulePath || !parentPath)("reads current sender state and preserves 
     expect(await outgoing.outgoing!({ accountId: traveler, tripId: trip })).toBeNull();
     await admin();
     expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.trip_member_claim_receipts")).rows[0].count).toBe(4);
+    await db.query("INSERT INTO public.journey_removed_users(trip_id,user_id) VALUES ($1,$2)", [elsewhere, firstRecipient]);
+    const afterRelationshipRemoval = await outgoing.recipients({ accountId: owner, tripId: trip });
+    expect(afterRelationshipRemoval?.recipients.map(({ accountId }) => accountId)).toEqual(
+      [f.other, secondRecipient].sort(),
+    );
   } finally {
     await db.close();
   }
