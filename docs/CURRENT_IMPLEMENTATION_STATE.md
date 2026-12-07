@@ -1,3 +1,12 @@
+## Invitation browser handoff · 7 December 2026 NZDT
+
+- The same-origin DEV landing offers separate Copy invitation link and Open
+  Trip.XO actions. Its native URL carries no invitation material. The paste
+  route preserves any existing pending invitation, and the separate brand
+  landing retains its cross-origin Universal Link.
+- Regression coverage includes iOS Chrome and WeChat browser branches,
+  denied clipboard access, and navigation without invitation capture.
+
 ## OD01 Delete Trip · 7 December 2026 NZDT
 
 - QA962 from candidate 43f5918b is installed on the Guest simulator and the

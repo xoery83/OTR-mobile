@@ -17,6 +17,11 @@ export function invitationPageScript(
   const status = byId("status");
   const accept = byId("accept");
   const fallback = byId("fallback");
+  const handoff = byId("handoff");
+  // Same-origin web navigation can stay in the browser. Only open the
+  // credential-free native paste route from a user gesture.
+  const openPasteRoute = location.origin === appOrigin;
+  if (openPasteRoute) accept.dataset.copy = "openApp";
   const card = byId("preview");
   let language = document.documentElement.lang;
   let summary;
@@ -70,6 +75,7 @@ export function invitationPageScript(
       (state === "expired" || state === "unavailable" ? " " + words.help : "");
     status.hidden = !status.textContent;
     accept.hidden = !usable;
+    handoff.hidden = !usable || !openPasteRoute;
     fallback.hidden = !usable;
     byId("install").hidden = !usable;
     card.hidden = !showCard;
@@ -133,8 +139,7 @@ export function invitationPageScript(
     copyState = undefined;
     try { existing = links(); } catch { existing = null; }
     if (!existing) { state = "unavailable"; paint(); return; }
-    // Existing installed builds accept the original link as well.
-    accept.href = existing.original;
+    accept.href = openPasteRoute ? "otrmobile://" + appPath : existing.original;
     state = "loading";
     paint();
     const read = new AbortController();
