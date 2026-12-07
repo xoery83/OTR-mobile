@@ -49,6 +49,8 @@ export default function PendingClaimRoute() {
   const rawGeneralRequestId = params.generalRequestId;
   const requestId = generalRequestId.success ? generalRequestId.data : null;
   const invalidGeneralRequest = rawGeneralRequestId !== undefined && !requestId;
+  const directed = Boolean(tripId && inviteId && !requestId && !invalidGeneralRequest);
+  const active = !directed || focused;
   const key = JSON.stringify([tripId, inviteId, generation, requestId, invalidGeneralRequest]);
   const [entry, setEntry] = useState<{
     key: string; controller: Controller; account?: { name: string; email: string | null };
@@ -58,7 +60,10 @@ export default function PendingClaimRoute() {
   const [failure, setFailure] = useState<{ key: string; signIn: boolean } | null>(null);
   const styles = useThemedStyles(createStyles);
   useEffect(() => {
-    if (!tripId || !inviteId || invalidGeneralRequest) return;
+    if (!active || !tripId || !inviteId || invalidGeneralRequest) return;
+    // The Account sheet restores focus after it has adopted the new session.
+    setEntry(null);
+    setFailure(null);
     let alive = true;
     let controller: Controller | undefined;
     void (async () => {
@@ -113,8 +118,7 @@ export default function PendingClaimRoute() {
       alive = false;
       controller?.dispose();
     };
-  }, [tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
-  const directed = Boolean(tripId && inviteId && !requestId && !invalidGeneralRequest);
+  }, [active, tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
   const openAccount = (signIn: boolean) => {
     if (!directed || !tripId || !inviteId || !navigation.isFocused() || generation !== getAccountGeneration()) return;
     router.push({ pathname: "/account", params: {
