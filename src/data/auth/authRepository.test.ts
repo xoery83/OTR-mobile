@@ -64,6 +64,9 @@ describe("auth repository", () => {
       email: "typed@example.test",
     });
     expect(await writer.readSignInHistory("add-account")).toEqual({ method: "email", email: undefined });
+    await writer.recordSuccessfulSignIn({ ...a, verifiedEmailOtpAddress: undefined }, getAccountGeneration());
+    expect(await writer.readSignInHistory("ordinary")).toEqual({ method: "email", email: undefined });
+    await writer.recordSuccessfulSignIn(a, getAccountGeneration());
     await writer.writeLocalSession(b);
     await writer.recordSuccessfulSignIn(b, getAccountGeneration());
     expect(await writer.readSignInHistory("ordinary")).toEqual({ method: "google", email: undefined });

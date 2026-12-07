@@ -284,7 +284,9 @@ export function createAuthRepository(
         if (generation !== getAccountGeneration() || !(await hasCommittedAccount(accountId))) return;
         const index = await readIndex();
         const history = signInHistory(index);
-        const email = parsed.data.email ?? history.find((entry) => entry.accountId === accountId)?.email;
+        const email = parsed.data.method === "email"
+          ? parsed.data.email
+          : history.find((entry) => entry.accountId === accountId)?.email;
         await writeIndex({
           ...index,
           signInHistory: [
