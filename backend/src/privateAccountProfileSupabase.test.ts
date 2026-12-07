@@ -49,9 +49,9 @@ function fixture(mode = "existing") {
       return Response.json(mode === "disabled subject" ? null : mode === "foreign subject" ? randomUUID() : accountId);
     if (url.pathname === "/rest/v1/rpc/account_private_profile_save") {
       if (mode === "redirect rejected") throw TypeError("fixture redirect rejected");
-      if (mode === "conflict")
+      if (mode === "conflict" || mode === "legacy conflict")
         return Response.json(
-          { code: "40001", message: "private SQL detail" },
+          { code: mode === "conflict" ? "PT409" : "40001", message: "private SQL detail" },
           { status: 409 },
         );
       if (mode === "denied")
@@ -189,6 +189,7 @@ it.each(["foreign profile", "malformed profile", "foreign mutation", "foreign re
 
 it.each([
   ["conflict", 409],
+  ["legacy conflict", 409],
   ["denied", 403],
   ["unavailable", 503],
 ] as const)(

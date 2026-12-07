@@ -114,7 +114,7 @@ BEGIN
   WHERE account_id=actor FOR UPDATE;
  IF NOT FOUND THEN old_revision:=0;fields:='{}'::jsonb;END IF;
  IF old_revision<>p_expected_revision THEN
-  RAISE EXCEPTION 'PROFILE_CONFLICT' USING ERRCODE='40001';
+  RAISE EXCEPTION 'PROFILE_CONFLICT' USING ERRCODE='PT409';
  END IF;
  instant:=clock_timestamp();fields:=fields||p_changes;
  INSERT INTO public.account_private_profiles(account_id,revision,fields_json,updated_at)
