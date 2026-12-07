@@ -8,6 +8,7 @@ import { migrations } from "../db/migrations";
 import { serializeDatabaseTransactions } from "../db/databaseConnection";
 import { createTripCoreV2Repository } from "./tripCoreV2Repository";
 import { createTripRepository } from "./tripRepository";
+import { createTripDiscoveryRepository } from "./tripDiscoveryRepository";
 import { createManualPlanRepository } from "./manualPlanRepository";
 import {
   createGuestTripSearchRepository,
@@ -22,7 +23,7 @@ import { coreLifecycleGraphHash } from "@/domain/trip/tripCoreV2Lifecycle";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { buildCoreActorCollection } from "../../../backend/src/tripCoreV2Collection";
 import { createTripLocalManualReader } from "./tripLocalManualReadRepository";
-import { advanceAccountGeneration } from "../auth/accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "../auth/accountGeneration";
 vi.mock("../auth/authRepository", () => ({
   readCommittedLocalPrincipal: vi.fn(),
   requireActiveUserId: vi.fn(),
@@ -177,13 +178,13 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
       );
     let revision = 0;
     const epoch = randomUUID();
-    const install = async () => {
+    const install = async (version = ++revision) => {
       const bundle = await buildCoreActorCollection(
           graph,
           actor,
           {
             epoch,
-            revision: ++revision,
+            revision: version,
             accessRevision: 1,
             generatedAt: "2027-01-01T00:00:00Z",
           },
@@ -211,9 +212,36 @@ it("normal SQLite search is incremental across whole Trip, formal certificates/c
       }
       return { ...page, results };
     };
+    let discoveredAt = "2027-01-01T00:00:00Z";
+    const discovery = createTripDiscoveryRepository(database, async () => active, () => discoveredAt);
+    const summary = {
+      id: randomUUID(), name: "Catalog Trip", destination: null,
+      startDate: null, endDate: null, createdAt: null,
+    };
+    const discoveryScope = { accountId, generation: getAccountGeneration() };
+    await discovery.replaceSnapshot(discoveryScope, [summary]);
+    const catalogInput = { query: "Catalog", tripId: null, category: "TRIPS" as const };
+    const catalogPage = await reader.page(catalogInput);
+    expect(catalogPage.results.map(({ id }) => id)).toEqual([summary.id]);
+    discoveredAt = "2027-01-02T00:00:00Z";
+    await discovery.replaceSnapshot(discoveryScope, [summary]);
+    expect(await reader.validate(catalogPage.proofs, catalogPage)).toBe(true);
+    await discovery.replaceSnapshot(discoveryScope, [{ ...summary, name: "Renamed Trip" }]);
+    expect(await reader.validate(catalogPage.proofs, catalogPage)).toBe(false);
+    const emptyCatalog = await reader.page(catalogInput);
+    expect(emptyCatalog.results).toEqual([]);
+    await discovery.replaceSnapshot(discoveryScope, [summary]);
+    expect(await reader.validate(emptyCatalog.proofs, emptyCatalog)).toBe(false);
+    expect((await reader.page(catalogInput)).results.map(({ id }) => id)).toEqual([summary.id]);
+
     const first = await reader.page(input);
     expect(first.results).toHaveLength(100);
     expect(first.cursor).not.toBeNull();
+    const inFlight = await core.beginRefresh(await core.captureContext(tripId), 1);
+    expect(inFlight.refreshGeneration).toBeGreaterThan(1);
+    expect(await reader.validate(first.proofs, first)).toBe(true);
+    await install(revision);
+    expect(await reader.validate(first.proofs, first)).toBe(true);
     const second = await reader.page(input, first.cursor);
     expect(second.results).toHaveLength(6);
     expect(second.cursor).toBeNull();
