@@ -282,11 +282,11 @@ Account's Auth identity list. It identifies the current method where the
 existing session carries the successful exchange's method. OAuth linking uses
 the existing authenticated explicit link operation and verifies the original
 Account, new identity, and retained methods before installing the returned
-session. An Account may disconnect a linked Apple or Google identity after
-confirming the action, while retaining an independently usable sign-in method.
-If the provider is the current sign-in, sign in with a different connected
-method first. This does not change the Account, trips, or memberships. Sign-in
-and Guest Adoption continue through their existing entry points.
+session. Beta prioritizes connecting and re-entering the same Account through
+Apple, Google and Email OTP. The current session's proven sign-in method is
+displayed separately when Auth has no corresponding Identity. Disconnect is a
+separate release, subject to hosted Auth enforcing the last usable method.
+Sign-in and Guest Adoption continue through their existing entry points.
 
 Contact Email has its own verification purpose and private Account ownership.
 Existing device Profile drafts retain their current contract while AUTH-C03

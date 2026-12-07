@@ -55,19 +55,13 @@
   update the existing Nelson Auth cases.
 - QA976 confirmed Email Last used after sign-out and cold start, exact Email OTP
   relogin and blank Add-account Email. The Email hint anchors inside the text
-  field before the clear/send controls. Login-method actions use compact tags
-  with teal Connect and destructive Disconnect.
-- Manage Account includes safe disconnection of linked identities with a verified
-  fallback, same-Account independent readback and preserved Trip/Membership.
-  Qualify alternate Apple identity authorization and disconnection separately
-  from account merging or a change of device-wide Apple Account.
-- Owner approved persistent Manual Linking for Sydney Shared DEV and future
-  Beta. Shared DEV activation is pending the hosted Auth concurrency protection
-  for the last usable method. Auth v2.199.0 checks identity count before its
-  unlink transaction. The ordinary public Auth route is part of qualification.
-  Email disconnect also requires an owning Auth contract for canonical-address
-  OTP, which can currently sign into an OAuth-only Account without an Email
-  Identity. Include both checks in the existing Nelson login-method cases.
+  field before the clear/send controls. Manage Account uses compact Connect tags
+  and distinguishes linked Identities from the method used for the current session.
+- Beta ships hosted native Connect independently of Disconnect. Leave the hosted
+  project's shared browser-linking and unlinking setting off. The isolated GoTrue
+  concurrency patch is a diagnostic candidate for Supabase, with no App or hosted
+  deployment path. Defer Disconnect pending provider support for the public route
+  and an explicit Email OTP stop contract. Retain those Nelson cases as deferred.
 - QA978 now includes Connect Email behind its DEV build flag. The paired
   Auth v2.199.0 local SMTP test verified same-email re-login, occupied address
   rejection and two-address confirmation with the original Account. The

@@ -68,7 +68,6 @@ export const clearLocalSession = authRepository.clearLocalSession;
 export const listLocalAccounts = authRepository.listAccounts;
 export const readSignInHistory = authRepository.readSignInHistory;
 export const recordSuccessfulSignIn = authRepository.recordSuccessfulSignIn;
-export const clearDisconnectedSignInHistory = authRepository.clearDisconnectedSignInHistory;
 export const selectLocalAccount = authRepository.selectAccount;
 export function removeLocalAccount(userId: string) {
   return withAccountApplyGate(() => authRepository.removeAccount(userId));

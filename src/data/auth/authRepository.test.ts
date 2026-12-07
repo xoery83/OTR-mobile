@@ -80,11 +80,6 @@ describe("auth repository", () => {
       method: "email", email: "typed@example.test",
     });
     expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toEqual({ method: "google", email: undefined });
-    await restarted.clearDisconnectedSignInHistory(accountB.userId, "apple");
-    expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toMatchObject({ method: "google" });
-    await restarted.clearDisconnectedSignInHistory(accountB.userId, "google");
-    expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toBeNull();
-    expect(await restarted.readSignInHistory("ordinary")).toMatchObject({ method: "email" });
     await restarted.removeAccount(accountB.userId);
     expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toBeNull();
     expect(await restarted.readSignInHistory("ordinary")).toMatchObject({ method: "email" });

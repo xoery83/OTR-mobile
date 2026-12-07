@@ -23,14 +23,14 @@ the safe `development` environment name.
 
 ## Hosted Auth configuration baseline
 
-Sydney Shared DEV and future Beta require persistent Manual Linking once the
-hosted Auth service enforces the last usable method in its public unlink route.
-Use the protected Auth release to update only `security_manual_linking_enabled`
-on the approved project. Verify the project and the resulting boolean through
-the Management API without recording the full Auth configuration. Recheck the
-boolean and the ordinary Account Auth smoke results after routine deployment
-and service restart. The app deployment uses no Auth management credential and
-does not reset hosted Auth configuration. Beta uses its own protected release.
+Keep `security_manual_linking_enabled=false` for the current Sydney Shared DEV
+and Beta Connect release. The single hosted switch enables both browser linking
+and Identity DELETE. Smoke-test Apple and Google native ID-token linking and
+Email verification with ordinary Accounts. A future Disconnect release requires
+Supabase-supported server protection of the last usable method at the native
+Auth endpoint and Owner approval before a protected configuration change. Verify
+only the setting value in release output. App deployment uses no Auth management
+credential and does not reset hosted Auth configuration.
 
 ## Phase 0 Audit
 

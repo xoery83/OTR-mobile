@@ -36,8 +36,7 @@ export class SupabaseDevAuthError extends Error {
   constructor(
     message: string,
     public readonly kind:
-      | "network" | "temporary" | "invalid_session" | "invalid_code" | "rate_limited"
-      | "manual_linking_disabled" | "last_identity_required",
+      "network" | "temporary" | "invalid_session" | "invalid_code" | "rate_limited",
     public readonly status?: number,
     public readonly invalidSessionReason?: "provider_refresh_rejected",
     public readonly identityConflict = false,
@@ -97,7 +96,7 @@ async function authRequest(
   options: DevAuthOptions,
   refreshing = false,
   accessToken?: string,
-  method: "POST" | "PUT" | "GET" | "DELETE" = "POST",
+  method: "POST" | "PUT" | "GET" = "POST",
 ) {
   const config = configuration(options);
   const controller = new AbortController();
@@ -162,13 +161,6 @@ async function authRequest(
         code === "over_email_send_rate_limit" || code === "over_request_rate_limit");
       const otpRejected = path === "/verify" && [400, 401, 403, 422].includes(response.status)
         && (codes.length === 0 || codes.includes("otp_expired"));
-      let unlinkRefusal: "manual_linking_disabled" | "last_identity_required" | undefined;
-      if (method === "DELETE" && path.startsWith("/user/identities/")) {
-        if (response.status === 404 && codes.includes("manual_linking_disabled"))
-          unlinkRefusal = "manual_linking_disabled";
-        if (response.status === 422 && codes.includes("single_identity_not_deletable"))
-          unlinkRefusal = "last_identity_required";
-      }
       const retryAfter = rateLimited ? response.headers.get("Retry-After") : null;
       const now = Date.now();
       const retry = retryAfter === null ? NaN : /^[0-9]+$/.test(retryAfter)
@@ -176,13 +168,13 @@ async function authRequest(
         : Date.parse(retryAfter);
       throw new SupabaseDevAuthError(
         "Supabase Dev authentication failed.",
-        unlinkRefusal ?? (rateLimited
+        rateLimited
           ? "rate_limited"
           : refreshing && [400, 401, 403].includes(response.status) && rejectedRefresh
             ? "invalid_session"
             : otpRejected
               ? "invalid_code"
-              : "temporary"),
+              : "temporary",
         response.status,
         refreshing &&
           path === "/token?grant_type=refresh_token" &&
@@ -345,10 +337,9 @@ export async function saveSupabaseDevAppleName(
 }
 
 const linkedMethod = z.enum(["apple", "google", "email"]);
-type OAuthLoginMethod = Exclude<AccountSignInMethod, "email">;
 const identityUserSchema = z.object({
   id: z.string(),
-  identities: z.array(z.object({ provider: z.string(), identity_id: z.uuid().optional() })),
+  identities: z.array(z.object({ provider: z.string() })),
 });
 const emailConnectionUserSchema = identityUserSchema.extend({
   email: z.email().nullable().optional(),
@@ -465,53 +456,6 @@ export async function readSupabaseDevLoginMethods(
   options: DevAuthOptions = {},
 ): Promise<AccountSignInMethod[]> {
   return methodsFromIdentities(await readSupabaseDevIdentities(accessToken, accountId, options));
-}
-
-export async function readSupabaseDevDisconnectableMethods(
-  accessToken: string,
-  accountId: string,
-  options: DevAuthOptions = {},
-) {
-  const identities = await readSupabaseDevIdentities(accessToken, accountId, options);
-  const methods = methodsFromIdentities(identities);
-  const disconnectable = (["apple", "google"] as const).filter((provider) => {
-    const matches = identities.filter((identity) => identity.provider === provider);
-    return matches.length === 1 && !!matches[0]?.identity_id && methods.length >= 2;
-  });
-  return { methods, disconnectable };
-}
-
-export async function disconnectSupabaseDevProviderIdentity(
-  provider: OAuthLoginMethod,
-  current: LocalSession,
-  options: DevAuthOptions = {},
-) {
-  const accessToken = current.accessToken;
-  const accountId = current.identity?.userId;
-  const activeMethod = current.signInMethod;
-  if (!accessToken || !accountId || !activeMethod || activeMethod === provider)
-    throw new Error("ACCOUNT_DISCONNECT_REQUIRES_OTHER_SIGN_IN");
-  const before = await readSupabaseDevIdentities(accessToken, accountId, options);
-  const matching = before.filter((identity) => identity.provider === provider);
-  const identityId = matching[0]?.identity_id;
-  if (matching.length !== 1 || !identityId || !methodsFromIdentities(before).includes(activeMethod))
-    throw new Error("ACCOUNT_DISCONNECT_REQUIRES_OTHER_SIGN_IN");
-
-  let refused: SupabaseDevAuthError | undefined;
-  try {
-    await authRequest("/user/identities/" + identityId, null, options, false, accessToken, "DELETE");
-  } catch (error) {
-    // A lost response may follow the committed deletion. Resolve by reading ownership.
-    if (error instanceof SupabaseDevAuthError &&
-        (error.kind === "manual_linking_disabled" || error.kind === "last_identity_required")) refused = error;
-  }
-  const after = await readSupabaseDevIdentities(accessToken, accountId, options);
-  if (refused && after.some((identity) => identity.identity_id === identityId)) throw refused;
-  if (after.some((identity) => identity.provider === provider) ||
-      before.some((identity) => identity !== matching[0] &&
-        !after.some((retained) => retained.provider === identity.provider &&
-          retained.identity_id === identity.identity_id)))
-    throw new Error("ACCOUNT_DISCONNECT_READBACK_REQUIRED");
 }
 
 // Caller must explicitly authorize linking while signed into this exact Account.

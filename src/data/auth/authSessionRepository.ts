@@ -18,7 +18,6 @@ import {
 import {
   identityFromAccessToken,
   type AccountIdentity,
-  type AccountSignInMethod,
   type LocalSession,
 } from "@/domain/auth/localSession";
 
@@ -270,15 +269,6 @@ export function createAuthRepository(
         method: latest.method,
         email: latest.method === "email" && context !== "add-account" ? latest.email : undefined,
       };
-    },
-
-    // Called while the account apply gate is held after Auth verifies disconnection.
-    async clearDisconnectedSignInHistory(accountId: string, method: AccountSignInMethod) {
-      const index = await readIndex();
-      const history = signInHistory(index);
-      const retained = history.filter((entry) => entry.accountId !== accountId || entry.method !== method);
-      if (retained.length !== history.length)
-        await writeIndex({ ...index, signInHistory: retained });
     },
 
     async recordSuccessfulSignIn(session: LocalSession, generation: number) {

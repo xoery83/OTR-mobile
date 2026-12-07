@@ -1,14 +1,22 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createCurrentEmailConnection } from "./accountEmailConnection";
 import { advanceAccountGeneration } from "./accountGeneration";
+import { readCurrentLoginMethods } from "./linkAppleAccount";
 
 const fixture = vi.hoisted(() => ({ activeAccountId: "account-a" }));
 vi.mock("./authRepository", () => ({
   requireAdoptedUserId: async () => fixture.activeAccountId,
+  readAdoptedLocalSession: async () => ({
+    accessToken: "active-test-session",
+    identity: { userId: fixture.activeAccountId },
+    signInMethod: "email",
+  }),
   clearLocalSession: vi.fn(),
   readLocalSession: vi.fn(),
   writeLocalSession: vi.fn(),
 }));
+vi.mock("./appleSignIn", () => ({ createAppleSignInAdapter: vi.fn() }));
+vi.mock("./googleSignIn", () => ({ createGoogleSignInAdapter: vi.fn() }));
 vi.mock("./sessionAccessToken", () => ({
   sessionAccessToken: async () => ({ token: "active-test-session" }),
 }));
@@ -57,4 +65,13 @@ it("does not expose the old Account's response after the sheet closes", async ()
   const sheet = await createCurrentEmailConnection(controller.signal);
   await expect(sheet.read()).rejects.toThrow();
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("reports a verified Email OTP session independently of the linked OAuth identity", async () => {
+  const controller = setup();
+  vi.stubGlobal("fetch", vi.fn(async () => response()));
+  await expect(readCurrentLoginMethods(controller.signal)).resolves.toEqual({
+    methods: ["google"],
+    currentMethod: "email",
+  });
 });

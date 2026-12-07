@@ -19,20 +19,14 @@ an independent read. An identity conflict keeps both Accounts separate. Profile
 contact information has no role in authentication or candidate selection.
 The production authentication policy and historical Account mappings keep their
 current configuration.
-Explicit OAuth disconnection addresses the exact previously verified identity
-on the committed Account. The active sign-in method must be a different known
-method. Retain all other known identities and verify the original Account by
-reading the Auth user again, including after a lost response. The client never
-replays a destructive identity call automatically. Only an obsolete local
-history hint is cleared after confirmed disconnection.
-
-Shared DEV and future Beta require persistent Manual Linking. Hosted Auth uses
-`security_manual_linking_enabled=true`, and routine releases read back that
-setting alongside an ordinary-Account smoke check. The native unbind route
-must serialize removals for one Account and check the remaining usable login
-methods in the same transaction. A successful release preserves the Account ID
-and other valid sessions, and proves that concurrent removals keep a usable
-method. The hosted provider must enforce this at its public Auth boundary.
+Beta uses the hosted service's authenticated native ID-token Connect flow for
+Apple and Google. The two-email confirmation flow uses the existing authenticated
+email-change contract for explicit Email connection, subject to same-Account
+qualification. The project-level `security_manual_linking_enabled` stays off
+while hosted Auth exposes browser linking and Identity DELETE under one switch.
+Disconnect requires hosted Auth to serialize removals for one Account and check
+the remaining usable login methods in the same transaction. A future release
+must prove this through the public Auth endpoint with ordinary Accounts.
 
 The existence of an Email Identity and the ability to sign in using OTP at the
 canonical Auth address are separate facts. Disconnect Email requires preventing
