@@ -82,9 +82,13 @@ jobs:
             src/features/people/PendingClaimSubmissionScreen.test.ts \
             backend/src/tripDiscovery.test.ts backend/src/tripDirectedInviteReadWiring.test.ts
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/dev -p run_native_simulator_qa_test.py
+      # The recovery fixture manages child processes and can contend with the full Auth suite.
+      - name: Guest Capture adoption recovery
+        run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS \
+            --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts \
             --exclude src/data/auth/emptyGuestSessionInstall.test.ts \
             --exclude src/data/auth/guestLocalCover.test.ts \
             --exclude src/data/auth/guestLocalCurrency.test.ts \
