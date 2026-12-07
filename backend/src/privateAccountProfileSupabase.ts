@@ -12,8 +12,9 @@ import {
   type PrivateAccountProfilePort,
 } from "./privateAccountProfile";
 
-function failure(error: { code?: string }): never {
-  if (error.code === "PT409" || error.code === "40001")
+function failure(error: { code?: string; message?: string }): never {
+  if (error.code === "PT409" ||
+      (error.code === "40001" && error.message === "PROFILE_CONFLICT"))
     throw new PrivateAccountProfileError(409, "PROFILE_CONFLICT");
   if (error.code === "23505")
     throw new PrivateAccountProfileError(409, "PROFILE_OPERATION_COLLISION");

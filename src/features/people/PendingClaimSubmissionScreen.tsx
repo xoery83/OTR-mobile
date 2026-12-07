@@ -43,6 +43,7 @@ export function PendingClaimSubmissionScreen({ controller, account, onJoined, on
   );
   const view = { state, controller };
   const notifiedJoin = useRef(false);
+  const notifiedRecorded = useRef<Controller | null>(null);
   const latest = useRef<typeof view | null>(view);
   useLayoutEffect(() => {
     latest.current = view;
@@ -52,13 +53,16 @@ export function PendingClaimSubmissionScreen({ controller, account, onJoined, on
   });
   useEffect(() => {
     if (generation !== controller.context.generation) return;
-    if (state.phase === "RECORDED") refreshTripInvitationsAfterClaim(generation);
+    if (state.phase === "RECORDED" && notifiedRecorded.current !== controller) {
+      notifiedRecorded.current = controller;
+      refreshTripInvitationsAfterClaim(generation);
+    }
     if (state.phase === "JOINED" && onJoined && !notifiedJoin.current) {
       notifiedJoin.current = true;
       refreshTripInvitationsAfterClaim(generation);
       onJoined();
     }
-  }, [state.phase, generation, controller.context.generation, onJoined]);
+  }, [state.phase, generation, controller, onJoined]);
   if (generation !== controller.context.generation) return null;
   const current = () =>
     latest.current === view &&

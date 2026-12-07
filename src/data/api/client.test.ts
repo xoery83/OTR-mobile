@@ -97,6 +97,107 @@ describe("OTR API client", () => {
     expect(JSON.stringify(readLastApiFailure())).not.toContain("not-a-digest");
   });
 
+  it.each([
+    { status: 503, header: "90", expected: 90_000, bounded: true },
+    { status: 429, header: "Tue, 08 Dec 2026 00:02:00 GMT", expected: 120_000, bounded: false },
+    { status: 503, header: "invalid", expected: undefined, bounded: true },
+    { status: 429, header: "90", expected: 90_000, bounded: true, body: "<html>Rate limited</html>" },
+    { status: 503, header: "Tue, 08 Dec 2026 00:02:00 GMT", expected: 120_000, bounded: true, body: "oversized" },
+  ])("retains valid Retry-After on the tested transport (%j)", async ({ status, header, expected, bounded, body }) => {
+    const now = Date.parse("2026-12-08T00:00:00Z");
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const client = createApiClient({
+        baseUrl: "https://api.example.com",
+        fetchImplementation: async () => new Response(body === "oversized" ? "x".repeat(8193) : body ?? "{}", {
+          status, headers: { "Retry-After": header },
+        }),
+        ...(bounded ? { maxResponseBytes: 1024 } : {}),
+      });
+      await expect(client.get("/trips", responseSchema)).rejects.toMatchObject({
+        status,
+        retryAfterAt: expected === undefined ? undefined : now + expected,
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    ["empty", ""],
+    ["plain text", "upstream conflict"],
+    ["over limit", "x".repeat(8193)],
+  ])(
+    "keeps HTTP 409 when the bounded response body is %s",
+    async (_case, body) => {
+      const client = createApiClient({
+        baseUrl: "https://api.example.com",
+        maxResponseBytes: 4096,
+        fetchImplementation: async () => new Response(body, { status: 409 }),
+      });
+
+      await expect(client.post("/trips", {}, responseSchema)).rejects.toMatchObject({
+        kind: "http",
+        status: 409,
+      });
+      expect(readLastApiFailure()).toMatchObject({ kind: "http", status: 409 });
+    },
+  );
+
+  it("rejects retry advice from a response whose account scope expired during the read", async () => {
+    let accountChanged = false;
+    const client = createApiClient({
+      baseUrl: "https://api.example.com",
+      maxResponseBytes: 4096,
+      assertRequestCurrent() {
+        if (accountChanged) throw new Error("Account scope expired");
+      },
+      fetchImplementation: async () => new Response(
+        new ReadableStream({
+          pull() {
+            accountChanged = true;
+            throw new Error("Body unavailable");
+          },
+        }, { highWaterMark: 0 }),
+        { status: 503, headers: { "Retry-After": "90" } },
+      ),
+    });
+
+    await expect(client.get("/trips", responseSchema)).rejects.toMatchObject({
+      kind: "network",
+      status: undefined,
+      retryAfterAt: undefined,
+    });
+  });
+
+  it("does not turn an unreadable receipt lookup into HTTP 404 evidence", async () => {
+    const client = createApiClient({
+      baseUrl: "https://api.example.com",
+      maxResponseBytes: 4096,
+      fetchImplementation: async () => new Response("<html>Gateway unavailable</html>", { status: 404 }),
+    });
+
+    await expect(client.get("/trips/operations/fixture", responseSchema)).rejects.toMatchObject({
+      kind: "validation",
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it.each(["PROFILE_CONFLICT", "PROFILE_OPERATION_COLLISION"])(
+    "exposes safe %s only for the Profile write route",
+    async (code) => {
+      const client = createApiClient({
+        baseUrl: "https://api.example.com",
+        maxResponseBytes: 4096,
+        fetchImplementation: async () => Response.json({ error: { code } }, { status: 409 }),
+      });
+      await expect(client.post("/v1/account/private-profile/operations", {}, responseSchema))
+        .rejects.toMatchObject({ status: 409, code });
+      await expect(client.post("/trips", {}, responseSchema))
+        .rejects.toMatchObject({ status: 409, code: undefined });
+    },
+  );
+
   it("records a failed route without identifiers, query or credentials", async () => {
     const client = createApiClient({
       baseUrl: "https://api.example.com",

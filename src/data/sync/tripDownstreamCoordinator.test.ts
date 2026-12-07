@@ -5,6 +5,7 @@ import {
   getAccountGeneration,
 } from "../auth/accountGeneration";
 import { createTripDownstreamCoordinator } from "./tripDownstreamCoordinator";
+import { ApiClientError } from "../api/client";
 import type { AccountScope } from "../auth/accountRequestContext";
 vi.mock("react-native", () => ({ AppState: { currentState: "active" } }));
 
@@ -24,6 +25,7 @@ function fixture() {
     notify: vi.fn(),
     observeDiscovery: vi.fn(),
     now: () => now,
+    random: () => 0.5,
   };
   const qualifiedDeps = {
     ...deps,
@@ -186,24 +188,48 @@ it("summary discovery does not download every historical Trip", async () => {
   expect(f.deps.pull).not.toHaveBeenCalled();
 });
 
-it("refreshes focused discovery within the normal cooldown without bypassing failure backoff", async () => {
+it("coalesces a periodic catalog read with the cold-start cache window", async () => {
   const f = fixture();
   const scope = await f.deps.scope();
   await f.read.discovery();
   f.tick(10_000);
-  await f.read.foregroundDiscovery(scope, () => true);
+  await f.read.discovery(undefined, undefined, () => true);
+  expect(f.deps.discover).toHaveBeenCalledOnce();
+
+  f.tick(35_000);
+  await f.read.discovery(undefined, undefined, () => true);
   expect(f.deps.discover).toHaveBeenCalledTimes(2);
   expect(f.deps.notify).toHaveBeenLastCalledWith(scope, [], true);
   expect(f.deps.pull).not.toHaveBeenCalled();
+});
 
-  f.tick(10_000);
-  f.deps.discover.mockRejectedValueOnce(Error("OFFLINE"));
-  await expect(f.read.foregroundDiscovery(scope, () => true)).rejects.toThrow("OFFLINE");
-  f.tick(10_000);
-  await f.read.foregroundDiscovery(scope, () => true);
-  f.tick(5_000);
-  await f.read.foregroundDiscovery(scope, () => false);
-  expect(f.deps.discover).toHaveBeenCalledTimes(3);
+it("honors Retry-After and does not start a queued periodic read after suspension", async () => {
+  const f = fixture();
+  const active = () => foreground;
+  let foreground = true;
+  f.deps.discover.mockRejectedValueOnce(
+    new ApiClientError("Unavailable", "http", 503, undefined, undefined, undefined, 90_000),
+  );
+  await expect(f.read.discovery(undefined, undefined, active)).rejects.toThrow("Unavailable");
+  f.tick(45_000);
+  await f.read.discovery(undefined, undefined, active);
+  f.tick(45_000);
+  let resolveScope!: () => void;
+  const scope = await f.deps.scope();
+  f.deps.scope.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => { resolveScope = resolve; });
+    return scope;
+  });
+  const staleRead = f.read.discovery(undefined, undefined, active);
+  foreground = false;
+  resolveScope();
+  await staleRead;
+  expect(f.deps.discover).toHaveBeenCalledOnce();
+
+  foreground = true;
+  await f.read.discovery(undefined, undefined, active);
+  expect(f.deps.discover).toHaveBeenCalledTimes(2);
+  expect(f.deps.notify).toHaveBeenCalledOnce();
 });
 
 it("a foreground target cannot be rebound to a new Account", async () => {
@@ -588,11 +614,11 @@ it("uses the normal cooldown for a missing Trip observation, then can apply even
   const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
   await read.discovery();
   f.tick(10_000);
-  await read.foregroundDiscovery(scope, () => true);
-  expect(f.deps.discover).toHaveBeenCalledTimes(2);
+  await read.discovery(undefined, undefined, () => true);
+  expect(f.deps.discover).toHaveBeenCalledOnce();
   expect(accessLoss.observe).toHaveBeenCalledOnce();
   f.tick(5_001);
-  await read.foregroundDiscovery(scope, () => true);
+  await read.discovery(undefined, undefined, () => true);
   expect(accessLoss.observe).toHaveBeenCalledTimes(2);
   expect(f.deps.notify).toHaveBeenCalledWith(scope, [missing], true, true);
 });
@@ -614,6 +640,52 @@ it("never observes a retained Trip after discovery qualification switches Accoun
   expect(accessLoss.observe).not.toHaveBeenCalled();
 });
 
+
+it("verifies access loss for a different cached Trip even when the focused Trip fails", async () => {
+  const f = fixture();
+  const scope = await f.deps.scope();
+  const cached = randomUUID();
+  const failure = new ApiClientError("Focused Trip unavailable", "http", 503);
+  const accessLoss = {
+    retainedTripIds: vi.fn(async () => [cached]),
+    observe: vi.fn(async () => true),
+  };
+  f.deps.pull.mockRejectedValueOnce(failure);
+  const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+
+  await expect(read.discovery({ ...scope, tripId: f.first }, () => true, () => true))
+    .rejects.toBe(failure);
+  expect(f.deps.discover).toHaveBeenCalledExactlyOnceWith(scope);
+  expect(f.deps.pull).toHaveBeenCalledExactlyOnceWith(scope, f.first);
+  expect(accessLoss.observe).toHaveBeenCalledExactlyOnceWith({ ...scope, tripId: cached });
+  expect(f.deps.notify).toHaveBeenCalledWith(scope, [cached], true, true);
+});
+
+it.each(["background", "Account switch"])(
+  "does not act on the old catalog when a failed focused pull crosses %s",
+  async (transition) => {
+    const f = fixture();
+    const scope = await f.deps.scope();
+    const failure = new ApiClientError("Focused Trip unavailable", "http", 503);
+    const accessLoss = {
+      retainedTripIds: vi.fn(async () => [randomUUID()]),
+      observe: vi.fn(async () => true),
+    };
+    let active = true;
+    f.deps.pull.mockImplementationOnce(async () => {
+      if (transition === "background") active = false;
+      else f.switchAccount();
+      throw failure;
+    });
+    const read = createTripDownstreamCoordinator({ ...f.deps, accessLoss });
+
+    await expect(read.discovery({ ...scope, tripId: f.first }, () => true, () => active))
+      .rejects.toBe(failure);
+    expect(f.deps.discover).toHaveBeenCalledExactlyOnceWith(scope);
+    expect(accessLoss.retainedTripIds).not.toHaveBeenCalled();
+    expect(accessLoss.observe).not.toHaveBeenCalled();
+  },
+);
 
 it("checks one missing Trip per fresh Discovery without starving the others", async () => {
   const f = fixture();

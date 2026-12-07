@@ -42,7 +42,12 @@ vi.mock("./ledgerPersonalPaymentCoordinator", () => ({
   refreshLedgerPersonalPayments: refreshPersonal,
 }));
 vi.mock("./personalSettlementReviewCoordinator", () => ({
-  refreshPersonalSettlementReview: refreshReview,
+  refreshPersonalSettlementReview: (
+    _journeyId: string, _context: unknown, options: { onRequest(): void },
+  ) => {
+    options.onRequest();
+    return refreshReview();
+  },
 }));
 
 // eslint-disable-next-line import/first

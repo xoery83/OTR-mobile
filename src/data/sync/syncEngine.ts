@@ -123,6 +123,7 @@ export function syncFailureDetails(error: Error) {
   if (!(error instanceof ApiClientError))
     return { classification: "retryable", category: "UNKNOWN" } as const;
   if (error.status === 401) return { classification: "auth", category: "AUTH" } as const;
+  if (error.status === 409) return { classification: "conflict", category: "CONFLICT" } as const;
   if (error.kind === "network")
     return { classification: "retryable", category: "NETWORK" } as const;
   if (error.kind === "timeout")
@@ -133,7 +134,7 @@ export function syncFailureDetails(error: Error) {
     return { classification: "retryable", category: "RATE_LIMIT" } as const;
   if (error.status !== undefined && error.status >= 500)
     return { classification: "retryable", category: "SERVER" } as const;
-  if (error.status === 409 || (error.code && conflictCodes.has(error.code)))
+  if (error.code && conflictCodes.has(error.code))
     return { classification: "conflict", category: "CONFLICT" } as const;
   if (error.code && validationCodes.has(error.code))
     return { classification: "terminal", category: "VALIDATION" } as const;
@@ -160,6 +161,14 @@ export const captureLocalInterpretationKind = "CAPTURE_LOCAL_INTERPRET";
 
 function claimed(operation: SyncOperation): [] | [SyncOperation] {
   return operation.claimOwner ? [operation] : [];
+}
+
+function withServerRetryDeadline(nextAttemptAt: string, error: Error): string {
+  const deadline = error instanceof ApiClientError ? error.retryAfterAt : undefined;
+  // SQLite compares the stored UTC timestamp as text, so its year must have four digits.
+  if (deadline === undefined || !Number.isSafeInteger(deadline) ||
+      deadline > Date.UTC(9999, 11, 31, 23, 59, 59, 999)) return nextAttemptAt;
+  return deadline > Date.parse(nextAttemptAt) ? new Date(deadline).toISOString() : nextAttemptAt;
 }
 
 export function createSyncEngine(
@@ -233,15 +242,16 @@ export function createSyncEngine(
             if (generation !== getAccountGeneration())
               return { status: "paused_auth", processedCount };
             const normalized = error instanceof Error ? error : new Error("Sync failed.");
+            const failure = syncFailureClass(normalized);
             if (repository.settleOperation) {
+              const nextAttemptAt = calculateNextAttemptAt(operation.attemptCount + 1, normalized);
               await repository.settleOperation(
                 operation,
                 normalized,
-                calculateNextAttemptAt(operation.attemptCount + 1, normalized),
+                failure === "retryable" ? withServerRetryDeadline(nextAttemptAt, normalized) : nextAttemptAt,
               );
               continue;
             }
-            const failure = syncFailureClass(normalized);
             if (normalized instanceof SyncConflictError) {
               if (!repository.markConflict)
                 throw new Error("Sync repository cannot store conflicts.");
@@ -259,7 +269,7 @@ export function createSyncEngine(
               await repository.markRetryable(
                 operation.id,
                 normalized,
-                calculateNextAttemptAt(operation.attemptCount + 1, normalized),
+                withServerRetryDeadline(calculateNextAttemptAt(operation.attemptCount + 1, normalized), normalized),
                 ...claimed(operation),
               );
             } else if (failure === "auth") {

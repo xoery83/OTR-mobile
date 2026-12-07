@@ -41,13 +41,13 @@ it("authenticates before listing, validates a bounded cursor and keeps a missing
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   expect(await response.json()).toEqual({ trips: [summary(ids[0])], nextCursor: null });
-  expect(gateway.discoverTrips).toHaveBeenCalledWith(actor, null, 2);
+  expect(gateway.discoverTrips).toHaveBeenCalledWith(actor, null, 2, undefined, expect.any(AbortSignal));
   const archived = { ...summary(ids[0]), lifecycleState: "ARCHIVED", metadataRevision: 6 };
   gateway.discoverTrips = vi.fn(async () => ({ trips: [archived], nextCursor: null }));
   const filtered = await handle(request("/v2/trips?limit=2&lifecycle=ARCHIVED"));
   expect(filtered.status).toBe(200);
   expect(await filtered.json()).toEqual({ trips: [archived], nextCursor: null });
-  expect(gateway.discoverTrips).toHaveBeenCalledWith(actor, null, 2, "ARCHIVED");
+  expect(gateway.discoverTrips).toHaveBeenCalledWith(actor, null, 2, "ARCHIVED", expect.any(AbortSignal));
   expect((await handle(request("/v2/trips?lifecycle=ACTIVE"))).status).toBe(503);
   expect(await (await handle(request("/v2/trips"))).json()).toEqual({
     trips: [summary(ids[0])], nextCursor: null,
@@ -68,28 +68,15 @@ it("authenticates before listing, validates a bounded cursor and keeps a missing
 
 it("enumerates only actor candidate sources, deduplicates and rechecks live admission", async () => {
   const seen: URL[] = [];
-  let revokeLinkedTrip = false;
+  const revokedTrips = new Set<string>();
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input);
     seen.push(url);
     const table = url.pathname.split("/").at(-1);
-    const exact =
-      url.searchParams.get("id")?.slice(3) ?? url.searchParams.get("trip_id")?.slice(3);
-    const after = url.searchParams.get("id")?.startsWith("gt.")
-      ? url.searchParams.get("id")!.slice(3)
-      : url.searchParams.get("trip_id")?.startsWith("gt.")
-        ? url.searchParams.get("trip_id")!.slice(3)
-        : null;
-    if (
-      table === "trips" &&
-      url.searchParams.has("id") &&
-      url.searchParams.get("id")!.startsWith("in.")
-    ) {
-      const selected = url.searchParams
-        .get("id")!
-        .slice(3)
-        .replace(/[()]/g, "")
-        .split(",");
+    const filter = url.searchParams.get(table === "trips" ? "id" : "trip_id");
+    const after = filter?.startsWith("gt.") ? filter.slice(3) : null;
+    const selected = filter?.startsWith("in.(") ? filter.slice(4, -1).split(",") : null;
+    if (table === "trips" && selected && !url.searchParams.has("created_by")) {
       const lifecycleFilter = url.searchParams.get("lifecycle_state");
       const states: Record<string, string> = {
         [ids[0]]: "ACTIVE",
@@ -110,16 +97,15 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
           })),
       );
     }
-    if (exact && !after) {
+    if (selected) {
       if (table === "journey_removed_users") {
         expect(url.searchParams.get("user_id")).toBe(`eq.${actor}`);
-        return Response.json(revokeLinkedTrip && exact === ids[2] ? [{ trip_id: exact }] : []);
+        return Response.json(selected.filter((id) => revokedTrips.has(id)).map((trip_id) => ({ trip_id })));
       }
-      const admitted =
-        (table === "trips" && exact === ids[0]) ||
-        (table === "trip_members" && exact === ids[1]) ||
-        (table === "journey_members" && exact === ids[2]);
-      return Response.json(admitted ? [{ id: exact }] : []);
+      if (table === "trips")
+        return Response.json(selected.includes(ids[0]) ? [{ id: ids[0] }] : []);
+      const liveMember = table === "trip_members" ? ids[1] : ids[2];
+      return Response.json(selected.includes(liveMember) ? [{ trip_id: liveMember }] : []);
     }
     if (table === "trips")
       return Response.json(
@@ -165,7 +151,8 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
       .toEqual({ trips: [], nextCursor: null });
     expect(
       seen
-        .filter((url) => url.searchParams.get("id")?.startsWith("in."))
+        .filter((url) => url.searchParams.get("id")?.startsWith("in.") &&
+          !url.searchParams.has("created_by"))
         .every((url) => !url.searchParams.get("id")!.includes(ids[3])),
     ).toBe(true);
     expect(
@@ -204,10 +191,95 @@ it("enumerates only actor candidate sources, deduplicates and rechecks live admi
           url.searchParams.get("user_id") === `eq.${other}`,
       ),
     ).toBe(false);
-    revokeLinkedTrip = true;
+    revokedTrips.add(ids[2]);
     expect(await gateway.discoverTrips!(actor, first.nextCursor, 2))
       .toEqual({ trips: [], nextCursor: null });
     expect(await gateway.discoverTrips!(actor, null, 2)).toEqual(first);
+    revokedTrips.add(ids[0]);
+    expect(await gateway.discoverTrips!(actor, null, 2)).toEqual({
+      trips: [summary(ids[1])],
+      nextCursor: ids[1],
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("aborts discovery upstream when the originating HTTP request closes", async () => {
+  const controller = new AbortController();
+  const signals: AbortSignal[] = [];
+  const fetch = vi.fn((_input: string, init?: RequestInit) => {
+    const signal = init?.signal;
+    if (!signal) throw new Error("Discovery must provide a fetch signal.");
+    signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const gateway = createSupabaseDevGateway({
+      url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      publishableKey: "synthetic-public",
+      secretKey: "synthetic-secret",
+    });
+    vi.spyOn(gateway, "validateAccessToken").mockResolvedValue({
+      id: actor, accountClass: "NORMAL_ACCOUNT",
+    });
+    const handle = createDevBackendHandler({ gateway });
+    const response = handle(new Request("http://local/v2/trips", {
+      headers: { Authorization: "Bearer valid" },
+      signal: controller.signal,
+    }));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    controller.abort();
+    expect((await response).status).toBe(503);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  ["healthy", 8, 20],
+  ["discovery unavailable", 3, null],
+  ["authorization unavailable", 7, null],
+])("bounds PostgREST GETs across a full page when %s", async (scenario, count, visible) => {
+  const trips = Array.from({ length: 20 }, (_, index) => ({
+    id: `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    name: "Test Trip",
+    destination: null,
+    start_date: null,
+    end_date: null,
+    created_at: "2026-12-07T00:00:00Z",
+  }));
+  const fetch = vi.fn(async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    const table = url.pathname.split("/").at(-1);
+    const filter = url.searchParams.get(table === "trips" ? "id" : "trip_id");
+    const checkingAccess = filter?.startsWith("in.") && url.searchParams.get("select") !==
+      "id,name,destination,start_date,end_date,created_at";
+    if (new Headers(init?.headers).has("x-retry-count"))
+      throw new Error("Unexpected PostgREST retry.");
+    if (scenario === "discovery unavailable" ||
+        scenario === "authorization unavailable" && checkingAccess)
+      return Response.json({ code: "PGRST002" }, { status: 503, headers: { "Retry-After": "0" } });
+    return Response.json(table === "trips" ? trips : []);
+  });
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const gateway = createSupabaseDevGateway({
+      url: "https://tuqigdxrvrerfewsxqgm.supabase.co",
+      publishableKey: "synthetic-public",
+      secretKey: "synthetic-secret",
+    });
+    const result = gateway.discoverTrips!(actor, null, 20);
+    if (visible !== null) expect((await result).trips).toHaveLength(visible);
+    else await expect(result).rejects.toThrow("TRIP_DISCOVERY_UNAVAILABLE");
+    expect(fetch).toHaveBeenCalledTimes(count);
   } finally {
     vi.unstubAllGlobals();
   }
