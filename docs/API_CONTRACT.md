@@ -27,6 +27,9 @@ can enter sync only after an explicit save by its owner. Use the original
 operation and receipt, revision checks and independent readback. Guest fields
 stay local to the Guest workspace. Account-private Profile and contact fields
 are excluded from Trip member projections, invitation discovery and MCP.
+The initial Native DEV qualification enables the Profile worker only for the
+committed registered Account matched by its QA build configuration. The server
+independently applies its own Account authorization and rollout scope.
 
 Contact Email is an optional, Account-private server fact and its verification
 has a distinct purpose from Email OTP login. An add/change verifies an exact

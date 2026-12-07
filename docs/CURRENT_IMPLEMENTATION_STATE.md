@@ -22,6 +22,15 @@
   Contact Email connection. The contact adapter passed isolated SQL tests.
   Email OTP connection still needs Auth qualification of the exact
   same-Account flow. See [API contract](API_CONTRACT.md).
+- PR #359 merged as Main `8fb528155`. Shared DEV installed the Profile and
+  Contact Email schema candidates. Active Writer `70c24dacf972` exposes
+  Profile to the one qualified synthetic Account. Original Writer
+  `c6a0b0e54897` is retained. Contact Email has no LOGIN credential or sender
+  mount. A real registered Email OTP session wrote Profile revision 1.
+  Recovery returned original receipt `e3ef97ed-9408-4a8f-97e3-300af665d18e`
+  and independent readback matched the three private fields. The same
+  operation replay returned the same receipt. Native client qualification
+  requires the exact build-scoped Account and a cold-device readback.
 - Data path. C03 fields are owner-private, drafts and original pending
   operations are account-scoped in SQLite, and only an explicit edit queues a
   historical draft. C03 verifies the original receipt, server revision and
