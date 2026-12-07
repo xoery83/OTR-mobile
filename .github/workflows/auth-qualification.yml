@@ -49,9 +49,14 @@ jobs:
       - run: npm ci --prefix mcp
       - run: npm run typecheck
       - run: npm run ui:guard
+      # The recovery fixture starts child processes and can hit its per-test
+      # deadline when the other Auth suites are running concurrently.
+      - name: Guest Capture adoption recovery
+        run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS \
+            --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts \
             --exclude src/data/auth/emptyGuestSessionInstall.test.ts \
             --exclude src/data/auth/guestLocalCover.test.ts \
             --exclude src/data/auth/guestLocalCurrency.test.ts \
