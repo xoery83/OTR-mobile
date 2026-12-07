@@ -13,7 +13,10 @@ vi.mock("react", () => ({
   useRef: (value: unknown) => ({ current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
-vi.mock("react-native", () => ({ ScrollView: "ScrollView" }));
+vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View", StyleSheet: { create: (value: unknown) => value } }));
+vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
+vi.mock("./PersonRow", () => ({ PersonAvatar: "PersonAvatar" }));
+vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({}), useThemedStyles: () => ({}) }));
 vi.mock("@/data/operations/tripInvitations", () => ({ refreshTripInvitationsAfterClaim: run.refresh }));
 vi.mock("expo-router", () => ({ router: { push: run.push } }));
 vi.mock("@/data/auth/accountGeneration", () => ({
@@ -25,7 +28,11 @@ vi.mock("@/ui/controls", () => ({
   UiText: "Text",
   UiButton: "Button",
 }));
-vi.mock("@/ui/locale", () => ({ t: (k: string) => k }));
+vi.mock("@/ui/locale", () => ({
+  t: (key: string, params?: Record<string, string>) => params ? [key, ...Object.values(params)].join(" ") : key,
+  formatUiDate: (date: Date) => date.toISOString().slice(0, 10),
+  formatUiNumber: String,
+}));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 const nodes = (n: any): any[] =>
   Array.isArray(n) ? n.flatMap(nodes) : n?.props ? [n, ...nodes(n.props.children)] : [];
@@ -127,4 +134,38 @@ it("uses the recorded original request reference for the review link", () => {
   run.generation++;
   review.props.onPress();
   expect(onReviewRequest).toHaveBeenCalledOnce();
+});
+
+
+it("renders only the qualified directed invitation summary and requires explicit acceptance", () => {
+  const { c } = setup();
+  run.state.preview = { ...run.state.preview, acceptDirectedAccount: true,
+    directedAccountSummary: { inviterName: "Leon", destination: "Nelson", startDate: "2026-12-14", endDate: "2026-12-22" } };
+  const screen = nodes(PendingClaimSubmissionScreen({
+    controller: c as never,
+    account: { name: "Alex Account", email: "a•••@example.test" },
+  }));
+  const content = screen.find(node => typeof node.type === "function");
+  const tree = nodes(content.type(content.props));
+  expect(tree.some(node => node.props.children === "people.directedAccountJoin.from Leon")).toBe(true);
+  expect(tree.some(node => node.props.children === "Nelson")).toBe(true);
+  expect(tree.some(node => node.props.children === "Alex Account")).toBe(true);
+  expect(tree.some(node => node.props.children === "people.directedAccountJoin.joiningAs 授权成员")).toBe(true);
+  expect(tree.some(node => node.props.label === "people.pendingClaim.submit")).toBe(false);
+  const accept = tree.find(node => node.props.label === "people.directedAccountJoin.accept");
+  expect(c.submit).not.toHaveBeenCalled();
+  accept.props.onPress();
+  expect(c.submit).toHaveBeenCalledOnce();
+});
+
+it("keeps private labels hidden for an inaccessible invitation and offers the Account switch", () => {
+  const { c } = setup("ACCOUNT_UNAVAILABLE");
+  run.state.invitation = null;
+  run.state.preview = null;
+  const onSwitchAccount = vi.fn();
+  const tree = nodes(PendingClaimSubmissionScreen({ controller: c as never, onSwitchAccount }));
+  expect(tree.some(node => node.props.children === "Authorized Trip")).toBe(false);
+  tree.find(node => node.props.label === "people.directedAccountJoin.switchAccount").props.onPress();
+  expect(onSwitchAccount).toHaveBeenCalledOnce();
+  expect(c.submit).not.toHaveBeenCalled();
 });

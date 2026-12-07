@@ -50,6 +50,7 @@ export function createClaimResolutionAdapter(
           result &&
           (result.tripId !== scope.tripId ||
             result.claimantAccountId !== scope.actorAccountId ||
+            (!request.acceptDirectedAccount && result.acceptDirectedAccount) ||
             result.requestId !== request.requestId ||
             result.inviteId !== request.inviteId ||
             result.requestedPersonId !== request.requestedPersonId)
@@ -93,7 +94,7 @@ export function createClaimResolutionAdapter(
         const receipt = result.receipt;
         const expectedState =
           command.kind === "SUBMIT_PENDING_CLAIM"
-            ? "PENDING_REVIEW"
+            ? (command.acceptDirectedAccount ? "LINKED" : "PENDING_REVIEW")
             : command.kind === "CONSENT_TO_RESOLUTION"
               ? "LINKED"
               : command.decision.kind === "CONFIRM"
@@ -109,7 +110,10 @@ export function createClaimResolutionAdapter(
           receipt.intentDigest !== expectedDigest ||
           receipt.commandKind !== command.kind ||
           receipt.beforeRevision !== command.expectedRevision ||
-          (receipt.outcome !== expectedState && receipt.outcome !== "EXPIRED")
+          (receipt.outcome !== expectedState && receipt.outcome !== "EXPIRED") ||
+          (command.kind === "SUBMIT_PENDING_CLAIM" && command.acceptDirectedAccount &&
+            receipt.outcome === "LINKED" && (receipt.effects.linkedPersonId !== command.requestedPersonId ||
+              receipt.effects.personCreateReceipt !== null || receipt.effects.provisionalRevocation !== null))
         )
           mismatch();
         const snapshot = result.snapshot;

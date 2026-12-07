@@ -366,3 +366,67 @@ it("binds the normal scope and locks Trip before the first state/request read; l
   expect(bad.statements().some(sql => sql.includes("trip_claim_resolution_state") || sql.includes("'organizer'"))).toBe(false);
   expect(bad.statements().at(-1)).toBe("ROLLBACK");
 });
+
+it("finishes a new directed Account consent in the original revision and negotiates legacy preview separately", async () => {
+  const f = fixture();
+  const selection = { requestId: randomUUID(), inviteId: randomUUID(), requestedPersonId: randomUUID() };
+  const now = "2026-12-07T06:00:00Z";
+  const events: string[] = [];
+  let sourceEligible = true;
+  const summary = { inviterName: "Owner", destination: "Nelson", startDate: "2026-12-10", endDate: "2026-12-12" };
+  vi.mocked(f.lease.query).mockImplementation(async (sql, args) => {
+    if (!sql.includes("trip_claim_resolution_state")) return { rows: [] };
+    const method = String(args?.[0]);
+    events.push(method);
+    if (method === "saveRequest") {
+      expect(JSON.parse(String(args?.[3])).row.snapshot.state).toBe("PENDING_REVIEW");
+    }
+    return { rows: [{ result: method === "clock" ? now : method === "receipt" || method === "request" ? null : true }] };
+  });
+  const finalize = vi.fn(async (_tx, _scope, row) => {
+    events.push("finalize");
+    expect(row.snapshot.state).toBe("LINKED");
+    return { linkedPersonId: selection.requestedPersonId, personCreateReceipt: null };
+  });
+  const authority = composeClaimResolutionPg(f.connection, {
+    source: async () => ({
+      fingerprint: "a".repeat(64), access: "READ", expiresAt: "2026-12-10T00:00:00Z",
+      ...(sourceEligible ? { acceptDirectedAccount: true as const, directedAccountSummary: summary } : {}),
+    }),
+    finalize,
+    issueProvisional: vi.fn(() => { throw Error("DIRECT_ACCEPT_NEVER_CREATES_A_PROVISIONAL_GRANT"); }),
+  }, true)!;
+  const legacy = await authority.previewPendingClaim(f.scope, selection);
+  expect(legacy).not.toHaveProperty("acceptDirectedAccount");
+  expect(legacy).not.toHaveProperty("directedAccountSummary");
+  const preview = await authority.previewPendingClaim(f.scope, { ...selection, acceptDirectedAccount: true });
+  expect(preview).toMatchObject({ acceptDirectedAccount: true, directedAccountSummary: summary });
+  expect(preview?.previewDigest).not.toBe(legacy?.previewDigest);
+  const command = { ...selection, kind: "SUBMIT_PENDING_CLAIM" as const, operationId: randomUUID(),
+    acceptDirectedAccount: true as const, explicitConsent: true as const, expectedRevision: null,
+    expectedPreviewDigest: preview!.previewDigest };
+
+  events.length = 0;
+  await expect(authority.submitPendingClaim(f.scope, command)).resolves.toMatchObject({
+    status: "RECORDED", receipt: { outcome: "LINKED", beforeRevision: null, afterRevision: 1,
+      effects: { linkedPersonId: selection.requestedPersonId, personCreateReceipt: null, provisionalRevocation: null } },
+  });
+  expect(events).toEqual(["receipt", "request", "clock", "saveRequest", "finalize", "saveReceipt"]);
+  expect(f.statements().at(-1)).toBe("COMMIT");
+
+  sourceEligible = false;
+  await expect(authority.submitPendingClaim(f.scope, command)).resolves.toEqual({ status: "DENIED" });
+  expect(finalize).toHaveBeenCalledTimes(1);
+});
+
+it("binds directed join results to the authorized Trip and page", async () => {
+  const f = fixture();
+  const requestId = randomUUID();
+  const requests = [{ requestId, personId: randomUUID(), travelerName: "Alex", joinedAt: "2026-12-07T06:00:00Z" }];
+  vi.mocked(f.lease.query).mockResolvedValue({ rows: [{ result: { requests, nextRequestId: null } }] });
+  const authority = composeClaimResolutionPg(f.connection, { source: vi.fn(), finalize: vi.fn() }, true)!;
+  await expect(authority.listDirectedAccountJoins(f.scope, null)).resolves.toEqual({
+    accountId: f.scope.actorAccountId, tripId: f.scope.tripId, requests, nextRequestId: null,
+  });
+  await expect(authority.listDirectedAccountJoins(f.scope, requestId)).rejects.toThrow("CLAIM_JOIN_INDEX_BINDING");
+});

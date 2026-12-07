@@ -14,6 +14,9 @@ const run = vi.hoisted(() => ({
   guard: vi.fn(),
   ports: vi.fn(),
   create: vi.fn(),
+  session: vi.fn(),
+  push: vi.fn(),
+  dismissTo: vi.fn(),
 }));
 vi.mock("react", () => ({
   useState: (value: unknown) => {
@@ -39,10 +42,11 @@ vi.mock("react", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: "StackScreen" },
-  router: { back: vi.fn() },
-  useNavigation: () => ({ getState: () => ({ index: 0 }) }),
+  router: { back: vi.fn(), push: run.push, dismissTo: run.dismissTo },
+  useNavigation: () => ({ getState: () => ({ index: 0 }), isFocused: () => true }),
   useLocalSearchParams: () => run.params,
 }));
+vi.mock("expo-router/react-navigation", () => ({ useIsFocused: () => true }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("react-native", () => ({
   View: "View",
@@ -50,6 +54,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireAdoptedUserId: async () => run.accountId,
+  readAdoptedLocalSession: run.session,
   readNativeDirectedInvitePorts: run.ports,
 }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
@@ -66,7 +71,7 @@ vi.mock("./pendingClaimSubmissionController", () => ({
 vi.mock("./PendingClaimSubmissionScreen", () => ({
   PendingClaimSubmissionScreen: "ResolutionScreen",
 }));
-vi.mock("@/ui/controls", () => ({ UiSection: "Section", UiText: "Text" }));
+vi.mock("@/ui/controls", () => ({ UiSection: "Section", UiText: "Text", UiButton: "Button" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => "en" }));
@@ -84,6 +89,11 @@ beforeEach(() => {
   run.params = {};
   run.generation = 3;
   run.accountId = randomUUID();
+  run.session.mockReset().mockImplementation(async () => ({
+    identity: { userId: run.accountId, displayName: "Recipient Account", email: "private@example.test" },
+  }));
+  run.push.mockReset();
+  run.dismissTo.mockReset();
   run.cursor = 0;
   run.hooks = [];
   run.pending = [];
@@ -105,11 +115,13 @@ beforeEach(() => {
       reader: "invitationsPort",
       resolutionReader: "previewPort",
       attempts: "originalPort",
+      refreshAndReadPeople: "readbackPort",
     });
   run.create.mockReset().mockImplementation((context, inviteId) => ({
     context,
     inviteId,
     load: vi.fn(async () => {}),
+    getSnapshot: vi.fn(() => ({ phase: "READY" })),
     dispose: vi.fn(),
   }));
 });
@@ -147,6 +159,8 @@ it("binds the exact supplied request/Trip and existing Account scope, loads once
       invitations: "invitationsPort",
       reader: "previewPort",
       attempts: "originalPort",
+      refreshAndReadPeople: "readbackPort",
+      retainDirectedSelection: expect.any(Function),
     },
     undefined,
   );
@@ -166,4 +180,49 @@ it("generation change hides the old controller before the new effect and dispose
   expect(render().some((n) => n.type === "ResolutionScreen")).toBe(false);
   await effects();
   expect(old.dispose).toHaveBeenCalledOnce();
+});
+
+
+it("preserves only the original reference during Guest sign-in and requalifies the adopted Account", async () => {
+  const tripId = randomUUID(), inviteId = randomUUID();
+  run.params = { tripId, inviteId };
+  run.session.mockResolvedValueOnce(null);
+  render();
+  await effects();
+  const signIn = render().find(node => node.props.label === "people.pendingClaim.signIn");
+  expect(signIn).toBeDefined();
+  expect(run.create).not.toHaveBeenCalled();
+  signIn.props.onPress();
+  expect(run.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/account",
+    params: { returnTo: `/trip-invitations/request?tripId=${tripId}&inviteId=${inviteId}`, mode: "invite-sign-in" },
+  });
+  run.generation++;
+  run.accountId = randomUUID();
+  render();
+  await effects();
+  expect(run.create).toHaveBeenCalledExactlyOnceWith(
+    { tripId, generation: run.generation, accountId: run.accountId }, inviteId, expect.any(Object), undefined,
+  );
+  expect(render().find(node => node.type === "ResolutionScreen").props.account).toEqual({
+    name: "Recipient Account", email: "p•••@example.test",
+  });
+});
+
+it("routes to the exact Trip Home only after the Native controller verified joined membership", async () => {
+  const tripId = randomUUID(), inviteId = randomUUID();
+  run.params = { tripId, inviteId };
+  render();
+  await effects();
+  const props = render().find(node => node.type === "ResolutionScreen").props;
+  props.onJoined();
+  expect(run.dismissTo).not.toHaveBeenCalled();
+  props.controller.getSnapshot.mockReturnValue({ phase: "JOINED" });
+  props.onJoined();
+  expect(run.dismissTo).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/trip-home", params: { tripId, view: "home" },
+  });
+  run.generation++;
+  props.onJoined();
+  expect(run.dismissTo).toHaveBeenCalledOnce();
 });

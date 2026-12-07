@@ -33,6 +33,15 @@ the original operation, required financial history and original files.
 Deleted Guest content stays outside Account adoption. Other Trip roles
 cannot delete the Trip.
 
+## Directed Account invitations
+
+An authorized issuer who selects a registered Account and its exact Trip Person
+approves that pairing when issuing a new eligible directed invitation. Only the
+specified Account can consent to the pairing and join through that invitation.
+People and Members show the accepted membership. Updates shows a joined result.
+Historic directed invitations, unbound Person-directed invitations and ordinary
+Trip links and QR continue through the existing Claim review contract.
+
 ## Stable Trip invitation links
 
 The Trip invitation link is a stable way to request organizer approval. An

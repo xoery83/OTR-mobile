@@ -10,7 +10,11 @@ import { resolutionReceiptForCommand } from "@/data/repositories/claimResolution
 import type { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
-import { createPeopleFlowView } from "./directedInviteControllers";
+import {
+  createPeopleFlowView,
+  type DirectedClaimPeopleReadback,
+  verifiesDirectedClaimPerson,
+} from "./directedInviteControllers";
 
 type Attempts = ReturnType<typeof createMemberClaimAttemptRepository>;
 type Detail = z.infer<typeof directedInvitationDetailSchema>;
@@ -20,6 +24,8 @@ export type PendingClaimSubmissionPorts = Readonly<{
   invitations: Pick<ReturnType<typeof createDirectedInviteReadRepository>, "invitation">;
   reader: Pick<ReturnType<typeof createClaimResolutionRepository>, "preview">;
   attempts: Pick<Attempts, "readResolution" | "executeResolutionOnce" | "recoverResolution" | "clearResolvedResolution">;
+  refreshAndReadPeople(context: AccountRequestContext): Promise<DirectedClaimPeopleReadback>;
+  retainDirectedSelection(context: AccountRequestContext, inviteId: string): Promise<void>;
 }>;
 type GeneralPersons = z.infer<typeof claimGeneralInitialPersonsSchema>;
 type GeneralClaimSource = Readonly<{
@@ -33,7 +39,7 @@ type GeneralClaimSource = Readonly<{
 }>;
 
 export type PendingClaimSubmissionState = Readonly<{
-  phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "UNAVAILABLE" | "NOT_VISIBLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
+  phase: "LOADING" | "CHOOSE_PERSON" | "READY" | "BUSY" | "RECORDED" | "UNKNOWN" | "READBACK" | "JOINED" | "UNAVAILABLE" | "NOT_VISIBLE" | "ACCOUNT_UNAVAILABLE" | "EXPIRED" | "CLAIMED" | "REVOKED";
   generalPersons?: GeneralPersons | null;
   selectedGeneralPersonId?: string;
   invitation: Detail["invitation"] | null;
@@ -42,7 +48,7 @@ export type PendingClaimSubmissionState = Readonly<{
   operationId: string | null;
 }>;
 
-// Explicit pending-review path; the previously accepted trusted v1 Claim flow is unchanged.
+// A server-qualified Account invitation can link in the same Claim submit.
 export function createPendingClaimSubmissionController(context: AccountRequestContext, inviteId: string, ports: PendingClaimSubmissionPorts, general?: GeneralClaimSource) {
   coreUuid.parse(inviteId);
   if (general) coreUuid.parse(general.requestId);
@@ -61,10 +67,31 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
   }
   async function restore() {
     const saved = await retained();
-    if (!saved) return false;
+    if (!saved || saved.original.kind !== "SUBMIT_PENDING_CLAIM") return false;
     model.update({ requestId: saved.original.requestId, operationId: saved.original.operationId, invitation: null, preview: null });
     if (saved.receipt) {
       const receipt = resolutionReceiptForCommand(context, saved.original, saved.receipt);
+      if (!general && saved.original.acceptDirectedAccount === true) {
+        const personId = saved.original.requestedPersonId;
+        if (receipt.outcome !== "LINKED" || receipt.effects.linkedPersonId !== personId) {
+          model.update({ phase: "UNAVAILABLE" });
+          return true;
+        }
+        // The receipt proves the mutation. The scoped roster read proves access now.
+        model.update({ phase: "BUSY" });
+        const read = await ports.refreshAndReadPeople(context).catch(() => null);
+        await model.guard();
+        if (!read || !verifiesDirectedClaimPerson(read, context, personId)) {
+          model.update({ phase: "READBACK" });
+          return true;
+        }
+        try {
+          await ports.attempts.clearResolvedResolution(context, saved.original.operationId);
+        } catch { /* Keep the exact verified receipt recoverable if local cleanup fails. */ }
+        await model.guard();
+        model.update({ phase: "JOINED" });
+        return true;
+      }
       if (general?.release && receipt.outcome === "PENDING_REVIEW") {
         // Release the link only after a verified receipt. Keep the original until the link is released.
         try {
@@ -87,7 +114,10 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     await model.fail({ phase: "UNAVAILABLE", invitation: null, preview: null });
   }
   async function readPreview(requestId: string, personId: string) {
-    const selection = { requestId, inviteId, requestedPersonId: personId };
+    const selection = {
+      requestId, inviteId, requestedPersonId: personId,
+      ...(!general ? { acceptDirectedAccount: true as const } : {}),
+    };
     const result = await ports.reader.preview(context, selection).catch(async error => {
       if (!(error instanceof ApiClientError) || error.status !== 503 ||
           error.code !== "CLAIM_RESOLUTION_UNAVAILABLE") throw error;
@@ -100,7 +130,7 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
     if (!preview) return null;
     if (preview.claimantAccountId !== context.accountId || preview.tripId !== context.tripId ||
         preview.requestId !== requestId || preview.inviteId !== inviteId ||
-        preview.requestedPersonId !== personId)
+        preview.requestedPersonId !== personId || (general && preview.acceptDirectedAccount))
       throw Error("PENDING_CLAIM_PREVIEW_SCOPE_MISMATCH");
     return preview;
   }
@@ -139,10 +169,15 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
           await readGeneralPage(null);
           return;
         }
-        const detail = directedInvitationDetailSchema.parse(await ports.invitations.invitation(context, inviteId));
+        const detail = await ports.invitations.invitation(context, inviteId).catch(error => {
+          if (error instanceof ApiClientError && error.status === 404 &&
+              error.code === "DIRECTED_INVITE_NOT_VISIBLE") return null;
+          throw error;
+        });
         await model.guard();
-        const invitation = detail.invitation;
-        if (detail.accountId !== context.accountId || invitation.tripId !== context.tripId || invitation.inviteId !== inviteId)
+        if (!detail) { model.update({ phase: "ACCOUNT_UNAVAILABLE" }); return; }
+        const { invitation, accountId } = directedInvitationDetailSchema.parse(detail);
+        if (accountId !== context.accountId || invitation.tripId !== context.tripId || invitation.inviteId !== inviteId)
           throw Error("PENDING_CLAIM_INVITATION_SCOPE_MISMATCH");
         if (invitation.status !== "PENDING") { model.update({ phase: invitation.status }); return; }
         const requestId = createUuid();
@@ -182,12 +217,19 @@ export function createPendingClaimSubmissionController(context: AccountRequestCo
           model.update({ phase: "NOT_VISIBLE" });
           return;
         }
+        const acceptDirectedAccount = !general && preview.acceptDirectedAccount === true;
+        if (acceptDirectedAccount) {
+          await ports.retainDirectedSelection(context, inviteId);
+          await model.guard();
+        }
         const operationId = createUuid();
         model.update({ phase: "BUSY", operationId });
         // Existing repository checkpoints before POST; no automatic retry on response loss.
         await ports.attempts.executeResolutionOnce(context, { kind: "SUBMIT_PENDING_CLAIM", operationId,
           requestId: preview.requestId, inviteId, requestedPersonId: preview.requestedPersonId,
-          expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true },
+          expectedRevision: null, expectedPreviewDigest: preview.previewDigest, explicitConsent: true,
+          ...(acceptDirectedAccount ? { acceptDirectedAccount: true as const } : {}),
+        },
           general?.assertRequestWithinGate
             ? scope => general.assertRequestWithinGate!(scope, preview.requestId)
             : undefined);

@@ -11,7 +11,7 @@ import {
   pendingClaimPreviewSchema, claimResolutionIntentText, type ClaimResolutionCommand,
   claimResolutionRequestViewSchema,
   claimResolutionRequestIndexSchema,
-  claimCreatePersonContextSchema,
+  claimCreatePersonContextSchema, directedAccountAcceptHeader, directedAccountJoinIndexSchema,
 } from "@/data/api/claimResolutionContracts";
 import { claimProvisionalViewSchema } from "@/data/api/claimProvisionalContracts";
 import { parseCoreJson } from "@/domain/trip/tripCoreV2Json";
@@ -23,7 +23,7 @@ export const resolutionIntentDigest = (scope: AccountRequestContext, command: Cl
 
 export function resolutionReceiptForCommand(scope: AccountRequestContext, command: ClaimResolutionCommand, input: unknown) {
   const receipt = claimResolutionReceiptSchema.parse(input);
-  const expected = command.kind === "SUBMIT_PENDING_CLAIM" ? "PENDING_REVIEW"
+  const expected = command.kind === "SUBMIT_PENDING_CLAIM" ? (command.acceptDirectedAccount ? "LINKED" : "PENDING_REVIEW")
     : command.kind === "CONSENT_TO_RESOLUTION" ? "LINKED"
       : command.decision.kind === "CONFIRM" ? "LINKED"
         : command.decision.kind === "REJECT" ? "REJECTED" : "AWAITING_CONSENT";
@@ -31,7 +31,10 @@ export function resolutionReceiptForCommand(scope: AccountRequestContext, comman
       receipt.operationId !== command.operationId || receipt.requestId !== command.requestId ||
       receipt.commandKind !== command.kind || receipt.beforeRevision !== command.expectedRevision ||
       receipt.intentDigest !== resolutionIntentDigest(scope, command) ||
-      (receipt.outcome !== expected && receipt.outcome !== "EXPIRED"))
+      (receipt.outcome !== expected && receipt.outcome !== "EXPIRED") ||
+      (command.kind === "SUBMIT_PENDING_CLAIM" && command.acceptDirectedAccount &&
+        receipt.outcome === "LINKED" && (receipt.effects.linkedPersonId !== command.requestedPersonId ||
+          receipt.effects.personCreateReceipt !== null || receipt.effects.provisionalRevocation !== null)))
     throw Error("CLAIM_RESOLUTION_RECEIPT_SCOPE_MISMATCH");
   return receipt;
 }
@@ -124,6 +127,17 @@ export function createClaimResolutionRepository(
         throw Error("CLAIM_RESOLUTION_INDEX_SCOPE_MISMATCH");
       return value;
     },
+    async directedAccountJoins(contextInput: AccountRequestContext, afterRequestId: string | null = null) {
+      if (afterRequestId !== null) coreUuid.parse(afterRequestId);
+      const { context, client, path } = await scoped(contextInput);
+      const query = afterRequestId === null ? "" : `&after=${afterRequestId}`;
+      const page = await client.get(`${path}/claim-requests?view=directed-joins${query}`, directedAccountJoinIndexSchema);
+      await assertAccountRequestContext(context, account);
+      if (page.accountId !== context.accountId || page.tripId !== context.tripId ||
+          (afterRequestId && page.requests.some(row => row.requestId <= afterRequestId)))
+        throw Error("CLAIM_JOIN_INDEX_SCOPE_MISMATCH");
+      return page;
+    },
     async readView(contextInput: AccountRequestContext, requestId: string) {
       coreUuid.parse(requestId);
       const { context, client, path } = await scoped(contextInput);
@@ -136,10 +150,12 @@ export function createClaimResolutionRepository(
     async preview(contextInput: AccountRequestContext, input: z.infer<typeof pendingClaimPreviewInputSchema>) {
       const inputValue = pendingClaimPreviewInputSchema.parse(input);
       const { context, client, path } = await scoped(contextInput);
-      const value = await client.post(`${path}/claim-requests/preview`, inputValue, pendingClaimPreviewSchema.nullable());
+      const { acceptDirectedAccount, ...selection } = inputValue;
+      const value = await client.post(`${path}/claim-requests/preview`, selection, pendingClaimPreviewSchema.nullable(),
+        acceptDirectedAccount ? { [directedAccountAcceptHeader]: "1" } : undefined);
       await assertAccountRequestContext(context, account);
       if (value && (value.claimantAccountId !== context.accountId || value.tripId !== context.tripId ||
-          value.requestId !== inputValue.requestId || value.inviteId !== inputValue.inviteId || value.requestedPersonId !== inputValue.requestedPersonId))
+          (!acceptDirectedAccount && value.acceptDirectedAccount) || value.requestId !== inputValue.requestId || value.inviteId !== inputValue.inviteId || value.requestedPersonId !== inputValue.requestedPersonId))
         throw Error("CLAIM_RESOLUTION_PREVIEW_SCOPE_MISMATCH");
       return value;
     },

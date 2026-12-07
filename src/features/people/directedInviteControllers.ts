@@ -276,6 +276,22 @@ export type DirectedClaimPeopleReadback =
       context: AccountRequestContext;
     }>;
 
+export function verifiesDirectedClaimPerson(
+  read: DirectedClaimPeopleReadback,
+  context: AccountRequestContext,
+  personId: string,
+) {
+  if (read.status !== "EXECUTED" ||
+      read.context.accountId !== context.accountId ||
+      read.context.tripId !== context.tripId ||
+      read.context.generation !== context.generation ||
+      !Number.isSafeInteger(read.refreshGeneration) ||
+      read.refreshGeneration < 1 ||
+      read.accepted?.certificate.applied_generation !== read.refreshGeneration) return false;
+  const own = read.accepted.people.filter(person => person.isCurrentActor);
+  return own.length === 1 && own[0].connected && own[0].personId === personId;
+}
+
 export function createDirectedClaimController(
   input: AccountRequestContext,
   inviteId: string,
@@ -351,26 +367,7 @@ export function createDirectedClaimController(
     }
     const read = await ports.refreshAndReadPeople(model.context);
     await model.guard();
-    if (
-      read.status !== "EXECUTED" ||
-      read.context.accountId !== model.context.accountId ||
-      read.context.tripId !== model.context.tripId ||
-      read.context.generation !== model.context.generation
-    ) {
-      model.update({ phase: "AWAITING_READBACK" });
-      return;
-    }
-    const accepted = read.accepted;
-    const own = accepted?.people.filter((p) => p.isCurrentActor);
-    if (
-      !Number.isSafeInteger(read.refreshGeneration) ||
-      read.refreshGeneration < 1 ||
-      accepted?.certificate.applied_generation !== read.refreshGeneration ||
-      !own ||
-      own.length !== 1 ||
-      !own[0].connected ||
-      own[0].personId !== personId
-    ) {
+    if (!verifiesDirectedClaimPerson(read, model.context, personId)) {
       model.update({ phase: "AWAITING_READBACK" });
       return;
     }

@@ -6,7 +6,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
-import type { IncomingInvitationReference } from "@/data/repositories/incomingInvitationSelection";
+import { hasOpenDirectedAccountAcceptance, type IncomingInvitationReference } from "@/data/repositories/incomingInvitationSelection";
 import { useTripInvitations } from "@/features/people/useTripInvitations";
 import { UiText } from "@/ui/controls";
 import { UiFormRow } from "@/ui/forms";
@@ -66,8 +66,9 @@ export default function IncomingInvitationsRoute() {
       const previous = await retained.read(scope);
       if (previous && previous.inviteId !== reference.inviteId) {
         const original = await attempts.readResolution({ ...scope, tripId: previous.tripId });
-        if (original && !original.receipt &&
-            !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION")) {
+        if (hasOpenDirectedAccountAcceptance(original, previous.inviteId) ||
+            (original && !original.receipt &&
+              !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION"))) {
           if (current())
             setRecovery({ generation: view.generation, reference: previous });
           return;
@@ -89,7 +90,10 @@ export default function IncomingInvitationsRoute() {
   const current = details?.source === view ? details : null;
   const hasPending = view?.pending.some((row) => !tripId || row.tripId === tripId);
   const unavailable = view?.phase === "unavailable" || current?.failed;
-  const previous = recovery?.generation === view?.generation ? recovery : null;
+  const previous = recovery?.generation === view?.generation ? recovery
+    : view?.continuation && (!tripId || view.continuation.tripId === tripId)
+      ? { generation: view.generation, reference: view.continuation } : null;
+  const items = current?.items.filter(({ reference }) => reference.inviteId !== previous?.reference.inviteId) ?? [];
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
@@ -105,7 +109,7 @@ export default function IncomingInvitationsRoute() {
               }}
             />
           ) : null}
-          {current?.items.map(({ reference, tripName, personName }) => (
+          {items.map(({ reference, tripName, personName }) => (
             <UiFormRow
               key={reference.inviteId}
               label={tripName}
@@ -114,7 +118,7 @@ export default function IncomingInvitationsRoute() {
               onPress={() => { void open(reference).catch(() => undefined); }}
             />
           ))}
-          {!current?.items.length ? (
+          {!items.length && !previous ? (
             <UiText accessibilityLiveRegion="polite">
               {t(unavailable
                 ? "people.directedInvite.unavailable"

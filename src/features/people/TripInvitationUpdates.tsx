@@ -6,9 +6,9 @@ import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/ac
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
-import { readTripInvitationReviewIndex } from "@/data/repositories/tripInvitationReviewIndex";
-import { UiText } from "@/ui/controls";
-import { t } from "@/ui/locale";
+import { readDirectedAccountJoinIndex, readTripInvitationReviewIndex } from "@/data/repositories/tripInvitationReviewIndex";
+import { UiButton, UiText } from "@/ui/controls";
+import { formatUiDate, t } from "@/ui/locale";
 import type { UiColors } from "@/ui/palette";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import { visual } from "@/ui/visual";
@@ -25,6 +25,7 @@ type RequestRow = {
   status: "UNKNOWN" | "PENDING_REVIEW" | "AWAITING_CONSENT" | "LINKED" | "REJECTED" | "EXPIRED";
   actionable: boolean;
   recoverInviteId?: string;
+  joinedAt?: string;
 };
 
 const statusText = {
@@ -86,11 +87,17 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
         if (original?.receipt) ids.add(original.original.requestId);
         const unresolved = original && !original.receipt &&
           !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION") ? original.original : null;
-        const index = await readTripInvitationReviewIndex(ports.resolutionReader, context, current, unresolved?.requestId);
-        if (!index) return [];
-        review.rows = index.reviews;
-        for (const requestId of index.requests.keys()) ids.add(requestId);
-        const found: RequestRow[] = [];
+        const [index, joins] = await Promise.all([
+          readTripInvitationReviewIndex(ports.resolutionReader, context, current, unresolved?.requestId),
+          readDirectedAccountJoinIndex(ports.resolutionReader, context, current),
+        ]);
+        const found: RequestRow[] = joins
+          .sort((a, b) => Date.parse(b.joinedAt) - Date.parse(a.joinedAt)).map(joined => ({
+          tripId: id, requestId: joined.requestId, tripName: names.get(id),
+          travelerName: joined.travelerName, joinedAt: joined.joinedAt,
+          status: "LINKED", actionable: false,
+        }));
+        for (const row of found) ids.delete(row.requestId);
         if (unresolved) {
           ids.delete(unresolved.requestId);
           found.push({
@@ -100,6 +107,9 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
             ...(unresolved.kind === "SUBMIT_PENDING_CLAIM" ? { recoverInviteId: unresolved.inviteId } : {}),
           });
         }
+        if (!index) return found;
+        review.rows = index.reviews;
+        for (const requestId of index.requests.keys()) ids.add(requestId);
         for (const requestId of ids) {
           if (!current()) return [];
           const view = index.requests.get(requestId) ??
@@ -149,10 +159,14 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   const notification = t("people.directedInvite.tripInvitations");
   const showNotice = matches(notification) && filter.category !== "ACTIVITY" && !filter.unreadOnly;
   const incoming = useTripInvitations(false);
-  const count = incoming?.pending.filter((row) => !tripId || row.tripId === tripId).length ?? 0;
+  const invitations = incoming?.pending.filter((row) => !tripId || row.tripId === tripId) ?? [];
+  const continuation = incoming?.continuation;
+  const count = invitations.length + (continuation && (!tripId || continuation.tripId === tripId) &&
+    !invitations.some(row => row.tripId === continuation.tripId && row.inviteId === continuation.inviteId) ? 1 : 0);
   const requestTitle = t("people.joinRequestUpdate.title");
   const visible = displayed?.tripId === tripId && displayed.refreshKey === refreshKey ? rows.filter((row) =>
-    matches([requestTitle, row.tripName, row.travelerName, t(statusText[row.status])].filter(Boolean).join(" · ")) &&
+    matches([row.joinedAt ? t("people.joinRequestUpdate.joined", { name: row.travelerName ?? "" }) : requestTitle,
+      row.tripName, row.travelerName, t(statusText[row.status])].filter(Boolean).join(" · ")) &&
     (filter.category !== "NEEDS_ATTENTION" || row.actionable) &&
     !filter.unreadOnly &&
     (filter.category !== "ACTIVITY" || !row.actionable)
@@ -164,39 +178,51 @@ export function TripInvitationUpdates({ filter, generation, refreshKey, onVisibl
   return (
     <>
       {showNotice ? <TripInvitationsNotice tripId={tripId ?? undefined} /> : null}
-      {visible.map((row) => (
-        <Pressable
-          key={row.requestId}
-          accessibilityRole="button"
-          style={styles.card}
-          onPress={() => {
-            if (generation !== getAccountGeneration()) return;
-            if (row.recoverInviteId) {
-              router.push({ pathname: "/trip-invitations/request", params: { tripId: row.tripId, inviteId: row.recoverInviteId } });
-            } else {
-              router.push({ pathname: "/trip-invitations/resolve", params: { tripId: row.tripId, requestId: row.requestId } });
-            }
-          }}
-        >
-          <AppIcon name="envelope" size={18} color={colors.accent} />
-          <View style={styles.copy}>
+      {visible.map((row) => {
+        const open = () => {
+          if (generation !== getAccountGeneration()) return;
+          if (row.joinedAt) {
+            router.push({ pathname: "/trip-home", params: { tripId: row.tripId, view: "home" } });
+          } else if (row.recoverInviteId) {
+            router.push({ pathname: "/trip-invitations/request", params: { tripId: row.tripId, inviteId: row.recoverInviteId } });
+          } else {
+            router.push({ pathname: "/trip-invitations/resolve", params: { tripId: row.tripId, requestId: row.requestId } });
+          }
+        };
+        const review = row.status === "PENDING_REVIEW" && row.actionable;
+        const content = <>
+          <AppIcon name={row.joinedAt ? "checkmark.circle" : "envelope"} size={18} color={colors.accent} />
+          {row.joinedAt ? <View style={styles.copy}>
+            <UiText style={styles.title}>{t("people.joinRequestUpdate.joined", { name: row.travelerName ?? "" })}</UiText>
+            {row.tripName ? <UiText style={styles.secondary}>{row.tripName}</UiText> : null}
+            <UiText style={styles.secondary}>{formatUiDate(new Date(row.joinedAt), { dateStyle: "medium", timeStyle: "short" })}</UiText>
+          </View> : <View style={styles.copy}>
             <UiText style={row.tripName ? styles.secondary : styles.title}>{requestTitle}</UiText>
             {row.tripName ? <UiText style={styles.title} numberOfLines={2}>{row.tripName}</UiText> : null}
             {row.travelerName ? <UiText style={styles.secondary} numberOfLines={2}>{row.travelerName}</UiText> : null}
-            <UiText style={row.actionable ? styles.attention : styles.status}>{t(statusText[row.status])}</UiText>
+            {!review ? <UiText style={row.actionable ? styles.attention : styles.status}>{t(statusText[row.status])}</UiText> : null}
+          </View>}
+        </>;
+        return review ? (
+          <View key={row.requestId} style={styles.reviewCard}>
+            <View style={styles.cardRow}>{content}</View>
+            <UiButton label={t("people.joinRequestUpdate.review")} variant="secondary" onPress={open} />
           </View>
-          <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
-        </Pressable>
-      ))}
+        ) : (
+          <Pressable key={row.requestId} accessibilityRole="button" style={[styles.reviewCard, styles.cardRow]} onPress={open}>
+            {content}
+            <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
+          </Pressable>
+        );
+      })}
     </>
   );
 }
 
 
 const createStyles = (colors: UiColors) => StyleSheet.create({
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
+  cardRow: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
+  reviewCard: {
     gap: visual.space.heading,
     padding: visual.space.card,
     backgroundColor: colors.surface,

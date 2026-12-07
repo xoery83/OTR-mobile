@@ -9,7 +9,7 @@ import { coreText, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import {
   claimResolutionCommandSchema, claimResolutionScopeSchema, claimRequestSnapshotSchema,
   claimResolutionReceiptSchema, pendingClaimPreviewInputSchema, pendingClaimPreviewSchema,
-  claimResolutionRecoveryInputSchema, claimCreatePersonContextSchema, type ClaimResolutionAuthority,
+  claimResolutionRecoveryInputSchema, claimCreatePersonContextSchema, directedAccountSummarySchema, type ClaimResolutionAuthority,
 } from "../../src/data/api/claimResolutionContracts";
 import { personCloudCreateCommandReceiptSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import { claimResolutionIntentDigest } from "./tripClaimResolutionAdapter";
@@ -38,7 +38,9 @@ const sourceFact = z.strictObject({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   access: z.enum(["READ", "COLLABORATE"]),
   expiresAt: z.iso.datetime({ offset: true }),
-});
+  acceptDirectedAccount: z.literal(true).optional(),
+  directedAccountSummary: directedAccountSummarySchema.optional(),
+}).refine(fact => Boolean(fact.acceptDirectedAccount) === Boolean(fact.directedAccountSummary));
 // Existing recipient-bound directed Source only; this never qualifies a general link/token.
 export async function readClaimResolutionDirectedOriginOnTransaction(
   tx: ClaimResolutionTransaction, scope: Scope, input: z.infer<typeof pendingClaimPreviewInputSchema>,
@@ -88,9 +90,16 @@ export function createClaimResolutionCore(
     const checkedAt = await tx.now();
     if (!Number.isFinite(Date.parse(checkedAt))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
     if (Date.parse(fact.expiresAt) <= Date.parse(checkedAt)) return null;
-    return { checkedAt, fingerprint: fact.fingerprint, value: pendingClaimPreviewSchema.parse({ ...input, tripId: scope.tripId,
-      claimantAccountId: scope.actorAccountId, proposedAccess: fact.access, expiresAt: fact.expiresAt,
-      previewDigest: digest("otr-claim-preview-v1", { scope, input, fact }) }) };
+    const { acceptDirectedAccount, ...selection } = input;
+    const direct = acceptDirectedAccount === true && fact.acceptDirectedAccount === true;
+    const source = { fingerprint: fact.fingerprint, access: fact.access, expiresAt: fact.expiresAt };
+    return { checkedAt, fingerprint: fact.fingerprint, value: pendingClaimPreviewSchema.parse({
+      ...selection, tripId: scope.tripId, claimantAccountId: scope.actorAccountId,
+      proposedAccess: fact.access, expiresAt: fact.expiresAt,
+      previewDigest: digest("otr-claim-preview-v1", { scope, input: selection,
+        fact: direct ? { ...source, acceptDirectedAccount: true } : source }),
+      ...(direct ? { acceptDirectedAccount: true, directedAccountSummary: fact.directedAccountSummary } : {}),
+    }) };
   };
   async function execute(scopeInput: Scope, input: Command) {
     const scope = claimResolutionScopeSchema.parse(scopeInput), command = claimResolutionCommandSchema.parse(input);
@@ -109,11 +118,15 @@ export function createClaimResolutionCore(
       let row = await tx.request(command.requestId);
       const revocationSource = row ? structuredClone(row) : null;
       const before = row?.snapshot.revision ?? null;
+      const direct = command.kind === "SUBMIT_PENDING_CLAIM" && command.acceptDirectedAccount === true;
       let acceptedAt: string;
       if (command.kind === "SUBMIT_PENDING_CLAIM") {
         if (row) return { status: "CONFLICT" as const, currentRevision: await canRead(tx, scope, row) ? before : null };
-        const p = await preview(tx, scope, { requestId: command.requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId });
-        if (!p) return { status: "DENIED" as const };
+        const p = await preview(tx, scope, {
+          requestId: command.requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId,
+          ...(direct ? { acceptDirectedAccount: true } : {}),
+        });
+        if (!p || (direct && !p.value.acceptDirectedAccount)) return { status: "DENIED" as const };
         if (p.value.previewDigest !== command.expectedPreviewDigest) return { status: "CONFLICT" as const, currentRevision: null };
         acceptedAt = p.checkedAt;
         const snapshot: Snapshot = {
@@ -128,6 +141,11 @@ export function createClaimResolutionCore(
         snapshot.proposalDigest = proposalDigest(snapshot, p.fingerprint);
         snapshot.consent.proposalDigest = snapshot.proposalDigest;
         row = { inviteId: command.inviteId, sourceFingerprint: p.fingerprint, snapshot };
+        if (direct) {
+          // The owning finalize function completes this rev-1 row within this transaction.
+          await tx.saveRequest(row, null, command.operationId);
+          row = { ...row, snapshot: { ...snapshot, state: "LINKED" } };
+        }
       } else {
         acceptedAt = await tx.now();
         if (!Number.isFinite(Date.parse(acceptedAt))) throw Error("CLAIM_CLOCK_UNAVAILABLE");
@@ -177,7 +195,7 @@ export function createClaimResolutionCore(
           if (child.actorAccountId !== row.snapshot.proposedByAccountId || !same(child.request, row.snapshot.proposal.create)) throw Error("CLAIM_CHILD_INTENT_MISMATCH");
         } else if (personCreateReceipt !== null) throw Error("CLAIM_UNEXPECTED_PERSON_CREATE");
       }
-      const provisionalRevocation = ["LINKED", "REJECTED"].includes(row.snapshot.state)
+      const provisionalRevocation = !direct && ["LINKED", "REJECTED"].includes(row.snapshot.state)
         ? await tx.revokeGrant(revocationSource!, command.operationId, row.snapshot.state === "LINKED" ? "REQUEST_LINKED" : "REQUEST_REJECTED") : null;
       if (provisionalRevocation) {
         const grant = row.snapshot.provisionalGrant;
@@ -190,8 +208,8 @@ export function createClaimResolutionCore(
         actorAccountId: scope.actorAccountId, tripId: scope.tripId, requestId: command.requestId,
         intentDigest, commandKind: command.kind, beforeRevision: before, afterRevision: row.snapshot.revision,
         outcome: row.snapshot.state, acceptedAt, effects: { linkedPersonId, personCreateReceipt, provisionalRevocation } });
-      await tx.saveRequest(row, before, command.operationId);
-      if (command.kind === "SUBMIT_PENDING_CLAIM" && owningEffects.issueProvisional) {
+      if (!direct) await tx.saveRequest(row, before, command.operationId);
+      if (!direct && command.kind === "SUBMIT_PENDING_CLAIM" && owningEffects.issueProvisional) {
         row.snapshot.provisionalGrant = await owningEffects.issueProvisional(tx, scope, row, command.operationId);
         row.snapshot = claimRequestSnapshotSchema.parse(row.snapshot);
       }

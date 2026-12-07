@@ -1,5 +1,13 @@
 # OTR Mobile 2.0 Offline Sync Design
 
+## Directed Account acceptance
+
+Invitation continuity and submitted operation identity are private local data.
+The authorized Account, Trip, Person, consent, membership and receipt are
+cloud-shared facts. An unavailable acceptance is recovered through the original
+Claim checkpoint. Trip access follows independent Core readback. Native cold
+launch and cross-device discovery use the existing membership projection.
+
 ## Compact invitation presentation
 
 The stable invitation cache keeps the existing issuer-scoped URL representation.
