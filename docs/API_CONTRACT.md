@@ -3,8 +3,13 @@
 The authenticated Auth subject identifies the existing Trip.XO Account. Identity
 membership comes from the signed-in Account's authenticated Auth user read.
 The current session's method is recorded from successful typed authentication.
-Older sessions may have no specific method. The device's last-used hint contains
-only the method, is informational, and survives sign-out.
+Older sessions may have no specific method. Last used is a device-local
+preference in the existing secure Account index. A successful Account
+activation records the method and, for Email OTP, the exact address verified
+for that sign-in. Ordinary and invitation sign-in can prefill that address.
+Add-account only shows the method. A known-Account context uses its own
+history. Sign-out preserves history, and explicit local removal deletes the
+corresponding record. These hints have no authentication or authorization role.
 
 Ordinary OAuth retains Supabase's verified-email automatic identity linking.
 Returning provider subjects keep their owning Account. Explicit Apple or Google
