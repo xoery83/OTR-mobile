@@ -6,11 +6,13 @@ const run = vi.hoisted(() => ({
   cleanup: [] as (() => void)[],
   push: vi.fn(),
   refresh: vi.fn(),
+  refs: [] as { current: unknown }[],
+  cursor: 0,
 }));
 vi.mock("react", () => ({
   useEffect: (f: () => void) => f(),
   useSyncExternalStore: (_s: unknown, get: () => unknown) => get(),
-  useRef: (value: unknown) => ({ current: value }),
+  useRef: (value: unknown) => (run.refs[run.cursor++] ??= { current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
 vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View", StyleSheet: { create: (value: unknown) => value } }));
@@ -61,6 +63,8 @@ beforeEach(() => {
   run.cleanup = [];
   run.push.mockReset();
   run.refresh.mockReset();
+  run.refs = [];
+  run.cursor = 0;
 });
 it("shows only authorized detail labels and requires explicit submission", () => {
   const s = setup();
@@ -101,6 +105,14 @@ it("RECORDED stays awaiting review and refreshes the shared inbox", () => {
   expect(run.push).not.toHaveBeenCalled();
   expect(s.c.submit).not.toHaveBeenCalled();
 });
+it("a changed navigation callback does not refresh a recorded Claim again", () => {
+  const { c } = setup("RECORDED");
+  PendingClaimSubmissionScreen({ controller: c as never, onJoined: vi.fn() });
+  run.cursor = 0;
+  PendingClaimSubmissionScreen({ controller: c as never, onJoined: vi.fn() });
+  expect(run.refresh).toHaveBeenCalledExactlyOnceWith(3);
+});
+
 it.each(["generation", "snapshot", "unmount"])(
   "old callback cannot dispatch after %s",
   (change) => {

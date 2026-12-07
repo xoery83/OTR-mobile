@@ -83,7 +83,7 @@ export function usePersonalSettlementReview(journeyId?: string, settlementId?: s
         if (request === requestRef.current) setState(pending);
         try {
           await runPersonalSettlementReviewSync(journeyId);
-          await refreshPersonalSettlementReview(journeyId);
+          await refreshPersonalSettlementReview(journeyId, undefined, { afterCheckpoint: true });
         } catch {
           if (request === requestRef.current)
             setMessage("Saved on this device · Pending sync");

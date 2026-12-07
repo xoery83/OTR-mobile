@@ -7,7 +7,8 @@ import {
   SyncConflictError,
   SyncDependencyError,
 } from "./syncEngine";
-import { ApiClientError } from "@/data/api/client";
+import { ApiClientError, createApiClient } from "@/data/api/client";
+import { z } from "zod";
 import type { SyncOperation } from "./syncOperationRepository";
 
 const operation: SyncOperation = {
@@ -85,6 +86,43 @@ describe("sync engine", () => {
     );
   });
 
+  it("uses Retry-After as a lower bound only for an already retryable write", async () => {
+    const nextAttemptAt = "2026-09-09T00:01:00.000Z";
+    const serverDeadline = "2026-09-09T00:04:00.000Z";
+    const cases = [
+      { status: 429, hint: Date.parse(serverDeadline), expected: serverDeadline },
+      { status: 503, hint: Date.parse(nextAttemptAt) - 1, expected: nextAttemptAt },
+      { status: 503, hint: Number.MAX_SAFE_INTEGER, expected: nextAttemptAt },
+      { status: 409, hint: Date.parse(serverDeadline), expected: nextAttemptAt },
+    ];
+
+    for (const { status, hint, expected } of cases) {
+      const error = new ApiClientError("unavailable", "http", status, undefined, undefined, undefined, hint);
+      const repository = {
+        listPending: async () => [operation],
+        markProcessing: vi.fn(),
+        markCompleted: vi.fn(),
+        markRetryable: vi.fn(),
+        markConflict: vi.fn(),
+      };
+      const push = vi.fn().mockRejectedValue(error);
+      const settleOperation = vi.fn();
+      await createSyncEngine(repository, { push }, () => nextAttemptAt).run("AUTHENTICATED_ONLINE");
+      await createSyncEngine({ ...repository, settleOperation }, { push }, () => nextAttemptAt)
+        .run("AUTHENTICATED_ONLINE");
+
+      expect(settleOperation).toHaveBeenCalledExactlyOnceWith(operation, error, expected);
+      if (status === 409) {
+        expect(repository.markConflict).toHaveBeenCalledExactlyOnceWith(operation.id, error);
+        expect(repository.markRetryable).not.toHaveBeenCalled();
+      } else {
+        expect(repository.markRetryable).toHaveBeenCalledExactlyOnceWith(operation.id, error, expected);
+      }
+      expect(repository.markCompleted).not.toHaveBeenCalled();
+      expect(push.mock.calls).toEqual([[operation], [operation]]);
+    }
+  });
+
   it("retries local dependency ordering instead of terminally failing it", async () => {
     const repository = {
       listPending: vi.fn().mockResolvedValue([operation]),
@@ -148,6 +186,35 @@ describe("sync engine", () => {
     expect(repository.markRetryable).not.toHaveBeenCalled();
   });
 
+  it("never dispatches the same stale operation again after an unparseable HTTP 409", async () => {
+    let pending = true;
+    const repository = {
+      listPending: async () => pending ? [operation] : [],
+      markProcessing: vi.fn(),
+      markCompleted: vi.fn(),
+      markConflict: vi.fn(async () => { pending = false; }),
+      markRetryable: vi.fn(),
+    };
+    const fetchImplementation = vi.fn(async () => new Response("Conflict", { status: 409 }));
+    const client = createApiClient({
+      baseUrl: "https://api.example.com",
+      maxResponseBytes: 4096,
+      fetchImplementation,
+    });
+    const engine = createSyncEngine(repository, {
+      push: async () => { await client.post("/trips", {}, z.unknown()); },
+    });
+
+    await engine.run("AUTHENTICATED_ONLINE");
+    await engine.run("AUTHENTICATED_ONLINE");
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+    expect(repository.markConflict).toHaveBeenCalledWith(
+      operation.id,
+      expect.objectContaining({ status: 409 }),
+    );
+    expect(repository.markRetryable).not.toHaveBeenCalled();
+  });
+
   it("uses bounded exponential backoff with jitter", () => {
     const now = Date.parse("2026-09-13T00:00:00.000Z");
     expect(Date.parse(nextSyncAttemptAt(1, now, 0.5)) - now).toBe(30_000);
@@ -179,6 +246,7 @@ describe("sync engine", () => {
     ],
     [new ApiClientError("unknown 4xx", "http", 422), "retryable", "UNKNOWN"],
     [new ApiClientError("conflict", "http", 409), "conflict", "CONFLICT"],
+    [new ApiClientError("invalid conflict response", "validation", 409), "conflict", "CONFLICT"],
   ])("classifies %s as %s/%s", (error, classification, category) => {
     expect(syncFailureDetails(error)).toEqual({ classification, category });
   });

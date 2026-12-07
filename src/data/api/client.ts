@@ -58,12 +58,22 @@ export class ApiClientError extends Error {
     public readonly code?: string,
     public readonly details?: unknown,
     public readonly requestId?: string,
+    public readonly retryAfterAt?: number,
   ) {
     super(message);
   }
 }
 
 export class ConfirmedRollbackError extends ApiClientError {}
+
+function retryAfterAt(response: Response) {
+  if (response.status !== 429 && response.status !== 503) return undefined;
+  const header = response.headers?.get?.("retry-after")?.trim();
+  if (!header) return undefined;
+  const now = Date.now();
+  const deadline = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
+  return Number.isSafeInteger(deadline) && deadline >= now ? deadline : undefined;
+}
 
 export function createApiClient(options: ApiClientOptions = {}) {
   const baseUrl = apiBaseUrlSchema.parse(
@@ -136,6 +146,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
           body?.error?.code,
           body,
           body?.error?.requestId ?? response.headers?.get?.("x-request-id") ?? undefined,
+          retryAfterAt(response),
         );
       }
 
@@ -252,7 +263,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
         response.ok ? maximum : 8192,
         boundary,
         response.ok ? options.parseBoundedResponseText : undefined,
-      );
+      ).catch((error: unknown) => {
+        if (![409, 429, 503].includes(response.status)) throw error;
+        // Keep the status and retry advice. The body is still unverified.
+        boundary.assertCurrent();
+        return null;
+      });
       if (!response.ok) {
         const error = z
           .object({
@@ -295,6 +311,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
           /^\/v2\/trips\/[0-9a-f-]{36}\/claim-requests\/preview$/.test(path);
         const missingDirectedInvitation = response.status === 404 && method === "GET" &&
           /^\/v1\/account\/directed-invitations\/[0-9a-f-]{36}$/i.test(path);
+        const privateProfileConflict = response.status === 409 && method === "POST" &&
+          path === "/v1/account/private-profile/operations";
         const code =
           error.success &&
           ([
@@ -318,6 +336,8 @@ export function createApiClient(options: ApiClientOptions = {}) {
             (error.data.error.code === "CORE_CONNECTION_BUSY" && busyCoreCollection) ||
             (error.data.error.code === "CLAIM_RESOLUTION_UNAVAILABLE" && unavailableClaimPreview) ||
             (error.data.error.code === "DIRECTED_INVITE_NOT_VISIBLE" && missingDirectedInvitation) ||
+            (privateProfileConflict &&
+              ["PROFILE_CONFLICT", "PROFILE_OPERATION_COLLISION"].includes(error.data.error.code)) ||
             (error.data.error.code === "UNIVERSAL_V3_INTAKE_UNAVAILABLE" && missingFormExecution) ||
             (error.data.error.code === "NOT_FOUND" && method === "GET" &&
               /^\/v2\/import-batches\/[^/?]+\/interpretations\/intake\/capability(?:\?|$)/.test(path)))
@@ -332,6 +352,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
             ? error.data.error.details
             : undefined,
           requestId,
+          retryAfterAt(response),
         );
       }
       stage = "VALIDATE";

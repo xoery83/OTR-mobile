@@ -156,8 +156,7 @@ async function pullJourneyLedger(journeyId: string, context: AccountRequestConte
     personalError = error;
   }
   try {
-    countRequest();
-    await refreshPersonalSettlementReview(journeyId, context);
+    await refreshPersonalSettlementReview(journeyId, context, { onRequest: countRequest });
   } catch (error) {
     if (
       error instanceof ApiClientError &&

@@ -103,7 +103,7 @@ it("passes the default Trip List through the authenticated discovery contract", 
     httpStatus: 200,
     result: page,
   });
-  expect(discoverTrips).toHaveBeenCalledWith(f.auth.accountId, null, 20, "ACTIVE");
+  expect(discoverTrips).toHaveBeenCalledWith(f.auth.accountId, null, 20, "ACTIVE", expect.any(AbortSignal));
 });
 
 it("discovers exactly all 103 frozen capabilities with concrete schemas and the original Guide", async () => {

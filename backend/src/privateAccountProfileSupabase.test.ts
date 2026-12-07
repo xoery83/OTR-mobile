@@ -51,8 +51,13 @@ function fixture(mode = "existing") {
       if (mode === "redirect rejected") throw TypeError("fixture redirect rejected");
       if (mode === "conflict" || mode === "legacy conflict")
         return Response.json(
-          { code: mode === "conflict" ? "PT409" : "40001", message: "private SQL detail" },
+          { code: mode === "conflict" ? "PT409" : "40001", message: "PROFILE_CONFLICT" },
           { status: mode === "conflict" ? 409 : 500 },
+        );
+      if (mode === "serialization failure")
+        return Response.json(
+          { code: "40001", message: "could not serialize access due to concurrent update" },
+          { status: 500 },
         );
       if (mode === "denied")
         return Response.json(
@@ -190,6 +195,7 @@ it.each(["foreign profile", "malformed profile", "foreign mutation", "foreign re
 it.each([
   ["conflict", 409, "PROFILE_CONFLICT"],
   ["legacy conflict", 409, "PROFILE_CONFLICT"],
+  ["serialization failure", 503, "PROFILE_UNAVAILABLE"],
   ["denied", 403, "PROFILE_FORBIDDEN"],
   ["unavailable", 503, "PROFILE_UNAVAILABLE"],
 ] as const)(

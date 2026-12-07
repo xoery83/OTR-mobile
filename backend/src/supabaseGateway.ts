@@ -869,17 +869,27 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       return projectLedgerOperation(rows, userId, tripId, operationId, query);
     },
 
-    async discoverTrips(userId, cursor, limit, lifecycle) {
-      let createdQuery = service.from("trips").select("id").eq("created_by", userId);
-      let legacyQuery = service
+    async discoverTrips(userId, cursor, limit, lifecycle, signal) {
+      const deadline = AbortSignal.timeout(12_000);
+      const readSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      readSignal.throwIfAborted();
+      // Fit within Native's 15s deadline. The caller owns recovery and backoff.
+      const createdBy = () => service.from("trips").select("id").eq("created_by", userId)
+        .abortSignal(readSignal).retry(false);
+      const legacyMembership = () => service
         .from("trip_members")
         .select("trip_id")
-        .eq("user_id", userId);
-      let linkedQuery = service
+        .eq("user_id", userId)
+        .abortSignal(readSignal).retry(false);
+      const linkedMembership = () => service
         .from("journey_members")
         .select("trip_id")
         .eq("user_id", userId)
-        .eq("status", "linked");
+        .eq("status", "linked")
+        .abortSignal(readSignal).retry(false);
+      let createdQuery = createdBy();
+      let legacyQuery = legacyMembership();
+      let linkedQuery = linkedMembership();
       if (cursor !== null) {
         createdQuery = createdQuery.gt("id", cursor);
         legacyQuery = legacyQuery.gt("trip_id", cursor);
@@ -892,6 +902,7 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       ]);
       if (created.error || legacy.error || linked.error)
         throw new Error("TRIP_DISCOVERY_UNAVAILABLE");
+      readSignal.throwIfAborted();
       const candidates = [
         ...created.data.map((row) => row.id),
         ...legacy.data.map((row) => row.trip_id),
@@ -902,10 +913,25 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
       const ordered = [...new Set(candidates)].sort();
       const pageIds = ordered.slice(0, limit);
       const nextCursor = ordered.length > limit ? pageIds.at(-1)! : null;
-      const admitted = await Promise.all(
-        pageIds.map((tripId) => this.canReadTrip(userId, tripId)),
-      );
-      const visibleIds = pageIds.filter((_, index) => admitted[index]);
+      if (!pageIds.length) return { trips: [], nextCursor };
+      // Recheck current grants and removals across this bounded page.
+      const [ownersNow, legacyNow, linkedNow, revoked] = await Promise.all([
+        createdBy().in("id", pageIds),
+        legacyMembership().in("trip_id", pageIds),
+        linkedMembership().in("trip_id", pageIds),
+        service.from("journey_removed_users").select("trip_id")
+          .eq("user_id", userId).in("trip_id", pageIds).abortSignal(readSignal).retry(false),
+      ]);
+      if (ownersNow.error || legacyNow.error || linkedNow.error || revoked.error)
+        throw new Error("TRIP_DISCOVERY_UNAVAILABLE");
+      readSignal.throwIfAborted();
+      const admitted = new Set([
+        ...ownersNow.data.map((row) => row.id),
+        ...legacyNow.data.map((row) => row.trip_id),
+        ...linkedNow.data.map((row) => row.trip_id),
+      ]);
+      const removed = new Set(revoked.data.map((row) => row.trip_id));
+      const visibleIds = pageIds.filter((id) => admitted.has(id) && !removed.has(id));
       if (!visibleIds.length) return { trips: [], nextCursor };
       const tripsTable = service.from("trips");
       const details = await (lifecycle
@@ -916,8 +942,10 @@ export function createSupabaseDevGateway(config: SupabaseDevConfig): DevBackendG
             "lifecycle_state",
             lifecycle === "ALL" ? ["ACTIVE", "ARCHIVED"] : [lifecycle],
           )
-        : tripsTable.select("id,name,destination,start_date,end_date,created_at").in("id", visibleIds));
+        : tripsTable.select("id,name,destination,start_date,end_date,created_at").in("id", visibleIds))
+        .abortSignal(readSignal).retry(false);
       if (details.error) throw new Error("TRIP_DISCOVERY_UNAVAILABLE");
+      readSignal.throwIfAborted();
       const byId = new Map(details.data.map((row) => [row.id, row]));
       return {
         trips: visibleIds.flatMap((id) => {

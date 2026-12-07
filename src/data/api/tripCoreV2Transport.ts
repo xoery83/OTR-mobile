@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 import { createAuthenticatedApiClient } from "./authenticatedClient";
 import { ApiClientError, ConfirmedRollbackError, type ApiClientOptions } from "./client";
-import { createRequestBoundary, readBoundedJson } from "./requestBoundary";
+import { boundedJsonResponse, createRequestBoundary, readBoundedJson } from "./requestBoundary";
 import {
   assertAccountRequestContext,
   assertAccountRequestGeneration,
@@ -406,12 +406,22 @@ export function createCoreV2Transport(
             : z.literal(coreCommandLockRolledBackCode);
           const boundary = createRequestBoundary(options.timeoutMs ?? 15000, init?.signal ?? undefined, assertCurrent);
           try {
+            let payload: unknown;
+            try {
+              payload = await readBoundedJson(response.clone(), 8192, boundary);
+            } catch (error) {
+              if (authenticationRejected) throw error;
+              boundary.assertCurrent();
+              // An unreadable body cannot clear the dispatch marker. Preserve HTTP retry advice.
+              void response.body?.cancel().catch(() => undefined);
+              return boundedJsonResponse(null, { status: response.status, headers: response.headers });
+            }
             const proof = z.object({
               error: z.object({
                 code: codes,
                 requestId: coreUuid,
               }),
-            }).safeParse(await readBoundedJson(response.clone(), 8192, boundary));
+            }).safeParse(payload);
             if (proof.success && proof.data.error.requestId === response.headers.get("x-request-id")) {
               await afterConfirmedRejection(boundary.assertCurrent);
               if (!authenticationRejected) {

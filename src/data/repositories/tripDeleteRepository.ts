@@ -23,7 +23,7 @@ import {
 } from "./tripCoreV2Repository";
 import { notifyTripInvitationReadback } from "../sync/tripInvitationReadback";
 import { readInitializedDatabase } from "../db/database";
-import { createSyncEngine, SyncConflictError } from "../sync/syncEngine";
+import { createSyncEngine, nextSyncAttemptAt, SyncConflictError } from "../sync/syncEngine";
 import { createSyncOperationRepository } from "../sync/syncOperationRepository";
 
 const reason = "Owner confirmed deletion in Trip.XO";
@@ -187,7 +187,7 @@ export function createTripDeleteRepository(
           await accept(scope, request, receipt, tripId === undefined);
         },
       },
-      undefined,
+      (attempt) => nextSyncAttemptAt(attempt, Date.parse(now())),
       (operation) =>
         operation.entityType === "TRIP" &&
         operation.operationType === kind &&

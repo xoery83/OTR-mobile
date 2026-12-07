@@ -12,6 +12,7 @@ export type TripDiscoveryPort = {
     cursor: string | null,
     limit: number,
     lifecycle?: TripDiscoveryLifecycle,
+    signal?: AbortSignal,
   ): Promise<TripDiscoveryPage>;
 };
 
@@ -60,13 +61,14 @@ export async function tripDiscoveryBoundary(
   if (!port) return reply(503, { error: { code: "TRIP_DISCOVERY_CLOSED" } });
   try {
     const { data: filter } = lifecycle;
+    const result = await port.discoverTrips(actor, cursor, limit, filter, request.signal);
     const page = filter === undefined
-      ? tripDiscoveryPageSchema.parse(await port.discoverTrips(actor, cursor, limit))
+      ? tripDiscoveryPageSchema.parse(result)
       : tripDiscoveryLifecyclePageSchema
         .refine((result) =>
           filter === "ALL" || result.trips.every((trip) => trip.lifecycleState === filter),
         )
-        .parse(await port.discoverTrips(actor, cursor, limit, filter));
+        .parse(result);
     if (page.trips.some((trip) => cursor !== null && trip.id <= cursor))
       throw new Error("TRIP_DISCOVERY_CURSOR_INVALID");
     return reply(200, page);

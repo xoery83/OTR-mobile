@@ -1,4 +1,5 @@
 import { ApiClientError } from "../api/client";
+import { readRetryDeadline } from "./readBackoff";
 import type { createMemberAccessLossAdapter } from "../api/memberAccessLossAdapter";
 import { coreUuid, coreRevision } from "@/domain/trip/tripCoreV2";
 import { authorizedTripVersionFromCollection } from "@/domain/trip/tripAuthorizedVersion";
@@ -123,6 +124,7 @@ type Dependencies = {
   notify(scope: AccountScope, tripIds: string[], discoveryChanged: boolean, accessRevoked?: true): void;
   observeDiscovery?(observation: TripDiscoveryReadObservation): void;
   now?: () => number;
+  random?: () => number;
 };
 type ReadState = {
   next: number;
@@ -137,6 +139,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
   const reads = new Map<string, ReadState>();
   let versionGeneration = 0;
   const now = deps.now ?? Date.now;
+  const random = deps.random ?? Math.random;
   let tail = Promise.resolve();
   const readKey = (scope: AccountScope, id: string) => `${scope.generation}:${scope.accountId}:${id}`;
   const serial = (work: () => Promise<void>) => {
@@ -202,8 +205,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
           observe("CONFIRMED");
         },
         (error: unknown) => {
-          current.next =
-            now() + [15_000, 30_000, 60_000][Math.min(current.failures++, 2)];
+          current.next = readRetryDeadline(current.failures++, error, now(), random());
           observe("UNAVAILABLE");
           throw error;
         },
@@ -245,7 +247,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       isCurrent,
     );
   }
-  async function discover(scope: AccountScope, foreground?: () => boolean) {
+  async function discover(scope: AccountScope, isCurrent?: () => boolean) {
     let ids: string[] | undefined;
     await run(
       scope,
@@ -255,8 +257,8 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
         await assertAccountRequestContext(scope, deps.account);
         deps.notify(scope, [], true);
       },
-      foreground !== undefined,
-      foreground,
+      false,
+      isCurrent,
     );
     return ids;
   }
@@ -350,20 +352,32 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
       versionGeneration += 1;
       for (const state of reads.values()) delete state.version;
     },
-    async discovery(focused?: AccountRequestContext, isCurrent?: () => boolean) {
+    async discovery(
+      focused?: AccountRequestContext,
+      isFocused?: () => boolean,
+      isActive?: () => boolean,
+    ) {
       const scope = await deps.scope();
-      if (!scope) return;
-      const ids = await discover(scope);
-      if (focused?.accountId === scope.accountId && focused.generation === scope.generation &&
-          (!isCurrent || isCurrent())) {
-        await trip(scope, focused.tripId, false, isCurrent);
+      if (!scope || (isActive && !isActive())) return;
+      const ids = await discover(scope, isActive);
+      const canReadFocused = () => (!isActive || isActive()) && (!isFocused || isFocused());
+      let focusedFailed = false;
+      try {
+        if (focused?.accountId === scope.accountId && focused.generation === scope.generation &&
+            canReadFocused()) {
+          await trip(scope, focused.tripId, false, canReadFocused);
+        }
+      } catch (error) {
+        focusedFailed = true;
+        throw error;
+      } finally {
+        // A successful catalog can qualify access-loss checks for other Trips.
+        if (ids && scope.generation === getAccountGeneration()) {
+          const reconcile = reconcileMissing(scope, ids, isActive);
+          if (focusedFailed) await reconcile.catch(() => undefined);
+          else await reconcile;
+        }
       }
-      if (ids) await reconcileMissing(scope, ids);
-    },
-    async foregroundDiscovery(scope: AccountScope, isCurrent: () => boolean) {
-      if (!isCurrent()) return;
-      const ids = await discover(scope, isCurrent);
-      if (ids) await reconcileMissing(scope, ids, isCurrent);
     },
     async invalidate(context: AccountRequestContext) {
       await assertAccountRequestContext(context, deps.account);
@@ -608,16 +622,10 @@ async function nativeCoordinator() {
 export async function refreshAccountTripReads() {
   await (await nativeCoordinator()).account();
 }
-export async function refreshFocusedTripDiscovery(isActive: () => boolean) {
+export async function refreshForegroundTripReads(isActive: () => boolean) {
   const target = foregroundTrip;
-  if (!target) return;
   const read = await nativeCoordinator();
-  await read.foregroundDiscovery(target, () => foregroundTrip === target && isActive());
-}
-export async function refreshForegroundTripReads() {
-  const read = await nativeCoordinator();
-  const target = foregroundTrip;
-  await read.discovery(target ?? undefined, () => foregroundTrip === target);
+  await read.discovery(target ?? undefined, () => isActive() && foregroundTrip === target, isActive);
 }
 export async function refreshTripFromCloud(tripId: string, expected?: AccountScope) {
   await (await nativeCoordinator()).trip(tripId, expected);

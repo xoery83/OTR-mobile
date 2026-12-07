@@ -170,7 +170,8 @@ export function createAccountProfileRepository(
         try {
           await repository.savePrivate(scope, mutation);
         } catch (error) {
-          if (error instanceof ApiClientError && error.status === 409)
+          if (error instanceof ApiClientError && error.status === 409 &&
+              (error.code === "PROFILE_CONFLICT" || error.code === "PROFILE_OPERATION_COLLISION"))
             await store.markConflict(scope, mutation.operationId, "DISPATCHED");
           return store.read(scope);
         }

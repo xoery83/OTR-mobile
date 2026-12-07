@@ -253,7 +253,7 @@ it("reuses Read and existing Core validation, fixes Actor and dispatches the sta
     binding = await createMcpAccountWriteBinding(q.ports)(q.grant, q.signal);
   q.grant.accountId = item;
   expect((await binding.read("/v2/trips", q.signal)).status).toBe(200);
-  expect(q.discoverTrips).toHaveBeenCalledWith(actor, null, 20);
+  expect(q.discoverTrips).toHaveBeenCalledWith(actor, null, 20, undefined, expect.any(AbortSignal));
   const result = await binding.backend(
     {
       method: "POST",

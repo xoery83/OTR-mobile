@@ -26,11 +26,15 @@ it("keeps unprovided reader honestly closed", async () => {
 it("routes normal B to exact owning preview before membership without trusting actor headers", async () => {
   const f = fixture();
   const request = f.request(); request.headers.set("X-OTR-Actor-Account-Id", randomUUID());
-  const result = await createDevBackendHandler({ gateway: f.gateway, directedInviteReadPort: f.port })(request);
+  const log = vi.fn();
+  const result = await createDevBackendHandler({ gateway: f.gateway, directedInviteReadPort: f.port, log })(request);
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual(f.detail);
   expect(f.port.invitation).toHaveBeenCalledWith({ accountId: f.actor, inviteId: f.invite });
   expect(f.canReadTrip).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    route: "/v1/account/directed-invitations/:inviteId",
+  }));
 });
 it("routes A recipient reads with authenticated scope", async () => {
   const f = fixture();
@@ -64,12 +68,16 @@ it("incoming collection reaches owning Reader with only authenticated Account", 
   const f = fixture();
   const value = { version: 1 as const, accountId: f.actor, invitations: [{ tripId: f.trip, inviteId: f.invite }] };
   const incoming = vi.fn(async () => value);
-  const response = await createDevBackendHandler({ gateway: f.gateway, directedInviteReadPort: { ...f.port, incoming } })(
+  const log = vi.fn();
+  const response = await createDevBackendHandler({ gateway: f.gateway, directedInviteReadPort: { ...f.port, incoming }, log })(
     f.request("/v1/account/directed-invitations"));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(value);
   expect(incoming).toHaveBeenCalledExactlyOnceWith({ accountId: f.actor });
   expect(f.canReadTrip).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    route: "/v1/account/directed-invitations",
+  }));
 });
 it("incoming collection stays unavailable for an old provider without incoming", async () => {
   const f = fixture();

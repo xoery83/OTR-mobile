@@ -53,7 +53,7 @@ it("defaults closed; binds only the trusted Account and returns no mutation port
   const response = await binding.read("/v2/trips?limit=2", q.signal);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ trips: [], nextCursor: null });
-  expect(q.discoverTrips).toHaveBeenCalledWith(actor, null, 2);
+  expect(q.discoverTrips).toHaveBeenCalledWith(actor, null, 2, undefined, expect.any(AbortSignal));
   expect(q.command).not.toHaveBeenCalled();
 });
 
@@ -80,7 +80,9 @@ it("keeps owning discovery query and Core collection validation", async () => {
   expect((await binding.read(`/v2/trips/${trip}/core/collection`, q.signal)).status).toBe(
     400,
   );
-  expect(q.collection).toHaveBeenCalledWith(actor, trip, undefined, false);
+  expect(q.collection).toHaveBeenCalledWith(
+    actor, trip, undefined, false, undefined, expect.any(AbortSignal),
+  );
   expect(q.command).not.toHaveBeenCalled();
 });
 

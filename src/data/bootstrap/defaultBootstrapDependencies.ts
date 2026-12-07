@@ -37,7 +37,6 @@ import * as Network from "expo-network";
 import { AppState } from "react-native";
 import {
   refreshAccountTripReads,
-  refreshFocusedTripDiscovery,
   refreshForegroundTripReads,
 } from "../sync/tripDownstreamCoordinator";
 
@@ -95,29 +94,21 @@ export async function bootstrapActivatedAccount(session: LocalSession | null) {
   if (!syncPaused) void resumeOperationalSync().catch(() => undefined);
 }
 let syncPaused = false;
-let activeHealthTimer: ReturnType<typeof setInterval> | null = null;
 const ACTIVE_HEALTH_INTERVAL_MS = 15 * 60_000;
 const ACTIVE_TRIP_READ_INTERVAL_MS = 45_000;
-const FOCUSED_DISCOVERY_INTERVAL_MS = 10_000;
 
 export function subscribeOperationalSyncLifecycle() {
   const revision = connectivityRevision;
   let removed = false;
-  let focusedDiscoveryTimer: ReturnType<typeof setInterval> | null = null;
+  let activeHealthTimer: ReturnType<typeof setInterval> | null = null;
   const canRefresh = () => !removed && syncActive && syncOnline && !syncPaused;
   const updateActiveTimer = (active: boolean) => {
-    if (focusedDiscoveryTimer) clearInterval(focusedDiscoveryTimer);
-    focusedDiscoveryTimer = active
-      ? setInterval(() => {
-          if (canRefresh()) void refreshFocusedTripDiscovery(canRefresh).catch(() => undefined);
-        }, FOCUSED_DISCOVERY_INTERVAL_MS)
-      : null;
     if (activeHealthTimer) clearInterval(activeHealthTimer);
     let lastHealthAt = Date.now();
     activeHealthTimer = active
       ? setInterval(() => {
-          if (!syncPaused && syncOnline)
-            void refreshForegroundTripReads().catch(() => undefined);
+          if (canRefresh())
+            void refreshForegroundTripReads(canRefresh).catch(() => undefined);
           if (Date.now() - lastHealthAt >= ACTIVE_HEALTH_INTERVAL_MS) {
             lastHealthAt = Date.now();
             void scheduleAutomaticDataHealth("PERIODIC").catch(() => undefined);
@@ -177,11 +168,11 @@ export function subscribeOperationalSyncLifecycle() {
 
 export function resumeOperationalSync() {
   if (syncPaused || !syncOnline || !syncActive) return Promise.resolve();
+  const generation = getAccountGeneration();
+  if (resuming?.generation === generation) return resuming.promise;
   // Pull is independent of local mutation work and never blocks cached launch.
   void refreshAccountTripReads().catch(() => undefined);
   void refreshTripInvitations();
-  const generation = getAccountGeneration();
-  if (resuming?.generation === generation) return resuming.promise;
   const promise = refreshThenSync().finally(() => {
     if (resuming?.promise === promise) resuming = null;
   });

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../operations/tripInvitations", () => ({ refreshTripInvitations: async () => undefined }));
+vi.mock("../operations/tripInvitations", () => ({ refreshTripInvitations: mocks.invitations }));
 
 vi.mock("../auth/guestLocalWorkspace", () => ({
   openGuestLocalWorkspace: vi.fn(() => { throw Error("UNEXPECTED_GUEST_IN_ACCOUNT_BOOTSTRAP"); }),
@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   scheduleHealth: vi.fn(),
   downstream: vi.fn(),
   foregroundDownstream: vi.fn(),
-  focusedDiscovery: vi.fn(),
+  invitations: vi.fn(async () => undefined),
   appStateListener: null as ((state: string) => void) | null,
   networkListener: null as
     ((state: { isConnected?: boolean; isInternetReachable?: boolean }) => void) | null,
@@ -51,7 +51,6 @@ vi.mock("@/data/auth/authRepository", () => ({
 vi.mock("../sync/tripDownstreamCoordinator", () => ({
   refreshAccountTripReads: mocks.downstream,
   refreshForegroundTripReads: mocks.foregroundDownstream,
-  refreshFocusedTripDiscovery: mocks.focusedDiscovery,
 }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
   getDefaultLedgerReportingRepository: async () => ({
@@ -130,7 +129,6 @@ describe("default bootstrap sync", () => {
     mocks.listJourneys.mockResolvedValue([]);
     mocks.downstream.mockResolvedValue(undefined);
     mocks.foregroundDownstream.mockResolvedValue(undefined);
-    mocks.focusedDiscovery.mockResolvedValue(undefined);
     mocks.selectedJourney.mockResolvedValue(null);
     mocks.refreshJourney.mockResolvedValue({ changed: false, incomplete: false });
   });
@@ -156,22 +154,37 @@ describe("default bootstrap sync", () => {
       mocks.networkListener?.({ isConnected: true });
       await vi.advanceTimersByTimeAsync(0);
       expect(mocks.downstream).toHaveBeenCalledTimes(3);
-      await vi.advanceTimersByTimeAsync(9_999);
-      expect(mocks.focusedDiscovery).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(mocks.focusedDiscovery).toHaveBeenCalledOnce();
-      const [canRefresh] = mocks.focusedDiscovery.mock.lastCall!;
-      expect(canRefresh()).toBe(true);
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(14_999);
       expect(mocks.downstream).toHaveBeenCalledTimes(3);
       expect(mocks.foregroundDownstream).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(mocks.foregroundDownstream).toHaveBeenCalledOnce();
+      const [canRefresh] = mocks.foregroundDownstream.mock.lastCall!;
+      expect(canRefresh()).toBe(true);
       subscription.remove();
       expect(canRefresh()).toBe(false);
       await vi.advanceTimersByTimeAsync(45_000);
       expect(mocks.foregroundDownstream).toHaveBeenCalledOnce();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("limits ten foreground idle minutes to 13 periodic reads and has none in 30 background minutes", async () => {
+    vi.useFakeTimers();
+    const { subscribeOperationalSyncLifecycle } = await import("./defaultBootstrapDependencies");
+    const lifecycle = subscribeOperationalSyncLifecycle();
+    try {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(mocks.foregroundDownstream).toHaveBeenCalledTimes(13);
+      expect(mocks.downstream).not.toHaveBeenCalled();
+
+      mocks.appStateListener?.("background");
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(mocks.foregroundDownstream).toHaveBeenCalledTimes(13);
+      expect(mocks.downstream).not.toHaveBeenCalled();
+    } finally {
+      lifecycle.remove();
       vi.useRealTimers();
     }
   });
@@ -223,6 +236,9 @@ describe("default bootstrap sync", () => {
 
     const foreground = resumeOperationalSync();
     const ledger = resumeOperationalSync();
+    expect(ledger).toBe(foreground);
+    expect(mocks.downstream).toHaveBeenCalledOnce();
+    expect(mocks.invitations).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(mocks.discover).toHaveBeenCalledOnce());
     finish();
     await Promise.all([foreground, ledger]);
