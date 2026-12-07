@@ -1,6 +1,7 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   accountContactEmailCommandSchema,
+  contactEmailSendCooldownMs,
   accountContactEmailPurpose,
   accountContactEmailReceiptSchema,
   accountContactEmailSnapshotSchema,
@@ -11,7 +12,6 @@ import {
 import { isNormalAccount, type AuthenticatedAccount } from "./authAccountQualification";
 
 const challengeLifetimeMs = 10 * 60_000;
-const sendCooldownMs = 60_000;
 const maximumAttempts = 6;
 
 type VerifiedContact = NonNullable<AccountContactEmailSnapshot["verified"]>;
@@ -158,11 +158,11 @@ export function createAccountContactEmailAuthority({
           return { receipt: await record({ status: "ALREADY_VERIFIED" }) };
         if (
           (state.lastRequestedAt &&
-            currentTime < Date.parse(state.lastRequestedAt) + sendCooldownMs) ||
+            currentTime < Date.parse(state.lastRequestedAt) + contactEmailSendCooldownMs) ||
           !(await tx.reserveRecipient(
             mac("delivery", [input.email.toLowerCase()]),
             recordedAt,
-            new Date(currentTime + sendCooldownMs).toISOString(),
+            new Date(currentTime + contactEmailSendCooldownMs).toISOString(),
           ))
         )
           return { receipt: await record({ status: "RATE_LIMITED" }) };

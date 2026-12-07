@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Keyboard } from "react-native";
 import {
   SupabaseDevAuthError,
   requestSupabaseDevEmailOtp,
@@ -67,6 +66,7 @@ vi.mock("@/ui/forms", () => ({ UiTextInput: "Input" }));
 vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
+vi.mock("./EmailVerification", () => ({ EmailVerification: "EmailVerification" }));
 vi.mock("./GoogleSignInButton", () => ({ GoogleSignInButton: "GoogleButton", GoogleSignInPill: "GooglePill" }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetPanel" }));
@@ -95,18 +95,10 @@ function press(label: string) {
     .find((n) => n.props.label === label)!
     .props.onPress();
 }
-function expectVisibleFailure(key: string) {
-  const nodes = render();
-  const index = nodes.findIndex((n) => n.props.accessibilityRole === "alert");
-  expect(index).toBeGreaterThan(0);
-  expect(nodes[index].props.children).toBe(key);
-  expect(index).toBeLessThan(nodes.findIndex((n) => n.type === "Input"));
-  expect(nodes[index].props.accessibilityLiveRegion).toBe("polite");
-  expect(Keyboard.dismiss).toHaveBeenCalledOnce();
-  expect(props.onAuthenticated).not.toHaveBeenCalled();
-  expect(props.onBusyChange).toHaveBeenLastCalledWith(false);
+function verification() {
+  return render().find((node) => node.type === "EmailVerification")!.props;
 }
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 beforeEach(() => {
   vi.clearAllMocks();
   state.values = [];
@@ -116,18 +108,19 @@ beforeEach(() => {
   state.verify.mockReset();
   state.readHistory.mockReset().mockResolvedValue(null);
 });
-it("makes an invalid/expired OTP failure visible before the field without installing a session", async () => {
+it("passes a combined invalid/expired failure to the shared page without installing a session", async () => {
   input("account.email", "qa@example.invalid");
   press("auth.sendCode");
   await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
   state.verify.mockRejectedValue(
     new SupabaseDevAuthError("private diagnostic", "invalid_code", 403),
   );
-  input("auth.code", "12345678");
+  verification().onCodeChange("12345678");
   props.onBusyChange.mockClear();
-  press("auth.verify");
+  verification().onVerify();
   await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
-  expectVisibleFailure("auth.invalidCode");
+  expect(verification().error).toMatchObject({ tone: "code", title: "auth.verifyInvalidOrExpired" });
+  expect(props.onAuthenticated).not.toHaveBeenCalled();
   expect(state.verify).toHaveBeenCalledWith({
     provider: "email_otp",
     email: "qa@example.invalid",
@@ -142,10 +135,13 @@ it("shows a rate-limited resend visibly and preserves the existing challenge", a
     new SupabaseDevAuthError("private diagnostic", "rate_limited", 429),
   );
   props.onBusyChange.mockClear();
-  press("auth.resend");
+  verification().onResend();
+  expect(requestSupabaseDevEmailOtp).toHaveBeenCalledTimes(1);
+  vi.spyOn(Date, "now").mockReturnValue(verification().retryAt + 1);
+  verification().onResend();
   await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
-  expectVisibleFailure("auth.rateLimited");
-  expect(render().some((n) => n.props.accessibilityLabel === "auth.code")).toBe(true);
+  expect(verification().error).toMatchObject({ tone: "warning", title: "auth.rateLimited" });
+  expect(verification().email).toBe("qa@example.invalid");
   expect(state.verify).not.toHaveBeenCalled();
 });
 it("enables verification only for the approved eight-digit OTP", async () => {
@@ -153,15 +149,11 @@ it("enables verification only for the approved eight-digit OTP", async () => {
   press("auth.sendCode");
   await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
   for (const code of ["", "123456", "1234567", "123456789", "abcdefgh"]) {
-    input("auth.code", code);
-    expect(render().find((n) => n.props.label === "auth.verify")!.props.disabled).toBe(
-      true,
-    );
+    verification().onCodeChange(code);
+    verification().onVerify();
   }
-  input("auth.code", "12345678");
-  expect(render().find((n) => n.props.label === "auth.verify")!.props.disabled).toBe(
-    false,
-  );
+  verification().onCodeChange("12345678");
+  expect(verification().length).toBe(8);
   expect(state.verify).not.toHaveBeenCalled();
   expect(props.onAuthenticated).not.toHaveBeenCalled();
 });
@@ -183,8 +175,9 @@ it("hosts the email submit with the unified Sheet and creates a full-screen chal
   const sheet = render(hosted).find(node => node.type === "SheetPanel")!;
   const fullScreen = children(sheet.props.overlay);
   expect(fullScreen[0].props.presentationStyle).toBe("fullScreen");
-  expect(fullScreen.some(node => node.props.accessibilityLabel === "auth.code")).toBe(true);
-  fullScreen.find(node => node.props.label === "auth.changeEmail")!.props.onPress();
+  const page = fullScreen.find(node => node.type === "EmailVerification")!;
+  expect(page.props.email).toBe("qa@example.invalid");
+  page.props.onChangeEmail();
   expect(render(hosted).find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe("qa@example.invalid");
 });
 
@@ -201,7 +194,7 @@ it("refuses the late sent challenge after the hosted Sheet starts closing", asyn
   expect(render(hosted).find(node => node.type === "SheetPanel")?.props.overlay).toBeUndefined();
 });
 
-it("waits for the native OTP modal to dismiss before cancelling the hosted Sheet", async () => {
+it("goes back to the original email step without closing its hosted sheet", async () => {
   const hosted = { ...props, hosted: true };
   render(hosted).find(node => node.props.accessibilityLabel === "account.email")!.props.onChangeText("qa@example.invalid");
   render(hosted).find(node => node.props.accessibilityLabel === "account.email")!.props.onSubmitEditing();
@@ -209,11 +202,10 @@ it("waits for the native OTP modal to dismiss before cancelling the hosted Sheet
   const otp = () => render(hosted).find(node => node.type === "SheetPanel")?.props.overlay;
   expect(otp().props.visible).toBe(true);
   otp().props.onRequestClose();
-  expect(otp().props.visible).toBe(false);
-  expect(props.onCancel).not.toHaveBeenCalled();
-  otp().props.onDismiss();
-  expect(props.onCancel).toHaveBeenCalledOnce();
   expect(otp()).toBeUndefined();
+  expect(props.onCancel).not.toHaveBeenCalled();
+  expect(render(hosted).find(node => node.props.accessibilityLabel === "account.email")?.props.value)
+    .toBe("qa@example.invalid");
 });
 
 it("tells a user with an interrupted local move how to finish from normal sign-in", async () => {

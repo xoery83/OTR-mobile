@@ -40,6 +40,7 @@ export class SupabaseDevAuthError extends Error {
     public readonly status?: number,
     public readonly invalidSessionReason?: "provider_refresh_rejected",
     public readonly identityConflict = false,
+    public readonly retryAt?: number,
   ) {
     super(message);
   }
@@ -156,13 +157,22 @@ async function authRequest(
             "user_not_found",
           ].includes(code),
         );
+      const rateLimited = response.status === 429 || codes.some((code) =>
+        code === "over_email_send_rate_limit" || code === "over_request_rate_limit");
+      const otpRejected = path === "/verify" && [400, 401, 403, 422].includes(response.status)
+        && (codes.length === 0 || codes.includes("otp_expired"));
+      const retryAfter = rateLimited ? response.headers.get("Retry-After") : null;
+      const now = Date.now();
+      const retry = retryAfter === null ? NaN : /^[0-9]+$/.test(retryAfter)
+        ? now + Number(retryAfter) * 1000
+        : Date.parse(retryAfter);
       throw new SupabaseDevAuthError(
         "Supabase Dev authentication failed.",
-        response.status === 429
+        rateLimited
           ? "rate_limited"
           : refreshing && [400, 401, 403].includes(response.status) && rejectedRefresh
             ? "invalid_session"
-            : path === "/verify" && [400, 401, 403, 422].includes(response.status)
+            : otpRejected
               ? "invalid_code"
               : "temporary",
         response.status,
@@ -174,6 +184,7 @@ async function authRequest(
           : undefined,
         body?.link_identity === true &&
           codes.some((code) => code === "identity_already_exists" || code === "email_exists"),
+        Number.isFinite(retry) && retry > now ? retry : undefined,
       );
     }
     if (response.status === 204 || path === "/logout?scope=local") return null;

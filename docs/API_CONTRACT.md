@@ -65,6 +65,17 @@ before exposing Connect Email. Read the new identity and complete ordinary
 Email OTP sign-in to the same Account before qualification. Keep provider
 verification and Contact Email verification independent.
 
+## Shared email verification presentation
+
+The App shares input and presentation across email credentials and private
+Contact Email. Each caller owns the challenge, verification, resend and
+original-operation recovery. The Sydney Auth project currently uses eight
+digits and a one-minute email send interval. Contact Email continues enforcing
+its separate server-owned challenge and interval. A numeric Retry-After or
+HTTP date returned by Auth takes priority over the standard resend interval
+when that response limits sending. No verification is triggered by typing or
+AutoFill.
+
 ## Universal Import V3 interpretation profile
 
 ## Directed Account acceptance

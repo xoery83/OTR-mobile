@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import type { AccountSignInMethod, LocalSession } from "@/domain/auth/localSession";
+import { emailLoginOtpLength, emailLoginOtpResendMs, isCompleteEmailOtp } from "@/domain/auth/emailOtp";
 import type { SignInHistoryContext } from "@/data/auth/authSessionRepository";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { createDevProvisionalSignIn } from "@/data/auth/devProvisionalSignIn";
@@ -19,9 +20,8 @@ import { visual } from "@/ui/visual";
 import { GoogleSignInButton, GoogleSignInPill } from "./GoogleSignInButton";
 import { AppleSignInButton } from "./AppleSignInButton";
 
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { AppIcon } from "@/components/AppIcon";
-import { SheetHeader } from "@/components/SheetHeader";
+import { EmailVerification } from "./EmailVerification";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 
 const loginRowHeight = 52;
@@ -66,10 +66,15 @@ export function EmailOtpSignIn({
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [sentAgain, setSentAgain] = useState(false);
+  const [retryAt, setRetryAt] = useState<number>();
+
   const [installing, setInstalling] = useState(false);
   const [errorKey, setErrorKey] = useState<
     | "auth.requestFailed"
     | "auth.invalidCode"
+    | "auth.verifyNetwork"
     | "auth.rateLimited"
     | "auth.adoptionPending"
     | "auth.adoptionResume"
@@ -107,12 +112,15 @@ export function EmailOtpSignIn({
     provider: "email_otp" | "google" | "apple" = "email_otp",
   ) {
     if (completed || pending.current || isExitPending?.() || isCurrent?.() === false) return;
+    if (provider === "email_otp" && !verify && retryAt && retryAt > Date.now()) return;
     if (provider === "email_otp") {
-      if (verify && (!challenge || !/^\d{8}$/.test(code.trim()))) return;
+      if (verify && (!challenge || !isCompleteEmailOtp(code.trim(), emailLoginOtpLength))) return;
       if (!verify && !(challenge ?? email).trim()) return;
     }
     pending.current = true;
     setBusy(true);
+    setVerifying(provider === "email_otp" && verify && Boolean(challenge));
+    setSentAgain(false);
     onBusyChange(true);
     setErrorKey(null);
     try {
@@ -143,11 +151,14 @@ export function EmailOtpSignIn({
         const controller = new AbortController();
         request.current = controller;
         const address = (challenge ?? email).trim();
+        const requestedAt = Date.now();
         await requestSupabaseDevEmailOtp(address, { signal: controller.signal });
         if (!alive.current || controller.signal.aborted || isExitPending?.() || isCurrent?.() === false) return;
         if (hosted && !challenge) Keyboard.dismiss();
         setChallenge(address);
         setCode("");
+        setRetryAt(requestedAt + emailLoginOtpResendMs);
+        if (challenge) setSentAgain(true);
       }
     } catch (caught) {
       if (
@@ -156,7 +167,8 @@ export function EmailOtpSignIn({
       )
         return;
       if (alive.current) {
-        Keyboard.dismiss();
+        if (!(caught instanceof SupabaseDevAuthError && caught.kind === "invalid_code")) Keyboard.dismiss();
+        if (caught instanceof SupabaseDevAuthError && caught.retryAt) setRetryAt(caught.retryAt);
         if (caught instanceof Error && (
           caught.message === "GUEST_ADOPTION_LOCAL_RECOVERY_REQUIRED" ||
           caught.message === "GUEST_ADOPTION_LOCAL_TARGET_MISMATCH"
@@ -169,6 +181,8 @@ export function EmailOtpSignIn({
             ? "auth.rateLimited"
             : caught instanceof SupabaseDevAuthError && caught.kind === "invalid_code"
               ? "auth.invalidCode"
+              : caught instanceof SupabaseDevAuthError && caught.kind === "network" && challenge
+                ? "auth.verifyNetwork"
               : caught instanceof Error &&
                   caught.message === "GUEST_ADOPTION_PREFLIGHT_REQUIRED"
                 ? "auth.adoptionPending"
@@ -181,6 +195,7 @@ export function EmailOtpSignIn({
       pending.current = false;
       if (alive.current) {
         setBusy(false);
+        setVerifying(false);
         setInstalling(false);
         onBusyChange(false);
       }
@@ -229,6 +244,8 @@ export function EmailOtpSignIn({
     flow.cancel();
     setChallenge(null);
     setCode("");
+    setSentAgain(false);
+    setRetryAt(undefined);
     setErrorKey(null);
   };
   const updateEmail = (value: string) => {
@@ -253,28 +270,27 @@ export function EmailOtpSignIn({
     </Pressable>
   ) : null;
   const codeFields = challenge ? (
-    <>
-      <UiText style={styles.body}>{t("auth.codeSent", { email: challenge })}</UiText>
-      <UiTextInput
-        accessibilityLabel={t("auth.code")}
-        placeholder={t("auth.code")}
-        autoComplete="one-time-code"
-        textContentType="oneTimeCode"
-        keyboardType="number-pad"
-        autoFocus={hosted}
-        maxLength={8}
-        editable={!busy}
-        value={code}
-        onChangeText={setCode}
-      />
-      <UiButton
-        label={busy ? t("account.signingIn") : t("auth.verify")}
-        disabled={busy || !/^\d{8}$/.test(code.trim())}
-        onPress={() => void submit(true)}
-      />
-      <UiButton label={t("auth.resend")} variant="text" disabled={busy} onPress={() => void submit(false)} />
-      <UiButton label={t("auth.changeEmail")} variant="text" disabled={busy} onPress={clearChallenge} />
-    </>
+    <EmailVerification
+      email={challenge} length={emailLoginOtpLength} code={code}
+      onCodeChange={(value) => {
+        setCode(value);
+        if (errorKey === "auth.invalidCode") setErrorKey(null);
+      }}
+      onVerify={() => void submit(true)}
+      onResend={() => void submit(false)}
+      onChangeEmail={clearChallenge}
+      busy={busy || installing}
+      verifying={verifying}
+      sentAgain={sentAgain}
+      retryAt={retryAt}
+      error={errorKey === "auth.invalidCode"
+        ? { tone: "code", title: t("auth.verifyInvalidOrExpired"), detail: t("auth.verifyCheckCode") }
+        : errorKey === "auth.verifyNetwork"
+          ? { tone: "warning", title: t(errorKey), detail: t("auth.verifyConnection") }
+          : errorKey
+            ? { tone: "warning", title: t(errorKey === "account.loginFailed" ? "auth.verifyUnavailable" : errorKey) }
+            : undefined}
+    />
   ) : null;
 
   if (hosted) {
@@ -291,27 +307,9 @@ export function EmailOtpSignIn({
             presentationStyle="fullScreen"
             visible={!closingOtp && !completed}
             onDismiss={otpDidDismiss}
-            onRequestClose={cancel}
+            onRequestClose={busy ? undefined : clearChallenge}
           >
-            <SafeAreaProvider style={styles.fullscreen}>
-              <SafeAreaView style={styles.fullscreen}>
-                <SheetHeader
-                  title={t("auth.verifyTitle")}
-                  safeTop={false}
-                  leftLabel={t("account.cancel")}
-                  leftDisabled={installing}
-                  onLeft={cancel}
-                />
-                <KeyboardAvoidingView style={styles.fullscreen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-                  <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-                    <View style={styles.form}>
-                      {errorMessage}
-                      {codeFields}
-                    </View>
-                  </ScrollView>
-                </KeyboardAvoidingView>
-              </SafeAreaView>
-            </SafeAreaProvider>
+            {codeFields}
           </Modal>
         ) : undefined}
       >
@@ -364,42 +362,36 @@ export function EmailOtpSignIn({
     );
   }
 
+  if (codeFields) return codeFields;
+
   return (
     <UiSection title={t("auth.emailTitle")}>
       {errorMessage}
-      {!challenge ? (
-        <>
-          <AppleSignInButton disabled={busy} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
-          <View>
-            <GoogleSignInButton disabled={busy} onPress={() => void submit(true, "google")} />
-            {badge("google")}
-          </View>
-        </>
-      ) : null}
-      {challenge ? codeFields : (
-        <>
-          <View style={styles.inlineEmailField}>
-            <UiTextInput
-              accessibilityLabel={t("account.email")}
-              placeholder={t("account.email")}
-              autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              editable={!busy}
-              value={email}
-              onChangeText={updateEmail}
-              style={styles.inlineEmailInput}
-            />
-            {clearEmail(busy)}
-            {badge("email")}
-          </View>
-          <UiButton
-            label={busy ? t("account.signingIn") : t("auth.sendCode")}
-            disabled={busy || !email.trim()}
-            onPress={() => void submit(false)}
-          />
-        </>
-      )}
+      <AppleSignInButton disabled={busy} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
+      <View>
+        <GoogleSignInButton disabled={busy} onPress={() => void submit(true, "google")} />
+        {badge("google")}
+      </View>
+      <View style={styles.inlineEmailField}>
+        <UiTextInput
+          accessibilityLabel={t("account.email")}
+          placeholder={t("account.email")}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          editable={!busy}
+          value={email}
+          onChangeText={updateEmail}
+          style={styles.inlineEmailInput}
+        />
+        {clearEmail(busy)}
+        {badge("email")}
+      </View>
+      <UiButton
+        label={busy ? t("account.signingIn") : t("auth.sendCode")}
+        disabled={busy || !email.trim()}
+        onPress={() => void submit(false)}
+      />
       <View>
         <UiButton
           label={t("account.cancel")}
@@ -414,7 +406,6 @@ export function EmailOtpSignIn({
 
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
-    fullscreen: { flex: 1, backgroundColor: colors.surface },
     content: { padding: visual.space.page },
     form: { alignSelf: "center", width: "100%", maxWidth: 480, gap: visual.space.card },
     emailField: {

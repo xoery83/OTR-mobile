@@ -38,6 +38,25 @@
   must represent authoritative outcomes. Device L1 and deterministic L2 cover
   local state; qualified backend and real provider readback are required for L3.
 
+### Active Account delivery scope added by Owner
+
+- Last used includes the device-local provider badge, exact verified Email OTP
+  prefill, Add-account suppression, per-Account history, invitation reuse, removal
+  cleanup and actual Google, Apple and Email visual and signed-device acceptance.
+- The shared Verify email page covers normal sign-in and sign-up, invitation login,
+  Contact Email add/change and the explicit Email connection once that Auth
+  contract qualifies. It uses native editing and AutoFill with the owning
+  challenge length and real resend timing. Capture four actual App states and
+  update the existing Nelson Auth cases.
+- Manage Account includes safe disconnection of linked identities with a verified
+  fallback, same-Account independent readback and preserved Trip/Membership.
+  Qualify alternate Apple identity authorization and disconnection separately
+  from account merging or a change of device-wide Apple Account.
+- Keep the original Profile/Contact Email/Identity goals in scope. Required
+  closure includes iPad and Simulator, ordinary Provider login and re-login,
+  successful real Contact Email and Apple Private Relay delivery, Nelson
+  acceptance, Main integration and the exact Shared DEV evidence.
+
 ## Invitation browser handoff · 7 December 2026 NZDT
 
 - The same-origin DEV landing offers separate Copy invitation link and Open
