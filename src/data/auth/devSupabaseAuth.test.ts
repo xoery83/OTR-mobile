@@ -54,6 +54,23 @@ describe("Explicit Email login connection", () => {
     expect(existing.calls.map((request) => request.method)).toEqual(["GET"]);
   });
 
+  it("refreshes a stale challenge without sending or replacing another device's email", async () => {
+    const f = fixture(Response.json({ ...pending, new_email: "latest@example.test" }));
+    await expect(requestSupabaseDevEmailConnection(newEmail, originalToken, accountId, { ...f.options, resend: true }))
+      .resolves.toEqual({ status: "CHANGED" });
+    expect(f.calls.map((request) => request.method)).toEqual(["GET"]);
+  });
+
+  it("resends the Auth challenge without supplying a replacement address", async () => {
+    const f = fixture(Response.json(pending), Response.json({}));
+    await expect(requestSupabaseDevEmailConnection(newEmail, originalToken, accountId, { ...f.options, resend: true }))
+      .resolves.toEqual({ status: "RESENT" });
+    expect(f.calls.map((request) => request.method)).toEqual(["GET", "POST"]);
+    expect(new URL(f.calls[1].url).pathname).toBe("/auth/v1/resend");
+    expect(f.calls[1].headers.get("authorization")).toBe("Bearer " + originalToken);
+    expect(await f.calls[1].json()).toEqual({ email: oldEmail, type: "email_change" });
+  });
+
   it("requests the changed email on the current Account and classifies an owned address conflict", async () => {
     const f = fixture(Response.json(user), Response.json(pending));
     await expect(requestSupabaseDevEmailConnection(newEmail, originalToken, accountId, f.options))

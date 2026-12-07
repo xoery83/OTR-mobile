@@ -1,0 +1,53 @@
+{
+  "operation": "23409456-98ab-482f-b7f3-baa870f86b37",
+  "auditId": "dc66f9af-cc82-4ad6-bff0-b87ce37c7d66",
+  "committedAt": "2026-12-07T09:19:59.174658+00:00",
+  "accountSuffix": "077368c1",
+  "removedGoogleIdentitySuffix": "0db1a48c",
+  "retainedEmailIdentitySuffix": "302009e8",
+  "providers": [
+    "email"
+  ],
+  "businessRowCounts": {
+    "document": 9,
+    "document_item_link": 15,
+    "journey_membership": 58,
+    "ledger_expense": 17,
+    "ledger_expense_participant": 21,
+    "ledger_expense_split": 21,
+    "private_profile": 1,
+    "trip": 27,
+    "trip_membership": 27
+  },
+  "priorSessionCount": 58,
+  "checks": {
+    "accountIdAndCanonicalDataPreserved": true,
+    "exactGoogleIdentityRemoved": true,
+    "providerMetadataCorrect": true,
+    "businessRowsAndRelationshipsUnchanged": true,
+    "existingSessionAndRefreshSetsUnchanged": true,
+    "foreignIdentityAndAccountIndexUnchanged": true
+  },
+  "sqlPacketSha256": "5f207eeba295d620c941c6a0c7954c49891399019c49f44fc2bf6314a3de675b",
+  "sessionRevocation": false,
+  "scope": "Sydney Shared DEV",
+  "recovery": "append-only audit and independent Auth/Trip database readback",
+  "postCommitOriginalAccountEmailOtp": {
+    "operation": "23409456-98ab-482f-b7f3-baa870f86b37",
+    "scope": "Sydney Shared DEV ordinary Email OTP",
+    "registrationAllowed": false,
+    "sessionRevocation": false,
+    "sendAttempts": 1,
+    "secretsOrOtpRecorded": false,
+    "phase": "PASS",
+    "requestedAt": "2026-12-07T09:20:18.335Z",
+    "received": true,
+    "ordinaryEmailOtpVerified": true,
+    "existingEmailIdentityVerified": true,
+    "publicIdentityRouteStatus": 404,
+    "manualLinkingDisabled": true
+  },
+  "ownerGoogleRelogin": "PENDING_OWNER_NO_REGISTRATION_ATTEMPTED",
+  "foreignAccountsVerified": 39,
+  "foreignIdentitiesVerified": 37
+}

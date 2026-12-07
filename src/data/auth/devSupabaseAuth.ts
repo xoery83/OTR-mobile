@@ -382,9 +382,18 @@ export async function requestSupabaseDevEmailConnection(
   const address = z.email().parse(email.trim().toLowerCase());
   const current = await readSupabaseDevEmailConnection(accessToken, accountId, options);
   if (current.verifiedEmail === address) return { status: "CONNECTED" } as const;
+  if (options.resend) {
+    if (current.pendingEmail !== address) return { status: "CHANGED" } as const;
+    if (!current.currentEmail) return { status: "RESEND_UNAVAILABLE" } as const;
+    // Resend the server's existing email-change challenge. Only an explicit
+    // address change sends a destination to the user update endpoint.
+    await authRequest("/resend", { email: current.currentEmail, type: "email_change" },
+      options, false, accessToken);
+    return { status: "RESENT" } as const;
+  }
   if (current.hasEmailIdentity) throw new Error("ACCOUNT_EMAIL_IDENTITY_ALREADY_CONNECTED");
   if (current.currentEmail === address) return { status: "UNCHANGED" } as const;
-  if (current.pendingEmail === address && !options.resend) return { status: "PENDING" } as const;
+  if (current.pendingEmail === address) return { status: "PENDING" } as const;
   const accepted = z.object({ id: z.string(), new_email: z.email() }).parse(
     await authRequest("/user", { email: address }, options, false, accessToken, "PUT"),
   );

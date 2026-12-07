@@ -102,15 +102,25 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
         onConnected();
         return;
       }
+      if (result.status === "RESEND_UNAVAILABLE") {
+        setIssue("auth.verifyUnavailable");
+        return;
+      }
       const value = await connection.read();
       if (!current()) return;
       setCode("");
-      setRetryAt(Date.now() + emailLoginOtpResendMs);
-      if (resend && value.pendingEmail) {
+      if (result.status === "CHANGED" || (result.status === "RESENT" && value.pendingEmail !== email)) {
+        setRetryAt(undefined);
+        show(value);
+        if (!value.verifiedEmail || value.pendingEmail) setIssue("account.emailConnectionChanged");
+      } else if (result.status === "RESENT" && value.pendingEmail) {
+        setRetryAt(Date.now() + emailLoginOtpResendMs);
         setSnapshot(value);
-        setRecipient(value.pendingEmail);
         setSentAgain(true);
-      } else show(value);
+      } else {
+        setRetryAt(Date.now() + emailLoginOtpResendMs);
+        show(value);
+      }
     });
   }
 
