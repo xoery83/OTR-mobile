@@ -16,7 +16,10 @@
 - Account-private AUTH-C03 Profile sync and separate contact verification have
   source candidates. Shared DEV enablement requires the existing protected
   Profile storage/runtime path and the Contact Email migration, runtime role
-  and sender configuration. The contact adapter passed isolated SQL tests.
+  and sender configuration. A default-closed Host composition candidate now
+  loads both ports from one protected Sydney mount, optionally scopes them to
+  explicit test Accounts, and expires the runtime and retires its dedicated
+  Contact Email connection. The contact adapter passed isolated SQL tests.
   Email OTP connection still needs Auth qualification of the exact
   same-Account flow. See [API contract](API_CONTRACT.md).
 - Data path. C03 fields are owner-private, drafts and original pending

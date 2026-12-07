@@ -57,6 +57,8 @@ const environmentSchema = z
 export function startDevBackend(
   startOptions: Pick<
     BackendDependencies,
+    | "accountContactEmailPort"
+    | "privateAccountProfilePort"
     | "tripCreatePort"
     | "tripPersonCloudCreatePort"
     | "memberClaimPort"
@@ -139,6 +141,8 @@ export function startDevBackend(
       url: environment.OTR_DEV_SUPABASE_URL,
       publishableKey: environment.OTR_DEV_SUPABASE_PUBLISHABLE_KEY,
     }),
+    accountContactEmailPort: startOptions.accountContactEmailPort,
+    privateAccountProfilePort: startOptions.privateAccountProfilePort,
     captureMaterialCustody: startOptions.captureMaterialCustody,
     captureRemoteProcessing: startOptions.captureRemoteProcessing,
     tripCreatePort: startOptions.tripCreatePort,

@@ -43,8 +43,12 @@ authenticated Account can read its own snapshot and operation. Verification
 commands use the same request and header Operation ID, bounded attempt/expiry
 and a purpose-specific verifier. A lost result is recovered by its original
 Operation. A send transport error never authorizes another send for that
-Operation. Durable storage and its role constraints are isolated candidates. Runtime
-activation, initial contact provisioning and real email delivery are pending. For Email OTP connection, qualify Supabase’s authenticated
+Operation. The DEV host candidate composes AUTH-C03 and Contact Email from a protected,
+expiring mount. A candidate can be scoped to specific registered Accounts.
+Contact Email takes a dedicated PostgreSQL login, Resend sender and verifier
+key from that mount. The ordinary server starts with both routes closed.
+Shared DEV activation, initial contact provisioning and real email delivery
+remain subject to qualification. For Email OTP connection, qualify Supabase’s authenticated
 email-change flow in an isolated Auth project. Upstream verifies both addresses
 when secure change applies and creates an Email identity after confirmation.
 An unchanged Auth email is a no-op. Test that branch and relay accessibility
