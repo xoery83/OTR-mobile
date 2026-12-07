@@ -418,6 +418,7 @@ describe("directed invitation account mismatch", () => {
   ])("preserves only an authoritative detail absence from %s (%i)", async (path, status, code) => {
     const client = createApiClient({
       baseUrl: "https://api.example.com",
+      maxResponseBytes: 4096,
       fetchImplementation: (async () => Response.json({
         error: { code: "DIRECTED_INVITE_NOT_VISIBLE", message: "PRIVATE_BODY" },
       }, { status })) as typeof fetch,
