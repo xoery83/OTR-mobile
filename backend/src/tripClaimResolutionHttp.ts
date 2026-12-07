@@ -4,7 +4,7 @@ import {
   readBoundedJson,
 } from "../../src/data/api/requestBoundary";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
-import { claimResolutionRequestViewSchema, claimResolutionRequestIndexSchema, claimCreatePersonContextSchema, type ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
+import { directedAccountJoinIndexSchema, directedAccountAcceptHeader, pendingClaimPreviewInputSchema, claimResolutionRequestViewSchema, claimResolutionRequestIndexSchema, claimCreatePersonContextSchema, type ClaimResolutionAuthority } from "../../src/data/api/claimResolutionContracts";
 import { claimProvisionalViewSchema } from "../../src/data/api/claimProvisionalContracts";
 import {
   createClaimResolutionAdapter,
@@ -41,14 +41,18 @@ export async function tripClaimResolutionBoundary(
   if (index) {
     const trip = coreUuid.safeParse(index[1]);
     const cursor = url.searchParams.get("after");
-    if (!trip.success || [...url.searchParams.keys()].some(key => key !== "after") ||
+    const view = url.searchParams.get("view");
+    if (!trip.success || [...url.searchParams.keys()].some(key => key !== "after" && key !== "view") ||
+        url.searchParams.getAll("view").length > 1 || (view !== null && view !== "directed-joins") ||
         url.searchParams.getAll("after").length > 1 || (cursor !== null && !coreUuid.safeParse(cursor).success))
       return failure(400, "CLAIM_RESOLUTION_INVALID");
     if (request.method !== "GET") return failure(405, "METHOD_NOT_ALLOWED");
-    if (!authority?.listRequests) return failure(503, "CLAIM_RESOLUTION_CLOSED");
+    const list = view === "directed-joins" ? authority?.listDirectedAccountJoins : authority?.listRequests;
+    if (!list) return failure(503, "CLAIM_RESOLUTION_CLOSED");
     if (request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
     try {
-      const parsed = claimResolutionRequestIndexSchema.nullable().safeParse(await authority.listRequests({ actorAccountId: user.id, tripId: trip.data }, cursor));
+      const schema = view === "directed-joins" ? directedAccountJoinIndexSchema : claimResolutionRequestIndexSchema;
+      const parsed = schema.nullable().safeParse(await list({ actorAccountId: user.id, tripId: trip.data }, cursor));
       if (!parsed.success || request.signal.aborted) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
       if (!parsed.data) return failure(403, "CLAIM_REQUEST_NOT_VISIBLE");
       if (parsed.data.accountId !== user.id || parsed.data.tripId !== trip.data) return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
@@ -143,7 +147,11 @@ export async function tripClaimResolutionBoundary(
       return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");
     }
     if (preview) {
-      const value = await adapter.preview(scope, raw);
+      const selection = pendingClaimPreviewInputSchema.omit({ acceptDirectedAccount: true }).parse(raw);
+      const value = await adapter.preview(scope, {
+        ...selection,
+        ...(request.headers.get(directedAccountAcceptHeader) === "1" ? { acceptDirectedAccount: true } : {}),
+      });
       if (request.signal.aborted) {
         report("disconnected");
         return failure(503, "CLAIM_RESOLUTION_UNAVAILABLE");

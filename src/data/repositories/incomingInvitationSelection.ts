@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { createMemberClaimAttemptRepository } from "./memberClaimAttemptRepository";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import type { SecureSessionStorage } from "@/data/auth/authSessionRepository";
 import {
@@ -10,6 +11,30 @@ import {
 const reference = z.strictObject({ tripId: coreUuid, inviteId: coreUuid });
 const retained = reference.extend({ accountId: coreUuid, version: z.literal(1) });
 export type IncomingInvitationReference = z.infer<typeof reference>;
+
+// Auth return carries only an invitation reference. The server still qualifies the signed-in Account.
+export function directedInvitationAccountReturn(input: IncomingInvitationReference) {
+  const { tripId, inviteId } = reference.parse(input);
+  return `/trip-invitations/request?tripId=${tripId}&inviteId=${inviteId}` as const;
+}
+
+export function isDirectedInvitationAccountReturn(value: string | undefined) {
+  if (typeof value !== "string") return false;
+  const match = value.match(/^\/trip-invitations\/request\?tripId=([a-f0-9-]+)&inviteId=([a-f0-9-]+)$/i);
+  if (!match) return false;
+  const parsed = reference.safeParse({ tripId: match[1], inviteId: match[2] });
+  return parsed.success && value === directedInvitationAccountReturn(parsed.data);
+}
+
+
+type RetainedResolution = Awaited<ReturnType<ReturnType<typeof createMemberClaimAttemptRepository>["readResolution"]>>;
+
+export function hasOpenDirectedAccountAcceptance(original: RetainedResolution, inviteId: string) {
+  return original?.original.kind === "SUBMIT_PENDING_CLAIM" && original.original.acceptDirectedAccount === true &&
+    original.original.inviteId === inviteId &&
+    (!original.receipt || original.receipt.outcome === "LINKED") &&
+    !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION");
+}
 
 // A selected reference restores navigation only. Auth's Reader still qualifies its recipient.
 export function createIncomingInvitationSelection(

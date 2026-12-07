@@ -116,6 +116,8 @@ beforeEach(() => {
 it.each([
   ["/trip-invitations/link?pending=account", true],
   ["/trip-invitations/link?requestId=private", false],
+  ["/trip-invitations/request?tripId=00008140-001c-4980-8619-b6994ede4599&inviteId=4e3e7cff-45d2-4abc-9ee4-edd0b4d01cf7", true],
+  ["/trip-invitations/request?tripId=00008140-001c-4980-8619-b6994ede4599&inviteId=4e3e7cff-45d2-4abc-9ee4-edd0b4d01cf7&token=private", false],
 ])("returns from an Account switch to %s only through an allowed route", async (returnTo, allowed) => {
   vi.stubGlobal("__DEV__", true);
   state.returnTo = returnTo;

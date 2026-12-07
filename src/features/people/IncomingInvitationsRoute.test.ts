@@ -10,7 +10,7 @@ const run = vi.hoisted(() => ({
   cleanup: undefined as (() => void) | undefined,
   ports: vi.fn(), push: vi.fn(), refresh: vi.fn(),
   focused: true,
-  view: null as null | { generation: number; phase: string; pending: ({ tripId: string; inviteId: string })[] },
+  view: null as null | { generation: number; phase: string; pending: ({ tripId: string; inviteId: string })[]; continuation?: { tripId: string; inviteId: string } },
 }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
@@ -121,7 +121,7 @@ it("offers a clearly labeled continuation instead of silently opening another in
   const select = vi.fn();
   run.ports.mockResolvedValue({
     selection: { read: async () => previous, select },
-    attempts: { readResolution: async () => ({ receipt: null, rejection: null }) },
+    attempts: { readResolution: async () => ({ original: { kind: "SUBMIT_PENDING_CLAIM", inviteId: previous.inviteId }, receipt: null, rejection: null }) },
     reader: { invitation: async () => ({ invitation: { ...reference, status: "PENDING", tripName: "New trip", personName: "Traveler" } }) },
   });
   render(); await effects();
@@ -143,4 +143,13 @@ it("offers an inline retry only after an invitation detail read fails", async ()
   await effects();
   render().find((node) => node.props.label === "people.directedInvite.reload").props.onPress();
   expect(run.refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps an original directed acceptance reachable after the server consumes its invitation", () => {
+  const reference = { tripId: randomUUID(), inviteId: randomUUID() };
+  run.view = { generation: 3, phase: "unavailable", pending: [], continuation: reference };
+  const tree = render();
+  expect(tree.some(node => node.props.children === "people.directedInvite.incomingEmpty")).toBe(false);
+  tree.find(node => node.props.label === "people.pendingClaim.continuePrevious").props.onPress();
+  expect(run.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/trip-invitations/request", params: reference });
 });

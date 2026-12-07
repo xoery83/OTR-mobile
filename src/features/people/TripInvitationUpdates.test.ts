@@ -32,8 +32,8 @@ vi.mock("react-native", () => ({
   Pressable: "Pressable", View: "View", StyleSheet: { create: (styles: unknown) => styles },
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
-vi.mock("@/ui/controls", () => ({ UiText: "Text" }));
-vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiText: "Text" }));
+vi.mock("@/ui/locale", () => ({ t: (key: string) => key, formatUiDate: () => "7 Dec 2026" }));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => run.generation, subscribeAccountGeneration: () => () => {} }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
@@ -172,4 +172,38 @@ it("projects only indexed, authorized Pending Review requests from a complete Up
   const cleanDenied = run.focus?.();
   await vi.waitFor(() => expect(readTripInvitationReviews(context)).toEqual([]));
   cleanDenied?.();
+});
+
+it("shows an organizer's verified directed join as activity without a review action", async () => {
+  const tripId = randomUUID(), requestId = randomUUID();
+  run.discovery.mockResolvedValue({ readMerged: async () => ({ trips: [{ id: tripId, name: "Nelson", remoteListed: true }] }) });
+  run.ports.mockResolvedValue({
+    selection: { read: async () => null },
+    attempts: {
+      readRecipientHistoryTrips: async () => [],
+      readResolutionHistory: async () => [],
+      readResolution: async () => null,
+    },
+    resolutionReader: {
+      pending: async () => ({ entries: [], nextRequestId: null }),
+      directedAccountJoins: async () => ({ requests: [{ requestId, personId: randomUUID(), travelerName: "Alex", joinedAt: "2026-12-07T06:00:00Z" }] }),
+    },
+  });
+  const render = (category: "ACTIVITY" | "NEEDS_ATTENTION") => {
+    run.slot = 0;
+    return nodes(TripInvitationUpdates({
+      generation: 3, refreshKey: 0, onVisible: vi.fn(),
+      filter: { category, unreadOnly: false, currentTripId: tripId, query: "" },
+    }));
+  };
+  render("ACTIVITY");
+  const cleanup = run.focus?.();
+  const activity = () => render("ACTIVITY").find(node => node.type === "Pressable");
+  await vi.waitFor(() => expect(activity()).toBeDefined());
+  expect(nodes(activity()).some(node => node.props.children === "people.joinRequestUpdate.joined")).toBe(true);
+  expect(nodes(activity()).some(node => node.type === "Button")).toBe(false);
+  expect(render("NEEDS_ATTENTION").some(node => node.props.children === "people.joinRequestUpdate.joined")).toBe(false);
+  activity().props.onPress();
+  expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-home", params: { tripId, view: "home" } });
+  cleanup?.();
 });

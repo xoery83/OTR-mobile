@@ -12,18 +12,22 @@ export function TripInvitationsNotice({ enabled = true, tripId }: { enabled?: bo
   const invitations = useTripInvitations(enabled);
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
-  const count = invitations?.pending.filter((row) => !tripId || row.tripId === tripId).length ?? 0;
-  if (!enabled || !count) return null;
+  const pending = invitations?.pending.filter((row) => !tripId || row.tripId === tripId) ?? [];
+  const continuation = invitations?.continuation;
+  const hasContinuation = Boolean(continuation && (!tripId || continuation.tripId === tripId));
+  const count = pending.filter(row => row.inviteId !== continuation?.inviteId).length;
+  if (!enabled || (!count && !hasContinuation)) return null;
+  const label = t(count ? "people.directedInvite.tripInvitations" : "people.pendingClaim.continuePrevious");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("people.directedInvite.pendingCount", { count })}
+      accessibilityLabel={count ? t("people.directedInvite.pendingCount", { count }) : label}
       onPress={() => router.push({ pathname: "/trip-invitations", params: tripId ? { tripId } : {} })}
       style={styles.row}
     >
       <AppIcon name="envelope" size={18} color={colors.accent} />
-      <UiText style={styles.title}>{t("people.directedInvite.tripInvitations")}</UiText>
-      <UiText>{count}</UiText>
+      <UiText style={styles.title}>{label}</UiText>
+      {count ? <UiText>{count}</UiText> : null}
       <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
     </Pressable>
   );

@@ -3,7 +3,7 @@ import type {
   ClaimResolutionCommand, ClaimResolutionScope, claimCreatePersonContextSchema,
   claimRequestSnapshotSchema, claimResolutionRecoveryInputSchema, claimResolutionRecoverySchema,
   claimResolutionRequestIndexSchema, claimResolutionRequestViewSchema, claimResolutionResultSchema,
-  pendingClaimPreviewInputSchema, pendingClaimPreviewSchema,
+  pendingClaimPreviewInputSchema, pendingClaimPreviewSchema, directedAccountJoinIndexSchema,
 } from "@/domain/auth/claimResolutionContracts";
 
 export * from "@/domain/auth/claimResolutionContracts";
@@ -13,6 +13,8 @@ export interface ClaimResolutionAuthority {
     Promise<z.infer<typeof claimCreatePersonContextSchema> | null>;
   readProvisionalView?(scope: ClaimResolutionScope, requestId: string):
     Promise<import("./claimProvisionalContracts").ClaimProvisionalView | null>;
+  listDirectedAccountJoins?(scope: ClaimResolutionScope, afterRequestId: string | null):
+    Promise<z.infer<typeof directedAccountJoinIndexSchema> | null>;
   listRequests?(
     scope: ClaimResolutionScope, afterRequestId: string | null,
   ): Promise<z.infer<typeof claimResolutionRequestIndexSchema> | null>;

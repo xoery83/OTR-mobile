@@ -1,11 +1,12 @@
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { assertAccountRequestContext, captureAccountScope } from "@/data/auth/accountRequestContext";
 import { readNativeDirectedInvitePorts, requireAdoptedUserId } from "@/data/auth/authRepository";
-import type { IncomingInvitationReference } from "@/data/repositories/incomingInvitationSelection";
+import { hasOpenDirectedAccountAcceptance, type IncomingInvitationReference } from "@/data/repositories/incomingInvitationSelection";
 
 type Snapshot = {
   generation: number;
   pending: readonly IncomingInvitationReference[];
+  continuation?: IncomingInvitationReference;
   phase: "loading" | "ready" | "unavailable";
 };
 let snapshot: Snapshot | null = null;
@@ -30,10 +31,21 @@ export function refreshTripInvitations() {
   const generation = getAccountGeneration();
   if (inFlight?.generation === generation) return inFlight.promise;
   if (!readTripInvitations()) publish({ generation, pending: [], phase: "loading" });
+  let continuation: IncomingInvitationReference | undefined;
   const promise = Promise.resolve().then(async () => {
     const scope = await captureAccountScope(requireAdoptedUserId);
     if (scope.generation !== generation) return;
-    const { reader, attempts, resolutionReader } = await readNativeDirectedInvitePorts();
+    const { reader, attempts, resolutionReader, selection } = await readNativeDirectedInvitePorts();
+    const selected = await selection.read(scope).catch(() => null);
+    if (selected) {
+      const original = await attempts.readResolution({ ...scope, tripId: selected.tripId }).catch(() => null);
+      await assertAccountRequestContext(scope, requireAdoptedUserId);
+      if (hasOpenDirectedAccountAcceptance(original, selected.inviteId)) {
+        continuation = selected;
+        if (inFlight?.promise === promise && readTripInvitations()?.phase === "loading")
+          publish({ generation, pending: [], phase: "loading", continuation });
+      }
+    }
     const result = await reader.incoming(scope);
     // The issuer keeps the invitation open during review. Recheck known original submissions.
     const requestsByTrip = new Map<string, ReadonlyMap<string, string> | undefined>();
@@ -53,10 +65,10 @@ export function refreshTripInvitations() {
     }
     await assertAccountRequestContext(scope, requireAdoptedUserId);
     if (inFlight?.promise === promise)
-      publish({ generation, pending, phase: "ready" });
+      publish({ generation, pending, phase: "ready", ...(continuation ? { continuation } : {}) });
   }).catch(() => {
     if (inFlight?.promise === promise)
-      publish({ generation, pending: [], phase: "unavailable" });
+      publish({ generation, pending: [], phase: "unavailable", ...(continuation ? { continuation } : {}) });
   }).finally(() => {
     if (inFlight?.promise === promise) inFlight = null;
   });

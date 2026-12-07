@@ -7,19 +7,29 @@ import { createGeneralClaimIntake } from "@/data/repositories/generalClaimIntake
 import { createMemberClaimAttemptRepository } from "@/data/repositories/memberClaimAttemptRepository";
 import { createClaimResolutionRepository, resolutionIntentDigest } from "@/data/repositories/claimResolutionRepository";
 import type { ClaimResolutionCommand } from "@/data/api/claimResolutionContracts";
+import type { DirectedClaimPeopleReadback } from "./directedInviteControllers";
 import { createPendingClaimSubmissionController } from "./pendingClaimSubmissionController";
 
-async function fixture() {
+async function fixture(direct = false) {
   let accountId = randomUUID();
   const account = async () => accountId, context = await captureAccountRequestContext(randomUUID(), account);
   const inviteId = randomUUID(), personId = randomUUID();
   const invitation = vi.fn(async () => ({ version: 1 as const, accountId: context.accountId,
     invitation: { inviteId, tripId: context.tripId, personId, personName: "Traveler 李", tripName: "Trip QA",
       status: "PENDING" as const, expiresAt: "2026-11-22T00:00:00Z" } }));
-  const preview = vi.fn(async (_context: typeof context, input: { requestId: string; inviteId: string; requestedPersonId: string }) => ({
-    ...input, tripId: context.tripId, claimantAccountId: context.accountId, proposedAccess: "READ" as const,
-    previewDigest: "a".repeat(64), expiresAt: "2026-11-22T00:00:00Z",
-  }));
+  const preview = vi.fn(async (_context: typeof context, input: {
+    requestId: string; inviteId: string; requestedPersonId: string; acceptDirectedAccount?: true;
+  }) => {
+    const { acceptDirectedAccount, ...reference } = input;
+    return {
+      ...reference, tripId: context.tripId, claimantAccountId: context.accountId, proposedAccess: "READ" as const,
+      previewDigest: "a".repeat(64), expiresAt: "2026-11-22T00:00:00Z",
+      ...(direct && acceptDirectedAccount ? {
+        acceptDirectedAccount,
+        directedAccountSummary: { inviterName: "Leon", destination: "Nelson", startDate: null, endDate: null },
+      } : {}),
+    };
+  });
   const rows = new Map<string, string>();
   const storage = { getItem: async (key: string) => rows.get(key) ?? null,
     setItem: async (key: string, value: string) => { rows.set(key, value); }, deleteItem: async (key: string) => { rows.delete(key); } };
@@ -27,12 +37,25 @@ async function fixture() {
     snapshot: null, receipt: { receiptVersion: 2 as const, operationId: command.operationId, requestId: command.requestId,
       actorAccountId: context.accountId, tripId: context.tripId, commandKind: command.kind,
       intentDigest: resolutionIntentDigest(context, command), beforeRevision: null, afterRevision: 1,
-      outcome: "PENDING_REVIEW" as const, acceptedAt: "2026-11-16T00:00:00Z",
-      effects: { linkedPersonId: null, personCreateReceipt: null, provisionalRevocation: null } } }));
+      outcome: direct ? "LINKED" as const : "PENDING_REVIEW" as const, acceptedAt: "2026-11-16T00:00:00Z",
+      effects: { linkedPersonId: direct ? personId : null, personCreateReceipt: null, provisionalRevocation: null } } }));
   const recover = vi.fn(async () => ({ status: "ABSENT_UNCONFIRMED" as const }));
   const attempts = createMemberClaimAttemptRepository(storage, account, undefined, { execute, recover });
-  const ports = { account, invitations: { invitation }, reader: { preview }, attempts };
-  return { context, inviteId, personId, invitation, preview, execute, recover, rows, storage, attempts, ports,
+  const refreshAndReadPeople = vi.fn(async (): Promise<DirectedClaimPeopleReadback> => ({
+    status: "EXECUTED", context, refreshGeneration: 17,
+    accepted: {
+      certificate: {
+        epoch: randomUUID(), revision: "1", access_revision: 1, applied_generation: 17,
+        actor_person_binding_hash: "a".repeat(64), roster_hash: "b".repeat(64),
+        manifest_sha256: "c".repeat(64), ordinary_order_version: 1,
+      },
+      people: [{ personId, connected: true, isCurrentActor: true }],
+    },
+  }));
+  const retainDirectedSelection = vi.fn(async () => {});
+  const ports = { account, invitations: { invitation }, reader: { preview }, attempts,
+    refreshAndReadPeople, retainDirectedSelection };
+  return { context, inviteId, personId, invitation, preview, execute, recover, rows, storage, attempts, ports, refreshAndReadPeople,
     open: () => createPendingClaimSubmissionController(context, inviteId, ports),
     switch() { accountId = randomUUID(); advanceAccountGeneration(); } };
 }
@@ -41,7 +64,7 @@ it("requires actual recipient detail and server preview without writing an attem
   await c.submit(); expect(f.execute).not.toHaveBeenCalled();
   await c.load();
   expect(c.getSnapshot()).toMatchObject({ phase: "READY", invitation: { personName: "Traveler 李", personId: f.personId } });
-  expect(f.preview.mock.calls[0][1]).toEqual({ inviteId: f.inviteId, requestedPersonId: f.personId, requestId: c.getSnapshot().requestId });
+  expect(f.preview.mock.calls[0][1]).toEqual({ inviteId: f.inviteId, requestedPersonId: f.personId, requestId: c.getSnapshot().requestId, acceptDirectedAccount: true });
   expect(f.rows.size).toBe(0); c.dispose();
   await c.submit(); expect(f.execute).not.toHaveBeenCalled();
 });
@@ -52,6 +75,8 @@ it("submits once using original preview and records only Pending Review, never C
   expect(f.execute).toHaveBeenCalledOnce();
   expect(f.execute.mock.calls[0][1]).toMatchObject({ kind: "SUBMIT_PENDING_CLAIM", requestId, inviteId: f.inviteId,
     requestedPersonId: f.personId, expectedPreviewDigest: "a".repeat(64), explicitConsent: true, expectedRevision: null });
+  expect(f.execute.mock.calls[0][1]).not.toHaveProperty("acceptDirectedAccount");
+  expect(f.ports.retainDirectedSelection).not.toHaveBeenCalled();
   expect(c.getSnapshot().phase).toBe("RECORDED"); expect(c.getSnapshot()).not.toHaveProperty("connected");
   await c.submit(); expect(f.execute).toHaveBeenCalledOnce();
 });
@@ -351,3 +376,62 @@ it.each(["origin response lost", "traveler read failed", "legacy origin", "legac
     expect(f.execute).not.toHaveBeenCalled();
   },
 );
+
+
+it("accepts a server-qualified directed Account invitation once and opens only after verified membership", async () => {
+  const f = await fixture(true);
+  const c = f.open();
+  await c.load();
+  expect(c.getSnapshot()).toMatchObject({ phase: "READY", preview: { acceptDirectedAccount: true } });
+  await Promise.all([c.submit(), c.submit()]);
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.execute.mock.calls[0][1]).toMatchObject({
+    acceptDirectedAccount: true, requestedPersonId: f.personId, explicitConsent: true,
+  });
+  expect(f.ports.retainDirectedSelection).toHaveBeenCalledExactlyOnceWith(f.context, f.inviteId);
+  expect(f.ports.retainDirectedSelection).toHaveBeenCalledBefore(f.execute);
+  expect(f.refreshAndReadPeople).toHaveBeenCalledExactlyOnceWith(f.context);
+  expect(c.getSnapshot().phase).toBe("JOINED");
+  expect(await f.attempts.readResolution(f.context)).toBeNull();
+});
+
+it("recovers a direct acceptance after lost response, then retries only the independent readback", async () => {
+  const f = await fixture(true), c = f.open();
+  await c.load();
+  f.execute.mockRejectedValueOnce(Error("response lost"));
+  await c.submit();
+  expect(c.getSnapshot().phase).toBe("UNKNOWN");
+  const saved = (await f.attempts.readResolution(f.context))!;
+  const result = await f.execute.getMockImplementation()!(f.context, saved.original);
+  f.recover.mockResolvedValueOnce({ status: "FOUND", receipt: result.receipt } as never);
+  f.refreshAndReadPeople.mockResolvedValueOnce({ status: "UNKNOWN", context: f.context });
+  c.dispose();
+  const reopened = f.open();
+  await reopened.load();
+  await reopened.checkOriginal();
+  expect(reopened.getSnapshot()).toMatchObject({ phase: "READBACK", operationId: saved.original.operationId });
+  expect(f.recover).toHaveBeenCalledOnce();
+  await reopened.checkOriginal();
+  expect(reopened.getSnapshot().phase).toBe("JOINED");
+  expect(f.execute).toHaveBeenCalledOnce();
+  expect(f.recover).toHaveBeenCalledOnce();
+});
+
+it("shows a switch path without exposing details when the active Account cannot see the invitation", async () => {
+  const f = await fixture(true), c = f.open();
+  f.invitation.mockRejectedValueOnce(new ApiClientError("Not visible", "http", 404, "DIRECTED_INVITE_NOT_VISIBLE"));
+  await c.load();
+  expect(c.getSnapshot()).toMatchObject({ phase: "ACCOUNT_UNAVAILABLE", invitation: null, preview: null });
+  await c.submit();
+  expect(f.preview).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+});
+
+it("never dispatches when a different original prevents retaining the direct invitation reference", async () => {
+  const f = await fixture(true), c = f.open();
+  await c.load();
+  f.ports.retainDirectedSelection.mockRejectedValueOnce(Error("PENDING_CLAIM_OTHER_ORIGINAL_REQUIRED"));
+  await c.submit();
+  expect(c.getSnapshot().phase).toBe("UNAVAILABLE");
+  expect(f.execute).not.toHaveBeenCalled();
+});

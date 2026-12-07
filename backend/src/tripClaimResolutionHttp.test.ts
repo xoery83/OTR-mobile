@@ -370,3 +370,17 @@ it("logs recovery unavailability without replacing the original receipt-only ope
   );
   expect(f.spies.submitPendingClaim).not.toHaveBeenCalled();
 });
+
+it("negotiates the direct Account preview via a header while preserving the ordinary body", async () => {
+  const f = fixture();
+  const payload = { requestId, inviteId: command.inviteId, requestedPersonId: command.requestedPersonId };
+  const request = (accept = false) => new Request(`${path}/claim-requests/preview`, {
+    method: "POST", body: JSON.stringify(payload),
+    ...(accept ? { headers: { "X-OTR-Directed-Account-Accept": "1" } } : {}),
+  });
+  await tripClaimResolutionBoundary(request(), user, f.port);
+  await tripClaimResolutionBoundary(request(true), user, f.port);
+  expect(f.spies.previewPendingClaim).toHaveBeenNthCalledWith(1, { actorAccountId: user.id, tripId }, payload);
+  expect(f.spies.previewPendingClaim).toHaveBeenNthCalledWith(2, { actorAccountId: user.id, tripId },
+    { ...payload, acceptDirectedAccount: true });
+});

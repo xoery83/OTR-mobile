@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { coreUuid } from "../trip/tripCoreV2";
+import { coreText, coreUuid } from "../trip/tripCoreV2";
 import {
   personCloudCreateSchema,
   personCloudCreateCommandSchema, personCloudCreateCommandReceiptSchema,
@@ -12,10 +12,18 @@ export const claimResolutionScopeSchema = z.strictObject({
   actorAccountId: coreUuid,
   tripId: coreUuid,
 });
+export const directedAccountAcceptHeader = "X-OTR-Directed-Account-Accept";
+export const directedAccountSummarySchema = z.strictObject({
+  inviterName: coreText(256).nullable(),
+  destination: coreText(256).nullable(),
+  startDate: z.iso.date().nullable(),
+  endDate: z.iso.date().nullable(),
+});
 export const pendingClaimPreviewInputSchema = z.strictObject({
   requestId: coreUuid,
   inviteId: coreUuid,
   requestedPersonId: coreUuid,
+  acceptDirectedAccount: z.literal(true).optional(),
 });
 export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.extend({
   tripId: coreUuid,
@@ -23,7 +31,9 @@ export const pendingClaimPreviewSchema = pendingClaimPreviewInputSchema.extend({
   proposedAccess: z.enum(["READ", "COLLABORATE"]),
   previewDigest: digest,
   expiresAt: time,
-});
+  directedAccountSummary: directedAccountSummarySchema.optional(),
+}).refine((value) =>
+  Boolean(value.acceptDirectedAccount) === Boolean(value.directedAccountSummary));
 const proposal = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("EXISTING_PERSON"), personId: coreUuid }),
   z.strictObject({ kind: z.literal("NEW_PERSON"), create: personCloudCreateCommandSchema }),
@@ -111,6 +121,7 @@ export const claimResolutionCommandSchema = z.discriminatedUnion("kind", [
     requestedPersonId: coreUuid,
     expectedPreviewDigest: digest,
     explicitConsent: z.literal(true),
+    acceptDirectedAccount: z.literal(true).optional(),
   }),
   z.strictObject({
     ...intent,
@@ -223,6 +234,21 @@ export const claimResolutionRequestIndexSchema = z.strictObject({
       (v.nextRequestId !== null && (v.entries.length !== 50 || v.entries.at(-1)?.requestId !== v.nextRequestId)))
     c.addIssue({ code: "custom", message: "CLAIM_RESOLUTION_INDEX_BINDING" });
 });
+export const directedAccountJoinIndexSchema = z.strictObject({
+  accountId: coreUuid,
+  tripId: coreUuid,
+  requests: z.array(z.strictObject({
+    requestId: coreUuid,
+    personId: coreUuid,
+    travelerName: coreText(256),
+    joinedAt: time,
+  })).max(50),
+  nextRequestId: coreUuid.nullable(),
+}).refine(page =>
+  page.requests.every((row, index) => index === 0 || row.requestId > page.requests[index - 1].requestId) &&
+  (page.nextRequestId === null || (page.requests.length === 50 &&
+    page.nextRequestId === page.requests.at(-1)?.requestId)));
+
 export function claimResolutionIntentText(scope: unknown, command: unknown) {
   return "otr-claim-resolution-v1\n" + JSON.stringify({
     scope: claimResolutionScopeSchema.parse(scope),

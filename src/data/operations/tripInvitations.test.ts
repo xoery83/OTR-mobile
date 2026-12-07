@@ -7,10 +7,10 @@ import {
   refreshTripInvitationsAfterClaim,
 } from "./tripInvitations";
 
-const run = vi.hoisted(() => ({ accountId: "", incoming: vi.fn(), submissions: vi.fn(), readView: vi.fn() }));
+const run = vi.hoisted(() => ({ accountId: "", incoming: vi.fn(), submissions: vi.fn(), readView: vi.fn(), selection: vi.fn(), original: vi.fn() }));
 vi.mock("@/data/auth/authRepository", () => ({
   requireAdoptedUserId: async () => run.accountId,
-  readNativeDirectedInvitePorts: async () => ({ reader: { incoming: run.incoming }, attempts: { readSubmittedInvitationRequests: run.submissions }, resolutionReader: { readView: run.readView } }),
+  readNativeDirectedInvitePorts: async () => ({ reader: { incoming: run.incoming }, attempts: { readSubmittedInvitationRequests: run.submissions, readResolution: run.original }, resolutionReader: { readView: run.readView }, selection: { read: run.selection } }),
 }));
 const reference = { tripId: randomUUID(), inviteId: randomUUID() };
 
@@ -19,6 +19,8 @@ beforeEach(() => {
   run.incoming.mockReset();
   run.submissions.mockReset().mockResolvedValue(new Map());
   run.readView.mockReset();
+  run.selection.mockReset().mockResolvedValue(null);
+  run.original.mockReset().mockResolvedValue(null);
   advanceAccountGeneration();
 });
 
@@ -60,4 +62,16 @@ it("uses the current authorized status of only the original submitted invitation
   expect(run.readView).toHaveBeenCalledWith(expect.objectContaining({ tripId: reference.tripId }), requestId);
   await refreshTripInvitations();
   expect(readTripInvitations()?.pending).toEqual([reference, another]);
+});
+
+it.each(["consumed", "offline"])("publishes the exact original continuation if its invitation is %s", async state => {
+  run.selection.mockResolvedValue(reference);
+  run.original.mockResolvedValue({ original: { kind: "SUBMIT_PENDING_CLAIM",
+    acceptDirectedAccount: true, inviteId: reference.inviteId }, receipt: null });
+  if (state === "offline") run.incoming.mockRejectedValueOnce(Error("offline"));
+  else run.incoming.mockResolvedValueOnce({ invitations: [] });
+  await refreshTripInvitations();
+  expect(readTripInvitations()).toMatchObject({ pending: [], continuation: reference });
+  advanceAccountGeneration();
+  expect(readTripInvitations()).toBeNull();
 });

@@ -6,6 +6,7 @@ import {
   claimResolutionReceiptSchema,
   claimResolutionRequestViewSchema,
   claimResolutionRequestIndexSchema,
+  directedAccountJoinIndexSchema,
   claimCreatePersonContextSchema,
 } from "../../src/data/api/claimResolutionContracts";
 import {
@@ -244,6 +245,26 @@ export function composeClaimResolutionPg(
       async tx => claimCreatePersonContextSchema.nullable().parse(await readClaimCreatePersonContextOnTransaction(tx, scope, requestId))),
     readProvisionalView: (scope: Parameters<typeof storage.atomic>[0], requestId: string) => storage.atomic(scope,
       async tx => claimProvisionalViewSchema.nullable().parse(await readClaimProvisionalViewOnTransaction(tx, scope, requestId))),
+    listDirectedAccountJoins: (scopeInput: Parameters<typeof storage.atomic>[0], afterRequestId: string | null) => {
+      const scope = claimResolutionScopeSchema.parse(scopeInput);
+      if (afterRequestId !== null) coreUuid.parse(afterRequestId);
+      return storage.atomic(scope, async tx => {
+        const rows = (await tx.lease.query(
+          "SELECT public.trip_claim_resolution_state('joinedIndex',$1::uuid,$2::uuid,$3::jsonb) AS result",
+          [scope.actorAccountId, scope.tripId, JSON.stringify({ afterRequestId })],
+        )).rows;
+        if (rows.length !== 1 || !("result" in rows[0])) throw Error("CLAIM_JOIN_INDEX_UNAVAILABLE");
+        const raw = z.strictObject({
+          requests: directedAccountJoinIndexSchema.shape.requests,
+          nextRequestId: directedAccountJoinIndexSchema.shape.nextRequestId,
+        }).nullable().parse(rows[0].result);
+        if (raw === null) return null;
+        const page = directedAccountJoinIndexSchema.parse({ ...raw, accountId: scope.actorAccountId, tripId: scope.tripId });
+        if (afterRequestId && page.requests.some(row => row.requestId <= afterRequestId))
+          throw Error("CLAIM_JOIN_INDEX_BINDING");
+        return page;
+      });
+    },
     listRequests: (scopeInput: Parameters<typeof storage.atomic>[0], afterRequestId: string | null) => {
       const scope = claimResolutionScopeSchema.parse(scopeInput);
       if (afterRequestId !== null) coreUuid.parse(afterRequestId);

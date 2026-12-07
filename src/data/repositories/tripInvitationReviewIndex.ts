@@ -40,3 +40,22 @@ export async function readTripInvitationReviewIndex(
   } while (after);
   return current() ? { requests, reviews: complete ? reviews : [] } : null;
 }
+
+
+export async function readDirectedAccountJoinIndex(
+  reader: Pick<ReturnType<typeof createClaimResolutionRepository>, "directedAccountJoins">,
+  context: AccountRequestContext,
+  current: () => boolean,
+) {
+  type Page = Awaited<ReturnType<typeof reader.directedAccountJoins>>;
+  const joined: Page["requests"] = [];
+  let after: string | null = null;
+  do {
+    if (!current()) return [];
+    const page: Page | null = await reader.directedAccountJoins?.(context, after).catch(() => null) ?? null;
+    if (!page || (page.nextRequestId && after && page.nextRequestId <= after)) return joined;
+    joined.push(...page.requests);
+    after = page.nextRequestId;
+  } while (after);
+  return current() ? joined : [];
+}

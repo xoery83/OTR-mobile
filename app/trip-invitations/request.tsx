@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
+import { useIsFocused } from "expo-router/react-navigation";
 import { View, StyleSheet } from "react-native";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import { requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
+import { readAdoptedLocalSession, requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import {
   captureAccountRequestContext,
   assertAccountRequestContext,
@@ -14,7 +15,9 @@ import {
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createPendingClaimSubmissionController } from "@/features/people/pendingClaimSubmissionController";
 import { PendingClaimSubmissionScreen } from "@/features/people/PendingClaimSubmissionScreen";
-import { UiText } from "@/ui/controls";
+import { UiButton, UiSection, UiText } from "@/ui/controls";
+import { maskEmail } from "@/components/globalMenuModel";
+import { directedInvitationAccountReturn, hasOpenDirectedAccountAcceptance } from "@/data/repositories/incomingInvitationSelection";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -26,6 +29,7 @@ type Controller = ReturnType<typeof createPendingClaimSubmissionController>;
 export default function PendingClaimRoute() {
   useUiLocale();
   const navigation = useNavigation();
+  const focused = useIsFocused();
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; inviteId?: string; generalRequestId?: string }>();
   const generation = useSyncExternalStore(
@@ -46,10 +50,12 @@ export default function PendingClaimRoute() {
   const requestId = generalRequestId.success ? generalRequestId.data : null;
   const invalidGeneralRequest = rawGeneralRequestId !== undefined && !requestId;
   const key = JSON.stringify([tripId, inviteId, generation, requestId, invalidGeneralRequest]);
-  const [entry, setEntry] = useState<{ key: string; controller: Controller } | null>(
+  const [entry, setEntry] = useState<{
+    key: string; controller: Controller; account?: { name: string; email: string | null };
+  } | null>(
     null,
   );
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; signIn: boolean } | null>(null);
   const styles = useThemedStyles(createStyles);
   useEffect(() => {
     if (!tripId || !inviteId || invalidGeneralRequest) return;
@@ -57,6 +63,12 @@ export default function PendingClaimRoute() {
     let controller: Controller | undefined;
     void (async () => {
       try {
+        const identity = requestId ? undefined : (await readAdoptedLocalSession())?.identity;
+        if (!alive || generation !== getAccountGeneration()) return;
+        if (!requestId && !identity) {
+          setFailure({ key, signIn: true });
+          return;
+        }
         const context = await captureAccountRequestContext(tripId, requireAdoptedUserId);
         if (!alive || context.generation !== generation) return;
         const p = await readNativeDirectedInvitePorts();
@@ -65,9 +77,22 @@ export default function PendingClaimRoute() {
           invitations: p.reader,
           reader: p.resolutionReader,
           attempts: p.attempts,
+          refreshAndReadPeople: p.refreshAndReadPeople,
+          retainDirectedSelection: async (scope: typeof context, inviteId: string) => {
+            const previous = await p.selection.read(scope);
+            if (previous && (previous.tripId !== scope.tripId || previous.inviteId !== inviteId)) {
+              const original = await p.attempts.readResolution({ ...scope, tripId: previous.tripId });
+              if (hasOpenDirectedAccountAcceptance(original, previous.inviteId) ||
+                  (original && !original.receipt && !(original.rejection && original.rejectionSource === "INITIAL_EXECUTION")))
+                throw Error("PENDING_CLAIM_OTHER_ORIGINAL_REQUIRED");
+              await p.selection.clear(scope, previous);
+            }
+            await p.selection.select(scope, { tripId: scope.tripId, inviteId });
+          },
         };
         await assertAccountRequestContext(context, requireAdoptedUserId);
-        if (!alive || getAccountGeneration() !== generation) return;
+        if (!alive || getAccountGeneration() !== generation ||
+            (identity && identity.userId !== context.accountId)) return;
         controller = createPendingClaimSubmissionController(context, inviteId, ports, requestId ? {
           requestId,
           verify: p.generalClaimIntake.verify,
@@ -75,10 +100,13 @@ export default function PendingClaimRoute() {
           release: p.generalClaimIntake.cancel,
           assertRequestWithinGate: p.generalClaimIntake.assertRequestWithinGate,
         } : undefined);
-        setEntry({ key, controller });
+        setEntry({
+          key, controller,
+          ...(identity ? { account: { name: identity.displayName, email: maskEmail(identity.email) } } : {}),
+        });
         void controller.load();
       } catch {
-        if (alive && getAccountGeneration() === generation) setFailure(key);
+        if (alive && getAccountGeneration() === generation) setFailure({ key, signIn: false });
       }
     })();
     return () => {
@@ -86,21 +114,44 @@ export default function PendingClaimRoute() {
       controller?.dispose();
     };
   }, [tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
+  const directed = Boolean(tripId && inviteId && !requestId && !invalidGeneralRequest);
+  const openAccount = (signIn: boolean) => {
+    if (!directed || !tripId || !inviteId || !navigation.isFocused() || generation !== getAccountGeneration()) return;
+    router.push({ pathname: "/account", params: {
+      returnTo: directedInvitationAccountReturn({ tripId, inviteId }),
+      ...(signIn ? { mode: "invite-sign-in" } : {}),
+    } });
+  };
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <SheetRoutePanel title={t("people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
+      <SheetRoutePanel title={t(directed ? "people.directedAccountJoin.title" : "people.pendingClaim.title")} onBack={hasSheetPredecessor ? () => router.back() : undefined} ownsScroll>
         <View style={styles.screen}>
         {entry?.key === key ? (
-          <PendingClaimSubmissionScreen controller={entry.controller} onReviewRequest={recordedRequestId => {
-            if (tripId && navigation.isFocused() && generation === getAccountGeneration())
-              router.replace({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: recordedRequestId } });
-          }} />
+          <PendingClaimSubmissionScreen
+            controller={entry.controller}
+            account={entry.account}
+            onSwitchAccount={directed ? () => openAccount(false) : undefined}
+            onJoined={focused ? () => {
+              if (tripId && entry.controller.getSnapshot().phase === "JOINED" &&
+                  navigation.isFocused() && generation === getAccountGeneration())
+                router.dismissTo({ pathname: "/trip-home", params: { tripId, view: "home" } });
+            } : undefined}
+            onReviewRequest={recordedRequestId => {
+              if (tripId && navigation.isFocused() && generation === getAccountGeneration())
+                router.replace({ pathname: "/trip-invitations/resolve", params: { tripId, requestId: recordedRequestId } });
+            }}
+          />
+        ) : directed && failure?.key === key && failure.signIn ? (
+          <UiSection>
+            <UiText>{t("people.directedAccountJoin.signInPrompt")}</UiText>
+            <UiButton label={t("people.pendingClaim.signIn")} onPress={() => openAccount(true)} />
+          </UiSection>
         ) : (
           <View>
             <UiText>
               {t(
-                !tripId || !inviteId || invalidGeneralRequest || failure === key
+                !tripId || !inviteId || invalidGeneralRequest || failure?.key === key
                   ? "people.claimResolution.unavailable"
                   : "people.claimResolution.loading",
               )}

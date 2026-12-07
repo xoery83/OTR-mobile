@@ -1,5 +1,14 @@
 ## Universal Import V3 interpretation profile
 
+## Directed Account acceptance
+
+The Claim preview supports the `X-OTR-Directed-Account-Accept: 1` capability
+header. Only a new qualified invitation may return `acceptDirectedAccount: true`
+with an authorized Trip summary. A matching `SUBMIT_PENDING_CLAIM` carries the
+same explicit flag and preview digest, then returns the existing v2 `LINKED`
+receipt from one transaction. The old preview shape and the review operation
+remain compatible. Recovery reads the original receipt by operation ID and digest.
+
 ## Trip.XO invitation landing and public preview
 
 The public HTML route contains localized branding and generic Open Graph
