@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultAccountSwitchCoordinator } from "./defaultAccountSwitchCoordinator";
 import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 import { ApiClientError } from "@/data/api/client";
+import { SupabaseDevAuthError } from "./devSupabaseAuth";
 
 const mocks = vi.hoisted(() => ({
   network: vi.fn(),
@@ -78,6 +79,54 @@ describe("normal Account logout composition", () => {
     expect(mocks.clear).not.toHaveBeenCalled();
     expect(mocks.restart).toHaveBeenCalledOnce();
   });
+  it("completes logout after a lost reply only when the provider confirms revocation", async () => {
+    mocks.revoke.mockRejectedValueOnce(new SupabaseDevAuthError("Reply lost", "network"));
+    mocks.token.mockResolvedValueOnce({ token: "fresh-own-session-token", userId: "A" })
+      .mockRejectedValueOnce(new ApiClientError(
+        "Authentication unavailable", "http", 401, "AUTH_REQUIRED", "provider_refresh_rejected",
+      ));
+
+    await createDefaultAccountSwitchCoordinator({ clearInMemoryState: vi.fn() }).logout();
+
+    expect(mocks.revoke).toHaveBeenCalledOnce();
+    expect(mocks.token).toHaveBeenNthCalledWith(2, {
+      expectedUserId: "A", forceRefresh: true, rejectedToken: "fresh-own-session-token",
+    });
+    expect(mocks.token).toHaveBeenCalledBefore(mocks.clear);
+    expect(mocks.clear).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    undefined,
+    new ApiClientError("No proof", "http", 401, "AUTH_REQUIRED"),
+    new ApiClientError("Refresh unavailable", "network", undefined, "AUTH_REFRESH_UNAVAILABLE"),
+  ])("keeps the local account if the lost reply cannot be confirmed", async (confirmationError) => {
+    const lost = new SupabaseDevAuthError("Reply lost", "network");
+    mocks.revoke.mockRejectedValueOnce(lost);
+    if (confirmationError) {
+      mocks.token.mockResolvedValueOnce({ token: "fresh-own-session-token", userId: "A" })
+        .mockRejectedValueOnce(confirmationError);
+    }
+
+    await expect(createDefaultAccountSwitchCoordinator({ clearInMemoryState: vi.fn() }).logout())
+      .rejects.toBe(lost);
+    expect(mocks.revoke).toHaveBeenCalledOnce();
+    expect(mocks.clear).not.toHaveBeenCalled();
+    expect(mocks.restart).toHaveBeenCalledOnce();
+  });
+
+  it("does not confirm a lost logout after the Account generation changes", async () => {
+    mocks.revoke.mockImplementationOnce(async () => {
+      advanceAccountGeneration();
+      throw new SupabaseDevAuthError("Reply lost", "network");
+    });
+
+    await expect(createDefaultAccountSwitchCoordinator({ clearInMemoryState: vi.fn() }).logout())
+      .rejects.toThrow("Account changed");
+    expect(mocks.token).toHaveBeenCalledOnce();
+    expect(mocks.clear).not.toHaveBeenCalled();
+  });
+
   it("allows explicit online logout after the server already rejected the refresh session", async () => {
     mocks.token.mockRejectedValueOnce(
       new ApiClientError("Rejected", "http", 401, "AUTH_REQUIRED"),

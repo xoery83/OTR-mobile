@@ -112,11 +112,12 @@ describe("session access token", () => {
   it("returns auth-required without clearing a genuinely invalid refresh session", async () => {
     const value = harness(session({ expiresAt: new Date(now - 1).toISOString() }));
     value.refreshSession.mockRejectedValueOnce(
-      new SupabaseDevAuthError("invalid", "invalid_session", 400),
+      new SupabaseDevAuthError("invalid", "invalid_session", 400, "provider_refresh_rejected"),
     );
     await expect(value.provider()).rejects.toMatchObject({
       status: 401,
       code: "AUTH_REQUIRED",
+      details: "provider_refresh_rejected",
     });
     expect(value.read().refreshToken).toBe("old-refresh");
   });

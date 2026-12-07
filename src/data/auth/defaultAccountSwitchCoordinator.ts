@@ -38,7 +38,24 @@ export function createDefaultAccountSwitchCoordinator(input: {
       try {
         const { token } = await sessionAccessToken({ expectedUserId: context.accountId });
         assertAccountRequestGeneration(context);
-        await revokeSupabaseDevSession(token);
+        try {
+          await revokeSupabaseDevSession(token);
+        } catch (error) {
+          if (!(error instanceof SupabaseDevAuthError) || error.kind !== "network") throw error;
+          assertAccountRequestGeneration(context);
+          // The server may have processed the logout before its reply was lost.
+          const confirmation: unknown = await sessionAccessToken({
+            expectedUserId: context.accountId,
+            forceRefresh: true,
+            rejectedToken: token,
+          }).then(() => undefined, (failure: unknown) => failure);
+          if (
+            !(confirmation instanceof ApiClientError &&
+              confirmation.status === 401 &&
+              confirmation.code === "AUTH_REQUIRED" &&
+              confirmation.details === "provider_refresh_rejected")
+          ) throw error;
+        }
       } catch (error) {
         // An explicitly invalid session is already unusable; transient failures retain local access.
         if (

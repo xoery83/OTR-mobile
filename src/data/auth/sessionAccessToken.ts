@@ -79,7 +79,7 @@ export function createSessionAccessTokenProvider(
     } catch (error) {
       if (error instanceof ApiClientError) throw error;
       if (error instanceof SupabaseDevAuthError && error.kind === "invalid_session")
-        throw authRequired();
+        throw authRequired(error.invalidSessionReason);
       throw new ApiClientError(
         "Authentication refresh is temporarily unavailable.",
         "network",
@@ -125,12 +125,13 @@ async function refreshOwnedSession(
   );
 }
 
-function authRequired() {
+function authRequired(reason?: SupabaseDevAuthError["invalidSessionReason"]) {
   return new ApiClientError(
     "Authentication is unavailable.",
     "http",
     401,
     "AUTH_REQUIRED",
+    reason,
   );
 }
 
