@@ -5,6 +5,7 @@ import {
   linkSupabaseDevAppleIdentity,
   linkSupabaseDevProviderIdentity,
   readSupabaseDevLoginMethods,
+  SupabaseDevAuthError,
 } from "./devSupabaseAuth";
 import { captureAccountScope, assertAccountRequestContext, withAccountApplyGate } from "./accountRequestContext";
 import { readAdoptedLocalSession, readLocalSession, requireAdoptedUserId } from "./authRepository";
@@ -15,8 +16,20 @@ import type { AccountSignInMethod } from "@/domain/auth/localSession";
 // Explicit Settings action only. Signing in never invokes identity linking.
 export async function readCurrentLoginMethods(signal: AbortSignal) {
   const scope = await captureAccountScope(requireAdoptedUserId);
-  const { token } = await sessionAccessToken({ expectedUserId: scope.accountId });
-  const methods = await readSupabaseDevLoginMethods(token, scope.accountId, { signal });
+  const read = async () => {
+    if (signal.aborted) throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
+    const { token } = await sessionAccessToken({ expectedUserId: scope.accountId });
+    await assertAccountRequestContext(scope, requireAdoptedUserId);
+    if (signal.aborted) throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
+    return { token, methods: await readSupabaseDevLoginMethods(token, scope.accountId, { signal }) };
+  };
+  const { token, methods } = await read().catch(async (error: unknown) => {
+    if (!(error instanceof SupabaseDevAuthError) || error.kind !== "network" || signal.aborted)
+      throw error;
+    await assertAccountRequestContext(scope, requireAdoptedUserId);
+    // Retrying a read is safe after a lost reply, provided the Account still owns the request.
+    return read();
+  });
   const current = await readAdoptedLocalSession();
   await assertAccountRequestContext(scope, requireAdoptedUserId);
   if (signal.aborted || current?.accessToken !== token || current.identity?.userId !== scope.accountId)

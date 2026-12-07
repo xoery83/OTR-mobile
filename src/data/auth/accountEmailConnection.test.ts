@@ -39,6 +39,7 @@ function setup() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 it("never sends a request to change the address after the Account switches during the preflight read", async () => {
@@ -74,4 +75,59 @@ it("reports a verified Email OTP session independently of the linked OAuth ident
     methods: ["google"],
     currentMethod: "email",
   });
+});
+
+it("retries a timed-out Login Methods read once for the same Account", async () => {
+  const controller = setup();
+  vi.useFakeTimers();
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockImplementationOnce(() => new Promise<Response>(() => {}))
+    .mockResolvedValueOnce(response());
+  vi.stubGlobal("fetch", fetch);
+
+  const result = expect(readCurrentLoginMethods(controller.signal)).resolves.toEqual({
+    methods: ["google"], currentMethod: "email",
+  });
+  await vi.advanceTimersByTimeAsync(15_000);
+  await result;
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [, request] of fetch.mock.calls) {
+    expect(request?.method).toBe("GET");
+    expect(new Headers(request?.headers).get("Authorization")).toBe("Bearer active-test-session");
+  }
+});
+
+it("does not keep retrying an unavailable Login Methods read", async () => {
+  const controller = setup();
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("network interrupted"));
+  vi.stubGlobal("fetch", fetch);
+
+  await expect(readCurrentLoginMethods(controller.signal)).rejects.toMatchObject({ kind: "network" });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("does not retry a Login Methods service denial", async () => {
+  const controller = setup();
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({}, { status: 401 }));
+  vi.stubGlobal("fetch", fetch);
+
+  await expect(readCurrentLoginMethods(controller.signal)).rejects.toMatchObject({ status: 401 });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each(["close", "switch"] as const)("does not retry Login Methods after %s", async (exit) => {
+  const controller = setup();
+  const fetch = vi.fn(async () => {
+    if (exit === "close") controller.abort();
+    else {
+      fixture.activeAccountId = "account-b";
+      advanceAccountGeneration();
+    }
+    throw new TypeError("network interrupted");
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  await expect(readCurrentLoginMethods(controller.signal)).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledOnce();
 });
