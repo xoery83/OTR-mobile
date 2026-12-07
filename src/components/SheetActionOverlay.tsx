@@ -19,37 +19,43 @@ type Props = {
 };
 
 export function SheetActionOverlay({
-  onClose, compact = false, fitContent = false, ...props
-}: Props & { compact?: boolean; fitContent?: boolean }) {
+  onClose, compact = false, fitContent = false, inPlace = false, ...props
+}: Props & { compact?: boolean; fitContent?: boolean; inPlace?: boolean }) {
   const { height } = useWindowDimensions();
   const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState<number>();
   const [measuredBodyHeight, setMeasuredBodyHeight] = useState<number>();
   const measuredHeight = measuredHeaderHeight === undefined || measuredBodyHeight === undefined
     ? undefined
     : Math.ceil(measuredHeaderHeight + measuredBodyHeight);
+  const sheet = (
+    <SheetHost
+      height={fitContent ? { mode: "content", measuredHeight, fitToContent: true }
+        : compact ? { mode: "content", measuredHeight: height * 0.60 } : { mode: "immersive" }}
+      headerHeight={fitContent && !props.busy ? sheetIndicatorHeight : 0}
+      confirmClose={() => !props.busy}
+      dismissFromBody={!props.editor}
+      keyboardAvoidingEnabled={!inPlace}
+      onClose={() => { onClose(); return true; }}
+    >
+      <ActionPanel
+        {...props}
+        inPlace={inPlace}
+        onHeaderHeight={fitContent ? setMeasuredHeaderHeight : undefined}
+        onBodyHeight={fitContent ? setMeasuredBodyHeight : undefined}
+      />
+    </SheetHost>
+  );
+  const surface = <SafeAreaProvider style={{ flex: 1 }}>{sheet}</SafeAreaProvider>;
+  if (inPlace) return surface;
   return (
     <Modal visible transparent onRequestClose={() => { if (!props.busy) onClose(); }}>
-      <SafeAreaProvider style={{ flex: 1 }}>
-        <SheetHost
-          height={fitContent ? { mode: "content", measuredHeight, fitToContent: true }
-            : compact ? { mode: "content", measuredHeight: height * 0.60 } : { mode: "immersive" }}
-          headerHeight={fitContent && !props.busy ? sheetIndicatorHeight : 0}
-          confirmClose={() => !props.busy}
-          dismissFromBody={!props.editor}
-          onClose={() => { onClose(); return true; }}
-        >
-          <ActionPanel
-            {...props}
-            onHeaderHeight={fitContent ? setMeasuredHeaderHeight : undefined}
-            onBodyHeight={fitContent ? setMeasuredBodyHeight : undefined}
-          />
-        </SheetHost>
-      </SafeAreaProvider>
+      {surface}
     </Modal>
   );
 }
 
-function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, children, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
+function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, children, inPlace, onHeaderHeight, onBodyHeight }: Omit<Props, "onClose"> & {
+  inPlace: boolean;
   onHeaderHeight?(height: number): void;
   onBodyHeight?(height: number): void;
 }) {
@@ -72,7 +78,8 @@ function ActionPanel({ title, titleContent, action, busy, closeOnLeft, editor, c
       ) : header}
       <SheetScrollView
         automaticallyAdjustKeyboardInsets={!editor}
-        preferNativeScroll={editor}
+        preferNativeScroll={editor || inPlace}
+        onSwipeRight={inPlace && !busy ? requestClose : undefined}
         style={editor ? { backgroundColor: colors.background } : undefined}
         keyboardShouldPersistTaps="handled"
         dismissFromBody={!editor && !onBodyHeight}

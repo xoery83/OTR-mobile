@@ -64,7 +64,6 @@ function props() {
         "unknown",
         "pending",
         "unavailable",
-        "empty",
       ].map((k) => [k, `catalog.${k}`]),
     ) as DirectedInviteCopy,
     onSelect: vi.fn(),
@@ -161,7 +160,7 @@ it("shows a real localized empty state without offering global Account search", 
         recipients: { ...p.recipients, recipients: [] },
       }),
     );
-  expect(tree.some((n) => n.props.children === p.copy.empty)).toBe(true);
+  expect(tree.some((n) => n.props.children === "Share a link so travelers can request to join this trip.")).toBe(true);
   expect(tree.some((n) => n.props.label === p.copy.send)).toBe(false);
   expect(tree.find((n) => n.type === "Section").props.title).toBeUndefined();
 });
@@ -198,4 +197,23 @@ it("opens the ordinary trip link only from the authorized empty-recipient state"
   scope.generation++;
   stale.props.onPress();
   expect(onShareTripLink).toHaveBeenCalledOnce();
+});
+
+it("offers direct copy first and keeps the link route for copy failures", async () => {
+  const p = props();
+  const onCopyTripLink = vi.fn(async (isCurrent: () => boolean) => { expect(isCurrent()).toBe(true); });
+  const onShareTripLink = vi.fn();
+  const empty = { ...p, onCopyTripLink, onShareTripLink, recipients: { ...p.recipients, recipients: [] } };
+  const tree = nodes(DirectedInviteRecipientsContent(empty));
+  const actions = tree.filter(n => n.type === "Button");
+  expect(actions.map(n => n.props.label)).toEqual(["Copy invitation link"]);
+  expect(tree.some(n => typeof n.props.children === "string" && n.props.children.includes("No eligible"))).toBe(false);
+  actions[0].props.onPress();
+  await Promise.resolve();
+  expect(onCopyTripLink).toHaveBeenCalledOnce();
+  expect(onShareTripLink).not.toHaveBeenCalled();
+  const failed = nodes(DirectedInviteRecipientsContent({ ...empty, copyState: "FAILED" }));
+  expect(failed.filter(n => n.type === "Button").map(n => n.props.label)).toEqual([
+    "Copy invitation link", "Use trip invitation link",
+  ]);
 });

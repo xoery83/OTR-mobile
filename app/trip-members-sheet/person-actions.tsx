@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { usePreventRemove, useRoute } from "expo-router/react-navigation";
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { SheetRoutePanel } from "@/components/SheetRoutePanel";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { useSheetMotion } from "@/components/SheetHost";
 import { TripMembersExitContext, tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { TripMemberManagement } from "@/features/people/TripMemberManagement";
@@ -10,7 +10,6 @@ import type { PersonActionSheetProps } from "@/features/people/PersonActionSheet
 import { PersonAvatar, PersonStatus } from "@/features/people/PersonRow";
 import { useOutgoingPersonInvitations } from "@/features/people/useOutgoingPersonInvitations";
 import { t } from "@/ui/locale";
-import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
@@ -25,7 +24,7 @@ export default function TripMemberActionsRoute() {
   }>();
   const navigation = useNavigation();
   const { key } = useRoute();
-  const { isExitPending } = useSheetMotion();
+  const { isExitPending, requestClose } = useSheetMotion();
   const read = () => tripMembersInvocations.read(invocation);
   const entry = useSyncExternalStore(tripMembersInvocations.subscribe, read);
   const owningStack = () => {
@@ -52,7 +51,8 @@ export default function TripMemberActionsRoute() {
   const linked = person?.connection === "CONNECTED" && roster?.canManageLinkedMembers;
   const outgoing = useOutgoingPersonInvitations(owningStack() && entry?.onInvitePerson ? entry.tripId : undefined);
   if (!owningStack() || !entry?.tripId || !person || person.isCurrentActor || person.localState || (!unlinked && !linked))
-    return <SheetRoutePanel title={t("people.title")} leadingIcon="close" onBack={owningStack() ? close : undefined}>{null}</SheetRoutePanel>;
+    return <SheetActionOverlay title={t("people.title")} inPlace fitContent closeOnLeft
+      busy={false} onClose={owningStack() ? close : requestClose}>{null}</SheetActionOverlay>;
 
   const invitations = outgoing.invites?.filter((invitation) => invitation.personId === person.personId);
   const pending = invitations?.some((invitation) => invitation.status === "PENDING");
@@ -84,23 +84,20 @@ export default function TripMemberActionsRoute() {
 function HostedPersonActionSheet({ person, busy, isBusy, onClose, children }: PersonActionSheetProps) {
   const navigation = useNavigation();
   const exit = useContext(TripMembersExitContext);
-  const colors = useUiTheme();
   const canReturn = useContext(AllowRosterReturn);
-  const close = () => { if (!(isBusy?.() ?? busy)) onClose(); };
+  const close = useCallback(() => { if (!(isBusy?.() ?? busy)) onClose(); }, [busy, isBusy, onClose]);
   usePreventRemove(true, ({ data: { action } }) => {
     if (canReturn() || !(isBusy?.() ?? busy)) navigation.dispatch(action);
   });
-  useLayoutEffect(() => exit?.register(close), [exit, isBusy, busy, onClose]);
+  useLayoutEffect(() => exit?.register(close), [exit, close]);
   return (
-    <SheetRoutePanel title={person.displayName.trim() || t("common.traveller")} leadingIcon="close"
-      onBack={close} leadingDisabled={busy} preferNativeScroll bodyStyle={{ backgroundColor: colors.surface }}>
-      <View style={{ paddingHorizontal: visual.space.page, paddingBottom: visual.space.card }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: visual.space.card, paddingVertical: visual.space.heading }}>
-          <PersonAvatar name={person.displayName} connected={person.connection === "CONNECTED"} hidden />
-          <PersonStatus person={person} />
-        </View>
-        {children}
+    <SheetActionOverlay title={person.displayName.trim() || t("common.traveller")}
+      inPlace fitContent closeOnLeft busy={busy} onClose={close}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: visual.space.card, paddingVertical: visual.space.heading }}>
+        <PersonAvatar name={person.displayName} connected={person.connection === "CONNECTED"} hidden />
+        <PersonStatus person={person} />
       </View>
-    </SheetRoutePanel>
+      {children}
+    </SheetActionOverlay>
   );
 }

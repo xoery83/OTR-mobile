@@ -9,6 +9,7 @@ import {
 } from "@/features/people/tripInvitationReviewProjection";
 import { publishObservedOutgoingPersonInvitations } from "@/features/people/outgoingPersonInvitationProjection";
 import { useTripHomeMembersWidget } from "./TripHomeMembersWidget";
+import TripMembersSheetLayout from "../../../app/trip-members-sheet/_layout";
 import TripMembersSheetIndex from "../../../app/trip-members-sheet/index";
 import TripMembersDirectedInviteRoute from "../../../app/trip-members-sheet/direct-invite";
 import TripMemberActionsRoute from "../../../app/trip-members-sheet/person-actions";
@@ -23,6 +24,7 @@ const state = vi.hoisted(() => ({
   section: undefined as string | undefined,
   invocation: undefined as string | undefined, exit: false,
   directRoute: false,
+  pathname: "/trip-members-sheet",
   rosterKey: "people-route-key",
   dispatch: vi.fn(),
   predecessor: "people-route-key",
@@ -45,6 +47,8 @@ vi.mock("react", async importOriginal => ({
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }));
 vi.mock("expo-router", () => ({
+  Stack: { Screen: "StackScreen" },
+  usePathname: () => state.pathname,
   router: { push: state.push, replace: state.push }, useNavigation: () => ({
     isFocused: () => state.focused,
     getState: () => ({ index: 1, key: "people-stack", routes: [{ key: state.predecessor }, { key: "direct-invite-key" }] }),
@@ -68,6 +72,8 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "span" }));
 vi.mock("@/components/SheetHost", () => ({ useSheetMotion: () => ({ exitPending: state.exit, isExitPending: () => state.exit }) }));
+vi.mock("@/components/SheetRouteLayout", () => ({ SheetRouteLayout: "SheetRouteLayout" }));
+vi.mock("@/components/SheetActionOverlay", () => ({ SheetActionOverlay: "SheetActionOverlay" }));
 vi.mock("@/components/SheetRoutePanel", () => ({ SheetRoutePanel: "SheetRoutePanel" }));
 vi.mock("@/features/people/DirectedInviteFlow", () => ({ DirectedInviteFlow: "DirectedInviteFlow" }));
 vi.mock("@/features/people/useOutgoingPersonInvitations", () => ({
@@ -268,6 +274,20 @@ it("promotes only exact previously verified reviews and drops expiry, resolution
   expect(retired.html).not.toContain("Other0");
 });
 
+
+it("keeps People immersive behind the transparent Person actions screen", () => {
+  state.pathname = "/trip-members-sheet/person-actions";
+  try {
+    const layout = TripMembersSheetLayout().props.children;
+    expect(layout.props).toMatchObject({ immersive: true, fitToContent: false });
+    expect(layout.props.children.props).toMatchObject({
+      name: "person-actions",
+      options: { presentation: "transparentModal", headerShown: false },
+    });
+  } finally {
+    state.pathname = "/trip-members-sheet";
+  }
+});
 
 it("opens selected Person actions inside the roster's hosted stack", () => {
   const onClose = vi.fn();

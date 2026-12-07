@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { DirectedInviteFlow } from "./DirectedInviteFlow";
+const navigation = vi.hoisted(() => ({ isFocused: () => true }));
 const run = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   generation: 3,
@@ -40,6 +41,7 @@ vi.mock("react", () => ({
 vi.mock("expo-router", () => ({
   Stack: { Screen: "StackScreen" },
   useLocalSearchParams: () => run.params,
+  useNavigation: () => navigation,
 }));
 vi.mock("react-native", () => ({
   View: "View",

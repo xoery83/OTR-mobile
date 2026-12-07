@@ -4,13 +4,13 @@ import { expect, it, vi } from "vitest";
 
 import { SheetActionOverlay } from "./SheetActionOverlay";
 
-const host = vi.hoisted(() => vi.fn());
+const { host, modal } = vi.hoisted(() => ({ host: vi.fn(), modal: vi.fn() }));
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
   renderToStaticMarkup(element: ReactNode): string;
 };
 
 vi.mock("react-native", () => ({
-  Modal: ({ children }: { children: ReactNode }) => children,
+  Modal: ({ children }: { children: ReactNode }) => { modal(); return children; },
   useWindowDimensions: () => ({ height: 800 }),
 }));
 vi.mock("react-native-safe-area-context", () => ({ SafeAreaProvider: "div" }));
@@ -38,4 +38,18 @@ it.each([
   );
   expect(host).toHaveBeenLastCalledWith(expect.objectContaining({ headerHeight }));
   expect(host.mock.lastCall?.[0].confirmClose()).toBe(!busy);
+});
+
+it("renders a fitted action sheet in its existing transparent route", () => {
+  modal.mockClear();
+  renderToStaticMarkup(
+    <SheetActionOverlay title="Actions" fitContent inPlace busy={false} onClose={vi.fn()}>
+      {null}
+    </SheetActionOverlay>,
+  );
+  expect(modal).not.toHaveBeenCalled();
+  expect(host).toHaveBeenLastCalledWith(expect.objectContaining({
+    height: { mode: "content", measuredHeight: undefined, fitToContent: true },
+    keyboardAvoidingEnabled: false,
+  }));
 });

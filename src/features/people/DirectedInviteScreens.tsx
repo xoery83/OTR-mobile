@@ -40,9 +40,13 @@ export function DirectedInviteScreen({
   controller,
   copy,
   onShareTripLink,
+  onCopyTripLink,
+  copyState,
 }: {
   controller: ReturnType<typeof createDirectedInviteController>;
   onShareTripLink?(): void;
+  onCopyTripLink?(isCurrent: () => boolean): Promise<void>;
+  copyState?: "COPYING" | "COPIED" | "FAILED";
   copy: DirectedInviteCopy & StatusCopy;
 }) {
   const styles = useThemedStyles(createStyles);
@@ -68,6 +72,8 @@ export function DirectedInviteScreen({
           state={state.phase}
           copy={copy}
           onShareTripLink={onShareTripLink}
+          onCopyTripLink={onCopyTripLink}
+          copyState={copyState}
           onSelect={(id) => {
             void controller.select(id);
           }}

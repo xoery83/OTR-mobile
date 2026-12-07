@@ -4,7 +4,7 @@ import { captureAccountRequestContext } from "@/data/auth/accountRequestContext"
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { ApiClientError } from "@/data/api/client";
 import type { GeneralInviteCommand } from "@/data/api/generalInviteContracts";
-import { createGeneralTripInvitationController } from "./generalTripInvitationController";
+import { copyGeneralTripInvitation, createGeneralTripInvitationController } from "./generalTripInvitationController";
 import { encodeTripInvitationQr } from "./encodeTripInvitationQr";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -311,5 +311,40 @@ it("lets a current manager close another manager’s invitation without exposing
   await f.controller.close(() => true);
   expect(f.execute).toHaveBeenCalledOnce();
   expect(f.execute.mock.calls[0][1]).toMatchObject({ kind: "CLOSE", lifetime: "TRIP", inviteId: identity.inviteId });
+  f.controller.dispose();
+});
+
+it("copies an existing stable link without replacing it", async () => {
+  const url = "otrmobile:///trip-invitations/link?synthetic-existing";
+  const inviteId = randomUUID(), issueOperationId = randomUUID();
+  const f = await fixture({
+    read: async () => ({ inviteId, issueOperationId, status: "OPEN",
+      revision: 2, expiresAt: null, maxUses: null, url }),
+    markAcceptedForRefresh: async () => undefined,
+    refresh: async () => "AVAILABLE",
+    subscribe: () => () => undefined,
+  });
+  const write = vi.fn();
+  expect(await copyGeneralTripInvitation(f.controller, () => true, write)).toBe(true);
+  expect(write).toHaveBeenCalledExactlyOnceWith(url);
+  expect(f.execute).not.toHaveBeenCalled();
+  f.controller.dispose();
+});
+
+it("copies a newly issued link once and discards delivery after leaving", async () => {
+  const f = await fixture();
+  const write = vi.fn();
+  expect(await copyGeneralTripInvitation(f.controller, () => true, write)).toBe(true);
+  expect(write).toHaveBeenCalledOnce();
+  expect(f.execute).toHaveBeenCalledOnce();
+  let current = true;
+  f.delivery.mockImplementationOnce(async () => {
+    current = false;
+    const receipt = f.record();
+    return { ...receipt, accountId: receipt.actorAccountId, token: f.token };
+  });
+  expect(await copyGeneralTripInvitation(f.controller, () => current, write)).toBe(false);
+  expect(write).toHaveBeenCalledOnce();
+  expect(f.execute).toHaveBeenCalledOnce();
   f.controller.dispose();
 });

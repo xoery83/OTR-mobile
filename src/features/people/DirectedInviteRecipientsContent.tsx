@@ -22,8 +22,7 @@ export type DirectedInviteCopy = Readonly<
     | "busy"
     | "unknown"
     | "pending"
-    | "unavailable"
-    | "empty",
+    | "unavailable",
     string
   >
 >;
@@ -39,6 +38,8 @@ export function DirectedInviteRecipientsContent({
   onSend,
   onCheckOriginal,
   onShareTripLink,
+  onCopyTripLink,
+  copyState,
 }: {
   context: AccountRequestContext;
   recipients: z.infer<typeof directedInviteRecipientsSchema>;
@@ -49,6 +50,8 @@ export function DirectedInviteRecipientsContent({
   onSend(): void;
   onCheckOriginal(): void;
   onShareTripLink?(): void;
+  onCopyTripLink?(isCurrent: () => boolean): Promise<void>;
+  copyState?: "COPYING" | "COPIED" | "FAILED";
 }) {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -64,7 +67,8 @@ export function DirectedInviteRecipientsContent({
     onSelect,
     onSend,
     onCheckOriginal,
-  onShareTripLink,
+    onShareTripLink,
+    onCopyTripLink,
   };
   const latest = useRef<typeof view | null>(view);
   useLayoutEffect(() => {
@@ -92,9 +96,7 @@ export function DirectedInviteRecipientsContent({
           ? copy.busy
           : state === "UNAVAILABLE"
             ? copy.unavailable
-            : recipients.recipients.length === 0
-              ? copy.empty
-              : null;
+            : null;
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -125,10 +127,29 @@ export function DirectedInviteRecipientsContent({
             {message}
           </UiText>
         ) : null}
-        {editable && recipients.recipients.length === 0 && onShareTripLink ? (
-          <UiButton label={t("people.directedInvite.shareTripLink")} onPress={() => {
-            if (current()) onShareTripLink();
-          }} />
+        {editable && recipients.recipients.length === 0 ? (
+          <>
+            {onCopyTripLink ? (
+              <UiButton label={t(copyState === "COPIED" ? "people.tripLink.copied" : "people.directedInvite.copyTripLink")}
+                disabled={copyState === "COPYING"} onPress={() => {
+                  if (!current()) return;
+                  void onCopyTripLink(() => {
+                    const active = latest.current;
+                    return active?.context === context && active.onCopyTripLink === onCopyTripLink &&
+                      active.state === "READY" && active.recipients.recipients.length === 0;
+                  });
+                }} />
+            ) : null}
+            <UiText style={styles.text}>{t("people.tripLink.description")}</UiText>
+            {copyState === "FAILED" ? (
+              <UiText accessibilityLiveRegion="polite" style={styles.text}>{t("people.tripLink.copyFailed")}</UiText>
+            ) : null}
+            {onShareTripLink && (!onCopyTripLink || copyState === "FAILED") ? (
+              <UiButton label={t("people.directedInvite.shareTripLink")} variant="text" onPress={() => {
+                if (current()) onShareTripLink();
+              }} />
+            ) : null}
+          </>
         ) : null}
         {editable && recipients.recipients.length > 0 ? (
           <UiButton
