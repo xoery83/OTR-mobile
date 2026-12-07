@@ -55,8 +55,8 @@ function fixture() {
     setResult(v: unknown) {
       result = v;
     },
-    fail(code: string) {
-      failure = { code, message: "private provider detail must not escape" };
+    fail(code?: string, message = "private provider detail must not escape") {
+      failure = code ? { code, message } : undefined;
     },
   };
 }
@@ -114,12 +114,35 @@ it("uses the same SQL command and receipt for v2 and does not substitute operati
   expect(await f.port.receipt(f.actor, request.tripId, request.operationId)).toEqual(
     result,
   );
-  f.fail("40001");
+  f.fail("40001", "PERSON_CREATE_STALE");
   await expect(port.create(f.actor, request)).rejects.toMatchObject({
     status: 409,
     code: "PERSON_CREATE_STALE",
   });
   expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
+});
+it.each([
+  ["PT409", "PERSON_CREATE_STALE", 409, "PERSON_CREATE_STALE"],
+  ["40001", "PERSON_CREATE_OPERATION_BUSY", 503, "PERSON_CREATE_OPERATION_BUSY"],
+  ["PT503", "PERSON_CREATE_OPERATION_BUSY", 503, "PERSON_CREATE_OPERATION_BUSY"],
+  ["40001", "could not serialize access due to concurrent update", 503, "PERSON_CREATE_UNAVAILABLE"],
+  ["40P01", "deadlock detected", 503, "PERSON_CREATE_UNAVAILABLE"],
+] as const)("v2 maps SQL %s and preserves the independent original receipt lookup", async (code, message, status, publicCode) => {
+  const f = fixture();
+  const { tripCreateOperationId: _, ...common } = f.request;
+  const request = { ...common, version: 2 as const, expectedEpoch: randomUUID(), expectedAccessRevision: 4 };
+  const original = { ...f.result() as Record<string, unknown>, receiptVersion: 2, request };
+  f.setResult(original);
+  f.fail(code, message);
+  const port = createTripPersonCloudCreatePgPort(
+    { withLease: (work) => work(f.lease) },
+    { existingOwnerV2: true },
+  );
+  await expect(port.create(f.actor, request)).rejects.toMatchObject({ status, code: publicCode });
+  expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
+  f.fail();
+  expect(await port.receipt(f.actor, request.tripId, request.operationId)).toEqual(original);
+  expect(f.query.mock.calls.filter(([sql]) => sql.includes("create_command"))).toHaveLength(1);
 });
 it.each([
   ["42501", 403],

@@ -8,6 +8,7 @@ import {
 } from "../../src/domain/trip/tripMetadataV2Contract";
 import type { TripMetadataV2Port } from "./tripMetadataV2";
 import { TripMetadataError } from "./tripMetadata";
+import { classifyTripMetadataPgFailure } from "./tripMetadataPgStorage";
 import type { ManagedWriteAdmission } from "./managedWriteAdmission";
 import { canonicalCoreJson } from "../../src/domain/trip/tripCoreV2Json";
 type MetadataQuery = (
@@ -23,17 +24,6 @@ type MetadataQuery = (
   | ReturnType<typeof tripMetadataRevisionedSnapshotSchema.parse>
   | null
 >;
-function classify(e: unknown): never {
-  if (e instanceof TripMetadataError) throw e;
-  const code = (e as { code?: string }).code;
-  if (code === "55000") throw new TripMetadataError(503, "TRIP_METADATA_CLOSED");
-  if (code === "40001") throw new TripMetadataError(409, "TRIP_METADATA_CONFLICT");
-  if (code === "23505") throw new TripMetadataError(409, "TRIP_METADATA_COLLISION");
-  if (code === "42501") throw new TripMetadataError(403, "TRIP_METADATA_FORBIDDEN");
-  if (["22023", "22P02", "22007", "22008"].includes(code ?? ""))
-    throw new TripMetadataError(400, "TRIP_METADATA_INVALID");
-  throw new TripMetadataError(503, "TRIP_METADATA_UNAVAILABLE");
-}
 async function queryMetadataOnLease(
   lease: CorePgLease,
   ...[sql, parameters, actor, trip, operation, kind, admission]: Parameters<MetadataQuery>
@@ -157,7 +147,7 @@ export function createTripMetadataV2PgStorage(
     } catch (e) {
       if (args[6] && !entered && e instanceof Error && e.message === "CORE_CONNECTION_BUSY")
         throw new TripMetadataError(503, "TRIP_METADATA_LEASE_BUSY");
-      classify(e);
+      classifyTripMetadataPgFailure(e);
     }
   };
   return metadataStorage(query);
@@ -233,8 +223,7 @@ export async function withTripMetadataV2PgStorageOnTransaction<T>(
     try {
       return await queryMetadataOnLease(scopedLease, ...args);
     } catch (error) {
-      if (error instanceof TripMetadataError) throw error;
-      classify(error);
+      classifyTripMetadataPgFailure(error);
     }
   };
   const port = metadataStorage(query);

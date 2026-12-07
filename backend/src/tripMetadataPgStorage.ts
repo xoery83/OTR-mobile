@@ -6,13 +6,16 @@ import {
 import { TripMetadataError, type TripMetadataPort } from "./tripMetadata";
 
 type PgFailure = Error & { code?: string };
-function classify(error: unknown): never {
-  const pg = error as PgFailure;
-  if (pg.code === "55000") throw new TripMetadataError(503, "TRIP_METADATA_CLOSED");
-  if (pg.code === "40001") throw new TripMetadataError(409, "TRIP_METADATA_CONFLICT");
-  if (pg.code === "23505") throw new TripMetadataError(409, "TRIP_METADATA_COLLISION");
-  if (pg.code === "42501") throw new TripMetadataError(403, "TRIP_METADATA_FORBIDDEN");
-  if (["22023", "22P02", "22007", "22008"].includes(pg.code ?? ""))
+export function classifyTripMetadataPgFailure(error: unknown): never {
+  if (error instanceof TripMetadataError) throw error;
+  const pg = error as PgFailure | null | undefined;
+  if (pg?.code === "55000") throw new TripMetadataError(503, "TRIP_METADATA_CLOSED");
+  if (pg?.message === "METADATA_STALE_REVISION_OR_TUPLE" &&
+      (pg.code === "40001" || pg.code === "PT409"))
+    throw new TripMetadataError(409, "TRIP_METADATA_CONFLICT");
+  if (pg?.code === "23505") throw new TripMetadataError(409, "TRIP_METADATA_COLLISION");
+  if (pg?.code === "42501") throw new TripMetadataError(403, "TRIP_METADATA_FORBIDDEN");
+  if (["22023", "22P02", "22007", "22008"].includes(pg?.code ?? ""))
     throw new TripMetadataError(400, "TRIP_METADATA_INVALID");
   throw new TripMetadataError(503, "TRIP_METADATA_UNAVAILABLE");
 }
@@ -53,8 +56,7 @@ export function createTripMetadataPgStorage(
         }
       });
     } catch (error) {
-      if (error instanceof TripMetadataError) throw error;
-      classify(error);
+      classifyTripMetadataPgFailure(error);
     }
   }
   return {

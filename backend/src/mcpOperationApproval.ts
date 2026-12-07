@@ -122,15 +122,20 @@ export function createMcpOperationApprovalStore(
       });
       return recordSchema.parse(value);
     } catch (e) {
-      const code = (e as { code?: string }).code;
+      const pg = e as { code?: string; message?: string } | null | undefined;
+      const code = pg?.code;
+      const stale = pg?.message === "OPERATION_APPROVAL_STALE_REVISION" &&
+        (code === "40001" || code === "PT409");
       throw new OperationApprovalError(
         code === "P0002"
           ? 404
-          : ["40001", "23505"].includes(code ?? "")
+          : stale || code === "23505"
             ? 409
             : code === "55000"
               ? 410
-              : 403,
+              : ["40001", "40P01", "40003"].includes(code ?? "")
+                ? 503
+                : 403,
         "OPERATION_APPROVAL_UNAVAILABLE",
         { cause: e },
       );
