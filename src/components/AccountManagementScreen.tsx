@@ -41,7 +41,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
-import { isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
+import { accountPresentationName, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
@@ -570,7 +570,7 @@ function AccountRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  const name = displayName ?? account.displayName;
+  const name = displayName ?? accountPresentationName(account) ?? t("common.currentAccount");
   return (
     <View style={styles.accountRow}>
       <Pressable
@@ -591,8 +591,8 @@ function AccountRow({
           </Text>
         ) : <AppIcon color={colors.textSecondary} name="person.crop.circle" size={24} />}
         <View style={styles.accountCopy}>
-          <Text style={styles.accountName}>{name}</Text>
-          {detail ? <Text style={styles.accountDetail}>{detail}</Text> : null}
+          <Text style={styles.accountName} numberOfLines={2}>{name}</Text>
+          {detail ? <Text style={styles.accountDetail} numberOfLines={1}>{detail}</Text> : null}
         </View>
         <Text style={active ? styles.activeLabel : styles.switchLabel}>
           {active ? t("account.active") : t("account.switch")}

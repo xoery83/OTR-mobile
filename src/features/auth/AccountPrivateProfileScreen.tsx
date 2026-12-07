@@ -186,9 +186,9 @@ export function AccountPrivateProfileScreen({
         {visible?.draft ? (
           <View style={styles.profile}>
             <PersonAvatar name={visible.draft.displayName} connected={false} hidden />
-            <UiText style={styles.profileName}>
-              {visible.draft.displayName.trim() || t("privateProfile.title")}
-            </UiText>
+            {visible.draft.displayName.trim() ? (
+              <UiText style={styles.profileName} numberOfLines={2}>{visible.draft.displayName.trim()}</UiText>
+            ) : null}
           </View>
         ) : null}
         <UiText style={styles.hint}>{t(sync ? "privateProfile.syncHint" : "privateProfile.draftOnlyHint")}</UiText>

@@ -1,7 +1,7 @@
 import { isDevTripInvitationEnvironment } from "@/domain/trip/tripInvitationLink";
 import { PersonAvatar } from "@/features/people/PersonRow";
 import { UiSection, UiText } from "@/ui/controls";
-import { maskEmail } from "@/components/globalMenuModel";
+import { accountPresentationName, maskEmail } from "@/components/globalMenuModel";
 import {
   getUiAppearancePreference,
   subscribeUiAppearancePreference,
@@ -47,7 +47,7 @@ async function readAccountSummary() {
     if (identity?.userId !== principal.accountId) return null;
     return {
       kind: principal.kind,
-      name: savedName || identity.displayName.trim(),
+      name: savedName || accountPresentationName(identity),
       identifier: maskEmail(identity.email),
     };
   }
@@ -156,9 +156,9 @@ export default function SettingsRoute() {
             <PersonAvatar name={summary.name ?? ""} connected={kind === "ACCOUNT"} hidden />
             <View style={styles.grow}>
               {kind !== "GUEST" || summary.name ? (
-                <UiText style={styles.accountName}>{accountName}</UiText>
+                <UiText style={styles.accountName} numberOfLines={2}>{accountName}</UiText>
               ) : null}
-              {summary.identifier ? <UiText style={styles.detail}>{summary.identifier}</UiText> : null}
+              {summary.identifier ? <UiText style={styles.detail} numberOfLines={1}>{summary.identifier}</UiText> : null}
               <View style={styles.accountStatus}>
                 {kind === "ACCOUNT" ? (
                   <AppIcon color={colors.accent} name="checkmark.circle" size={14} />

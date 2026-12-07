@@ -122,7 +122,7 @@ export function AccountContactEmailSection({ scope }: { scope: AccountScope }) {
       {busy ? <ActivityIndicator accessibilityLabel={t("common.loading")} /> : null}
       {feedback ? <UiText accessibilityLiveRegion="polite" style={styles.detail}>{t(`contactEmail.status.${status}`)}</UiText> : null}
       {!busy && (contact?.original || status === "unavailable" || status === "uncertain") ?
-        <UiButton variant="text" label={t("contactEmail.check")} onPress={() => void run()} /> : null}
+        <UiButton variant="text" label={t(status === "unavailable" ? "common.tryAgain" : "contactEmail.check")} onPress={() => void run()} /> : null}
       {contact ? <UiText style={styles.detail}>{t("contactEmail.privacy")}</UiText> : null}
     </UiSection>
   );
