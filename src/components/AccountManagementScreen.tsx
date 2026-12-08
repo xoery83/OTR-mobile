@@ -35,7 +35,7 @@ import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
 import type { LocalSession } from "@/domain/auth/localSession";
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
-import { isDirectedInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
+import { generalInvitationAccountReturn, isDirectedInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 
 import { UiButton, UiSection, UiText } from "@/ui/controls";
@@ -46,7 +46,10 @@ import { accountPresentationName, isApprovedDevIdentity, maskEmail } from "./glo
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
-export function AccountManagementScreen({ authBoundary = false }) {
+export function AccountManagementScreen({ authBoundary = false, finishInvitationSignIn }: {
+  authBoundary?: boolean;
+  finishInvitationSignIn?: () => void;
+}) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const scrollRef = useRef<ScrollView>(null);
@@ -68,9 +71,9 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const params = useLocalSearchParams<{ mode?: string; returnTo?: string }>();
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
-  const returnsToDirectedInvitation = isDirectedInvitationAccountReturn(returnTo);
-  const manageMethods = !authBoundary && !devSelector && !returnsToDirectedInvitation;
-  const invitationSignIn = returnsToDirectedInvitation && params.mode === "invite-sign-in";
+  const returnsToInvitation = returnTo === generalInvitationAccountReturn || isDirectedInvitationAccountReturn(returnTo);
+  const manageMethods = !authBoundary && !devSelector && !returnsToInvitation;
+  const invitationSignIn = Boolean(finishInvitationSignIn) || (returnsToInvitation && params.mode === "invite-sign-in");
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
@@ -163,7 +166,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   }, [showLogin, devSelector]);
 
   const finishAccountSwitch = () => {
-    if (returnsToDirectedInvitation || returnTo === "/trip-invitations/link?pending=account")
+    if (returnsToInvitation)
       router.dismissTo(returnTo);
     else router.replace(returnTo);
   };
@@ -278,21 +281,22 @@ export function AccountManagementScreen({ authBoundary = false }) {
       // activateSession holds one account transition lease.
       generation: generation + 1,
       finish: () => {
-        if (returnsToDirectedInvitation) router.dismissTo(returnTo);
+        if (finishInvitationSignIn) finishInvitationSignIn();
+        else if (returnsToInvitation) router.dismissTo(returnTo);
         else if (router.canGoBack()) router.back();
         else router.replace(returnTo);
       },
     };
   }
 
-  const historyContext = authBoundary || returnsToDirectedInvitation ||
-    returnTo === "/trip-invitations/link?pending=account" ? "ordinary" : "add-account";
+  const historyContext = authBoundary || invitationSignIn || returnsToInvitation ? "ordinary" : "add-account";
 
   function openHostedSignIn() {
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
     const invocation = stageSignIn({
       historyContext,
       onBusyChange: setBusy,
+      onCancel: finishInvitationSignIn,
       async authenticate(session, generation, signal) {
         const result = await authenticateOtp(session, generation, signal);
         return {
@@ -313,10 +317,10 @@ export function AccountManagementScreen({ authBoundary = false }) {
 
   useEffect(() => {
     if (!hostedSignInEnabled || (!authBoundary && !invitationSignIn) || devSelector || loadingAccount || error ||
-        loadAttempt > 0 || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
+        (!finishInvitationSignIn && loadAttempt > 0) || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, invitationSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin]);
+  }, [authBoundary, invitationSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin, finishInvitationSignIn]);
 
   const current = accountView?.generation === accountGeneration ? accountView : null;
   const accounts = current?.accounts ?? [];
@@ -324,6 +328,94 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const remembered = accounts.filter(
     (account) => !account.active && (!devSelector || isApprovedDevIdentity(account)),
   );
+
+  const signInPanels = (
+    <>
+      {adoption ? (
+        <GuestAdoptionPanel
+          key={adoption.generation}
+          recoveredAttempt={adoption.attempt}
+          resumePublishedCapture={adoption.resumePublishedCapture}
+          onBusyChange={setBusy}
+          session={adoption.session}
+          generation={adoption.generation}
+          signal={adoption.signal}
+          onCancel={() => {
+            setAdoption(null);
+            setShowLogin(false);
+            finishInvitationSignIn?.();
+          }}
+          onComplete={async (session, generation) => {
+            setActivatingAdoption(adoption);
+            try {
+              await accountSwitch.activateSession(session, generation, adoption.signal);
+            } catch (error) {
+              // Releasing this panel lets the focused load recover the current scope once.
+              setActivatingAdoption((active) => active === adoption ? null : active);
+              throw error;
+            }
+          }}
+          onFinished={() => {
+            setActivatingAdoption(null);
+            if (finishInvitationSignIn) finishInvitationSignIn();
+            else if (returnsToInvitation) router.dismissTo(returnTo);
+            else if (router.canGoBack()) router.back();
+            else router.replace(returnTo);
+          }}
+        />
+      ) : null}
+
+      {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
+        <EmailOtpSignIn
+          historyContext={historyContext}
+          onBusyChange={setBusy}
+          onCancel={() => { setShowLogin(false); finishInvitationSignIn?.(); }}
+          onAuthenticated={async (session, generation) => {
+            const signal = screenScope.current.signal;
+            const result = await authenticateOtp(session, generation, signal);
+            if (!signal.aborted) result.finish(signal);
+          }}
+        />
+      ) : null}
+    </>
+  );
+  const signInErrors = (
+    <>
+      {adoptionCheckFailed ? (
+        <UiSection title={t("auth.adoptionTitle")}>
+          <UiText accessibilityRole="alert">{t("auth.adoptionPending")}</UiText>
+          <UiButton
+            label={t("auth.adoptionRetry")}
+            disabled={busy}
+            onPress={() => {
+              if (busy || nextLoadAttempt.current !== loadAttempt ||
+                  accountGeneration !== getAccountGeneration() || !navigation.isFocused() ||
+                  screenScope.current.signal.aborted) return;
+              nextLoadAttempt.current = loadAttempt + 1;
+              setLoading(true);
+              setLoadAttempt(nextLoadAttempt.current);
+            }}
+          />
+        </UiSection>
+      ) : null}
+
+      {error ? (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {systemMessage(error)}
+        </Text>
+      ) : null}
+    </>
+  );
+  if (finishInvitationSignIn) {
+    if (loadingAccount || (!adoption && !adoptionCheckFailed && !error && hostedSignInEnabled)) return null;
+    return (
+      <>
+        {signInPanels}
+        {signInErrors}
+        {error ? <UiButton variant="text" label={t("common.cancel")} onPress={finishInvitationSignIn} /> : null}
+      </>
+    );
+  }
 
   if (loadingAccount)
     return (
@@ -414,50 +506,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
           </AccountSection>
         ) : null}
 
-        {adoption ? (
-          <GuestAdoptionPanel
-            key={adoption.generation}
-            recoveredAttempt={adoption.attempt}
-            resumePublishedCapture={adoption.resumePublishedCapture}
-            onBusyChange={setBusy}
-            session={adoption.session}
-            generation={adoption.generation}
-            signal={adoption.signal}
-            onCancel={() => {
-              setAdoption(null);
-              setShowLogin(false);
-            }}
-            onComplete={async (session, generation) => {
-              setActivatingAdoption(adoption);
-              try {
-                await accountSwitch.activateSession(session, generation, adoption.signal);
-              } catch (error) {
-                // Releasing this panel lets the focused load recover the current scope once.
-                setActivatingAdoption((active) => active === adoption ? null : active);
-                throw error;
-              }
-            }}
-            onFinished={() => {
-              setActivatingAdoption(null);
-              if (returnsToDirectedInvitation) router.dismissTo(returnTo);
-              else if (router.canGoBack()) router.back();
-              else router.replace(returnTo);
-            }}
-          />
-        ) : null}
-
-        {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
-          <EmailOtpSignIn
-            historyContext={historyContext}
-            onBusyChange={setBusy}
-            onCancel={() => setShowLogin(false)}
-            onAuthenticated={async (session, generation) => {
-              const signal = screenScope.current.signal;
-              const result = await authenticateOtp(session, generation, signal);
-              if (!signal.aborted) result.finish(signal);
-            }}
-          />
-        ) : null}
+        {signInPanels}
 
         {showLogin && devSelector ? (
           <View style={styles.login}>
@@ -503,29 +552,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
           </View>
         ) : null}
 
-        {adoptionCheckFailed ? (
-          <UiSection title={t("auth.adoptionTitle")}>
-            <UiText accessibilityRole="alert">{t("auth.adoptionPending")}</UiText>
-            <UiButton
-              label={t("auth.adoptionRetry")}
-              disabled={busy}
-              onPress={() => {
-                if (busy || nextLoadAttempt.current !== loadAttempt ||
-                    accountGeneration !== getAccountGeneration() || !navigation.isFocused() ||
-                    screenScope.current.signal.aborted) return;
-                nextLoadAttempt.current = loadAttempt + 1;
-                setLoading(true);
-                setLoadAttempt(nextLoadAttempt.current);
-              }}
-            />
-          </UiSection>
-        ) : null}
-
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={styles.error}>
-            {systemMessage(error)}
-          </Text>
-        ) : null}
+        {signInErrors}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -652,7 +679,7 @@ function safeReturnPath(value?: string) {
     value === "/trip" ||
     value === "/capture" ||
     value === "/settings" ||
-    value === "/trip-invitations/link?pending=account" ||
+    value === generalInvitationAccountReturn ||
     (value && isDirectedInvitationAccountReturn(value))
     ? value
     : "/";

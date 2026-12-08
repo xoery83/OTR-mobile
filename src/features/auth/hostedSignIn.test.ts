@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { LocalSession } from "@/domain/auth/localSession";
-import { completeSignIn, finishSignIn, interceptSignInClose, readSignIn, releaseSignIn, stageSignIn } from "./hostedSignIn";
+import { cancelSignIn, completeSignIn, finishSignIn, interceptSignInClose, readSignIn, releaseSignIn, stageSignIn } from "./hostedSignIn";
 
 const session = {} as LocalSession;
 
@@ -45,12 +45,28 @@ it("retires an old presentation without exposing or aborting the replacement sco
 
 it("discards a completed sign-in when another account generation wins before dismiss", async () => {
   const apply = vi.fn();
+  const onCancel = vi.fn();
   const id = stageSignIn({
     authenticate: async () => ({ generation: advanceAccountGeneration(), apply }),
     onBusyChange: vi.fn(),
+    onCancel,
   });
   await completeSignIn(id, session, getAccountGeneration());
   advanceAccountGeneration();
   finishSignIn(id);
   expect(apply).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
+it("notifies the invitation owner once when a hosted panel is closed without a result", () => {
+  const onCancel = vi.fn();
+  const owner = { onBusyChange: vi.fn(), authenticate: vi.fn(), onCancel };
+  const first = stageSignIn(owner);
+  finishSignIn(first);
+  cancelSignIn(first);
+  expect(onCancel).toHaveBeenCalledOnce();
+  const next = stageSignIn(owner);
+  cancelSignIn(next);
+  finishSignIn(next);
+  expect(onCancel).toHaveBeenCalledTimes(2);
 });

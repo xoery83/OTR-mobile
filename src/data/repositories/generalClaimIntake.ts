@@ -67,6 +67,18 @@ export function createGeneralClaimIntake(
         return { reference: ref(saved), requiresAccountConfirmation: false };
       });
     },
+    async readPreview<T>(requestId: string, preview: (value: z.infer<typeof source>) => Promise<T>) {
+      const generation = getAccountGeneration();
+      const original = await withAccountApplyGate(async () => {
+        const saved = await read();
+        if (!saved || saved.requestId !== requestId || generation !== getAccountGeneration())
+          throw Error("GENERAL_INTAKE_TARGET_CHANGED");
+        if (saved.accountId !== null)
+          await assertAccountRequestContext({ accountId: saved.accountId, tripId: saved.tripId, generation }, account);
+        return source.parse({ tripId: saved.tripId, inviteId: saved.inviteId, purpose: saved.purpose, token: saved.token });
+      });
+      return preview(original);
+    },
     capture(input: z.infer<typeof source>, admit?: () => boolean) {
       const generation = getAccountGeneration();
       return withAccountApplyGate(async () => {

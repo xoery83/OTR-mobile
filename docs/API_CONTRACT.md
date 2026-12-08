@@ -2009,3 +2009,21 @@ The outgoing directed invitation reader returns authorized, account-scoped
 recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
+
+### Native invitation preview
+
+The Native general invitation entry uses the public preview reader from the web
+landing page. It posts the retained invitation capability to the App's
+configured API origin without session credentials. The Native request accepts
+trip ID, invitation ID and token. The existing web link request remains
+supported on invitation landing hosts, including installed Shared DEV builds.
+A matching retained capability and the existing server invite policy are
+required before any preview fields are returned. The preview stays in memory
+and grants no Claim or membership authority. The public projection includes
+trip title, destination, dates, issuer display name and aggregate counts. Native
+uses the bundled default cover when a public cover is unavailable. Directed
+invitations without a public capability use the existing signed-in reader.
+A new Beta database includes the existing
+[public preview SQL](../backend/sql/tripInvitationPublicPreview.sql) in its
+invitation baseline alongside Core Claim. The App uses its normal API
+configuration and needs no account list or feature flag for previews.

@@ -1,7 +1,8 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
 import { View, StyleSheet } from "react-native";
+import { AccountManagementScreen } from "@/components/AccountManagementScreen";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { readAdoptedLocalSession, requireAdoptedUserId, readNativeDirectedInvitePorts } from "@/data/auth/authRepository";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/data/auth/accountGeneration";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createPendingClaimSubmissionController } from "@/features/people/pendingClaimSubmissionController";
+import { joinTripAccountLabel } from "@/features/people/JoinTripPreview";
 import { PendingClaimSubmissionScreen } from "@/features/people/PendingClaimSubmissionScreen";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { maskEmail } from "@/components/globalMenuModel";
@@ -30,6 +32,8 @@ export default function PendingClaimRoute() {
   useUiLocale();
   const navigation = useNavigation();
   const focused = useIsFocused();
+  const [inviteSignIn, setInviteSignIn] = useState(false);
+  const finishInvitationSignIn = useCallback(() => setInviteSignIn(false), []);
   const hasSheetPredecessor = (navigation.getState()?.index ?? 0) > 0;
   const params = useLocalSearchParams<{ tripId?: string; inviteId?: string; generalRequestId?: string }>();
   const generation = useSyncExternalStore(
@@ -107,7 +111,7 @@ export default function PendingClaimRoute() {
         } : undefined);
         setEntry({
           key, controller,
-          ...(identity ? { account: { name: identity.displayName, email: maskEmail(identity.email) } } : {}),
+          ...(identity ? { account: { name: joinTripAccountLabel(identity.displayName, identity.email), email: maskEmail(identity.email) } } : {}),
         });
         void controller.load();
       } catch {
@@ -119,11 +123,10 @@ export default function PendingClaimRoute() {
       controller?.dispose();
     };
   }, [active, tripId, inviteId, generation, key, invalidGeneralRequest, requestId]);
-  const openAccount = (signIn: boolean) => {
+  const openAccount = () => {
     if (!directed || !tripId || !inviteId || !navigation.isFocused() || generation !== getAccountGeneration()) return;
     router.push({ pathname: "/account", params: {
       returnTo: directedInvitationAccountReturn({ tripId, inviteId }),
-      ...(signIn ? { mode: "invite-sign-in" } : {}),
     } });
   };
   return (
@@ -135,7 +138,7 @@ export default function PendingClaimRoute() {
           <PendingClaimSubmissionScreen
             controller={entry.controller}
             account={entry.account}
-            onSwitchAccount={directed ? () => openAccount(false) : undefined}
+            onSwitchAccount={directed ? openAccount : undefined}
             onJoined={focused ? () => {
               if (tripId && entry.controller.getSnapshot().phase === "JOINED" &&
                   navigation.isFocused() && generation === getAccountGeneration())
@@ -149,7 +152,7 @@ export default function PendingClaimRoute() {
         ) : directed && failure?.key === key && failure.signIn ? (
           <UiSection>
             <UiText>{t("people.directedAccountJoin.signInPrompt")}</UiText>
-            <UiButton label={t("people.pendingClaim.signIn")} onPress={() => openAccount(true)} />
+            <UiButton label={t("people.joinTrip.signIn")} disabled={inviteSignIn} onPress={() => setInviteSignIn(true)} />
           </UiSection>
         ) : (
           <View>
@@ -162,6 +165,7 @@ export default function PendingClaimRoute() {
             </UiText>
           </View>
         )}
+        {inviteSignIn ? <AccountManagementScreen finishInvitationSignIn={finishInvitationSignIn} /> : null}
         </View>
       </SheetRoutePanel>
     </>

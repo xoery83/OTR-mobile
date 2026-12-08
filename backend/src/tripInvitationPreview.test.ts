@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createDevBackendHandler, type DevBackendGateway } from "./app";
 import type { CorePgConnection, CorePgLease } from "./tripCoreV2PgStorage";
 import { describe, expect, it, vi } from "vitest";
 import { devTripInvitationOrigin, shareTripInvitationUrl, compactDevTripInvitationUrl } from "../../src/domain/trip/tripInvitationLink";
@@ -92,4 +93,24 @@ it.each([false, true])("ends the read-only Core lease when the projection fails=
   if (failure) await expect(result).rejects.toBe(executionError);
   else await expect(result).resolves.toEqual(answer);
   expect(lease.query).toHaveBeenCalledWith(sql, [invitation.tripId, invitation.inviteId, invitation.token]);
+});
+
+it("routes the native capability through the normal Beta API host without a session or landing flag", async () => {
+  const base = "https://beta-api.example.test";
+  const endpoint = new URL(tripInvitationPreviewPath, "http://beta-api.example.test");
+  const reader = vi.fn(async () => ({ status: "VALID", tripName: "Beta fixture" }));
+  const validateAccessToken = vi.fn();
+  const gateway = { validateAccessToken } as unknown as DevBackendGateway;
+  const handle = createDevBackendHandler({ gateway, tripInvitationPreviewReader: reader });
+  const send = (body: object, origin = base) => handle(new Request(endpoint, {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  expect((await send(invitation, "https://foreign.example")).status).toBe(404);
+  expect((await send({ link: legacy })).status).toBe(404);
+  const response = await send(invitation);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "VALID", tripName: "Beta fixture" });
+  expect(reader).toHaveBeenCalledExactlyOnceWith(invitation, expect.any(AbortSignal));
+  expect(validateAccessToken).not.toHaveBeenCalled();
 });
