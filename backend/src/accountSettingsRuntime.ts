@@ -12,7 +12,8 @@ import { createAccountContactEmailPgConnection } from "./tripCoreV2PgConnection"
 const devUrl = "https://tuqigdxrvrerfewsxqgm.supabase.co";
 const path = "/run/otr/account-settings-runtime.json";
 const configSchema = z.strictObject({
-  expiresAt: z.iso.datetime({ offset: true }),
+  expiresAt: z.iso.datetime({ offset: true }).optional(),
+  contactEmailAccess: z.literal("beta").optional(),
   accountIds: z.array(z.uuid()).min(1).max(64).optional(),
   privateProfile: z.boolean().default(false),
   contactEmail: z.strictObject({
@@ -22,7 +23,12 @@ const configSchema = z.strictObject({
     from: z.string().trim().min(1).max(254),
     verifierKeyHex: z.string().regex(/^[a-fA-F0-9]{64}$/),
   }).optional(),
-}).refine((config) => config.privateProfile || config.contactEmail !== undefined);
+}).refine((config) => {
+  if (config.contactEmailAccess === "beta" && !config.contactEmail) return false;
+  if (config.privateProfile || config.contactEmailAccess !== "beta")
+    return !!config.expiresAt && (config.privateProfile || !!config.contactEmail);
+  return true;
+});
 
 export async function loadDevAccountSettingsRuntime(env: Record<string, string | undefined>) {
   if (env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" || env.OTR_DEV_SUPABASE_URL !== devUrl)
@@ -51,16 +57,17 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
     await file.close();
   }
 
-  const expiresAt = Date.parse(config.expiresAt);
+  const betaContactEmail = config.contactEmailAccess === "beta";
+  const expiresAt = config.expiresAt ? Date.parse(config.expiresAt) : 0;
   const lifetime = expiresAt - Date.now();
-  if (lifetime <= 0 || lifetime > 86_400_000)
+  if (lifetime > 86_400_000 || (!betaContactEmail && lifetime <= 0))
     throw Error("ACCOUNT_SETTINGS_RUNTIME_UNAVAILABLE");
   const allowedAccounts = config.accountIds && new Set(config.accountIds);
   let closed = false;
-  const checkScope = (accountId: string) => {
-    if (closed || Date.now() >= expiresAt)
+  const checkScope = (accountId: string, beta = false) => {
+    if (closed || (!beta && Date.now() >= expiresAt))
       throw new PrivateAccountProfileError(503, "ACCOUNT_SETTINGS_CLOSED");
-    if (allowedAccounts && !allowedAccounts.has(accountId))
+    if (!beta && allowedAccounts && !allowedAccounts.has(accountId))
       throw new PrivateAccountProfileError(403, "ACCOUNT_SETTINGS_FORBIDDEN");
   };
 
@@ -93,10 +100,10 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
     clearTimeout(timer);
     await connection?.close();
   }
-  const timer = setTimeout(() => {
+  const timer = betaContactEmail ? undefined : setTimeout(() => {
     void close().catch(() => console.info("ACCOUNT_SETTINGS_RUNTIME_CLOSE_FAILED"));
   }, lifetime);
-  timer.unref();
+  timer?.unref();
 
   return {
     ...(profile && {
@@ -118,15 +125,15 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
     ...(contact && {
       accountContactEmailPort: {
         async read(...args: Parameters<typeof contact.read>) {
-          checkScope(args[0].id);
+          checkScope(args[0].id, betaContactEmail);
           return contact.read(...args);
         },
         async execute(...args: Parameters<typeof contact.execute>) {
-          checkScope(args[0].id);
+          checkScope(args[0].id, betaContactEmail);
           return contact.execute(...args);
         },
         async recover(...args: Parameters<typeof contact.recover>) {
-          checkScope(args[0].id);
+          checkScope(args[0].id, betaContactEmail);
           return contact.recover(...args);
         },
       },

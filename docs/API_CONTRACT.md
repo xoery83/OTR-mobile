@@ -62,11 +62,14 @@ commands use the same request and header Operation ID, bounded attempt/expiry
 and a purpose-specific verifier. A lost result is recovered by its original
 Operation. A send transport error never authorizes another send for that
 Operation. The DEV host candidate composes AUTH-C03 and Contact Email from a protected,
-expiring mount. A candidate can be scoped to specific registered Accounts.
-Contact Email takes a dedicated PostgreSQL login, Resend sender and verifier
-key from that mount. The ordinary server starts with both routes closed.
-Shared DEV activation, initial contact provisioning and real email delivery
-remain subject to qualification. Explicit Email connection uses authenticated
+root-owned runtime mount. The finite qualification mode can be restricted to
+registered test Accounts. In Shared DEV Beta, an explicit
+`contactEmailAccess: "beta"` enables Contact Email for all authenticated normal
+Accounts without a test deadline or allowlist. Profile retains its existing
+separate expiry and Account scope. Contact Email takes a dedicated PostgreSQL
+login, Resend sender and verifier key from the mount. The ordinary server
+starts with both routes closed when the mount is absent. Shared DEV activation,
+initial contact provisioning and real email delivery remain subject to qualification. Explicit Email connection uses authenticated
 `PUT /user` and the separate `email_change` verification purpose. An unchanged
 Auth email is a no-op. Where secure change requires both addresses, the first
 confirmation remains pending. The device reads the original Account's Auth
