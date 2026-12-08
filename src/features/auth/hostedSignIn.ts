@@ -77,14 +77,14 @@ export function finishSignIn(id: string | undefined) {
   const result = entry.result;
   releaseSignIn(id);
   if (result?.generation === getAccountGeneration()) result.apply();
-  else if (!result) entry.owner.onCancel?.();
+  else entry.owner.onCancel?.();
 }
 
 export function cancelSignIn(id: string | undefined) {
   if (!active || active.id !== id) return;
   const entry = active;
   releaseSignIn(id);
-  if (!entry.result) entry.owner.onCancel?.();
+  entry.owner.onCancel?.();
 }
 
 export function releaseSignIn(id: string | undefined) {

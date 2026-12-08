@@ -45,14 +45,17 @@ it("retires an old presentation without exposing or aborting the replacement sco
 
 it("discards a completed sign-in when another account generation wins before dismiss", async () => {
   const apply = vi.fn();
+  const onCancel = vi.fn();
   const id = stageSignIn({
     authenticate: async () => ({ generation: advanceAccountGeneration(), apply }),
     onBusyChange: vi.fn(),
+    onCancel,
   });
   await completeSignIn(id, session, getAccountGeneration());
   advanceAccountGeneration();
   finishSignIn(id);
   expect(apply).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledOnce();
 });
 
 it("notifies the invitation owner once when a hosted panel is closed without a result", () => {

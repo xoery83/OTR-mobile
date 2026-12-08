@@ -3,7 +3,7 @@ import { createRequestBoundary, readBoundedJson } from "./requestBoundary";
 import { devTripInvitationOrigin, isDevTripInvitationEnvironment, shareTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { tripInvitationPreviewSchema, type TripInvitationPreview } from "@/domain/trip/tripInvitationPreview";
 
-export type InvitationPreviewResult = TripInvitationPreview | { status: "UNAVAILABLE" | "TEMPORARY" };
+export type InvitationPreviewResult = TripInvitationPreview | { status: "NOT_CONFIGURED" | "UNAVAILABLE" | "TEMPORARY" };
 
 export async function readTripInvitationPreview(
   invitation: { tripId: string; inviteId: string; token: string },
@@ -11,7 +11,7 @@ export async function readTripInvitationPreview(
 ): Promise<InvitationPreviewResult> {
   const baseUrl = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
   const transport = process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT;
-  if (!isDevTripInvitationEnvironment(baseUrl, transport)) return { status: "TEMPORARY" };
+  if (!isDevTripInvitationEnvironment(baseUrl, transport)) return { status: "NOT_CONFIGURED" };
   const boundary = createRequestBoundary(4000, signal);
   try {
     const response = await boundary.run(() => expoFetch(`${devTripInvitationOrigin}/trip-invitations/preview`, {

@@ -15,7 +15,7 @@ afterEach(() => {
 it("posts the original preview capability without session credentials only to the fixed Shared DEV origin", async () => {
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://elsewhere.example");
-  await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "TEMPORARY" });
+  await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "NOT_CONFIGURED" });
   expect(fetch).not.toHaveBeenCalled();
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", devTripInvitationOrigin);
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "VALID", tripName: "Test" }) as never);

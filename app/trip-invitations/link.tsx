@@ -95,6 +95,7 @@ export default function OpenTripInvitationRoute() {
 
   const current = view?.scope === scope ? view : null;
   const entry = current?.entry;
+  const preview = current?.preview;
   async function pasteLink() {
     if (!pasteAvailable || opening.current || !isCurrent()) return;
     setLinkError(null);
@@ -183,9 +184,9 @@ export default function OpenTripInvitationRoute() {
       <Stack.Screen options={{ headerShown: false }} />
       <SheetRoutePanel title={t("people.directedAccountJoin.title")}>
         <View style={styles.content}>
-          {!current ? <JoinTripSkeleton /> : entry && current.preview?.status === "VALID" ? (
+          {!current ? <JoinTripSkeleton /> : entry && (preview?.status === "VALID" || preview?.status === "NOT_CONFIGURED") ? (
             <>
-              <JoinTripPreview tripId={entry.reference.tripId} summary={current.preview} />
+              {preview.status === "VALID" ? <JoinTripPreview tripId={entry.reference.tripId} summary={preview} /> : null}
               {scope.pending === "1" ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}
               {current.account ? <JoinTripAccountCard account={current.account} /> : (
                 <UiSection><UiText>{t("people.joinTrip.signInPrompt")}</UiText></UiSection>
