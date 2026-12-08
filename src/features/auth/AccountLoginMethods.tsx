@@ -122,6 +122,9 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
             <View style={styles.labels}>
               <UiText style={styles.label}>{label}</UiText>
               <UiText style={styles.detail}>{t(description)}</UiText>
+              {id === "email" && snapshot?.emailAddress ? (
+                <UiText selectable style={styles.detail}>{snapshot.emailAddress}</UiText>
+              ) : null}
             </View>
             {connected || currentSignIn ? <AppIcon name="checkmark.circle" color={colors.accent} size={20} /> : null}
             {snapshot && !connected && !currentSignIn && id !== "email" && available.has(id) ? (

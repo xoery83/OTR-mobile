@@ -71,3 +71,14 @@ it("uses the challenge length, renders the server countdown, and keeps errors ne
   expect(alert).toBeLessThan(view.scene.indexOf(view.primary!));
   expect(view.scene.find((node) => node.type === "SheetHeader")?.props.leadingIcon).toBe("back");
 });
+
+it("shows a caller's confirmation progress without changing explicit verification", () => {
+  const defaultView = render();
+  expect(defaultView.scene.some((node) => node.props.children === "auth.verifyCheckEmail")).toBe(true);
+  const second = render({ heading: "Verify your new email", progress: "First email verified", code: "12345678" });
+  expect(second.scene.some((node) => node.props.children === "Verify your new email")).toBe(true);
+  expect(second.scene.find((node) => node.props.children === "First email verified")?.props.accessibilityLiveRegion).toBe("polite");
+  expect(second.props.onVerify).not.toHaveBeenCalled();
+  second.primary?.props.onPress();
+  expect(second.props.onVerify).toHaveBeenCalledOnce();
+});

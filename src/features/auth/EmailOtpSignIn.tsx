@@ -332,6 +332,9 @@ export function EmailOtpSignIn({
                   keyboardType="email-address"
                   returnKeyType="send"
                   submitBehavior="submit"
+                  multiline
+                  scrollEnabled={false}
+                  lineBreakModeIOS="char"
                   variant="bare"
                   maxFontSizeMultiplier={1.5}
                   editable={!unavailable}
@@ -418,7 +421,9 @@ const createStyles = (colors: UiColors) =>
     emailInputSlot: { flex: 1, minWidth: 0 },
     emailInput: {
       minHeight: loginRowHeight,
-      paddingHorizontal: visual.space.page, backgroundColor: colors.transparent,
+      paddingHorizontal: visual.space.page,
+      paddingVertical: visual.space.row,
+      backgroundColor: colors.transparent,
     },
     inlineEmailField: { flexDirection: "row", alignItems: "center" },
     inlineEmailInput: { flex: 1, minWidth: 0 },

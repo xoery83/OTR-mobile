@@ -6,6 +6,7 @@ import { createAccountContactEmailPgStore } from "./accountContactEmailPg";
 import { createAccountContactEmailResendSender } from "./accountContactEmailResend";
 import { PrivateAccountProfileError } from "./privateAccountProfile";
 import { createPrivateAccountProfilePort } from "./privateAccountProfileSupabase";
+import { createResendEmailTransport } from "./resendEmailTransport";
 import { createAccountContactEmailPgConnection } from "./tripCoreV2PgConnection";
 
 const devUrl = "https://tuqigdxrvrerfewsxqgm.supabase.co";
@@ -79,10 +80,10 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
   });
   const contact = contactConfig && connection && createAccountContactEmailAuthority({
     store: createAccountContactEmailPgStore(connection),
-    sender: createAccountContactEmailResendSender({
+    sender: createAccountContactEmailResendSender(createResendEmailTransport({
       apiKey: contactConfig.resendKey,
       from: contactConfig.from,
-    }),
+    })),
     verifierKey: Buffer.from(contactConfig.verifierKeyHex, "hex"),
   });
 

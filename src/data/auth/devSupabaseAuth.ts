@@ -339,16 +339,27 @@ export async function saveSupabaseDevAppleName(
 const linkedMethod = z.enum(["apple", "google", "email"]);
 const identityUserSchema = z.object({
   id: z.string(),
-  identities: z.array(z.object({ provider: z.string() })),
-});
-const emailConnectionUserSchema = identityUserSchema.extend({
-  email: z.email().nullable().optional(),
-  new_email: z.email().nullable().optional(),
+  email: z.unknown().optional(),
   identities: z.array(z.object({
     provider: z.string(),
     identity_data: z.unknown().optional(),
   })),
 });
+const emailConnectionUserSchema = identityUserSchema.extend({
+  email: z.email().nullable().optional(),
+  new_email: z.email().nullable().optional(),
+});
+
+function emailIdentityStatus(identities: z.infer<typeof identityUserSchema>["identities"], currentEmail: string | null) {
+  const emailIdentities = identities.filter((identity) => identity.provider === "email");
+  const verified = z.object({ email: z.email(), email_verified: z.literal(true) })
+    .safeParse(emailIdentities[0]?.identity_data);
+  return {
+    hasEmailIdentity: emailIdentities.length > 0,
+    verifiedEmail: emailIdentities.length === 1 && verified.success &&
+      verified.data.email.toLowerCase() === currentEmail ? currentEmail : null,
+  };
+}
 
 export async function readSupabaseDevEmailConnection(
   accessToken: string,
@@ -361,16 +372,7 @@ export async function readSupabaseDevEmailConnection(
   if (user.id !== accountId) throw new Error("ACCOUNT_EMAIL_CONNECTION_MISMATCH");
   const currentEmail = user.email?.toLowerCase() ?? null;
   const pendingEmail = user.new_email?.toLowerCase() ?? null;
-  const emailIdentities = user.identities.filter((identity) => identity.provider === "email");
-  const verified = z.object({ email: z.email(), email_verified: z.literal(true) })
-    .safeParse(emailIdentities[0]?.identity_data);
-  return {
-    currentEmail,
-    pendingEmail,
-    hasEmailIdentity: emailIdentities.length > 0,
-    verifiedEmail: emailIdentities.length === 1 && verified.success &&
-      verified.data.email.toLowerCase() === currentEmail ? currentEmail : null,
-  };
+  return { currentEmail, pendingEmail, ...emailIdentityStatus(user.identities, currentEmail) };
 }
 
 export async function requestSupabaseDevEmailConnection(
@@ -438,7 +440,7 @@ export async function verifySupabaseDevEmailConnection(
   throw new Error("ACCOUNT_EMAIL_CONNECTION_UNCONFIRMED");
 }
 
-async function readSupabaseDevIdentities(
+async function readSupabaseDevIdentityUser(
   accessToken: string,
   accountId: string,
   options: DevAuthOptions,
@@ -447,7 +449,7 @@ async function readSupabaseDevIdentities(
     await authRequest("/user", null, options, false, accessToken, "GET"),
   );
   if (user.id !== accountId) throw new Error("ACCOUNT_IDENTITY_READ_MISMATCH");
-  return user.identities;
+  return user;
 }
 
 function methodsFromIdentities(identities: z.infer<typeof identityUserSchema>["identities"]) {
@@ -464,7 +466,19 @@ export async function readSupabaseDevLoginMethods(
   accountId: string,
   options: DevAuthOptions = {},
 ): Promise<AccountSignInMethod[]> {
-  return methodsFromIdentities(await readSupabaseDevIdentities(accessToken, accountId, options));
+  const user = await readSupabaseDevIdentityUser(accessToken, accountId, options);
+  return methodsFromIdentities(user.identities);
+}
+
+export async function readSupabaseDevLoginMethodDetails(
+  accessToken: string,
+  accountId: string,
+  options: DevAuthOptions = {},
+) {
+  const user = await readSupabaseDevIdentityUser(accessToken, accountId, options);
+  const email = z.email().safeParse(user.email);
+  const { verifiedEmail } = emailIdentityStatus(user.identities, email.success ? email.data.toLowerCase() : null);
+  return { methods: methodsFromIdentities(user.identities), ...(verifiedEmail ? { emailAddress: verifiedEmail } : {}) };
 }
 
 // Caller must explicitly authorize linking while signed into this exact Account.

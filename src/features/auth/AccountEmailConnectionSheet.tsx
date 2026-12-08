@@ -31,6 +31,7 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [address, setAddress] = useState("");
   const [recipient, setRecipient] = useState("");
+  const [remainingRecipient, setRemainingRecipient] = useState<string>();
   const [code, setCode] = useState("");
   const [activity, setActivity] = useState<"read" | "send" | "verify">();
   const [issue, setIssue] = useState<Issue>();
@@ -39,6 +40,7 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
   const parsedAddress = z.email().safeParse(address.trim());
 
   function show(value: Snapshot) {
+    setRemainingRecipient(undefined);
     setSnapshot(value);
     if (value.verifiedEmail && !value.pendingEmail) onConnected();
     else setStage(value.pendingEmail ? "choose" : "address");
@@ -92,6 +94,7 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
 
   function send(email: string, resend: boolean) {
     void run("send", async (connection, current) => {
+      if (resend) setRemainingRecipient(undefined);
       const result = await connection.request(email, resend);
       if (!current()) return;
       if (result.status === "UNCHANGED") {
@@ -132,7 +135,10 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
       if (!current()) return;
       setCode("");
       if (result.status === "CONNECTED") onConnected();
-      else if (result.recipient) setRecipient(result.recipient);
+      else if (result.recipient) {
+        setRemainingRecipient(result.recipient);
+        setRecipient(result.recipient);
+      }
       else {
         const value = await connection.read();
         if (current()) show(value);
@@ -159,6 +165,8 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
     const pendingEmail = snapshot.pendingEmail;
     return <EmailVerification
       email={recipient} length={emailLoginOtpLength} code={code}
+      heading={t(recipient === pendingEmail ? "account.emailConnectionVerifyNew" : "account.emailConnectionVerifyCurrent")}
+      progress={remainingRecipient === recipient ? t("account.emailConnectionFirstVerified") : undefined}
       onCodeChange={(value) => { setCode(value); setIssue(undefined); }}
       onVerify={verify} onResend={() => send(pendingEmail, true)}
       onBack={() => { setCode(""); setIssue(undefined); setStage("choose"); }}
@@ -185,12 +193,13 @@ export function AccountEmailConnectionSheet({ onClose, onConnected }: {
                 : <UiButton label={t("common.tryAgain")} onPress={() => void reload()} />
             ) : stage === "choose" && snapshot?.pendingEmail ? (
               <>
-                <UiText style={styles.detail}>{t("account.emailConnectionChoose")}</UiText>
-                <UiButton disabled={busy} label={snapshot.pendingEmail} onPress={() => {
+                <UiText style={styles.detail}>{t(snapshot.currentEmail && snapshot.currentEmail !== snapshot.pendingEmail
+                  ? "account.emailConnectionChooseBoth" : "account.emailConnectionChoose")}</UiText>
+                <UiButton disabled={busy} label={t("account.emailConnectionNewRecipient", { email: snapshot.pendingEmail })} onPress={() => {
                   if (snapshot.pendingEmail) chooseRecipient(snapshot.pendingEmail);
                 }} />
                 {snapshot.currentEmail && snapshot.currentEmail !== snapshot.pendingEmail ? (
-                  <UiButton disabled={busy} variant="secondary" label={snapshot.currentEmail}
+                  <UiButton disabled={busy} variant="secondary" label={t("account.emailConnectionCurrentRecipient", { email: snapshot.currentEmail })}
                     onPress={() => { if (snapshot.currentEmail) chooseRecipient(snapshot.currentEmail); }} />
                 ) : null}
                 <UiButton variant="text" disabled={busy} label={t("auth.verifyChangeEmail")} onPress={editAddress} />

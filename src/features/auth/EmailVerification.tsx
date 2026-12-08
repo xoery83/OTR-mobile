@@ -18,10 +18,12 @@ type ErrorNotice = {
 };
 
 export function EmailVerification({
-  email, length, code, onCodeChange, onVerify, onResend, onChangeEmail,
+  email, heading, progress, length, code, onCodeChange, onVerify, onResend, onChangeEmail,
   onBack, close = false, verifying, busy, blocked, verificationDisabled, onRecover, error, sentAgain, retryAt,
 }: {
   email: string;
+  heading?: string;
+  progress?: string;
   length: number;
   code: string;
   onCodeChange(code: string): void;
@@ -70,7 +72,8 @@ export function EmailVerification({
                 <View style={styles.mail} accessible={false} accessibilityElementsHidden>
                   <AppIcon name="envelope.badge.shield.half.filled" color={colors.accent} size={26} />
                 </View>
-                <UiText accessibilityRole="header" style={styles.heading}>{t("auth.verifyCheckEmail")}</UiText>
+                <UiText accessibilityRole="header" style={styles.heading}>{heading ?? t("auth.verifyCheckEmail")}</UiText>
+                {progress ? <UiText accessibilityLiveRegion="polite" style={styles.detail}>{progress}</UiText> : null}
                 <UiText style={styles.detail}>{t("auth.verifyInstruction", { length })}</UiText>
                 <UiText selectable style={styles.address}>{email}</UiText>
                 <UiButton label={t("auth.verifyChangeEmail")} variant="text" disabled={busy || blocked} onPress={onChangeEmail} />

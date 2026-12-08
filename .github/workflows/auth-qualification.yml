@@ -10,6 +10,8 @@ on:
       - "app/profile.tsx"
       - "backend/src/*AccountProfile*.ts"
       - "backend/src/accountContactEmail*.ts"
+      - "backend/src/accountSettingsRuntime*.ts"
+      - "backend/src/resendEmailTransport.ts"
       - "backend/src/accountProfileBootstrap*.ts"
       - "mcp/package*.json"
       - "package.json"
@@ -47,7 +49,7 @@ jobs:
       AUTH_TEST_PATHS: >-
         src/data/auth src/domain/auth src/features/auth
         src/data/repositories/defaultAccountProfileRepository.test.ts
-        backend/src/accountContactEmail backend/src/accountProfileBootstrap backend/src/privateAccountProfile
+        backend/src/accountContactEmail backend/src/accountSettingsRuntime backend/src/accountProfileBootstrap backend/src/privateAccountProfile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

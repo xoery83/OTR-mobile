@@ -111,6 +111,43 @@ state and remote Main SHA. Browser automation and GitHub connectors are
 outside the routine workflow. Follow existing branch protection, review, CI
 and release authorization for all work.
 
+## CI delivery closure
+
+The agent making a push or opening a PR owns the applicable GitHub Actions
+results. Native V3 coordinates ownership across worktrees. If work transfers,
+hand off the PR, exact head SHA, run IDs, current failure or next verification,
+and the new owner. Do not rely on Owner email notifications.
+
+1. After pushing or creating a PR, read its remote head and expected checks.
+   Use GitHub CLI to find and follow the run for that exact commit. When the
+   workflow is queued or in progress, monitor it with a live command and
+   re-check the same run if a local observation window ends. If no run appears,
+   verify the trigger, path filters, and required checks.
+2. When a check fails, read the failing job and step logs. Record the failure as
+   a product code defect, a test or fixture defect, a runner/environment issue,
+   or a provider/network outage or timeout. Compare the failing and candidate
+   commits and reproduce the narrow failure where practical. A later green
+   run alone does not establish that the cause was fixed.
+3. Fix the cause and run the relevant local checks. Push the correction and
+   track the replacement runs. Keep the assertions, coverage, merge protection
+   and qualification thresholds. Never delete, weaken, skip, or ignore a
+   necessary check to get a green result.
+4. For an external transient failure, use the official failed-job rerun once
+   after establishing a recovery signal. If the same head fails again, retain
+   the logs and pursue a different diagnosis or documented recovery. Repeated
+   blind reruns are outside the delivery workflow.
+5. Merge only after the required checks pass on the exact current head and the
+   existing review and branch protections are satisfied. Verify the merge and
+   remote Main. Escalate only if Owner action or an authorization boundary is
+   the next blocker, with the exact run and evidence.
+
+```sh
+gh run list --repo xoery83/OTR-mobile --commit "$commit"
+gh run watch "$run_id" --repo xoery83/OTR-mobile --exit-status --interval 15
+gh run view "$run_id" --repo xoery83/OTR-mobile --log-failed
+gh pr checks "$pr" --repo xoery83/OTR-mobile --watch --interval 15
+```
+
 ## Installed And Verified
 
 - Node.js: v24.18.0 via nvm

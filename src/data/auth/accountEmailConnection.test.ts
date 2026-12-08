@@ -96,6 +96,26 @@ it("reports a verified Email OTP session independently of the linked OAuth ident
   });
 });
 
+it.each([
+  ["test@example.test", true, "test@example.test"],
+  ["new@example.test", true, undefined],
+  ["test@example.test", false, undefined],
+])("only exposes a verified email login address owned by the active account", async (email, verified, emailAddress) => {
+  const controller = setup();
+  const fetch = vi.fn(async () => Response.json({
+    id: "account-a", email: "test@example.test", new_email: "pending@example.test",
+    identities: [
+      { provider: "google", identity_data: { email: "google@example.test", email_verified: true } },
+      { provider: "email", identity_data: { email, email_verified: verified } },
+    ],
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const methods = await readCurrentLoginMethods(controller.signal);
+  expect(methods.methods).toEqual(["google", "email"]);
+  expect(methods.emailAddress).toBe(emailAddress);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it("retries a timed-out Login Methods read once for the same Account", async () => {
   const controller = setup();
   vi.useFakeTimers();
