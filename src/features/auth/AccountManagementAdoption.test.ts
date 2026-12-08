@@ -91,10 +91,10 @@ vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section", UiTe
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
-const render = (authBoundary = true) => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary })); };
+const render = (authBoundary = true, finishInvitationSignIn?: () => void) => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary, finishInvitationSignIn })); };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-const loadFocused = async (authBoundary = true) => {
-  render(authBoundary);
+const loadFocused = async (authBoundary = true, finishInvitationSignIn?: () => void) => {
+  render(authBoundary, finishInvitationSignIn);
   state.scheduled.splice(0).forEach((run) => run());
   await tick();
 };
@@ -248,4 +248,25 @@ it.each([
   result.apply();
   await tick();
   expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith(returnTo);
+});
+
+
+it("hosts sign-in above the invitation without rendering or navigating to Manage account", async () => {
+  const finish = vi.fn();
+  state.stageSignIn.mockReturnValue("embedded-invocation");
+  state.readPending.mockResolvedValue(null);
+  await loadFocused(false, finish);
+  await loadFocused(false, finish);
+  expect(render(false, finish)).toEqual([]);
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/account-sign-in", params: { invocation: "embedded-invocation" },
+  });
+  const [{ authenticate }] = state.stageSignIn.mock.calls[0];
+  state.activateSession.mockImplementationOnce(async () => { state.generation++; });
+  const result = await authenticate({ identity: { userId: "test-account" } }, 4, new AbortController().signal);
+  result.apply();
+  await tick();
+  expect(finish).toHaveBeenCalledOnce();
+  expect(state.dismissTo).not.toHaveBeenCalled();
+  expect(state.replace).not.toHaveBeenCalled();
 });

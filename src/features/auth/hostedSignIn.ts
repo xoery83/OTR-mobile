@@ -9,6 +9,7 @@ type SignInOwner = {
   historyContext?: SignInHistoryContext;
   authenticate(session: LocalSession, generation: number, signal: AbortSignal): Promise<SignInResult>;
   onBusyChange(busy: boolean): void;
+  onCancel?(): void;
 };
 
 const listeners = new Set<() => void>();
@@ -72,9 +73,18 @@ export function hasSignInResult(id: string | undefined) {
 
 export function finishSignIn(id: string | undefined) {
   if (!active || active.id !== id) return;
-  const result = active.result;
+  const entry = active;
+  const result = entry.result;
   releaseSignIn(id);
   if (result?.generation === getAccountGeneration()) result.apply();
+  else if (!result) entry.owner.onCancel?.();
+}
+
+export function cancelSignIn(id: string | undefined) {
+  if (!active || active.id !== id) return;
+  const entry = active;
+  releaseSignIn(id);
+  if (!entry.result) entry.owner.onCancel?.();
 }
 
 export function releaseSignIn(id: string | undefined) {

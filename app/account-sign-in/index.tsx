@@ -4,7 +4,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
-import { completeSignIn, readSignIn, releaseSignIn } from "@/features/auth/hostedSignIn";
+import { cancelSignIn, completeSignIn, readSignIn } from "@/features/auth/hostedSignIn";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 
@@ -15,7 +15,7 @@ export default function AccountSignInRoute() {
   const [entry] = useState(() => readSignIn(invocation));
   const motion = useSheetMotion();
   const navigation = useNavigation();
-  useEffect(() => () => { queueMicrotask(() => releaseSignIn(invocation)); }, [invocation]);
+  useEffect(() => () => { queueMicrotask(() => cancelSignIn(invocation)); }, [invocation]);
   if (!entry || (!entry.installing && !entry.result && readSignIn(invocation) !== entry))
     return <SheetRoutePanel title={t("auth.emailTitle")}>{null}</SheetRoutePanel>;
 

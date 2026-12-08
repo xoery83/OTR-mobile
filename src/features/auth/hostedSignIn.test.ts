@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import type { LocalSession } from "@/domain/auth/localSession";
-import { completeSignIn, finishSignIn, interceptSignInClose, readSignIn, releaseSignIn, stageSignIn } from "./hostedSignIn";
+import { cancelSignIn, completeSignIn, finishSignIn, interceptSignInClose, readSignIn, releaseSignIn, stageSignIn } from "./hostedSignIn";
 
 const session = {} as LocalSession;
 
@@ -53,4 +53,17 @@ it("discards a completed sign-in when another account generation wins before dis
   advanceAccountGeneration();
   finishSignIn(id);
   expect(apply).not.toHaveBeenCalled();
+});
+
+it("notifies the invitation owner once when a hosted panel is closed without a result", () => {
+  const onCancel = vi.fn();
+  const owner = { onBusyChange: vi.fn(), authenticate: vi.fn(), onCancel };
+  const first = stageSignIn(owner);
+  finishSignIn(first);
+  cancelSignIn(first);
+  expect(onCancel).toHaveBeenCalledOnce();
+  const next = stageSignIn(owner);
+  cancelSignIn(next);
+  finishSignIn(next);
+  expect(onCancel).toHaveBeenCalledTimes(2);
 });

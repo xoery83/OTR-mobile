@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { Alert, StyleSheet, View } from "react-native";
+import { AccountManagementScreen } from "@/components/AccountManagementScreen";
 import { useSheetMotion } from "@/components/SheetHost";
 import { maskEmail } from "@/components/globalMenuModel";
 import { JoinTripAccountCard, JoinTripPreview, JoinTripSkeleton } from "@/features/people/JoinTripPreview";
@@ -34,6 +35,8 @@ export default function OpenTripInvitationRoute() {
   const navigation = useNavigation();
   const { requestClose } = useSheetMotion();
   const [retry, setRetry] = useState(0);
+  const [inviteSignIn, setInviteSignIn] = useState(false);
+  const finishInvitationSignIn = useCallback(() => setInviteSignIn(false), []);
   const { invalid, pending, requestId } = useLocalSearchParams<{ invalid?: string; pending?: string; requestId?: string }>();
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
   const scope = useMemo(() => ({ generation, invalid, pending, requestId, retry }), [generation, invalid, pending, requestId, retry]);
@@ -123,7 +126,7 @@ export default function OpenTripInvitationRoute() {
   async function open() {
     if (!entry || opening.current || !isCurrent()) return;
     if (!current?.account) {
-      router.push({ pathname: "/account", params: { returnTo: generalInvitationAccountReturn, mode: "invite-sign-in" } });
+      setInviteSignIn(true);
       return;
     }
     opening.current = true;
@@ -189,7 +192,7 @@ export default function OpenTripInvitationRoute() {
                 <UiSection><UiText>{t("people.joinTrip.signInPrompt")}</UiText></UiSection>
               )}
               <UiButton label={t(current.account ? "people.pendingClaim.continueWithAccount" : "people.joinTrip.signIn")}
-                onPress={() => { void open(); }} />
+                disabled={inviteSignIn} onPress={() => { void open(); }} />
               {current.account && entry.requiresAccountConfirmation ? (
                 <UiButton label={t("people.joinTrip.changeAccount")} variant="text" onPress={() => {
                   if (isCurrent()) router.push({ pathname: "/account", params: { returnTo: generalInvitationAccountReturn } });
@@ -247,6 +250,7 @@ export default function OpenTripInvitationRoute() {
               </>
             ) : <UiText>{t("people.claimResolution.unavailable")}</UiText>
           )}
+          {inviteSignIn ? <AccountManagementScreen finishInvitationSignIn={finishInvitationSignIn} /> : null}
         </View>
       </SheetRoutePanel>
     </>
