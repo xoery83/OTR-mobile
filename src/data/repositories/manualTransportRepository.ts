@@ -28,7 +28,7 @@ import {
   withAccountApplyGate,
   type AccountRequestContext,
 } from "../auth/accountRequestContext";
-import { requireActiveUserId } from "../auth/authRepository";
+import { readCommittedLocalPrincipal, requireActiveUserId } from "../auth/authRepository";
 import { readInitializedDatabase } from "../db/database";
 import { createTripCoreV2Repository, type CoreDatabase } from "./tripCoreV2Repository";
 import {
@@ -526,6 +526,8 @@ export function createManualTransportRepository(
   };
 }
 export async function createDefaultManualTransportRepository() {
+  if ((await readCommittedLocalPrincipal())?.kind === "GUEST")
+    return (await (await import("../auth/guestLocalWorkspace")).openGuestLocalWorkspace()).transport;
   const database = await readInitializedDatabase();
   return createManualTransportRepository(
     database,

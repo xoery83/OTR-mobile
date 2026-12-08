@@ -13,7 +13,7 @@ export const guestTripP1ProjectionV2Schema = guestTripP1RecordsSchema.extend({
   schemaId: z.literal("otr.auth.guest-trip-p1-source/2"),
   capabilityVersion: z.literal("otr.auth.guest-trip-p1-partition/1"),
   sourceKind: z.literal("GUEST"),
-  coverage: z.literal("SERVER_TRIP_PERSON_P1_ONLY"),
+  coverage: z.enum(["SERVER_TRIP_PERSON_P1_ONLY", "SERVER_TRIP_PERSON_MANUAL_P1_P6"]),
   cloudAuthority: z.literal(false),
   targetAccountId: coreUuid,
   adoptionId: coreUuid,
@@ -63,7 +63,7 @@ export async function readGuestTripP1ProjectionV2(
       canonical([...expected.tripIds].sort())
   )
     throw Error("GUEST_PROJECTION_BINDING");
-  await verifyGuestTripP1Records(source);
+  await verifyGuestTripP1Records(source, source.coverage === "SERVER_TRIP_PERSON_MANUAL_P1_P6");
   return { source, projectionSha256: checkpoint.sha256 };
 }
 

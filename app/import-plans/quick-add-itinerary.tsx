@@ -59,7 +59,7 @@ function HostedQuickAddItinerary() {
               !current() ||
               !ownsChooser() ||
               !latest || latest !== entry ||
-              !isManualItineraryFamily(family, latest.localOnly)
+              !isManualItineraryFamily(family)
             )
               return;
             router.navigate({

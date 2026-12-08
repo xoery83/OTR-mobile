@@ -5,6 +5,7 @@ import { retainedDeferredTripMetadataSchema } from "@/domain/trip/tripDeferredMe
 import { z } from "zod";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
+import { inventoryGuestManualItems } from "@/domain/auth/guestAdoptionManualItems";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { withAccountApplyGate } from "./accountRequestContext";
 import { getSchemaVersion } from "../db/migrationRunner";
@@ -62,7 +63,7 @@ export function createGuestDatasetCensus(
   localOwner: () => Promise<string>,
   scope: Readonly<{ kind: "GUEST"; localId: string; generation: number }>,
 ) {
-  return async (externalInput?: GuestExternalInventory, partition?: "INERT_CAPTURE", captureComposerSha256?: string) =>
+  return async (externalInput?: GuestExternalInventory, partition?: "INERT_CAPTURE", captureComposerSha256?: string, allManualFamilies = false) =>
     withAccountApplyGate(async () => {
       if ((await localOwner()) !== scope.localId)
         throw Error("GUEST_CENSUS_SCOPE_CHANGED");
@@ -267,31 +268,10 @@ export function createGuestDatasetCensus(
                 throw Error("GUEST_CENSUS_INTENT_SCOPE");
               return intent;
             });
-            const created = new Set<string>();
-            for (const intent of intents) {
-              if (intent.command === "CREATE_ITEM") {
-                if ((intent.payload as { family: string }).family !== "P1")
-                  blockers.push("UNSUPPORTED_CORE_FAMILY");
-                else created.add(coreUuid.parse(intent.target.id));
-              }
-            }
-            if (
-              intents.some(
-                (intent) =>
-                  intent.admission.mode !== "MANUAL" ||
-                  intent.target.kind !== "ITEM" ||
-                  !created.has(intent.target.id) ||
-                  ![
-                    "CREATE_ITEM",
-                    "SET_ITEM_TEXT",
-                    "SET_ITEM_SCHEDULE",
-                    "SET_ITEM_PLACE",
-                    "SET_ITEM_PARTICIPATION",
-                  ].includes(intent.command),
-              )
-            )
-              blockers.push("UNSUPPORTED_CORE_INTENT");
-            p1Items = created.size;
+            const items = inventoryGuestManualItems(intents, allManualFamilies);
+            if (items.unsupportedFamily) blockers.push("UNSUPPORTED_CORE_FAMILY");
+            if (items.unsupportedIntent) blockers.push("UNSUPPORTED_CORE_INTENT");
+            p1Items = items.items;
           }
           tables.push({
             name,

@@ -147,6 +147,7 @@ function TimeField({
 
 export function P4RentalEditor({
   tripId,
+  localOnly = false,
   embedded = false,
   registerDismissHandler,
   draftSlot,
@@ -163,6 +164,7 @@ export function P4RentalEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  localOnly?: boolean;
   draftSlot?: ManualDraftSlot;
   draftFooter?: ReactNode;
   registerDismissHandler?: (handler: () => void) => () => void;
@@ -587,7 +589,7 @@ export function P4RentalEditor({
                 ) : null}
                 <View style={styles.form}>
                   <AiDraftReferences suggestion={draftSlot?.suggestion} rentalCreate />
-                  {aiFormEnabled && aiBinding ? (
+                  {!localOnly && aiFormEnabled && aiBinding ? (
                     <AiFormAction
                       key={JSON.stringify([tripId, generation, aiBinding])}
                       tripId={tripId}

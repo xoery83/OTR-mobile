@@ -63,6 +63,7 @@ function validJourneyRows(
 
 export function ManualFlightForm({
   tripId,
+  localOnly = false,
   initialDate,
   tripStartDate,
   itemId,
@@ -80,6 +81,7 @@ export function ManualFlightForm({
   creation,
 }: {
   tripId: string;
+  localOnly?: boolean;
   initialDate?: string | null;
   tripStartDate?: string | null;
   itemId?: string;
@@ -676,7 +678,7 @@ export function ManualFlightForm({
           const showEditor = hasCreation ? isActive && creationPage === "editor" : !grouped || segment.key === expandedKey;
           const collapsed = hasCreation ? !showFind && !showImport && !showEditor : !showEditor;
           const binding: AiBinding | null =
-            ready && aiFormEnabled
+            !localOnly && ready && aiFormEnabled
               ? (advisoryBindings[segment.key] ??
                 (supportsJourney || (hasCreation && formalCreate) ? { mode: "CREATE" } : null))
               : null;
@@ -776,7 +778,7 @@ export function ManualFlightForm({
                       }}
                     />
                   </View>
-                ) : !hasCreation && !itemId && ready ? (
+                ) : !localOnly && !hasCreation && !itemId && ready ? (
                   <FlightEnrichmentAction
                     tripId={tripId}
                     value={segment}
@@ -941,6 +943,7 @@ export function ManualFlightForm({
 }
 export function ManualFlightEditor({
   tripId,
+  localOnly = false,
   embedded = true,
   initialDate,
   tripStartDate,
@@ -955,6 +958,7 @@ export function ManualFlightEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  localOnly?: boolean;
   initialDate: string | null;
   tripStartDate?: string | null;
   itemId?: string;
@@ -986,7 +990,7 @@ export function ManualFlightEditor({
   const [page, setPage] = useState<CreationPage>("entry");
   const [hasDrafts, setHasDrafts] = useState(false);
   const [draftEditing, setDraftEditing] = useState(false);
-  const isCreation = !itemId && !initialSuggestion;
+  const isCreation = !localOnly && !itemId && !initialSuggestion;
   const isEntry = isCreation && page === "entry";
   const isFullEditor = isCreation && page === "editor";
   const compactTextPage = isCreation && (page === "import" || page === "find");
@@ -1118,6 +1122,7 @@ export function ManualFlightEditor({
             saveActionRef={saveAction}
             onSaveEnabledChange={setCanSave}
             tripId={tripId}
+            localOnly={localOnly}
             initialDate={initialDate}
             tripStartDate={tripStartDate}
             onDirtyChange={(value) => {

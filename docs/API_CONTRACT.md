@@ -189,6 +189,19 @@ every local binding read or repeats completed destination verification. It still
 checks before target writes and completion; immutable acknowledgements and current
 Account/Trip access remain mandatory. No normal App/bootstrap mounting is added.
 
+## Guest Adoption for manually saved P1–P6 items
+
+The existing v2 adoption projection can opt in to
+`SERVER_TRIP_PERSON_MANUAL_P1_P6`. On that coverage alone, the existing wire
+counter `totals.p1Items` is the count of all eligible manual item creations,
+including sparse Flight create. The historical coverage and all v1 inputs still
+only admit P1. Pinned P1 checkpoints retain their original coverage and bytes.
+The client inventory and the server projection check the same owning commands by
+family and require each target to originate in a retained create of that Trip.
+Existing stage, atomic publication, original receipts and destination readback
+remain the ownership authority. The wider projection requires the matching
+deployed SQL stage and write-scope qualification before release.
+
 ## Guest Adoption post-publication local recovery — Auth Task01, 29 November 2026
 
 `createGuestCaptureAdoptionRecovery` is an unmounted Auth repository composition,

@@ -73,7 +73,7 @@ function HostedQuickAddEditor() {
     if (entry?.entryPoint !== "day-insertion") return true;
     return !!entry.dayInsertionOriginKey && exit?.hasOrigin?.(entry.dayInsertionOriginKey) === true;
   }, [chooserKey, entry, exit, fallback, family, hasChooser, standalone]);
-  const familyAllowed = entry && belongsToOwner() && family && isManualItineraryFamily(family, entry.localOnly) ? family : null;
+  const familyAllowed = entry && belongsToOwner() && family && isManualItineraryFamily(family) ? family : null;
   const adaptiveFlight = familyAllowed === "P2" && !standalone;
   const { height } = useWindowDimensions();
   useEffect(() => {
