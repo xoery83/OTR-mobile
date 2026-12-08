@@ -1,5 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { Alert, StyleSheet, View } from "react-native";
+import { useSheetMotion } from "@/components/SheetHost";
+import { maskEmail } from "@/components/globalMenuModel";
+import { JoinTripAccountCard, JoinTripPreview, JoinTripSkeleton } from "@/features/people/JoinTripPreview";
+import { readTripInvitationPreview, type InvitationPreviewResult } from "@/data/api/tripInvitationPreviewTransport";
+import { visual } from "@/ui/visual";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import {
   readAdoptedLocalSession,
@@ -25,9 +31,11 @@ const pasteErrorLabel = {
 export default function OpenTripInvitationRoute() {
   useUiLocale();
   const navigation = useNavigation();
+  const { requestClose } = useSheetMotion();
+  const [retry, setRetry] = useState(0);
   const { invalid, pending, requestId } = useLocalSearchParams<{ invalid?: string; pending?: string; requestId?: string }>();
   const generation = useSyncExternalStore(subscribeAccountGeneration, getAccountGeneration, getAccountGeneration);
-  const scope = useMemo(() => ({ generation, invalid, pending, requestId }), [generation, invalid, pending, requestId]);
+  const scope = useMemo(() => ({ generation, invalid, pending, requestId, retry }), [generation, invalid, pending, requestId, retry]);
   const visibleScope = useRef<typeof scope | null>(scope);
   useLayoutEffect(() => {
     visibleScope.current = scope;
@@ -38,7 +46,8 @@ export default function OpenTripInvitationRoute() {
   const [view, setView] = useState<{
     scope: typeof scope;
     entry: Entry | null;
-    accountLabel?: string;
+    account?: { name: string; email: string | null };
+    preview?: InvitationPreviewResult;
   } | null>(null);
   const opening = useRef(false);
   const focusEpoch = useRef(0);
@@ -50,25 +59,31 @@ export default function OpenTripInvitationRoute() {
     process.env.EXPO_PUBLIC_OTR_API_BASE_URL, process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT,
   );
   useFocusEffect(useCallback(() => {
-    let active = true;
+    const signal = new AbortController();
+    const current = () => !signal.signal.aborted && visibleScope.current === scope && scope.generation === getAccountGeneration();
     setView(null);
     void (async () => {
       const { generalClaimIntake } = await readNativeDirectedInvitePorts();
       const pending = scope.invalid ? null : await generalClaimIntake.continuationReference();
       const entry = !scope.requestId || pending?.reference.requestId === scope.requestId ? pending : null;
       const identity = (await readAdoptedLocalSession())?.identity;
-      const profileName = entry && identity ? await readLocalAccountDisplayName(identity.userId) : null;
-      if (active && visibleScope.current === scope && scope.generation === getAccountGeneration()) {
-        setView({
-          scope, entry,
-          ...(identity ? { accountLabel: profileName || identity.displayName?.trim() || identity.email || t("common.currentAccount") } : {}),
-        });
-      }
+      const profileName = entry && identity
+        ? await readLocalAccountDisplayName(identity.userId).catch(() => null) : null;
+      if (!current()) return;
+      const displayName = profileName?.trim() || identity?.displayName?.trim();
+      const email = identity ? maskEmail(identity.email) : null;
+      const safeName = displayName && !displayName.includes("@") &&
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(displayName) ? displayName : null;
+      const account = identity ? { name: safeName || t("common.currentAccount"), email } : undefined;
+      const preview = entry ? await generalClaimIntake.readPreview(
+        entry.reference.requestId, source => readTripInvitationPreview(source, signal.signal),
+      ).catch((): InvitationPreviewResult => ({ status: "TEMPORARY" })) : undefined;
+      if (current()) setView({ scope, entry, account, preview });
     })().catch(() => {
-      if (active && visibleScope.current === scope && scope.generation === getAccountGeneration()) setView({ scope, entry: null });
+      if (current()) setView({ scope, entry: null, preview: { status: "TEMPORARY" } });
     });
     return () => {
-      active = false;
+      signal.abort();
       focusEpoch.current++;
       setLink("");
       setLinkError(null);
@@ -106,7 +121,7 @@ export default function OpenTripInvitationRoute() {
 
   async function open() {
     if (!entry || opening.current || !isCurrent()) return;
-    if (!current?.accountLabel) {
+    if (!current?.account) {
       router.push({ pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" } });
       return;
     }
@@ -126,7 +141,7 @@ export default function OpenTripInvitationRoute() {
         tripId: accepted.tripId, inviteId: accepted.inviteId, generalRequestId: accepted.requestId,
       } });
     } catch {
-      if (isCurrent()) setView({ scope, entry: null });
+      if (isCurrent() && current) setView({ ...current, preview: { status: "TEMPORARY" } });
     } finally { opening.current = false; }
   }
 
@@ -153,21 +168,53 @@ export default function OpenTripInvitationRoute() {
     finally { opening.current = false; }
   }
 
+  function confirmDiscard() {
+    Alert.alert(t("people.pendingClaim.discardLink"), undefined, [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("people.pendingClaim.discardLink"), style: "destructive", onPress: () => { void discard(); } },
+    ]);
+  }
+
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <SheetRoutePanel title={t("people.pendingClaim.title")}>
-        <UiSection>
-          {entry ? (
+      <SheetRoutePanel title={t("people.directedAccountJoin.title")}>
+        <View style={styles.content}>
+          {!current ? <JoinTripSkeleton /> : entry && current.preview?.status === "VALID" ? (
             <>
+              <JoinTripPreview tripId={entry.reference.tripId} summary={current.preview} />
               {scope.pending === "1" ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}
-              {current.accountLabel ? <UiText>{current.accountLabel}</UiText> : null}
-              <UiButton label={t(current.accountLabel ? "people.pendingClaim.continueWithAccount" : "people.pendingClaim.signIn")}
+              {current.account ? <JoinTripAccountCard account={current.account} /> : (
+                <UiSection><UiText>{t("people.joinTrip.signInPrompt")}</UiText></UiSection>
+              )}
+              <UiButton label={t(current.account ? "people.pendingClaim.continueWithAccount" : "people.joinTrip.signIn")}
                 onPress={() => { void open(); }} />
-              <UiButton label={t("people.pendingClaim.discardLink")} variant="secondary"
-                onPress={() => { void discard(); }} />
+              {current.account && entry.requiresAccountConfirmation ? (
+                <UiButton label={t("people.joinTrip.changeAccount")} variant="text" onPress={() => {
+                  if (isCurrent()) router.push({ pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" } });
+                }} />
+              ) : null}
+              <UiButton label={t("people.joinTrip.notNow")} variant="text" onPress={requestClose} />
+              {scope.pending === "1" ? (
+                <UiButton label={t("people.pendingClaim.discardLink")} variant="text" onPress={confirmDiscard} />
+              ) : null}
             </>
-          ) : current && scope.pending === "account" ? (
+          ) : current.preview?.status === "TEMPORARY" ? (
+            <>
+              <UiText accessibilityLiveRegion="polite">{t("people.joinTrip.previewError")}</UiText>
+              <UiButton label={t("people.joinTrip.retry")} onPress={() => setRetry(value => value + 1)} />
+              {entry && scope.pending === "1" ? (
+                <UiButton label={t("people.pendingClaim.discardLink")} variant="text" onPress={confirmDiscard} />
+              ) : null}
+            </>
+          ) : entry ? (
+            <>
+              <UiText accessibilityLiveRegion="polite">
+                {t(current.preview?.status === "EXPIRED" ? "people.directedClaim.expired" : "people.joinTrip.invalid")}
+              </UiText>
+              <UiButton label={t("people.pendingClaim.discardLink")} variant="text" onPress={confirmDiscard} />
+            </>
+          ) : scope.pending === "account" ? (
             <>
               <UiText>{t("people.pendingClaim.originalAccount")}</UiText>
               <UiButton label={t("navigation.account")} onPress={() => router.push({
@@ -175,7 +222,7 @@ export default function OpenTripInvitationRoute() {
               })} />
             </>
           ) : (
-            current && pasteAvailable ? (
+            pasteAvailable ? (
               <>
                 {scope.invalid || scope.pending || linkError ? (
                   <UiText accessibilityLiveRegion="polite">
@@ -197,10 +244,14 @@ export default function OpenTripInvitationRoute() {
                 <UiButton label={t("people.pendingClaim.openLink")} disabled={!link.trim()}
                   onPress={() => { void pasteLink(); }} />
               </>
-            ) : <UiText>{t(current ? "people.claimResolution.unavailable" : "people.claimResolution.loading")}</UiText>
+            ) : <UiText>{t("people.claimResolution.unavailable")}</UiText>
           )}
-        </UiSection>
+        </View>
       </SheetRoutePanel>
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { width: "100%", maxWidth: 520, alignSelf: "center", gap: visual.space.row, paddingBottom: visual.space.page },
+});

@@ -8,6 +8,13 @@ on:
       - "app/account*.tsx"
       - "app/account-sign-in/**"
       - "app/profile.tsx"
+      - "app/trip-invitations/**"
+      - "backend/src/tripInvitation*.ts"
+      - "src/data/api/tripInvitationPreview*.ts"
+      - "src/data/repositories/generalClaimIntake*.ts"
+      - "src/domain/trip/tripInvitationPreview.ts"
+      - "src/features/people/*JoinTrip*.tsx"
+      - "src/features/people/PendingClaimSubmissionScreen.tsx"
       - "backend/src/*AccountProfile*.ts"
       - "backend/src/accountContactEmail*.ts"
       - "backend/src/accountSettingsRuntime*.ts"
@@ -53,6 +60,9 @@ jobs:
       AUTH_TEST_PATHS: >-
         src/data/auth src/domain/auth src/features/auth
         src/data/repositories/defaultAccountProfileRepository.test.ts
+        src/data/repositories/generalClaimIntake.test.ts src/data/api/tripInvitationPreviewTransport.test.ts
+        src/features/people/GeneralInvitationLink.test.ts src/features/people/DirectedInviteRoute.test.ts
+        backend/src/tripInvitationPreview.test.ts
         backend/src/accountContactEmail backend/src/accountSettingsRuntime backend/src/accountProfileBootstrap backend/src/privateAccountProfile
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

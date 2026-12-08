@@ -169,3 +169,18 @@ it("starts an exact new Origin only once across concurrent readers", async () =>
   expect(results.filter(value => value !== null)).toHaveLength(1);
   expect(f.verify).toHaveBeenCalledOnce();
 });
+
+it("reads the exact retained invitation before sign-in without confirming or claiming it", async () => {
+  const f = await fixture(), intake = f.open(), ref = await intake.capture(f.input);
+  const preview = vi.fn(async () => ({ status: "VALID" }));
+  await expect(intake.readPreview(randomUUID(), preview)).rejects.toThrow("TARGET_CHANGED");
+  await expect(intake.readPreview(ref.requestId, preview)).resolves.toEqual({ status: "VALID" });
+  expect(preview).toHaveBeenCalledExactlyOnceWith(f.input);
+  expect(await intake.continuationReference()).toEqual({ reference: ref, requiresAccountConfirmation: true });
+  expect(f.storage.setItem).toHaveBeenCalledOnce();
+  expect(f.verify).not.toHaveBeenCalled();
+  await intake.confirmAccount(f.context, ref.requestId);
+  f.switch();
+  await expect(intake.readPreview(ref.requestId, preview)).rejects.toThrow();
+  expect(preview).toHaveBeenCalledOnce();
+});

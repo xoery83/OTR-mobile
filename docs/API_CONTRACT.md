@@ -2009,3 +2009,7 @@ The outgoing directed invitation reader returns authorized, account-scoped
 recipient-target references and actual expiry/state. It does not return claim
 tokens or recipient contact data. Existing Claim cancellation and linked member
 access operation contracts continue to apply.
+
+### Native invitation preview
+
+The Native general invitation entry uses the same read-only capability preview as the web landing page. It reads the original bearer from secure invitation intake and posts it only to the configured Shared DEV preview origin, without session credentials. The preview stays in memory and never grants Claim or membership authority. The current public projection includes trip title, destination, dates, issuer display name and aggregate counts. Native uses a bundled default cover when no public cover is available. Directed invitations without a public capability continue to show only information authorized by the signed-in directed invitation reader.
