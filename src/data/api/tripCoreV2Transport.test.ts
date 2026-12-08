@@ -384,7 +384,7 @@ it("sends only the validated operation capability context; Manual URL is unchang
 });
 
 
-it.each(["confirmed", "generic", "mismatched request"] as const)(
+it.each(["confirmed", "generic", "mismatched request", "unreadable body"] as const)(
   "clears only the authenticated and matching command rollback: %s",
   async (scenario) => {
     const host = createDevBackendHandler({
@@ -409,6 +409,11 @@ it.each(["confirmed", "generic", "mismatched request"] as const)(
         fetchImplementation: async (input, init) => {
           const response = await host(new Request(input, init));
           if (scenario === "mismatched request") response.headers.set("X-Request-Id", randomUUID());
+          if (scenario === "unreadable body") {
+            const headers = new Headers(response.headers);
+            headers.set("Retry-After", "Wed, 01 Jan 2031 00:00:00 GMT");
+            return new Response("<html>Gateway unavailable</html>", { status: response.status, headers });
+          }
           return response;
         },
       },
@@ -436,6 +441,9 @@ it.each(["confirmed", "generic", "mismatched request"] as const)(
     if (scenario === "confirmed")
       await expect(submit).rejects.toBeInstanceOf(ConfirmedRollbackError);
     else await expect(submit).rejects.not.toBeInstanceOf(ConfirmedRollbackError);
+    if (scenario === "unreadable body") {
+      await expect(submit).rejects.toMatchObject({ retryAfterAt: Date.parse("2031-01-01T00:00:00Z") });
+    }
     expect(before).toHaveBeenCalledOnce();
     expect(rejected).toHaveBeenCalledTimes(scenario === "confirmed" ? 1 : 0);
   },

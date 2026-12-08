@@ -22,11 +22,16 @@ type PersonQuery = (
 
 function classify(error: unknown, existingOwnerV2 = false): never {
   if (error instanceof PersonCloudCreateError) throw error;
-  const code = (error as { code?: string })?.code;
+  const pg = error as { code?: string; message?: string } | null | undefined;
+  const code = pg?.code;
   if (code === "42501") throw new PersonCloudCreateError(403, "PERSON_CREATE_FORBIDDEN");
   if (code === "23505") throw new PersonCloudCreateError(409, "PERSON_CREATE_COLLISION");
-  if (existingOwnerV2 && code === "40001")
+  if (existingOwnerV2 && pg?.message === "PERSON_CREATE_STALE" &&
+      (code === "40001" || code === "PT409"))
     throw new PersonCloudCreateError(409, "PERSON_CREATE_STALE");
+  if (existingOwnerV2 && pg?.message === "PERSON_CREATE_OPERATION_BUSY" &&
+      (code === "40001" || code === "PT503"))
+    throw new PersonCloudCreateError(503, "PERSON_CREATE_OPERATION_BUSY");
   if (["22023", "22P02"].includes(code ?? ""))
     throw new PersonCloudCreateError(400, "PERSON_CREATE_INVALID");
   throw new PersonCloudCreateError(503, "PERSON_CREATE_UNAVAILABLE");

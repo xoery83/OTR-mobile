@@ -3068,8 +3068,13 @@ export function createDevBackendHandler({
         /^\/v2\/trips\/[^/]+\/(?:directed-invite-recipients|directed-invitations)$/.test(url.pathname) ||
         /^\/v1\/account\/directed-invitations(?:\/[^/]+)?$/.test(url.pathname)
       ) {
-        route = url.pathname.endsWith("/directed-invite-recipients") ? "/v2/trips/:tripId/directed-invite-recipients"
-          : url.pathname.startsWith("/v2/trips/") ? "/v2/trips/:tripId/directed-invitations" : "/v1/account/directed-invitations/:inviteId";
+        route = url.pathname.endsWith("/directed-invite-recipients")
+          ? "/v2/trips/:tripId/directed-invite-recipients"
+          : url.pathname.startsWith("/v2/trips/")
+            ? "/v2/trips/:tripId/directed-invitations"
+            : url.pathname === "/v1/account/directed-invitations"
+              ? "/v1/account/directed-invitations"
+              : "/v1/account/directed-invitations/:inviteId";
         const actor = await authenticateNormalAccount(request, gateway);
         response = await tripDirectedInviteReadBoundary(request, actor, directedInviteReadPort);
       } else if (

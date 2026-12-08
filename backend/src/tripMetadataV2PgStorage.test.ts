@@ -81,6 +81,22 @@ it("closed scope cannot execute a command and rolls back", async () => {
   expect(f.query.mock.calls.some(([sql]) => sql.includes("update_command"))).toBe(false);
   expect(f.query.mock.calls.at(-1)?.[0]).toBe("ROLLBACK");
 });
+it.each([
+  ["40001", "METADATA_STALE_REVISION_OR_TUPLE", 409, "TRIP_METADATA_CONFLICT"],
+  ["PT409", "METADATA_STALE_REVISION_OR_TUPLE", 409, "TRIP_METADATA_CONFLICT"],
+  ["40001", "could not serialize access due to concurrent update", 503, "TRIP_METADATA_UNAVAILABLE"],
+] as const)("classifies v2 SQL %s without repeating the original command", async (code, message, status, publicCode) => {
+  const query = vi.fn(async (sql: string) => {
+    if (sql.includes("trip_metadata_update_command")) throw Object.assign(new Error(message), { code });
+    return { rows: sql.includes("finite_scope_allowed") ? [{ allowed: true }] : [] };
+  });
+  const storage = createTripMetadataV2PgStorage({
+    withLease: async (work) => work({ query, retire: vi.fn() }),
+  });
+  await expect(storage.update(actor, request)).rejects.toMatchObject({ status, code: publicCode });
+  expect(query.mock.calls.filter(([sql]) => sql.includes("trip_metadata_update_command"))).toHaveLength(1);
+  expect(query).toHaveBeenLastCalledWith("ROLLBACK");
+});
 it.each(["acl", "cas", "revoked", "admitted", "admitted-v3"] as const)(
   "runs Managed metadata admission at the owning write boundary (%s)",
   async (outcome) => {

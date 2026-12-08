@@ -209,8 +209,24 @@ Retry with exponential backoff and jitter. Auth, validation, permission, conflic
 Network/server, response-validation, missing-code, plain, and unknown failures remain
 retryable. After normal exponential backoff, unresolved work moves to sparse long-lived
 retry and may be reactivated by recovery/upgrade/manual health events. Only allow-listed,
-structured validation and permission codes become terminal/actionable `FAILED`;
-conflicts become `CONFLICT`.
+structured validation and permission codes become terminal/actionable `FAILED`.
+A confirmed mutation HTTP 409 becomes `CONFLICT` in the shared queue, even
+when the optional error body cannot be decoded. The original payload and
+idempotency key are retained. Scope-specific owning protocols still decide how
+to resolve the conflict or an unconfirmed operation.
+
+The private Profile keeps the locally saved draft and its original CAS operation
+when a newer revision is observed before dispatch or the authenticated write
+returns a typed Profile conflict. Opening the editor, reconnecting and
+refreshing do not replay that operation. An unverified HTTP 409 on a dispatched
+Profile write continues through original receipt recovery. Receipt absence
+alone leaves its outcome unknown.
+
+First-party Trip deletion also checks the owning original receipt after a
+gateway rejection without authoritative confirmation. In the absence of a
+receipt, a dispatched operation is never posted again. Person management can
+retry once after a typed stale rejection proves no write and a new authority
+read confirms an updated aggregate revision and the same Person and epoch.
 
 Dependent operations persist `dependency_operation_id` and remain
 `DEPENDENCY_BLOCKED` until the causal parent completes. They make no network request and

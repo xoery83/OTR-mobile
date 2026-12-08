@@ -186,6 +186,7 @@ it("uses the existing backoff for an explicitly busy collection without a second
     discover: async () => [f.context.tripId],
     pull: async () => (await refreshCoreDownstream(f.core, f.context, f.transport, loss)) === true,
     now: () => now,
+    random: () => 0.5,
     notify,
   });
 

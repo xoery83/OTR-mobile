@@ -60,6 +60,49 @@ Database changes follow the risk-based migration section below. Production,
 expanded authority and new Provider spend retain their existing approval
 boundaries. Beta and TestFlight releases require Owner approval.
 
+### Simulator QA timeout and cleanup
+
+For a scripted simulator acceptance, install the reviewed build on the assigned
+QA simulator, then run its interaction and evidence command under the simulator
+runner. Pass the simulator's exact UUID, the case's expected interaction budget
+in seconds and a command that starts after App launch.
+
+```sh
+python3 scripts/dev/run-native-simulator-qa.py --timeout "$qa_timeout_seconds" \
+  "$qa_simulator_uuid" -- "$qa_interaction_script"
+```
+
+The runner owns App launch and exit. The interaction command can open URLs,
+capture evidence and start helpers in its process group. Keep those helpers
+attached to that group. The runner refuses an existing run or an already-open
+Trip.XO instance on the same simulator. On completion, failure, cancellation or
+timeout, it closes the processes it started and checks that the App it
+launched has exited. A timed-out interaction exits with status `124` after
+successful cleanup. Preserve device storage, account sessions and all QA
+evidence. Recover an uncertain write through its original Operation before any
+further submission.
+For a manual Device Hub run, close Trip.XO on the assigned simulator after
+capturing evidence and verify that its process exited.
+
+### Shared GUI and clipboard
+
+1. Name one operator for the host's shared GUI before starting. Record the
+   approved action, exact project or device, target window and scope. Other
+   operators and agents leave the keyboard, mouse, window focus and clipboard
+   alone until the handoff.
+2. Confirm the active window and editor focus immediately before typing or
+   pasting. For a Dashboard query, confirm the project reference and query
+   source. For Device Hub, confirm the target device and App. Paste only the
+   staged nonsecret payload produced for that action. Confirm the intended
+   text is visible in the target before submitting it.
+3. If the focus or clipboard changes unexpectedly, stop and reconfirm ownership
+   and target before starting a new input sequence. Avoid logging clipboard
+   contents. Clear the operator's temporary payload only if it is still
+   current, preserving any intervening Owner or operator content.
+4. Capture the scoped result or error, then release ownership explicitly.
+   If a submit result is uncertain, verify it through the owning interface
+   before repeating any action.
+
 ### Existing closed Backend image procedure
 
 Prepare an immutable packet in a private directory. Bind the DEV project,
@@ -246,7 +289,26 @@ OTR_R22_PGLITE_ENTRY=/absolute/path/to/pglite/dist/index.js \
   npm test -- backend/src/flightStandingOwnerBridge.sql.test.ts
 ```
 
-#### Standard Shared DEV PostgreSQL backup
+#### Shared DEV retry incident monitoring
+
+Use the existing Sydney five-minute host monitor for Backend and pool pressure.
+On a database incident, correlate Backend route and status counts with Supabase
+Gateway route, source and status counts in the same 5-minute UTC buckets. Track
+database errors by SQLSTATE and stable business tag, unique error events,
+connection and transaction age, CPU wait, memory and Disk IO Balance. Compare
+with the measured Nelson idle and single-client exercise baselines. Escalate a
+sustained rise in retries or deterministic database errors even when the
+project health badge is green. Do not include payloads, identity tokens or
+credentials in monitoring data.
+
+When controlled QA teardown lowers traffic but database connectivity stays
+unavailable, record Direct and Pooler results and the remaining running
+workload. Treat a provider restart as an approved, one-time recovery action.
+Verify connected normal business flows, deployed function fingerprints and
+recent error trends before resuming one QA client. Reintroduce parallel QA
+in stages only after the single-client baseline is stable.
+
+### Standard Shared DEV PostgreSQL backup
 
 Use the existing database login for **OTR Development**. Get its connection
 parameters from **Connect → Session pooler** on an IPv4-only Mac or

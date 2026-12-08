@@ -42,6 +42,19 @@ The legacy OTR Web repository at `/Users/xoery/Project/otr` is read-only referen
 - Update docs before changing architecture.
 - Record important technical decisions in `docs/adr/`.
 
+### SQLSTATE and business conflicts
+
+Reserve PostgreSQL's transaction rollback class (`40xxx`) for database
+outcomes. Do not raise it for a business conflict, stale revision or validation
+failure. Use the owning API error contract, such as `PT409` for an explicit
+PostgREST conflict. Preserve genuine database errors through condition handling
+or a bare `RAISE`. Where the commit outcome is unknown, recover the original
+Operation instead of treating it as a confirmed retryable failure.
+
+Run `npm run sql:guard` for SQL changes. CI checks new custom raises against the
+pull request's base while keeping previous migrations and their assertions
+intact. Apply the same rule when generating SQL dynamically.
+
 ## Highest Principles
 
 - Mobile UX first.
@@ -82,6 +95,14 @@ version for rollback. Run database checks only for relevant database changes
 and schedule physical-device business acceptance separately. Clean obsolete
 artifacts after checking service and rollback references. Beta and TestFlight
 release still require Owner approval.
+
+### Shared GUI and clipboard
+
+Name one active operator before using the shared GUI or clipboard. The
+operator owns keyboard, mouse, focus and clipboard until the action is verified
+and ownership is released. Other agents stay on non-GUI tasks until handoff.
+Use the [DEV Runbook protocol](docs/ops/DEV_BACKEND_RUNBOOK.md#shared-gui-and-clipboard)
+for Dashboard, browser, simulator and Device Hub interactions.
 
 At initialization time this local checkout is intentionally documentation-first. Do not start building core Today, Expenses, Tickets, or Capture screens until the architecture decisions listed in the first delivery are confirmed.
 

@@ -49,7 +49,13 @@ it("uses one owning lease and explicit transaction for create and receipt lookup
     "COMMIT",
   ]);
 });
-it("rolls back SQL collision and maps it to a bounded response", async () => {
+it.each([
+  ["23505", "private provider detail", 409, "TRIP_METADATA_COLLISION"],
+  ["40001", "METADATA_STALE_REVISION_OR_TUPLE", 409, "TRIP_METADATA_CONFLICT"],
+  ["PT409", "METADATA_STALE_REVISION_OR_TUPLE", 409, "TRIP_METADATA_CONFLICT"],
+  ["40001", "could not serialize access due to concurrent update", 503, "TRIP_METADATA_UNAVAILABLE"],
+  ["40P01", "deadlock detected", 503, "TRIP_METADATA_UNAVAILABLE"],
+] as const)("rolls back SQL %s with its owning Metadata status", async (code, message, status, publicCode) => {
   const sql: string[] = [];
   const connection: CorePgConnection = {
     withLease: async (work) =>
@@ -60,7 +66,7 @@ it("rolls back SQL collision and maps it to a bounded response", async () => {
           if (query.includes("trip_core_finite_scope_allowed"))
             return { rows: [{ allowed: true }] };
           if (query.startsWith("SELECT"))
-            throw Object.assign(new Error("private"), { code: "23505" });
+            throw Object.assign(new Error(message), { code });
           return { rows: [] };
         },
       }),
@@ -68,8 +74,8 @@ it("rolls back SQL collision and maps it to a bounded response", async () => {
   await expect(
     createTripMetadataPgStorage(connection).update(randomUUID(), input()),
   ).rejects.toMatchObject({
-    status: 409,
-    code: "TRIP_METADATA_COLLISION",
+    status,
+    code: publicCode,
   });
   expect(sql).toEqual([
     "BEGIN",

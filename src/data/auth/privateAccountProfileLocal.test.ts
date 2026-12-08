@@ -170,6 +170,8 @@ async function syncFixture(options: { historical?: boolean; revision?: number } 
   };
   let online = true;
   let dropResponse = false;
+  let versionRace = false;
+  let gatewayConflict = false;
   let hideReceipt = false;
   let receipt: PrivateAccountProfileReceipt | undefined;
   const submitted: PrivateAccountProfileMutation[] = [];
@@ -181,6 +183,10 @@ async function syncFixture(options: { historical?: boolean; revision?: number } 
       expect(request.headers).toMatchObject({ "Idempotency-Key": mutation.operationId });
       expect(mutation.expectedRevision).toBe(snapshot.revision);
       submitted.push(mutation);
+      if (versionRace) {
+        snapshot = { ...snapshot, revision: snapshot.revision + 1, fields: { displayName: "Other device" } };
+        return Response.json({ error: { code: "PROFILE_CONFLICT" } }, { status: 409 });
+      }
       snapshot = { ...snapshot, revision: snapshot.revision + 1, fields: { ...snapshot.fields, ...mutation.changes } };
       receipt = {
         schemaId: "otr.auth.private-profile-receipt/1",
@@ -190,6 +196,7 @@ async function syncFixture(options: { historical?: boolean; revision?: number } 
         recordedAt: "2026-12-07T05:00:00Z",
       };
       if (dropResponse) throw Error("Fixture lost response after commit");
+      if (gatewayConflict) return new Response("Gateway conflict", { status: 409 });
       return Response.json(receipt);
     }
     if (path.endsWith("/recovery")) {
@@ -209,6 +216,8 @@ async function syncFixture(options: { historical?: boolean; revision?: number } 
     offline() { online = false; },
     reconnect() { online = true; },
     loseResponse() { dropResponse = true; },
+    changeServerDuringSave() { versionRace = true; },
+    reportGatewayConflict() { gatewayConflict = true; },
     hideOriginalReceipt() { hideReceipt = true; },
     exposeOriginalReceipt() { hideReceipt = false; },
   };
@@ -273,6 +282,45 @@ it("never overwrites an independent server revision and preserves its explicitly
   expect(f.submitted).toEqual([]);
   await f.repository().sync!.refresh(f.scope);
   expect(f.submitted).toEqual([]);
+});
+
+it("keeps a Profile HTTP 409 terminal across cold refresh, reconnect, and saving another local edit", async () => {
+  const f = await syncFixture();
+  f.changeServerDuringSave();
+  const result = await f.repository().sync!.save(f.scope, f.draft);
+  expect(result?.pending).toEqual({ phase: "CONFLICT", mutation: f.submitted[0] });
+  expect(result?.draft).toEqual(f.draft);
+  expect(f.submitted).toHaveLength(1);
+  expect(f.submitted[0]?.expectedRevision).toBe(0);
+
+  f.reopen();
+  f.offline();
+  await f.repository().sync!.refresh(f.scope);
+  f.reconnect();
+  const first = f.repository();
+  await Promise.all([first.sync!.refresh(f.scope), f.repository().sync!.refresh(f.scope)]);
+  const draft = { ...f.draft, displayName: "Retain my local change" };
+  const edited = await first.sync!.save(f.scope, draft);
+  expect(edited?.pending).toEqual(result?.pending);
+  expect(edited?.draft).toEqual(draft);
+  expect(f.submitted).toHaveLength(1);
+  expect(f.recovered).toEqual([]);
+  expect(f.wire).toHaveBeenCalledTimes(2);
+});
+
+it("an unverified Profile 409 preserves UNKNOWN and reads the original receipt after restart", async () => {
+  const f = await syncFixture();
+  f.reportGatewayConflict();
+  const result = await f.repository().sync!.save(f.scope, f.draft);
+  expect(result?.pending).toEqual({ phase: "DISPATCHED", mutation: f.submitted[0] });
+  expect(result?.draft).toEqual(f.draft);
+
+  f.reopen();
+  const accepted = await f.repository().sync!.refresh(f.scope);
+  expect(f.recovered).toEqual([f.submitted[0]?.operationId]);
+  expect(f.submitted).toHaveLength(1);
+  expect(accepted?.pending).toBeUndefined();
+  expect(accepted?.accepted?.revision).toBe(1);
 });
 
 it("fences a staged A operation from B, including after A→B→A", async () => {
