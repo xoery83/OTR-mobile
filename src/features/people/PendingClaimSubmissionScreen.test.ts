@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { JoinTripAccountCard, JoinTripPreview } from "./JoinTripPreview";
+import { JoinTripAccountCard, joinTripAccountLabel, JoinTripPreview } from "./JoinTripPreview";
 import { PendingClaimSubmissionScreen } from "./PendingClaimSubmissionScreen";
 const run = vi.hoisted(() => ({
   generation: 3,
@@ -185,4 +185,11 @@ it("keeps private labels hidden for an inaccessible invitation and offers the Ac
   tree.find(node => node.props.label === "people.directedAccountJoin.switchAccount").props.onPress();
   expect(onSwitchAccount).toHaveBeenCalledOnce();
   expect(c.submit).not.toHaveBeenCalled();
+});
+
+it("keeps a real display name and hides fallback email prefixes and internal IDs", () => {
+  const email = "otr-qa-12345678-1111-4222-8333-123456789abc@example.test";
+  expect(joinTripAccountLabel("Alex Chen", email)).toBe("Alex Chen");
+  expect(joinTripAccountLabel(email.split("@")[0], email)).toBe("common.currentAccount");
+  expect(joinTripAccountLabel("12345678-1111-4222-8333-123456789abc", email)).toBe("common.currentAccount");
 });

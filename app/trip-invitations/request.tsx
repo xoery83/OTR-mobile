@@ -15,6 +15,7 @@ import {
 } from "@/data/auth/accountGeneration";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createPendingClaimSubmissionController } from "@/features/people/pendingClaimSubmissionController";
+import { joinTripAccountLabel } from "@/features/people/JoinTripPreview";
 import { PendingClaimSubmissionScreen } from "@/features/people/PendingClaimSubmissionScreen";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { maskEmail } from "@/components/globalMenuModel";
@@ -110,7 +111,7 @@ export default function PendingClaimRoute() {
         } : undefined);
         setEntry({
           key, controller,
-          ...(identity ? { account: { name: identity.displayName, email: maskEmail(identity.email) } } : {}),
+          ...(identity ? { account: { name: joinTripAccountLabel(identity.displayName, identity.email), email: maskEmail(identity.email) } } : {}),
         });
         void controller.load();
       } catch {

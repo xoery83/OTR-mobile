@@ -4,7 +4,7 @@ import { Alert, StyleSheet, View } from "react-native";
 import { AccountManagementScreen } from "@/components/AccountManagementScreen";
 import { useSheetMotion } from "@/components/SheetHost";
 import { maskEmail } from "@/components/globalMenuModel";
-import { JoinTripAccountCard, JoinTripPreview, JoinTripSkeleton } from "@/features/people/JoinTripPreview";
+import { JoinTripAccountCard, joinTripAccountLabel, JoinTripPreview, JoinTripSkeleton } from "@/features/people/JoinTripPreview";
 import { readTripInvitationPreview, type InvitationPreviewResult } from "@/data/api/tripInvitationPreviewTransport";
 import { visual } from "@/ui/visual";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
@@ -74,11 +74,10 @@ export default function OpenTripInvitationRoute() {
       const profileName = entry && identity
         ? await readLocalAccountDisplayName(identity.userId).catch(() => null) : null;
       if (!current()) return;
-      const displayName = profileName?.trim() || identity?.displayName?.trim();
-      const email = identity ? maskEmail(identity.email) : null;
-      const safeName = displayName && !displayName.includes("@") &&
-        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(displayName) ? displayName : null;
-      const account = identity ? { name: safeName || t("common.currentAccount"), email } : undefined;
+      const account = identity ? {
+        name: joinTripAccountLabel(profileName?.trim() || identity.displayName, identity.email),
+        email: maskEmail(identity.email),
+      } : undefined;
       const preview = entry ? await generalClaimIntake.readPreview(
         entry.reference.requestId, source => readTripInvitationPreview(source, signal.signal),
       ).catch((): InvitationPreviewResult => ({ status: "TEMPORARY" })) : undefined;

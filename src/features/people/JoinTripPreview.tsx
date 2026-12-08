@@ -1,5 +1,7 @@
 import { Image, StyleSheet, View } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
+import { accountPresentationName } from "@/components/globalMenuModel";
+import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { PersonAvatar } from "./PersonRow";
 import { legacyTripCover } from "@/features/trip-cover/coverDecision";
 import { tripCoverSources } from "@/features/trip-cover/tripCoverSources";
@@ -76,6 +78,12 @@ export function JoinTripPreview({ tripId, summary }: { tripId: string; summary: 
       </View>
     </>
   );
+}
+
+export function joinTripAccountLabel(displayName: string, email: string | null) {
+  const name = accountPresentationName({ displayName, email });
+  return name && !name.includes("@") && !coreUuid.safeParse(name).success
+    ? name : t("common.currentAccount");
 }
 
 export function JoinTripAccountCard({ account }: { account: { name: string; email: string | null } }) {
