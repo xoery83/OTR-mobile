@@ -1130,6 +1130,35 @@ it("authored Manual flight receipt uses ordinary visibility without Source recei
     },
   );
 });
+it("reads a manual Apple place receipt without granting Source audit access", async () => {
+  const f = await manualSparseFixture();
+  const selection = {
+    source: "MANUAL_USER_REVIEWED_APPLE_SELECTION_V1",
+    provider: "apple",
+    input_revision: "1",
+    acceptance: "USER_CONFIRMED_SAVE",
+    reviewed_at: "2026-12-09T00:01:00.000Z",
+  };
+  const withPlace = (provenance: Record<string, unknown>, evidenceRefs: string[] = []) => ({
+    command: "CREATE_ITEM",
+    targetVector: [],
+    audit: {
+      before: [],
+      after: [{ facts: { spatial_provenance_refs: provenance } }],
+      evidenceRefs,
+      authorizationRefs: [],
+    },
+  }) as never;
+  await f.storage.withLockedCommand(
+    { actorAccountId: actor, tripId: trip, operationId: operation, baseVector: [] },
+    async (tx) => {
+      expect(await tx.canReadReceipt(withPlace(selection))).toBe(true);
+      expect(await tx.canReadReceipt(withPlace({ ...selection, extra: "private-source" }))).toBe(false);
+      expect(await tx.canReadReceipt(withPlace(selection, ["private-source"]))).toBe(false);
+    },
+  );
+});
+
 it("P2 never enters through generic CREATE_ITEM despite union family membership", async () => {
   const f = await manualSparseFixture();
   const c = {
