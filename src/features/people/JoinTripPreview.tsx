@@ -42,7 +42,10 @@ export function JoinTripPreview({ tripId, summary }: { tripId: string; summary: 
         ) : null}
       </View>
       <View style={styles.card}>
-        <Image source={tripCoverSources[legacyTripCover(tripId)]} style={styles.cover} resizeMode="cover" accessible={false} />
+        <View style={styles.cover}>
+          <Image source={tripCoverSources[legacyTripCover(tripId)]} style={styles.coverImage}
+            resizeMode="cover" accessible={false} />
+        </View>
         <View style={styles.details}>
           {summary.tripName ? <UiText accessibilityRole="header" style={styles.tripTitle}>{summary.tripName}</UiText> : null}
           {summary.destination ? (
@@ -112,7 +115,8 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   center: { textAlign: "center", color: colors.textSecondary },
   card: { borderRadius: visual.radius.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.separator, backgroundColor: colors.surface },
-  cover: { width: "100%", aspectRatio: 16 / 9 },
+  cover: { width: "100%", aspectRatio: 16 / 9, overflow: "hidden" },
+  coverImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%" },
   details: { padding: visual.space.card, gap: visual.space.row },
   tripTitle: { ...visual.type.section, color: colors.textPrimary },
   row: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },

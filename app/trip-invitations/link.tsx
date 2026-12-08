@@ -253,5 +253,5 @@ export default function OpenTripInvitationRoute() {
 }
 
 const styles = StyleSheet.create({
-  content: { width: "100%", maxWidth: 520, alignSelf: "center", gap: visual.space.row, paddingBottom: visual.space.page },
+  content: { width: "100%", maxWidth: 520, alignSelf: "center", gap: visual.space.row, paddingHorizontal: visual.space.page, paddingBottom: visual.space.page },
 });
