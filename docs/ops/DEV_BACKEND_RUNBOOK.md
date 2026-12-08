@@ -226,9 +226,14 @@ fixture do not represent real Auth sessions.
 requires a separate exact preimage for the contact schema and its dedicated
 role. The candidate creates a NOLOGIN role. Login provisioning is a separate
 protected step for that role only, with a reviewed connection limit and
-credential custody. Keep the password, TLS root, verifier and purpose-specific
-Resend send key in the protected mount. Use an authorized verified sender and
-confirm Apple Private Relay sender eligibility before the delivery fixture.
+credential custody. Keep the password, TLS root, verifier and Backend Resend
+Sending access key in the protected mount. Scope the sending key to
+`auth.xoery.art` in the existing Resend team. Contact Email, invitations and
+notifications share this Backend sending credential and the Resend transport.
+Reuse the existing adapter's provider transport for new mail workflows while
+preserving their own templates, authorization and idempotency. Supabase Auth's
+SMTP and the QA inbox retain their existing credential custody. Confirm Apple
+Private Relay sender eligibility before the delivery fixture.
 
 The opt-in Capture image reads `/run/otr/account-settings-runtime.json` on the
 Sydney Host only. Mount it as a root-owned, group 999, mode 0440 regular file.
