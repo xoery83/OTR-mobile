@@ -12,11 +12,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("posts the original preview capability without session credentials only to the fixed Shared DEV origin", async () => {
-  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
-  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://elsewhere.example");
-  await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "NOT_CONFIGURED" });
-  expect(fetch).not.toHaveBeenCalled();
+it("keeps the existing Shared DEV request envelope without a transport flag", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "");
   vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", devTripInvitationOrigin);
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "VALID", tripName: "Test" }) as never);
   await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "VALID", tripName: "Test" });
@@ -39,4 +36,24 @@ it("keeps unavailable, expired, transient and unexpected private fields distinct
     vi.mocked(fetch).mockResolvedValueOnce(response as never);
     await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status });
   }
+});
+
+
+it("previews on the configured HTTPS Beta API without a DEV transport or test flag", async () => {
+  const base = "https://beta-api.example.test";
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", base);
+  vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "");
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "VALID", tripName: "Test" }) as never);
+  await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "VALID", tripName: "Test" });
+  const [url, init] = vi.mocked(fetch).mock.calls[0];
+  expect(url).toBe(`${base}/trip-invitations/preview`);
+  expect(init).toMatchObject({ credentials: "omit", redirect: "error",
+    headers: { Origin: base, "Content-Type": "application/json" } });
+  expect(JSON.parse(String(init?.body))).toEqual(request);
+});
+
+it("keeps the capability off cleartext remote connections", async () => {
+  vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "http://beta-api.example.test");
+  await expect(readTripInvitationPreview(request, signal)).resolves.toEqual({ status: "TEMPORARY" });
+  expect(fetch).not.toHaveBeenCalled();
 });

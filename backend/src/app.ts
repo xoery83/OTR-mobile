@@ -2791,9 +2791,9 @@ export function createDevBackendHandler({
     try {
       const url = new URL(request.url);
       const invitationLanding = tripInvitationLanding(request, url);
-      if (url.pathname === tripInvitationPreviewPath && isTripInvitationLandingHost(url)) {
+      if (url.pathname === tripInvitationPreviewPath) {
         route = tripInvitationPreviewPath;
-        response = await readTripInvitationPreview(request, url);
+        response = await readTripInvitationPreview(request, url, isTripInvitationLandingHost(url));
       } else if (invitationLanding) {
         route = url.pathname;
         response = invitationLanding;

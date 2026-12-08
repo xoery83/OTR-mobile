@@ -184,9 +184,9 @@ export default function OpenTripInvitationRoute() {
       <Stack.Screen options={{ headerShown: false }} />
       <SheetRoutePanel title={t("people.directedAccountJoin.title")}>
         <View style={styles.content}>
-          {!current ? <JoinTripSkeleton /> : entry && (preview?.status === "VALID" || preview?.status === "NOT_CONFIGURED") ? (
+          {!current ? <JoinTripSkeleton /> : entry && preview?.status === "VALID" ? (
             <>
-              {preview.status === "VALID" ? <JoinTripPreview tripId={entry.reference.tripId} summary={preview} /> : null}
+              <JoinTripPreview tripId={entry.reference.tripId} summary={preview} />
               {scope.pending === "1" ? <UiText>{t("people.pendingClaim.previousLink")}</UiText> : null}
               {current.account ? <JoinTripAccountCard account={current.account} /> : (
                 <UiSection><UiText>{t("people.joinTrip.signInPrompt")}</UiText></UiSection>

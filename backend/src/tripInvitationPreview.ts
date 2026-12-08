@@ -2,10 +2,10 @@ import { z } from "zod";
 import { coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { createRequestBoundary, readBoundedJson } from "../../src/data/api/requestBoundary";
 import { readDevTripInvitationUrl } from "../../src/domain/trip/tripInvitationLink";
-import { tripInvitationPreviewSchema } from "../../src/domain/trip/tripInvitationPreview";
+import { tripInvitationPreviewPath, tripInvitationPreviewSchema } from "../../src/domain/trip/tripInvitationPreview";
 import type { CorePgConnection } from "./tripCoreV2PgStorage";
 
-export const tripInvitationPreviewPath = "/trip-invitations/preview";
+export { tripInvitationPreviewPath };
 export const tripInvitationPreviewLimit = 4608;
 
 type Invitation = Readonly<{ tripId: string; inviteId: string; token: string }>;
@@ -42,21 +42,27 @@ const response = (status: number, body: object) => Response.json(body, {
     "X-Robots-Tag": "noindex, nofollow",
   },
 });
-const input = z.strictObject({ link: z.string().max(4200) });
+const webInput = z.strictObject({ link: z.string().max(4200) });
+const nativeInput = z.strictObject({ tripId: coreUuid, inviteId: coreUuid, token: z.string().min(1) });
 
 export function createTripInvitationPreviewHandler(reader?: TripInvitationPreviewReader) {
   let active = 0;
-  return async (request: Request, url: URL) => {
+  return async (request: Request, url: URL, allowWebLink = true) => {
     if (request.method !== "POST")
       return new Response(null, { status: 405, headers: { Allow: "POST", "Cache-Control": "private, no-store" } });
-    if (url.search || request.headers.get("Origin") !== `https://${url.host}`)
+    const origin = request.headers.get("Origin");
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.search || (origin !== `https://${url.host}` &&
+      !(loopback && origin === `http://${url.host}`)))
       return response(404, { status: "UNAVAILABLE" });
     if (!reader || active >= 2) return response(503, { status: "TEMPORARY" });
     const boundary = createRequestBoundary(2500, request.signal);
     let acquired = false;
     try {
-      const parsed = input.safeParse(await readBoundedJson(new Response(request.body), tripInvitationPreviewLimit, boundary));
-      const source = parsed.success ? readDevTripInvitationUrl(parsed.data.link) : null;
+      const body = await readBoundedJson(new Response(request.body), tripInvitationPreviewLimit, boundary);
+      const native = nativeInput.safeParse(body);
+      const web = allowWebLink && !native.success ? webInput.safeParse(body) : null;
+      const source = native.success ? native.data : web?.success ? readDevTripInvitationUrl(web.data.link) : null;
       if (!source || !coreUuid.safeParse(source.tripId).success || !coreUuid.safeParse(source.inviteId).success ||
           !source.token || Buffer.byteLength(source.token) > 4096) return response(404, { status: "UNAVAILABLE" });
       if (active >= 2 || request.signal.aborted) return response(503, { status: "TEMPORARY" });

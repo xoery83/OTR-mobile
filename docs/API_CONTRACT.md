@@ -2012,4 +2012,18 @@ access operation contracts continue to apply.
 
 ### Native invitation preview
 
-The Native general invitation entry uses the same read-only capability preview as the web landing page. It reads the original bearer from secure invitation intake and posts it only to the configured Shared DEV preview origin, without session credentials. Environments without the public preview retain the existing authenticated join flow and omit the preview. A temporary failure on the configured Shared DEV endpoint still offers a retry. The preview stays in memory and never grants Claim or membership authority. The current public projection includes trip title, destination, dates, issuer display name and aggregate counts. Native uses a bundled default cover when no public cover is available. Directed invitations without a public capability continue to show only information authorized by the signed-in directed invitation reader.
+The Native general invitation entry uses the public preview reader from the web
+landing page. It posts the retained invitation capability to the App's
+configured API origin without session credentials. The Native request accepts
+trip ID, invitation ID and token. The existing web link request remains
+supported on invitation landing hosts, including installed Shared DEV builds.
+A matching retained capability and the existing server invite policy are
+required before any preview fields are returned. The preview stays in memory
+and grants no Claim or membership authority. The public projection includes
+trip title, destination, dates, issuer display name and aggregate counts. Native
+uses the bundled default cover when a public cover is unavailable. Directed
+invitations without a public capability use the existing signed-in reader.
+A new Beta database includes the existing
+[public preview SQL](../backend/sql/tripInvitationPublicPreview.sql) in its
+invitation baseline alongside Core Claim. The App uses its normal API
+configuration and needs no account list or feature flag for previews.

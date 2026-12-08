@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const tripInvitationPreviewPath = "/trip-invitations/preview";
+
 export const tripInvitationPreviewSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("VALID"),

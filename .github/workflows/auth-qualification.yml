@@ -10,6 +10,8 @@ on:
       - "app/profile.tsx"
       - "app/trip-invitations/**"
       - "backend/src/tripInvitation*.ts"
+      - "backend/src/tripCreateRuntime.ts"
+      - "backend/src/app.ts"
       - "src/data/api/tripInvitationPreview*.ts"
       - "src/data/repositories/generalClaimIntake*.ts"
       - "src/domain/trip/tripInvitationPreview.ts"
