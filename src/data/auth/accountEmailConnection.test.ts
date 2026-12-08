@@ -56,6 +56,25 @@ it("never sends a request to change the address after the Account switches durin
   expect(fetch.mock.calls[0]?.[1]?.method).toBe("GET");
 });
 
+it("reads Email OTP connection state with the React Native AbortSignal API", async () => {
+  const controller = setup();
+  Object.defineProperty(controller.signal, "throwIfAborted", { value: undefined });
+  const fetch = vi.fn(async () => response());
+  vi.stubGlobal("fetch", fetch);
+
+  const sheet = await createCurrentEmailConnection(controller.signal);
+  await expect(sheet.read()).resolves.toEqual({
+    currentEmail: "old@example.test",
+    pendingEmail: null,
+    hasEmailIdentity: false,
+    verifiedEmail: null,
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+  controller.abort();
+  await expect(sheet.read()).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it("does not expose the old Account's response after the sheet closes", async () => {
   const controller = setup();
   const fetch = vi.fn(async () => {

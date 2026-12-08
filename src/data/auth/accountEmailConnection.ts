@@ -11,9 +11,9 @@ import { sessionAccessToken } from "./sessionAccessToken";
 export async function createCurrentEmailConnection(signal: AbortSignal) {
   const scope = await captureAccountScope(requireAdoptedUserId);
   const assertCurrent = async () => {
-    signal.throwIfAborted();
+    if (signal.aborted) throw new Error("ACCOUNT_EMAIL_CONNECTION_CLOSED");
     await assertAccountRequestContext(scope, requireAdoptedUserId);
-    signal.throwIfAborted();
+    if (signal.aborted) throw new Error("ACCOUNT_EMAIL_CONNECTION_CLOSED");
   };
   const withToken = async <T>(work: (token: string) => Promise<T>) => {
     await assertCurrent();
