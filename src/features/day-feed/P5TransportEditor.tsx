@@ -147,6 +147,7 @@ function TimeField({
 
 export function P5TransportEditor({
   tripId,
+  localOnly = false,
   embedded = false,
   registerDismissHandler,
   draftSlot,
@@ -162,6 +163,7 @@ export function P5TransportEditor({
 }: {
   tripId: string;
   embedded?: boolean;
+  localOnly?: boolean;
   draftSlot?: ManualDraftSlot;
   draftFooter?: ReactNode;
   registerDismissHandler?: (handler: () => void) => () => void;
@@ -550,7 +552,7 @@ export function P5TransportEditor({
                 ) : null}
                 <View style={styles.form}>
                   <AiDraftReferences suggestion={draftSlot?.suggestion} />
-                  {aiFormEnabled && aiBinding ? (
+                  {!localOnly && aiFormEnabled && aiBinding ? (
                     <AiFormAction
                       key={JSON.stringify([tripId, generation, aiBinding])}
                       tripId={tripId}

@@ -45,9 +45,6 @@ export async function confirmGuestStaySaved(tripId: string, itemId: string) {
   const workspace = await guestWorkspace();
   if (!workspace) throw Error("LOCAL_GUEST_REQUIRED");
   await workspace.stay.read(tripId, itemId);
-  const census = await workspace.readCensus();
-  if (!census.blockers.includes("UNSUPPORTED_CORE_FAMILY"))
-    throw Error("GUEST_ADOPTION_PREFLIGHT_REQUIRED");
 }
 export async function kickLocalTripSync() {
   if ((await readLocalTripPrincipal())?.kind === "ACCOUNT") kickNativeTripQaSync();

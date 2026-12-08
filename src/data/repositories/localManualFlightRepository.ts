@@ -23,7 +23,7 @@ import {
   assertAccountRequestContext,
   withAccountApplyGate,
 } from "../auth/accountRequestContext";
-import { requireActiveUserId } from "../auth/authRepository";
+import { readCommittedLocalPrincipal, requireActiveUserId } from "../auth/authRepository";
 import { readInitializedDatabase } from "../db/database";
 import { tripCoreSha256Hex } from "./tripCoreSha256";
 import {
@@ -422,6 +422,8 @@ export type LocalManualFlightRepository = ReturnType<
   typeof createLocalManualFlightRepository
 >;
 export async function readLocalManualFlightRepository() {
+  if ((await readCommittedLocalPrincipal())?.kind === "GUEST")
+    return (await (await import("../auth/guestLocalWorkspace")).openGuestLocalWorkspace()).flight;
   const database = await readInitializedDatabase();
   return createLocalManualFlightRepository(
     createTripCoreV2Repository(database, requireActiveUserId, tripCoreSha256Hex),

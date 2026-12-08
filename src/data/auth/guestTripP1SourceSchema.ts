@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { coreHash, coreUuid } from "@/domain/trip/tripCoreV2";
+import { inventoryGuestManualItems } from "@/domain/auth/guestAdoptionManualItems";
 import { validateCoreCommand } from "@/domain/trip/tripCoreV2Commands";
 import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
@@ -106,6 +107,7 @@ export const guestTripP1RecordsSchema = sourceSchema.pick({
 // Business identity checks shared by explicitly different source envelopes.
 export async function verifyGuestTripP1Records(
   source: z.infer<typeof guestTripP1RecordsSchema>,
+  allManualFamilies = false,
 ) {
   const fail = () => {
     throw Error("GUEST_ADOPTION_RECOVERY_SOURCE_PIN");
@@ -165,28 +167,13 @@ export async function verifyGuestTripP1Records(
       metadata = action.after;
     }
     if (canonical(metadata) !== canonical(trip.metadata)) fail();
-    const created = new Set<string>();
-    for (const { command } of trip.coreIntents) {
-      if (command.command === "CREATE_ITEM") {
-        if ((command.payload as { family: string }).family !== "P1") fail();
-        unique(created, command.target.id);
-      }
-    }
-    p1Items += created.size;
+    const items = inventoryGuestManualItems(trip.coreIntents.map(({ command }) => command), allManualFamilies);
+    if (items.unsupportedFamily || items.unsupportedIntent) fail();
+    p1Items += items.items;
     for (const intent of trip.coreIntents) {
       const command = intent.command;
       if (
         command.tripId !== tripId ||
-        command.target.kind !== "ITEM" ||
-        !created.has(command.target.id) ||
-        command.admission.mode !== "MANUAL" ||
-        ![
-          "CREATE_ITEM",
-          "SET_ITEM_TEXT",
-          "SET_ITEM_SCHEDULE",
-          "SET_ITEM_PLACE",
-          "SET_ITEM_PARTICIPATION",
-        ].includes(command.command) ||
         intent.canonicalText !== canonical(command) ||
         intent.sha256 !==
           (await coreHashValue("otr-trip-core-intent-v2", command, tripCoreSha256Hex))

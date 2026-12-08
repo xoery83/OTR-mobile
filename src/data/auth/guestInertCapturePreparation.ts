@@ -4,6 +4,7 @@ import { guestAdoptionPreflightV2RequestSchema } from "@/domain/auth/guestAdopti
 import type { createGuestDatasetCensus } from "./guestDatasetCensus";
 import type { createGuestCaptureInventory } from "./guestCaptureInventory";
 import { guestCensusTablesSha256 } from "./guestRegisteredFileQualification";
+import { inventoryGuestManualItems } from "@/domain/auth/guestAdoptionManualItems";
 import { readGuestTripP1Records } from "./guestTripP1Source";
 import { guestTripP1ProjectionV2Schema, type GuestTripP1ProjectionRegistryQualifier } from "./guestTripP1ProjectionV2";
 import { buildFrozenGuestCaptureManifest } from "./guestCaptureManifest";
@@ -64,6 +65,10 @@ export async function prepareGuestInertCapture(
   }
   const capture = await deps.readCaptureInventory();
   if (capture.status !== "CAPTURE_COMPLETE") throw Error("GUEST_CAPTURE_ORPHAN_PAYLOAD");
+  const originalCoverage = originalPreparation
+    ? guestTripP1ProjectionV2Schema.parse(JSON.parse(originalPreparation.source.canonicalText)).coverage
+    : undefined;
+  const allManualFamilies = originalCoverage !== "SERVER_TRIP_PERSON_P1_ONLY";
   const readCensus = () => deps.readCensus({
     sourceGuestLocalId: scope.localId, generation: scope.generation,
     files: { status: "COMPLETE", entries: capture.entries.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })) },
@@ -71,7 +76,7 @@ export async function prepareGuestInertCapture(
       status: "COMPLETE",
       entries: retainedDrafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
     },
-  }, "INERT_CAPTURE", externalSha);
+  }, "INERT_CAPTURE", externalSha, allManualFamilies);
   const initial = await readCensus();
   if (!initial.readyForServerPreflight || !initial.inventorySha256 ||
       initial.sqliteVersion !== migrations.at(-1)?.id || initial.sqliteVersion !== capture.sqliteVersion)
@@ -83,9 +88,14 @@ export async function prepareGuestInertCapture(
 
   assertGuestCaptureComposerTrips(external, census.tripIds);
   const registrySha256 = await readGuestCaptureRegistry(database, initial.sqliteVersion);
+  const includesTypedItems = trips.some(({ coreIntents }) =>
+    inventoryGuestManualItems(coreIntents.map(({ command }) => command), true).includesTypedItems);
+  const coverage = originalCoverage ?? (includesTypedItems
+    ? "SERVER_TRIP_PERSON_MANUAL_P1_P6"
+    : "SERVER_TRIP_PERSON_P1_ONLY");
   const source = await seal(guestTripP1ProjectionV2Schema.parse({
     ...binding, schemaId: "otr.auth.guest-trip-p1-source/2", sourceKind: "GUEST",
-    coverage: "SERVER_TRIP_PERSON_P1_ONLY", capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
+    coverage, capabilityVersion: "otr.auth.guest-trip-p1-partition/1",
     inventorySha256: initial.inventorySha256, sqliteVersion: initial.sqliteVersion,
     registrySha256, totals, trips, cloudAuthority: false,
   }));

@@ -523,6 +523,17 @@ publication/adoption qualification for retained photos is unchanged and may rema
 blocked until its separate owning contract is qualified; never drop those files to
 force adoption. Final Owner acceptance uses a fixed integrated-main Native build.
 
+## Guest adoption of manually saved itinerary items — 9 December 2026
+
+The Beta Guest-to-Account flow covers manually saved P1–P6 items. It retains each
+item, owning Trip, original command and operation identity, and only maps Person
+references through the existing verified ownership mapping. Preflight counts all
+saved items and publishes the whole eligible Guest workspace atomically. A missing
+authority, unsupported retained material or failed transfer preserves the Guest
+workspace. Pending adopted operations recover via the original receipt. Unsubmitted
+drafts and private originals continue to use their existing local custody rules.
+The earlier V-N05 P3 blocker describes the prior build.
+
 ## Guest local Stay — bounded V-N05 source slice, 4 November 2026
 
 The Owner V-N05 Guest entry slice exposes only the existing local P1/P3 factories. Guest Stay Create/Edit uses the isolated Guest database, existing Core/Repository/Reader and original identities. Guest P2/P4/P5/P6, real Source Scan, Cloud publication and P3 Adoption remain closed. A saved P3 must continue to make the authoritative Guest census reject Adoption as UNSUPPORTED_CORE_FAMILY; no P1 snapshot disguise or inventory omission is allowed. An unsaved P3 registers a pure failing beforeAuth blocker and may retain its original draft/attempt only in-process across exceptional modal remount. This does not promise unsaved process-cold restore. Explicit discard or verified durable Save plus blocking census can release the in-memory lease; saved data must cold reopen under the same identity. No schema, Session, Canonical authority or sync entitlement is added. Device and Owner UX acceptance remain separate.

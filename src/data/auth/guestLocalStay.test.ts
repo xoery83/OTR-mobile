@@ -90,6 +90,8 @@ function fixture() {
     createGuestLocalWorkspaceOpener({
       readPrincipal: async () => state.principal,
       open: connect,
+      async assertNoGuestExternalFiles() {},
+      submissionReader: () => ({ async inventory() { return []; }, async read() { return null; } }),
       recoveryFiles: () => ({
         async listAttempts() {
           return [];
@@ -149,6 +151,13 @@ it("Guest P3 reuses Stay/Core/Queue and preserves the same Item through disk reo
     census.blockers.some((b) => JSON.stringify(b).includes("UNSUPPORTED_CORE_FAMILY")),
   ).toBe(true);
   await confirmGuestStaySaved(trip.tripId, saved.itemId);
+  const expanded = await workspace.readCensus({
+    sourceGuestLocalId: workspace.scope.localId,
+    generation: workspace.scope.generation,
+    files: { status: "COMPLETE", entries: [] },
+    liveDrafts: { status: "COMPLETE", entries: [] },
+  }, "INERT_CAPTURE", undefined, true);
+  expect(expanded).toMatchObject({ readyForServerPreflight: true, totals: { p1Items: 1 } });
   expect(workspace.syncAllowed).toBe(false);
   f.close();
   const reopened = await f.newOpener()();
@@ -278,4 +287,68 @@ it("normal Guest P1 same-address Apple confirmation shares P3 city projection an
   ).toEqual({ kind: "single", source: "stay", label: "Auckland" });
   expect(reopened.syncAllowed).toBe(false);
   expect(state.principal).toEqual(ownerBefore);
+});
+
+it("saves all six itinerary families offline and freezes their original identities for adoption", async () => {
+  const fixtureWorkspace = fixture();
+  const workspace = await fixtureWorkspace.newOpener()();
+  const trip = tripInput();
+  await workspace.trips.createTrip(trip);
+  const plan = await workspace.plan.createDraft(trip.tripId);
+  const planSaved = await workspace.plan.save(plan, {
+    ...plan.fields, title: "Guest plan", startDate: "2026-11-08",
+  });
+  const flight = await workspace.flight.createDraft(trip.tripId);
+  expect(flight.persistence).toBe("FORMAL_MANUAL");
+  const flightSaved = await workspace.flight.save(flight, {
+    flightNumberLiteral: "NZ5069", departureDate: "2026-11-08",
+  }, () => true);
+  const stay = await workspace.stay.createDraft(trip.tripId);
+  const staySaved = await workspace.stay.save(stay, {
+    ...stay.fields, title: "Guest stay", startDate: "2026-11-08", endDate: "2026-11-09",
+  });
+  const rental = await workspace.rental.createDraft(trip.tripId);
+  const rentalSaved = await workspace.rental.save(rental, {
+    ...rental.fields, title: "Guest rental", startDate: "2026-11-09", endDate: "2026-11-10",
+    startTime: "09:00", endTime: "17:00", pickupLocation: "Airport", returnLocation: "City",
+  });
+  const transport = await workspace.transport.createDraft(trip.tripId);
+  const transportSaved = await workspace.transport.save(transport, {
+    ...transport.fields, title: "Guest train", transportType: "TRAIN",
+    departureDate: "2026-11-10", departureLocation: "Station",
+  });
+  const activity = await workspace.activity.createDraft(trip.tripId);
+  const activitySaved = await workspace.activity.save(activity, {
+    ...activity.fields, title: "Guest museum", startDate: "2026-11-10", startTime: "09:00",
+    endDate: "2026-11-10", endTime: "11:00", location: "Museum",
+  });
+  expect(workspace.syncAllowed).toBe(false);
+  fixtureWorkspace.close();
+
+  const reopened = await fixtureWorkspace.newOpener()();
+  const snapshot = (await reopened.days.trip(trip.tripId)).localManual;
+  expect(new Map(snapshot?.items.map((item) => [item.family, item.itemId]))).toEqual(new Map([
+    ["P1", planSaved.itemId], ["P2", flightSaved.itemId], ["P3", staySaved.itemId],
+    ["P4", rentalSaved.itemId], ["P5", transportSaved.itemId], ["P6", activitySaved.itemId],
+  ]));
+  const inventory = await reopened.readCensus({
+    sourceGuestLocalId: reopened.scope.localId,
+    generation: reopened.scope.generation,
+    files: { status: "COMPLETE", entries: [] },
+    liveDrafts: { status: "COMPLETE", entries: [] },
+  }, "INERT_CAPTURE", undefined, true);
+  expect(inventory).toMatchObject({ readyForServerPreflight: true, totals: { p1Items: 6 } });
+  const vault = await reopened.freezeForInventory();
+  try {
+    const attempt = await vault.prepareInertCapture({ adoptionId: randomUUID(), targetAccountId: randomUUID() }, []);
+    expect(attempt.preflight.resources.items).toBe(6);
+    const projection = JSON.parse(attempt.preparation.source.canonicalText);
+    expect(projection.coverage).toBe("SERVER_TRIP_PERSON_MANUAL_P1_P6");
+    const commands = projection.trips[0].coreIntents.map(({ command }: { command: { operationId: string; target: { id: string }} }) => command);
+    for (const { itemId } of [planSaved, flightSaved, staySaved, rentalSaved, transportSaved, activitySaved])
+      expect(commands.some(({ target }: { target: { id: string } }) => target.id === itemId)).toBe(true);
+    expect(new Set(commands.map(({ operationId }: { operationId: string }) => operationId)).size).toBe(commands.length);
+  } finally {
+    await vault.release();
+  }
 });

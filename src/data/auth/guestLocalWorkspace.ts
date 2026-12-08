@@ -79,6 +79,11 @@ import { createGuestTripCurrencyRepository } from "../repositories/guestTripCurr
 import { createTripPhotoRepository } from "../repositories/tripPhotoRepository";
 import { createTripPersonalCoverRepository } from "../repositories/tripPersonalCoverRepository";
 import { createManualStayRepository } from "../repositories/manualStayRepository";
+import { createManualRentalRepository } from "../repositories/manualRentalRepository";
+import { createManualTransportRepository } from "../repositories/manualTransportRepository";
+import { createManualActivityRepository } from "../repositories/manualActivityRepository";
+import { createLocalManualFlightRepository } from "../repositories/localManualFlightRepository";
+import { createUuid } from "@/domain/localId";
 import { createManualPlanRepository } from "../repositories/manualPlanRepository";
 import { createTripLocalManualReader } from "../repositories/tripLocalManualReadRepository";
 import { createTripDayFeedReader } from "../repositories/tripDayFeedRepository";
@@ -903,6 +908,15 @@ export function createGuestLocalWorkspaceOpener(deps: {
       personalCover: createTripPersonalCoverRepository(database, repositoryOwner),
       plan: createManualPlanRepository(database, repositoryOwner, core),
       stay: createManualStayRepository(database, repositoryOwner, core),
+      rental: createManualRentalRepository(database, repositoryOwner, core),
+      transport: createManualTransportRepository(database, repositoryOwner, core),
+      activity: createManualActivityRepository(database, repositoryOwner, core),
+      flight: createLocalManualFlightRepository(core, repositoryOwner, createUuid, {
+        database,
+        scope: (accountId) => accountId === localId
+          ? { accountId, newTripsFrom: new Date(0).toISOString(), journeyEnabled: false, allowLegacyGuestParent: true }
+          : null,
+      }),
       days: createTripDayFeedReader({
         account: localOwner,
         localManual,

@@ -19,6 +19,7 @@ import { coreHashValue } from "@/domain/trip/tripCoreV2Read";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { applyCoreCommand, coreCanManage } from "@/domain/trip/tripCoreV2Mutation";
 import { projectCoreItem } from "@/domain/trip/tripCoreV2Views";
+import { tripCreateWireRequestSchema } from "@/domain/trip/tripCreateWireContract";
 import { structuredTripCreateRequestSchema } from "@/domain/trip/tripStructuredDestinationContract";
 import {
   withAccountApplyGate,
@@ -56,6 +57,7 @@ export type FormalManualFlightScope = {
   newTripsFrom: string;
   journeyEnabled?: boolean;
   acceptedCloudTrip?: boolean;
+  allowLegacyGuestParent?: boolean;
 };
 export type FormalManualFlightOptions = {
   database: CoreDatabase;
@@ -108,7 +110,7 @@ export function createFormalManualFlightPersistence(
       throw Error("MANUAL_FLIGHT_FORMAL_CLOSED");
     return enabled;
   }
-  async function requireLocalCreate(ctx: AccountRequestContext, newTripsFrom: string) {
+  async function requireLocalCreate(ctx: AccountRequestContext, enabled: FormalManualFlightScope) {
     const row = await database.getFirstAsync<{
       id: string;
       created_at: string;
@@ -127,7 +129,7 @@ export function createFormalManualFlightPersistence(
     );
     const request =
       row &&
-      structuredTripCreateRequestSchema.safeParse({
+      (enabled.allowLegacyGuestParent ? tripCreateWireRequestSchema : structuredTripCreateRequestSchema).safeParse({
         ...JSON.parse(row.payload_json),
         operationId: row.create_operation_id,
       });
@@ -139,7 +141,7 @@ export function createFormalManualFlightPersistence(
       row.entity_id !== ctx.tripId ||
       row.idempotency_key !== row.create_operation_id ||
       !Number.isFinite(Date.parse(row.created_at)) ||
-      Date.parse(row.created_at) < Date.parse(newTripsFrom)
+      Date.parse(row.created_at) < Date.parse(enabled.newTripsFrom)
     )
       throw Error("MANUAL_FLIGHT_FORMAL_CLOSED");
     await assertAccountRequestContext(ctx, account);
@@ -157,7 +159,7 @@ export function createFormalManualFlightPersistence(
       throw Error("MANUAL_FLIGHT_EDIT_UNAVAILABLE");
     // The accepted collection is the parent on every synced device.
     if (!accepted || (!journey && !enabled.acceptedCloudTrip))
-      await requireLocalCreate(ctx, enabled.newTripsFrom);
+      await requireLocalCreate(ctx, enabled);
     const value = await readLocalManualSnapshotWithinTransaction(
       database,
       account,

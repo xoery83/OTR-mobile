@@ -230,10 +230,10 @@ vi.mock("@/data/auth/localTripAccess", async () => ({
   kickLocalTripSync: vi.fn(async () => {}),
 }));
 
-it("Guest local slice exposes only the approved P1/P3 writers and preserves normal Account chooser capabilities", () => {
+it("Guest offers the same manual itinerary families and keeps Stay Source Scan out of local entry", () => {
   props.localOnly = true;
   expect(render()).toContain("formEntry.localOnlyHint");
-  expect(state.buttons.find((button) => button.accessibilityLabel === "formEntry.activity").disabled).toBe(true);
+  expect(state.buttons.find((button) => button.accessibilityLabel === "formEntry.activity").disabled).toBe(false);
   const plan = state.buttons.find(
     (button) => button.accessibilityLabel === "formEntry.plan",
   );

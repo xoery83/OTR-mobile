@@ -40,9 +40,8 @@ export type ManualItineraryProps = {
   onSaved(itemId: string): void;
 };
 
-export function isManualItineraryFamily(id: string, localOnly = false): id is ManualItineraryFamily {
-  return manualItineraryTypes.some(type => type.id === id && type.enabled) &&
-    (!localOnly || id === "P1" || id === "P3");
+export function isManualItineraryFamily(id: string): id is ManualItineraryFamily {
+  return manualItineraryTypes.some(type => type.id === id && type.enabled);
 }
 
 export function ManualItineraryContent({
@@ -133,6 +132,7 @@ export function ManualItineraryContent({
     family === "P2" ? (
       <ManualFlightEditor
         {...props}
+        localOnly={localOnly}
         journeyMode={localOnly ? undefined : "CREATE"}
       />
     ) : family === "P1" ? (
@@ -143,9 +143,9 @@ export function ManualItineraryContent({
         sourceScan={localOnly ? undefined : createP3SourceScanPort()}
       />
     ) : family === "P4" ? (
-      <P4RentalEditor {...props} />
+      <P4RentalEditor {...props} localOnly={localOnly} />
     ) : family === "P5" ? (
-      <P5TransportEditor {...props} />
+      <P5TransportEditor {...props} localOnly={localOnly} />
     ) : family === "P6" ? (
       <P6ActivityEditor {...props} />
     ) : null;
@@ -155,7 +155,7 @@ export function ManualItineraryContent({
       localOnly={localOnly}
       onClose={onClose}
       onChoose={id => {
-        if (generation === getAccountGeneration() && isManualItineraryFamily(id, localOnly))
+        if (generation === getAccountGeneration() && isManualItineraryFamily(id))
           setFamily(id);
       }}
     />
@@ -207,7 +207,7 @@ export function ManualItineraryChoices({
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const choice = (type: (typeof manualItineraryTypes)[number], compact: boolean) => {
-    const enabled = type.enabled && (!localOnly || type.id === "P1" || type.id === "P3");
+    const enabled = type.enabled;
     const hint =
       "reasonKey" in type
         ? t(type.reasonKey)
