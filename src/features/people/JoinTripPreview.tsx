@@ -116,7 +116,7 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
   card: { borderRadius: visual.radius.card, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.separator, backgroundColor: colors.surface },
   cover: { width: "100%", aspectRatio: 16 / 9, overflow: "hidden" },
-  coverImage: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%" },
+  coverImage: { width: "100%", height: "100%" },
   details: { padding: visual.space.card, gap: visual.space.row },
   tripTitle: { ...visual.type.section, color: colors.textPrimary },
   row: { flexDirection: "row", alignItems: "center", gap: visual.space.heading },
