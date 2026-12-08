@@ -8,6 +8,10 @@ const { PGlite } = await import(pathToFileURL(modulePath).href);
 const sql = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const apply = sql("forward.sql");
 const rollback = sql("rollback.sql");
+const capabilitiesForward = sql("capabilities-forward.sql");
+const capabilitiesRollback = sql("capabilities-rollback.sql");
+const capabilityDefinition = capabilitiesRollback.match(/\$definition\$(CREATE OR REPLACE FUNCTION[\s\S]+?)\$definition\$;/);
+assert.ok(capabilityDefinition);
 const definitions = [...rollback.matchAll(/\$definition\$(CREATE OR REPLACE FUNCTION[\s\S]+?)\$definition\$;/g)];
 assert.equal(definitions.length, 2);
 const db = new PGlite();
@@ -19,6 +23,10 @@ try {
   await db.exec("ROLLBACK");
   await db.exec(rollback);
   await db.exec(apply);
+  await db.exec(capabilityDefinition[1]);
+  await db.exec(capabilitiesForward);
+  await db.exec(capabilitiesRollback);
+  await db.exec(capabilitiesForward);
   const mockSchema = `
     CREATE FUNCTION otr_auth_guest_composite.principal_allowed() RETURNS boolean LANGUAGE sql AS 'SELECT true';
     CREATE FUNCTION otr_auth_guest_composite.account_allowed(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT true';
@@ -27,6 +35,10 @@ try {
     CREATE TABLE otr_auth_guest_composite.sealed_stages(adoption_id uuid, plan_text text, actor_account_id uuid);
     CREATE TABLE otr_auth_guest_composite.grants(adoption_id uuid, expires_at timestamptz, grant_payload jsonb);
     CREATE TABLE public.trip_core_command_receipts(operation_id uuid, trip_id uuid, actor_account_id uuid, outcome text, body jsonb, canonical_intent_text text);
+    CREATE FUNCTION otr_auth_guest_composite.has_scope() RETURNS boolean LANGUAGE sql AS
+       'SELECT EXISTS (SELECT FROM otr_auth_guest_composite.transaction_scopes s WHERE s.backend_pid=pg_backend_pid() AND s.transaction_id=pg_current_xact_id_if_assigned())';
+    CREATE FUNCTION public.trip_sustained_dev_scope_allowed(uuid,uuid,uuid,text) RETURNS boolean LANGUAGE sql AS
+       'SELECT otr_auth_guest_composite.scope_allowed($1,$2,$3,$4)';
     INSERT INTO otr_auth_guest_composite.policy VALUES(true,true,'fixture');
   `;
   await db.exec(mockSchema);
@@ -46,6 +58,13 @@ try {
       const canonicalText = JSON.stringify({coverage, trips:[{create:{tripId:trip},coreIntents}]});
       const plan = {preparation:{ canonicalText: JSON.stringify({source:{canonicalText}}) }};
       await db.query("INSERT INTO otr_auth_guest_composite.sealed_stages VALUES($1,$2,$3)", [adoption,JSON.stringify(plan),actor]);
+      await db.query("SELECT set_config('otr.core.operation',$1,true)",[op]);
+      const {rows:[capabilities]}=await db.query(
+        "SELECT * FROM public.trip_sustained_core_capabilities($1,$2)",[actor,trip]);
+      assert.deepEqual(capabilities.enabled_families,coverage==="SERVER_TRIP_PERSON_MANUAL_P1_P6"
+        ? ["P1","P2","P3","P4","P5","P6"] : ["P1"]);
+      if (coverage==="SERVER_TRIP_PERSON_MANUAL_P1_P6")
+        assert.deepEqual(capabilities.enabled_admission_modes,["MANUAL"]);
       await db.query(`SELECT set_config('otr.core.operation',$1,true),set_config('otr.core.target_item',$2,true),
        set_config('otr.core.admission','MANUAL',true),set_config('otr.core.family',$3,true),set_config('otr.core.command',$4,true)`, [op,target,family,command]);
       const {rows:[row]} = await db.query("SELECT otr_auth_guest_composite.scope_allowed($1,$2,NULL,$3) AS allowed", [actor,trip,kind]);
