@@ -27,7 +27,7 @@ export function TripInvitationsNotice({ enabled = true, tripId }: { enabled?: bo
     >
       <AppIcon name="envelope" size={18} color={colors.accent} />
       <UiText style={styles.title}>{label}</UiText>
-      {count ? <UiText>{count}</UiText> : null}
+      {count ? <UiText style={styles.status}>{t("people.directedInvite.pendingCountShort", { count })}</UiText> : null}
       <AppIcon name="chevron.right" size={14} color={colors.textSecondary} />
     </Pressable>
   );
@@ -39,4 +39,5 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
     backgroundColor: colors.surface, borderRadius: visual.radius.card,
   },
   title: { flex: 1, color: colors.textPrimary, ...visual.type.row },
+  status: { flexShrink: 1, color: colors.textSecondary, ...visual.type.meta },
 });

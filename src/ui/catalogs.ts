@@ -1,6 +1,8 @@
 export const en = {
-  "people.directedInvite.tripInvitations": "Trip invitations",
-  "people.directedInvite.pendingCount": "Trip invitations · {count} pending",
+  "people.directedInvite.tripInvitations": "Received trip invitations",
+  "people.directedInvite.pendingCount": "Received trip invitations · {count} awaiting acceptance",
+  "people.directedInvite.pendingCountShort": "{count} awaiting acceptance",
+  "people.directedInvite.pendingUntil": "Awaiting acceptance · Expires {date}",
   "people.directedInvite.incomingEmpty": "No invitations yet.",
   "people.directedInvite.all": "View all invitations",
   "people.pendingClaim.openLink": "Open invitation link",
@@ -4195,8 +4197,10 @@ export const en = {
 export type MessageKey = keyof typeof en;
 export type UiLocale = "en" | "zh-Hans";
 export const zhHans: Record<MessageKey, string> = {
-  "people.directedInvite.tripInvitations": "行程邀请",
-  "people.directedInvite.pendingCount": "行程邀请 · {count} 条待处理",
+  "people.directedInvite.tripInvitations": "收到的旅行邀请",
+  "people.directedInvite.pendingCount": "收到的旅行邀请 · {count} 条待接受",
+  "people.directedInvite.pendingCountShort": "{count} 条待接受",
+  "people.directedInvite.pendingUntil": "待接受 · {date}到期",
   "people.directedInvite.incomingEmpty": "暂无邀请。",
   "people.directedInvite.all": "查看所有邀请",
   "people.pendingClaim.openLink": "打开邀请链接",
