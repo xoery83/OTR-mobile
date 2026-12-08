@@ -230,8 +230,8 @@ credential custody. Keep the password, TLS root, verifier and Backend Resend
 Sending access key in the protected mount. Scope the sending key to
 `auth.xoery.art` in the existing Resend team. Contact Email, invitations and
 notifications share this Backend sending credential and the Resend transport.
-Reuse the existing adapter's provider transport for new mail workflows while
-preserving their own templates, authorization and idempotency. Supabase Auth's
+Use `createResendEmailTransport` from `backend/src/resendEmailTransport.ts` for new mail
+workflows and preserve their own templates, authorization and idempotency. Supabase Auth's
 SMTP and the QA inbox retain their existing credential custody. Confirm Apple
 Private Relay sender eligibility before the delivery fixture.
 
