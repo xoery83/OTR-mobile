@@ -84,6 +84,15 @@ requests, Ready status, reviews, CI checks and merges. Follow the
 Keep existing SSH identities and remotes. Follow existing review, CI, branch
 protection and release rules.
 
+### CI delivery closure
+
+Native V3 and every development agent own CI follow-through for their pushes
+and PRs. Track the expected Actions checks for the exact remote head after each
+push or PR creation. Keep ownership through a terminal result and the required
+reviews. Diagnose failures, fix or recover them within existing authority, and
+verify the corrected head before merging. Escalate only when Owner action or
+authorization is required. Follow the [CI procedure](docs/ENVIRONMENT_AUDIT.md#ci-delivery-closure).
+
 ## Mission Control Shared DEV delivery
 
 Use the [incremental DEV Runbook](docs/ops/DEV_BACKEND_RUNBOOK.md#routine-incremental-shared-dev-releases).

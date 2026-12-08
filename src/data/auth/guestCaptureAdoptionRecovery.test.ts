@@ -294,12 +294,15 @@ it("does not recreate missing target rows after CAPTURE_RESTORED was already ack
   await s.unchangedSource();
 });
 
-it("fails closed on corrupted source bytes, cancelled history and unsupported retained recovery", async () => {
+it("fails closed on corrupted source bytes and preserves cancelled history", async () => {
   const s = await sample(), o = await s.connect({ corruptSource: true }); await o.owner.prepare(s.data.preparation);
   await expect(o.owner.resume()).rejects.toThrow("ORIGINAL_CHANGED"); expect(o.writes).toBe(0);
   writeFileSync(s.checkpointFile("cancelled"), "original-cancellation-do-not-delete");
   await expect(o.owner.resume()).rejects.toThrow("CANCELLATION_RECONCILIATION_REQUIRED");
   expect(o.writes).toBe(0); await s.unchangedSource();
+});
+
+it("refuses unsupported retained recovery before touching the checkpoint or target", async () => {
   const other = await sample(), opened = await other.connect();
   const changed = structuredClone(other.f.manifest); (changed.retainedRecovery as unknown[]).push({ unqualified: "pending draft" });
   const manifestText = canonicalGuestCapture(changed);
