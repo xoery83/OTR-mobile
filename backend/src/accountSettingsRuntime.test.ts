@@ -78,6 +78,38 @@ describe("Account Settings host runtime", () => {
     expect(mocks.closeFile).toHaveBeenCalledOnce();
   });
 
+  it("opens Contact Email for any authenticated Account without extending the private Profile window", async () => {
+    const fixture = JSON.parse(await mocks.readFile());
+    mocks.readFile.mockResolvedValue(JSON.stringify({ ...fixture, contactEmailAccess: "beta" }));
+    const runtime = await loadDevAccountSettingsRuntime(env);
+    if (!runtime?.privateAccountProfilePort || !runtime.accountContactEmailPort)
+      throw new Error("Expected both ports");
+
+    const secondActor = { id: "702a3777-be72-4e47-bad6-2afcfb8ada5d" } as AuthenticatedAccount;
+    const signal = new AbortController().signal;
+    await runtime.accountContactEmailPort.read(secondActor);
+    await expect(runtime.privateAccountProfilePort.read({ ...scopedProfile, accountId: secondActor.id }, signal))
+      .rejects.toMatchObject({ status: 403 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(runtime.privateAccountProfilePort.read(scopedProfile, signal)).rejects.toMatchObject({ status: 503 });
+    await runtime.accountContactEmailPort.read(secondActor);
+    expect(mocks.contactRead).toHaveBeenCalledTimes(2);
+
+    await runtime.close();
+    await expect(runtime.accountContactEmailPort.read(secondActor)).rejects.toMatchObject({ status: 503 });
+    expect(mocks.closeConnection).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a protected Contact Email-only Beta mount without a deadline", async () => {
+    const { contactEmail } = JSON.parse(await mocks.readFile());
+    mocks.readFile.mockResolvedValue(JSON.stringify({ contactEmail, contactEmailAccess: "beta" }));
+    const runtime = await loadDevAccountSettingsRuntime(env);
+    expect(runtime?.privateAccountProfilePort).toBeUndefined();
+    await runtime?.accountContactEmailPort?.read(contactActor);
+    expect(mocks.contactRead).toHaveBeenCalledWith(contactActor);
+    await runtime?.close();
+  });
+
   it("checks exact Account scope before dispatch and retires the connection at expiry", async () => {
     const runtime = await loadDevAccountSettingsRuntime(env);
     if (!runtime?.privateAccountProfilePort || !runtime.accountContactEmailPort)
