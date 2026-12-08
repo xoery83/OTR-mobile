@@ -49,8 +49,8 @@ function props() {
       accountId: context.accountId,
       tripId: context.tripId,
       recipients: [
-        { accountId: randomUUID(), displayName: "同名" },
-        { accountId: randomUUID(), displayName: "同名" },
+        { accountId: randomUUID(), displayName: "Alex" },
+        { accountId: randomUUID(), displayName: "Jamie" },
       ],
     },
     selectedAccountId: null as string | null,
@@ -65,6 +65,7 @@ function props() {
         "pending",
         "unavailable",
         "empty",
+        "unidentifiable",
       ].map((k) => [k, `catalog.${k}`]),
     ) as DirectedInviteCopy,
     onSelect: vi.fn(),
@@ -181,7 +182,7 @@ it("an uncertain original shows only its explicit selected recipient", () => {
   expect(rows[0].key).toBe(original.accountId);
 });
 
-it("opens the ordinary trip link only from the authorized empty-recipient state", () => {
+it("opens the ordinary trip link whenever the recipient picker is ready", () => {
   const p = props();
   const onShareTripLink = vi.fn();
   const empty = {
@@ -193,9 +194,38 @@ it("opens the ordinary trip link only from the authorized empty-recipient state"
   expect(onShareTripLink).toHaveBeenCalledOnce();
   expect(p.onSend).not.toHaveBeenCalled();
   expect(action({ ...empty, state: "UNAVAILABLE" })).toBeUndefined();
-  expect(action({ ...p, onShareTripLink }).props.label).toBe(p.copy.send);
+  const actions = nodes(DirectedInviteRecipientsContent({ ...p, onShareTripLink })).filter(n => n.type === "Button");
+  expect(actions.map(n => n.props.label)).toEqual([p.copy.send, "Copy or share invitation link"]);
+  actions[1].props.onPress();
+  expect(onShareTripLink).toHaveBeenCalledTimes(2);
   const stale = action(empty);
   scope.generation++;
   stale.props.onPress();
+  expect(onShareTripLink).toHaveBeenCalledTimes(2);
+});
+
+it("offers the ordinary link without guessing among blank or indistinguishable names", () => {
+  const p = props(), onShareTripLink = vi.fn();
+  const recipients = [
+    { accountId: randomUUID(), displayName: null },
+    { accountId: randomUUID(), displayName: "   " },
+    { accountId: randomUUID(), displayName: "Alex Chen" },
+    { accountId: randomUUID(), displayName: "ＡＬＥＸ  CHEN" },
+  ];
+  const render = () => nodes(DirectedInviteRecipientsContent({
+    ...p, onShareTripLink, selectedAccountId: recipients[0].accountId,
+    recipients: { ...p.recipients, recipients },
+  }));
+  const ambiguous = render();
+  expect(ambiguous.some(n => n.type === "Chip" || n.props.label === p.copy.send)).toBe(false);
+  expect(ambiguous.some(n => n.props.children === p.copy.unidentifiable)).toBe(true);
+  ambiguous.find(n => n.type === "Button").props.onPress();
   expect(onShareTripLink).toHaveBeenCalledOnce();
+  expect(p.onSelect).not.toHaveBeenCalled();
+  expect(p.onSend).not.toHaveBeenCalled();
+
+  recipients.push({ accountId: randomUUID(), displayName: "Jamie" });
+  const mixed = render();
+  expect(mixed.filter(n => n.type === "Chip").map(n => n.props.label)).toEqual(["Jamie"]);
+  expect(mixed.find(n => n.props.label === p.copy.send).props.disabled).toBe(true);
 });
