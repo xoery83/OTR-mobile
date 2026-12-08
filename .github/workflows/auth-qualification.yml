@@ -13,6 +13,10 @@ on:
       - "backend/src/accountSettingsRuntime*.ts"
       - "backend/src/resendEmailTransport.ts"
       - "backend/src/accountProfileBootstrap*.ts"
+      - "backend/src/guestAdoption*.ts"
+      - "backend/src/tripCoreV2PgStorage*.ts"
+      - "backend/src/tripCoreV2SourcePgAuthority*.ts"
+      - "src/domain/trip/tripCoreV2.ts"
       - "mcp/package*.json"
       - "package.json"
       - "package-lock.json"
@@ -121,6 +125,10 @@ jobs:
             src/features/people/PendingClaimSubmissionScreen.test.ts \
             backend/src/tripDiscovery.test.ts backend/src/tripDirectedInviteReadWiring.test.ts
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/dev -p run_native_simulator_qa_test.py
+      - name: Guest adoption Core receipt qualification
+        run: |
+          npm test -- backend/src/guestAdoptionCompositeExecute.test.ts \
+            backend/src/tripCoreV2PgStorage.test.ts backend/src/tripCoreV2SourcePgAuthority.test.ts
       # The recovery fixture manages child processes and can contend with the full Auth suite.
       - name: Guest Capture adoption recovery
         run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts
