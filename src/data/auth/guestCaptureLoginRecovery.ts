@@ -11,6 +11,7 @@ import { createGuestCaptureAdoptionRecovery } from "./guestCaptureAdoptionRecove
 import { createGuestAdoptionTransport } from "./guestAdoptionTransport";
 import { preparePublishedGuestCaptureSession } from "./guestAdoptionRestore";
 import { createGuestDatasetCensus } from "./guestDatasetCensus";
+import { guestTripP1ProjectionV2Schema } from "./guestTripP1ProjectionV2";
 import { withGuestCaptureSourceForPublicationRecovery } from "./guestLocalWorkspace";
 import {
   canonicalGuestCapture, guestCaptureBindingSchema, readGuestCapturePreparation,
@@ -42,6 +43,7 @@ export function createPublishedGuestCaptureLogin(deps: {
       if (prepared.preparation.drafts.length && !deps.bindEditorDrafts)
         throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
       const manifest = guestCaptureHandoffSchema.parse(prepared.manifest);
+      const { coverage } = guestTripP1ProjectionV2Schema.parse(prepared.projection);
       const transport = deps.transport(source.scope, binding, { signal });
       const reads = transport.targetReads;
       async function assertSource() {
@@ -78,7 +80,7 @@ export function createPublishedGuestCaptureLogin(deps: {
           status: "COMPLETE",
           entries: prepared.preparation.drafts.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })),
         },
-      }, "INERT_CAPTURE", composerSha);
+      }, "INERT_CAPTURE", composerSha, coverage === "SERVER_TRIP_PERSON_MANUAL_P1_P6");
       if (!original.readyForServerPreflight ||
           original.inventorySha256 !== prepared.preparation.inventorySha256 ||
           original.sqliteVersion !== manifest.sourceSqliteVersion ||

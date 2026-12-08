@@ -3433,7 +3433,11 @@ it("keeps a composer-only workspace intact before a grant can be sent", async ()
   expect(hasGuestPublicationHold(f.guestId)).toBe(false);
 });
 
-it.each([false, true])("runs original v2 login against Guest and target SQLite with composer proof %s", async (withComposer) => {
+it.each([
+  { withComposer: false, withStay: false },
+  { withComposer: true, withStay: false },
+  { withComposer: true, withStay: true },
+])("rechecks the sealed Guest census before v2 login ($withComposer composer, $withStay stay)", async ({ withComposer, withStay }) => {
   await useRegisteredGuestSchema(83);
   const f = fixture();
   const { createPublishedGuestCaptureLogin } = await import("./guestCaptureLoginRecovery");
@@ -3481,6 +3485,12 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
   await guest.profile.saveDraft({ accountId: f.guestId, generation: guest.scope.generation }, profile);
   const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
   await guest.trips.createTrip(trip);
+  if (withStay) {
+    const stay = await guest.stay.createDraft(trip.tripId);
+    await guest.stay.save(stay, {
+      ...stay.fields, title: "Saved guest stay", startDate: "2026-11-08", endDate: "2026-11-09",
+    });
+  }
   const original = await captureFixture(f);
   const p1 = await guest.plan.createDraft(trip.tripId);
   const live = createGuestP1DraftInventory(async () => {});
@@ -3510,6 +3520,7 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
   const planSha256 = "c".repeat(64);
   const { resources: _resources, ...request } = handoff.preflight;
   const source = guestTripP1ProjectionV2Schema.parse(JSON.parse(handoff.preparation.source.canonicalText));
+  expect(source.coverage).toBe(withStay ? "SERVER_TRIP_PERSON_MANUAL_P1_P6" : "SERVER_TRIP_PERSON_P1_ONLY");
   const owner = randomUUID();
   const time = "2026-11-29T00:00:00Z";
   const body = {
@@ -3557,7 +3568,10 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
     });
   const prepareLogin = createPublishedGuestCaptureLogin({
     withSource: workspace.withCaptureSourceForPublicationRecovery,
-    async openTarget() { return target; },
+    async openTarget() {
+      if (withStay) throw Error("VERIFIED_TYPED_CENSUS_REACHED_TARGET");
+      return target;
+    },
     targetFiles: submissionReader,
     bindEditorDrafts, restoreComposer,
     transport: () => ({
@@ -3587,6 +3601,13 @@ it.each([false, true])("runs original v2 login against Guest and target SQLite w
       expect(status).not.toHaveBeenCalled();
       expect(restoreComposer).not.toHaveBeenCalled();
       composerSha256 = "a".repeat(64);
+    }
+    if (withStay) {
+      await expect(prepareLogin(binding)).rejects.toThrow("VERIFIED_TYPED_CENSUS_REACHED_TARGET");
+      expect(status).not.toHaveBeenCalled();
+      expect(forbidden).not.toHaveBeenCalled();
+      expect(readFileSync(f.databasePath)).toEqual(originalDatabase);
+      return;
     }
     status.mockResolvedValueOnce({ ...request, status: "IN_PROGRESS", nextAction: "QUERY_SERVER_STATUS" } as unknown as typeof published);
     await expect(prepareLogin(binding)).rejects.toThrow("PUBLICATION_OUTCOME_UNKNOWN");
