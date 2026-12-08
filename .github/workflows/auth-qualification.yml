@@ -18,6 +18,7 @@ on:
       - "scripts/supabase/check-sqlstates*.mjs"
       - "supabase/dev-forward/ledger-review-conflicts/**"
       - "supabase/dev-forward/business-conflict-codes/**"
+      - "supabase/dev-forward/guest-adoption-gateway/**"
       - "backend/src/authQaCloseControl*.ts"
       - "backend/src/externalIntegrationPersistence*.ts"
       - "backend/src/mcpOperationApproval*.ts"
@@ -96,6 +97,15 @@ jobs:
           npm install --prefix "$sqlstate_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
           node supabase/dev-forward/business-conflict-codes/isolated-check.mjs \
             "$sqlstate_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: Guest Adoption gateway capacity
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- supabase/dev-forward/guest-adoption-gateway; then
+            exit 0
+          fi
+          guest_fixture_deps="$RUNNER_TEMP/otr-guest-adoption-gateway-pglite"
+          npm install --prefix "$guest_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          node supabase/dev-forward/guest-adoption-gateway/isolated-check.mjs \
+            "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
