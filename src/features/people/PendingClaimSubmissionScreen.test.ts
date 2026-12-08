@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { JoinTripAccountCard, JoinTripPreview } from "./JoinTripPreview";
 import { PendingClaimSubmissionScreen } from "./PendingClaimSubmissionScreen";
 const run = vi.hoisted(() => ({
   generation: 3,
@@ -15,7 +16,8 @@ vi.mock("react", () => ({
   useRef: (value: unknown) => (run.refs[run.cursor++] ??= { current: value }),
   useLayoutEffect: (f: () => () => void) => run.cleanup.push(f()),
 }));
-vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View", StyleSheet: { create: (value: unknown) => value } }));
+vi.mock("react-native", () => ({ ScrollView: "ScrollView", View: "View", Image: "Image", StyleSheet: { create: (value: unknown) => value } }));
+vi.mock("@/features/trip-cover/tripCoverSources", () => ({ tripCoverSources: { city: 1, coast: 2, mountain: 3 } }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
 vi.mock("./PersonRow", () => ({ PersonAvatar: "PersonAvatar" }));
 vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({}), useThemedStyles: () => ({}) }));
@@ -159,8 +161,11 @@ it("renders only the qualified directed invitation summary and requires explicit
   }));
   const content = screen.find(node => typeof node.type === "function");
   const tree = nodes(content.type(content.props));
+  tree.push(...tree.filter(node => node.type === JoinTripPreview || node.type === JoinTripAccountCard)
+    .flatMap(node => nodes(node.type(node.props))));
   expect(tree.some(node => node.props.children === "people.directedAccountJoin.from Leon")).toBe(true);
   expect(tree.some(node => node.props.children === "Nelson")).toBe(true);
+  expect(tree.some(node => node.type === "Image" && [1, 2, 3].includes(node.props.source))).toBe(true);
   expect(tree.some(node => node.props.children === "Alex Account")).toBe(true);
   expect(tree.some(node => node.props.children === "people.directedAccountJoin.joiningAs 授权成员")).toBe(true);
   expect(tree.some(node => node.props.label === "people.pendingClaim.submit")).toBe(false);
