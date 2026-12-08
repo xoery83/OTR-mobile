@@ -4,7 +4,7 @@ import { getAccountGeneration } from "./accountGeneration";
 import {
   linkSupabaseDevAppleIdentity,
   linkSupabaseDevProviderIdentity,
-  readSupabaseDevLoginMethods,
+  readSupabaseDevLoginMethodDetails,
   SupabaseDevAuthError,
 } from "./devSupabaseAuth";
 import { captureAccountScope, assertAccountRequestContext, withAccountApplyGate } from "./accountRequestContext";
@@ -21,9 +21,9 @@ export async function readCurrentLoginMethods(signal: AbortSignal) {
     const { token } = await sessionAccessToken({ expectedUserId: scope.accountId });
     await assertAccountRequestContext(scope, requireAdoptedUserId);
     if (signal.aborted) throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
-    return { token, methods: await readSupabaseDevLoginMethods(token, scope.accountId, { signal }) };
+    return { token, details: await readSupabaseDevLoginMethodDetails(token, scope.accountId, { signal }) };
   };
-  const { token, methods } = await read().catch(async (error: unknown) => {
+  const { token, details } = await read().catch(async (error: unknown) => {
     if (!(error instanceof SupabaseDevAuthError) || error.kind !== "network" || signal.aborted)
       throw error;
     await assertAccountRequestContext(scope, requireAdoptedUserId);
@@ -35,7 +35,7 @@ export async function readCurrentLoginMethods(signal: AbortSignal) {
   if (signal.aborted || current?.accessToken !== token || current.identity?.userId !== scope.accountId)
     throw new Error("ACCOUNT_IDENTITY_READ_CHANGED");
   const signInMethod = current.signInMethod;
-  return { methods, currentMethod: signInMethod ?? null };
+  return { ...details, currentMethod: signInMethod ?? null };
 }
 
 export async function linkAppleToCurrentAccount(signal: AbortSignal) {
