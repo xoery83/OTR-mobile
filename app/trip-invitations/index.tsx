@@ -2,6 +2,7 @@ import { readTripInvitations, refreshTripInvitations } from "@/data/operations/t
 import { useEffect, useRef, useState } from "react";
 import { router, Stack, useLocalSearchParams, useNavigation } from "expo-router";
 import { StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/AppIcon";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { captureAccountScope, assertAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
@@ -10,12 +11,16 @@ import { hasOpenDirectedAccountAcceptance, type IncomingInvitationReference } fr
 import { useTripInvitations } from "@/features/people/useTripInvitations";
 import { UiText } from "@/ui/controls";
 import { UiFormRow } from "@/ui/forms";
-import { t } from "@/ui/locale";
+import { formatUiDate, t } from "@/ui/locale";
+import { useUiTheme } from "@/ui/theme";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
 
+type InvitationRow = { reference: IncomingInvitationReference; tripName: string; personName: string; expiresAt: string };
+
 export default function IncomingInvitationsRoute() {
   useUiLocale();
+  const colors = useUiTheme();
   const navigation = useNavigation();
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const view = useTripInvitations();
@@ -25,7 +30,7 @@ export default function IncomingInvitationsRoute() {
   const [details, setDetails] = useState<{
     source: typeof view;
     failed: boolean;
-    items: readonly { reference: IncomingInvitationReference; tripName: string; personName: string }[];
+    items: readonly InvitationRow[];
   } | null>(null);
   useEffect(() => {
     if (view?.phase !== "ready" || !view.pending.length) return;
@@ -34,7 +39,7 @@ export default function IncomingInvitationsRoute() {
       const scope = await captureAccountScope(requireAdoptedUserId);
       if (scope.generation !== view.generation) return;
       const { reader } = await readNativeDirectedInvitePorts();
-      const items: { reference: IncomingInvitationReference; tripName: string; personName: string }[] = [];
+      const items: InvitationRow[] = [];
       let failed = false;
       for (const reference of view.pending) {
         if (tripId && reference.tripId !== tripId) continue;
@@ -44,8 +49,8 @@ export default function IncomingInvitationsRoute() {
           return null;
         });
         if (result?.invitation.status === "PENDING" && result.invitation.tripId === reference.tripId) {
-          const { tripName, personName } = result.invitation;
-          items.push({ reference, tripName, personName });
+          const { tripName, personName, expiresAt } = result.invitation;
+          items.push({ reference, tripName, personName, expiresAt });
         }
       }
       if (live) setDetails({ source: view, items, failed });
@@ -109,11 +114,20 @@ export default function IncomingInvitationsRoute() {
               }}
             />
           ) : null}
-          {items.map(({ reference, tripName, personName }) => (
+          {items.map(({ reference, tripName, personName, expiresAt }) => (
             <UiFormRow
               key={reference.inviteId}
+              variant="action"
+              compact
               label={tripName}
-              value={personName}
+              value={[
+                t("people.directedAccountJoin.joiningAs", { name: personName }),
+                t("people.directedInvite.pendingUntil", {
+                  date: formatUiDate(new Date(expiresAt), { dateStyle: "medium", timeStyle: "short" }),
+                }),
+              ].join("\n")}
+              leading={<AppIcon name="envelope" size={20} color={colors.accent} />}
+              trailing={<AppIcon name="chevron.right" size={14} color={colors.textSecondary} />}
               disabled={selection !== null}
               onPress={() => { void open(reference).catch(() => undefined); }}
             />
@@ -135,5 +149,8 @@ export default function IncomingInvitationsRoute() {
   );
 }
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: visual.space.page, paddingBottom: visual.space.page, gap: visual.space.card },
+  body: {
+    width: "100%", maxWidth: 520, alignSelf: "center", gap: visual.space.card,
+    paddingHorizontal: visual.space.page, paddingTop: visual.space.card, paddingBottom: visual.space.page,
+  },
 });

@@ -33,7 +33,10 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiText: "Text" }));
-vi.mock("@/ui/locale", () => ({ t: (key: string) => key, formatUiDate: () => "7 Dec 2026" }));
+vi.mock("@/ui/locale", () => ({
+  t: (key: string, params?: { count?: number }) => params?.count == null ? key : `${key}:${params.count}`,
+  formatUiDate: () => "7 Dec 2026",
+}));
 vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}), useUiTheme: () => ({}) }));
 vi.mock("@/data/auth/accountGeneration", () => ({ getAccountGeneration: () => run.generation, subscribeAccountGeneration: () => () => {} }));
 vi.mock("@/data/auth/accountRequestContext", () => ({
@@ -65,7 +68,10 @@ it("shows no My Trips notice for an empty list and routes a positive count to th
   expect(TripInvitationsNotice({})).toBeNull();
   run.incoming = [{ tripId: randomUUID(), inviteId: randomUUID() }];
   const node = nodes(TripInvitationsNotice({})).find((item) => item.type === "Pressable");
-  expect(nodes(node).some((item) => item.props.children === 1)).toBe(true);
+  expect(node.props.accessibilityLabel).toBe("people.directedInvite.pendingCount:1");
+  expect(nodes(node).filter((item) => item.type === "Text").map((item) => item.props.children)).toEqual([
+    "people.directedInvite.tripInvitations", "people.directedInvite.pendingCountShort:1",
+  ]);
   node.props.onPress();
   expect(run.push).toHaveBeenLastCalledWith({ pathname: "/trip-invitations", params: {} });
   run.incoming = [];
