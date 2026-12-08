@@ -177,7 +177,11 @@ keyboard handling needed by a specific native interaction.
 Reuse established form labels, values, placeholders, helper text, validation,
 picker/navigation rows, disabled state and destructive sections. Do not change
 commit/cancel behavior while migrating styles. Errors must be readable and
-actionable; loading and empty states need localized copy. Financial, finding,
+actionable; loading and empty states need localized copy. Use the existing empty
+state when no actionable results are available. Keep internal matching, data
+quality, provider codes and diagnostic details out of user-facing copy. Surface
+failures in plain language only when they affect the user's next action, with
+the relevant recovery action. Financial, finding,
 warning, pending and confirmed states retain their business meaning and display
 text/icons alongside semantic colors.
 

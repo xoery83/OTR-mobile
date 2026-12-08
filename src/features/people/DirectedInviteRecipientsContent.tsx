@@ -24,8 +24,7 @@ export type DirectedInviteCopy = Readonly<
     | "unknown"
     | "pending"
     | "unavailable"
-    | "empty"
-    | "unidentifiable",
+    | "empty",
     string
   >
 >;
@@ -96,9 +95,9 @@ export function DirectedInviteRecipientsContent({
           ? copy.busy
           : state === "UNAVAILABLE"
             ? copy.unavailable
-            : recipients.recipients.length === 0
+            : choices.length === 0
               ? copy.empty
-              : choices.length < recipients.recipients.length ? copy.unidentifiable : null;
+              : null;
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"

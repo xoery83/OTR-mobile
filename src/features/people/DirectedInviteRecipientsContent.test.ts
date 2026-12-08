@@ -65,7 +65,6 @@ function props() {
         "pending",
         "unavailable",
         "empty",
-        "unidentifiable",
       ].map((k) => [k, `catalog.${k}`]),
     ) as DirectedInviteCopy,
     onSelect: vi.fn(),
@@ -218,7 +217,7 @@ it("offers the ordinary link without guessing among blank or indistinguishable n
   }));
   const ambiguous = render();
   expect(ambiguous.some(n => n.type === "Chip" || n.props.label === p.copy.send)).toBe(false);
-  expect(ambiguous.some(n => n.props.children === p.copy.unidentifiable)).toBe(true);
+  expect(ambiguous.some(n => n.props.children === p.copy.empty)).toBe(true);
   ambiguous.find(n => n.type === "Button").props.onPress();
   expect(onShareTripLink).toHaveBeenCalledOnce();
   expect(p.onSelect).not.toHaveBeenCalled();
@@ -228,4 +227,5 @@ it("offers the ordinary link without guessing among blank or indistinguishable n
   const mixed = render();
   expect(mixed.filter(n => n.type === "Chip").map(n => n.props.label)).toEqual(["Jamie"]);
   expect(mixed.find(n => n.props.label === p.copy.send).props.disabled).toBe(true);
+  expect(mixed.some(n => n.props.children === p.copy.empty)).toBe(false);
 });

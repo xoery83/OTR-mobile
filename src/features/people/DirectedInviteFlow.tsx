@@ -79,7 +79,6 @@ export function DirectedInviteFlow(params: { tripId?: string; personId?: string;
             pending: t("people.directedInvite.pending"),
             unavailable: t("people.directedInvite.unavailable"),
             empty: t("people.directedInvite.empty"),
-            unidentifiable: t("people.directedInvite.unidentifiable"),
             loading: t("people.directedInvite.loading"),
             reload: t("people.directedInvite.reload"),
           }}

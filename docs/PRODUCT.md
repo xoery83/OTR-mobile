@@ -42,6 +42,15 @@ People and Members show the accepted membership. Updates shows a joined result.
 Historic directed invitations, unbound Person-directed invitations and ordinary
 Trip links and QR continue through the existing Claim review contract.
 
+A linked member can view and edit their own name for that Trip. The
+organizer-assigned Trip name remains visible until the member changes it.
+For active members already joined to the same Trip, use the Account Profile
+display name by default when the Trip name is blank. Use the Trip role or
+generic traveller label when both are absent. This display-name fallback is
+limited to the joined roster. Pending invitations, public previews, applicant
+views and directory discovery retain their existing visibility. Contact
+details, legal names and other private Profile fields remain Account-private.
+
 ## Stable Trip invitation links
 
 The Trip invitation link is a stable way to request organizer approval. An

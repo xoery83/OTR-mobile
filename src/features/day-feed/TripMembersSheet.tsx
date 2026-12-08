@@ -194,7 +194,7 @@ export function TripMembersRoster({ members, onSelect, canSelect, invitationStat
     <View style={styles.content}>
       <UiText style={styles.meta}>{allObserved ? t("people.rosterCount", { people, connected: formatUiNumber(connected) }) : people}</UiText>
       {[...roster.people].sort((left, right) => Number(right.isCurrentActor) - Number(left.isCurrentActor)).map(person => {
-        const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) || person.displayName.trim();
+        const displayName = person.displayName.trim() || (person.isCurrentActor ? roster.selfDisplayName?.trim() ?? "" : "");
         const item = { ...person, displayName, invitation: invitationStatus?.(person.personId) };
         return <PersonRow key={person.personId} person={item}
           onActions={onSelect && canSelect?.(item) ? () => {

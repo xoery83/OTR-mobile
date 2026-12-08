@@ -193,7 +193,6 @@ it("A screen forwards explicit Account selection and one Send to its Auth model"
       "pending",
       "unavailable",
       "empty",
-      "unidentifiable",
       "loading",
       "reload",
     ].map((k) => [k, `catalog.${k}`]),
