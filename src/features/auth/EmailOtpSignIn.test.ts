@@ -160,13 +160,20 @@ it("enables verification only for the approved eight-digit OTP", async () => {
 
 it("hosts the email submit with the unified Sheet and creates a full-screen challenge only after sending", async () => {
   const hosted = { ...props, hosted: true };
+  const longEmail = "qa-long-test-address-for-narrow-iphone@example.invalid";
   const before = render(hosted);
   expect(before.some(node => node.type === "SheetPanel")).toBe(true);
   expect(before.some(node => node.props.accessibilityLabel === "auth.sendCode")).toBe(false);
   const email = before.find(node => node.props.accessibilityLabel === "account.email")!;
+  expect(email.props).toMatchObject({
+    multiline: true,
+    scrollEnabled: false,
+    lineBreakModeIOS: "char",
+    submitBehavior: "submit",
+  });
   email.props.onFocus();
   expect(render(hosted).find(node => node.props.accessibilityLabel === "auth.sendCode")?.props.disabled).toBe(true);
-  email.props.onChangeText("qa@example.invalid");
+  email.props.onChangeText(longEmail);
   const field = render(hosted).find(node => node.props.accessibilityLabel === "account.email")!;
   field.props.onSubmitEditing();
   field.props.onSubmitEditing();
@@ -176,9 +183,9 @@ it("hosts the email submit with the unified Sheet and creates a full-screen chal
   const fullScreen = children(sheet.props.overlay);
   expect(fullScreen[0].props.presentationStyle).toBe("fullScreen");
   const page = fullScreen.find(node => node.type === "EmailVerification")!;
-  expect(page.props.email).toBe("qa@example.invalid");
+  expect(page.props.email).toBe(longEmail);
   page.props.onChangeEmail();
-  expect(render(hosted).find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe("qa@example.invalid");
+  expect(render(hosted).find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe(longEmail);
 });
 
 it("refuses the late sent challenge after the hosted Sheet starts closing", async () => {
