@@ -13,6 +13,8 @@ const retained = reference.extend({ accountId: coreUuid, version: z.literal(1) }
 export type IncomingInvitationReference = z.infer<typeof reference>;
 
 // Auth return carries only an invitation reference. The server still qualifies the signed-in Account.
+export const generalInvitationAccountReturn = "/trip-invitations/link?pending=account";
+
 export function directedInvitationAccountReturn(input: IncomingInvitationReference) {
   const { tripId, inviteId } = reference.parse(input);
   return `/trip-invitations/request?tripId=${tripId}&inviteId=${inviteId}` as const;

@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
-  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined,
+  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -52,7 +52,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo },
-  useLocalSearchParams: () => ({ returnTo: state.returnTo }), useNavigation: () => ({ isFocused: () => true }),
+  useLocalSearchParams: () => ({ returnTo: state.returnTo, mode: state.mode }), useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect(effect: () => void | (() => void)) {
     const i = state.focusCursor++;
     const prior = state.focusDeps[i];
@@ -91,10 +91,10 @@ vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section", UiTe
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
-const render = () => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary: true })); };
+const render = (authBoundary = true) => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary })); };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-const loadFocused = async () => {
-  render();
+const loadFocused = async (authBoundary = true) => {
+  render(authBoundary);
   state.scheduled.splice(0).forEach((run) => run());
   await tick();
 };
@@ -107,6 +107,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.generation = 4;
   state.returnTo = undefined;
+  state.mode = undefined;
   state.listAccounts.mockResolvedValue([]);
   state.callbacks = [];
   state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
@@ -220,4 +221,31 @@ it("runs one current-scope recovery read after Session activation advances gener
   await loadFocused();
   expect(state.readPending).toHaveBeenCalledTimes(2);
   expect(render().find((node) => node.type === "GuestAdoptionPanel")?.props.generation).toBe(5);
+});
+
+it.each([
+  ["/trip-invitations/link?pending=account", "invite-sign-in", true],
+  ["/trip-invitations/link?pending=account", undefined, false],
+  ["/trip-invitations/link?requestId=private", "invite-sign-in", false],
+])("opens unified sign-in from the approved invitation CTA only (%s, %s)", async (returnTo, mode, opens) => {
+  state.returnTo = returnTo;
+  state.mode = mode;
+  state.stageSignIn.mockReturnValue("test-invocation");
+  state.readPending.mockResolvedValue(null);
+  await loadFocused(false);
+  await loadFocused(false);
+  if (!opens) {
+    expect(state.push).not.toHaveBeenCalled();
+    return;
+  }
+  expect(state.push).toHaveBeenCalledExactlyOnceWith({
+    pathname: "/account-sign-in", params: { invocation: "test-invocation" },
+  });
+  expect(state.stageSignIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ historyContext: "ordinary" }));
+  const [{ authenticate }] = state.stageSignIn.mock.calls[0];
+  state.activateSession.mockImplementationOnce(async () => { state.generation++; });
+  const result = await authenticate({ identity: { userId: "test-account" } }, 4, new AbortController().signal);
+  result.apply();
+  await tick();
+  expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith(returnTo);
 });

@@ -35,7 +35,7 @@ import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
 import { readPendingGuestAdoption } from "@/data/auth/pendingGuestAdoption";
 import type { LocalSession } from "@/domain/auth/localSession";
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
-import { isDirectedInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
+import { generalInvitationAccountReturn, isDirectedInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 
 import { UiButton, UiSection, UiText } from "@/ui/controls";
@@ -68,9 +68,9 @@ export function AccountManagementScreen({ authBoundary = false }) {
   const params = useLocalSearchParams<{ mode?: string; returnTo?: string }>();
   const devSelector = __DEV__ && params.mode === "dev";
   const returnTo = safeReturnPath(params.returnTo);
-  const returnsToDirectedInvitation = isDirectedInvitationAccountReturn(returnTo);
-  const manageMethods = !authBoundary && !devSelector && !returnsToDirectedInvitation;
-  const invitationSignIn = returnsToDirectedInvitation && params.mode === "invite-sign-in";
+  const returnsToInvitation = returnTo === generalInvitationAccountReturn || isDirectedInvitationAccountReturn(returnTo);
+  const manageMethods = !authBoundary && !devSelector && !returnsToInvitation;
+  const invitationSignIn = returnsToInvitation && params.mode === "invite-sign-in";
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
@@ -163,7 +163,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
   }, [showLogin, devSelector]);
 
   const finishAccountSwitch = () => {
-    if (returnsToDirectedInvitation || returnTo === "/trip-invitations/link?pending=account")
+    if (returnsToInvitation)
       router.dismissTo(returnTo);
     else router.replace(returnTo);
   };
@@ -278,15 +278,14 @@ export function AccountManagementScreen({ authBoundary = false }) {
       // activateSession holds one account transition lease.
       generation: generation + 1,
       finish: () => {
-        if (returnsToDirectedInvitation) router.dismissTo(returnTo);
+        if (returnsToInvitation) router.dismissTo(returnTo);
         else if (router.canGoBack()) router.back();
         else router.replace(returnTo);
       },
     };
   }
 
-  const historyContext = authBoundary || returnsToDirectedInvitation ||
-    returnTo === "/trip-invitations/link?pending=account" ? "ordinary" : "add-account";
+  const historyContext = authBoundary || returnsToInvitation ? "ordinary" : "add-account";
 
   function openHostedSignIn() {
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
@@ -439,7 +438,7 @@ export function AccountManagementScreen({ authBoundary = false }) {
             }}
             onFinished={() => {
               setActivatingAdoption(null);
-              if (returnsToDirectedInvitation) router.dismissTo(returnTo);
+              if (returnsToInvitation) router.dismissTo(returnTo);
               else if (router.canGoBack()) router.back();
               else router.replace(returnTo);
             }}
@@ -652,7 +651,7 @@ function safeReturnPath(value?: string) {
     value === "/trip" ||
     value === "/capture" ||
     value === "/settings" ||
-    value === "/trip-invitations/link?pending=account" ||
+    value === generalInvitationAccountReturn ||
     (value && isDirectedInvitationAccountReturn(value))
     ? value
     : "/";

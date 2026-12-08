@@ -14,6 +14,7 @@ import {
 } from "@/data/auth/authRepository";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
+import { generalInvitationAccountReturn } from "@/data/repositories/incomingInvitationSelection";
 import { readLocalAccountDisplayName } from "@/data/repositories/defaultAccountProfileRepository";
 import { isDevTripInvitationEnvironment, readDevTripInvitationUrl } from "@/domain/trip/tripInvitationLink";
 import { UiTextInput } from "@/ui/forms";
@@ -122,7 +123,7 @@ export default function OpenTripInvitationRoute() {
   async function open() {
     if (!entry || opening.current || !isCurrent()) return;
     if (!current?.account) {
-      router.push({ pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" } });
+      router.push({ pathname: "/account", params: { returnTo: generalInvitationAccountReturn, mode: "invite-sign-in" } });
       return;
     }
     opening.current = true;
@@ -191,7 +192,7 @@ export default function OpenTripInvitationRoute() {
                 onPress={() => { void open(); }} />
               {current.account && entry.requiresAccountConfirmation ? (
                 <UiButton label={t("people.joinTrip.changeAccount")} variant="text" onPress={() => {
-                  if (isCurrent()) router.push({ pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" } });
+                  if (isCurrent()) router.push({ pathname: "/account", params: { returnTo: generalInvitationAccountReturn } });
                 }} />
               ) : null}
               <UiButton label={t("people.joinTrip.notNow")} variant="text" onPress={requestClose} />
@@ -218,7 +219,7 @@ export default function OpenTripInvitationRoute() {
             <>
               <UiText>{t("people.pendingClaim.originalAccount")}</UiText>
               <UiButton label={t("navigation.account")} onPress={() => router.push({
-                pathname: "/account", params: { returnTo: "/trip-invitations/link?pending=account" },
+                pathname: "/account", params: { returnTo: generalInvitationAccountReturn },
               })} />
             </>
           ) : (
