@@ -65,7 +65,7 @@ export default function OpenTripInvitationRoute() {
   useFocusEffect(useCallback(() => {
     const signal = new AbortController();
     const current = () => !signal.signal.aborted && visibleScope.current === scope && scope.generation === getAccountGeneration();
-    setView(null);
+    // The rendered scope already hides old previews when the invitation or account changes.
     void (async () => {
       const { generalClaimIntake } = await readNativeDirectedInvitePorts();
       const pending = scope.invalid ? null : await generalClaimIntake.continuationReference();
