@@ -11,6 +11,7 @@ import {
 } from "../../src/domain/trip/tripCoreInstructionParent";
 import { randomUUID } from "node:crypto";
 import {
+  coreAuthoredAppleSelectionSchema,
   coreUuid,
   coreTableSchemas,
   coreKindTables,
@@ -1141,17 +1142,22 @@ function createCorePgStorageOnLease(
             return false;
           const privateProof = (value: unknown): boolean => {
             if (!value || typeof value !== "object") return false;
-            return Object.entries(value).some(
-              ([key, child]) =>
-                (["evidence_ref", "source_representation_id"].includes(key) &&
-                  child !== null) ||
+            return Object.entries(value).some(([key, child]) => {
+              if (
+                key === "spatial_provenance_refs" &&
+                coreAuthoredAppleSelectionSchema.safeParse(child).success
+              )
+                return false;
+              return (
+                (["evidence_ref", "source_representation_id"].includes(key) && child !== null) ||
                 (!key.includes(".") &&
                   key.endsWith("provenance_refs") &&
                   child !== null &&
                   typeof child === "object" &&
                   Object.keys(child).length > 0) ||
-                privateProof(child),
-            );
+                privateProof(child)
+              );
+            });
           };
           if (
             (receipt.audit.evidenceRefs.length || privateProof(receipt.audit)) &&

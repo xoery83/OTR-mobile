@@ -19,6 +19,26 @@ export const coreText = (n: number) =>
           v,
         ),
     );
+const appleSelectionFields = {
+  provider: z.literal("apple"),
+  input_revision: z.string().regex(/^[1-9]\d*$/),
+  provider_place_id: coreText(512).optional(),
+  provider_country_code: coreText(512).optional(),
+};
+export const coreAuthoredAppleSelectionSchema = z.union([
+  z.strictObject({
+    ...appleSelectionFields,
+    source: z.literal("APPLE_USER_SELECTED_DRAFT"),
+    acceptance: z.literal("UNACCEPTED_PROVIDER_DRAFT"),
+  }),
+  z.strictObject({
+    ...appleSelectionFields,
+    source: z.literal("MANUAL_USER_REVIEWED_APPLE_SELECTION_V1"),
+    acceptance: z.literal("USER_CONFIRMED_SAVE"),
+    reviewed_at: z.iso.datetime(),
+  }),
+]);
+
 const date = z.string().refine((v) => {
   try {
     return validateCalendarDate(v) === v;

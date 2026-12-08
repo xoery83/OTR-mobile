@@ -24,7 +24,7 @@ import { universalP1Identity } from "./universalP1Source";
 import { readSourcePdfCoreProof } from "./sourcePdfCoreProof";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { coreText, coreUuid } from "../../src/domain/trip/tripCoreV2";
+import { coreAuthoredAppleSelectionSchema, coreUuid } from "../../src/domain/trip/tripCoreV2";
 import { canonicalCoreJson, type Json } from "../../src/domain/trip/tripCoreV2Json";
 import { coreHashValue } from "../../src/domain/trip/tripCoreV2Read";
 import {
@@ -768,26 +768,6 @@ async function putPlan(
       throw new Error("OPERATION_REUSE_MISMATCH");
   }
 }
-const appleSelectionFields = {
-  provider: z.literal("apple"),
-  input_revision: z.string().regex(/^[1-9]\d*$/),
-  provider_place_id: coreText(512).optional(),
-  provider_country_code: coreText(512).optional(),
-};
-const authoredAppleSelection = z.union([
-  z.strictObject({
-    ...appleSelectionFields,
-    source: z.literal("APPLE_USER_SELECTED_DRAFT"),
-    acceptance: z.literal("UNACCEPTED_PROVIDER_DRAFT"),
-  }),
-  z.strictObject({
-    ...appleSelectionFields,
-    source: z.literal("MANUAL_USER_REVIEWED_APPLE_SELECTION_V1"),
-    acceptance: z.literal("USER_CONFIRMED_SAVE"),
-    reviewed_at: z.iso.datetime(),
-  }),
-]);
-
 export function createCoreSourcePgAuthority(
   connection: CorePgConnection,
   hash: ImportHash,
@@ -1906,7 +1886,7 @@ export function createCoreSourcePgAuthority(
           if (key === "source_representation_id" && value !== null) unsupported = true;
           else if (key === "evidence_ref" && value !== null) strings(value);
           // Authored Apple place metadata is readable through the Item, without Source custody.
-          else if (key === "spatial_provenance_refs" && authoredAppleSelection.safeParse(value).success) continue;
+          else if (key === "spatial_provenance_refs" && coreAuthoredAppleSelectionSchema.safeParse(value).success) continue;
           else if (
             !key.includes(".") &&
             key.endsWith("provenance_refs") &&
