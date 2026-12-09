@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
-  listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
+  alert: vi.fn(), removeLocalAccount: vi.fn(), listAccounts: vi.fn(), switchAccount: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -47,7 +47,7 @@ vi.mock("react", async (original) => ({
   },
 }));
 vi.mock("react-native", () => ({
-  ActivityIndicator: "ActivityIndicator", KeyboardAvoidingView: "KeyboardAvoidingView",
+  Alert: { alert: state.alert }, ActivityIndicator: "ActivityIndicator", KeyboardAvoidingView: "KeyboardAvoidingView",
   ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
 }));
 vi.mock("expo-router", () => ({
@@ -71,7 +71,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
   getAccountGeneration: () => state.generation, subscribeAccountGeneration: () => () => {},
 }));
 vi.mock("@/features/auth/AccountLoginMethods", () => ({ AccountLoginMethods: "AccountLoginMethods" }));
-vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: state.listAccounts }));
+vi.mock("@/data/auth/authRepository", () => ({ listLocalAccounts: state.listAccounts, removeLocalAccount: state.removeLocalAccount }));
 vi.mock("@/data/auth/defaultAccountSwitchCoordinator", () => ({ createDefaultAccountSwitchCoordinator: () => ({
   activateSession: state.activateSession, switchAccount: state.switchAccount,
 }) }));
@@ -113,6 +113,27 @@ beforeEach(() => {
   state.slots = []; state.setters = []; state.focusDeps = []; state.effectDeps = []; state.cleanup = []; state.scheduled = [];
   vi.stubEnv("EXPO_PUBLIC_OTR_SYNC_TRANSPORT", "dev");
   vi.stubGlobal("__DEV__", false);
+});
+
+it("removes only the confirmed inactive account from production account management", async () => {
+  const active = { userId: "active-account", displayName: "Active", active: true };
+  const remembered = { userId: "remembered-account", displayName: "Remembered", active: false };
+  state.listAccounts.mockResolvedValue([active, remembered]);
+  state.removeLocalAccount.mockImplementationOnce(async () => {
+    state.listAccounts.mockResolvedValue([active]);
+  });
+  await loadFocused(false);
+  const row = render(false).find((node) => node.props.account?.userId === remembered.userId);
+  expect(row.props.onPress).toBeUndefined();
+  row.props.onRemove();
+  expect(state.removeLocalAccount).not.toHaveBeenCalled();
+
+  state.alert.mock.lastCall?.[2].find((button: { style: string }) => button.style === "destructive").onPress();
+  await tick();
+
+  expect(state.removeLocalAccount).toHaveBeenCalledExactlyOnceWith(remembered.userId);
+  expect(render(false).filter((node) => node.props.account).map((node) => node.props.account)).toEqual([active]);
+  expect(state.switchAccount).not.toHaveBeenCalled();
 });
 
 it.each([

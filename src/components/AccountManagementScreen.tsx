@@ -187,7 +187,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const removeAccount = (account: LocalAccount) =>
     Alert.alert(
       t("account.removeQuestion"),
-      t("account.removeBody", { name: account.displayName }),
+      t("account.removeBody", { name: accountPresentationName(account) ?? maskEmail(account.email) ?? t("account.remembered") }),
       [
         { style: "cancel", text: t("account.cancel") },
         {
@@ -461,7 +461,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
           <AccountLoginMethods key={accountGeneration} generation={accountGeneration} />
         ) : null}
 
-        {__DEV__ ? (
+        {(__DEV__ || (manageMethods && active && remembered.length > 0)) ? (
           <AccountSection
             title={devSelector ? t("account.approved") : t("account.remembered")}
           >
@@ -469,9 +469,9 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
               remembered.map((account) => (
                 <AccountRow
                   account={account}
-                  disabled={busy}
+                  disabled={busy || Boolean(adoption)}
                   key={account.userId}
-                  onPress={() => void switchAccount(account)}
+                  onPress={__DEV__ ? () => void switchAccount(account) : undefined}
                   onRemove={() => removeAccount(account)}
                 />
               ))
@@ -610,13 +610,13 @@ function AccountRow({
     <View style={styles.accountRow}>
       <Pressable
         accessibilityLabel={t("account.rowAccessibility", {
-          action: active ? t("account.activeAccount") : t("account.switchTo"),
+          action: t(active ? "account.activeAccount" : onPress ? "account.switchTo" : "account.remembered"),
           name,
           detail: detail ? `, ${detail}` : "",
         })}
-        accessibilityRole={active ? "text" : "button"}
+        accessibilityRole={onPress ? "button" : "text"}
         accessibilityState={{ disabled, selected: active }}
-        disabled={active || disabled}
+        disabled={!onPress || disabled}
         onPress={onPress}
         style={styles.accountMain}
       >
@@ -629,14 +629,16 @@ function AccountRow({
           <Text style={styles.accountName} numberOfLines={2}>{name}</Text>
           {detail ? <Text style={styles.accountDetail} numberOfLines={1}>{detail}</Text> : null}
         </View>
-        <Text style={active ? styles.activeLabel : styles.switchLabel}>
-          {active ? t("account.active") : t("account.switch")}
-        </Text>
+        {active || onPress ? (
+          <Text style={active ? styles.activeLabel : styles.switchLabel}>
+            {t(active ? "account.active" : "account.switch")}
+          </Text>
+        ) : null}
       </Pressable>
       {onRemove ? (
         <Pressable
           accessibilityLabel={t("account.removeAccessibility", {
-            name: account.displayName,
+            name,
           })}
           accessibilityRole="button"
           disabled={disabled}
