@@ -13,13 +13,17 @@ action when configured. ChatGPT owns installation and OAuth interaction. OTR
 Consent still uses the exact Account, Client, resource and session. On return,
 refresh the Auth-owned status and preserve Import draft and attachments.
 
-Test with a fresh OTR Account and a fresh ChatGPT test identity with explicit
-access to that private plugin. Start in Settings, follow the direct link and
-complete the first install and authorization without searching Plugins. Capture
-the App tap, exact plugin page, OAuth and OTR Consent, first authorized read and
-the App return. Repeat from Import with a retained draft and one attachment.
-Verify cancellation returns to the same context. Plugin visibility and
-cross-user access are subject to the actual private distribution policy.
+For final App-first acceptance, use a distinct ChatGPT test identity with no
+Trip.XO plugin installed and no existing Trip.XO connection or OAuth grant.
+Pair it with a fresh, normal Trip.XO QA Account and confirm the private
+distribution policy lets that ChatGPT identity open the plugin link from the
+App. Start in Settings. The tester installs, signs in, makes one explicit
+Trip.XO permission decision, asks a normal business question, and returns to
+the same AI Connections context for authoritative status. Record installation,
+sign-in, explicit permission decisions and manual steps separately. Plugin
+search, copied authorization URLs, named tools, and staff intervention fail
+the self-service acceptance. Verify Import from its original entry and
+preserve any existing draft and attachments on return or cancellation.
 
 ### One permission confirmation across both entry points
 

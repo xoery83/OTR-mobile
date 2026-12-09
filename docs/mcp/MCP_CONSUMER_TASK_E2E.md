@@ -111,15 +111,31 @@ Tool discovery leaves each business execution and permission status pending
 until its real Consumer case passes. Signed-in ChatGPT discovery still needs a
 captured list in the actual client.
 
-**New-user entry.** Use two fresh private test connections with explicit
-plugin access. For App-first, follow **Connect ChatGPT** from Settings,
-complete one permission review, then issue the first trip read in the chat
-without another authorization. For chat-first, issue the first trip read in a
-chat with no connection. ChatGPT must surface its Connect action. Complete the
-same single review and retry the read. Record sign-in and permission reviews
-separately. A connected control must read without showing Connect. Also test
-cancel and return from Import with an existing draft and attachment. These
-paths remain pending while the exact Auth linkage is unqualified.
+**New-user entry.** Final App-first acceptance starts in the iPad App from a
+distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
+connections, and no prior Trip.XO grant. The tester follows **Connect
+ChatGPT** from Settings, installs from the direct page, signs in, completes
+one Trip.XO permission review, asks a natural-language Trip question, and
+returns to the App for verified state. A plugin search, copied URL,
+developer prompt, or support intervention fails this test. Record each
+user action, platform sign-in, authorization decision, result and delay. For
+chat-first, use a separate unlinked control. ChatGPT must surface Connect
+from an ordinary request and require the same single review. A connected
+control must read without showing Connect. Also validate cancellation and
+return from the original Import entry with its draft context intact.
+
+**Second-account diagnostic on the existing installation.** The Owner
+opened Connect another account on iPad; DeviceHub showed Sydney's connection
+page. One normal Email OTP send reached the dedicated QA receiver. The
+original code was submitted once through the original iPad form, which
+returned to ChatGPT's App settings. The expected additional QA account was
+absent in both the first settings view and the resumed readback; the
+previous Primary remained visible. No second send, business read or grant
+approval is inferred. This result is separate from final App-first acceptance.
+The current plugin readback is personal USER scope and PRIVATE. A distinct
+tester's access to the exact App entry is still unverified; the documented
+private workspace invitation is subject to the Owner's workspace and test
+identity selection.
 
 For the first ChatGPT run, start in a new conversation with the installed
 Trip.XO plugin and ask which trips are available. Record the actual discovered
