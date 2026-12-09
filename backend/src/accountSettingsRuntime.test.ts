@@ -78,25 +78,23 @@ describe("Account Settings host runtime", () => {
     expect(mocks.closeFile).toHaveBeenCalledOnce();
   });
 
-  it("opens Contact Email for any authenticated Account without extending the private Profile window", async () => {
-    const fixture = JSON.parse(await mocks.readFile());
-    mocks.readFile.mockResolvedValue(JSON.stringify({ ...fixture, contactEmailAccess: "beta" }));
+  it("opens Profile and Contact Email to any normal Account despite an older mount's QA metadata", async () => {
     const runtime = await loadDevAccountSettingsRuntime(env);
     if (!runtime?.privateAccountProfilePort || !runtime.accountContactEmailPort)
       throw new Error("Expected both ports");
 
     const secondActor = { id: "702a3777-be72-4e47-bad6-2afcfb8ada5d" } as AuthenticatedAccount;
+    const secondProfile = { ...scopedProfile, accountId: secondActor.id };
     const signal = new AbortController().signal;
+    await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60_000);
+    await runtime.privateAccountProfilePort.read(secondProfile, signal);
     await runtime.accountContactEmailPort.read(secondActor);
-    await expect(runtime.privateAccountProfilePort.read({ ...scopedProfile, accountId: secondActor.id }, signal))
-      .rejects.toMatchObject({ status: 403 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    await expect(runtime.privateAccountProfilePort.read(scopedProfile, signal)).rejects.toMatchObject({ status: 503 });
-    await runtime.accountContactEmailPort.read(secondActor);
-    expect(mocks.contactRead).toHaveBeenCalledTimes(2);
+    expect(mocks.profileRead).toHaveBeenCalledExactlyOnceWith(secondProfile, signal);
+    expect(mocks.contactRead).toHaveBeenCalledExactlyOnceWith(secondActor);
 
     await runtime.close();
     await expect(runtime.accountContactEmailPort.read(secondActor)).rejects.toMatchObject({ status: 503 });
+    await expect(runtime.privateAccountProfilePort.read(secondProfile, signal)).rejects.toMatchObject({ status: 503 });
     expect(mocks.closeConnection).toHaveBeenCalledOnce();
   });
 
@@ -110,23 +108,13 @@ describe("Account Settings host runtime", () => {
     await runtime?.close();
   });
 
-  it("checks exact Account scope before dispatch and retires the connection at expiry", async () => {
+  it("accepts Profile-only Beta configuration without a clock or allowlist", async () => {
+    mocks.readFile.mockResolvedValue(JSON.stringify({ privateProfile: true }));
     const runtime = await loadDevAccountSettingsRuntime(env);
-    if (!runtime?.privateAccountProfilePort || !runtime.accountContactEmailPort)
-      throw new Error("Expected both ports");
+    expect(runtime?.accountContactEmailPort).toBeUndefined();
     const signal = new AbortController().signal;
-    await runtime.privateAccountProfilePort.read(scopedProfile, signal);
-    await runtime.accountContactEmailPort.read(contactActor);
-    await expect(runtime.privateAccountProfilePort.read({ ...scopedProfile, accountId: "other" }, signal))
-      .rejects.toMatchObject({ status: 403 });
-    await expect(runtime.accountContactEmailPort.read({ ...contactActor, id: "other" }))
-      .rejects.toMatchObject({ status: 403 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    await expect(runtime.accountContactEmailPort.read(contactActor)).rejects.toMatchObject({ status: 503 });
-    await expect(runtime.privateAccountProfilePort.read(scopedProfile, signal)).rejects.toMatchObject({ status: 503 });
-    expect(mocks.profileRead).toHaveBeenCalledOnce();
-    expect(mocks.contactRead).toHaveBeenCalledOnce();
-    await runtime.close();
-    expect(mocks.closeConnection).toHaveBeenCalledOnce();
+    await runtime?.privateAccountProfilePort?.read(scopedProfile, signal);
+    expect(mocks.profileRead).toHaveBeenCalledExactlyOnceWith(scopedProfile, signal);
+    await runtime?.close();
   });
 });

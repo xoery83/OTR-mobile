@@ -18,8 +18,7 @@ type Editor = Awaited<ReturnType<typeof getDefaultAccountPrivateProfileEditor>>;
 
 export function AccountPrivateProfilePage({
   onSaved,
-  syncAccountId,
-}: { onSaved(): void; syncAccountId?: string }) {
+}: { onSaved(): void }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
   const generation = useSyncExternalStore(
@@ -39,7 +38,7 @@ export function AccountPrivateProfilePage({
     lane.current = current;
     const valid = () =>
       current.active && lane.current === current && getAccountGeneration() === generation;
-    void getDefaultAccountPrivateProfileEditor(syncAccountId)
+    void getDefaultAccountPrivateProfileEditor()
       .then((editor) => {
         if (!valid()) return;
         if (editor.scope.generation !== generation)
@@ -52,7 +51,7 @@ export function AccountPrivateProfilePage({
     return () => {
       current.active = false;
     };
-  }, [generation, retry, syncAccountId]);
+  }, [generation, retry]);
 
   const closeLane = () => {
     const current = lane.current;

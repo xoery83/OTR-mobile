@@ -12,6 +12,7 @@ import { createAccountContactEmailPgConnection } from "./tripCoreV2PgConnection"
 const devUrl = "https://tuqigdxrvrerfewsxqgm.supabase.co";
 const path = "/run/otr/account-settings-runtime.json";
 const configSchema = z.strictObject({
+  // Accept previous protected mounts during rollout. These fields do not gate Beta access.
   expiresAt: z.iso.datetime({ offset: true }).optional(),
   contactEmailAccess: z.literal("beta").optional(),
   accountIds: z.array(z.uuid()).min(1).max(64).optional(),
@@ -23,12 +24,8 @@ const configSchema = z.strictObject({
     from: z.string().trim().min(1).max(254),
     verifierKeyHex: z.string().regex(/^[a-fA-F0-9]{64}$/),
   }).optional(),
-}).refine((config) => {
-  if (config.contactEmailAccess === "beta" && !config.contactEmail) return false;
-  if (config.privateProfile || config.contactEmailAccess !== "beta")
-    return !!config.expiresAt && (config.privateProfile || !!config.contactEmail);
-  return true;
-});
+}).refine((config) => (config.privateProfile || !!config.contactEmail) &&
+  (config.contactEmailAccess !== "beta" || !!config.contactEmail));
 
 export async function loadDevAccountSettingsRuntime(env: Record<string, string | undefined>) {
   if (env.OTR_DEV_BACKEND_NETWORK_MODE !== "host" || env.OTR_DEV_SUPABASE_URL !== devUrl)
@@ -57,18 +54,9 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
     await file.close();
   }
 
-  const betaContactEmail = config.contactEmailAccess === "beta";
-  const expiresAt = config.expiresAt ? Date.parse(config.expiresAt) : 0;
-  const lifetime = expiresAt - Date.now();
-  if (lifetime > 86_400_000 || (!betaContactEmail && lifetime <= 0))
-    throw Error("ACCOUNT_SETTINGS_RUNTIME_UNAVAILABLE");
-  const allowedAccounts = config.accountIds && new Set(config.accountIds);
   let closed = false;
-  const checkScope = (accountId: string, beta = false) => {
-    if (closed || (!beta && Date.now() >= expiresAt))
-      throw new PrivateAccountProfileError(503, "ACCOUNT_SETTINGS_CLOSED");
-    if (!beta && allowedAccounts && !allowedAccounts.has(accountId))
-      throw new PrivateAccountProfileError(403, "ACCOUNT_SETTINGS_FORBIDDEN");
+  const checkOpen = () => {
+    if (closed) throw new PrivateAccountProfileError(503, "ACCOUNT_SETTINGS_CLOSED");
   };
 
   const profile = config.privateProfile
@@ -97,27 +85,21 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
   async function close() {
     if (closed) return;
     closed = true;
-    clearTimeout(timer);
     await connection?.close();
   }
-  const timer = betaContactEmail ? undefined : setTimeout(() => {
-    void close().catch(() => console.info("ACCOUNT_SETTINGS_RUNTIME_CLOSE_FAILED"));
-  }, lifetime);
-  timer?.unref();
-
   return {
     ...(profile && {
       privateAccountProfilePort: {
         async read(...args: Parameters<typeof profile.read>) {
-          checkScope(args[0].accountId);
+          checkOpen();
           return profile.read(...args);
         },
         async save(...args: Parameters<typeof profile.save>) {
-          checkScope(args[0].accountId);
+          checkOpen();
           return profile.save(...args);
         },
         async receipt(...args: Parameters<typeof profile.receipt>) {
-          checkScope(args[0].accountId);
+          checkOpen();
           return profile.receipt(...args);
         },
       },
@@ -125,15 +107,15 @@ export async function loadDevAccountSettingsRuntime(env: Record<string, string |
     ...(contact && {
       accountContactEmailPort: {
         async read(...args: Parameters<typeof contact.read>) {
-          checkScope(args[0].id, betaContactEmail);
+          checkOpen();
           return contact.read(...args);
         },
         async execute(...args: Parameters<typeof contact.execute>) {
-          checkScope(args[0].id, betaContactEmail);
+          checkOpen();
           return contact.execute(...args);
         },
         async recover(...args: Parameters<typeof contact.recover>) {
-          checkScope(args[0].id, betaContactEmail);
+          checkOpen();
           return contact.recover(...args);
         },
       },
