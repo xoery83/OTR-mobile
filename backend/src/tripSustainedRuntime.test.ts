@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { coreClosedCapabilities } from "../../src/domain/trip/tripCoreV2Commands";
+import { tripMemberProfileDisplayNamesBoundary } from "./tripPeopleRead";
 import { createSustainedDevTripPorts } from "./tripSustainedRuntime";
 function fixture() {
   const create = vi.fn().mockResolvedValue({}),
@@ -89,6 +90,30 @@ it("retains all capability context through the deployed sustained adapter and fe
   await expect(
     runtime.coreConnection.read!.capabilities!(actor, trip, operation),
   ).rejects.toThrow("CLOSED");
+});
+
+it("serves profile display names through the sustained roster endpoint", async () => {
+  const { ports } = fixture();
+  const actor = randomUUID(), trip = randomUUID(), personId = randomUUID();
+  const request = new Request(`https://dev.example/v2/trips/${trip}/people/display-names`);
+  const memberProfileDisplayNames = vi.fn().mockResolvedValue([
+    { personId, displayName: "Organizer display" },
+  ]);
+  const runtime = createSustainedDevTripPorts({
+    ...ports,
+    core: { ...ports.core, read: { ...ports.core.read, memberProfileDisplayNames } },
+  }, true)!;
+  const read = runtime.coreConnection.read!.memberProfileDisplayNames;
+  const response = await tripMemberProfileDisplayNamesBoundary(request, actor, read);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    tripId: trip, people: [{ personId, displayName: "Organizer display" }],
+  });
+  expect(memberProfileDisplayNames).toHaveBeenCalledExactlyOnceWith(actor, trip);
+
+  runtime.close();
+  expect((await tripMemberProfileDisplayNamesBoundary(request, actor, read)).status).toBe(503);
+  expect(memberProfileDisplayNames).toHaveBeenCalledOnce();
 });
 
 it("does not expose an absent parent reader and fences an injected parent reader across closure", async () => {
