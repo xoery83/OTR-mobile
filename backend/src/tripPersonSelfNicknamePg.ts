@@ -41,7 +41,6 @@ function classify(error: unknown): never {
 export function createTripPersonSelfNicknamePgPort(
   connection: CorePgConnection,
   assertOpen: () => void = () => {},
-  beta = false,
 ) {
   const checkOpen = () => {
     try {
@@ -63,7 +62,6 @@ export function createTripPersonSelfNicknamePgPort(
             [context.accountId, context.tripId],
           );
           checkOpen();
-          if (beta) await lease.query("SELECT set_config('otr.core.self_nickname_mode','BETA',true)");
           const result = await lease.query(
             "SELECT public.trip_person_self_nickname($1::uuid,$2::uuid,$3::uuid,$4::text,$5::jsonb) AS result",
             [

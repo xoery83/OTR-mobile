@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { get } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -66,7 +67,14 @@ vi.mock("./captureCustodyRuntime", () => ({
   },
 }));
 vi.mock("./tripCreateRuntime", () => ({
-  loadDevTripCreateRuntime: async () => undefined,
+  loadDevTripCreateRuntime: async () => ({
+    close: async () => {},
+    selfTripNicknamePort: {
+      read: async () => { throw Error("TEST_FORBIDS_UNAUTHENTICATED_NICKNAME_READ"); },
+      execute: async () => { throw Error("TEST_FORBIDS_UNAUTHENTICATED_NICKNAME_EXECUTE"); },
+      recover: async () => { throw Error("TEST_FORBIDS_UNAUTHENTICATED_NICKNAME_RECOVERY"); },
+    },
+  }),
 }));
 vi.mock("./tripMetadataRuntime", () => ({
   loadDevTripMetadataV2Runtime: async () => undefined,
@@ -155,6 +163,11 @@ it("actual serverCapture -> startDevBackend reaches real local health with one s
       status: "ok",
       environment: "development",
     });
+    const nickname = await fetch(
+      `http://127.0.0.1:8787/v1/trips/${randomUUID()}/persons/${randomUUID()}/self-nickname`,
+    );
+    expect(nickname.status).toBe(401);
+    await nickname.body?.cancel();
     expect(state.pools).toBe(1);
     expect(state.fallback).toBe(0);
     expect(state.paid).toBe(0);

@@ -11,6 +11,8 @@ on:
       - "app/trip-invitations/**"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
+      - "backend/src/serverCapture.ts"
+      - "backend/src/serverCapture.settledStartup.test.ts"
       - "backend/src/app.ts"
       - "src/data/api/tripInvitationPreview*.ts"
       - "src/data/repositories/generalClaimIntake*.ts"
@@ -133,6 +135,7 @@ jobs:
             backend/sql/tripPersonSelfNickname.sql backend/sql/tripMemberProfileDisplayNames.sql \
             backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts \
+            backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
             src/data/auth/selfTripNameOperations.ts src/features/people/useOwnTripNameEditor.tsx \
             src/features/day-feed/TripMembersSheet.tsx; then
             exit 0
@@ -143,6 +146,7 @@ jobs:
           npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
+            backend/src/serverCapture.settledStartup.test.ts \
             src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts
       - name: P0 request budget and recovery regressions
         run: |

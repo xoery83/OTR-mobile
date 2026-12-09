@@ -98,7 +98,6 @@ const sustainedTripCreateRuntimeSchema = z.strictObject({
   coreCapacity: corePgCapacitySchema.optional(),
   personPg: pgConfig,
   mcpApprovalPg: pgConfig.optional(),
-  selfTripNickname: z.literal(true).optional(),
   // Parse old private mounts. PostgreSQL policy owns ordinary adoption writes.
   guestAdoption: z.boolean().optional(),
 });
@@ -265,11 +264,7 @@ export async function loadDevTripCreateRuntime(
     const nicknameGuard = () => {
       if (closed) throw new SelfNicknamePgError(503, "SELF_NICKNAME_RUNTIME_CLOSED");
     };
-    const selfTripNicknamePort = config.selfTripNickname
-      ? createTripPersonSelfNicknamePgPort(rawCoreConnection, nicknameGuard, true)
-      : options?.selfTripNickname === true
-        ? createTripPersonSelfNicknamePgPort(rawCoreConnection, nicknameGuard)
-        : undefined;
+    const selfTripNicknamePort = createTripPersonSelfNicknamePgPort(rawCoreConnection, nicknameGuard);
     const claimGuard = () => {
       if (closed) throw Error("MEMBER_CLAIM_RUNTIME_CLOSED");
     };
@@ -401,7 +396,7 @@ export async function loadDevTripCreateRuntime(
       ...(generalInvitePort ? { generalInvitePort } : {}),
       tripInvitationPreviewReader,
       ...(directedInviteReadPort ? { directedInviteReadPort } : {}),
-      ...(selfTripNicknamePort ? { selfTripNicknamePort } : {}),
+      selfTripNicknamePort,
       tripPersonCloudCreatePort,
       async close() {
         closed = true;

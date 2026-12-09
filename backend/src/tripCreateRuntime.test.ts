@@ -475,23 +475,11 @@ it("a queued Claim transaction cannot start work after runtime close", async () 
   expect(atomic).toHaveBeenCalledOnce();
 });
 
-it("does not expose nickname merely because sustained Core exists or an Env flag is present", async () => {
-  claimFixture();
-  const runtime = await loadDevTripCreateRuntime({
-    ...environment,
-    OTR_DEV_SELF_TRIP_NICKNAME: "enabled",
-  });
-  expect(runtime).not.toHaveProperty("selfTripNicknamePort");
-  expect(f.nickname).not.toHaveBeenCalled();
-  expect(f.pg).toHaveBeenCalledTimes(4);
-});
-it("explicit nickname composition exports the existing typed port on the same Core connection with a close fence", async () => {
+it("ordinary sustained runtime exports the nickname port on the existing Core connection with a close fence", async () => {
   const v = claimFixture();
   const port = { read: vi.fn(), execute: vi.fn(), recover: vi.fn() };
   f.nickname.mockReturnValue(port);
-  const runtime = await loadDevTripCreateRuntime(environment, undefined, {
-    selfTripNickname: true,
-  });
+  const runtime = await loadDevTripCreateRuntime(environment);
   if (!runtime || !("selfTripNicknamePort" in runtime))
     throw Error("MISSING_NICKNAME_PORT");
   expect(runtime.selfTripNicknamePort).toBe(port);
@@ -503,23 +491,6 @@ it("explicit nickname composition exports the existing typed port on the same Co
   await runtime.close();
   expect(assertOpen).toThrow("SELF_NICKNAME_RUNTIME_CLOSED");
 });
-it("mounts Beta self naming only from the protected sustained runtime configuration", async () => {
-  const v = claimFixture();
-  const port = { read: vi.fn(), execute: vi.fn(), recover: vi.fn() };
-  f.nickname.mockReturnValue(port);
-  f.open.mockResolvedValue({
-    stat: async () => v.stat,
-    readFile: async () => JSON.stringify({
-      version: 3, enabled: true, tripPg: v.config.tripPg, metadataPg: v.config.tripPg,
-      corePg: v.config.tripPg, personPg: v.config.tripPg, selfTripNickname: true,
-    }),
-    close: v.close,
-  });
-  const runtime = await loadDevTripCreateRuntime(environment);
-  expect(runtime).toHaveProperty("selfTripNicknamePort", port);
-  expect(f.nickname).toHaveBeenCalledExactlyOnceWith(v.connection, expect.any(Function), true);
-});
-
 it("finite runtime does not acquire or export nickname even with explicit selection", async () => {
   fixture();
   const runtime = await loadDevTripCreateRuntime(environment, undefined, {
