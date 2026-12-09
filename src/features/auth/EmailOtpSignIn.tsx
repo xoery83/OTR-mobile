@@ -24,8 +24,7 @@ import { AppIcon } from "@/components/AppIcon";
 import { EmailVerification } from "./EmailVerification";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 
-const loginRowHeight = 52;
-const sendTargetSize = 44;
+const { rowHeight: loginRowHeight, actionSize: sendTargetSize } = visual.authSignIn;
 
 export function EmailOtpSignIn({
   onAuthenticated,

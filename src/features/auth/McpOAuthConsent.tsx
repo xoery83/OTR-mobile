@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { UiButton, UiSection } from "@/ui/controls";
 import { UiTextInput } from "@/ui/textInput";
 import { useThemedStyles } from "@/ui/theme";
-import type { UiColors } from "@/ui/palette";
+import { googleSignInPalette, type UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
@@ -63,10 +63,14 @@ export function McpOAuthConsent({
     };
   }, [repository]);
   useEffect(() => {
-    if (!sent) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    if (retryAt === 0) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= retryAt) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
-  }, [sent]);
+  }, [retryAt]);
   function reportFailure(failure: unknown) {
     const code: McpConsentError["code"] =
       failure instanceof McpConsentError ? failure.code : "UNAVAILABLE";
@@ -162,6 +166,19 @@ export function McpOAuthConsent({
   }
   const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const canSend = !busy && emailValid && seconds === 0;
+  function requestCode() {
+    if (!canSend) return;
+    void run(async () => {
+      await repository!.requestCode(email.trim());
+      if (active.current) {
+        setSent(true);
+        setCode("");
+        setRetryAt(Date.now() + 60000);
+        setNow(Date.now());
+      }
+    });
+  }
   const providers = (["google", "apple"] as const).filter(
     (provider) => showUnavailableProviders || repository?.browserProviders.includes(provider),
   );
@@ -177,13 +194,13 @@ export function McpOAuthConsent({
         </View>
         <UiSection>
           {!view && repository ? (
-            <>
+            <View style={styles.loginControls}>
               <Text style={styles.body}>{t("oauthConsent.explanation")}</Text>
               {providers.map((provider) => {
                 const disabled = busy || !openProvider || showUnavailableProviders;
                 if (provider === "apple" && appleButton) {
                   return (
-                    <Pressable key={provider} style={disabled && styles.disabled}
+                    <Pressable key={provider} style={[styles.loginRow, styles.appleButton, disabled && styles.disabled]}
                       accessibilityRole="button" accessibilityLabel={t("auth.continueApple")}
                       accessibilityState={{ disabled }} disabled={disabled}
                       onPress={() => signIn(provider)}>
@@ -193,7 +210,7 @@ export function McpOAuthConsent({
                 }
                 if (provider === "google" && googleMark) {
                   return (
-                    <Pressable key={provider} style={[styles.googleButton, disabled && styles.disabled]}
+                    <Pressable key={provider} style={[styles.loginRow, styles.googleButton, disabled && styles.disabled]}
                       accessibilityRole="button" accessibilityLabel={t("auth.continueGoogle")}
                       accessibilityState={{ disabled }} disabled={disabled}
                       onPress={() => signIn(provider)}>
@@ -211,22 +228,47 @@ export function McpOAuthConsent({
               {showUnavailableProviders ? (
                 <Text style={styles.meta}>{t("oauthConsent.qaEmailOnly")}</Text>
               ) : null}
-              <UiTextInput
-                accessibilityLabel={t("oauthConsent.email")}
-                placeholder={t("oauthConsent.email")}
-                value={email}
-                onChangeText={(value) => {
-                  setEmail(value);
-                  setCode("");
-                  setSent(false);
-                }}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                autoComplete="email"
-                editable={!busy}
-              />
+              <View style={[styles.loginRow, styles.emailRow]}>
+                <UiTextInput
+                  accessibilityLabel={t("oauthConsent.email")}
+                  placeholder={t("oauthConsent.email")}
+                  value={email}
+                  onChangeText={(value) => {
+                    setEmail(value);
+                    setCode("");
+                    setSent(false);
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  autoComplete="email"
+                  editable={!busy}
+                  variant="bare"
+                  style={styles.emailInput}
+                  returnKeyType="send"
+                  onSubmitEditing={() => { if (!sent) requestCode(); }}
+                />
+                {!sent ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("oauthConsent.send")}
+                    accessibilityHint={seconds > 0 ? t("oauthConsent.wait", { seconds }) : undefined}
+                    accessibilityState={{ disabled: !canSend, busy }}
+                    disabled={!canSend}
+                    style={[styles.emailAction, !canSend && styles.disabledEmailAction]}
+                    onPress={requestCode}
+                  >
+                    <Text accessible={false}
+                      style={[styles.emailArrow, !canSend && styles.disabledArrow]}>{"→"}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {!sent && seconds > 0 ? (
+                <Text style={styles.meta}>{t("oauthConsent.wait", { seconds })}</Text>
+              ) : null}
               {sent ? (
                 <UiTextInput
+                  autoFocus
                   accessibilityLabel={t("oauthConsent.code")}
                   placeholder={t("oauthConsent.code")}
                   value={code}
@@ -249,27 +291,15 @@ export function McpOAuthConsent({
                   }
                 />
               ) : null}
-              <UiButton
-                variant={sent ? "secondary" : "primary"}
-                disabled={busy || !emailValid || seconds > 0}
-                label={
-                  seconds > 0
-                    ? t("oauthConsent.wait", { seconds })
-                    : t(sent ? "oauthConsent.resend" : "oauthConsent.send")
-                }
-                onPress={() =>
-                  void run(async () => {
-                    await repository.requestCode(email.trim());
-                    if (active.current) {
-                      setSent(true);
-                      setCode("");
-                      setRetryAt(Date.now() + 60000);
-                      setNow(Date.now());
-                    }
-                  })
-                }
-              />
-            </>
+              {sent ? (
+                <UiButton
+                  variant="secondary"
+                  disabled={!canSend}
+                  label={seconds > 0 ? t("oauthConsent.wait", { seconds }) : t("oauthConsent.resend")}
+                  onPress={requestCode}
+                />
+              ) : null}
+            </View>
           ) : null}
           {view?.kind === "CONSENT" ? (
             <>
@@ -432,19 +462,55 @@ const createStyles = (colors: UiColors) =>
     brand: { ...visual.type.immersiveTitle, color: colors.textPrimary },
     title: { ...visual.type.metric, color: colors.textPrimary, textAlign: "center" },
     beta: { ...visual.type.meta, color: colors.accent },
+    loginControls: { gap: visual.space.card },
+    loginRow: {
+      width: "100%",
+      minHeight: visual.authSignIn.rowHeight,
+      borderRadius: visual.radius.pill,
+    },
+    appleButton: { backgroundColor: colors.qrDark, overflow: "hidden" },
     googleButton: {
-      minHeight: 44,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 10,
       paddingHorizontal: 12,
       borderWidth: 1,
-      borderRadius: visual.radius.control,
-      backgroundColor: colors.googleButtonBackground,
-      borderColor: colors.googleButtonBorder,
+      backgroundColor: googleSignInPalette.background,
+      borderColor: googleSignInPalette.border,
     },
-    googleLabel: { ...visual.type.action, color: colors.googleButtonText },
+    googleLabel: {
+      ...visual.type.row,
+      fontSize: 20,
+      flexShrink: 1,
+      textAlign: "center",
+      color: googleSignInPalette.text,
+    },
+    emailRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: colors.disabled,
+      paddingEnd: 3,
+    },
+    emailInput: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: visual.authSignIn.rowHeight - 2,
+      backgroundColor: colors.transparent,
+      paddingHorizontal: visual.space.page,
+    },
+    emailAction: {
+      width: visual.authSignIn.actionSize,
+      height: visual.authSignIn.actionSize,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: visual.radius.pill,
+      backgroundColor: colors.textPrimary,
+    },
+    disabledEmailAction: { backgroundColor: colors.groupedBackground },
+    emailArrow: { ...visual.type.metric, color: colors.surface },
+    disabledArrow: { color: colors.textSecondary },
     disabled: { opacity: 0.5 },
     body: { ...visual.type.row, color: colors.textPrimary },
     meta: { ...visual.type.meta, color: colors.textSecondary },

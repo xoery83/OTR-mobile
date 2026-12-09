@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { useEffect } from "react";
 import { McpConsentError } from "@/data/auth/mcpOAuthConsentRepository";
 import { McpOAuthConsent } from "./McpOAuthConsent";
 const state = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   ScrollView: "Scroll",
+  Pressable: "Pressable",
   View: "View",
   Text: "Text",
   StyleSheet: { create: (v: unknown) => v },
@@ -75,7 +77,7 @@ function fixture(showUnavailableProviders = false) {
   const fill = (label: string, text: string) =>
     render().find((n) => n.props.accessibilityLabel === label)!.props.onChangeText!(text);
   const press = (label: string) =>
-    render().find((n) => n.props.label === label)!.props.onPress!();
+    render().find((n) => (n.props.label ?? n.props.accessibilityLabel) === label)!.props.onPress!();
   return { repo, navigate, render, fill, press };
 }
 beforeEach(() => {
@@ -178,7 +180,7 @@ it("keeps rate-limit errors visible and invalid email submit disabled", async ()
   const q = fixture();
   q.fill("oauthConsent.email", "invalid");
   expect(
-    q.render().find((n) => n.props.label === "oauthConsent.send")?.props.disabled,
+    q.render().find((n) => n.props.accessibilityLabel === "oauthConsent.send")?.props.disabled,
   ).toBe(true);
   q.fill("oauthConsent.email", "qa@example.invalid");
   q.repo.requestCode.mockRejectedValueOnce(new McpConsentError("RATE_LIMIT"));
@@ -299,7 +301,8 @@ it("can switch accounts before consent without making any decision", async () =>
   q.press("oauthConsent.verify");
   await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.switchAccount")).toBe(true));
   q.press("oauthConsent.switchAccount");
-  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.send")).toBe(true));
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.email")).toBe(true));
+  expect(q.render().find((n) => n.props.accessibilityLabel === "oauthConsent.send")?.props.disabled).toBe(true);
   expect(q.repo.switchAccount).toHaveBeenCalledOnce();
   expect(q.repo.decide).not.toHaveBeenCalled();
   expect(q.navigate).not.toHaveBeenCalled();
@@ -325,4 +328,25 @@ it("preserves the exact validated callback when navigation fails and never repea
   expect(q.navigate).toHaveBeenLastCalledWith(url);
   expect(q.repo.decide).toHaveBeenCalledOnce();
   expect(q.repo.close).toHaveBeenCalledOnce();
+});
+
+it("keeps the email cooldown visible and usable after correcting the address", async () => {
+  const q = fixture();
+  q.fill("oauthConsent.email", "first@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() => expect(q.render().some((node) => node.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
+  vi.useFakeTimers();
+  const stopTimer = vi.mocked(useEffect).mock.calls.at(-1)?.[0]();
+  try {
+    q.fill("oauthConsent.email", "second@example.invalid");
+    expect(q.render().some((node) => node.props.children === "oauthConsent.wait")).toBe(true);
+    expect(q.render().find((node) => node.props.accessibilityLabel === "oauthConsent.send")?.props.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(q.render().find((node) => node.props.accessibilityLabel === "oauthConsent.send")?.props.disabled).toBe(false);
+    q.press("oauthConsent.send");
+    expect(q.repo.requestCode).toHaveBeenCalledWith("second@example.invalid");
+  } finally {
+    stopTimer?.();
+    vi.useRealTimers();
+  }
 });
