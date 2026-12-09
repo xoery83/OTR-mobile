@@ -222,11 +222,15 @@ export function managedNativeAuthorization(options: {
         if (!live || !isNormalAccount(live) || live.id !== account.sub || current.deleted_at ||
             (current.banned_until && Date.parse(current.banned_until) > Date.now()))
           return reply(401, { error: "AUTH_REQUIRED" });
-        const clients = options.statusClients;
+        const pinnedClient = options.principal.clientId;
+        const eligibleClient = (id: string | undefined) =>
+          pinnedClient === undefined || id === pinnedClient ? id : undefined;
+        const chatgptClient = eligibleClient(options.statusClients?.chatgpt);
+        const claudeClient = eligibleClient(options.statusClients?.claude);
         const grants = z.array(z.object({
           client: z.object({ id: z.uuid() }), scopes: z.unknown(), granted_at: z.unknown(),
         })).safeParse(
-          clients?.chatgpt || clients?.claude
+          chatgptClient || claudeClient
             ? await readAuth(token, "/user/oauth/grants", boundary)
             : [],
         );
@@ -249,8 +253,8 @@ export function managedNativeAuthorization(options: {
           ).catch(() => false);
           return live === true ? "CONNECTED" : "UNKNOWN";
         };
-        const chatgpt = await status(clients?.chatgpt);
-        const claude = await status(clients?.claude);
+        const chatgpt = await status(chatgptClient);
+        const claude = await status(claudeClient);
         boundary.signal.throwIfAborted();
         if (Date.now() >= Math.min(account.exp * 1000, options.closesAt))
           return reply(401, { error: "AUTH_REQUIRED" });

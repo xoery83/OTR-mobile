@@ -3,7 +3,9 @@
 The managed Auth status route asks the issuer for the verified first-party
 Account's grant list. If a reviewed OAuth client has one current grant, this
 function checks the existing exact, unexpired session-bound OTR Consent.
-It returns one boolean to the existing Core gateway. Its result never
+It requires one eligible issuer session for the Account and OAuth client.
+Multiple unexpired sessions leave the status Unknown, even when one has a
+current OTR Consent. It returns one boolean to the existing Core gateway. Its result never
 authorizes an MCP tool. There is no new table, durable status or token store.
 
 Before activation, Auth must verify the Hosted session fields and session
@@ -18,8 +20,9 @@ for a rollback, after restoring the preceding runtime or removing its status
 bindings. Preserve the pre-existing Managed Consent data and issuer sessions.
 
 Isolated PostgreSQL verification used synthetic Accounts, Clients and sessions.
-It covered current exact proof, mismatched Account/Client/issuer/policy,
-future grant, ended session, managed revocation and signed-window expiry.
+It covered current exact proof, an additional unapproved same-client session,
+expired or unrelated sessions, mismatched Account/Client/issuer/policy, future
+grant, ended session, managed revocation and signed-window expiry.
 The normal browser roles cannot call the function, and the gateway cannot use
 it to read the session table. The endpoint separately covers Unknown when
 authority is missing, negative results and the first-party credential boundary.

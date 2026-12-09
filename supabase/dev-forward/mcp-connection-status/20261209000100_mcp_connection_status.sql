@@ -24,6 +24,13 @@ AS $function$
             > statement_timestamp()
       AND (session.not_after IS NULL OR session.not_after > statement_timestamp())
       AND NOT EXISTS (
+        SELECT 1 FROM auth.sessions AS other_session
+        WHERE other_session.user_id = p_actor
+          AND other_session.oauth_client_id = p_client
+          AND other_session.id <> session.id
+          AND (other_session.not_after IS NULL OR other_session.not_after > statement_timestamp())
+      )
+      AND NOT EXISTS (
         SELECT 1 FROM public.otr_mcp_managed_consents AS revoked
         WHERE revoked.session_key = p_actor::text || ':' || session.id::text
           AND revoked.state = 'REVOKED'

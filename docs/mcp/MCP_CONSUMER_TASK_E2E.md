@@ -83,11 +83,24 @@ the canonical URL and the unavailable message with ChatGPT attribution.
 The candidate rendered sign-in with the expected attribution and failed
 closed on duplicate attribution. All 84 targeted Auth tests passed.
 Candidate bundle SHA-256 `46e5fc2daae38f6b85f6a7f668a8296481b9b16df9e637be409cc039bbbbe70a`.
-The [standalone Auth candidate](https://github.com/xoery83/OTR-mobile/pull/394)
-keeps this fix independent of the connection-status Reader PR.
-Authorization and the first business read remain open.
-Sydney health and protected-resource metadata returned 200. The
-candidate connection-status path returned 404 on live DEV.
+[Auth PR #394](https://github.com/xoery83/OTR-mobile/pull/394) merged
+after independent engineering review and was deployed to Sydney Writer
+`bae6892d4febe`. Public readback of the live consent asset matched SHA-256
+`562ba421baf3191821b14ad01647424c897b40ec037e5acd4f673f7a16d82427`.
+The live browser rendered sign-in with the expected attribution and
+rejected duplicate attribution. Sydney health and protected-resource
+metadata returned 200. The connection-status path still returned 404.
+
+**Owner cold-install control.** The previously added Resend account
+appeared alongside the Primary account on a fresh read of the underlying
+DEV QA application's account list. On the Owner's iPad, the private
+wrapper was removed and the test-only underlying app was reset through
+ChatGPT's regular UI. QA1033 Settings then opened the exact private
+Trip.XO page without search. At 08:15 NZDT the page offered Install
+Plugin. Install led to Sydney's Connect OTR sign-in page with Google,
+Apple and email options. This confirms the Owner's direct entry and
+installation-to-sign-in hop. It leaves the OAuth callback, permission
+count, App state and distinct-user control open.
 
 **10 December live connected-App diagnostic.** This Codex session exposed 58
 tools for the same OTR DEV QA (openid) App, matching the offline release

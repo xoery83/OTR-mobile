@@ -25,6 +25,7 @@ try {
   const foreign = "22222222-2222-4222-8222-222222222222";
   const client = "33333333-3333-4333-8333-333333333333";
   const session = "44444444-4444-4444-8444-444444444444";
+  const secondSession = "55555555-5555-4555-8555-555555555555";
   const issuer = "https://synthetic.invalid/auth/v1";
   const policy = "a".repeat(64);
   const fresh = new Date(Date.now() - 60_000).toISOString();
@@ -54,10 +55,37 @@ try {
       return callback(tx);
     });
   const asGateway = (callback) => withRole("otr_trip_core_v2_gateway", callback);
+  const asFixtureOwner = (sql, args) =>
+    withRole("postgres", (tx) => tx.query(sql, args));
   const defaults = [actor, client, issuer, policy, fresh];
   const read = async (params = defaults) =>
     (await asGateway((tx) => tx.query(query, params))).rows[0].connected;
   assert.equal(await read(), true);
+  await asFixtureOwner("INSERT INTO auth.sessions VALUES ($1,$2,$3,NULL)", [
+    secondSession,
+    actor,
+    client,
+  ]);
+  assert.equal(
+    await read(),
+    false,
+    "An approved session cannot prove connection while another same-client session is active",
+  );
+  await asFixtureOwner(
+    "UPDATE auth.sessions SET not_after=now()-interval '1 min' WHERE id=$1",
+    [secondSession],
+  );
+  assert.equal(await read(), true, "An expired sibling session is irrelevant");
+  await asFixtureOwner(
+    "UPDATE auth.sessions SET user_id=$2, not_after=NULL WHERE id=$1",
+    [secondSession, foreign],
+  );
+  assert.equal(await read(), true, "A foreign Account session is irrelevant");
+  await asFixtureOwner(
+    "UPDATE auth.sessions SET user_id=$2, oauth_client_id=$3 WHERE id=$1",
+    [secondSession, actor, foreign],
+  );
+  assert.equal(await read(), true, "A different client session is irrelevant");
   for (const args of [
     [foreign, client, issuer, policy, fresh],
     [actor, foreign, issuer, policy, fresh],
@@ -92,7 +120,7 @@ try {
   );
   assert.equal(await read(), false);
   console.log(
-    "Auth SQL candidate PASS: exact session, foreign account/client/issuer/policy, future grant, privilege boundary, issuer expiry, revocation, signed expiry",
+    "Auth SQL candidate PASS: exact session, ambiguous same-client sessions, foreign account/client/issuer/policy, future grant, privilege boundary, issuer expiry, revocation, signed expiry",
   );
 } catch (error) {
   console.error(

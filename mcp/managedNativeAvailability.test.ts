@@ -23,14 +23,15 @@ async function fixture(
     challengeUsesAnotherClient?: boolean;
     standardRegistration?: boolean;
     audience?: string | string[];
-    connectionClients?: boolean;
+    connectionClients?: boolean | "mismatch" | "mixed";
     verifiedConnection?: boolean;
     grants?: unknown;
   } = {},
 ) {
   const accountId = randomUUID(),
     clientId = randomUUID(),
-    sessionId = randomUUID();
+    sessionId = randomUUID(),
+    otherClientId = randomUUID();
   const keys = await generateKeyPair("ES256"),
     jwk = await exportJWK(keys.publicKey);
   const signingKey = overrides.badSignature
@@ -113,13 +114,13 @@ async function fixture(
       return overrides.jwks ? overrides.jwks() : Response.json({ keys: [jwk] });
     if (overrides.denial) return new Response(null, { status: overrides.denial });
     if (String(url) === issuer + "/user/oauth/grants")
-      return Response.json("grants" in overrides ? overrides.grants : [
-        {
-          client: { id: clientId, name: "Registered test client" },
+      return Response.json("grants" in overrides ? overrides.grants :
+        [clientId, otherClientId].map((id) => ({
+          client: { id, name: "Registered test client" },
           scopes: ["openid"],
           granted_at: new Date().toISOString(),
-        },
-      ]);
+        })),
+      );
     if (String(url) === issuer + "/oauth/userinfo")
       return Response.json(
         "userinfo" in overrides ? overrides.userinfo : { sub: accountId },
@@ -144,7 +145,12 @@ async function fixture(
         } : {}),
       },
       consentPolicy: policy,
-      ...(overrides.connectionClients ? { connectionClients: { chatgpt: clientId } } : {}),
+      ...(overrides.connectionClients ? {
+        connectionClients: {
+          chatgpt: overrides.connectionClients === "mismatch" ? otherClientId : clientId,
+          ...(overrides.connectionClients === "mixed" && { claude: otherClientId }),
+        },
+      } : {}),
     }),
     "sb_publishable_synthetic_managed_dev_test_only",
     {
@@ -189,7 +195,7 @@ async function fixture(
     new Request(new URL(mcpConnectionsPath + query, resource), {
       headers: { Authorization: `Bearer ${oauth ? token : firstPartyToken}` },
     });
-  return { host, request, consentRequest, provider, consent, build, statusRequest, accountId, clientId };
+  return { host, request, consentRequest, provider, consent, build, statusRequest, accountId, clientId, otherClientId };
 }
 it.each([429, 500, 503])(
   "formal configured host reports JWKS %s as unavailable",
@@ -394,4 +400,25 @@ it.each([true, false])("requires the exact owning session proof (%s) to label a 
     f.accountId, f.clientId, expect.any(String), expect.any(AbortSignal),
   );
   expect(f.build).not.toHaveBeenCalled();
+});
+
+it("does not read grants or exact session proof for a provider outside the host client pin", async () => {
+  const f = await fixture({ connectionClients: "mismatch", verifiedConnection: true });
+  expect(await (await f.host(f.statusRequest()))?.json()).toEqual({
+    accountId: f.accountId,
+    providers: { chatgpt: "UNAVAILABLE", claude: "UNAVAILABLE" },
+  });
+  expect(f.provider.mock.calls.some(([url]) => String(url).endsWith("/user/oauth/grants"))).toBe(false);
+  expect(f.consent.isConnectionCurrent).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("scopes a mixed provider map to a pinned client when standard registration=%s", async (standardRegistration) => {
+  const f = await fixture({ connectionClients: "mixed", verifiedConnection: true, standardRegistration });
+  expect(await (await f.host(f.statusRequest()))?.json()).toEqual({
+    accountId: f.accountId,
+    providers: { chatgpt: "CONNECTED", claude: standardRegistration ? "CONNECTED" : "UNAVAILABLE" },
+  });
+  expect(vi.mocked(f.consent.isConnectionCurrent!).mock.calls.map(([, id]) => id)).toEqual(
+    standardRegistration ? [f.clientId, f.otherClientId] : [f.clientId],
+  );
 });
