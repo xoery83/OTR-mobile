@@ -120,9 +120,18 @@ tools handle the Guide, plan validation, identity resolution, Account
 context and schema discovery. See the [tool readback and Capability ID
 mapping](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json) and the
 [frozen acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md).
-Tool discovery leaves each business execution and permission status pending
-until its real Consumer case passes. Signed-in ChatGPT discovery still needs a
-captured list in the actual client.
+**Connected ChatGPT tool inventory, 10 December 2026 NZDT.** The ChatGPT
+connector exposed 58 unique names, with zero missing or additional names
+against the deployed-module map after removing the connector's naming prefix.
+This maps 53 tool names to 103 frozen Capability IDs. The exact owner plugin
+permissions record identifies the same connector display name. These are
+client-exposed names. The raw ChatGPT MCP transport exchange and schema parity
+were unavailable. One explicit read-only Account-context diagnostic took
+1.568 seconds from the tool invocation to its response. No timing breakdown
+was available. It returned `OTR_CONSENT_REQUIRED` with a Sydney managed consent
+link in its text. The adapter's structured error was `INVALID_ARGUMENT`.
+The Account was not returned and no Trip data was requested. This diagnostic
+leaves fresh-conversation R1, business Consent and all write acceptance open.
 
 **Trip.XO Web rollout and Owner iPad control, 10 December NZDT.**
 [PR #396](https://github.com/xoery83/OTR-mobile/pull/396) is on Main
