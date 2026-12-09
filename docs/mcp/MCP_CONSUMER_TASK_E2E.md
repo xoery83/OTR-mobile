@@ -302,14 +302,68 @@ Preview was L1 and used the same item at revision 1 with a title-only patch.
 The approved Apply reused the same Operation and digest. The iPad reported
 HTTP 200 and APPLIED. An independent P1 read confirmed one object with the
 same identity and date at revision 2, the new title, and no remaining item
-under the old title. The separate independent update receipt lookup returned
-no usable result, so only the create receipt has full independent readback.
-Expense and Native visibility remain open. In a separate
+under the old title. The separate receipt lookup initially required
+renewed managed consent. After renewal, reading the original operation
+returned HTTP 200 with an APPLIED SET_ITEM_TEXT receipt, the same item,
+and base and committed revisions 1 and 2. In a separate
 synthetic OAuth control the exact L1 Preview was applied once. The owning
 receipt returned APPLIED. A new Operation lookup returned the original
 operation and matching receipt hash, and a new P1 list returned exactly one
 matching object. The control establishes the write and owning readback path.
 It did not test ChatGPT's natural-language Apply or Native visibility timing.
+
+**Physical iPad managed consent renewal.** The returning ChatGPT install
+showed Connected, but the natural-language trip read returned
+`OTR_CONSENT_REQUIRED` after the managed authorization window expired.
+One browser attempt had an expired challenge. The owning read rejected it
+with HTTP 403 about 56 seconds past the challenge deadline, while the
+browser displayed a network error. Another attempt reached the permissions
+page and displayed an unconfirmed decision after submit. The tester only
+queried the original result. A fresh request then accepted one Email OTP
+and one formal consent decision for the approved synthetic Account. The
+success page's **Return to ChatGPT** button opened ChatGPT Home. The tester
+switched to the original Safari tab and asked again. Active and archived
+Trip reads succeeded. This verifies managed business consent renewal. The
+OAuth token refresh, automatic return to the original conversation, and
+same-Account Native connection state remain separate. App return refreshed
+the personal Account view and still showed connection unavailable.
+[PR #405](https://github.com/xoery83/OTR-mobile/pull/405) is on Main and
+distinguishes an owning closed-request response from a transient failure.
+The browser-only build is live on Sydney Writer `3b2e1f999d8d`.
+Independent public SHA-256 matched
+`025079555ca91c9b531113d8b907920d7352ff7d0a55fe29adc3e690219a5ff6`.
+Health returned 200, anonymous MCP returned 401, and the unavailable
+connection Reader returned 404. The previous Writer was retained stopped.
+
+**Physical iPad R2 Expense create.** A fresh private-plugin chat received
+only the natural-language expense facts and a previously authorized fixture
+to identify the payer and sole participant. The model prepared a DRAFT
+NZD 2.40 expense with one EXACT split, the requested timestamp, and no
+settlement participation. One ChatGPT approval allowed Preview. The exact
+L1 Preview had no write. One explicit save message and one platform
+approval allowed Apply using the same digest, command, and idempotency
+key. The server returned HTTP 200 APPLIED. Independent Ledger operation
+lookup returned CONFIRMED with the original CREATE receipt at revision 1.
+The full expense list returned zero matches before Apply and exactly one
+matching object after, with the expected business fields. An App sync
+timing was not measured. The user-visible platform confirmation displayed
+an internal connector name and a generic instruction warning.
+
+**Physical iPad R2 Expense update.** In the same Consumer case, a
+natural-language request previewed a title-only change against revision 1
+of the same Expense. The server Preview was L1, and the tester used one
+save message and one ChatGPT Apply approval. The Apply matched the original
+Preview digest and the expected entity and predecessor. Independent Ledger
+operation read returned CONFIRMED and its original UPDATE receipt was
+APPLIED at revision 2. The full expense list returned one matching object
+at the same ID and zero under the old title. Besides the title, only
+revision, update timestamp and audit events changed. The iPad showed
+`Saved successfully` at revision 2. The four observed business-write tool
+invocations for creation and update were two Previews and two Applies.
+Device captures place the create between 11:14 and 11:19 NZDT and the update
+between 11:20 and 11:22. These are observation windows including test
+inspection and manual interaction. Exact backend/DB timings, token usage,
+and total discovery/read counts are unavailable from this client evidence.
 
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
