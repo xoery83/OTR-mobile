@@ -1,3 +1,4 @@
+import { mcpConnectionsPath } from "../../src/data/auth/mcpConnectionStatus";
 import { mcpProviderCallbackPath } from "../../src/data/auth/mcpBrowserProvider";
 
 export type McpAuthorizationStage = "jwt" | "issuer" | "consent" | "binding";
@@ -25,7 +26,7 @@ const paths = [
 export function mcpIngressBodyLimit(path: string, method: string, managedNative = false): number | null {
   if (managedNative && /^\/mcp\/operation-approvals\/[0-9a-f-]{36}$/.test(path))
     return method === "POST" ? 4096 : 0;
-  if (managedNative && path === mcpProviderCallbackPath) return 0;
+  if (managedNative && (path === mcpProviderCallbackPath || path === mcpConnectionsPath)) return 0;
   if (!paths.includes(path)) return null;
   if (managedNative && path === "/oauth/consent" && method === "POST") return 4096;
   return path === "/mcp" && method === "POST" ? 16384 : 0;

@@ -10,6 +10,13 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
   };
   const inviteOrigin = `https://${devTripInvitation.host}`;
   const apiBase = process.env.EXPO_PUBLIC_OTR_API_BASE_URL;
+  const privatePlugin = process.env.OTR_PRIVATE_CHATGPT_PLUGIN_URL;
+  const privateChatGptPluginUrl =
+    process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
+    (apiBase === inviteOrigin || apiBase === `${inviteOrigin}/`) &&
+    privatePlugin && /^https:\/\/chatgpt\.com\/plugins\/plugins_[a-f0-9]{32}$/.test(privatePlugin)
+      ? privatePlugin
+      : undefined;
   if (ios.bundleIdentifier === devTripInvitation.bundleId && ios.appleTeamId === devTripInvitation.teamId &&
       process.env.EXPO_PUBLIC_OTR_SYNC_TRANSPORT === "dev" &&
       (apiBase === inviteOrigin || apiBase === `${inviteOrigin}/`)) {
@@ -19,6 +26,7 @@ export default function appConfig({ config }: ConfigContext): ExpoConfig {
   }
   return {
     ...config,
+    extra: { ...config.extra, privateChatGptPluginUrl },
     ios: {
       ...ios,
       usesAppleSignIn: true,

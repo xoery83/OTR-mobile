@@ -1,3 +1,4 @@
+import { mcpConnectionsPath, mcpConnectionsSchema } from "../src/data/auth/mcpConnectionStatus";
 import { jwtVerify } from "jose";
 import { z } from "zod";
 import { authenticateNormalAccount } from "../backend/src/app";
@@ -27,6 +28,9 @@ type Session = {
 type FirstParty = Readonly<{ accountId: string; kind: "FIRST_PARTY" }>;
 export type ManagedNativeConsent = {
   version: "managed-api-v1";
+  isConnectionCurrent?(
+    accountId: string, clientId: string, grantedAt: string, signal: AbortSignal,
+  ): Promise<boolean>;
   getOrCreateChallenge(
     session: Session,
     signal: AbortSignal,
@@ -118,6 +122,7 @@ export function managedNativeAuthorization(options: {
   consent: ManagedNativeConsent;
   pin: McpConsentPolicyPin;
   closesAt: number;
+  statusClients?: { chatgpt?: string; claude?: string };
   dependencies: Parameters<typeof createMcpBetaAccountBinding>[0];
   buildBackend: Parameters<typeof createMcpBetaAccountBinding>[5];
   providerRequest?: typeof fetch;
@@ -190,6 +195,81 @@ export function managedNativeAuthorization(options: {
     ) ? b : null;
   };
   return {
+    async connections(request: Request) {
+      const reply = (status: number, body: unknown) => Response.json(body, {
+        status, headers: { "Cache-Control": "private, no-store" },
+      });
+      if (request.method !== "GET") return reply(405, { error: "METHOD_NOT_ALLOWED" });
+      if (request.url !== new URL(mcpConnectionsPath, resource).href)
+        return reply(400, { error: "INVALID_CONNECTION_REQUEST" });
+      const token = bearerToken(request);
+      if (!token) return reply(401, { error: "AUTH_REQUIRED" });
+      const boundary = createRequestBoundary(10000, request.signal);
+      try {
+        const signed = await boundary.run(() => jwtVerify(
+          token, options.key as Parameters<typeof jwtVerify>[1], { ...jwtOptions, audience: browserAudience },
+        ));
+        const parsed = firstPartyClaims.safeParse(signed.payload);
+        if (signed.protectedHeader.typ !== "JWT" || !parsed.success || !allowedAccount(parsed.data.sub))
+          return reply(401, { error: "AUTH_REQUIRED" });
+        const account = parsed.data;
+        const profile = await readAuth(token, "/user", boundary);
+        if (profile === undefined) return reply(401, { error: "AUTH_REQUIRED" });
+        const profileResult = user.safeParse(profile);
+        if (!profileResult.success) throw new OAuthDependencyUnavailable();
+        const current = profileResult.data;
+        const live = classifySupabaseAuthAccount(current);
+        if (!live || !isNormalAccount(live) || live.id !== account.sub || current.deleted_at ||
+            (current.banned_until && Date.parse(current.banned_until) > Date.now()))
+          return reply(401, { error: "AUTH_REQUIRED" });
+        const pinnedClient = options.principal.clientId;
+        const eligibleClient = (id: string | undefined) =>
+          pinnedClient === undefined || id === pinnedClient ? id : undefined;
+        const chatgptClient = eligibleClient(options.statusClients?.chatgpt);
+        const claudeClient = eligibleClient(options.statusClients?.claude);
+        const grants = z.array(z.object({
+          client: z.object({ id: z.uuid() }), scopes: z.unknown(), granted_at: z.unknown(),
+        })).safeParse(
+          chatgptClient || claudeClient
+            ? await readAuth(token, "/user/oauth/grants", boundary)
+            : [],
+        );
+        if (!grants.success) throw new OAuthDependencyUnavailable();
+        boundary.signal.throwIfAborted();
+        if (Date.now() >= Math.min(account.exp * 1000, options.closesAt))
+          return reply(401, { error: "AUTH_REQUIRED" });
+        const status = async (id: string | undefined) => {
+          if (!id) return "UNAVAILABLE";
+          const found = grants.data.filter((grant) => grant.client.id === id);
+          if (found.length === 0) return "NOT_CONNECTED";
+          if (found.length !== 1 || !options.consent.isConnectionCurrent) return "UNKNOWN";
+          const grant = z.object({
+            scopes: z.array(z.string()).max(32),
+            granted_at: z.iso.datetime({ offset: true }),
+          }).safeParse(found[0]);
+          if (!grant.success || !isMcpOidcScopeSet(grant.data.scopes.join(" "))) return "UNKNOWN";
+          const live = await options.consent.isConnectionCurrent(
+            account.sub, id, grant.data.granted_at, boundary.signal,
+          ).catch(() => false);
+          return live === true ? "CONNECTED" : "UNKNOWN";
+        };
+        const chatgpt = await status(chatgptClient);
+        const claude = await status(claudeClient);
+        boundary.signal.throwIfAborted();
+        if (Date.now() >= Math.min(account.exp * 1000, options.closesAt))
+          return reply(401, { error: "AUTH_REQUIRED" });
+        return reply(200, mcpConnectionsSchema.parse({
+          accountId: account.sub,
+          providers: { chatgpt, claude },
+        }));
+      } catch (error) {
+        return isOAuthCredentialRejection(error)
+          ? reply(401, { error: "AUTH_REQUIRED" })
+          : reply(503, { error: "CONNECTION_STATUS_UNAVAILABLE" });
+      } finally {
+        boundary.close();
+      }
+    },
     async operationApprover(token: string, signal: AbortSignal) {
       const boundary = createRequestBoundary(10000, signal);
       try {

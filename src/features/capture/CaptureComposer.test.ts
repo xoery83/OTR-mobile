@@ -48,7 +48,12 @@ const state = vi.hoisted(() => ({
   scheme: "light" as "light" | "dark",
   keyboardListeners: {} as Record<string, (event?: { endCoordinates: { height: number } }) => void>,
   runEffects: false,
+  privatePluginUrl: undefined as string | undefined,
 }));
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { extra: { get privateChatGptPluginUrl() { return state.privatePluginUrl; } } } },
+}));
+vi.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: true }) }));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
 }));
@@ -91,6 +96,7 @@ vi.mock("react-native", () => {
     return createElement("div", {}, props.children);
   };
   return {
+    AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     View: primitive,
     Text: primitive,
     Pressable: (props: any) => {
@@ -368,11 +374,23 @@ it("opens either AI app from the same modal and preserves the draft when returni
     if (page === "email") {
       expect(child.html).toContain(t("capture.composer.emailUnavailable"));
     } else {
-      const labels = ["ChatGPT", "Claude"].map((provider) => t("capture.connections.providerStatusUnknown", { provider }));
-      const buttons = state.buttons.filter((b) => b.label !== t("common.close"));
-      expect(buttons.map((b) => b.label)).toEqual(labels);
+      expect(child.html).toContain(t("capture.connections.status.REFRESHING"));
+      expect(button("capture.connections.connectChatGpt")).toBeUndefined();
+      const manageChatGpt = button("capture.connections.openChatGPT");
+      const manageClaude = button("capture.connections.openClaude");
+      manageChatGpt.onPress();
+      manageClaude.onPress();
+      await vi.waitFor(() => expect(state.openURL.mock.calls).toEqual([
+        ["https://chatgpt.com/plugins"], ["https://claude.ai/customize/connectors"],
+      ]));
+      expect(state.copyPrompt).not.toHaveBeenCalled();
+      state.openURL.mockClear();
+      const buttons = [
+        button("capture.connections.startChatGPT"),
+        button("capture.connections.startClaude"),
+      ];
       const prompt = t("capture.connections.chatGptReadPrompt");
-      expect(prompt).toContain("OTR DEV QA");
+      expect(prompt).toContain("Trip.XO");
       expect(child.html).not.toContain(prompt);
       state.openDraft.mockResolvedValueOnce(true);
       buttons[0].onPress();
@@ -922,4 +940,24 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
   const count = state.nodes.findIndex(node => node.children === t("capture.countOne", { count: 1 }));
   expect(editor).toBeGreaterThanOrEqual(0);
   expect(count).toBeGreaterThan(editor);
+});
+
+it("opens the approved private ChatGPT plugin directly without clearing the Import draft", async () => {
+  const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
+  state.privatePluginUrl = url;
+  try {
+    const snapshot = { ...empty, editorText: "Keep the original Import draft" };
+    const { props } = render(snapshot, 1);
+    link("capture.composer.aiInstruction").onPress();
+    render(snapshot, 1);
+    button("capture.connections.connectChatGpt").onPress();
+    await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
+    expect(state.copyPrompt).not.toHaveBeenCalled();
+    button("common.close").onPress();
+    render(snapshot, 1);
+    expect(state.nodes.find((node) => node.multiline).value).toBe(snapshot.editorText);
+    expect(props.onClear).not.toHaveBeenCalled();
+  } finally {
+    state.privatePluginUrl = undefined;
+  }
 });

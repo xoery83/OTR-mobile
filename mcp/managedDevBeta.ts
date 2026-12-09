@@ -1,3 +1,4 @@
+import { mcpConnectionsPath } from "../src/data/auth/mcpConnectionStatus";
 import { createRemoteJWKSet } from "jose";
 import { z } from "zod";
 import { betaCapabilities, createBetaMcpHandler } from "./beta";
@@ -69,7 +70,11 @@ export function createManagedDevConfiguredHost(
   consentJavascript: Uint8Array,
   nativeConsent?: ManagedNativeConsent,
 ): McpIngressHandler {
-  const { oneRename, standingWrites: rawStandingWrites, ...browserConfig } = JSON.parse(rawConfig);
+  const { oneRename, standingWrites: rawStandingWrites, connectionClients, ...browserConfig } = JSON.parse(rawConfig);
+  const statusClients = z.strictObject({
+    chatgpt: z.uuid().optional(),
+    claude: z.uuid().optional(),
+  }).refine((v) => !v.chatgpt || v.chatgpt !== v.claude).optional().parse(connectionClients);
   const standing = z.strictObject({ confirmationSecret: z.string().min(32) })
     .optional().parse(rawStandingWrites);
   const persistent = browserConfig.expiresAt === null;
@@ -128,6 +133,7 @@ export function createManagedDevConfiguredHost(
       principal,
       consent: nativeConsent,
       pin: config.consentPolicy,
+      statusClients,
       closesAt: config.expiresAt,
       rename,
       standingWrites: !!standing,
@@ -181,6 +187,7 @@ export function createManagedDevConfiguredHost(
         headers: { "Cache-Control": "no-store" },
       });
     const external = new Request(new URL(url.pathname + url.search, origin), request);
+    if (url.pathname === mcpConnectionsPath) return native.connections(external);
     if (operationHandler) {
       const response = await operationHandler(external);
       if (response) return response;

@@ -466,6 +466,21 @@ export function createManagedOAuthConsent(
         return { sessionId, state: "REVOKED" as const };
       });
     },
+    async isConnectionCurrent(
+      account: string, client: string, grantedAt: string, signal: AbortSignal,
+    ) {
+      const input = [z.uuid().parse(account), z.uuid().parse(client),
+        verifiedManagedOAuthSessionSchema.shape.issuer.value, policy().policyHash,
+        z.iso.datetime({ offset: true }).parse(grantedAt)];
+      return transaction(signal, async (lease) => {
+        const result = await lease.query(
+          "SELECT public.mcp_managed_connection_is_current($1::uuid,$2::uuid,$3,$4,$5::timestamptz) AS connected",
+          input,
+        );
+        if (result.rows.length !== 1) return false;
+        return z.object({ connected: z.boolean() }).parse(result.rows[0]).connected;
+      }, { readOnly: true });
+    },
     async readBinding(
       session: VerifiedManagedOAuthSession,
       signal: AbortSignal,
