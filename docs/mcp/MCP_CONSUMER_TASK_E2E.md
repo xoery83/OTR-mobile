@@ -7,7 +7,7 @@
 | Prior private Consumer | Install reached an OAuth URL with both authorization and resource on the previous temporary tunnel. The hostname returned NXDOMAIN. | Keep its historical evidence with the original environment. |
 | Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
 | Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
-| Native | Both entries share provider management and a build-scoped direct ChatGPT plugin entry. The local candidate queries its first-party status route on entry, refresh, account switch and return. | Configure reviewed provider bindings, establish positive session proof, and verify the full physical-device round trip. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
+| Native | Both entries share provider management and the build-scoped ChatGPT entry. The physical iPhone returned to Import with its text draft intact. The candidate queries on entry, refresh, account switch and return. | Verify attachments separately, configure reviewed provider bindings, and verify authoritative status with the same Trip.XO Account in Native and ChatGPT. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
 | ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | All actual Consumer runs remain pending. Claude follows ChatGPT and has independent client, consent and evidence. |
 
 **Sydney consent response release.** The previous Managed MCP module
@@ -182,6 +182,32 @@ Email OTP target was 44px. An independent synthetic keyboard run
 sent one challenge for a valid address, rejected blank Enter, and
 focused the OTP field. Those checks establish presentation and
 keyboard behavior. The earlier physical iOS sequence used PR #396.
+
+**Physical iPhone Import control, 10 December 2026 NZDT.** In QA1033,
+the tester entered synthetic text in Import Travel Plans, followed Explore
+AI connections → Connect ChatGPT, and reached the installed private Trip.XO
+plugin in ChatGPT. The iOS return affordance reopened the AI Connections
+child in Import. Its Back button reopened the same composer with the original
+text. The tester cleared the synthetic draft after verification. There was
+no Import submission. This confirms the text draft and navigation on iPhone.
+Attachment preservation and the iPad Import path still need device evidence.
+
+**Status Reader qualification, 10 December 2026 NZDT.** Sydney Writer
+`b564546158b0` was healthy and the live first-party endpoint
+`GET /mcp/connections` returned `404 NOT_FOUND`. An isolated check of Main
+`2a08b723d`, using the same Sydney image and Managed MCP module with synthetic
+configuration and no network, returned `401 AUTH_REQUIRED` for that route.
+Both bundles returned 200 for health and 401 for anonymous MCP. The candidate
+Capture SHA-256 is
+`584c6721b6dc0fd9f19666f04de827ec66b9c7e1a51bd1befb777b7da30052de`.
+The candidate SQL passed the isolated PostgreSQL fixture. The live Writer
+has a pinned Managed MCP Client and neither provider-specific status binding.
+The exact owner plugin's platform record lists `openid`, `email` and
+`offline_access` without issuer Client or current session proof. Auth still
+needs to verify the real ChatGPT Client against the issuer registration,
+qualify the hosted read path, then confirm first-party state with a same-Account
+ChatGPT grant and after revocation. Neither the Reader nor its protected
+bindings were activated during these checks.
 
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
