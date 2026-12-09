@@ -124,17 +124,64 @@ Tool discovery leaves each business execution and permission status pending
 until its real Consumer case passes. Signed-in ChatGPT discovery still needs a
 captured list in the actual client.
 
-**Trip.XO Web authorization candidate.** Cover the login, consent and
-return states in English and Simplified Chinese, Light and Dark. Use the
-existing Trip.XO and Google marks and the official Apple button artwork.
-The desktop browser candidate was exercised with synthetic registration
-details in Chrome and macOS WebKit. iPhone- and iPad-sized browser windows
-were layout controls only. Rerun on physical iPad and iPhone with the
-actual private Plugin after the candidate is installed in Sydney. Count
-user reviews and record the returned platform, signed-in tool discovery
-and App Reader state independently. Cancellation and response-loss
-controls must not produce a second decision. Keep the distinct-user
-zero-install scenario and an existing-connection control open.
+**Trip.XO Web rollout and Owner iPad control, 10 December NZDT.**
+[PR #396](https://github.com/xoery83/OTR-mobile/pull/396) is on Main
+`7378e7d04`. Sydney Writer `9626d7e4a407` ran the reviewed OAuth UI
+and MCP module, with the prior Writer retained. The public browser
+asset matched SHA-256
+`02b6b392731bea04e58e232c5d92e63781ad599ece3911624bf5725f4c36e340`.
+Independent Chrome and macOS WebKit used the exact packaged browser
+asset and exercised English, Simplified Chinese, Light and Dark.
+Phone and tablet viewport controls do not establish physical device
+OAuth results.
+
+At 08:44 the physical iPad QA1033 opened the Trip.XO plugin directly
+from Settings → AI Connections. The page displayed Install Plugin.
+The installation launched the live branded Connect ChatGPT page with
+Google, Apple and Email OTP. A synthetic Email OTP was submitted once
+at 08:45. The authorization tab closed, and an older Safari tab became
+foreground. At 08:46 the original ChatGPT page displayed the installed
+toast and Connected. No separate permission screen was observed in
+this run with a previously used synthetic identity. Its issuer grant
+history makes this a returning-identity control.
+
+At 08:48 a first natural-language Trip-list request from a new
+ChatGPT conversation returned `OTR_CONSENT_REQUIRED` and a clickable
+Continue Trip.XO authorization link. The chat showed four seconds of
+model thinking. Backend, platform, and total timing breakdowns were
+unavailable. The link opened the new Trip.XO page but the app showed
+expired or unavailable before sign-in. The precise locator format
+was not confirmed. No Trip names were returned, no write was
+requested, and a separate business authorization is still required.
+The hosted Native connection Reader returned 404 throughout.
+
+**Physical iPhone returning-connection control.** The same signed
+QA1033 was installed in place over QA1032 and independently read back.
+Settings → AI Connections opened Trip.XO in the native ChatGPT app.
+The Owner completed the platform's Face ID gate. The plugin showed
+the connected synthetic Account. The first new chat asked
+“List my Trip.XO trips.” ChatGPT reported five seconds of model
+work and `OTR_CONSENT_REQUIRED`. Its link opened the branded
+Connect ChatGPT login, whereas the prior iPad Safari link had failed
+before login. The tester submitted one email challenge but did not
+reach a business permission decision. Closing the authorization
+sheet returned to the original chat. Returning to Native reopened
+AI Connections and displayed Connection status unavailable. The
+two QA account identities used by the phone's App and plugin
+were different. This control does not establish same-Account
+positive status, new installation, or access to business data.
+
+**Login control presentation.** [PR #397](https://github.com/xoery83/OTR-mobile/pull/397)
+is on Main `de9a6244f` and deployed on Sydney Writer `b564546158b0`.
+Only the browser asset changed. An independent public HTTPS readback
+matched the candidate byte for byte. Its SHA-256 is
+`a018f94033bf276b6a1b2b1d7f9af963f7fb7005f6ed164d53da81012107920e`.
+Chrome measured equal 52px rows for Google, Apple and email in
+English desktop light and Simplified Chinese phone dark. The inline
+Email OTP target was 44px. An independent synthetic keyboard run
+sent one challenge for a valid address, rejected blank Enter, and
+focused the OTP field. Those checks establish presentation and
+keyboard behavior. The earlier physical iOS sequence used PR #396.
 
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
