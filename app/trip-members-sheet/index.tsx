@@ -8,6 +8,7 @@ import { useSheetMotion } from "@/components/SheetHost";
 import { TripMembersRoster } from "@/features/day-feed/TripMembersSheet";
 import { tripMembersInvocations } from "@/features/day-feed/hostedTripMembers";
 import { useCachedTripInvitation } from "@/features/people/useCachedTripInvitation";
+import { OwnTripNameSheet } from "@/features/people/OwnTripNameSheet";
 import { TripMemberManagement } from "@/features/people/TripMemberManagement";
 import type { PersonPresentation } from "@/features/people/PersonRow";
 import { useOutgoingPersonInvitations, type OutgoingPersonInvite } from "@/features/people/useOutgoingPersonInvitations";
@@ -46,6 +47,7 @@ export default function TripMembersSheetIndex() {
     router.push({ pathname: child, params: { invocation, rosterKey, ...(section === "invitation" && { shortcut: "1" }) } });
   }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey]));
   const people = entry?.members?.state === "AVAILABLE" ? entry.members : null;
+  const [editingPersonId, setEditingPersonId] = useState<string>();
   const linkedSelf = people?.people.find(person =>
     person.isCurrentActor && person.connection === "CONNECTED" && !person.localState);
   const ownName = useSyncExternalStore(tripMembersInvocations.subscribe,
@@ -101,32 +103,42 @@ export default function TripMembersSheetIndex() {
   ) : null;
 
   return (
-    <SheetRoutePanel title={t("people.title")}
-      action={entry?.onAddTraveler && entry.members?.state === "AVAILABLE" ? {
-        label: t("people.addTraveler"),
-        // ui-foundation-exception: string -- Native SF Symbol for the Add Traveler action.
-        icon: "plus",
-        onPress: () => {
-          const latest = read();
-          if (!navigation.isFocused() || isExitPending() || !latest?.onAddTraveler || latest.members?.state !== "AVAILABLE") return;
-          router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
-        },
-      } : undefined}>
-      {management}
-      {entry?.onInvitePerson || cachedInvitation ? (
-        <View style={styles.tripLink}><UiFormRow variant="action" compact label={t("people.tripLink.title")} value={t("people.tripLink.hint")}
-          leading={<AppIcon name="link" size={20} color={colors.accent} />}
-          trailing={<AppIcon name="chevron.right" size={16} color={colors.textSecondary} />}
-          onPress={() => {
-            if (current() && (read()?.onInvitePerson || cachedInvitation))
-              router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
-          }} /></View>
+    <>
+      <SheetRoutePanel title={t("people.title")}
+        action={entry?.onAddTraveler && entry.members?.state === "AVAILABLE" ? {
+          label: t("people.addTraveler"),
+          // ui-foundation-exception: string -- Native SF Symbol for the Add Traveler action.
+          icon: "plus",
+          onPress: () => {
+            const latest = read();
+            if (!navigation.isFocused() || isExitPending() || !latest?.onAddTraveler || latest.members?.state !== "AVAILABLE") return;
+            router.push({ pathname: "/trip-members-sheet/add", params: { invocation, rosterKey } });
+          },
+        } : undefined}>
+        {management}
+        {entry?.onInvitePerson || cachedInvitation ? (
+          <View style={styles.tripLink}><UiFormRow variant="action" compact label={t("people.tripLink.title")} value={t("people.tripLink.hint")}
+            leading={<AppIcon name="link" size={20} color={colors.accent} />}
+            trailing={<AppIcon name="chevron.right" size={16} color={colors.textSecondary} />}
+            onPress={() => {
+              if (current() && (read()?.onInvitePerson || cachedInvitation))
+                router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
+            }} /></View>
+        ) : null}
+        <TripMembersRoster members={entry?.members ?? null} profileDisplayNames={profileDisplayNames} confirmedOwnName={confirmedOwnName} canSelect={canSelect} invitationStatus={invitationStatus} onSelect={person => {
+          if (!invocation || !current() || !canSelect(person)) return;
+          if (person.isCurrentActor) setEditingPersonId(person.personId);
+          else router.push({ pathname: "/trip-members-sheet/person-actions", params: { invocation, rosterKey, personId: person.personId } });
+        }} />
+      </SheetRoutePanel>
+      {tripId && editingPersonId && editingPersonId === linkedSelf?.personId ? (
+        <OwnTripNameSheet key={JSON.stringify([invocation, editingPersonId])}
+          tripId={tripId} personId={editingPersonId} isCurrent={current}
+          onClose={() => setEditingPersonId(undefined)}
+          onConfirmed={name => tripMembersInvocations.rememberOwnName(invocation, editingPersonId, name)}
+          onPeopleChanged={() => read()?.onPeopleChanged?.()} />
       ) : null}
-      <TripMembersRoster members={entry?.members ?? null} profileDisplayNames={profileDisplayNames} confirmedOwnName={confirmedOwnName} canSelect={canSelect} invitationStatus={invitationStatus} onSelect={person => {
-        if (!invocation || !current() || !canSelect(person)) return;
-        router.push({ pathname: "/trip-members-sheet/person-actions", params: { invocation, rosterKey, personId: person.personId } });
-      }} />
-    </SheetRoutePanel>
+    </>
   );
 }
 
