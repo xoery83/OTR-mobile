@@ -52,6 +52,51 @@ and private discoverability. Access for a separate ChatGPT QA identity remains
 unverified. The Owner approved the dedicated Resend Trip.XO QA identity for
 user authorization. No OTP challenge was sent in these browser attempts.
 
+**10 December physical iPad, App-first existing-plugin control.** CoreDevice
+read back QA1033. The Owner used Settings → AI Connections → Connect ChatGPT
+on the physical iPad. The web browser showed ChatGPT sign-in and then
+automatically resumed the private Trip.XO plugin page after sign-in. The Owner
+reported the plugin had already been installed and connected in that ChatGPT
+account. No plugin search was needed. The Owner then opened a new chat and
+asked for a connection check without business-data access. The chat reported
+a saved platform grant and the underlying App name OTR DEV QA (openid), with
+no callable MCP interface discovered in that conversation. That output
+provides no evidence of a live MCP request or current token verification.
+The Owner confirmed Trip.XO was selected and then requested the explicit
+read-only Account context diagnostic. The iPad web chat returned
+OTR_CONSENT_REQUIRED. Its code-only prompt yielded no displayed link.
+The next diagnostic explicitly requested the server's authorization link.
+A 07:22 NZDT DeviceHub screenshot confirmed Safari at chatgpt.com, Trip.XO
+selected, the OTR_CONSENT_REQUIRED result and a rendered Continue
+authorization button. The Owner tapped it and observed no navigation.
+No business object was read. The follow-up plain link opened the Sydney
+consent page. A 07:25 DeviceHub screenshot showed the generic unavailable
+or expired message before sign-in. The URL included ChatGPT's sole
+`utm_source=chatgpt.com` query parameter before the managed fragment. The
+deployed browser entry requires an empty query for the managed fragment and
+fails before requesting config. The narrow browser fix accepts that sole
+attribution while rejecting duplicate or unrelated query parameters, and
+still validates the exact managed challenge through the Auth repository.
+An isolated Chrome A/B readback against Sydney and the local compiled
+candidate used only a synthetic reference. Sydney rendered sign-in with
+the canonical URL and the unavailable message with ChatGPT attribution.
+The candidate rendered sign-in with the expected attribution and failed
+closed on duplicate attribution. All 84 targeted Auth tests passed.
+Candidate bundle SHA-256 `46e5fc2daae38f6b85f6a7f668a8296481b9b16df9e637be409cc039bbbbe70a`.
+The [standalone Auth candidate](https://github.com/xoery83/OTR-mobile/pull/394)
+keeps this fix independent of the connection-status Reader PR.
+Authorization and the first business read remain open.
+Sydney health and protected-resource metadata returned 200. The
+candidate connection-status path returned 404 on live DEV.
+
+**10 December live connected-App diagnostic.** This Codex session exposed 58
+tools for the same OTR DEV QA (openid) App, matching the offline release
+manifest exactly. One read-only get_otr_account_context invocation returned
+OTR_CONSENT_REQUIRED and included a managed consent link. No Account context
+or business data returned. This proves a live request and rendered tool
+result in the connected-App adapter. The iPad web-chat diagnostic is a
+separate client observation.
+
 **Tool discovery readback.** On 9 December Sydney returned the formal Auth
 issuer and `openid` from protected-resource metadata. Anonymous
 `tools/list` returned HTTP 401 `AUTH_REQUIRED`. The deployed module's
