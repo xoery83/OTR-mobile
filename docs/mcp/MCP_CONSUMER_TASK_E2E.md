@@ -413,6 +413,22 @@ focused P1–P6 Details in the existing foreground reader. The 45-second
 fallback, formal commit tracing and a fresh loaded-build test remain
 required for the timing acceptance.
 
+**R5 real Consumer CAS conflict and original receipt.** In a new private
+desktop ChatGPT conversation, the tester created an L1 title-only Preview
+against P1 revision 4. The independent Preview matched the original digest.
+The tester changed the same synthetic title through the physical iPad App.
+Independent readback confirmed revision 5 before the desktop applied the
+original Preview once. The server returned HTTP 200 with a business
+`CONFLICT` outcome. ChatGPT reported the original operation ID, receipt ID,
+and receipt SHA-256, and stopped without rebasing or retrying. Independent
+lookup of that operation returned the matching immutable receipt with
+`REVISION_CONFLICT`, base revision 4 and no committed revision. A full P1
+read confirmed exactly the same item at revision 5, the iPad title and
+unchanged date, and no item under the attempted title. This case verifies the
+original-operation CAS and receipt path. The separate HTTP 409, ambiguous
+transport failure, token refresh and stale-cache-after-revoke cases remain
+open under R4/R5.
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
