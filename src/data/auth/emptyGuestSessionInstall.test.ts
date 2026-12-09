@@ -8,7 +8,7 @@ import {
   endAccountTransition,
   withAccountApplyGate,
 } from "./accountRequestContext";
-import { getAccountGeneration } from "./accountGeneration";
+import { advanceAccountGeneration, getAccountGeneration } from "./accountGeneration";
 
 async function setup() {
   const values = new Map<string, string>(),
@@ -119,14 +119,29 @@ it("rejects nonempty or unknown data before clearing memory", async () => {
   expect(f.clear).not.toHaveBeenCalled();
   expect(f.values.has("otr.mobile.accounts.v2")).toBe(false);
 });
-it("disposes outside-gate qualification even if Account generation supersedes activation", async () => {
-  const f = await setup(),
-    old = getAccountGeneration() - 1;
-  await expect(f.coordinator.activateSession(f.session, old)).rejects.toThrow(
+it("rejects an already stale activation without creating a Guest preparation", async () => {
+  const f = await setup();
+  await expect(f.coordinator.activateSession(f.session, getAccountGeneration() - 1)).rejects.toThrow(
     "changed before authentication",
   );
+  expect(f.prepare).not.toHaveBeenCalled();
+  expect(f.release).not.toHaveBeenCalled();
+});
+
+it("releases a prepared Guest workspace if Account generation changes during preparation", async () => {
+  const f = await setup();
+  f.prepare.mockImplementationOnce(async () => {
+    await withAccountApplyGate(async () => { advanceAccountGeneration(); });
+    return { qualify: f.qualify, release: f.release };
+  });
+  const before = new Map(f.values);
+  await expect(f.coordinator.activateSession(f.session)).rejects.toThrow(
+    "changed before authentication",
+  );
+  expect(f.prepare).toHaveBeenCalledOnce();
   expect(f.qualify).not.toHaveBeenCalled();
   expect(f.release).toHaveBeenCalledOnce();
+  expect(f.values).toEqual(before);
 });
 it("rejects fake or released transition without installing credentials", async () => {
   const f = await setup(),

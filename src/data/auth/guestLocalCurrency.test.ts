@@ -80,6 +80,14 @@ function fixture() {
     createGuestLocalWorkspaceOpener({
       readPrincipal: async () => state.principal,
       open: connect,
+      assertNoGuestExternalFiles: async (localId) => { expect(localId).toBe(guestId); },
+      submissionReader: (owner) => ({
+        read: async () => null,
+        inventory: async () => {
+          await owner.assertCurrent();
+          return [];
+        },
+      }),
       recoveryFiles: () => ({
         async listAttempts() {
           return [];
@@ -117,7 +125,8 @@ it("keeps Guest currency code/scale local and durable after process-style databa
   expect(saved).toMatchObject({ code: "JPY", scale: 0 });
   expect(await workspace.currency.readSetup(trip.tripId)).toMatchObject({
     currency: { state: "AVAILABLE", code: "JPY", scale: 0, permission: "OWNER" },
-    members: { state: "UNKNOWN" }, invitations: "UNKNOWN", connections: "UNKNOWN",
+    members: { state: "AVAILABLE", people: [{ displayName: trip.creatorDisplayName, isCurrentActor: true }] },
+    invitations: "UNKNOWN", connections: "UNKNOWN",
   });
   expect(f.sql().prepare("SELECT * FROM sync_operations ORDER BY id").all()).toEqual(queue);
   f.close();
@@ -126,10 +135,18 @@ it("keeps Guest currency code/scale local and durable after process-style databa
   vi.spyOn(guestWorkspace, "openGuestLocalWorkspace").mockResolvedValue(restored);
   expect((await (await readTripPreparationSetupRepository()).read(trip.tripId)).currency).toMatchObject({ code: "JPY", scale: 0 });
   const lease = await restored.freezeForInventory();
-  const source = JSON.parse((await lease.readTripP1Source()).canonicalText);
-  expect(source.trips[0].ledgerInitialization).toMatchObject({ settlementCurrency: "JPY", settlementScale: 0 });
-  expect(source.cloudAuthority).toBe(false);
-  await lease.release();
+  try {
+    const handoff = await lease.prepareInertCapture({ adoptionId: randomUUID(), targetAccountId: randomUUID() }, []);
+    const source = JSON.parse(handoff.preparation.source.canonicalText);
+    expect(source.schemaId).toBe("otr.auth.guest-trip-p1-source/2");
+    expect(source.trips[0]).toMatchObject({
+      create: { tripId: trip.tripId, operationId: trip.operationId },
+      ledgerInitialization: { settlementCurrency: "JPY", settlementScale: 0 },
+    });
+    expect(source.cloudAuthority).toBe(false);
+  } finally {
+    await lease.release();
+  }
   expect(workspace.syncAllowed).toBe(false);
   expect(network).not.toHaveBeenCalled();
 });
