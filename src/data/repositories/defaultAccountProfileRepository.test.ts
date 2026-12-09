@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getDefaultAccountPrivateProfileEditor, readLocalAccountDisplayName } from "./defaultAccountProfileRepository";
+import { getDefaultAccountPrivateProfileEditor, readLocalAccountDisplayName, refreshActiveAccountPrivateProfile } from "./defaultAccountProfileRepository";
 import { readCommittedLocalPrincipal, requireAdoptedUserId } from "@/data/auth/authRepository";
 import { openGuestLocalWorkspace } from "@/data/auth/guestLocalWorkspace";
 import { readInitializedDatabase } from "@/data/db/database";
 import { advanceAccountGeneration, getAccountGeneration } from "@/data/auth/accountGeneration";
 import { privateProfileDraft } from "@/domain/auth/privateAccountProfile";
+import { getNetworkStateAsync } from "expo-network";
+
+vi.mock("expo-network", () => ({ getNetworkStateAsync: vi.fn(async () => ({ isConnected: false })) }));
 
 vi.mock("@/data/auth/authRepository", () => ({ readCommittedLocalPrincipal: vi.fn(), requireAdoptedUserId: vi.fn() }));
 vi.mock("@/data/auth/guestLocalWorkspace", () => ({ openGuestLocalWorkspace: vi.fn() }));
@@ -117,4 +120,24 @@ it("drops a saved name read crossing an Account switch", async () => {
       draft_json: JSON.stringify({ ...privateProfileDraft(), displayName: "Former account" }) };
   });
   await expect(readLocalAccountDisplayName(a)).resolves.toBeNull();
+});
+
+
+it("shares one active Profile refresh between the operational wake and editor", async () => {
+  let finish!: () => void;
+  vi.mocked(getNetworkStateAsync).mockImplementationOnce(() =>
+    new Promise((resolve) => { finish = () => resolve({ isConnected: false }); }));
+  const first = getDefaultAccountPrivateProfileEditor();
+  const second = getDefaultAccountPrivateProfileEditor();
+  const [editorA, editorB] = await Promise.all([first, second]);
+  if (!("sync" in editorA) || !editorA.sync || !("sync" in editorB) || !editorB.sync)
+    throw Error("EXPECTED_PROFILE_SYNC");
+  const refresh = editorA.sync.refresh(editorA.scope);
+  expect(editorB.sync.refresh(editorB.scope)).toBe(refresh);
+  const wake = refreshActiveAccountPrivateProfile(editorA.scope.generation);
+  await vi.waitFor(() => expect(getNetworkStateAsync).toHaveBeenCalledOnce());
+  finish();
+  await Promise.all([refresh, wake]);
+  expect(getNetworkStateAsync).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
 });

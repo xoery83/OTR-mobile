@@ -3,9 +3,16 @@ import { createAccountProfileRepository } from "@/data/auth/accountProfileReposi
 import {
   assertAccountRequestContext,
   captureAccountScope,
+  type AccountScope,
 } from "@/data/auth/accountRequestContext";
 import { readInitializedDatabase } from "@/data/db/database";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
+
+type ProfileRefresh = NonNullable<ReturnType<typeof createAccountProfileRepository>["sync"]>["refresh"];
+let activeRefresh: {
+  scope: AccountScope;
+  result: ReturnType<ProfileRefresh>;
+} | undefined;
 
 // Page entry uses the committed principal and startup-owned SQLite database.
 export async function getDefaultAccountPrivateProfileEditor() {
@@ -37,7 +44,23 @@ export async function getDefaultAccountPrivateProfileEditor() {
     },
   );
   if (!local) throw Error("PRIVATE_PROFILE_LOCAL_UNAVAILABLE");
-  return { scope, local, registeredAccount: true as const, ...(sync ? { sync } : {}) };
+  const refresh: ProfileRefresh = (input) => {
+    if (!sync) return Promise.resolve(null);
+    if (activeRefresh?.scope.accountId === input.accountId &&
+        activeRefresh.scope.generation === input.generation) return activeRefresh.result;
+    const result = sync.refresh(input).finally(() => {
+      if (activeRefresh?.result === result) activeRefresh = undefined;
+    });
+    activeRefresh = { scope: { ...input }, result };
+    return result;
+  };
+  return { scope, local, registeredAccount: true as const, ...(sync ? { sync: { ...sync, refresh } } : {}) };
+}
+
+export async function refreshActiveAccountPrivateProfile(generation: number) {
+  if (generation !== getAccountGeneration()) return;
+  const editor = await getDefaultAccountPrivateProfileEditor();
+  if ("sync" in editor && editor.scope.generation === generation) await editor.sync?.refresh(editor.scope);
 }
 
 // Only the saved name of the active Account is projected outside the Profile editor.
