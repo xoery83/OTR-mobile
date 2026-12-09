@@ -75,7 +75,7 @@ export function assessBetaRisk(raw: unknown) {
   if (!c || !row || c.toolName !== call.toolName)
     throw Error("RISK_OPERATION_OUT_OF_SCOPE");
   const parsed = betaRequestSchema(c.capabilityId).safeParse(
-    c.effect === "READ" ? call.query : call.request,
+    c.method === "GET" ? call.query : call.request,
   );
   if (!parsed.success) {
     if (

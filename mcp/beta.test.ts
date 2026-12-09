@@ -26,7 +26,7 @@ const call = {
   query: {},
   request: create.request,
 };
-function fixture() {
+function fixture(riskBasedWrites = false) {
   const backend = vi.fn<BetaBackend>(async () =>
     Response.json(create.response, { status: 201 }),
   );
@@ -40,7 +40,7 @@ function fixture() {
     read: async () => Response.json({}),
     betaBackend: backend,
   };
-  const handle = createBetaMcpHandler({ resource, authorize: async () => auth, confirm });
+  const handle = createBetaMcpHandler({ resource, authorize: async () => auth, confirm, riskBasedWrites });
   const rpc = async (method: string, params?: unknown) => {
     const response = await handle(
       new Request(resource, {
@@ -67,6 +67,39 @@ function fixture() {
     (await rpc("tools/call", { name, arguments: args })).result;
   return { backend, confirm, auth, rpc, tool, handle };
 }
+
+it.each([
+  ["otr.settlement.preview", "settlement_preview", "/settlements/preview",
+    { throughTimestamp: "2026-10-31T10:59:59Z" }],
+  ["otr.trip.currency.preview", "preview_trip_currency", "/ledger/journey-currency/preview-readonly",
+    { proposedCurrency: "NZD" }],
+  ["otr.fx.lookup", "fx_lookup", "/ledger/rate-lookup",
+    { baseCurrency: "AUD", quoteCurrency: "NZD", requestedDate: "2026-10-31" }],
+] as const)("dispatches read-only %s with its POST body under risk mode", async (
+  capabilityId, toolName, suffix, request,
+) => {
+  const f = fixture(true);
+  f.auth.scopes = ["otr.trips.read"];
+  const tripId = randomUUID();
+  f.backend.mockResolvedValueOnce(Response.json(
+    { error: { code: "TRIP_READ_FORBIDDEN" } },
+    { status: 403 },
+  ));
+  const response = await f.tool(toolName, {
+    call: { capabilityId, toolName, pathParams: { tripId }, query: {}, request },
+  });
+  expect(f.backend).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    method: "POST",
+    path: "/v2/trips/" + tripId + suffix,
+    body: request,
+  }), expect.any(AbortSignal));
+  expect(f.confirm).not.toHaveBeenCalled();
+  expect(response.structuredContent).toMatchObject({
+    outcome: "REJECTED",
+    httpStatus: 403,
+    error: { error: { code: "TRIP_READ_FORBIDDEN" } },
+  });
+});
 
 it("passes the default Trip List through the authenticated discovery contract", async () => {
   const f = fixture();

@@ -246,12 +246,19 @@ event for that expense and zero settlements. These ran in 1.247, 2.314 and
 1.249 seconds at the tool boundary. Provider, server and database timings and
 the raw iPad tool-call trace were unavailable. No business data was modified.
 
-The risk-mode runtime candidate corrects the advertised description of already
-authorized read tools. Frozen planning assets, call schemas, authorization and
-write rules retain their original contract. Real iPad finance needs a repeat
-after candidate deployment and the private connector's tool rediscovery.
-R1 remains partial. No fresh-account, revoke/reconnect, Native positive
-status, write or Claude result is inferred.
+[PR #400](https://github.com/xoery83/OTR-mobile/pull/400) corrected the
+risk-mode descriptions and was deployed on Sydney Writer `1d20d73571ec`.
+The iPad repeated the identical finance question in a new chat started
+from the exact plugin. It returned expense, ledger history and settlement list
+results, including the independently verified NZD 0.01 expense.
+ChatGPT reported 34 seconds of model thinking. Settlement preview still returned
+`INVALID_OR_UNAVAILABLE_CALL` in ChatGPT and in a direct authenticated call.
+The risk validator selected query data for all READ capabilities. The three
+frozen READ-over-POST capabilities require the validated request body.
+The risk-validator candidate follows the HTTP method for body selection and
+keeps all three classified READ. Hosted retest of the calculated preview is
+pending. No fresh-account, revoke/reconnect, Native positive status, write or
+Claude result is inferred.
 
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
