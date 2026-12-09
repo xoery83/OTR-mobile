@@ -122,7 +122,7 @@ mapping](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json) and the
 [frozen acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md).
 **Connected ChatGPT tool inventory, 10 December 2026 NZDT.** The ChatGPT
 connector exposed 58 unique names, with zero missing or additional names
-against the deployed-module map after removing the connector's naming prefix.
+against the 9 December reference map after removing the connector's naming prefix.
 This maps 53 tool names to 103 frozen Capability IDs. The exact owner plugin
 permissions record identifies the same connector display name. These are
 client-exposed names. The raw ChatGPT MCP transport exchange and schema parity
