@@ -454,6 +454,20 @@ it("preserves the claimed traveler name ahead of their private Account Display N
   expect(roster.filter(node => node.type === UiText).map(node => node.props.children)).not.toContain("Account Name");
 });
 
+it("uses the Profile fallback for joined companions without replacing an assigned Trip name", () => {
+  const owner = randomUUID(), named = randomUUID(), pending = randomUUID();
+  const roster = rosterNodes({
+    members: { state: "AVAILABLE", people: [
+      { personId: owner, displayName: "", isCurrentActor: false, role: "owner", connection: "CONNECTED" },
+      { personId: named, displayName: "iPad Guest", isCurrentActor: false, connection: "CONNECTED" },
+      { personId: pending, displayName: "", isCurrentActor: false, connection: "NOT_CONNECTED" },
+    ] },
+    profileDisplayNames: new Map([[owner, "Organizer display"], [named, "Profile name"], [pending, "Private name"]]),
+  });
+  expect(roster.filter(node => node.type === PersonRow).map(node => node.props.person.displayName))
+    .toEqual(["Organizer display", "iPad Guest", ""]);
+});
+
 it.each([true, undefined] as const)("makes the connected person row actionable only for a current linked member manager (%s)", canManageLinkedMembers => {
   const connected = randomUUID();
   const manage = vi.fn();

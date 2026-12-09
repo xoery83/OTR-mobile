@@ -503,6 +503,23 @@ it("explicit nickname composition exports the existing typed port on the same Co
   await runtime.close();
   expect(assertOpen).toThrow("SELF_NICKNAME_RUNTIME_CLOSED");
 });
+it("mounts Beta self naming only from the protected sustained runtime configuration", async () => {
+  const v = claimFixture();
+  const port = { read: vi.fn(), execute: vi.fn(), recover: vi.fn() };
+  f.nickname.mockReturnValue(port);
+  f.open.mockResolvedValue({
+    stat: async () => v.stat,
+    readFile: async () => JSON.stringify({
+      version: 3, enabled: true, tripPg: v.config.tripPg, metadataPg: v.config.tripPg,
+      corePg: v.config.tripPg, personPg: v.config.tripPg, selfTripNickname: true,
+    }),
+    close: v.close,
+  });
+  const runtime = await loadDevTripCreateRuntime(environment);
+  expect(runtime).toHaveProperty("selfTripNicknamePort", port);
+  expect(f.nickname).toHaveBeenCalledExactlyOnceWith(v.connection, expect.any(Function), true);
+});
+
 it("finite runtime does not acquire or export nickname even with explicit selection", async () => {
   fixture();
   const runtime = await loadDevTripCreateRuntime(environment, undefined, {

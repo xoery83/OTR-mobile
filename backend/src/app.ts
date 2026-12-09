@@ -92,7 +92,7 @@ import { tripMetadataBoundary, type TripMetadataPort } from "./tripMetadata";
 import { tripCreateBoundary, type TripCreatePort } from "./tripCreate";
 import { tripLifecycleBoundary, type TripLifecyclePort } from "./tripLifecycle";
 import { tripItemsBoundary } from "./tripItemsRead";
-import { tripPeopleBoundary } from "./tripPeopleRead";
+import { tripMemberProfileDisplayNamesBoundary, tripPeopleBoundary } from "./tripPeopleRead";
 import { tripBetaCapabilitiesBoundary } from "./tripBetaCapabilities";
 import { isLedgerBetaReadPath, ledgerBetaReadBoundary } from "./ledgerBetaRead";
 import { ledgerOperationReadBoundary, type LedgerOperationQuery } from "./ledgerOperationRead";
@@ -3120,6 +3120,10 @@ export function createDevBackendHandler({
           const actor = await measureSourcePdfPhase("auth", () => authenticateNormalAccount(request, gateway));
           return tripBetaCapabilitiesBoundary(request, actor.id, gateway, coreConnection?.read);
         });
+      } else if (/^\/v2\/trips\/[^/]+\/people\/display-names$/.test(url.pathname)) {
+        route = "/v2/trips/:tripId/people/display-names";
+        const actor = await authenticateNormalAccount(request, gateway);
+        response = await tripMemberProfileDisplayNamesBoundary(request, actor.id, coreConnection?.read?.memberProfileDisplayNames);
       } else if (/^\/v2\/trips\/[^/]+\/people$/.test(url.pathname)) {
         route = "/v2/trips/:tripId/people";
         response = await runSourcePdfTimings(requestId, "trip-people", async () => {

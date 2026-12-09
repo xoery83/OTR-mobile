@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { projectTripRoster, tripPeopleBoundary } from "./tripPeopleRead";
+import { projectTripRoster, tripMemberProfileDisplayNamesBoundary, tripPeopleBoundary } from "./tripPeopleRead";
 const actor = randomUUID(),
   trip = randomUUID(),
   person = randomUUID();
@@ -137,4 +137,21 @@ it("advertises the additive contract only to a v3 reader when both owning ports 
   expect(await (await read("3")).json()).toEqual({ ...snapshot, additivePersonV3: true, existingPersonV2: true });
   available.mockResolvedValue(false);
   expect(await (await read("3")).json()).toEqual({ ...snapshot, existingPersonV2: true });
+});
+
+it("serves the display name projection with account scope and private cache headers", async () => {
+  const tripId = randomUUID();
+  const accountId = randomUUID(), personId = randomUUID();
+  const request = new Request(`https://fixture.invalid/v2/trips/${tripId}/people/display-names`);
+  const reader = vi.fn(async (_actor: string, _tripId: string) => [{ personId, displayName: "Organizer" }]);
+  const response = await tripMemberProfileDisplayNamesBoundary(request, accountId, reader);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(await response.json()).toEqual({ tripId, people: [{ personId, displayName: "Organizer" }] });
+  expect(reader).toHaveBeenCalledExactlyOnceWith(accountId, tripId);
+  expect((await tripMemberProfileDisplayNamesBoundary(request, accountId, async () => {
+    throw Object.assign(Error(), { code: "42501" });
+  })).status).toBe(403);
+  expect((await tripMemberProfileDisplayNamesBoundary(request, accountId, async () =>
+    [{ personId, displayName: "Organizer", legalName: "Private field" }])).status).toBe(503);
 });

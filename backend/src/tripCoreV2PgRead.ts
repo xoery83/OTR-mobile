@@ -32,6 +32,7 @@ import { parseCoreExpenseRelations, readCoreExpenseRelations } from "./tripCoreE
 import { coreLifecycleGraphHash } from "../../src/domain/trip/tripCoreV2Lifecycle";
 import { itemLifecycleBaseSchema } from "../../src/domain/trip/tripLifecycleContract";
 import { readRosterRows, projectTripRoster } from "./tripPeopleRead";
+import { tripMemberProfileDisplayNameRows } from "../../src/domain/trip/tripMemberProfileDisplayNames";
 import { measureSourcePdfPhase } from "./sourcePdfTiming";
 import { buildCoreActorCollection } from "./tripCoreV2Collection";
 import {
@@ -381,6 +382,15 @@ export function createCorePgReader(
           commands: manual?.commands ?? [],
           families: manual?.families ?? [],
         };
+      });
+    },
+    async memberProfileDisplayNames(actorAccountId: string, tripId: string) {
+      return withCoreReadState(actorAccountId, tripId, async (lease) => {
+        const result = await lease.query(
+          "SELECT public.trip_member_profile_display_names($1::uuid,$2::uuid) AS result",
+          [actorAccountId, tripId],
+        );
+        return tripMemberProfileDisplayNameRows.parse(result.rows[0]?.result);
       });
     },
     async people(actorAccountId: string, tripId: string, memberAccessPersonId?: string) {

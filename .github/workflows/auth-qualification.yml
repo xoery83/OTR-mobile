@@ -126,6 +126,24 @@ jobs:
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
           node supabase/dev-forward/guest-adoption-manual-items/isolated-check.mjs \
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: Joined roster name qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            app/trip-members-sheet backend/sql/tripPersonSelfNicknameBeta.sql \
+            backend/sql/tripPersonSelfNickname.sql backend/sql/tripMemberProfileDisplayNames.sql \
+            backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
+            backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts \
+            src/data/auth/selfTripNameOperations.ts src/features/people/useOwnTripNameEditor.tsx \
+            src/features/day-feed/TripMembersSheet.tsx; then
+            exit 0
+          fi
+          roster_fixture_deps="$RUNNER_TEMP/otr-joined-roster-pglite"
+          npm install --prefix "$roster_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          export OTR_R03_PGLITE_MODULE="$roster_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+          npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
+            backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts \
+            backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
+            src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
