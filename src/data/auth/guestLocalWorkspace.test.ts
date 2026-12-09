@@ -11,7 +11,7 @@ import {
   createGuestAdoptionRecovery,
   type GuestRecoveryFiles,
 } from "./guestAdoptionRecovery";
-import { hasGuestPublicationHold } from "./guestPublicationHold";
+import { hasGuestPublicationHold, noteInspectedGuestPublications } from "./guestPublicationHold";
 import { verifyGuestSourceCheckpoint } from "./guestTripP1SourceSchema";
 import { prepareGuestHandoffCheckpoint } from "./guestHandoffCheckpoint";
 import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
@@ -3190,6 +3190,8 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
   const originalBytes = await f.files.read(target.adoptionId, "prepared");
   f.close();
   advanceAccountGeneration();
+  noteInspectedGuestPublications(f.guestId, []);
+  expect(hasGuestPublicationHold(f.guestId)).toBe(false);
   await useRegisteredGuestSchema(91);
 
   const recovery = openRecovery({ ...old.scope, generation: getAccountGeneration() });
@@ -3203,9 +3205,11 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
     const opens = f.open.mock.calls.length;
     await expect(f.newOpener()()).rejects.toThrow("GUEST_PUBLICATION_STATUS_REQUIRED");
     expect(f.open).toHaveBeenCalledTimes(opens);
+    expect(hasGuestPublicationHold(f.guestId)).toBe(true);
   } else {
     const current = await f.newOpener()();
     expect(await current.trips.getTrip(trip.tripId)).toMatchObject({ id: trip.tripId, serverId: null });
+    expect(f.opened[0].sql.prepare("SELECT MAX(id) AS version FROM schema_migrations").get()).toEqual({ version: 91 });
     expect(queuedOperations()).toEqual(before);
     const freeze = await current.freezeForInventory();
     try {
