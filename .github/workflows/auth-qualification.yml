@@ -136,6 +136,7 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             app/trip-members-sheet backend/sql/tripPersonSelfNicknameBeta.sql \
             backend/sql/tripPersonSelfNickname.sql backend/sql/tripMemberProfileDisplayNames.sql \
+            backend/sql/tripPersonSelfNicknameReadState.sql backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
@@ -147,6 +148,7 @@ jobs:
           npm install --prefix "$roster_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
           export OTR_R03_PGLITE_MODULE="$roster_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
           npm test -- backend/src/tripPersonSelfNicknameBeta.sql.test.ts \
+            backend/src/tripPersonSelfNicknameReadState.sql.test.ts \
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
             backend/src/serverCapture.settledStartup.test.ts \
