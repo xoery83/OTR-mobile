@@ -365,6 +365,34 @@ between 11:20 and 11:22. These are observation windows including test
 inspection and manual interaction. Exact backend/DB timings, token usage,
 and total discovery/read counts are unavailable from this client evidence.
 
+**Physical iPad Native entrypoints and cross-client readback.** In
+Import, the tester entered a disposable text draft and opened the existing
+AI Connections child page. **Connect ChatGPT** opened the exact private
+plugin in Safari. Returning to the App and going back from the child page
+restored the original Composer, its unsent text, unassigned context and
+open menu. The tester then cleared the disposable text. This pass covers
+text and Composer navigation. Attachment retention remains unverified.
+
+Using the normal Native **Add / Sign In to Another Account** flow with one
+Email OTP, the tester activated the same registered synthetic Account used
+for the private ChatGPT writes. The original remembered Account stayed on
+the device. Native displayed the ChatGPT-edited P1 title and date, as well
+as the sole revised Expense with NZD 2.40, the expected note, and its
+excluded status. The Native App loaded the trip after the commits, so this
+observed visibility does not establish the foreground timing target.
+
+For R3, the tester changed only the P1 title in the Native detail editor.
+The independent authenticated P1 list returned HTTP 200, the same item once
+at revision 3, the new title and the unchanged date. From the actual
+Settings stack, **AI Connections → Connect ChatGPT** opened the exact
+private plugin. A new real iPad ChatGPT conversation asked for the current
+title using only the trip, date and previous activity wording. It returned
+the new title and revision 3 without being told either. This verifies
+reverse readback on the same synthetic object. The iPad Native Settings
+still displayed connection unavailable for the same Account because the
+protected Reader remained unavailable in Sydney. Positive App connection
+status, full forward-sync timing and attachment retention remain open.
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
