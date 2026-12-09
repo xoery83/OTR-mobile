@@ -28,6 +28,7 @@ export default function AccountSignInLayout() {
         !updated.routes.some(candidate => candidate.key === route.key)) finishSignIn(invocation);
   });
   return <SheetRouteLayout
+    fillKeyboardGap
     interceptClose={() => interceptSignInClose(invocation)}
     onDismiss={() => finishSignIn(invocation)}
   />;
