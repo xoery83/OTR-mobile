@@ -517,6 +517,11 @@ export function createMcpOAuthConsentRepository(
         await response.body?.cancel();
         response = await send();
       }
+      if (input.action === "inspect" && response.status === 403) {
+        const body = await readBoundedJson(response, 4096, boundary).catch(() => null);
+        const rejected = z.object({ error: z.literal("OTR_CONSENT_UNAVAILABLE") }).safeParse(body);
+        throw new McpConsentError(rejected.success ? "CLOSED" : "UNAVAILABLE");
+      }
       if (!response.ok) {
         await response.body?.cancel();
         throw new McpConsentError(response.status === 404 || response.status === 410 ? "CLOSED" : "UNAVAILABLE");
