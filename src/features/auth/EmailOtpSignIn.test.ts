@@ -127,6 +127,26 @@ it("passes a combined invalid/expired failure to the shared page without install
     code: "12345678",
   });
 });
+it.each([
+  ["network", "auth.verifyNetwork"],
+  ["temporary", "auth.verifyUnavailable"],
+] as const)("keeps the existing challenge on a %s verification failure", async (kind, title) => {
+  input("account.email", "qa@example.invalid");
+  press("auth.sendCode");
+  await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
+
+  state.verify.mockRejectedValue(new SupabaseDevAuthError("private diagnostic", kind));
+  verification().onCodeChange("12345678");
+  props.onBusyChange.mockClear();
+  verification().onVerify();
+  await vi.waitFor(() => expect(props.onBusyChange).toHaveBeenLastCalledWith(false));
+
+  expect(verification().error).toMatchObject({ tone: "warning", title });
+  expect(verification().email).toBe("qa@example.invalid");
+  expect(requestSupabaseDevEmailOtp).toHaveBeenCalledOnce();
+  expect(props.onAuthenticated).not.toHaveBeenCalled();
+});
+
 it("shows a rate-limited resend visibly and preserves the existing challenge", async () => {
   input("account.email", "qa@example.invalid");
   press("auth.sendCode");

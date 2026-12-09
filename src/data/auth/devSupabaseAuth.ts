@@ -160,7 +160,7 @@ async function authRequest(
       const rateLimited = response.status === 429 || codes.some((code) =>
         code === "over_email_send_rate_limit" || code === "over_request_rate_limit");
       const otpRejected = path === "/verify" && [400, 401, 403, 422].includes(response.status)
-        && (codes.length === 0 || codes.includes("otp_expired"));
+        && codes.includes("otp_expired");
       const retryAfter = rateLimited ? response.headers.get("Retry-After") : null;
       const now = Date.now();
       const retry = retryAfter === null ? NaN : /^[0-9]+$/.test(retryAfter)

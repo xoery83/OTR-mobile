@@ -130,14 +130,14 @@ describe("passwordless DEV authentication", () => {
   });
 
   it.each([
-    [400, "invalid_code"],
-    [401, "invalid_code"],
-    [403, "invalid_code"],
-    [422, "invalid_code"],
+    [400, "temporary"],
+    [401, "temporary"],
+    [403, "temporary"],
+    [422, "temporary"],
     [429, "rate_limited"],
     [503, "temporary"],
   ])(
-    "classifies verify HTTP %i without echoing private server content",
+    "classifies uncoded verify HTTP %i without echoing private server content",
     async (status, kind) => {
       const config = options(
         Response.json({ message: "private-email-and-token" }, { status: Number(status) }),
@@ -153,7 +153,7 @@ describe("passwordless DEV authentication", () => {
     const denied = options(Response.json({ error_code: "user_banned" }, { status: 403 }));
     await expect(verifySupabaseDevEmailOtp(identity.email, "123456", denied))
       .rejects.toMatchObject({ kind: "temporary" });
-    const otp = options(Response.json({ error_code: "otp_expired" }, { status: 403 }));
+    const otp = options(Response.json({ code: 403, error_code: "otp_expired" }, { status: 403 }));
     await expect(verifySupabaseDevEmailOtp(identity.email, "123456", otp))
       .rejects.toMatchObject({ kind: "invalid_code" });
   });
