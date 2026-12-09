@@ -6,6 +6,8 @@ import type { ImportHash } from "../../src/domain/trip/flightImportReview";
 import { personCloudCreateVersionHeader, rosterSnapshotSchema } from "../../src/domain/trip/tripPersonCloudCreate";
 import type { CorePgLease } from "./tripCoreV2PgStorage";
 
+import { tripMemberProfileDisplayNamesResponse } from "../../src/domain/trip/tripMemberProfileDisplayNames";
+
 export { rosterSnapshotSchema };
 
 const rowSchema = z.strictObject({
@@ -185,5 +187,27 @@ export async function tripPeopleBoundary(
     return error instanceof Error && error.message === "NOT_VISIBLE"
       ? fail(403, "NOT_VISIBLE")
       : fail(503, "CAPABILITY_UNAVAILABLE");
+  }
+}
+
+export async function tripMemberProfileDisplayNamesBoundary(
+  request: Request,
+  actor: string,
+  read?: (actor: string, trip: string) => Promise<unknown>,
+) {
+  const url = new URL(request.url), match = /^\/v2\/trips\/([^/]+)\/people\/display-names$/.exec(url.pathname);
+  const headers = { "Cache-Control": "private, no-store", Vary: "Authorization" };
+  const fail = (status: number) => new Response(null, { status, headers });
+  if (request.method !== "GET") return fail(405);
+  if (!match || !coreUuid.safeParse(match[1]).success || url.search || request.body !== null) return fail(400);
+  if (!read) return fail(503);
+  try {
+    const tripId = match[1];
+    const result = tripMemberProfileDisplayNamesResponse.parse({ tripId, people: await read(actor, tripId) });
+    return Response.json(result, { headers });
+  } catch (error) {
+    const denied = (error as { code?: string } | null)?.code === "42501" ||
+      (error instanceof Error && error.message === "NOT_VISIBLE");
+    return fail(denied ? 403 : 503);
   }
 }

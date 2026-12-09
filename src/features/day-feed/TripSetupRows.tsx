@@ -193,8 +193,8 @@ function ScopedMembersSummary({
         trailing={preview.length ? (
           <View style={styles.avatars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {preview.map((person, index) => {
-              const name = (person.isCurrentActor ? members?.selfDisplayName : undefined) ||
-                person.displayName.trim();
+              const name = person.displayName.trim() ||
+                (person.isCurrentActor ? members?.selfDisplayName?.trim() ?? "" : "");
               const initial = personInitials(name);
               return (
                 <View key={person.personId} style={[styles.avatar, index > 0 && styles.overlap, person.isCurrentActor && styles.ownAvatar]}>

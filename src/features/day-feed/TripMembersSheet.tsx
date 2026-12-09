@@ -170,8 +170,10 @@ function VisiblePeopleSheet({
     </Modal>
   );
 }
-export function TripMembersRoster({ members, onSelect, canSelect, invitationStatus }: {
+export function TripMembersRoster({ members, profileDisplayNames, confirmedOwnName, onSelect, canSelect, invitationStatus }: {
   members: TripMembersProps["members"];
+  profileDisplayNames?: ReadonlyMap<string, string>;
+  confirmedOwnName?: string | null;
   onSelect?(person: PersonPresentation): void;
   canSelect?(person: PersonPresentation): boolean;
   invitationStatus?(personId: string): PersonPresentation["invitation"];
@@ -194,7 +196,11 @@ export function TripMembersRoster({ members, onSelect, canSelect, invitationStat
     <View style={styles.content}>
       <UiText style={styles.meta}>{allObserved ? t("people.rosterCount", { people, connected: formatUiNumber(connected) }) : people}</UiText>
       {[...roster.people].sort((left, right) => Number(right.isCurrentActor) - Number(left.isCurrentActor)).map(person => {
-        const displayName = (person.isCurrentActor ? roster.selfDisplayName : undefined) || person.displayName.trim();
+        const fallback = person.isCurrentActor ? roster.selfDisplayName
+          : person.connection === "CONNECTED" ? profileDisplayNames?.get(person.personId) : undefined;
+        const tripName = person.isCurrentActor && confirmedOwnName !== undefined
+          ? confirmedOwnName : person.displayName;
+        const displayName = tripName?.trim() || fallback?.trim() || "";
         const item = { ...person, displayName, invitation: invitationStatus?.(person.personId) };
         return <PersonRow key={person.personId} person={item}
           onActions={onSelect && canSelect?.(item) ? () => {

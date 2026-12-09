@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View, StyleSheet } from "react-native";
 import { visual } from "@/ui/visual";
 import { useRoute } from "expo-router/react-navigation";
@@ -16,6 +16,11 @@ import { useUiTheme } from "@/ui/theme";
 import { UiFormRow } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
+import { useOwnTripNameEditor } from "@/features/people/useOwnTripNameEditor";
+import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
+import { getAccountGeneration } from "@/data/auth/accountGeneration";
+import { requireAdoptedUserId } from "@/data/auth/authRepository";
+import { readTripMemberProfileDisplayNames } from "@/data/repositories/tripMemberProfileDisplayNameRepository";
 
 export default function TripMembersSheetIndex() {
   useUiLocale();
@@ -42,6 +47,27 @@ export default function TripMembersSheetIndex() {
     router.push({ pathname: child, params: { invocation, rosterKey, ...(section === "invitation" && { shortcut: "1" }) } });
   }, [cachedInvitation, invocation, isExitPending, navigation, rosterKey]));
   const people = entry?.members?.state === "AVAILABLE" ? entry.members : null;
+  const linkedSelf = people?.people.find(person =>
+    person.isCurrentActor && person.connection === "CONNECTED" && !person.localState);
+  const ownName = useOwnTripNameEditor(entry?.tripId, linkedSelf?.personId, () => read()?.onPeopleChanged?.());
+  const tripId = entry?.tripId;
+  const generation = getAccountGeneration();
+  const needsDisplayNames = people?.people.some(person => !person.isCurrentActor &&
+    person.connection === "CONNECTED" && !person.displayName.trim()) ?? false;
+  const [profileNames, setProfileNames] = useState<{ tripId: string; generation: number; names: ReadonlyMap<string, string> }>();
+  useFocusEffect(useCallback(() => {
+    if (!tripId || !linkedSelf?.personId || !needsDisplayNames) return;
+    let active = true;
+    void (async () => {
+      const scope = await captureAccountRequestContext(tripId, requireAdoptedUserId);
+      const names = await readTripMemberProfileDisplayNames(scope);
+      if (active && generation === scope.generation && generation === getAccountGeneration())
+        setProfileNames({ tripId, generation, names });
+    })().catch(() => {});
+    return () => { active = false; setProfileNames(undefined); };
+  }, [generation, linkedSelf?.personId, needsDisplayNames, tripId]));
+  const profileDisplayNames = profileNames?.tripId === tripId && profileNames?.generation === generation
+    ? profileNames.names : undefined;
   const outgoing = useOutgoingPersonInvitations(entry?.onInvitePerson ? entry.tripId : undefined);
   const pendingByPerson = useMemo(() => {
     const byPerson = new Map<string, OutgoingPersonInvite[]>();
@@ -61,7 +87,9 @@ export default function TripMembersSheetIndex() {
     person.connection === "NOT_CONNECTED" && Boolean(read()?.onInvitePerson);
   const canManage = (person: PersonPresentation) => !person.isCurrentActor && !person.localState &&
     person.connection === "CONNECTED" && !!people?.canManageLinkedMembers;
-  const canSelect = (person: PersonPresentation) => canInvite(person) || canManage(person);
+  const canSelect = (person: PersonPresentation) => person.isCurrentActor
+    ? Boolean(ownName.open)
+    : canInvite(person) || canManage(person);
   useEffect(() => () => {
     queueMicrotask(() => tripMembersInvocations.read(invocation)?.onClose());
   }, [invocation]);
@@ -93,9 +121,11 @@ export default function TripMembersSheetIndex() {
               router.push({ pathname: "/trip-members-sheet/invitation", params: { invocation, rosterKey } });
           }} /></View>
       ) : null}
-      <TripMembersRoster members={entry?.members ?? null} canSelect={canSelect} invitationStatus={invitationStatus} onSelect={person => {
-        if (invocation && current() && canSelect(person))
-          router.push({ pathname: "/trip-members-sheet/person-actions", params: { invocation, rosterKey, personId: person.personId } });
+      {ownName.editor}
+      <TripMembersRoster members={entry?.members ?? null} profileDisplayNames={profileDisplayNames} confirmedOwnName={ownName.confirmedName} canSelect={canSelect} invitationStatus={invitationStatus} onSelect={person => {
+        if (!invocation || !current() || !canSelect(person)) return;
+        if (person.isCurrentActor) ownName.open?.();
+        else router.push({ pathname: "/trip-members-sheet/person-actions", params: { invocation, rosterKey, personId: person.personId } });
       }} />
     </SheetRoutePanel>
   );

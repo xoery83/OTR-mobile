@@ -87,6 +87,18 @@ export async function requireAdoptedUserId() {
   return userId;
 }
 
+export async function readNativeSelfTripNameOperations() {
+  const [{ createSelfTripNameOperations }, { createSelfTripNicknameRepository }] = await Promise.all([
+    import("./selfTripNameOperations"),
+    import("../repositories/selfTripNicknameRepository"),
+  ]);
+  return createSelfTripNameOperations(
+    secureStoreAdapter,
+    requireAdoptedUserId,
+    createSelfTripNicknameRepository(requireAdoptedUserId),
+  );
+}
+
 // Reuse this runtime's existing session storage; never construct a second store in UI.
 export async function readNativeDirectedInvitePorts() {
   const { createNativeDirectedInvitePorts } = await import("../operations/nativeDirectedInvitePorts");

@@ -202,8 +202,8 @@ function TripHomeMembersContent({
   const everyone = people.length > 1 && joined === people.length;
   const title = selfOnly ? "tripHome.members.together" : past || traveler || guest
     ? "tripHome.members.companions" : "tripHome.members.title";
-  const name = (person: Person) => (person.isCurrentActor ? roster.selfDisplayName?.trim() : undefined) ||
-    person.displayName.trim() || t(person.isCurrentActor ? "ui.you" : "common.traveller");
+  const name = (person: Person) => person.displayName.trim() ||
+    (person.isCurrentActor ? roster.selfDisplayName?.trim() : undefined) || t(person.isCurrentActor ? "ui.you" : "common.traveller");
   const avatars = self ? [self, ...people.filter(person => !person.isCurrentActor)] : people;
   const inviteRows = !selfOnly && !onOpenReview && onInvitePerson && invitations
     ? people.filter(canInvitePerson).flatMap(person => {

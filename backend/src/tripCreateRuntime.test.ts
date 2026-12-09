@@ -475,23 +475,11 @@ it("a queued Claim transaction cannot start work after runtime close", async () 
   expect(atomic).toHaveBeenCalledOnce();
 });
 
-it("does not expose nickname merely because sustained Core exists or an Env flag is present", async () => {
-  claimFixture();
-  const runtime = await loadDevTripCreateRuntime({
-    ...environment,
-    OTR_DEV_SELF_TRIP_NICKNAME: "enabled",
-  });
-  expect(runtime).not.toHaveProperty("selfTripNicknamePort");
-  expect(f.nickname).not.toHaveBeenCalled();
-  expect(f.pg).toHaveBeenCalledTimes(4);
-});
-it("explicit nickname composition exports the existing typed port on the same Core connection with a close fence", async () => {
+it("ordinary sustained runtime exports the nickname port on the existing Core connection with a close fence", async () => {
   const v = claimFixture();
   const port = { read: vi.fn(), execute: vi.fn(), recover: vi.fn() };
   f.nickname.mockReturnValue(port);
-  const runtime = await loadDevTripCreateRuntime(environment, undefined, {
-    selfTripNickname: true,
-  });
+  const runtime = await loadDevTripCreateRuntime(environment);
   if (!runtime || !("selfTripNicknamePort" in runtime))
     throw Error("MISSING_NICKNAME_PORT");
   expect(runtime.selfTripNicknamePort).toBe(port);

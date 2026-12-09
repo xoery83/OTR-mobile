@@ -41,7 +41,14 @@ preserves drafts and scopes sync to the committed Account. A historical draft
 can enter sync only after an explicit save by its owner. Use the original
 operation and receipt, revision checks and independent readback. Guest fields
 stay local to the Guest workspace. Account-private Profile and contact fields
-are excluded from Trip member projections, invitation discovery and MCP.
+are excluded from invitation discovery, public previews and MCP. The approved
+joined roster read `GET /v2/trips/{tripId}/people/display-names` can return the
+Profile display name when a currently linked member's Trip name is blank.
+A normal, currently linked Account must authenticate to read this projection.
+Only Person ID and display name are returned. Linked members who have been
+removed, pending invitees, guests, and other Trips are outside its scope.
+The projection is for presentation and does not change Person names,
+role checks, hashes, receipts, or Account-private Profile access.
 The initial Native DEV qualification enables the Profile worker only for the
 committed registered Account matched by its QA build configuration. The server
 independently applies its own Account authorization and rollout scope.

@@ -261,14 +261,10 @@ export async function loadDevTripCreateRuntime(
     const claim = options?.memberClaim
       ? createTripMemberClaimPgPort(rawCoreConnection, options.memberClaim)
       : undefined;
-    // Explicit internal composition only; config/connection presence never selects it.
-    const selfTripNicknamePort =
-      options?.selfTripNickname === true
-        ? createTripPersonSelfNicknamePgPort(rawCoreConnection, () => {
-            if (closed)
-              throw new SelfNicknamePgError(503, "SELF_NICKNAME_RUNTIME_CLOSED");
-          })
-        : undefined;
+    const nicknameGuard = () => {
+      if (closed) throw new SelfNicknamePgError(503, "SELF_NICKNAME_RUNTIME_CLOSED");
+    };
+    const selfTripNicknamePort = createTripPersonSelfNicknamePgPort(rawCoreConnection, nicknameGuard);
     const claimGuard = () => {
       if (closed) throw Error("MEMBER_CLAIM_RUNTIME_CLOSED");
     };
@@ -400,7 +396,7 @@ export async function loadDevTripCreateRuntime(
       ...(generalInvitePort ? { generalInvitePort } : {}),
       tripInvitationPreviewReader,
       ...(directedInviteReadPort ? { directedInviteReadPort } : {}),
-      ...(selfTripNicknamePort ? { selfTripNicknamePort } : {}),
+      selfTripNicknamePort,
       tripPersonCloudCreatePort,
       async close() {
         closed = true;

@@ -41,7 +41,7 @@ async function fixture() {
             tripId: context.tripId,
             recipients: [
               { accountId: targetId, displayName: "同名" },
-              { accountId: randomUUID(), displayName: "同名" },
+              { accountId: randomUUID(), displayName: "另一位同行者" },
             ],
           }
         : detail,
@@ -468,4 +468,22 @@ it.each([
   expect(
     f.wire.mock.calls.filter(([url]) => !String(url).endsWith("/recovery")),
   ).toHaveLength(1);
+});
+
+it("does not dispatch a directed invitation to indistinguishable or unnamed targets", async () => {
+  const f = await fixture(), model = f.sender(), unnamed = randomUUID();
+  f.readerWire.mockResolvedValueOnce(Response.json({
+    version: 1, accountId: f.context.accountId, tripId: f.context.tripId,
+    recipients: [
+      { accountId: f.targetId, displayName: " Alex " },
+      { accountId: randomUUID(), displayName: "ＡＬＥＸ" },
+      { accountId: unnamed, displayName: null },
+    ],
+  }));
+  await model.load();
+  await model.select(f.targetId);
+  await model.select(unnamed);
+  expect(model.getSnapshot().selectedAccountId).toBeNull();
+  await model.send();
+  expect(f.wire).not.toHaveBeenCalled();
 });

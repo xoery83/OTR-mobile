@@ -25,7 +25,7 @@ import { TripMetadataFields } from "./TripMetadataFields";
 import { TripCoverPicker } from "./TripCoverPicker";
 import { TripMembersSummary } from "./TripSetupRows";
 import { TripMembersRoster, TripMembersSheet } from "./TripMembersSheet";
-import { PersonIdentity, PersonRow, PersonStatus } from "@/features/people/PersonRow";
+import { PersonAvatar, PersonIdentity, PersonRow, PersonStatus } from "@/features/people/PersonRow";
 
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "AppIcon" }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
@@ -424,7 +424,7 @@ it("opens a real actor plus three local named people and clears the sheet on acc
   expect(unknownLabels).not.toContain("Creator");
 });
 
-it("uses the saved Display Name and its initial for the current traveler", () => {
+it("uses the private Account Display Name for the current traveler only when the trip name is empty", () => {
   const roster = rosterNodes({
     members: { state: "AVAILABLE", selfDisplayName: "Zoë", people: [
       { personId: randomUUID(), displayName: "", isCurrentActor: true },
@@ -432,8 +432,40 @@ it("uses the saved Display Name and its initial for the current traveler", () =>
     ] },
   });
   const names = roster.filter(node => node.type === UiText).map(node => node.props.children);
-  expect(names).toEqual(expect.arrayContaining(["Zoë", "Z", "Rina", "R"]));
+  expect(names).toEqual(expect.arrayContaining(["Zoë", "Rina"]));
+  const initials = roster.filter(node => node.type === PersonAvatar)
+    .flatMap(node => nodes(PersonAvatar(node.props as Parameters<typeof PersonAvatar>[0])))
+    .filter(node => node.type === UiText).map(node => node.props.children);
+  expect(initials).toEqual(["ZO", "RI"]);
   expect(names).not.toContain("ui.you");
+});
+
+it("preserves the claimed traveler name ahead of their private Account Display Name", () => {
+  const ownPerson = randomUUID();
+  const roster = rosterNodes({
+    members: { state: "AVAILABLE", selfDisplayName: "Account Name", people: [
+      { personId: ownPerson, displayName: "iPad Guest", isCurrentActor: true, connection: "CONNECTED" },
+      { personId: randomUUID(), displayName: "", isCurrentActor: false, role: "owner", connection: "CONNECTED" },
+    ] },
+  });
+  const rows = roster.filter(node => node.type === PersonRow);
+  expect(rows.find(node => node.props.person.personId === ownPerson)?.props.person.displayName).toBe("iPad Guest");
+  expect(rows.find(node => node.props.person.role === "owner")?.props.person.displayName).toBe("");
+  expect(roster.filter(node => node.type === UiText).map(node => node.props.children)).not.toContain("Account Name");
+});
+
+it("uses the Profile fallback for joined companions without replacing an assigned Trip name", () => {
+  const owner = randomUUID(), named = randomUUID(), pending = randomUUID();
+  const roster = rosterNodes({
+    members: { state: "AVAILABLE", people: [
+      { personId: owner, displayName: "", isCurrentActor: false, role: "owner", connection: "CONNECTED" },
+      { personId: named, displayName: "iPad Guest", isCurrentActor: false, connection: "CONNECTED" },
+      { personId: pending, displayName: "", isCurrentActor: false, connection: "NOT_CONNECTED" },
+    ] },
+    profileDisplayNames: new Map([[owner, "Organizer display"], [named, "Profile name"], [pending, "Private name"]]),
+  });
+  expect(roster.filter(node => node.type === PersonRow).map(node => node.props.person.displayName))
+    .toEqual(["Organizer display", "iPad Guest", ""]);
 });
 
 it.each([true, undefined] as const)("makes the connected person row actionable only for a current linked member manager (%s)", canManageLinkedMembers => {

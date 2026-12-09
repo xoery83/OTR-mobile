@@ -13,6 +13,7 @@ import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { t } from "@/ui/locale";
 import { visual } from "@/ui/visual";
+import { identifiableDirectedRecipients } from "./directedInviteRecipientLabels";
 
 export type DirectedInviteCopy = Readonly<
   Record<
@@ -64,7 +65,7 @@ export function DirectedInviteRecipientsContent({
     onSelect,
     onSend,
     onCheckOriginal,
-  onShareTripLink,
+    onShareTripLink,
   };
   const latest = useRef<typeof view | null>(view);
   useLayoutEffect(() => {
@@ -82,7 +83,9 @@ export function DirectedInviteRecipientsContent({
   )
     return null;
   const editable = state === "READY";
-  const selected = recipients.recipients.some((p) => p.accountId === selectedAccountId);
+  const choices = editable ? identifiableDirectedRecipients(recipients.recipients) : [];
+  const selected = choices.some((p) => p.accountId === selectedAccountId);
+  const displayed = editable ? choices : recipients.recipients.filter((p) => p.accountId === selectedAccountId);
   const message =
     state === "ISSUED"
       ? copy.pending
@@ -92,7 +95,7 @@ export function DirectedInviteRecipientsContent({
           ? copy.busy
           : state === "UNAVAILABLE"
             ? copy.unavailable
-            : recipients.recipients.length === 0
+            : choices.length === 0
               ? copy.empty
               : null;
   return (
@@ -102,9 +105,7 @@ export function DirectedInviteRecipientsContent({
       contentContainerStyle={styles.content}
     >
       <UiSection>
-        {recipients.recipients
-          .filter((person) => editable || person.accountId === selectedAccountId)
-          .map((person) =>
+        {displayed.map((person) =>
             editable ? (
               <UiChoiceChip
                 key={person.accountId}
@@ -125,18 +126,20 @@ export function DirectedInviteRecipientsContent({
             {message}
           </UiText>
         ) : null}
-        {editable && recipients.recipients.length === 0 && onShareTripLink ? (
-          <UiButton label={t("people.directedInvite.shareTripLink")} onPress={() => {
-            if (current()) onShareTripLink();
-          }} />
-        ) : null}
-        {editable && recipients.recipients.length > 0 ? (
+        {choices.length > 0 ? (
           <UiButton
             label={copy.send}
             disabled={!selected}
             onPress={() => {
-              if (current() && editable && selected) onSend();
+              if (current() && selected) onSend();
             }}
+          />
+        ) : null}
+        {editable && onShareTripLink ? (
+          <UiButton
+            label={t("people.directedInvite.shareTripLink")}
+            variant={choices.length ? "secondary" : "primary"}
+            onPress={() => { if (current()) onShareTripLink(); }}
           />
         ) : null}
         {state === "UNKNOWN" ? (

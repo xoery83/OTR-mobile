@@ -14,6 +14,7 @@ import {
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { coreUuid } from "@/domain/trip/tripCoreV2";
 import { createUuid } from "@/domain/localId";
+import { identifiableDirectedRecipients } from "./directedInviteRecipientLabels";
 
 type Reader = ReturnType<typeof createDirectedInviteReadRepository>;
 type Attempts = ReturnType<typeof createMemberClaimAttemptRepository>;
@@ -197,7 +198,7 @@ export function createDirectedInviteController(
         if (
           !running &&
           state.phase === "READY" &&
-          state.recipients?.recipients.some((p) => p.accountId === accountId)
+          identifiableDirectedRecipients(state.recipients?.recipients ?? []).some((p) => p.accountId === accountId)
         )
           model.update({ selectedAccountId: accountId });
       } catch {
@@ -210,7 +211,7 @@ export function createDirectedInviteController(
         running ||
         state.phase !== "READY" ||
         !state.selectedAccountId ||
-        !state.recipients?.recipients.some((p) => p.accountId === state.selectedAccountId)
+        !identifiableDirectedRecipients(state.recipients?.recipients ?? []).some((p) => p.accountId === state.selectedAccountId)
       )
         return;
       running = true;
