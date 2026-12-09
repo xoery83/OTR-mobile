@@ -115,7 +115,21 @@ beforeEach(() => {
   vi.stubGlobal("__DEV__", false);
 });
 
-it("removes only the confirmed inactive account from production account management", async () => {
+it("keeps remembered accounts out of production account management", async () => {
+  const active = { userId: "active-account", displayName: "Active", active: true };
+  const remembered = { userId: "remembered-account", displayName: "Remembered", email: "qa@example.test", active: false };
+  state.listAccounts.mockResolvedValue([active, remembered]);
+
+  await loadFocused(false);
+  const tree = render(false);
+  expect(tree.filter((node) => node.props.account).map((node) => node.props.account)).toEqual([active]);
+  expect(tree.some((node) => node.props.label === "account.addLogin")).toBe(true);
+  expect(tree.some((node) => node.props.label === "account.signout")).toBe(true);
+  expect(state.removeLocalAccount).not.toHaveBeenCalled();
+});
+
+it("removes only the confirmed inactive account from the developer account list", async () => {
+  vi.stubGlobal("__DEV__", true);
   const active = { userId: "active-account", displayName: "Active", email: "remembered-CA@example.test", active: true };
   const remembered = { userId: "remembered-account", displayName: "remembered-A", email: "remembered-A@example.test", active: false };
   const other = { userId: "other-remembered-account", displayName: "remembered-B", email: "remembered-B@example.test", active: false };
@@ -125,7 +139,7 @@ it("removes only the confirmed inactive account from production account manageme
   });
   await loadFocused(false);
   const row = render(false).find((node) => node.props.account?.userId === remembered.userId);
-  expect(row.props.onPress).toBeUndefined();
+  expect(row.props.onPress).toBeTypeOf("function");
   const content = nodes(row.type(row.props));
   expect(content.filter((node) => node.props.children === "r•••-A@example.test")).toHaveLength(1);
   expect(content.some((node) => node.props.children === "common.currentAccount")).toBe(false);

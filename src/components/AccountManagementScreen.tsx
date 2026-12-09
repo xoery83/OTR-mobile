@@ -462,7 +462,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
           <AccountLoginMethods key={accountGeneration} generation={accountGeneration} />
         ) : null}
 
-        {(__DEV__ || (manageMethods && active && remembered.length > 0)) ? (
+        {__DEV__ ? (
           <AccountSection
             title={devSelector ? t("account.approved") : t("account.remembered")}
           >
@@ -476,7 +476,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
                     disabled={busy || Boolean(adoption)}
                     emailLabel={emailLabel}
                     key={account.userId}
-                    onPress={__DEV__ ? () => void switchAccount(account) : undefined}
+                    onPress={() => void switchAccount(account)}
                     onRemove={() => removeAccount(account, label)}
                   />
                 );
