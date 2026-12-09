@@ -48,7 +48,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert }, ActivityIndicator: "ActivityIndicator", KeyboardAvoidingView: "KeyboardAvoidingView",
-  ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
+  Pressable: "Pressable", ScrollView: "ScrollView", Text: "Text", View: "View", Platform: { OS: "ios" },
 }));
 vi.mock("expo-router", () => ({
   router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo },
@@ -117,7 +117,7 @@ beforeEach(() => {
 
 it("removes only the confirmed inactive account from production account management", async () => {
   const active = { userId: "active-account", displayName: "Active", active: true };
-  const remembered = { userId: "remembered-account", displayName: "Remembered", active: false };
+  const remembered = { userId: "remembered-account", displayName: "remembered", email: "remembered@example.test", active: false };
   state.listAccounts.mockResolvedValue([active, remembered]);
   state.removeLocalAccount.mockImplementationOnce(async () => {
     state.listAccounts.mockResolvedValue([active]);
@@ -125,6 +125,9 @@ it("removes only the confirmed inactive account from production account manageme
   await loadFocused(false);
   const row = render(false).find((node) => node.props.account?.userId === remembered.userId);
   expect(row.props.onPress).toBeUndefined();
+  const content = nodes(row.type(row.props));
+  expect(content.filter((node) => node.props.children === "r•••@example.test")).toHaveLength(1);
+  expect(content.some((node) => node.props.children === "common.currentAccount")).toBe(false);
   row.props.onRemove();
   expect(state.removeLocalAccount).not.toHaveBeenCalled();
 

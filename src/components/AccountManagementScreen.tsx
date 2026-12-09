@@ -187,7 +187,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const removeAccount = (account: LocalAccount) =>
     Alert.alert(
       t("account.removeQuestion"),
-      t("account.removeBody", { name: accountPresentationName(account) ?? maskEmail(account.email) ?? t("account.remembered") }),
+      t("account.removeBody", { name: rememberedAccountName(account) }),
       [
         { style: "cancel", text: t("account.cancel") },
         {
@@ -577,6 +577,10 @@ function AccountSection({
   );
 }
 
+function rememberedAccountName(account: LocalAccount) {
+  return accountPresentationName(account) ?? maskEmail(account.email) ?? t("account.remembered");
+}
+
 function AccountRow({
   account,
   active = false,
@@ -597,14 +601,15 @@ function AccountRow({
   useUiLocale();
   const colors = useUiTheme();
   const styles = useThemedStyles(createStyles);
+  const maskedEmail = maskEmail(account.email);
+  const presentationName = displayName || accountPresentationName(account);
+  const name = presentationName ?? (active ? t("common.currentAccount") : rememberedAccountName(account));
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
-    maskEmail(account.email),
+    maskedEmail !== name ? maskedEmail : null,
   ]
     .filter(Boolean)
     .join(" · ");
-  const presentationName = displayName || accountPresentationName(account);
-  const name = presentationName ?? t("common.currentAccount");
   const initials = personInitials(presentationName);
   return (
     <View style={styles.accountRow}>
