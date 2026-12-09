@@ -65,3 +65,33 @@ it.each([
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch.mock.calls[0][0]).toBe("/oauth/consent/config");
 });
+
+it.each([
+  ["", true],
+  ["?utm_source=chatgpt.com", true],
+  ["?utm_source=other", false],
+  ["?utm_source=chatgpt.com&utm_source=chatgpt.com", false],
+  ["?utm_source=chatgpt.com&authorization_id=22222222-2222-4222-8222-222222222222", false],
+  ["?utm_source=chatgpt.com&redirect_uri=https://other.invalid", false],
+])("validates the actual managed consent browser entry with query %s", async (query, allowed) => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const pathname = "/oauth/consent";
+  const config = { authOrigin: "https://qa.invalid" };
+  const fetch = vi.fn(async () => Response.json(config));
+  vi.stubGlobal("location", { pathname, href: `https://qa.invalid${pathname}${query}#managed=${id}` });
+  vi.stubGlobal("document", { documentElement: {}, getElementById: () => ({}) });
+  vi.stubGlobal("window", { addEventListener: vi.fn() });
+  vi.stubGlobal("navigator", { language: "en" });
+  vi.stubGlobal("fetch", fetch);
+
+  await import("../../../browser/auth-consent/main");
+  await vi.waitFor(() => expect(fixture.render).toHaveBeenCalledOnce());
+
+  if (allowed) {
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/oauth/consent/config", expect.any(Object));
+    expect(fixture.repository).toHaveBeenCalledExactlyOnceWith(config, id, undefined, fetch, true);
+  } else {
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fixture.repository).not.toHaveBeenCalled();
+  }
+});

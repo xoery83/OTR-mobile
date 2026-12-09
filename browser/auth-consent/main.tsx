@@ -42,8 +42,13 @@ async function start() {
     const operation = url.pathname === "/mcp/approve";
     const approvalId = operation ? operationApprovalIdFromUrl(url) : undefined;
     const idKey = "authorization_id";
+    // ChatGPT can add its attribution query to the signed-in browser handoff.
+    const managedQueryAllowed =
+      !url.search ||
+      (url.searchParams.get("utm_source") === "chatgpt.com" &&
+        [...url.searchParams].length === 1);
     const managedId =
-      !operation && url.pathname === "/oauth/consent" && !url.search
+      url.pathname === "/oauth/consent" && managedQueryAllowed
         ? /^#managed=([a-f0-9-]{36})$/.exec(url.hash)?.[1]
         : undefined;
     if (
