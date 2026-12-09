@@ -173,6 +173,7 @@ jobs:
       - name: Guest adoption Core receipt qualification
         run: |
           npm test -- backend/src/guestAdoptionCompositeExecute.test.ts \
+            backend/src/guestAdoptionHttp.test.ts backend/src/guestAdoptionRuntime.test.ts backend/src/guestAdoptionTerminalPg.test.ts \
             backend/src/tripCoreV2PgStorage.test.ts backend/src/tripCoreV2SourcePgAuthority.test.ts
       # This fixture launches isolated Node processes with an existing 30-second child deadline.
       - name: Guest Capture adoption recovery

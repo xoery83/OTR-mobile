@@ -69,7 +69,7 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
   };
   const expected = { contractVersion: 1 as const, ...binding, inventorySha256: p.inventorySha256 };
   const transport = createGuestAdoptionTransport(scope, binding, { signal });
-  async function finishCancellation() {
+  async function finishCancellation(preparedOnly: boolean) {
     current();
     await guestVerificationSession.revoke(binding, async (session) => {
       try {
@@ -87,26 +87,51 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
             error.invalidSessionReason === "provider_refresh_rejected") return null;
         throw error;
       }
-    });
+    }, preparedOnly ? () =>
+      recovery.assertPreparedCancellationWithinGate(binding.adoptionId, binding.targetAccountId) : undefined);
     current();
     await recovery.finishServerCancellation(binding.adoptionId, binding.targetAccountId);
     await recovery.inspectPublicationRequests();
     current();
   }
-  if (prior.cancellationReceipt) {
-    await finishCancellation();
+  if (prior.cancellationReceipt || prior.preparedCancellationRequested) {
+    await finishCancellation(prior.preparedCancellationRequested === true);
     return null;
   }
-  const verified = await guestVerificationSession.read(binding);
+  const unstarted = prior.nextAction === "RESUME_PREFLIGHT";
+  const verified = unstarted
+    ? await guestVerificationSession.readUnstartedForCleanup(binding)
+    : await guestVerificationSession.read(binding);
   current();
+  // Old clients stored verification before the first network preflight.
+  if (unstarted && verified.status === "ABSENT") {
+    await recovery.cancelBeforePublication(binding.adoptionId, binding.targetAccountId, {
+      requireClosedCredential: true,
+    });
+    current();
+    return null;
+  }
+  if (unstarted && (verified.status === "PENDING_WRITE" || verified.status === "REVOKED")) {
+    await recovery.requestUnpublishedCancellation(binding.adoptionId, binding.targetAccountId);
+    await finishCancellation(true);
+    return null;
+  }
   if (verified.status !== "SESSION" || verified.session.identity?.userId !== binding.targetAccountId)
     throw Error("GUEST_ADOPTION_VERIFICATION_REQUIRED");
+  let cancellationRecorded: "prepared" | "server" | null = null;
   async function cancelOriginal() {
     current();
+    if (cancellationRecorded) return finishCancellation(cancellationRecorded === "prepared");
     const status = await transport.status(expected);
     current();
     if (status.status === "PUBLISHED")
       throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
+    if (status.status === "NOT_FOUND" && unstarted) {
+      await recovery.requestUnpublishedCancellation(binding.adoptionId, binding.targetAccountId);
+      cancellationRecorded = "prepared";
+      await finishCancellation(true);
+      return;
+    }
     const receipt = status.status === "CANCELLED"
       ? await transport.receipt({ ...expected, ...status.receipt })
       : await transport.cancel(expected);
@@ -114,7 +139,8 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
     if (receipt.outcome !== "CANCELLED")
       throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
     await recovery.recordServerCancellation(binding.adoptionId, binding.targetAccountId, receipt);
-    await finishCancellation();
+    cancellationRecorded = "server";
+    await finishCancellation(false);
   }
   if (prior.nextAction === "RESUME_PREFLIGHT") {
     const attempt = await prepareGuestTripP1Adoption(
@@ -122,7 +148,7 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
       { adoptionId: binding.adoptionId, cancel: cancelOriginal },
     );
     current();
-    return { session: verified.session, generation, signal, attempt };
+    return { session: verified.session, generation, signal, attempt, restartSignIn: true as const };
   }
   let published = false;
   const attempt = {

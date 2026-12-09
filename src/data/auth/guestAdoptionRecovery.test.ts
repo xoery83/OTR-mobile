@@ -28,7 +28,8 @@ import { canonicalCoreJson, type Json } from "@/domain/trip/tripCoreV2Json";
 import { hasGuestPublicationHold } from "./guestPublicationHold";
 import { guestCapturePreparationSchema } from "./guestCapturePartition";
 
-vi.mock("./authRepository", () => ({ requireCommittedGuestPrincipal: vi.fn(), guestVerificationSession: { readForLocalCache: vi.fn() } }));
+vi.mock("./authRepository", () => ({ requireCommittedGuestPrincipal: vi.fn(),
+  guestVerificationSession: { readForLocalCache: vi.fn(), assertUnstartedCredentialClosedWithinGate: vi.fn() } }));
 vi.mock("@/domain/localId", () => ({ createUuid: () => randomUUID() }));
 const nativeAccess = vi.hoisted(() => ({
   files: null as GuestRecoveryFiles | null,
@@ -57,6 +58,7 @@ afterEach(() => {
   nativeAccess.created.mockClear();
   vi.mocked(requireCommittedGuestPrincipal).mockReset();
   vi.mocked(guestVerificationSession.readForLocalCache).mockReset();
+  vi.mocked(guestVerificationSession.assertUnstartedCredentialClosedWithinGate).mockReset();
 });
 const canonical = (value: unknown) => canonicalCoreJson(value as Json);
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -328,6 +330,33 @@ it("retains exact unsaved Unicode draft and target through a real disk close/reo
   expect(await f.open().prepare(input)).toEqual(first);
   expect(readdirSync(join(f.root, input.adoptionId))).toEqual(["prepared.json"]);
   expect(readdirSync(f.directory)).toEqual(["auth-guest-adoption"]);
+});
+
+it("retires an unsubmitted draft-free checkpoint only after rechecking the credential in the apply gate", async () => {
+  const f = fixture();
+  const withDrafts = preparation(f.scope.localId);
+  await f.open().prepare(withDrafts);
+  const options = { requireClosedCredential: true } as const;
+  await expect(f.open().cancelBeforePublication(withDrafts.adoptionId, withDrafts.targetAccountId, options))
+    .rejects.toThrow("DRAFT_RESTORE_REQUIRED");
+  expect(await f.files.read(withDrafts.adoptionId, "cancelled")).toBeNull();
+  await f.open().cancelBeforePublication(withDrafts.adoptionId, withDrafts.targetAccountId);
+  const input = { ...preparation(f.scope.localId), drafts: [] };
+  const checkpoint = await f.open().prepare(input);
+  const checkCredential = vi.mocked(guestVerificationSession.assertUnstartedCredentialClosedWithinGate);
+  checkCredential.mockRejectedValueOnce(Error("GUEST_VERIFICATION_REVOCATION_PENDING"));
+  const retire = () => f.open().cancelBeforePublication(input.adoptionId, input.targetAccountId, options);
+  await expect(retire()).rejects.toThrow("REVOCATION_PENDING");
+  expect(await f.files.read(input.adoptionId, "cancelled")).toBeNull();
+  await expect(retire()).resolves.toMatchObject({ nextAction: "REMAIN_GUEST" });
+  expect(checkCredential).toHaveBeenLastCalledWith({
+    adoptionId: input.adoptionId, targetAccountId: input.targetAccountId,
+    sourceGuestLocalId: f.scope.localId,
+  }, f.scope.generation);
+  expect(await f.open().inspectPreparedAttempts()).toEqual([]);
+  expect(await f.open().read(input.adoptionId, input.targetAccountId)).toMatchObject({
+    preparation: input, preparationSha256: checkpoint!.preparationSha256,
+  });
 });
 
 it("requires authoritative server status after durable publish intent, including a kill before any request is sent", async () => {

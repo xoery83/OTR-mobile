@@ -176,6 +176,35 @@ it("requires explicit matching target confirmation before the existing preflight
   );
   expect(response!.status).toBe(200);
 });
+it("keeps legacy publication closed while allowing an authenticated Account to retire its original grant", async () => {
+  const h = await harness();
+  const body = {
+    ...h.binding, schemaId: "otr.auth.guest-adoption-receipt/1",
+    outcome: "CANCELLED", receiptId: randomUUID(), grantId: h.f.grant.grantId,
+    policyVersion: h.f.grant.policyVersion, recordedAt: "2026-10-30T00:00:00Z",
+    preparationSha256: null, planSha256: null,
+  };
+  const receipt = {
+    ...body,
+    receiptSha256: await coreHashValue("otr-auth-guest-adoption-receipt-v1", body, tripCoreSha256Hex),
+  };
+  const ports = {
+    v2: vi.fn(), readStatus: h.ports.readStatus, readReceipt: h.ports.readReceipt,
+    cancel: vi.fn(async () => receipt),
+  };
+  const run = (route: string, input?: unknown) => guestAdoptionHttpBoundary(
+    h.request(route, input, { [guestAdoptionTargetConfirmationHeader]: h.f.user.id }),
+    h.f.user, ports,
+  );
+  for (const route of ["preflight", "stage", "publish"])
+    expect((await run(route))?.status).toBe(503);
+  expect((await run("cancel", { ...h.binding, targetAccountId: randomUUID() }))?.status).toBe(403);
+  expect(ports.cancel).not.toHaveBeenCalled();
+  const cancelled = await run("cancel", h.binding);
+  expect(cancelled?.status).toBe(200);
+  expect(await cancelled?.json()).toEqual(receipt);
+  expect(ports.cancel).toHaveBeenCalledExactlyOnceWith(h.f.user.id, h.binding, expect.any(AbortSignal));
+});
 it("uses only the server-grant stage and checks every returned binding", async () => {
   const h = await harness();
   const response = await guestAdoptionHttpBoundary(h.request("stage"), h.f.user, h.ports);

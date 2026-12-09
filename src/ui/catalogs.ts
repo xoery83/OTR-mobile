@@ -623,6 +623,8 @@ export const en = {
   "auth.adoptionPending":
     "Your local data must be checked before sign-in can finish. Your data has been kept.",
   "auth.adoptionResume": "Your draft is still on this device. Sign in with the same account to finish moving it.",
+  "auth.adoptionRestart": "Sign in again",
+  "auth.adoptionRestartDetail": "Your trips are still on this device. Sign in again with the same account to continue moving them.",
   "auth.adoptionTitle": "Keep your trips when you sign in",
   "auth.adoptionTarget": "Add the trips on this device to this account: {account}.",
   "auth.adoptionAdd": "Add trips to this account",
@@ -4773,6 +4775,8 @@ export const zhHans: Record<MessageKey, string> = {
   "auth.rateLimited": "请稍后再试。",
   "auth.adoptionPending": "完成登录前需要检查本地数据，你的数据已保留。",
   "auth.adoptionResume": "草稿仍保留在本机。请使用上次登录的账户继续转移。",
+  "auth.adoptionRestart": "重新登录",
+  "auth.adoptionRestartDetail": "旅行仍保留在本机。请重新登录同一账户后继续转移。",
   "auth.adoptionTitle": "登录后保留本机旅行",
   "auth.adoptionTarget": "将本机的旅行添加到此账户：{account}。",
   "auth.adoptionAdd": "将旅行添加到此账户",

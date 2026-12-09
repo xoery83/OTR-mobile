@@ -29,7 +29,7 @@ export type { GuestAdoptionPreparation } from "./guestAdoptionPreparation";
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 
 const transitionSchema = binding.extend({
-  checkpoint: z.enum(["PUBLISH_REQUESTED", "CANCELLED"]),
+  checkpoint: z.enum(["PUBLISH_REQUESTED", "CANCEL_REQUESTED", "CANCELLED"]),
   preparationSha256: digest,
 });
 export type GuestRecoveryCheckpoint =
@@ -134,11 +134,12 @@ export function createGuestAdoptionRecovery(deps: {
         await assertNoV2PreparationHistoryConflict(deps.files, scope.localId, adoptionId);
       return null;
     }
-    if (localPreflight !== null || requestedPreflight !== null || cancelRequest !== null)
+    if (localPreflight !== null || requestedPreflight !== null)
       throw Error("GUEST_ADOPTION_CAPTURE_VERSION_REQUIRED");
     const prepared = await checkedPreparation(raw, adoptionId, targetAccountId);
     for (const [text, checkpoint] of [
       [publish, "PUBLISH_REQUESTED"],
+      [cancelRequest, "CANCEL_REQUESTED"],
       [cancel, "CANCELLED"],
     ] as const) {
       if (text === null) continue;
@@ -158,11 +159,13 @@ export function createGuestAdoptionRecovery(deps: {
       if (canonical(cancellationReceipt) !== cancellation)
         throw Error("GUEST_ADOPTION_RECOVERY_NONCANONICAL");
     }
-    if (publish !== null && cancel !== null && !cancellationReceipt)
+    if ((publish !== null && cancel !== null && !cancellationReceipt) ||
+        (cancelRequest !== null && (publish !== null || cancellationReceipt || prepared.preparation.drafts.length)))
       throw Error("GUEST_ADOPTION_RECOVERY_CONFLICT");
     return {
       ...prepared,
       ...(cancellationReceipt ? { cancellationReceipt } : {}),
+      ...(cancelRequest !== null ? { preparedCancellationRequested: true as const } : {}),
       nextAction:
         cancel !== null
             ? ("REMAIN_GUEST" as const)
@@ -242,10 +245,30 @@ export function createGuestAdoptionRecovery(deps: {
       throw Error("GUEST_ADOPTION_RECOVERY_WRITE_UNVERIFIED");
   }
   return {
+    async assertPreparedCancellationWithinGate(adoptionId: string, targetAccountId: string) {
+      await deps.assertGuest();
+      const prior = await read(adoptionId, targetAccountId);
+      if (prior?.nextAction !== "RESUME_PREFLIGHT" || !prior.preparedCancellationRequested)
+        throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
+      await deps.assertGuest();
+    },
+    requestUnpublishedCancellation(adoptionId: string, targetAccountId: string) {
+      return pinned(async () => {
+        const prior = await read(adoptionId, targetAccountId);
+        if (prior?.nextAction !== "RESUME_PREFLIGHT" || prior.cancellationReceipt ||
+            prior.preparation.drafts.length)
+          throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
+        const { preparation: p, preparationSha256 } = prior;
+        await immutable(adoptionId, "cancel-requested", canonical({
+          schemaId: p.schemaId, sourceKind: p.sourceKind, sourceGuestLocalId: scope.localId,
+          adoptionId, targetAccountId, checkpoint: "CANCEL_REQUESTED", preparationSha256,
+        }));
+      });
+    },
     recordServerCancellation(adoptionId: string, targetAccountId: string, receipt: unknown) {
       return pinned(async () => {
         const prior = await read(adoptionId, targetAccountId);
-        if (!prior || prior.nextAction === "REMAIN_GUEST")
+        if (!prior || prior.nextAction === "REMAIN_GUEST" || prior.preparedCancellationRequested)
           throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
         const checked = await validateCancellation(receipt, prior, prior.nextAction === "RESUME_PREFLIGHT");
         await immutable(adoptionId, "cancellation-receipt", canonical(checked));
@@ -255,7 +278,7 @@ export function createGuestAdoptionRecovery(deps: {
     finishServerCancellation(adoptionId: string, targetAccountId: string) {
       return pinned(async () => {
         const prior = await read(adoptionId, targetAccountId);
-        if (!prior?.cancellationReceipt)
+        if (!prior || (!prior.cancellationReceipt && !prior.preparedCancellationRequested))
           throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
         const p = prior.preparation;
         // This getter is already under the apply gate; do not acquire it recursively.
@@ -328,6 +351,7 @@ export function createGuestAdoptionRecovery(deps: {
         const prior = await read(adoptionId, targetAccountId);
         if (
           !prior ||
+          prior.preparedCancellationRequested ||
           prior.preparationSha256 !== digest.parse(preparationSha256) ||
           prior.nextAction === "REMAIN_GUEST"
         )
@@ -350,11 +374,20 @@ export function createGuestAdoptionRecovery(deps: {
         return read(adoptionId, targetAccountId);
       });
     },
-    cancelBeforePublication(adoptionId: string, targetAccountId: string) {
+    cancelBeforePublication(adoptionId: string, targetAccountId: string, options?: {
+      requireClosedCredential: true;
+    }) {
       return pinned(async () => {
         const prior = await read(adoptionId, targetAccountId);
         if (!prior || prior.nextAction === "QUERY_SERVER_STATUS")
           throw Error("GUEST_ADOPTION_AUTHORITATIVE_STATUS_REQUIRED");
+        if (options?.requireClosedCredential) {
+          if (prior.preparation.drafts.length)
+            throw Error("GUEST_ADOPTION_DRAFT_RESTORE_REQUIRED");
+          await guestVerificationSession.assertUnstartedCredentialClosedWithinGate({
+            adoptionId, targetAccountId, sourceGuestLocalId: scope.localId,
+          }, scope.generation);
+        }
         const { preparation: p, preparationSha256 } = prior;
         await immutable(
           adoptionId,

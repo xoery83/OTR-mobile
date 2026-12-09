@@ -332,6 +332,7 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
             await assertNoV2PreparationHistoryConflict(deps.files, binding.sourceGuestLocalId, other);
             continue;
           }
+          if (await deps.isRetiredLegacyAttemptWithinGate?.(other)) continue;
           if (await deps.files.read(other, "cancel-requested") !== null &&
               await deps.files.read(other, "cancelled") !== null) {
             const previousBinding = guestCaptureBindingSchema.strip().parse(JSON.parse(previous));
@@ -343,7 +344,6 @@ export function createGuestCaptureAdoptionCheckpoint(deps: {
             }).readLocalStatusWithinGate();
             if (previousStatus.cancelled) continue;
           }
-          if (await deps.isRetiredLegacyAttemptWithinGate?.(other)) continue;
           throw Error("GUEST_CAPTURE_OTHER_ATTEMPT_REQUIRES_RECONCILIATION");
         }
         const preparationSha256 = await guestCaptureDigest(canonical(result.preparation));

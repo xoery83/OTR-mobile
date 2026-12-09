@@ -5,12 +5,14 @@ import { readPendingGuestAdoption } from "./pendingGuestAdoption";
 import { createAuthRepository } from "./authSessionRepository";
 const prepared = vi.hoisted(() => ({ inspect: vi.fn(), resume: vi.fn(), capture: vi.fn(), reconcile: vi.fn(), openingCancellation: vi.fn(), prepareCapture: vi.fn() }));
 vi.mock("./guestTripP1Adoption", () => ({ prepareGuestTripP1Adoption: prepared.resume }));
-const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), read: vi.fn(), readUnstarted: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
+const m = vi.hoisted(() => ({ principal: vi.fn(), inspect: vi.fn(), record: vi.fn(), finish: vi.fn(), retire: vi.fn(), requestUnpublishedCancellation: vi.fn(), assertPreparedCancellationWithinGate: vi.fn(), read: vi.fn(), readUnstarted: vi.fn(), revoke: vi.fn(), frozen: vi.fn(), status: vi.fn(), receipt: vi.fn(), cancel: vi.fn() }));
 vi.mock("./authRepository", () => ({ clearLocalSession: vi.fn(), readCommittedLocalPrincipal: m.principal, guestVerificationSession: { read: m.read, readUnstartedForCleanup: m.readUnstarted, revoke: m.revoke } }));
 vi.mock("./guestAdoptionRecovery", () => ({ openGuestAdoptionRecovery: async () => ({ inspectPendingAttempts: async () => ({
   legacy: [...await m.inspect(), ...await prepared.inspect()],
   capture: prepared.capture(),
-}), inspectPublicationRequests: m.inspect, recordServerCancellation: m.record, finishServerCancellation: m.finish }) }));
+}), inspectPublicationRequests: m.inspect, recordServerCancellation: m.record, finishServerCancellation: m.finish,
+  cancelBeforePublication: m.retire, requestUnpublishedCancellation: m.requestUnpublishedCancellation,
+  assertPreparedCancellationWithinGate: m.assertPreparedCancellationWithinGate }) }));
 vi.mock("./guestLocalWorkspace", () => ({ hasActiveGuestInventory: m.frozen }));
 vi.mock("./guestAdoptionTransport", () => ({ createGuestAdoptionTransport: () => ({ status: m.status, receipt: m.receipt, cancel: m.cancel }) }));
 vi.mock("./guestCaptureCancellation", () => ({
@@ -32,6 +34,7 @@ function fixture() {
   m.inspect.mockResolvedValue([prior]);
   m.frozen.mockReturnValue(false);
   m.read.mockResolvedValue({ status: "SESSION", session });
+  m.readUnstarted.mockResolvedValue({ status: "SESSION", session });
   m.revoke.mockResolvedValue(undefined);
   m.status.mockResolvedValue({ status: "IN_PROGRESS" });
   return { preparation, prior, session, signal: new AbortController().signal };
@@ -124,15 +127,68 @@ it("restores a PREPARED attempt with its original ID without submitting on mount
   prepared.resume.mockResolvedValue(attempt);
   const pending = (await readPendingGuestAdoption(f.signal))!;
   expect(pending.attempt).toBe(attempt);
+  expect(pending.restartSignIn).toBe(true);
   expect(prepared.resume).toHaveBeenCalledWith(f.session, f.preparation.targetAccountId, getAccountGeneration(), f.signal, { adoptionId: f.preparation.adoptionId, cancel: expect.any(Function) });
   expect(attempt.publish).not.toHaveBeenCalled();
   expect(m.status).not.toHaveBeenCalled();
 });
+it("records a prepared cancellation before revoking and resumes it after a cold launch", async () => {
+  const f = fixture();
+  const original = { ...f.prior, nextAction: "RESUME_PREFLIGHT" };
+  m.inspect.mockResolvedValue([original]);
+  m.status.mockResolvedValue({ status: "NOT_FOUND" });
+  m.revoke.mockRejectedValueOnce(Error("REVOCATION_UNKNOWN"));
+  prepared.resume.mockImplementation(async (_session, _target, _generation, _signal, recovery) => ({
+    cancel: recovery.cancel,
+  }));
+  const pending = (await readPendingGuestAdoption(f.signal))!;
+  await expect(pending.attempt!.cancel()).rejects.toThrow("REVOCATION_UNKNOWN");
+  expect(m.requestUnpublishedCancellation).toHaveBeenCalledExactlyOnceWith(
+    f.preparation.adoptionId, f.preparation.targetAccountId,
+  );
+  expect(m.requestUnpublishedCancellation.mock.invocationCallOrder[0])
+    .toBeLessThan(m.revoke.mock.invocationCallOrder[0]);
+  expect(m.finish).not.toHaveBeenCalled();
+  m.inspect.mockResolvedValue([{ ...original, preparedCancellationRequested: true }]);
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
+  expect(m.finish).toHaveBeenCalledOnce();
+  expect(m.status).toHaveBeenCalledOnce();
+  expect(m.cancel).not.toHaveBeenCalled();
+});
+it("releases a never-submitted legacy preparation that never obtained a credential", async () => {
+  const f = fixture();
+  m.inspect.mockResolvedValue([{ ...f.prior, nextAction: "RESUME_PREFLIGHT" }]);
+  m.readUnstarted.mockResolvedValue({ status: "ABSENT" });
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
+  expect(m.retire).toHaveBeenCalledExactlyOnceWith(
+    f.preparation.adoptionId, f.preparation.targetAccountId, { requireClosedCredential: true },
+  );
+  expect(prepared.resume).not.toHaveBeenCalled();
+  expect(m.status).not.toHaveBeenCalled();
+  expect(m.revoke).not.toHaveBeenCalled();
+});
+it.each(["PENDING_WRITE", "REVOKED"])("finishes interrupted legacy credential cleanup: %s", async (status) => {
+  const f = fixture();
+  m.inspect.mockResolvedValue([{ ...f.prior, nextAction: "RESUME_PREFLIGHT" }]);
+  m.readUnstarted.mockResolvedValue({ status });
+  m.revoke.mockImplementation(async (_binding, _revoke, _refresh, assertNeverDispatched) => {
+    await assertNeverDispatched();
+  });
+  await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
+  expect(m.assertPreparedCancellationWithinGate).toHaveBeenCalledExactlyOnceWith(
+    f.preparation.adoptionId, f.preparation.targetAccountId,
+  );
+  expect(m.requestUnpublishedCancellation.mock.invocationCallOrder[0])
+    .toBeLessThan(m.assertPreparedCancellationWithinGate.mock.invocationCallOrder[0]);
+  expect(m.finish).toHaveBeenCalledOnce();
+  expect(m.status).not.toHaveBeenCalled();
+});
 it.each(["foreign-session", "multiple-attempts", "publication-and-prepared"])("refuses unsafe prepared recovery: %s", async (mode) => {
   const f = fixture();
+  const legacyPrepared = { ...f.prior, nextAction: "RESUME_PREFLIGHT" };
   m.inspect.mockResolvedValue(mode === "publication-and-prepared" ? [f.prior] : []);
-  prepared.inspect.mockResolvedValue(mode === "multiple-attempts" ? [f.prior, f.prior] : [f.prior]);
-  if (mode === "foreign-session") m.read.mockResolvedValue({ status: "SESSION", session: { ...f.session, identity: { ...f.session.identity, userId: randomUUID() } } });
+  prepared.inspect.mockResolvedValue(mode === "multiple-attempts" ? [legacyPrepared, legacyPrepared] : [legacyPrepared]);
+  if (mode === "foreign-session") m.readUnstarted.mockResolvedValue({ status: "SESSION", session: { ...f.session, identity: { ...f.session.identity, userId: randomUUID() } } });
   await expect(readPendingGuestAdoption(f.signal)).rejects.toThrow();
   expect(prepared.resume).not.toHaveBeenCalled();
   expect(m.revoke).not.toHaveBeenCalled();

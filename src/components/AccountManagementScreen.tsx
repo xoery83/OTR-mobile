@@ -92,6 +92,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
     signal: AbortSignal;
     attempt?: NonNullable<Awaited<ReturnType<typeof readPendingGuestAdoption>>>["attempt"];
     resumePublishedCapture?: boolean;
+    restartSignIn?: boolean;
   } | null>(null);
   // Keep the exact panel mounted while its own Session transition finishes.
   const [activatingAdoption, setActivatingAdoption] = useState<typeof adoption>(null);
@@ -337,6 +338,11 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
           key={adoption.generation}
           recoveredAttempt={adoption.attempt}
           resumePublishedCapture={adoption.resumePublishedCapture}
+          onRestartSignIn={adoption.restartSignIn ? () => {
+            setAdoption(null);
+            setShowLogin(true);
+            if (hostedSignInEnabled) openHostedSignIn();
+          } : undefined}
           onBusyChange={setBusy}
           session={adoption.session}
           generation={adoption.generation}
