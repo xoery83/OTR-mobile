@@ -321,10 +321,10 @@ export function createAuthRepository(
 
     async removeAccount(userId: string) {
       const index = await readIndex();
+      if (index.activeUserId === userId) throw Error("ACTIVE_ACCOUNT_REMOVAL_REQUIRES_SIGN_OUT");
       await storage.deleteItem(accountSessionStorageKey(userId));
       await writeIndex({
         ...index,
-        activeUserId: index.activeUserId === userId ? null : index.activeUserId,
         signInHistory: signInHistory(index).filter((entry) => entry.accountId !== userId),
         accounts: index.accounts.filter((account) => account.userId !== userId),
       });

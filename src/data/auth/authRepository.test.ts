@@ -397,8 +397,10 @@ describe("auth repository", () => {
     const repository = createAuthRepository(createMemoryStorage());
     await repository.writeLocalSession(session(accountA));
     await repository.writeLocalSession(session(accountB));
+    await expect(repository.removeAccount(accountB.userId)).rejects.toThrow("ACTIVE_ACCOUNT_REMOVAL_REQUIRES_SIGN_OUT");
     await repository.removeAccount(accountA.userId);
 
+    await expect(repository.readLocalSession()).resolves.toMatchObject({ identity: accountB });
     await expect(repository.listAccounts()).resolves.toEqual([
       { ...accountB, active: true },
     ]);
