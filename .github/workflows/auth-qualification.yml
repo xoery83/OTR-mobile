@@ -179,18 +179,4 @@ jobs:
         run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts --testTimeout=30000
       - name: Auth, Profile and Contact Email tests
         run: |
-          npm test -- $AUTH_TEST_PATHS \
-            --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts \
-            --exclude src/data/auth/emptyGuestSessionInstall.test.ts \
-            --exclude src/data/auth/guestLocalCover.test.ts \
-            --exclude src/data/auth/guestLocalCurrency.test.ts \
-            --exclude src/data/auth/mcpConsentEntry.test.ts
-      # These suites reproduced six existing failures on Main 8fb528155.
-      # Keep them visible without using them to classify other test or runner failures.
-      - name: Known Main baseline suites (diagnostic)
-        if: always()
-        continue-on-error: true
-        run: |
-          npm test -- src/data/auth/emptyGuestSessionInstall.test.ts \
-            src/data/auth/guestLocalCover.test.ts src/data/auth/guestLocalCurrency.test.ts \
-            src/data/auth/mcpConsentEntry.test.ts
+          npm test -- $AUTH_TEST_PATHS --exclude src/data/auth/guestCaptureAdoptionRecovery.test.ts

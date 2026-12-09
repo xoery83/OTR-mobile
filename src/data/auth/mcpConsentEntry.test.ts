@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
@@ -6,7 +7,9 @@ const fixture = vi.hoisted(() => ({
   repository: vi.fn(),
   provider: vi.fn(),
 }));
-vi.mock("../../../browser/auth-consent/node_modules/react-dom/client.js", () => ({ createRoot: () => fixture }));
+const consentEntry = new URL("../../../browser/auth-consent/main.tsx", import.meta.url);
+const reactDomClient = createRequire(consentEntry).resolve("react-dom/client");
+vi.doMock(reactDomClient, () => ({ createRoot: () => fixture }));
 vi.mock("@/features/auth/McpOAuthConsent", () => ({ McpOAuthConsent: () => null }));
 vi.mock("@/features/auth/McpOperationApproval", () => ({ McpOperationApproval: () => null }));
 vi.mock("@/data/auth/mcpBrowserProvider", () => ({

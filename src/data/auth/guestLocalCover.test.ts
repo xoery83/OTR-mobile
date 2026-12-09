@@ -1,3 +1,4 @@
+import { migrations } from "@/data/db/migrations";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -148,7 +149,7 @@ it("uses current-schema Guest repositories for photo/personal cover, retains IDs
   await workspace.trips.createTrip(input);
   expect(
     f.sql().prepare("SELECT MAX(id) AS version FROM schema_migrations").get(),
-  ).toEqual({ version: 79 });
+  ).toEqual({ version: migrations.at(-1)!.id });
   const beforeQueue = f.sql().prepare("SELECT * FROM sync_operations ORDER BY id").all();
   const photo = await workspace.photos.addTripPhoto(
     input.tripId,
