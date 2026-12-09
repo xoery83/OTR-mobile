@@ -19,6 +19,9 @@ export const lightPalette = {
   expandedSurface: "#F5FAF8",
   selected: "#E7F5F1",
   onAccent: "#FFFFFF",
+  googleButtonBackground: "#FFFFFF",
+  googleButtonBorder: "#747775",
+  googleButtonText: "#1F1F1F",
   destructive: "#B42318",
   destructiveSurface: "#FEE2E2",
   warning: "#9A3412",
@@ -70,6 +73,9 @@ export const darkPalette: UiColors = {
   expandedSurface: "#1B1C1E",
   selected: "#193A34",
   onAccent: "#082D27",
+  googleButtonBackground: "#131314",
+  googleButtonBorder: "#8E918F",
+  googleButtonText: "#E3E3E3",
   destructive: "#FFB4AC",
   destructiveSurface: "#492722",
   warning: "#FFD1A6",
@@ -103,8 +109,8 @@ export const uiPalette = (
 
 // Google Identity dark button roles used with the Google multicolor mark.
 export const googleSignInPalette = {
-  background: "#131314",
-  border: "#8E918F",
-  text: "#E3E3E3",
+  background: darkPalette.googleButtonBackground,
+  border: darkPalette.googleButtonBorder,
+  text: darkPalette.googleButtonText,
   markBackground: "#FFFFFF",
 } as const;

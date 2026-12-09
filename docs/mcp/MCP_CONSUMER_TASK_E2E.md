@@ -124,6 +124,18 @@ Tool discovery leaves each business execution and permission status pending
 until its real Consumer case passes. Signed-in ChatGPT discovery still needs a
 captured list in the actual client.
 
+**Trip.XO Web authorization candidate.** Cover the login, consent and
+return states in English and Simplified Chinese, Light and Dark. Use the
+existing Trip.XO and Google marks and the official Apple button artwork.
+The desktop browser candidate was exercised with synthetic registration
+details in Chrome and macOS WebKit. iPhone- and iPad-sized browser windows
+were layout controls only. Rerun on physical iPad and iPhone with the
+actual private Plugin after the candidate is installed in Sydney. Count
+user reviews and record the returned platform, signed-in tool discovery
+and App Reader state independently. Cancellation and response-loss
+controls must not produce a second decision. Keep the distinct-user
+zero-install scenario and an existing-connection control open.
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect

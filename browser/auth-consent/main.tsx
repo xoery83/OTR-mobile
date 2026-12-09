@@ -8,6 +8,10 @@ import { McpOperationApproval } from "../../src/features/auth/McpOperationApprov
 import { createMcpOperationApprovalRepository } from "../../src/data/auth/mcpOperationApprovalRepository";
 import { createRoot } from "react-dom/client";
 import { z } from "zod";
+import brandMark from "../../assets/TripXO-AppIcon.png";
+import googleMark from "../../assets/google-sign-in-mark.png";
+import appleEnglish from "./apple-continue-en.png";
+import appleChinese from "./apple-continue-zh.png";
 import { McpOAuthConsent } from "../../src/features/auth/McpOAuthConsent";
 import {
   createMcpOAuthConsentRepository,
@@ -20,8 +24,16 @@ import {
 } from "../../src/data/api/requestBoundary";
 import { resolveUiLocale, setUiLocale, t } from "../../src/ui/locale";
 
-setUiLocale(resolveUiLocale(navigator.language));
-document.documentElement.lang = resolveUiLocale(navigator.language);
+const locale = resolveUiLocale(navigator.language);
+setUiLocale(locale);
+document.documentElement.lang = locale;
+const branding = {
+  brandMark: <img src={brandMark as unknown as string} alt="" width="64" height="64" />,
+  googleMark: <img src={googleMark as unknown as string} alt="" width="18" height="18" />,
+  appleButton: <img src={(locale === "zh-Hans" ? appleChinese : appleEnglish) as unknown as string}
+    alt="" width="300" height="44"
+    style={{ display: "block", maxWidth: "100%", marginInline: "auto", objectFit: "contain" }} />,
+};
 document.title = t("oauthConsent.title");
 const root = createRoot(document.getElementById("root")!);
 let locationChanged = false;
@@ -93,7 +105,9 @@ async function start() {
     );
     root.render(
       <McpOAuthConsent
+        {...branding}
         repository={repository}
+        showBeta={"managedDev" in config && Boolean(config.managedDev)}
         showUnavailableProviders={Boolean(
           "managedDev" in config && config.managedNativeOAuth && !config.browserProviders && !managedId,
         )}
@@ -107,7 +121,7 @@ async function start() {
       location.pathname === "/mcp/approve" ? (
         <McpOperationApproval />
       ) : (
-        <McpOAuthConsent navigate={() => undefined} />
+        <McpOAuthConsent {...branding} navigate={() => undefined} />
       ),
     );
   } finally {

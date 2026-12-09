@@ -400,10 +400,9 @@ it("does not retry a stale server decision or an uncertain transport response", 
     const q = fixture();
     await q.repo.load();
     q.request.mockResolvedValueOnce(failure);
-    await expect(q.repo.decide(true)).rejects.toMatchObject({
-      code: failure.status === 409 ? "REQUEST_CHANGED" : "UNAVAILABLE",
-    });
-    await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    const code = failure.status === 409 ? "REQUEST_CHANGED" : "DECISION_UNKNOWN";
+    await expect(q.repo.decide(true)).rejects.toMatchObject({ code });
+    await expect(q.repo.decide(true)).rejects.toMatchObject({ code });
     expect(q.request).toHaveBeenCalledOnce();
     await q.repo.close();
   }

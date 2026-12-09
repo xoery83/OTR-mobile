@@ -24,7 +24,7 @@ it.each([
     providerCallbackMessage(new URL(origin + mcpProviderCallbackPath + query)),
   ).toThrow();
 });
-it("returns only the code or generic failure, and scrubs callback history before notifying its opener", () => {
+it("returns the code or a non-sensitive outcome, and scrubs callback history before notifying its opener", () => {
   const postMessage = vi.fn(),
     replaceState = vi.fn();
   completeProviderPopup({
@@ -45,7 +45,9 @@ it("returns only the code or generic failure, and scrubs callback history before
           "?error=access_denied&error_description=private",
       ),
     ),
-  ).toEqual({ kind: "OTR_PROVIDER_FAILED" });
+  ).toEqual({ kind: "OTR_PROVIDER_CANCELLED" });
+  expect(providerCallbackMessage(new URL(origin + mcpProviderCallbackPath + "?error=server_error")))
+    .toEqual({ kind: "OTR_PROVIDER_FAILED" });
   expect(() =>
     completeProviderPopup({
       location: { href: origin + mcpProviderCallbackPath + "?code=one", origin },

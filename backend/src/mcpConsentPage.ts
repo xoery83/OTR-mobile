@@ -1,3 +1,4 @@
+import { darkPalette, lightPalette } from "@/ui/palette";
 import { mcpProviderCallbackPath } from "@/data/auth/mcpBrowserProvider";
 import {
   mcpConsentConfigSchema,
@@ -29,8 +30,8 @@ export function createMcpConsentPage(
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": beta && !beta.managedDev
-      ? "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-      : "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://tuqigdxrvrerfewsxqgm.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      ? "default-src 'none'; script-src 'self'; img-src data:; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      : "default-src 'none'; script-src 'self'; img-src data:; style-src 'unsafe-inline'; connect-src 'self' https://tuqigdxrvrerfewsxqgm.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   };
   return (request: Request): Response | null => {
     const url = new URL(request.url);
@@ -52,7 +53,9 @@ export function createMcpConsentPage(
         headers: { ...headers, "Content-Type": "text/javascript; charset=utf-8" },
       });
     return new Response(
-      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OTR</title><style>html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}</style></head><body><div id="root"></div><script type="module" src="/oauth/consent/app.js"></script></body></html>',
+      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trip.XO</title>
+<style>html,body,#root{height:100%;margin:0}html{color-scheme:light dark}body{background:linear-gradient(160deg,${lightPalette.tripIntroduction},${lightPalette.background} 72%)}@media(prefers-color-scheme:dark){body{background:linear-gradient(160deg,${darkPalette.tripIntroduction},${darkPalette.background} 72%)}}#root{display:flex;flex-direction:column}</style>
+</head><body><div id="root"></div><script type="module" src="/oauth/consent/app.js"></script></body></html>`,
       { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
     );
   };
