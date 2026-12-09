@@ -229,7 +229,9 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
       authorizationPolicyVersion: "otr.mcp-beta.risk/1.1.0",
     });
     const createTool = tools.tools.find((t) => t.name === "create_trip_item");
-    expect(createTool?.description).toContain("complete valid date-only boundary");
+    expect(createTool?.description).toContain(
+      "quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING",
+    );
     const p1Schema = await client.callTool({
       name: "get_otr_capability_schema",
       arguments: { capabilityId: "otr.p1.create" },

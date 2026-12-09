@@ -276,7 +276,12 @@ explicitly requested one preview and no retry. The tester authorized it once.
 The tool adapter returned `INVALID_TEMPORAL_TUPLE` for the date-only
 schedule start and ChatGPT stopped. The risk-mode candidate exposes the
 owning Core date-only example in the capability schema and directs the client
-to it. Live iPad preview and Apply still require verification. In a separate
+to it. Sydney #402 exposed that example in the live capability schema,
+but the iPad client still sent a date-only tuple with null quality. A separate
+pending call showed null quality, basis and civil resolution in the actual
+approval details and was declined before dispatch. The follow-up candidate
+states the existing owning values directly in the tool description. Hosted
+iPad Preview and Apply require another verification. In a separate
 synthetic OAuth control the exact L1 Preview was applied once. The owning
 receipt returned APPLIED. A new Operation lookup returned the original
 operation and matching receipt hash, and a new P1 list returned exactly one

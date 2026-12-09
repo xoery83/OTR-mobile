@@ -541,7 +541,7 @@ export function createBetaMcpHandler(
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
             (options.riskBasedWrites && name === "create_trip_item"
-              ? " For an item with only a calendar date, get_otr_capability_schema supplies the complete valid date-only boundary for P1, P3, P4 and P6."
+              ? " For P1, P3, P4 and P6 with only a calendar date, schedule.start has the supplied local_date, quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING. Its other fields are null. get_otr_capability_schema provides the complete boundary example."
               : "") +
             (options.riskBasedWrites &&
             (name === "create_trip_item" || name === "update_trip_item")
