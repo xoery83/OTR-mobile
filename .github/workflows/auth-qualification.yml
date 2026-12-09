@@ -11,6 +11,7 @@ on:
       - "app/trip-invitations/**"
       - "app/trip-members-sheet/**"
       - "src/features/people/OwnTripNameSheet.tsx"
+      - "src/features/people/PersonRow.tsx"
       - "src/features/day-feed/hostedTripMembers*.ts"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
@@ -141,6 +142,7 @@ jobs:
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
             src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
+            src/features/people/PersonRow.tsx src/features/day-feed/TripEditorMembers.integration.test.ts \
             src/features/day-feed/TripMembersSheet.tsx src/features/day-feed/hostedTripMembers.ts src/features/day-feed/hostedTripMembers.test.ts; then
             exit 0
           fi
