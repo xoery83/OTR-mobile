@@ -280,8 +280,31 @@ to it. Sydney #402 exposed that example in the live capability schema,
 but the iPad client still sent a date-only tuple with null quality. A separate
 pending call showed null quality, basis and civil resolution in the actual
 approval details and was declined before dispatch. The follow-up candidate
-states the existing owning values directly in the tool description. Hosted
-iPad Preview and Apply require another verification. In a separate
+states the existing owning values directly in the tool description.
+[PR #403](https://github.com/xoery83/OTR-mobile/pull/403) was released on
+Sydney Writer `e96108a7dc92`. The iPad started a new private-plugin chat
+and requested a group item with a known date and unknown time and zone.
+The actual request preserved the supplied date and used the canonical
+date-only boundary. One ChatGPT platform approval allowed the formal
+L1 Preview. A natural-language follow-up saved that preview. One platform
+approval allowed the Apply with the original Operation and exact digest.
+There was one Apply, no retry, and the iPad showed success and a receipt.
+Independent owning Operation lookup matched the visible receipt and returned
+APPLIED. P1 readback returned the same object once, revision 1, with the
+requested title and date. This proves one real Consumer create. Native was
+not in the foreground on the synthetic Trip at the time of commit, so this
+run does not establish the visibility target.
+
+A follow-up in the create chat did not execute a rename. An owning P1 read
+confirmed the original title and revision 1. The tester then sent a normal
+rename request from a fresh chat opened through the exact plugin. The
+Preview was L1 and used the same item at revision 1 with a title-only patch.
+The approved Apply reused the same Operation and digest. The iPad reported
+HTTP 200 and APPLIED. An independent P1 read confirmed one object with the
+same identity and date at revision 2, the new title, and no remaining item
+under the old title. The separate independent update receipt lookup returned
+no usable result, so only the create receipt has full independent readback.
+Expense and Native visibility remain open. In a separate
 synthetic OAuth control the exact L1 Preview was applied once. The owning
 receipt returned APPLIED. A new Operation lookup returned the original
 operation and matching receipt hash, and a new P1 list returned exactly one
