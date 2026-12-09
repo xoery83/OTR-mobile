@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { View, StyleSheet } from "react-native";
-import { SheetActionOverlay } from "@/components/SheetActionOverlay";
+import { useEffect, useRef, useState } from "react";
+import { Keyboard, View, StyleSheet } from "react-native";
+import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeSelfTripNameOperations, requireAdoptedUserId } from "@/data/auth/authRepository";
@@ -11,11 +11,12 @@ import { UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { visual } from "@/ui/visual";
 
-export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfirmed, onPeopleChanged }: {
+export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onBusyChange, onConfirmed, onPeopleChanged }: {
   tripId: string;
   personId: string;
   isCurrent(): boolean;
   onClose(): void;
+  onBusyChange(busy: boolean): void;
   onConfirmed(name: string | null): void;
   onPeopleChanged(): void;
 }) {
@@ -51,14 +52,15 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfi
   const inputValid = coreText(256).safeParse(trimmed).success;
   const name = trimmed || null;
 
-  const close = useCallback(() => { if (!inFlight.current) onClose(); }, [onClose]);
+  const canSave = inputValid && name !== ready?.result.observation.nickname;
 
   async function saveOrCheck() {
     if (!ready || !isCurrent() || inFlight.current || generation !== getAccountGeneration()) return;
     const { scope, operations, result } = ready;
-    if (!result.pending && (!inputValid || name === result.observation.nickname)) return;
+    if (!result.pending && !canSave) return;
     inFlight.current = true;
     setBusy(true);
+    onBusyChange(true);
     setFeedback(undefined);
     try {
       const verified = result.pending
@@ -73,7 +75,11 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfi
       setInput(verified.observation.nickname ?? "");
       onConfirmed(verified.observation.nickname);
       if (verified.conflict) setFeedback("conflict");
-      else onClose();
+      else {
+        Keyboard.dismiss();
+        onBusyChange(false);
+        onClose();
+      }
       try {
         await invalidateTripFromCloud(scope);
         if (generation === getAccountGeneration()) onPeopleChanged();
@@ -87,14 +93,20 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfi
         setFeedback("pending");
       }
     } finally {
+      onBusyChange(false);
       inFlight.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <SheetActionOverlay title={t("people.selfTripName.title")} onClose={close}
-      busy={busy} closeOnLeft editor fitContent>
+    <SheetRoutePanel title={t("people.selfTripName.title")} leadingDisabled={busy}
+      preferNativeScroll protectContentTouches
+      action={ready && !ready.result.pending ? {
+        label: t("people.selfTripName.save"),
+        disabled: busy || !canSave,
+        onPress: () => { void saveOrCheck(); },
+      } : undefined}>
       <View style={styles.editor}>
         {ready ? (
           <>
@@ -105,20 +117,19 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfi
             {feedback ? <UiText accessibilityLiveRegion="polite">
               {t(feedback === "conflict" ? "people.selfTripName.changed" : "people.selfTripName.checkAgain")}
             </UiText> : null}
-            <UiButton
-              label={t(ready.result.pending ? "people.selfTripName.checkSave" : "people.selfTripName.save")}
-              disabled={busy || (!ready.result.pending && (!inputValid || name === ready.result.observation.nickname))}
-              onPress={() => { void saveOrCheck(); }}
-            />
+            {ready.result.pending ? (
+              <UiButton label={t("people.selfTripName.checkSave")} disabled={busy}
+                onPress={() => { void saveOrCheck(); }} />
+            ) : null}
           </>
         ) : failed ? (
           <UiButton label={t("common.tryAgain")} variant="text" onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />
         ) : <UiText>{t("common.loading")}</UiText>}
       </View>
-    </SheetActionOverlay>
+    </SheetRoutePanel>
   );
 }
 
 const styles = StyleSheet.create({
-  editor: { gap: visual.space.card },
+  editor: { padding: visual.space.page, gap: visual.space.card },
 });
