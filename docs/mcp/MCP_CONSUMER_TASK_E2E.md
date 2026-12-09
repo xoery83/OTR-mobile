@@ -255,10 +255,33 @@ ChatGPT reported 34 seconds of model thinking. Settlement preview still returned
 `INVALID_OR_UNAVAILABLE_CALL` in ChatGPT and in a direct authenticated call.
 The risk validator selected query data for all READ capabilities. The three
 frozen READ-over-POST capabilities require the validated request body.
-The risk-validator candidate follows the HTTP method for body selection and
-keeps all three classified READ. Hosted retest of the calculated preview is
-pending. No fresh-account, revoke/reconnect, Native positive status, write or
-Claude result is inferred.
+[PR #401](https://github.com/xoery83/OTR-mobile/pull/401) uses the HTTP
+method for body selection and keeps all three classified READ. Sydney Writer
+`af0e08752185` replaced only the managed MCP module. The iPad found the
+synthetic Trip by full name and dates, then reported `PREVIEW_READY` and HTTP
+200 for the Settlement preview. An independent OAuth request at the same UTC
+cutoff returned 200, no financial inputs and no transfers. An earlier
+abbreviated-name query did not resolve the Trip. R1 passed for this returning
+synthetic Account. Fresh-account installation, revoke/reconnect, positive
+Native status and Claude remain open.
+
+The iPad P1 preview test selected the same synthetic Trip, a date-only item
+and whole-group visibility. ChatGPT displayed two approval prompts for
+the same Preview operation. The tester allowed the first and declined the
+duplicate. No server-validated preview was confirmed in that iPad attempted
+flow. A separate normal OAuth call returned a valid L1 Preview and exact
+digest without server-side trusted approval. An independent item read
+confirmed no test item was created by either Preview. A second iPad control
+explicitly requested one preview and no retry. The tester authorized it once.
+The tool adapter returned `INVALID_TEMPORAL_TUPLE` for the date-only
+schedule start and ChatGPT stopped. The risk-mode candidate exposes the
+owning Core date-only example in the capability schema and directs the client
+to it. Live iPad preview and Apply still require verification. In a separate
+synthetic OAuth control the exact L1 Preview was applied once. The owning
+receipt returned APPLIED. A new Operation lookup returned the original
+operation and matching receipt hash, and a new P1 list returned exactly one
+matching object. The control establishes the write and owning readback path.
+It did not test ChatGPT's natural-language Apply or Native visibility timing.
 
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero

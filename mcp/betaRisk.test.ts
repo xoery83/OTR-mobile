@@ -228,6 +228,21 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     expect(update?._meta).toMatchObject({
       authorizationPolicyVersion: "otr.mcp-beta.risk/1.1.0",
     });
+    const createTool = tools.tools.find((t) => t.name === "create_trip_item");
+    expect(createTool?.description).toContain("complete valid date-only boundary");
+    const p1Schema = await client.callTool({
+      name: "get_otr_capability_schema",
+      arguments: { capabilityId: "otr.p1.create" },
+    });
+    expect(p1Schema.structuredContent).toMatchObject({
+      semanticRequirements: expect.arrayContaining([
+        {
+          field: "request.payload.schedule.start",
+          requirement: expect.stringContaining("replace only local_date"),
+          example: coreDateBoundary("2030-04-12"),
+        },
+      ]),
+    });
     const invalid = rejectedP1;
     const rejected = await client.callTool({
       name: "create_trip_item",
