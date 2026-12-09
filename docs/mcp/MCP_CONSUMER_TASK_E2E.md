@@ -413,6 +413,22 @@ focused P1–P6 Details in the existing foreground reader. The 45-second
 fallback, formal commit tracing and a fresh loaded-build test remain
 required for the timing acceptance.
 
+**QA1036 physical iPad Import draft with attachment.** QA1035 hid the
+existing Import AI Connections link after adding a PDF. The fix in
+[PR #412](https://github.com/xoery83/OTR-mobile/pull/412) keeps that link
+available in the same composer when the attachment tray is visible. Signed
+QA1036 from Main `f08496d58a1e` was installed in place and read back on the
+same iPad. With a synthetic note and `QA852-Offline-Attachment.pdf` in the
+unassigned draft, the tester opened the existing AI Connections page,
+selected Connect ChatGPT, and reached the private Trip.XO plugin in Safari.
+The iPad system return went back to AI Connections in Import. The composer
+Back control restored the same text, PDF, and unassigned context. Opening
+the PDF from the returned draft displayed the original synthetic page.
+The draft was never submitted. The returning account already had the
+plugin installed. The App showed Connection status unavailable.
+[Before opening AI Connections](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_before.jpg) ·
+[After returning from ChatGPT](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_after.jpg).
+
 **QA1034 physical iPad focus regression.** The Main build
 `e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
 identity and installed in place over QA1033. CoreDevice read back QA1034
