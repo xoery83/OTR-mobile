@@ -229,7 +229,7 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
         const capturedVersionGeneration = versionGeneration;
         const version = await deps.version?.(scope, tripId);
         await assertAccountRequestContext(scope, deps.account);
-        if (capturedVersionGeneration !== versionGeneration) return;
+        if (capturedVersionGeneration !== versionGeneration || (isCurrent && !isCurrent())) return;
         if (version !== undefined && version === state.version) return;
         const result = await deps.pull(scope, tripId);
         await assertAccountRequestContext(scope, deps.account);
@@ -378,6 +378,18 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
           else await reconcile;
         }
       }
+    },
+    async focusedTrip(context: AccountRequestContext, isCurrent: () => boolean) {
+      if (!isCurrent()) return;
+      const scope = await deps.scope();
+      if (
+        scope?.accountId !== context.accountId ||
+        scope.generation !== context.generation ||
+        !isCurrent()
+      ) return;
+      // The active Trip has its own cadence. Joining an in-flight read and failure
+      // backoff still use the same serial lane as ordinary discovery and entry.
+      await trip(scope, context.tripId, true, isCurrent);
     },
     async invalidate(context: AccountRequestContext) {
       await assertAccountRequestContext(context, deps.account);
@@ -621,6 +633,12 @@ async function nativeCoordinator() {
 
 export async function refreshAccountTripReads() {
   await (await nativeCoordinator()).account();
+}
+export async function refreshFocusedTripReads(isActive: () => boolean) {
+  const target = foregroundTrip;
+  if (!target || !isActive()) return;
+  const read = await nativeCoordinator();
+  await read.focusedTrip(target, () => isActive() && foregroundTrip === target);
 }
 export async function refreshForegroundTripReads(isActive: () => boolean) {
   const target = foregroundTrip;

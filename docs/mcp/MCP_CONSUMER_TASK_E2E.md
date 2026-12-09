@@ -413,6 +413,17 @@ focused P1–P6 Details in the existing foreground reader. The 45-second
 fallback, formal commit tracing and a fresh loaded-build test remain
 required for the timing acceptance.
 
+**Focused Core read qualification control.** A normal hosted QA login
+performed 5 serialized complete collections for one existing small
+synthetic Trip at approximately 7-second spacing. Sydney returned 200
+for each, with server request durations of 162–660 ms. A subsequent
+`/core/authorized-version` read returned 503 `CORE_READ_UNAVAILABLE`.
+The test's local refresh session was cleaned up. This sample measures
+server handling for the small fixture. Native SQLite, rendering and
+representative concurrent-device load remain unmeasured. The 7-second
+focused Core cadence is a candidate for device qualification. Account
+Discovery stays on 45 seconds, and existing error backoff is retained.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
