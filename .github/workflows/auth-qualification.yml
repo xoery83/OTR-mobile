@@ -9,6 +9,9 @@ on:
       - "app/account-sign-in/**"
       - "app/profile.tsx"
       - "app/trip-invitations/**"
+      - "app/trip-members-sheet/**"
+      - "src/features/people/OwnTripNameSheet.tsx"
+      - "src/features/day-feed/hostedTripMembers*.ts"
       - "backend/src/tripInvitation*.ts"
       - "backend/src/tripCreateRuntime.ts"
       - "backend/src/serverCapture.ts"
@@ -136,8 +139,8 @@ jobs:
             backend/src/tripPersonSelfNicknameBeta.sql.test.ts backend/src/tripMemberProfileDisplayNames.sql.test.ts \
             backend/src/tripPersonSelfNicknamePg.ts backend/src/tripPeopleRead.ts \
             backend/src/serverCapture.ts backend/src/serverCapture.settledStartup.test.ts \
-            src/data/auth/selfTripNameOperations.ts src/features/people/useOwnTripNameEditor.tsx \
-            src/features/day-feed/TripMembersSheet.tsx; then
+            src/data/auth/selfTripNameOperations.ts src/features/people/OwnTripNameSheet.tsx \
+            src/features/day-feed/TripMembersSheet.tsx src/features/day-feed/hostedTripMembers.ts src/features/day-feed/hostedTripMembers.test.ts; then
             exit 0
           fi
           roster_fixture_deps="$RUNNER_TEMP/otr-joined-roster-pglite"
@@ -147,7 +150,7 @@ jobs:
             backend/src/tripMemberProfileDisplayNames.sql.test.ts backend/src/tripPeopleRead.test.ts \
             backend/src/tripCreateRuntime.test.ts backend/src/tripPersonSelfNicknamePg.test.ts \
             backend/src/serverCapture.settledStartup.test.ts \
-            src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts
+            src/data/auth/selfTripNameOperations.test.ts src/features/day-feed/TripEditorMembers.integration.test.ts src/features/day-feed/hostedTripMembers.test.ts
       - name: P0 request budget and recovery regressions
         run: |
           npm test -- src/data/api/client.test.ts src/data/api/tripCoreV2Transport.test.ts \
