@@ -84,14 +84,14 @@ requests, Ready status, reviews, CI checks and merges. Follow the
 Keep existing SSH identities and remotes. Follow existing review, CI, branch
 protection and release rules.
 
-### CI delivery closure
+### Native coordination and CI
 
-Native V3 and every development agent own CI follow-through for their pushes
-and PRs. Track the expected Actions checks for the exact remote head after each
-push or PR creation. Keep ownership through a terminal result and the required
-reviews. Diagnose failures, fix or recover them within existing authority, and
-verify the corrected head before merging. Escalate only when Owner action or
-authorization is required. Follow the [CI procedure](docs/ENVIRONMENT_AUDIT.md#ci-delivery-closure).
+The Native coordinator organizes ordinary development, testing, independent
+review, fixes, re-review, integration, and authorized delivery. Agents own
+CI follow-through for their pushes and PRs. The coordinator assigns reviewers
+and continues independent work when one step is blocked. Follow
+[the coordination procedure](docs/ENVIRONMENT_AUDIT.md#native-coordination-and-independent-review)
+and [the CI procedure](docs/ENVIRONMENT_AUDIT.md#ci-delivery-closure).
 
 ## Mission Control Shared DEV delivery
 
@@ -355,15 +355,15 @@ Recommended maximum: approximately 1,500–2,500 words.
 
 It should contain:
 
-- current milestone;
+- current Goal, milestone, and remaining work;
 - latest completed checkpoint;
-- active schema/API versions;
-- current test status;
+- active schema/API versions and the approved product contracts;
+- current Main, candidate and deployed baselines, test and CI status;
 - relevant Dev environment identifiers;
 - authoritative documents for the next task;
-- unresolved blockers;
+- blocked steps with evidence, attempted recovery and unaffected work;
 - next approved task;
-- critical safety rules.
+- existing authorizations and their boundaries, including critical safety rules.
 
 Do not turn this file into a project history log.
 
@@ -378,7 +378,11 @@ Do not reread the legacy Web repository unless explicitly required.
 Use approved architecture/design documents as authoritative.
 Keep planning and completion reports concise."
 
-This is the default context-loading strategy for OTR Mobile.
+The incoming coordinator inherits the current Goal, contracts, code and
+deployment baselines, and documented authorization. Continue the existing
+development, independent review, blocker isolation, CI and delivery procedures.
+Transfer ownership and remaining work with the evidence above. Settled daily
+coordination continues under the incoming coordinator.
 
 ## 16. When Broad Analysis Is Appropriate
 

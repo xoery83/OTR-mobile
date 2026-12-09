@@ -111,10 +111,45 @@ state and remote Main SHA. Browser automation and GitHub connectors are
 outside the routine workflow. Follow existing branch protection, review, CI
 and release authorization for all work.
 
+## Native coordination and independent review
+
+The Native coordinator assigns ordinary development, tests, independent review,
+fixes, re-review, integration and delivery within existing authorization.
+The Owner makes new product decisions, completes personal identity or platform
+authorization, and decides on extra permissions for protected operations, new
+spend, irreversible changes to live business data and formal releases.
+Escalate an external dependency to the Owner after establishing why the
+coordinator cannot resolve it. Routine implementation and reviewer assignment
+remain with the coordinator.
+
+When the environment supports subagents, assign an independent Reviewer Agent
+that did not implement the change and can review it in a separate context.
+Give the reviewer the exact diff, relevant contracts, acceptance conditions and
+test evidence. Require a substantive assessment of correctness, regressions
+and relevant safety boundaries. Track the findings and the reviewed head.
+Resolve findings, run the affected tests and obtain re-review on the corrected
+head. If subagents are unavailable, record the actual limitation and seek an
+available, authorized independent review channel. A developer's own review
+does not qualify as independent.
+
+Record the independent engineering review and GitHub's required approvals
+separately. Query the actual branch protection, rulesets, required checks and
+merge requirements. Keep the current review, CI and permission checks in the
+normal merge path. When GitHub requires approval by another person, leave that
+approval to an eligible authenticated user and cite the actual rule when it
+blocks merge. Never impersonate a reviewer, submit a fabricated GitHub review
+or bypass platform protections.
+
+Track blockers at the step they affect. Record the blocked step, the actual
+cause and verifiable evidence, the authorized remedies already attempted,
+unaffected work that can proceed, and whether the Owner must act. Keep
+independent work moving. Mark the whole Goal blocked only when every remaining
+critical path is unable to advance within current authority.
+
 ## CI delivery closure
 
 The agent making a push or opening a PR owns the applicable GitHub Actions
-results. Native V3 coordinates ownership across worktrees. If work transfers,
+results. The Native coordinator manages ownership across worktrees. If work transfers,
 hand off the PR, exact head SHA, run IDs, current failure or next verification,
 and the new owner. Do not rely on Owner email notifications.
 
@@ -137,9 +172,10 @@ and the new owner. Do not rely on Owner email notifications.
    the logs and pursue a different diagnosis or documented recovery. Repeated
    blind reruns are outside the delivery workflow.
 5. Merge only after the required checks pass on the exact current head and the
-   existing review and branch protections are satisfied. Verify the merge and
-   remote Main. Escalate only if Owner action or an authorization boundary is
-   the next blocker, with the exact run and evidence.
+   [engineering review](#native-coordination-and-independent-review) and platform
+   protections are satisfied. Verify the merge and remote Main. Isolate any
+   remaining delivery blocker and report its exact evidence if Owner action
+   or additional authorization is required.
 
 ```sh
 gh run list --repo xoery83/OTR-mobile --commit "$commit"
