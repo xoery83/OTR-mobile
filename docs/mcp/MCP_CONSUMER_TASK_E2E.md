@@ -388,7 +388,9 @@ Settings stack, **AI Connections → Connect ChatGPT** opened the exact
 private plugin. A new real iPad ChatGPT conversation asked for the current
 title using only the trip, date and previous activity wording. It returned
 the new title and revision 3 without being told either. This verifies
-reverse readback on the same synthetic object. The iPad Native Settings
+reverse readback on the same synthetic object. The iPad trip overview
+briefly kept the older title after the Native save. It showed the new
+title after returning from Settings and ChatGPT. The iPad Native Settings
 still displayed connection unavailable for the same Account because the
 protected Reader remained unavailable in Sydney. Positive App connection
 status, full forward-sync timing and attachment retention remain open.
