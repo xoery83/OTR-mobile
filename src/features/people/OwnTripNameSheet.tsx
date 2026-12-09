@@ -131,5 +131,5 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onBusyC
 }
 
 const styles = StyleSheet.create({
-  editor: { padding: visual.space.page, gap: visual.space.card },
+  editor: { minHeight: 224, padding: visual.space.page, gap: visual.space.card },
 });
