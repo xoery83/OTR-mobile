@@ -438,6 +438,7 @@ it("uses the private Account Display Name for the current traveler only when the
     .filter(node => node.type === UiText).map(node => node.props.children);
   expect(initials).toEqual(["ZO", "RI"]);
   expect(names).not.toContain("ui.you");
+  expect(names.filter(name => name === "people.rosterSelf")).toHaveLength(1);
 });
 
 it("preserves the claimed traveler name ahead of their private Account Display Name", () => {

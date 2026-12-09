@@ -17,6 +17,7 @@ export function PersonStatus({ person }: { person: PersonPresentation }) {
   let connection: string | undefined;
   if (person.localState === "LOCAL_SYNC_BLOCKED") connection = t("tripMembers.syncNeedsAttention");
   else if (person.localState) connection = t("tripMembers.waitingToSync");
+  else if (person.isCurrentActor && person.displayName.trim()) connection = t("people.rosterSelf");
   else if (person.connection === "CONNECTED" && !person.isCurrentActor) connection = t("tripMembers.connected");
   else if (person.connection === "NOT_CONNECTED") connection = t(person.invitation === "PENDING"
     ? "people.invitationPending" : person.invitation === "EXPIRED"
