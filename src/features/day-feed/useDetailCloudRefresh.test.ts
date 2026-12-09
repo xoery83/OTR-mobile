@@ -6,6 +6,9 @@ const state = vi.hoisted(() => ({
   listener: null as any,
   read: vi.fn(),
   stop: vi.fn(),
+  observe: vi.fn(),
+  release: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock("react", () => ({ useCallback: (fn: any) => fn }));
 vi.mock("expo-router", () => ({
@@ -23,11 +26,17 @@ vi.mock("@/data/sync/ledgerOperationalSync", () => ({
     return state.stop;
   },
 }));
+vi.mock("@/data/operations/tripReadActivity", () => ({
+  observeForegroundTrip: state.observe,
+  refreshTripFromCloud: state.refresh,
+}));
 const event = { accountId: "A", generation: 2, journeyIds: ["trip"] };
 beforeEach(() => {
   vi.clearAllMocks();
   state.generation = 2;
   state.read.mockResolvedValue({ identity: { userId: "A" } });
+  state.observe.mockReturnValue(state.release);
+  state.refresh.mockResolvedValue(undefined);
 });
 it("refreshes the focused owning reader after accepted completion, never performs a write", async () => {
   const invalidate = vi.fn();
@@ -35,10 +44,13 @@ it("refreshes the focused owning reader after accepted completion, never perform
   const close = state.focus();
   state.listener(event);
   await Promise.resolve();
+  expect(state.observe).toHaveBeenCalledExactlyOnceWith({ tripId: "trip", accountId: "A", generation: 2 });
+  expect(state.refresh).toHaveBeenCalledExactlyOnceWith("trip", { accountId: "A", generation: 2 });
   expect(invalidate).toHaveBeenCalledOnce();
   expect(invalidate.mock.calls[0][0](7)).toBe(8);
   close();
   expect(state.stop).toHaveBeenCalledOnce();
+  expect(state.release).toHaveBeenCalledOnce();
 });
 it.each(["other-account", "other-trip", "old-generation", "closed", "read-failed"])(
   "withholds %s completion",
@@ -74,4 +86,18 @@ it("fences a late session read after Account generation changes", async () => {
   resolve({ identity: { userId: "A" } });
   await Promise.resolve();
   expect(invalidate).not.toHaveBeenCalled();
+  expect(state.observe).not.toHaveBeenCalled();
+  expect(state.refresh).not.toHaveBeenCalled();
+});
+
+it("does not select a foreground Trip after the Detail loses focus before Auth resolves", async () => {
+  let resolve!: (value: unknown) => void;
+  state.read.mockReturnValue(new Promise((done) => { resolve = done; }));
+  useDetailCloudRefresh("trip", 2, vi.fn());
+  const close = state.focus();
+  close();
+  resolve({ identity: { userId: "A" } });
+  await Promise.resolve();
+  expect(state.observe).not.toHaveBeenCalled();
+  expect(state.refresh).not.toHaveBeenCalled();
 });

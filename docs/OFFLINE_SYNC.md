@@ -57,8 +57,10 @@ Normal committed Accounts reuse existing Backend discovery/complete Core collect
 Repository accepted-mirror transactions and operational notifications. Cold activation,
 foreground/network restoration and Trip entry schedule nonblocking, serialized reads;
 activation/restoration still discovers and reads existing Trips. The existing active
-timer checks summaries and only the current focused Trip every45 seconds; leaving
-a Trip clears that target, and Account generation changes fence late reads. This
+timer checks summaries and only the current focused Trip every45 seconds. The
+Trip overview and focused P1–P6 Details can own that same refresh target. Leaving
+the active route releases its target, and Account generation changes fence
+late route or read completions. This
 is a temporary fallback, not a private subscription or cheap-version PASS.
 Duplicate triggers coalesce,
 unchanged versions avoid SQLite writes and read failures retain local data. Local
