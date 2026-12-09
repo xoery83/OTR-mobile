@@ -62,7 +62,7 @@ export function useSheetScrollDismissal(enabled = true): ScrollViewProps {
   };
 }
 
-export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor, dismissOnBackdrop = true, dismissFromBody = true, keyboardAvoidingEnabled = true }: {
+export function SheetHost({ children, height, headerHeight, interceptClose, confirmClose, onClose, safeAreaBackgroundColor, dismissOnBackdrop = true, dismissFromBody = true, keyboardAvoidingEnabled = true, fillKeyboardGap = false }: {
   children: ReactNode;
   height: SheetHostHeight;
   headerHeight: number;
@@ -70,6 +70,7 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
   dismissOnBackdrop?: boolean;
   dismissFromBody?: boolean;
   keyboardAvoidingEnabled?: boolean;
+  fillKeyboardGap?: boolean;
   interceptClose?(): boolean;
   confirmClose(): boolean | Promise<boolean>;
   onClose(action?: () => void): boolean;
@@ -202,6 +203,12 @@ export function SheetHost({ children, height, headerHeight, interceptClose, conf
         style={styles.keyboard}
       >
         <View pointerEvents="box-none" style={[styles.placement, { marginTop: top + visual.space.card }]}>
+          {fillKeyboardGap && keyboardAvoidingEnabled ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.keyboardGap, safeAreaBackgroundColor ? { backgroundColor: safeAreaBackgroundColor } : undefined, { opacity: progress }]}
+            />
+          ) : null}
           <Animated.View
             onLayout={event => setLayoutHeight(event.nativeEvent.layout.height)}
             pointerEvents={measuring || exitPending ? "none" : "auto"}
@@ -264,6 +271,8 @@ const createStyles = (colors: UiColors) =>
       experimental_backgroundImage: `linear-gradient(180deg, ${colors.transparent} 0%, ${colors.overlay} 100%)`,
     },
     keyboard: { flex: 1 },
+    // The keyboard can end a few points below the keyboard-avoiding layout on iPad.
+    keyboardGap: { position: "absolute", top: "100%", left: 0, right: 0, height: "100%", backgroundColor: colors.surface },
     placement: { flex: 1, justifyContent: "flex-end" },
     fill: { flex: 1 },
     content: { minHeight: "40%" },

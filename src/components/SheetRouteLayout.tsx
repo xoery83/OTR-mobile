@@ -5,12 +5,13 @@ import { SheetHost, useSheetMotion } from "@/components/SheetHost";
 import { SheetRouteContext } from "./sheetRouteContext";
 import { useUiTheme } from "@/ui/theme";
 
-export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBackdrop, dismissFromBody, nativeKeyboardInsets = false, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
+export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBackdrop, dismissFromBody, nativeKeyboardInsets = false, fillKeyboardGap, interceptClose, confirmClose, guardNativeBack = false, onDismiss, safeAreaBackgroundColor }: {
   immersive?: boolean;
   fitToContent?: boolean;
   dismissOnBackdrop?: boolean;
   dismissFromBody?: boolean;
   nativeKeyboardInsets?: boolean;
+  fillKeyboardGap?: boolean;
   interceptClose?(): boolean;
   confirmClose?(): boolean | Promise<boolean>;
   guardNativeBack?: boolean;
@@ -55,6 +56,7 @@ export function SheetRouteLayout({ immersive = false, fitToContent, dismissOnBac
         height={immersive || usesNativeEditorInsets ? { mode: "immersive" } : { mode: "content", measuredHeight, fitToContent }}
         headerHeight={headerHeight}
         keyboardAvoidingEnabled={!usesNativeEditorInsets && !nativeKeyboardInsets}
+        fillKeyboardGap={fillKeyboardGap}
         dismissOnBackdrop={dismissOnBackdrop}
         dismissFromBody={dismissFromBody}
         safeAreaBackgroundColor={safeAreaBackgroundColor}
