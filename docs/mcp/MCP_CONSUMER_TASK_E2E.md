@@ -126,7 +126,7 @@ captured list in the actual client.
 
 **Trip.XO Web rollout and Owner iPad control, 10 December NZDT.**
 [PR #396](https://github.com/xoery83/OTR-mobile/pull/396) is on Main
-`7378e7d04`. Sydney Writer `9626d7e4a407` runs the reviewed OAuth UI
+`7378e7d04`. Sydney Writer `9626d7e4a407` ran the reviewed OAuth UI
 and MCP module, with the prior Writer retained. The public browser
 asset matched SHA-256
 `02b6b392731bea04e58e232c5d92e63781ad599ece3911624bf5725f4c36e340`.
@@ -173,7 +173,8 @@ positive status, new installation, or access to business data.
 
 **Login control presentation.** [PR #397](https://github.com/xoery83/OTR-mobile/pull/397)
 is on Main `de9a6244f` and deployed on Sydney Writer `b564546158b0`.
-Only the browser asset changed. The exact new asset SHA-256 is
+Only the browser asset changed. An independent public HTTPS readback
+matched the candidate byte for byte. Its SHA-256 is
 `a018f94033bf276b6a1b2b1d7f9af963f7fb7005f6ed164d53da81012107920e`.
 Chrome measured equal 52px rows for Google, Apple and email in
 English desktop light and Simplified Chinese phone dark. The inline
