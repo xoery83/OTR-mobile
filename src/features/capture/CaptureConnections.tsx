@@ -146,22 +146,21 @@ function AiConnectionOptions() {
         </UiText>
       )}
       <UiButton label={t("capture.connections.refresh")} onPress={refresh} />
-      {providers.map((provider) => {
-        const status = !online ? "UNAVAILABLE" : refreshing ? "REFRESHING" : (current?.providers?.[provider.id] ?? "UNAVAILABLE");
-        const privateEntry = provider.id === "chatgpt" && typeof privateChatGptPluginUrl === "string"
-          ? privateChatGptPluginUrl
-          : undefined;
-        const connectionAction = privateEntry
-          ? status === "CONNECTED" ? "capture.connections.manageChatGpt" : "capture.connections.connectChatGpt"
-          : provider.manageLabel;
-        return (
-          <UiSection key={provider.id} title={provider.name}>
-            <UiText style={styles.detail}>{t(`capture.connections.status.${status}`)}</UiText>
-            <UiButton label={t(connectionAction)} onPress={() => void openLink(privateEntry ?? provider.managementUrl)} />
-            <UiButton label={t(provider.openLabel)} onPress={() => void openPlatform(provider)} />
-          </UiSection>
-        );
-      })}
+      {providers.map((provider) => (
+        <UiSection key={provider.id} title={provider.name}>
+          <UiText style={styles.detail}>
+            {t(`capture.connections.status.${!online ? "UNAVAILABLE" : refreshing ? "REFRESHING" : (current?.providers?.[provider.id] ?? "UNAVAILABLE")}`)}
+          </UiText>
+          {provider.id === "chatgpt" && typeof privateChatGptPluginUrl === "string" && (
+            <UiButton
+              label={t("capture.connections.connectChatGpt")}
+              onPress={() => void openLink(privateChatGptPluginUrl)}
+            />
+          )}
+          <UiButton label={t(provider.manageLabel)} onPress={() => void openLink(provider.managementUrl)} />
+          <UiButton label={t(provider.openLabel)} onPress={() => void openPlatform(provider)} />
+        </UiSection>
+      ))}
       {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
         <UiText selectable style={styles.detail}>{t("capture.connections.chatGptReadPrompt")}</UiText>
       )}

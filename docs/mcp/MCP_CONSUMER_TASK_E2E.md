@@ -40,10 +40,9 @@ rendered the Chinese light-mode AI Connections page with the current iPad
 Account, Connect ChatGPT, and “暂时无法确认连接状态” for both providers. This
 checks page rendering and user-visible state when the Reader is unavailable.
 Settings navigation and the Import round trip remain open. No grant was
-changed on the iPad. A follow-up now uses one direct private action in the
-shared component, labeled Manage ChatGPT connection once the Reader verifies
-Connected. The component regression exercises the link with a retained text
-draft and attachment. That assertion does not qualify the system-browser return.
+changed on the iPad. The Owner confirmed that AI Connections in Import is
+an entry point at the start of the flow. Evidence for empty-start navigation
+and the system-browser return is still required.
 
 **ChatGPT browser entry.** A clean Chrome profile opened the direct private
 plugin URL and landed on the ChatGPT sign-in page. A test tab in the existing

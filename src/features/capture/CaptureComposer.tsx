@@ -730,24 +730,22 @@ export function CaptureComposer({
                   {t("capture.composer.emailInstruction")}
                 </UiText>
               </View>
+              <View style={styles.instructionRow}>
+                <View
+                  accessible={false}
+                  importantForAccessibility="no"
+                  style={styles.bullet}
+                />
+                <UiText
+                  style={[styles.instruction, styles.link]}
+                  accessibilityRole="link"
+                  onPress={voice.busy ? undefined : () => setPage("ai")}
+                >
+                  {t("capture.composer.aiInstruction")}
+                </UiText>
+              </View>
             </View>
           )}
-          <View style={styles.instructions}>
-            <View style={styles.instructionRow}>
-              <View
-                accessible={false}
-                importantForAccessibility="no"
-                style={styles.bullet}
-              />
-              <UiText
-                style={[styles.instruction, styles.link]}
-                accessibilityRole="link"
-                onPress={voice.busy ? undefined : () => setPage("ai")}
-              >
-                {t("capture.composer.aiInstruction")}
-              </UiText>
-            </View>
-          </View>
           {snapshot.selecting ? (
             <UiText accessibilityLiveRegion="polite" style={styles.secondary}>
               {t("capture.selecting")}
