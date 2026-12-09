@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CaptureComposer } from "./CaptureComposer";
+import { CaptureConnections } from "./CaptureConnections";
 import { CaptureActivityList, captureJobTitle } from "./CaptureActivity";
 import { fixture } from "@/data/repositories/__fixtures__/captureBatchAssessment";
 import { t, setUiLocale } from "@/ui/locale";
@@ -49,9 +50,18 @@ const state = vi.hoisted(() => ({
   keyboardListeners: {} as Record<string, (event?: { endCoordinates: { height: number } }) => void>,
   runEffects: false,
   privatePluginUrl: undefined as string | undefined,
+  readCommittedLocalSession: vi.fn(),
+  readMcpConnectionStatus: vi.fn(),
 }));
 vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { get privateChatGptPluginUrl() { return state.privatePluginUrl; } } } },
+}));
+vi.mock("@/data/auth/authRepository", async (original) => ({
+  ...(await original<typeof import("@/data/auth/authRepository")>()),
+  readCommittedLocalSession: state.readCommittedLocalSession,
+}));
+vi.mock("@/data/auth/mcpConnectionStatusRepository", () => ({
+  readMcpConnectionStatus: state.readMcpConnectionStatus,
 }));
 vi.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: true }) }));
 vi.mock("expo", () => ({
@@ -239,6 +249,9 @@ beforeEach(() => {
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
+  state.privatePluginUrl = undefined;
+  state.readCommittedLocalSession.mockReset().mockResolvedValue(null);
+  state.readMcpConnectionStatus.mockReset();
   state.readSpeechLanguages.mockResolvedValue([]);
   state.changeSpeechLanguage.mockReset().mockResolvedValue(true);
 
@@ -946,18 +959,56 @@ it("opens the approved private ChatGPT plugin directly without clearing the Impo
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;
   try {
-    const snapshot = { ...empty, editorText: "Keep the original Import draft" };
-    const { props } = render(snapshot, 1);
+    const snapshot = {
+      ...empty,
+      editorText: "Keep the original Import draft",
+      items: [{
+        source: "files" as const,
+        temporaryUri: "file://qa-original.pdf",
+        name: "qa-original.pdf",
+        typeHint: "application/pdf",
+        stagingId: 1,
+        availability: "unverified" as const,
+      }],
+    };
+    const { props } = render(snapshot, 2);
     link("capture.composer.aiInstruction").onPress();
-    render(snapshot, 1);
+    render(snapshot, 2);
     button("capture.connections.connectChatGpt").onPress();
     await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
     expect(state.copyPrompt).not.toHaveBeenCalled();
     button("common.close").onPress();
-    render(snapshot, 1);
+    const restored = render(snapshot, 2);
     expect(state.nodes.find((node) => node.multiline).value).toBe(snapshot.editorText);
+    expect(restored.html).toContain(snapshot.items[0].name);
     expect(props.onClear).not.toHaveBeenCalled();
+    expect(props.onRemove).not.toHaveBeenCalled();
   } finally {
     state.privatePluginUrl = undefined;
   }
+});
+
+it("uses the private plugin entry to manage a verified ChatGPT connection", async () => {
+  const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
+  state.privatePluginUrl = url;
+  state.readCommittedLocalSession.mockResolvedValue({
+    identity: { userId: "qa-account", displayName: "QA account", email: null },
+  });
+  state.readMcpConnectionStatus.mockResolvedValue({ chatgpt: "CONNECTED", claude: "UNKNOWN" });
+  state.runEffects = true;
+  renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+  await vi.waitFor(() => expect(state.hooks).toContainEqual(expect.objectContaining({
+    providers: { chatgpt: "CONNECTED", claude: "UNKNOWN" },
+  })));
+
+  state.runEffects = false;
+  state.cursor = 0;
+  state.buttons = [];
+  const html = renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+  expect(html).toContain(t("capture.connections.status.CONNECTED"));
+  expect(html).toContain(t("capture.connections.status.UNKNOWN"));
+  expect(button("capture.connections.connectChatGpt")).toBeUndefined();
+  expect(button("capture.connections.openChatGPT")).toBeUndefined();
+  button("capture.connections.manageChatGpt").onPress();
+  expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url);
 });

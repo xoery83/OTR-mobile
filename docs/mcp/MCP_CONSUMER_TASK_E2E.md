@@ -7,7 +7,7 @@
 | Prior private Consumer | Install reached an OAuth URL with both authorization and resource on the previous temporary tunnel. The hostname returned NXDOMAIN. | Keep its historical evidence with the original environment. |
 | Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
 | Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
-| Native | Both entries share provider management and a build-scoped direct ChatGPT plugin entry. The local candidate queries its first-party status route on entry, refresh, account switch and return. | Configure reviewed provider bindings, establish positive session proof, and run on a physical device. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
+| Native | Both entries share provider management and a build-scoped direct ChatGPT plugin entry. The local candidate queries its first-party status route on entry, refresh, account switch and return. | Configure reviewed provider bindings, establish positive session proof, and verify the full physical-device round trip. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
 | ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | All actual Consumer runs remain pending. Claude follows ChatGPT and has independent client, consent and evidence. |
 
 **Sydney consent response release.** The previous Managed MCP module
@@ -34,7 +34,24 @@ The Owner confirmed the real ChatGPT retry now shows Continue authorization. Thi
 iOS identity. Build readback confirms the development profile covers the
 paired test iPad and Expo config contains the exact private Trip.XO plugin
 entry. Its JS digest is `72bb29f1ff26a385ec18cbcc5381518a29fc50a33532177c503e54aac686862e`.
-No device install or runtime result is claimed.
+Owner authorized physical iPad testing. CoreDevice read back QA1032 before
+in-place installation and QA1033 afterward. Launch through the Native route
+rendered the Chinese light-mode AI Connections page with the current iPad
+Account, Connect ChatGPT, and “暂时无法确认连接状态” for both providers. This
+checks page rendering and user-visible state when the Reader is unavailable.
+Settings navigation and the Import round trip remain open. No grant was
+changed on the iPad. A follow-up now uses one direct private action in the
+shared component, labeled Manage ChatGPT connection once the Reader verifies
+Connected. The component regression exercises the link with a retained text
+draft and attachment. That assertion does not qualify the system-browser return.
+
+**ChatGPT browser entry.** A clean Chrome profile opened the direct private
+plugin URL and landed on the ChatGPT sign-in page. A test tab in the existing
+browser session displayed a Cloudflare verification interstitial. Neither
+attempt reached Trip.XO OAuth. The private plugin metadata returned USER scope
+and private discoverability. Access for a separate ChatGPT QA identity remains
+unverified. The Owner approved the dedicated Resend Trip.XO QA identity for
+user authorization. No OTP challenge was sent in these browser attempts.
 
 **New-user entry.** Use two fresh private test connections with explicit
 plugin access. For App-first, follow **Connect ChatGPT** from Settings,
