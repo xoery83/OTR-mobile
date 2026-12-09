@@ -22,7 +22,18 @@
   "toolCount": 58,
   "mappedToolCount": 53,
   "mappedCapabilityCount": 103,
-  "consumerEvidence": "PENDING_SIGNED_IN_CHATGPT_TOOLS_LIST_AND_AUTHORIZED_EXECUTION",
+  "consumerEvidence": "CHATGPT_CLIENT_TOOL_NAMES_MATCH_REFERENCE_RAW_EXCHANGE_AND_AUTHORIZED_EXECUTION_PENDING",
+  "consumerClientObservation": {
+    "observedAt": "2026-12-10",
+    "client": "ChatGPT",
+    "uniqueToolNames": 58,
+    "missingReferenceNames": 0,
+    "extraNames": 0,
+    "mappedToolNames": 53,
+    "mappedCapabilityIds": 103,
+    "rawToolsListExchangeCaptured": false,
+    "accountContextDiagnostic": "OTR_CONSENT_REQUIRED"
+  },
   "tools": [
     {
       "name": "get_otr_operating_guide",
