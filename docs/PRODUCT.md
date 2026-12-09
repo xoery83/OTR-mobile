@@ -296,10 +296,13 @@ Apple, Google and Email OTP. The current session's proven sign-in method is
 displayed separately when Auth has no corresponding Identity. Disconnect is a
 separate release, subject to hosted Auth enforcing the last usable method.
 Sign-in and Guest Adoption continue through their existing entry points.
+Profile sync, Contact Email and connecting a login email are available to
+normal authenticated Beta Accounts. Guest Profile edits stay in the existing
+local workspace.
 
 Contact Email has its own verification purpose and private Account ownership.
-Existing device Profile drafts retain their current contract while AUTH-C03
-cloud composition and deployment are qualified.
+Existing device Profile drafts keep their local contents and original sync
+operations when a newer App enables Profile sync.
 
 ## Account Switching
 

@@ -36,18 +36,21 @@ it("opens the existing Account-scoped local editor without network or migration"
   if (!editor) throw Error("EXPECTED_ACCOUNT_EDITOR");
   expect(editor.scope.accountId).toBe(a);
   expect(Object.isFrozen(editor.scope)).toBe(true);
-  await editor.local.saveDraft(editor.scope, privateProfileDraft());
-  expect(database.runAsync).toHaveBeenCalledOnce();
+  expect(database.runAsync).not.toHaveBeenCalled();
+  const draft = { ...privateProfileDraft(), displayName: "Saved offline" };
+  expect(await editor.local.saveDraft(editor.scope, draft)).toMatchObject({ draft });
+  expect(database.withTransactionAsync).toHaveBeenCalledOnce();
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("only offers cloud sync to the committed Account in the Native qualification", async () => {
-  const qualified = await getDefaultAccountPrivateProfileEditor(a);
-  expect(qualified).toHaveProperty("sync");
-  if (!("sync" in qualified) || !qualified.sync) throw Error("EXPECTED_QUALIFIED_SYNC");
-  expect(qualified.sync.refresh).toEqual(expect.any(Function));
-  expect(await getDefaultAccountPrivateProfileEditor(b)).not.toHaveProperty("sync");
-  expect(await getDefaultAccountPrivateProfileEditor()).not.toHaveProperty("sync");
+it("offers cloud sync to each committed registered Account without requiring a test identity", async () => {
+  const first = await getDefaultAccountPrivateProfileEditor();
+  expect(first).toMatchObject({ scope: { accountId: a }, sync: { refresh: expect.any(Function) } });
+  advanceAccountGeneration();
+  vi.mocked(readCommittedLocalPrincipal).mockResolvedValue({ kind: "ACCOUNT", accountId: b });
+  vi.mocked(requireAdoptedUserId).mockResolvedValue(b);
+  const second = await getDefaultAccountPrivateProfileEditor();
+  expect(second).toMatchObject({ scope: { accountId: b }, sync: { refresh: expect.any(Function) } });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -56,7 +59,7 @@ it("opens the committed Guest profile from its own workspace and keeps it out of
   const local = { read: vi.fn(), saveDraft: vi.fn() };
   vi.mocked(readCommittedLocalPrincipal).mockResolvedValue({ kind: "GUEST", localId: a });
   vi.mocked(openGuestLocalWorkspace).mockResolvedValueOnce({ scope, profile: local } as never);
-  await expect(getDefaultAccountPrivateProfileEditor(a)).resolves.toEqual({
+  await expect(getDefaultAccountPrivateProfileEditor()).resolves.toEqual({
     scope: { accountId: a, generation: scope.generation }, local,
   });
   await expect(readLocalAccountDisplayName(a)).resolves.toBeNull();

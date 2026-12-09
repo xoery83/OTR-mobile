@@ -143,7 +143,7 @@ export function AccountLoginMethods({ generation }: { generation: number }) {
                 }}
               />
             ) : null}
-            {id === "email" && snapshot && !connected && !currentSignIn && process.env.EXPO_PUBLIC_OTR_DEV_EMAIL_CONNECTION === "1" ? (
+            {id === "email" && snapshot && !connected && !currentSignIn ? (
               <UiButton size="tag" variant="secondary" label={t("account.methodConnect")}
                 disabled={busy !== null} onPress={() => {
                   const owner = scope.current;

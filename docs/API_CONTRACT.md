@@ -68,26 +68,22 @@ authenticated Account can read its own snapshot and operation. Verification
 commands use the same request and header Operation ID, bounded attempt/expiry
 and a purpose-specific verifier. A lost result is recovered by its original
 Operation. A send transport error never authorizes another send for that
-Operation. The DEV host candidate composes AUTH-C03 and Contact Email from a protected,
-root-owned runtime mount. The finite qualification mode can be restricted to
-registered test Accounts. In Shared DEV Beta, an explicit
-`contactEmailAccess: "beta"` enables Contact Email for all authenticated normal
-Accounts without a test deadline or allowlist. Profile retains its existing
-separate expiry and Account scope. Contact Email takes a dedicated PostgreSQL
-login, Resend sender and verifier key from the mount. The ordinary server
-starts with both routes closed when the mount is absent. Shared DEV activation,
-initial contact provisioning and real email delivery remain subject to qualification. Explicit Email connection uses authenticated
+Operation. The Shared DEV host composes Profile and Contact Email from a
+protected, root-owned runtime mount. Configured features are available to all
+authenticated normal Accounts without a test deadline or Account allowlist.
+Profile keeps its own-Account read, revision and receipt contract. Contact
+Email takes a dedicated PostgreSQL login, Resend sender and verifier key from
+the mount. The routes stay closed when their owning configuration is absent.
+Explicit Email connection uses authenticated
 `PUT /user` and the separate `email_change` verification purpose. An unchanged
 Auth email is a no-op. Where secure change requires both addresses, the first
 confirmation remains pending. The device reads the original Account's Auth
 user and confirms the exact verified Email identity before reporting success.
 Any session minted by the confirmation is separate from the current App
 session. Confirmation does not activate an Account or update Last used.
-Manage Account exposes Connect Email in builds using
-`EXPO_PUBLIC_OTR_DEV_EMAIL_CONNECTION=1`. Keep the flag off in shared builds
-until real DEV delivery qualifies, including the original Account's ordinary
-OTP re-login and Apple relay delivery. Contact Email verification remains a
-separate purpose.
+Manage Account offers Connect Email to the current Account when the verified
+Auth snapshot shows no Email sign-in identity. Contact Email verification
+remains a separate purpose.
 
 ## Shared email verification presentation
 
