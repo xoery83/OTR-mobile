@@ -12,6 +12,8 @@
 
 - Desktop private ChatGPT applied a fresh title-only P1 operation while iPad Native stayed on the same item. The owning receipt verified revision 4. The old title remained 18.9 seconds after a confirmed independent receipt read and changed after the tester reopened the detail. The P1–P6 focus fix reuses the existing foreground reader, whose 45-second interval still leaves the 15-second acceptance open. See the private Consumer checkpoint for the failed sample and measurement limits.
 
+- R5 CAS passed for one real desktop ChatGPT operation. A physical iPad update advanced the same P1 item from revision 4 to 5 before the original desktop Preview was applied. The matching original receipt returned `REVISION_CONFLICT` and independent readback confirmed the newer title and no replacement object. The HTTP 409, transport recovery, permissions and token cases remain distinct.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict
