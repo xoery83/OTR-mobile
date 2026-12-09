@@ -52,6 +52,20 @@ and private discoverability. Access for a separate ChatGPT QA identity remains
 unverified. The Owner approved the dedicated Resend Trip.XO QA identity for
 user authorization. No OTP challenge was sent in these browser attempts.
 
+**Tool discovery readback.** On 9 December Sydney returned the formal Auth
+issuer and `openid` from protected-resource metadata. Anonymous
+`tools/list` returned HTTP 401 `AUTH_REQUIRED`. The deployed module's
+matching compiled artifact returned 58 unique tool names in the existing
+offline signed-session discovery fixture. Its 53 business tool names map to
+all 103 frozen Capability IDs, including shared P1–P6 names. Five additional
+tools handle the Guide, plan validation, identity resolution, Account
+context and schema discovery. See the [tool readback and Capability ID
+mapping](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json) and the
+[frozen acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md).
+Tool discovery leaves each business execution and permission status pending
+until its real Consumer case passes. Signed-in ChatGPT discovery still needs a
+captured list in the actual client.
+
 **New-user entry.** Use two fresh private test connections with explicit
 plugin access. For App-first, follow **Connect ChatGPT** from Settings,
 complete one permission review, then issue the first trip read in the chat

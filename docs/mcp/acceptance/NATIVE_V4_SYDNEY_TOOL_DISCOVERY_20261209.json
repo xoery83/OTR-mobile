@@ -1,0 +1,416 @@
+{
+  "observedAt": "2026-12-09",
+  "qualification": "COMPILED_RELEASE_DISCOVERY_WITH_SYNTHETIC_ISSUER_AND_CONSENT_STORE",
+  "release": {
+    "managedMcpSha256": "aa24d2263fa242e7cd5ed88b47959d57461c21b9a206ebe60da9bcbe3fda2d1f",
+    "matchedSydneyDeploymentReadback": "ac828c4ebc9e"
+  },
+  "liveUnauthenticated": {
+    "resource": "https://api-dev.xoery.art/mcp",
+    "authorizationServer": "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1",
+    "scopesSupported": [
+      "openid"
+    ],
+    "toolsListHttpStatus": 401,
+    "toolsListError": "AUTH_REQUIRED"
+  },
+  "sourceRegistry": {
+    "path": "docs/mcp/beta-contract-v1/CAPABILITY_REGISTRY_V1.json",
+    "sha256": "00fcc54e77110116311e4e5725d761274cdb82bdff562c337ee47013eec526d0"
+  },
+  "responseToolsArraySha256": "f8987cd2ef2ab3fddfc13433033e7a3d7fc5f3d07882a87bd368075c9bae2c8e",
+  "toolCount": 58,
+  "mappedToolCount": 53,
+  "mappedCapabilityCount": 103,
+  "consumerEvidence": "PENDING_SIGNED_IN_CHATGPT_TOOLS_LIST_AND_AUTHORIZED_EXECUTION",
+  "tools": [
+    {
+      "name": "get_otr_operating_guide",
+      "frozenCapabilityIds": []
+    },
+    {
+      "name": "validate_otr_plan",
+      "frozenCapabilityIds": []
+    },
+    {
+      "name": "resolve_otr_plan_identities",
+      "frozenCapabilityIds": []
+    },
+    {
+      "name": "get_otr_account_context",
+      "frozenCapabilityIds": []
+    },
+    {
+      "name": "get_otr_capability_schema",
+      "frozenCapabilityIds": []
+    },
+    {
+      "name": "list_trips",
+      "frozenCapabilityIds": [
+        "otr.trip.list"
+      ]
+    },
+    {
+      "name": "get_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.get"
+      ]
+    },
+    {
+      "name": "create_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.create"
+      ]
+    },
+    {
+      "name": "update_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.update"
+      ]
+    },
+    {
+      "name": "archive_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.archive"
+      ]
+    },
+    {
+      "name": "unarchive_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.unarchive"
+      ]
+    },
+    {
+      "name": "delete_trip",
+      "frozenCapabilityIds": [
+        "otr.trip.delete"
+      ]
+    },
+    {
+      "name": "preview_trip_currency",
+      "frozenCapabilityIds": [
+        "otr.trip.currency.preview"
+      ]
+    },
+    {
+      "name": "update_trip_currency",
+      "frozenCapabilityIds": [
+        "otr.trip.currency.update"
+      ]
+    },
+    {
+      "name": "list_trip_items",
+      "frozenCapabilityIds": [
+        "otr.p1.list",
+        "otr.p2.list",
+        "otr.p3.list",
+        "otr.p4.list",
+        "otr.p5.list",
+        "otr.p6.list"
+      ]
+    },
+    {
+      "name": "search_trip_items",
+      "frozenCapabilityIds": [
+        "otr.p1.search",
+        "otr.p2.search",
+        "otr.p3.search",
+        "otr.p4.search",
+        "otr.p5.search",
+        "otr.p6.search"
+      ]
+    },
+    {
+      "name": "get_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.get",
+        "otr.p2.get",
+        "otr.p3.get",
+        "otr.p4.get",
+        "otr.p5.get",
+        "otr.p6.get"
+      ]
+    },
+    {
+      "name": "create_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.create",
+        "otr.p2.create",
+        "otr.p3.create",
+        "otr.p4.create",
+        "otr.p5.create",
+        "otr.p6.create"
+      ]
+    },
+    {
+      "name": "update_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.update",
+        "otr.p2.update",
+        "otr.p3.update",
+        "otr.p4.update",
+        "otr.p5.update",
+        "otr.p6.update"
+      ]
+    },
+    {
+      "name": "hide_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.hide",
+        "otr.p2.hide",
+        "otr.p3.hide",
+        "otr.p4.hide",
+        "otr.p5.hide",
+        "otr.p6.hide"
+      ]
+    },
+    {
+      "name": "restore_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.restore",
+        "otr.p2.restore",
+        "otr.p3.restore",
+        "otr.p4.restore",
+        "otr.p5.restore",
+        "otr.p6.restore"
+      ]
+    },
+    {
+      "name": "delete_trip_item",
+      "frozenCapabilityIds": [
+        "otr.p1.delete",
+        "otr.p2.delete",
+        "otr.p3.delete",
+        "otr.p4.delete",
+        "otr.p5.delete",
+        "otr.p6.delete"
+      ]
+    },
+    {
+      "name": "set_trip_item_visibility",
+      "frozenCapabilityIds": [
+        "otr.p1.visibility",
+        "otr.p2.visibility",
+        "otr.p3.visibility",
+        "otr.p4.visibility",
+        "otr.p5.visibility",
+        "otr.p6.visibility"
+      ]
+    },
+    {
+      "name": "set_trip_item_participation",
+      "frozenCapabilityIds": [
+        "otr.p1.participation",
+        "otr.p2.participation",
+        "otr.p3.participation",
+        "otr.p4.participation",
+        "otr.p5.participation",
+        "otr.p6.participation"
+      ]
+    },
+    {
+      "name": "list_trip_people",
+      "frozenCapabilityIds": [
+        "otr.people.list"
+      ]
+    },
+    {
+      "name": "expense_list",
+      "frozenCapabilityIds": [
+        "otr.expense.list"
+      ]
+    },
+    {
+      "name": "expense_get",
+      "frozenCapabilityIds": [
+        "otr.expense.get"
+      ]
+    },
+    {
+      "name": "expense_create",
+      "frozenCapabilityIds": [
+        "otr.expense.create"
+      ]
+    },
+    {
+      "name": "expense_update",
+      "frozenCapabilityIds": [
+        "otr.expense.update"
+      ]
+    },
+    {
+      "name": "expense_delete",
+      "frozenCapabilityIds": [
+        "otr.expense.delete"
+      ]
+    },
+    {
+      "name": "expense_restore",
+      "frozenCapabilityIds": [
+        "otr.expense.restore"
+      ]
+    },
+    {
+      "name": "expense_valuation",
+      "frozenCapabilityIds": [
+        "otr.expense.valuation"
+      ]
+    },
+    {
+      "name": "expense_payment_record",
+      "frozenCapabilityIds": [
+        "otr.expense.payment_record"
+      ]
+    },
+    {
+      "name": "expense_conflicts",
+      "frozenCapabilityIds": [
+        "otr.expense.conflicts"
+      ]
+    },
+    {
+      "name": "expense_resolve",
+      "frozenCapabilityIds": [
+        "otr.expense.resolve"
+      ]
+    },
+    {
+      "name": "fx_lookup",
+      "frozenCapabilityIds": [
+        "otr.fx.lookup"
+      ]
+    },
+    {
+      "name": "fx_snapshots",
+      "frozenCapabilityIds": [
+        "otr.fx.snapshots"
+      ]
+    },
+    {
+      "name": "expense_link",
+      "frozenCapabilityIds": [
+        "otr.expense.link"
+      ]
+    },
+    {
+      "name": "expense_unlink",
+      "frozenCapabilityIds": [
+        "otr.expense.unlink"
+      ]
+    },
+    {
+      "name": "settlement_preview",
+      "frozenCapabilityIds": [
+        "otr.settlement.preview"
+      ]
+    },
+    {
+      "name": "settlement_list",
+      "frozenCapabilityIds": [
+        "otr.settlement.list"
+      ]
+    },
+    {
+      "name": "settlement_get",
+      "frozenCapabilityIds": [
+        "otr.settlement.get"
+      ]
+    },
+    {
+      "name": "settlement_history",
+      "frozenCapabilityIds": [
+        "otr.settlement.history"
+      ]
+    },
+    {
+      "name": "settlement_payments_read",
+      "frozenCapabilityIds": [
+        "otr.settlement.payments.read"
+      ]
+    },
+    {
+      "name": "personal_payment_list",
+      "frozenCapabilityIds": [
+        "otr.personal_payment.list"
+      ]
+    },
+    {
+      "name": "personal_payment_get",
+      "frozenCapabilityIds": [
+        "otr.personal_payment.get"
+      ]
+    },
+    {
+      "name": "personal_review_read",
+      "frozenCapabilityIds": [
+        "otr.personal_review.read"
+      ]
+    },
+    {
+      "name": "ledger_history",
+      "frozenCapabilityIds": [
+        "otr.ledger.history"
+      ]
+    },
+    {
+      "name": "ledger_export",
+      "frozenCapabilityIds": [
+        "otr.ledger.export"
+      ]
+    },
+    {
+      "name": "get_operation_status",
+      "frozenCapabilityIds": [
+        "otr.core.operation.get"
+      ]
+    },
+    {
+      "name": "get_trip_operation",
+      "frozenCapabilityIds": [
+        "otr.trip.operation.get"
+      ]
+    },
+    {
+      "name": "get_trip_metadata_operation",
+      "frozenCapabilityIds": [
+        "otr.metadata.operation.get"
+      ]
+    },
+    {
+      "name": "get_ledger_operation",
+      "frozenCapabilityIds": [
+        "otr.ledger.operation.get"
+      ]
+    },
+    {
+      "name": "get_trip_lifecycle_operation",
+      "frozenCapabilityIds": [
+        "otr.trip.lifecycle.operation.get"
+      ]
+    },
+    {
+      "name": "get_trip_capabilities",
+      "frozenCapabilityIds": [
+        "otr.permissions.read"
+      ]
+    },
+    {
+      "name": "read_core_snapshot",
+      "frozenCapabilityIds": [
+        "otr.core.collection.read"
+      ]
+    },
+    {
+      "name": "get_item_lifecycle_base",
+      "frozenCapabilityIds": [
+        "otr.item.lifecycle.base"
+      ]
+    },
+    {
+      "name": "get_trip_lifecycle_base",
+      "frozenCapabilityIds": [
+        "otr.trip.lifecycle.base"
+      ]
+    }
+  ]
+}
