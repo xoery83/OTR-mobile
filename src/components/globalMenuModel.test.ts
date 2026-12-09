@@ -7,6 +7,7 @@ import {
   journeyRoleLabel,
   accountPresentationName,
   maskEmail,
+  distinguishRememberedEmail,
   moduleReturnPath,
 } from "./globalMenuModel";
 
@@ -31,6 +32,19 @@ describe("contextual global menu", () => {
     expect(accountPresentationName({ displayName: "Leon Li", email: "synthetic.owner@example.test" })).toBe("Leon Li");
     expect(moduleReturnPath("LEDGER")).toBe("/expenses");
     expect(moduleReturnPath("UPDATES")).toBe("/updates");
+  });
+
+  it("shows the shortest distinguishing email suffix only for collisions", () => {
+    const first = "qa-alice98@example.test";
+    const second = "qa-bob28@example.test";
+    const emails = [first, second, "other@example.test", null];
+    expect(distinguishRememberedEmail(first, emails)).toBe("q•••98@example.test");
+    expect(distinguishRememberedEmail(second, emails)).toBe("q•••28@example.test");
+    expect(distinguishRememberedEmail("other@example.test", emails)).toBe("o•••@example.test");
+    expect(distinguishRememberedEmail(null, emails)).toBeNull();
+    expect(distinguishRememberedEmail("qa0@example.test", ["qb0@example.test"])).toBe("•••a0@example.test");
+    expect(distinguishRememberedEmail("qa0@example.test", ["qqa0@example.test"])).toBe("•••a0@example.test");
+    expect(distinguishRememberedEmail("qqa0@example.test", ["qa0@example.test"])).toBe("•••qa0@example.test");
   });
 
   it("recognizes only approved Dev identities", () => {

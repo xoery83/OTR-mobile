@@ -44,6 +44,24 @@ export function maskEmail(email: string | null) {
   return `${local[0]}•••@${domain}`;
 }
 
+export function distinguishRememberedEmail(email: string | null, otherEmails: readonly (string | null)[]) {
+  const masked = maskEmail(email);
+  if (!email || !masked) return masked;
+  const collisions = otherEmails.filter((other) => other !== email && maskEmail(other) === masked);
+  if (!collisions.length) return masked;
+
+  const [local, domain] = email.split("@");
+  const localChars = Array.from(local);
+  for (let length = 1; length < localChars.length - 1; length++) {
+    const suffix = localChars.slice(-length).join("");
+    if (collisions.every((other) => !other?.split("@")[0].endsWith(suffix))) {
+      return `${localChars[0]}•••${suffix}@${domain}`;
+    }
+  }
+
+  return `•••${localChars.slice(localChars.length > 1 ? 1 : 0).join("")}@${domain}`;
+}
+
 const APPROVED_DEV_ACCOUNT_IDS = new Set([
   "00000000-0000-4000-8000-000000000001",
   "00000000-0000-4000-8000-000000000002",
