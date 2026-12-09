@@ -312,8 +312,9 @@ export function createBetaMcpHandler(
       "get_otr_operating_guide",
       {
         inputSchema: betaGuideInput,
-        description:
-          "Read the authoritative Layer 2 Guide; ALL includes source facts, fields and capability rules.",
+        description: options.riskBasedWrites
+          ? "Read the current Trip.XO operating guide for authorized business reads and risk-based writes. ALL includes source facts, fields and capability rules."
+          : "Read the authoritative Layer 2 Guide; ALL includes source facts, fields and capability rules.",
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
       async (input) => {
@@ -516,19 +517,22 @@ export function createBetaMcpHandler(
         (write
           ? options.oauth?.authorizationScopes?.write
           : options.oauth?.authorizationScopes?.read) ?? scopes;
+      const frozenDescription = descriptions.find((d) => d.toolName === name)!.description;
+      const executionDescription = write
+        ? frozenDescription.replace(
+            "Plan future write only after authorized current Base, exact preview and trusted human confirmation; never execute in Layer2.",
+            "Use formal current Base and unchanged owning validators/CAS/Receipt under risk1.1.",
+          )
+        : frozenDescription.replace(
+            "Plan future authorized read; never execute in Layer2.",
+            "Run this read for current data using the connected Trip.XO Account. The server checks its read authorization and access to the requested data.",
+          );
       server.registerTool(
         name,
         {
           inputSchema,
           description:
-            (options.riskBasedWrites
-              ? descriptions
-                  .find((d) => d.toolName === name)!
-                  .description.replace(
-                    "Plan future write only after authorized current Base, exact preview and trusted human confirmation; never execute in Layer2.",
-                    "Use formal current Base and unchanged owning validators/CAS/Receipt under risk1.1.",
-                  )
-              : descriptions.find((d) => d.toolName === name)!.description) +
+            (options.riskBasedWrites ? executionDescription : frozenDescription) +
             (options.riskBasedWrites &&
             (name === "create_trip_item" || name === "update_trip_item")
               ? " P5 identity_state v1 allows explicit UNKNOWN/null facts and explicitly unnumbered NOT_APPLICABLE service_number; do not invent operator or service facts. Enrich the same Item and opaque service key under current CAS; tentative service facts never imply Booking or Ticket confirmation."
@@ -538,9 +542,11 @@ export function createBetaMcpHandler(
               : name === "get_ledger_operation"
                 ? " Completed unresolved typed 409 returns REJECTED with original responseStatus/responseBody; it is not success or UNKNOWN."
                 : "") +
-            (options.riskBasedWrites
-              ? " For a concrete multi-step write include the complete executionPlan on every PREVIEW/APPLY; the current call must be an actual APPLY step. A declared high-risk destructive plan registers restrictive fifteen-minute target fences and is blocked before the first business write; no bulk approval/executor is available. Risk v1.1: server registry and actual command/impact decide risk. L1/L2 use OAuth write scope and owning ACL/CAS/validation without an extra user approval click. Explain L2 lifecycle/sharing/financial side effects before executing; explanation is not authorization. L3 still needs exact trusted confirmation; never split destructive batches to lower risk. Default PREVIEW, then identical APPLY with its digest and original operation; never retry UNKNOWN."
-              : " Layer 3: use call with exactly the Plan call shape; unresolved references are rejected. Writes default to PREVIEW; APPLY requires its digest and separate trusted human approval. Read owning operation and target afterward."),
+            (!options.riskBasedWrites
+              ? " Layer 3: use call with exactly the Plan call shape; unresolved references are rejected. Writes default to PREVIEW; APPLY requires its digest and separate trusted human approval. Read owning operation and target afterward."
+              : write
+                ? " For a concrete multi-step write include the complete executionPlan on every PREVIEW/APPLY; the current call must be an actual APPLY step. A declared high-risk destructive plan registers restrictive fifteen-minute target fences and is blocked before the first business write; no bulk approval/executor is available. Risk v1.1: server registry and actual command/impact decide risk. L1/L2 use OAuth write scope and owning ACL/CAS/validation without an extra user approval click. Explain L2 lifecycle/sharing/financial side effects before executing; explanation is not authorization. L3 still needs exact trusted confirmation; never split destructive batches to lower risk. Default PREVIEW, then identical APPLY with its digest and original operation; never retry UNKNOWN."
+                : ""),
           _meta: {
             securitySchemes: [{ type: "oauth2", scopes: providerScopes }],
             capabilityIds: entries.map((c) => c.capabilityId),

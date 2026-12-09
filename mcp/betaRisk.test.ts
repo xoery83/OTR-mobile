@@ -214,8 +214,17 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     const resources = await client.listResources();
     expect(resources.resources.some((r) => r.uri === "otr://guide/1.1.0")).toBe(true);
     const tools = await client.listTools();
+    for (const name of ["expense_list", "ledger_history", "settlement_list"]) {
+      const read = tools.tools.find((tool) => tool.name === name);
+      expect(read?.annotations?.readOnlyHint).toBe(true);
+      expect(read?.description).toContain("Run this read for current data");
+      expect(read?.description).not.toMatch(/never execute|PREVIEW|APPLY/);
+    }
+    const operatingGuide = tools.tools.find((tool) => tool.name === "get_otr_operating_guide");
+    expect(operatingGuide?.description).toContain("authorized business reads");
     const update = tools.tools.find((t) => t.name === "update_trip");
     expect(update?.description).not.toContain("never execute");
+    expect(update?.description).toContain("Default PREVIEW, then identical APPLY");
     expect(update?._meta).toMatchObject({
       authorizationPolicyVersion: "otr.mcp-beta.risk/1.1.0",
     });
@@ -256,7 +265,19 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
       },
     });
     expect(rejectedP5.isError).toBe(true);
-    expect(JSON.stringify(rejectedP5.content)).toContain("INVALID_TRANSPORT_IDENTITY");
+    expect(rejectedP5.structuredContent).toMatchObject({
+      outcome: "REJECTED",
+      error: {
+        code: "CORE_P5_SERVICE_IDENTITY_REQUIRED",
+        fields: [
+          "request.payload.service.operator_issuer",
+          "request.payload.service.operator_value",
+          "request.payload.service.operator_literal",
+          "request.payload.service.service_number",
+          "request.payload.service.service_literal",
+        ],
+      },
+    });
     expect(() => assessBetaRisk(invalidP5)).toThrow("CORE_P5_SERVICE_IDENTITY_REQUIRED");
     expect(backend).not.toHaveBeenCalled();
     const knownP5 = {

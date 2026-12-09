@@ -218,6 +218,41 @@ qualify the hosted read path, then confirm first-party state with a same-Account
 ChatGPT grant and after revocation. Neither the Reader nor its protected
 bindings were activated during these checks.
 
+**Returning iPad pre-Beta Consumer, 10 December 2026 NZDT.** QA1033
+opened the exact installed private Trip.XO plugin through AI Connections.
+A new normal ChatGPT query asked which Trips the connected Account could
+access. ChatGPT returned `OTR_CONSENT_REQUIRED` with a working link.
+The tester signed in as the registered synthetic Account with one Email OTP
+and accepted one managed Trip.XO permission review. The success page's
+Return to ChatGPT action opened ChatGPT Home. The tester switched back to
+the original Safari tab manually and retried the request. ChatGPT reported
+HTTP 200 for the Trip list. A separate normal OAuth MCP Account-context read
+matched the registered synthetic Account, Sydney resource and pinned runtime
+Client. The selected synthetic Trip independently returned 200. The iPad
+App reopened AI Connections, refreshed and settled on Unavailable. Its
+active Account differed from the plugin's. The run covered an existing
+installation and platform grant.
+
+A fresh chat from the exact private plugin separately retrieved the chosen
+Trip's itinerary. The client reported all six families queried with no
+remaining pages and displayed four items. Separate authenticated reads returned
+200 for all six families with item counts P1–P6 of 1, 0, 3, 0, 0 and 0.
+The iPad reported 18 seconds of model thinking. An ordinary finance request
+in a separate new chat from the exact plugin retrieved no expense, history
+or settlement records and described the tools as planning-only. The client
+reported six seconds of model thinking. Independent MCP calls over normal
+OAuth returned 200 for the same Trip with one expense, one ledger history
+event for that expense and zero settlements. These ran in 1.247, 2.314 and
+1.249 seconds at the tool boundary. Provider, server and database timings and
+the raw iPad tool-call trace were unavailable. No business data was modified.
+
+The risk-mode runtime candidate corrects the advertised description of already
+authorized read tools. Frozen planning assets, call schemas, authorization and
+write rules retain their original contract. Real iPad finance needs a repeat
+after candidate deployment and the private connector's tool rediscovery.
+R1 remains partial. No fresh-account, revoke/reconnect, Native positive
+status, write or Claude result is inferred.
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
