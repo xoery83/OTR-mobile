@@ -670,19 +670,19 @@ it.each([
 
 it.each([
   { state: "APPROVED", allow: true, lost: false },
-  { state: "APPROVED", allow: true, lost: true },
+  { state: "APPROVED", allow: true, lost: true, closed: true },
   { state: "DENIED", allow: false, lost: true },
   { state: "PENDING", allow: true, lost: false },
   { state: "PENDING", allow: true, lost: true },
-])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost }) => {
+])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost, closed }) => {
   const q = fixture();
   const auth = { ...q.auth, getSession: vi.fn(async () => ({ data: { session: { access_token: "synthetic-first-party" } }, error: null })) };
   const challengeId = "55555555-5555-4555-8555-555555555555";
   const policyHash = "a".repeat(64);
   const challenge = { id: challengeId, accountId: id, state: "PENDING", identityScopes: ["openid", "email", "offline_access"], policy: { policyId: "unit", policyVersion: "1", policyHash } };
   const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({}, { status: 403 }))
-    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json(closed ? { error: "OTR_CONSENT_UNAVAILABLE" } : {}, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ error: "OTR_CONSENT_UNAVAILABLE" }, { status: 503 }))
     .mockResolvedValueOnce(Response.json(challenge))
     .mockImplementationOnce(async () => {
       if (lost) throw new TypeError("Transport closed");
@@ -704,7 +704,7 @@ it.each([
     },
   }, challengeId, { auth } as unknown as SupabaseClient, request, true);
   await expect(repo.verifyCode("unit@example.invalid", "12345678"))
-    .rejects.toMatchObject({ code: "UNAVAILABLE" });
+    .rejects.toMatchObject({ code: closed ? "CLOSED" : "UNAVAILABLE" });
   await expect(repo.verifyCode("unit@example.invalid", "12345678"))
     .resolves.toMatchObject({ kind: "CONSENT", identityScopes: ["openid", "email", "offline_access"] });
   expect(q.auth.verifyOtp).toHaveBeenCalledOnce();
@@ -714,7 +714,7 @@ it.each([
   if (state === "PENDING") {
     request.mockResolvedValueOnce(Response.json({ ...challenge, state: "PENDING" }));
     await expect(repo.decide(false)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
-    request.mockResolvedValueOnce(Response.json({}));
+    request.mockResolvedValueOnce(Response.json({ error: "OTR_CONSENT_UNAVAILABLE" }, { status: 403 }));
     await expect(repo.load()).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
     request.mockRejectedValueOnce(new TypeError("Network unavailable"));
     await expect(repo.load()).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
