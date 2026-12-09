@@ -18,6 +18,8 @@
 
 - [PR #412](https://github.com/xoery83/OTR-mobile/pull/412) keeps the existing Import AI Connections link visible with staged attachments. Signed Main QA1036 verified on the physical iPad: a synthetic note, PDF and unassigned context survived Import → AI Connections → private Trip.XO in Safari → App → original composer, and the same PDF still previewed. This used a returning account and displayed Connection status unavailable.
 
+- On Main QA1036, the original private ChatGPT Expense title Preview remained UNKNOWN after its generated Save button submitted a follow-up without the app tag. Reselecting Trip.XO restored read access. A separate natural-language note-only request completed Preview and Apply in one ChatGPT turn with two platform approvals. The owning receipt and object confirmed the same Expense at revision 3. The iPad Expense detail still showed the old note 35.62 seconds after the successful receipt read. Reopening the expense displayed the new note. Expense foreground refresh remains open.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict
