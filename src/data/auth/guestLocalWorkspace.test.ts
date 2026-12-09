@@ -3162,6 +3162,62 @@ it.each([80, 83] as const)("upgrades existing schema79 to schema%i without chang
     .toEqual(upgrade.map(({ id, name }) => ({ id, name })));
 });
 
+it.each([false, true])("preserves the original legacy adoption after a schema upgrade (publication requested: %s)", async (publicationRequested) => {
+  const f = fixture();
+  const old = await f.newOpener()();
+  const trip = { ...tripInput(), syncFormatVersion: 2 as const, destinations: [] };
+  await old.trips.createTrip(trip);
+  const queuedOperations = () => f.opened[0].sql.prepare(
+    "SELECT id, operation_type, owner_user_id, entity_id, idempotency_key, payload_json, status, attempt_count FROM sync_operations ORDER BY id",
+  ).all();
+  const before = queuedOperations();
+  const inventory = await createGuestHandoffInventory({
+    openWorkspace: async () => old,
+    tripDrafts: createGuestTripDraftInventory(async () => {}),
+    p1Drafts: createGuestP1DraftInventory(async () => {}),
+  })();
+  const openRecovery = (scope: typeof old.scope) => createGuestAdoptionRecovery({
+    scope,
+    files: f.files,
+    assertGuest: async () => {},
+  });
+  const original = openRecovery(old.scope);
+  const target = { adoptionId: randomUUID(), targetAccountId: randomUUID() };
+  const checkpoint = await prepareGuestHandoffCheckpoint(inventory, target, async () => original);
+  await inventory.resumeGuestBeforePublication();
+  if (publicationRequested)
+    await original.requestPublication(target.adoptionId, target.targetAccountId, checkpoint.preparationSha256);
+  const originalBytes = await f.files.read(target.adoptionId, "prepared");
+  f.close();
+  advanceAccountGeneration();
+  await useRegisteredGuestSchema(91);
+
+  const recovery = openRecovery({ ...old.scope, generation: getAccountGeneration() });
+  const reopened = await recovery.read(target.adoptionId, target.targetAccountId);
+  expect(reopened).toMatchObject({
+    preparation: checkpoint.preparation,
+    preparationSha256: checkpoint.preparationSha256,
+    nextAction: publicationRequested ? "QUERY_SERVER_STATUS" : "RESUME_PREFLIGHT",
+  });
+  if (publicationRequested) {
+    const opens = f.open.mock.calls.length;
+    await expect(f.newOpener()()).rejects.toThrow("GUEST_PUBLICATION_STATUS_REQUIRED");
+    expect(f.open).toHaveBeenCalledTimes(opens);
+  } else {
+    const current = await f.newOpener()();
+    expect(await current.trips.getTrip(trip.tripId)).toMatchObject({ id: trip.tripId, serverId: null });
+    expect(queuedOperations()).toEqual(before);
+    const freeze = await current.freezeForInventory();
+    try {
+      await expect(freeze.readTripP1Source()).rejects.toThrow("GUEST_REGISTERED_FILES_QUALIFICATION_REQUIRED");
+    } finally {
+      await freeze.release();
+    }
+  }
+  expect(await f.files.read(target.adoptionId, "prepared")).toBe(originalBytes);
+  expect(await f.files.listAttempts()).toEqual([target.adoptionId]);
+});
+
 it("reads every frozen Submission file and blocks orphan attempted work without changing the original workspace", async () => {
   const f = fixture();
   const batchId = randomUUID();
