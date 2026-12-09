@@ -225,6 +225,14 @@ async function refreshThenSync() {
   const session = await readLocalSession();
   if (!session?.identity?.userId) return;
   const context = await captureAccountScope(requireActiveUserId);
+  if (syncActive && syncOnline && !syncPaused && context.accountId === session.identity.userId) {
+    void import("@/data/repositories/defaultAccountProfileRepository")
+      .then(({ refreshActiveAccountPrivateProfile }) => {
+        if (syncActive && syncOnline && !syncPaused)
+          return refreshActiveAccountPrivateProfile(context.generation);
+      })
+      .catch(() => undefined);
+  }
   await runLedgerOperationalSync();
   await assertAccountRequestContext(context, requireActiveUserId);
   if (getSyncTransportMode() === "dev" && !hasNativeTripQaScope())

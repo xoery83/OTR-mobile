@@ -221,6 +221,9 @@ returns a typed Profile conflict. Opening the editor, reconnecting and
 refreshing do not replay that operation. An unverified HTTP 409 on a dispatched
 Profile write continues through original receipt recovery. Receipt absence
 alone leaves its outcome unknown.
+Account activation, foreground and connectivity recovery refresh Profile through the
+existing operational sync wake. They share an in-flight refresh with the editor
+for that Account generation. Cached launch and periodic Trip reads stay independent.
 
 First-party Trip deletion also checks the owning original receipt after a
 gateway rejection without authoritative confirmation. In the absence of a

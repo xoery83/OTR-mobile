@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   downstream: vi.fn(),
   foregroundDownstream: vi.fn(),
   invitations: vi.fn(async () => undefined),
+  profile: vi.fn(async (_generation: number) => {}),
   appStateListener: null as ((state: string) => void) | null,
   networkListener: null as
     ((state: { isConnected?: boolean; isInternetReachable?: boolean }) => void) | null,
@@ -51,6 +52,9 @@ vi.mock("@/data/auth/authRepository", () => ({
 vi.mock("../sync/tripDownstreamCoordinator", () => ({
   refreshAccountTripReads: mocks.downstream,
   refreshForegroundTripReads: mocks.foregroundDownstream,
+}));
+vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({
+  refreshActiveAccountPrivateProfile: mocks.profile,
 }));
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({
   getDefaultLedgerReportingRepository: async () => ({
@@ -140,7 +144,10 @@ describe("default bootstrap sync", () => {
         await import("./defaultBootstrapDependencies");
       const subscription = subscribeOperationalSyncLifecycle();
       mocks.downstream.mockImplementation(() => new Promise(() => {}));
+      mocks.profile.mockImplementationOnce(() => new Promise(() => {}));
       await resumeOperationalSync();
+      await vi.dynamicImportSettled();
+      expect(mocks.profile).toHaveBeenCalledExactlyOnceWith(mocks.generation);
       expect(mocks.downstream).toHaveBeenCalledTimes(1);
       mocks.appStateListener?.("background");
       await vi.advanceTimersByTimeAsync(30_000);
@@ -165,6 +172,8 @@ describe("default bootstrap sync", () => {
       expect(canRefresh()).toBe(false);
       await vi.advanceTimersByTimeAsync(45_000);
       expect(mocks.foregroundDownstream).toHaveBeenCalledOnce();
+      await vi.dynamicImportSettled();
+      expect(mocks.profile.mock.calls).toEqual(Array.from({ length: 3 }, () => [mocks.generation]));
     } finally {
       vi.useRealTimers();
     }
