@@ -11,6 +11,7 @@ import {
   createGuestAdoptionRecovery,
   type GuestRecoveryFiles,
 } from "./guestAdoptionRecovery";
+import { createGuestCaptureAdoptionCheckpoint } from "./guestCaptureAdoptionCheckpoint";
 import { hasGuestPublicationHold, noteInspectedGuestPublications } from "./guestPublicationHold";
 import { verifyGuestSourceCheckpoint } from "./guestTripP1SourceSchema";
 import { prepareGuestHandoffCheckpoint } from "./guestHandoffCheckpoint";
@@ -60,6 +61,7 @@ vi.mock("../db/database", () => ({
 }));
 vi.mock("./authRepository", () => ({
   requireActiveUserId: accountOpener,
+  guestVerificationSession: { readForLocalCache: vi.fn() },
   requireCommittedGuestPrincipal: vi.fn(() => {
     throw Error("GUEST_PRINCIPAL_NOT_CONFIGURED");
   }),
@@ -164,6 +166,7 @@ function fixture() {
       readPrincipal: async () => principal,
       open,
       recoveryFiles,
+      assertNoGuestExternalFiles: async () => {},
       submissionReader: owner => ({
         read: async () => null,
         inventory: () => readImportInventory(owner),
@@ -3217,9 +3220,38 @@ it.each([false, true])("preserves the original legacy adoption after a schema up
     } finally {
       await freeze.release();
     }
+    await recovery.requestUnpublishedCancellation(target.adoptionId, target.targetAccountId);
+    await expect(recovery.requestPublication(target.adoptionId, target.targetAccountId, checkpoint.preparationSha256))
+      .rejects.toThrow("GUEST_ADOPTION_PREPARATION_REQUIRED");
+    const readCredential = vi.mocked(authRepository.guestVerificationSession.readForLocalCache);
+    readCredential.mockResolvedValueOnce({ status: "REVOKED" });
+    await recovery.finishServerCancellation(target.adoptionId, target.targetAccountId);
+    const originalAttempt = await recovery.read(target.adoptionId);
+    expect(originalAttempt?.nextAction).toBe("REMAIN_GUEST");
+    const restart = { ...target, adoptionId: randomUUID() };
+    const restartInventory = createGuestHandoffInventory({
+      openWorkspace: async () => current,
+      tripDrafts: createGuestTripDraftInventory(async () => {}),
+      p1Drafts: createGuestP1DraftInventory(async () => {}),
+    });
+    const handoff = await restartInventory.prepareInertCapture(restart);
+    try {
+      const binding = { ...restart, sourceGuestLocalId: f.guestId };
+      const nextCheckpoint = createGuestCaptureAdoptionCheckpoint({
+        binding, files: f.files, assertCurrent: handoff.assertCurrent,
+        qualifyPartition: handoff.prepublishQualification.qualifyPartition,
+        isRetiredLegacyAttemptWithinGate: recovery.isRetiredLegacyAttemptWithinGate,
+      });
+      await nextCheckpoint.prepare(handoff.preparation);
+      expect((await readGuestCapturePreparation(handoff.preparation)).projection)
+        .toMatchObject({ trips: [{ create: { tripId: trip.tripId, operationId: trip.operationId } }] });
+      expect(queuedOperations()).toEqual(before);
+    } finally {
+      await handoff.resumeGuestBeforePublication();
+    }
   }
   expect(await f.files.read(target.adoptionId, "prepared")).toBe(originalBytes);
-  expect(await f.files.listAttempts()).toEqual([target.adoptionId]);
+  expect(await f.files.listAttempts()).toHaveLength(publicationRequested ? 1 : 2);
 });
 
 it("reads every frozen Submission file and blocks orphan attempted work without changing the original workspace", async () => {

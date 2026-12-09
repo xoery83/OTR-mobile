@@ -116,6 +116,20 @@ it("keeps the same attempt and cancellation intent after revocation UNKNOWN", as
   expect(cancel).toHaveBeenCalledTimes(2);
   expect(publish).not.toHaveBeenCalled();
 });
+it("returns a retired legacy attempt to normal sign-in without publishing or installing its old session", async () => {
+  const cancel = vi.fn(async () => {}), publish = vi.fn();
+  const onRestartSignIn = vi.fn();
+  props = {
+    ...props, onRestartSignIn,
+    recoveredAttempt: { targetAccountId: session.identity.userId, cancel, publish, canCancel: true },
+  };
+  press("auth.adoptionRestart");
+  await vi.waitFor(() => expect(onRestartSignIn).toHaveBeenCalledOnce());
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
+  expect(props.onComplete).not.toHaveBeenCalled();
+  expect(props.onCancel).not.toHaveBeenCalled();
+});
 it("locks dismissal during publication and navigates only after Session completion unlocks", async () => {
   let release!: () => void;
   const publish = vi.fn(

@@ -26,6 +26,7 @@ export function GuestAdoptionPanel({
   onComplete,
   onFinished,
   onCancel,
+  onRestartSignIn,
   onBusyChange,
   recoveredAttempt,
   resumePublishedCapture = false,
@@ -36,6 +37,7 @@ export function GuestAdoptionPanel({
   onComplete(session: LocalSession, generation: number): Promise<void>;
   onFinished(): void;
   onCancel(): void;
+  onRestartSignIn?(): void;
   onBusyChange(busy: boolean): void;
   recoveredAttempt?: GuestAdoptionAttempt;
   resumePublishedCapture?: boolean;
@@ -52,7 +54,7 @@ export function GuestAdoptionPanel({
   const [canCancel, setCanCancel] = useState(
     !resumePublishedCapture && (recoveredAttempt?.canCancel ?? true),
   );
-  const [cancelling, setCancelling] = useState(false);
+  const [interruption, setInterruption] = useState<"cancel" | "restart" | null>(null);
   const [stage, setStage] = useState<
     | "auth.adoptionCheck"
     | "auth.adoptionTransfer"
@@ -66,18 +68,18 @@ export function GuestAdoptionPanel({
     const frame = requestAnimationFrame(onFinished);
     return () => cancelAnimationFrame(frame);
   }, [finished, locked, signal, onFinished]);
-  async function run(cancel: boolean) {
+  async function run(action: "cancel" | "restart" | "publish") {
     if (running.current || signal.aborted) return;
-    if (cancel && (resumePublishedCapture || attempt.current?.canCancel === false)) return;
+    if (action !== "publish" && (resumePublishedCapture || attempt.current?.canCancel === false)) return;
     running.current = true;
     setBusy(true);
     onBusyChange(true);
     setFailed(false);
     try {
-      if (cancel || cancelling) {
-        setCancelling(true);
+      if (action !== "publish") {
+        setInterruption(action);
         setLocked(true);
-        setStage("auth.adoptionCancelling");
+        setStage(action === "restart" ? "auth.adoptionCheck" : "auth.adoptionCancelling");
         if (!attempt.current)
           attempt.current = await prepareGuestInertCaptureAdoption(
             session,
@@ -87,7 +89,8 @@ export function GuestAdoptionPanel({
           );
         await attempt.current.cancel();
         setLocked(false);
-        onCancel();
+        if (action === "restart") onRestartSignIn?.();
+        else onCancel();
         return;
       }
       setLocked(true);
@@ -131,7 +134,7 @@ export function GuestAdoptionPanel({
     } catch (error) {
       if (!signal.aborted) {
         if (error instanceof Error && error.message === "GUEST_CAPTURE_PUBLICATION_WON")
-          setCancelling(false);
+          setInterruption(null);
         setFailed(true);
         if (!attempt.current && !resumePublishedCapture) setLocked(false);
       }
@@ -157,27 +160,32 @@ export function GuestAdoptionPanel({
         })}
       </UiText>
       {stage ? <UiText accessibilityLiveRegion="polite">{t(stage)}</UiText> : null}
-      {failed ? (
+      {onRestartSignIn && interruption !== "cancel" && !stage ? (
+        <UiText>{t("auth.adoptionRestartDetail")}</UiText>
+      ) : null}
+      {failed && (!onRestartSignIn || interruption) ? (
         <UiText accessibilityRole="alert" accessibilityLiveRegion="polite">
           {t("auth.adoptionPending")}
         </UiText>
       ) : null}
       <UiButton
         label={t(
-          cancelling
+          interruption === "cancel"
             ? "auth.adoptionRetryCancel"
-            : failed
+            : onRestartSignIn
+              ? "auth.adoptionRestart"
+              : failed
               ? "auth.adoptionRetry"
               : "auth.adoptionAdd",
         )}
         disabled={busy || finished}
-        onPress={() => void run(false)}
+        onPress={() => void run(interruption ?? (onRestartSignIn ? "restart" : "publish"))}
       />
       <UiButton
         label={t("auth.adoptionCancel")}
         variant="text"
         disabled={busy || finished || !canCancel}
-        onPress={() => void run(true)}
+        onPress={() => void run("cancel")}
       />
     </UiSection>
   );

@@ -404,6 +404,22 @@ bundle and never blocks an offline Personal Payment. Snapshot expiry determines
 when to refresh; it does not rewrite historical rates or canonical Settlement
 facts. Slice B owns selection and provisional display semantics.
 
+### Resuming legacy Guest migration after an upgrade
+
+Keep the original preparation and its Trip and operation IDs on the device.
+A legacy preparation with closed verification can be retired only before any
+durable publication request and when it contains no retained editor drafts.
+If a verified legacy preparation has a server grant, use the original
+Account-bound cancellation receipt before closing its temporary session.
+If the server finds no grant, persist the local cancellation intent before
+closing the session. Recover that intent after a restart.
+
+After retirement, normal sign-in prepares the current migration from the same
+Guest store. An original publication request stays bound to its legacy status
+and receipt until the server resolves it. The current service exposes legacy
+status, receipt and bound cancellation for recovery. Preflight, staging and
+publication use the current migration contract.
+
 ## Auth Expiration
 
 Expired auth must not block local reads. New local writes can continue if the user had prior access to the trip locally. Push sync pauses until auth is repaired. If backend later denies access, local data should be locked or removed according to product/security policy.

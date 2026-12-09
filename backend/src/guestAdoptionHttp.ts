@@ -63,7 +63,7 @@ export type GuestAdoptionHttpPorts = Omit<ReturnType<typeof createGuestAdoptionT
     ): Promise<unknown>;
   };
 export type GuestAdoptionReleasePorts = Required<
-  Pick<GuestAdoptionHttpPorts, "v2" | "readStatus" | "readReceipt">
+  Pick<GuestAdoptionHttpPorts, "v2" | "readStatus" | "readReceipt" | "cancel">
 >;
 const paths = new Set(["preflight", "stage", "publish", "status", "receipt", "cancel"]);
 export function guestAdoptionBodyLimit(pathname: string) {
@@ -107,7 +107,7 @@ export async function guestAdoptionHttpBoundary(
   }
   if (route === "status") return guestAdoptionStatusBoundary(request, trusted, mounted);
   if (route === "receipt") return guestAdoptionReceiptBoundary(request, trusted, mounted);
-  if (route === "cancel") return guestAdoptionCancelBoundary(request, trusted, ports);
+  if (route === "cancel") return guestAdoptionCancelBoundary(request, trusted, mounted);
   if (url.search) return failure(400, "GUEST_ADOPTION_REQUEST_INVALID");
   if (request.method !== "POST") return failure(405, "GUEST_ADOPTION_METHOD_NOT_ALLOWED");
   if (!ports) return failure(503, "GUEST_ADOPTION_CLOSED");
