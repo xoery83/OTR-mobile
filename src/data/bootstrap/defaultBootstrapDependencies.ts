@@ -37,6 +37,7 @@ import * as Network from "expo-network";
 import { AppState } from "react-native";
 import {
   refreshAccountTripReads,
+  refreshFocusedTripReads,
   refreshForegroundTripReads,
 } from "../sync/tripDownstreamCoordinator";
 
@@ -96,14 +97,23 @@ export async function bootstrapActivatedAccount(session: LocalSession | null) {
 let syncPaused = false;
 const ACTIVE_HEALTH_INTERVAL_MS = 15 * 60_000;
 const ACTIVE_TRIP_READ_INTERVAL_MS = 45_000;
+const FOCUSED_TRIP_READ_INTERVAL_MS = 7_000;
 
 export function subscribeOperationalSyncLifecycle() {
   const revision = connectivityRevision;
   let removed = false;
   let activeHealthTimer: ReturnType<typeof setInterval> | null = null;
+  let focusedTripTimer: ReturnType<typeof setInterval> | null = null;
   const canRefresh = () => !removed && syncActive && syncOnline && !syncPaused;
   const updateActiveTimer = (active: boolean) => {
     if (activeHealthTimer) clearInterval(activeHealthTimer);
+    if (focusedTripTimer) clearInterval(focusedTripTimer);
+    focusedTripTimer = active
+      ? setInterval(() => {
+          if (canRefresh())
+            void refreshFocusedTripReads(canRefresh).catch(() => undefined);
+        }, FOCUSED_TRIP_READ_INTERVAL_MS)
+      : null;
     let lastHealthAt = Date.now();
     activeHealthTimer = active
       ? setInterval(() => {

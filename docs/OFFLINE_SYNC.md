@@ -60,8 +60,12 @@ activation/restoration still discovers and reads existing Trips. The existing ac
 timer checks summaries and only the current focused Trip every45 seconds. The
 Trip overview and focused P1–P6 Details can own that same refresh target. Leaving
 the active route releases its target, and Account generation changes fence
-late route or read completions. This
-is a temporary fallback, not a private subscription or cheap-version PASS.
+late route or read completions. The focused Core cadence candidate also
+checks the current Trip every 7 seconds using the same Reader, serial lane
+and failure backoff. Account-wide Discovery keeps its 45-second schedule.
+Only an online, active, focused Trip can dispatch the faster read.
+This candidate still requires multi-device load and commit-to-render
+qualification. It does not enable a private subscription or version probe.
 Duplicate triggers coalesce,
 unchanged versions avoid SQLite writes and read failures retain local data. Local
 Pending/UNKNOWN/receipts/drafts/outbox remain separate; Pull never authors a mutation.
