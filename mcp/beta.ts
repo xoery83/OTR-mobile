@@ -15,6 +15,7 @@ import { createBetaLegacySessions } from "./betaLegacySessions";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { t } from "../src/ui/locale";
+import { coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
 import {
   McpServer,
   createMcpHandler as createSdkMcpHandler,
@@ -484,6 +485,12 @@ export function createBetaMcpHandler(
                     requirement:
                       "Non-null civil date required by existing Core setSchedule. Ask for a date when not supplied; do not infer it from Trip dates. Time/instant may remain unknown.",
                   },
+                  {
+                    field: "request.payload.schedule.start",
+                    requirement:
+                      "When the user gives a calendar date without time or zone, use this complete date-only boundary and replace only local_date with the supplied date. Preserve null clock, instant, zone and provenance fields.",
+                    example: coreDateBoundary("2030-04-12"),
+                  },
                 ],
               }
             : {}),
@@ -533,6 +540,9 @@ export function createBetaMcpHandler(
           inputSchema,
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
+            (options.riskBasedWrites && name === "create_trip_item"
+              ? " For an item with only a calendar date, get_otr_capability_schema supplies the complete valid date-only boundary for P1, P3, P4 and P6."
+              : "") +
             (options.riskBasedWrites &&
             (name === "create_trip_item" || name === "update_trip_item")
               ? " P5 identity_state v1 allows explicit UNKNOWN/null facts and explicitly unnumbered NOT_APPLICABLE service_number; do not invent operator or service facts. Enrich the same Item and opaque service key under current CAS; tentative service facts never imply Booking or Ticket confirmation."
