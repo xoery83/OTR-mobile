@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createGuestAdoptionHttpPorts } from "./guestAdoptionHttp";
-import { loadDevGuestAdoptionRuntime } from "./guestAdoptionRuntime";
+import { createGuestAdoptionRuntime, loadDevGuestAdoptionRuntime } from "./guestAdoptionRuntime";
 vi.mock("./guestAdoptionHttp", () => ({ createGuestAdoptionHttpPorts: vi.fn() }));
 const instant = Date.parse("2026-10-31T00:00:00Z");
 const scope = {
@@ -21,6 +21,16 @@ beforeEach(() => {
   vi.mocked(createGuestAdoptionHttpPorts).mockReset();
 });
 afterEach(() => vi.useRealTimers());
+it("mounts legacy recovery alongside the ordinary v2 runtime", () => {
+  const v2 = vi.fn(), readStatus = vi.fn(), readReceipt = vi.fn(), cancel = vi.fn();
+  vi.mocked(createGuestAdoptionHttpPorts).mockReturnValue({
+    v2, readStatus, readReceipt, cancel, preflight: vi.fn(), stage: vi.fn(), publish: vi.fn(),
+  });
+  const connection = { withLease: vi.fn() };
+  expect(createGuestAdoptionRuntime(connection).ports).toEqual({ v2, readStatus, readReceipt, cancel });
+  expect(createGuestAdoptionHttpPorts).toHaveBeenCalledExactlyOnceWith(connection, { mode: "SUBMITTED_LOCAL" });
+  expect(connection.withLease).not.toHaveBeenCalled();
+});
 it("stays closed by default without creating ports or acquiring a lease", () => {
   const withLease = vi.fn();
   expect(loadDevGuestAdoptionRuntime({}, { withLease })).toBeUndefined();

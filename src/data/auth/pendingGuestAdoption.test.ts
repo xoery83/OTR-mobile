@@ -155,10 +155,10 @@ it("records a prepared cancellation before revoking and resumes it after a cold 
   expect(m.status).toHaveBeenCalledOnce();
   expect(m.cancel).not.toHaveBeenCalled();
 });
-it.each(["ABSENT", "REVOKED"])("releases a never-submitted legacy preparation with closed verification: %s", async (status) => {
+it("releases a never-submitted legacy preparation that never obtained a credential", async () => {
   const f = fixture();
   m.inspect.mockResolvedValue([{ ...f.prior, nextAction: "RESUME_PREFLIGHT" }]);
-  m.readUnstarted.mockResolvedValue({ status });
+  m.readUnstarted.mockResolvedValue({ status: "ABSENT" });
   await expect(readPendingGuestAdoption(f.signal)).resolves.toBeNull();
   expect(m.retire).toHaveBeenCalledExactlyOnceWith(
     f.preparation.adoptionId, f.preparation.targetAccountId, { requireClosedCredential: true },
@@ -167,10 +167,10 @@ it.each(["ABSENT", "REVOKED"])("releases a never-submitted legacy preparation wi
   expect(m.status).not.toHaveBeenCalled();
   expect(m.revoke).not.toHaveBeenCalled();
 });
-it("finishes a legacy credential write interrupted before the credential slot was saved", async () => {
+it.each(["PENDING_WRITE", "REVOKED"])("finishes interrupted legacy credential cleanup: %s", async (status) => {
   const f = fixture();
   m.inspect.mockResolvedValue([{ ...f.prior, nextAction: "RESUME_PREFLIGHT" }]);
-  m.readUnstarted.mockResolvedValue({ status: "PENDING_WRITE" });
+  m.readUnstarted.mockResolvedValue({ status });
   m.revoke.mockImplementation(async (_binding, _revoke, _refresh, assertNeverDispatched) => {
     await assertNeverDispatched();
   });

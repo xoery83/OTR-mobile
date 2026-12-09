@@ -404,7 +404,7 @@ bundle and never blocks an offline Personal Payment. Snapshot expiry determines
 when to refresh; it does not rewrite historical rates or canonical Settlement
 facts. Slice B owns selection and provisional display semantics.
 
-### Resuming legacy Guest migration after an upgrade
+## Resuming legacy Guest migration after an upgrade
 
 Keep the original preparation and its Trip and operation IDs on the device.
 A legacy preparation with closed verification can be retired only before any

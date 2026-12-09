@@ -104,14 +104,14 @@ export async function readPendingGuestAdoption(signal: AbortSignal) {
     : await guestVerificationSession.read(binding);
   current();
   // Old clients stored verification before the first network preflight.
-  if (unstarted && (verified.status === "ABSENT" || verified.status === "REVOKED")) {
+  if (unstarted && verified.status === "ABSENT") {
     await recovery.cancelBeforePublication(binding.adoptionId, binding.targetAccountId, {
       requireClosedCredential: true,
     });
     current();
     return null;
   }
-  if (unstarted && verified.status === "PENDING_WRITE") {
+  if (unstarted && (verified.status === "PENDING_WRITE" || verified.status === "REVOKED")) {
     await recovery.requestUnpublishedCancellation(binding.adoptionId, binding.targetAccountId);
     await finishCancellation(true);
     return null;
