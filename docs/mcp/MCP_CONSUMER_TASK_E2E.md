@@ -413,6 +413,34 @@ focused P1–P6 Details in the existing foreground reader. The 45-second
 fallback, formal commit tracing and a fresh loaded-build test remain
 required for the timing acceptance.
 
+**QA1034 physical iPad focus regression.** The Main build
+`e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
+identity and installed in place over QA1033. CoreDevice read back QA1034
+before the app was launched. The same local Account and synthetic Trip
+were available. While the iPad remained on the same P1 detail with no
+navigation or manual refresh, a fresh desktop private ChatGPT conversation
+applied the verified original L1 Preview once. The owning receipt
+confirmed revision 6 on the original item. The prior title was still
+visible 4.51 seconds after the start of the platform approval click.
+The new title first appeared in frame 6, within 5.82 seconds of that
+same-clock pre-click bound. This verifies automatic focused detail
+refresh on the installed fix. The conservative bound uses a point before
+a durable commit could occur. The 45-second configured interval remains
+unchanged in QA1034, and the observation does not qualify a worst-case
+15-second acceptance path or instrument each intermediate stage.
+
+**QA1035 cadence candidate.** The signed build of draft PR #410
+(`7975ef4bef0e`) installed in place on the iPad and kept the same local
+Account and Trip. The candidate schedules existing focused Core reads every
+7 seconds and retains the existing 45-second Discovery cadence. A small
+synthetic Trip returned 200 in five sequential existing Core Reader calls,
+with 162–660 ms server handling time. The version-specific Reader returned
+503. This check used one client and one Trip. In a fresh desktop ChatGPT
+conversation, the L1 title Preview returned, but ChatGPT reported it could
+not execute Apply in that turn, and no Apply approval was shown. The
+original operation receipt lookup returned 404. The operation was not
+resent and the candidate timing remains unverified.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.

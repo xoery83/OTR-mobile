@@ -14,6 +14,8 @@
 
 - R5 CAS passed for one real desktop ChatGPT operation. A physical iPad update advanced the same P1 item from revision 4 to 5 before the original desktop Preview was applied. The matching original receipt returned `REVISION_CONFLICT` and independent readback confirmed the newer title and no replacement object. The HTTP 409, transport recovery, permissions and token cases remain distinct.
 
+- Signed QA1034 was installed in place on iPad and verified at Main `e39014012`. A fresh desktop ChatGPT write returned the original APPLIED receipt at revision 6, and the open iPad P1 detail automatically showed the title within 5.82 seconds of the approval-click lower bound. This validates the focused-detail fix. The 45-second cadence and worst-case measurement remain open. The separately signed [draft PR #410](https://github.com/xoery83/OTR-mobile/pull/410) QA1035 candidate installed on the iPad with a 7-second focused-read interval. ChatGPT produced the candidate test Preview but did not expose an Apply approval, and the original receipt lookup returned 404. No timing result was recorded for QA1035.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict
