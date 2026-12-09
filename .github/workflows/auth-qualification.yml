@@ -134,6 +134,25 @@ jobs:
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
           node supabase/dev-forward/guest-adoption-manual-items/isolated-check.mjs \
             "$guest_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: Managed Connection status qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            app.config.ts backend/src/auth/managedOAuthConsent.ts backend/src/auth/managedOAuthConsent.test.ts \
+            backend/src/mcpIngress.ts backend/src/mcpQaRuntime.test.ts \
+            mcp/managedDevBeta.ts mcp/managedNativeConsent.ts mcp/managedNativeAvailability.test.ts \
+            src/data/auth/mcpConnectionStatus.ts src/data/auth/mcpConnectionStatusRepository.ts \
+            src/features/capture/CaptureConnections.tsx src/features/capture/CaptureComposer.test.ts \
+            supabase/dev-forward/mcp-connection-status; then
+            exit 0
+          fi
+          npm test -- backend/src/auth/managedOAuthConsent.test.ts backend/src/mcpQaRuntime.test.ts \
+            src/features/capture/CaptureComposer.test.ts
+          npm exec vitest -- run --config mcp/vitest.config.mts --configLoader runner \
+            mcp/managedNativeAvailability.test.ts mcp/managedDevBeta.test.ts
+          status_fixture_deps="$RUNNER_TEMP/otr-mcp-connection-status-pglite"
+          npm install --prefix "$status_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
+          node supabase/dev-forward/mcp-connection-status/isolated-check.mjs \
+            "$status_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
       - name: Joined roster name qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

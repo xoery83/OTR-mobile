@@ -4,6 +4,44 @@ Owner Phase3, 31 October 2026. READY_FOR_NATIVE_IMPLEMENTATION, not shipped UI.
 Native is the sole page/navigation/external-opening Writer. MCP owns this contract.
 UI Foundation and Terminology Glossary apply; no business or permission change.
 
+## Native V4 private Consumer acceptance
+
+An authorized private Shared DEV build may supply a verified Trip.XO ChatGPT
+plugin page using `OTR_PRIVATE_CHATGPT_PLUGIN_URL`. The checked-in App config
+contains no private URL. Both Native entry points offer the same direct Connect
+action when configured. ChatGPT owns installation and OAuth interaction. OTR
+Consent still uses the exact Account, Client, resource and session. On return,
+refresh the Auth-owned status and preserve Import draft and attachments.
+
+Test with a fresh OTR Account and a fresh ChatGPT test identity with explicit
+access to that private plugin. Start in Settings, follow the direct link and
+complete the first install and authorization without searching Plugins. Capture
+the App tap, exact plugin page, OAuth and OTR Consent, first authorized read and
+the App return. Repeat from Import with a retained draft and one attachment.
+Verify cancellation returns to the same context. Plugin visibility and
+cross-user access are subject to the actual private distribution policy.
+
+### One permission confirmation across both entry points
+
+- **App first:** Connect ChatGPT opens the exact authorized plugin entry.
+  Identity sign-in and one explicit Trip.XO permission review complete
+  connection. A fresh ChatGPT chat can then make its first permitted read
+  without presenting another connection button.
+- **Chat first:** A fresh user starts with a normal business request in the
+  plugin chat. If that ChatGPT connection is unlinked, the chat surfaces
+  **Connect Trip.XO**. It opens the same sign-in and one permission review.
+  On return, repeating the first read uses the resulting grant.
+- **Valid connection:** Returning from the chat or switching surfaces does not
+  prompt again while the same Account, client and grant remain valid.
+  Revoke, expiry and Account switch may require a new decision.
+
+Both paths must prove using the actual ChatGPT client that the correct entry
+appears, no business call executes before authorization, and the first permitted
+read works after a single permission confirmation. Sign-in, provider prompts,
+and business permission confirmations are measured separately. The current
+post-exchange consent continuation remains a working compatibility path until
+Auth can bind the first explicit consent to the exact issued session.
+
 ## Reuse and navigation
 
 Current inspected code: app/settings.tsx; app/account.tsx; root Stack registrations

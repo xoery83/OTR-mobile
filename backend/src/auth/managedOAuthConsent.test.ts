@@ -288,3 +288,31 @@ it.each([
     expect(JSON.stringify(entry)).not.toContain("PRIVATE");
   } finally { log.mockRestore(); }
 });
+
+it("reads only the exact Account, OAuth client, issuer grant and current policy for connection status", async () => {
+  const account = "11111111-1111-4111-8111-111111111111";
+  const client = "22222222-2222-4222-8222-222222222222";
+  const grant = new Date().toISOString();
+  const policy = {
+    policyId: "unit",
+    policyVersion: "1",
+    policyHash: "a".repeat(64),
+    expiresAt: Date.now() + 60_000,
+  };
+  const query = vi.fn(async (sql: string, _params: readonly string[]) => ({
+    rows: sql.includes("mcp_managed_connection_is_current") ? [{ connected: true }] : [],
+  }));
+  const adapter = createManagedOAuthConsent({
+    withLease: async (work) => work({ query, retire() {} }),
+  }, () => policy);
+  await expect(adapter.isConnectionCurrent(account, client, grant, new AbortController().signal))
+    .resolves.toBe(true);
+  expect(query.mock.calls).toEqual([
+    ["BEGIN READ ONLY", []],
+    [
+      expect.stringContaining("mcp_managed_connection_is_current"),
+      [account, client, "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1", policy.policyHash, grant],
+    ],
+    ["COMMIT", []],
+  ]);
+});

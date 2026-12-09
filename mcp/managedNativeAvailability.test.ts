@@ -9,6 +9,7 @@ import {
 } from "./betaOAuth";
 import type { BackendDependencies } from "../backend/src/app";
 import type { ManagedNativeConsent } from "./managedNativeConsent";
+import { mcpConnectionsPath } from "../src/data/auth/mcpConnectionStatus";
 
 afterEach(() => vi.unstubAllGlobals());
 async function fixture(
@@ -22,6 +23,9 @@ async function fixture(
     challengeUsesAnotherClient?: boolean;
     standardRegistration?: boolean;
     audience?: string | string[];
+    connectionClients?: boolean;
+    verifiedConnection?: boolean;
+    grants?: unknown;
   } = {},
 ) {
   const accountId = randomUUID(),
@@ -75,6 +79,9 @@ async function fixture(
   };
   const consent: ManagedNativeConsent = {
     version: "managed-api-v1",
+    ...(overrides.verifiedConnection !== undefined && {
+      isConnectionCurrent: vi.fn(async () => overrides.verifiedConnection!),
+    }),
     getOrCreateChallenge: vi.fn(),
     inspectById: vi.fn(async () => ({
       id: challengeId,
@@ -106,7 +113,7 @@ async function fixture(
       return overrides.jwks ? overrides.jwks() : Response.json({ keys: [jwk] });
     if (overrides.denial) return new Response(null, { status: overrides.denial });
     if (String(url) === issuer + "/user/oauth/grants")
-      return Response.json([
+      return Response.json("grants" in overrides ? overrides.grants : [
         {
           client: { id: clientId, name: "Registered test client" },
           scopes: ["openid"],
@@ -137,6 +144,7 @@ async function fixture(
         } : {}),
       },
       consentPolicy: policy,
+      ...(overrides.connectionClients ? { connectionClients: { chatgpt: clientId } } : {}),
     }),
     "sb_publishable_synthetic_managed_dev_test_only",
     {
@@ -177,7 +185,11 @@ async function fixture(
         ...(action === "decide" ? { allow: true } : {}),
       }),
     });
-  return { host, request, consentRequest, provider, consent, build };
+  const statusRequest = ({ oauth = false, query = "" } = {}) =>
+    new Request(new URL(mcpConnectionsPath + query, resource), {
+      headers: { Authorization: `Bearer ${oauth ? token : firstPartyToken}` },
+    });
+  return { host, request, consentRequest, provider, consent, build, statusRequest, accountId, clientId };
 }
 it.each([429, 500, 503])(
   "formal configured host reports JWKS %s as unavailable",
@@ -340,5 +352,46 @@ it.each([
   const f = await fixture({ standardRegistration: true, audience });
   expect((await f.host(f.request()))?.status).toBe(401);
   expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it("uses only the signed-in first-party Account and does not treat a historical grant as connected", async () => {
+  const f = await fixture({ connectionClients: true });
+  const response = await f.host(f.statusRequest());
+  expect(response?.headers.get("cache-control")).toBe("private, no-store");
+  expect(await response?.json()).toEqual({
+    accountId: f.accountId,
+    providers: { chatgpt: "UNKNOWN", claude: "UNAVAILABLE" },
+  });
+  expect(f.build).not.toHaveBeenCalled();
+  expect(f.consent.readBinding).not.toHaveBeenCalled();
+  expect((await f.host(f.statusRequest({ oauth: true })))?.status).toBe(401);
+  expect((await f.host(f.statusRequest({ query: "?accountId=other" })))?.status).toBe(400);
+});
+
+it("distinguishes exact grant absence from an invalid or unconfigured provider response", async () => {
+  const absent = await fixture({ connectionClients: true, grants: [] });
+  expect(await (await absent.host(absent.statusRequest()))?.json()).toMatchObject({
+    providers: { chatgpt: "NOT_CONNECTED", claude: "UNAVAILABLE" },
+  });
+  const invalid = await fixture({ connectionClients: true, grants: {} });
+  expect((await invalid.host(invalid.statusRequest()))?.status).toBe(503);
+  const unconfigured = await fixture();
+  expect(await (await unconfigured.host(unconfigured.statusRequest()))?.json()).toMatchObject({
+    providers: { chatgpt: "UNAVAILABLE", claude: "UNAVAILABLE" },
+  });
+  expect(unconfigured.provider.mock.calls.some(([url]) => String(url).endsWith("/user/oauth/grants"))).toBe(false);
+});
+
+it.each([true, false])("requires the exact owning session proof (%s) to label a configured provider connected", async (current) => {
+  const f = await fixture({ connectionClients: true, verifiedConnection: current });
+  const response = await f.host(f.statusRequest());
+  expect(await response?.json()).toEqual({
+    accountId: f.accountId,
+    providers: { chatgpt: current ? "CONNECTED" : "UNKNOWN", claude: "UNAVAILABLE" },
+  });
+  expect(f.consent.isConnectionCurrent).toHaveBeenCalledExactlyOnceWith(
+    f.accountId, f.clientId, expect.any(String), expect.any(AbortSignal),
+  );
   expect(f.build).not.toHaveBeenCalled();
 });

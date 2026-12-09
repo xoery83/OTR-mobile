@@ -1,5 +1,63 @@
 # Phase4 consumer task acceptance
 
+## Native V4 private Consumer checkpoint — 9 December 2026 NZDT
+
+| Surface | Verified | Open |
+| --- | --- | --- |
+| Prior private Consumer | Install reached an OAuth URL with both authorization and resource on the previous temporary tunnel. The hostname returned NXDOMAIN. | Keep its historical evidence with the original environment. |
+| Sydney | `/mcp` returned the protected-resource challenge. The issuer advertises authorization code, S256 and refresh. The existing Sydney-bound private App returned the normal OTR Consent challenge for the synthetic account. | Exact authorization, refresh, revoke and account isolation through the installed ChatGPT plugin. |
+| Private Trip.XO plugin | Private release and ChatGPT plugin page verified. Owner reported completing Google login and observed tool discovery followed by a real tool call returning `OTR_CONSENT_REQUIRED` without a visible link. | Complete OTR Consent, confirm Account binding and read an authorized Trip. |
+| Native | Both entries share provider management and a build-scoped direct ChatGPT plugin entry. The local candidate queries its first-party status route on entry, refresh, account switch and return. | Configure reviewed provider bindings, establish positive session proof, and run on a physical device. See [Auth contract](MCP_AUTH_CONTRACT.md#native-connection-status--private-consumer). |
+| ChatGPT R1–R5 and Claude | Test scope follows the frozen Beta capability matrix and risk delta. | All actual Consumer runs remain pending. Claude follows ChatGPT and has independent client, consent and evidence. |
+
+**Sydney consent response release.** The previous Managed MCP module
+`fb718f0ebb1423f657a60716a84c998fed10684b8b88f628f94b8413ff429737`
+carried the link only in JSON-RPC error data. The reviewed implementation at
+`c304d9dfc59120f45073fa1f83c62a9b11a8f1e6` renders it in the tool result.
+The first locally built bundle loaded on the workstation but failed MCP
+initialization in the Sydney image because Ajv was absent there. The Writer
+verified rollback to the original healthy container. The corrected bundle
+includes the existing lock-pinned Ajv. Seven compiled-host tests passed and
+an isolated smoke using the Sydney image and current configuration returned
+the expected anonymous 401 before the second cutover.
+
+Independent live readback found a healthy Writer `ac828c4ebc9e`, Managed
+MCP `aa24d2263fa242e7cd5ed88b47959d57461c21b9a206ebe60da9bcbe3fda2d1f`
+and unchanged Capture `07672900d6ca127c168be715d232913375dc60c59825c7155d6556e912f21583`.
+Public health, invitation page, association, and resource metadata returned
+200. Anonymous MCP returned 401. Manifest
+`2cb4499c2e371a70e5d9e7eff866550186dd54b1bbc0f4dd6466c5cfce962772`
+retains `4685e21eba7b` for rollback. No SQL or OAuth policy change was made.
+The Owner confirmed the real ChatGPT retry now shows Continue authorization. This proves the link is visible in the consumer flow. OTR Consent and the authorized Trip read are pending.
+
+**Native private preview.** QA1033 is built and signed under the existing
+iOS identity. Build readback confirms the development profile covers the
+paired test iPad and Expo config contains the exact private Trip.XO plugin
+entry. Its JS digest is `72bb29f1ff26a385ec18cbcc5381518a29fc50a33532177c503e54aac686862e`.
+No device install or runtime result is claimed.
+
+**New-user entry.** Use two fresh private test connections with explicit
+plugin access. For App-first, follow **Connect ChatGPT** from Settings,
+complete one permission review, then issue the first trip read in the chat
+without another authorization. For chat-first, issue the first trip read in a
+chat with no connection. ChatGPT must surface its Connect action. Complete the
+same single review and retry the read. Record sign-in and permission reviews
+separately. A connected control must read without showing Connect. Also test
+cancel and return from Import with an existing draft and attachment. These
+paths remain pending while the exact Auth linkage is unqualified.
+
+For the first ChatGPT run, start in a new conversation with the installed
+Trip.XO plugin and ask which trips are available. Record the actual discovered
+tool list and distinguish tool names from the 103 frozen Capability IDs. Next
+ask for the itinerary, expenses and settlement for one authorized synthetic Trip.
+Record normal-user clarifications and compare the result to the independent
+owning read. For R2–R5, retain each original Operation, exact Preview, risk
+classification, unique receipt, authorized independent object read and Native
+observation. Measure foreground visibility from accepted external commit
+through SQLite installation and rendered UI.
+
+## Historical Phase4 evidence
+
 Status: NOT_TESTED in ChatGPT/Claude. No new deployment, OAuth, Provider, device or
 real Nelson action. Earlier P3 consumer PASS does not qualify these task flows.
 

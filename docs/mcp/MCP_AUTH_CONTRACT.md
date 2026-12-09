@@ -1,5 +1,77 @@
 # MCP Auth Contract — 31 October 2026
 
+## Native connection status — Private Consumer
+
+Settings and Import share the same AI Connections surface. The Native reader
+must report only the active first-party Account's status, scoped to an exact
+registered provider client and the current OTR resource and permission policy.
+Its result is transient. A missing reader, provider failure or proof limited to
+historical grant metadata is unavailable or unknown. The App must discard an
+in-flight result after any Account change.
+
+The current Managed runtime proves client liveness on an MCP call using its
+resource-bound bearer, issuer userinfo and the exact OTR Consent binding. The
+Native first-party bearer cannot provide that client-session evidence.
+`/user/oauth/grants` provides Account/client grant metadata. It does not
+identify the consumer's current session or prove that it remains authorized.
+The pending owning Reader must obtain equivalent current evidence without
+exporting a consumer token or introducing a grant store. Expired or revoked
+status requires explicit owning proof. Provider configuration or an unverified
+empty response cannot establish Not Connected.
+
+The managed Auth route `GET /mcp/connections` uses the normal first-party
+bearer and accepts no Account, client or session input. Provider client IDs are
+optional protected runtime bindings. Use the issuer's authenticated grant list
+for a configured provider. Exact absence can establish Not Connected. A match
+remains Unknown until the owning verifier can prove the active client session,
+resource and current OTR Consent. An unbound provider remains Unavailable.
+Return only Account ID and the per-provider status. The response is private
+and uncached. Availability and connection state confer no tool permission.
+
+### Positive status reader candidate
+
+For a configured client, validate the issuer's exact, unique active grant
+and its OIDC scopes. The existing Auth-managed consent store may prove
+Connected through the restricted `mcp_managed_connection_is_current`
+function. It requires the identical Account, Client, issuer-held session,
+current policy, unexpired originally verified bearer window, approval at or
+after the current issuer grant, and no managed revocation. An ended issuer
+session cannot qualify. The function returns one boolean to the existing
+gateway from a read-only transaction. Missing, older or ambiguous evidence
+projects to Unknown. The function is a candidate pending owning schema,
+issuer behavior, deployment and physical-device qualification. It creates
+no tables, changes no sessions, and does not authorize any MCP tool.
+
+Private ChatGPT verification uses the Sydney-managed resource and its existing
+issuer. An archived connector that sends authorization and the MCP resource
+to a retired temporary tunnel cannot be used for acceptance. A new private
+plugin may reuse an already registered Sydney App binding. Plugin creation
+does not prove a new client was registered or that any user grant was issued.
+
+## Single explicit permission review — issuer integration pending
+
+The App-first and chat-first entry share a single permission decision.
+The existing issuer-hosted consent UI accepts an `authorization_id`. The
+Managed MCP gateway currently binds OTR consent to a resource-scoped OAuth
+`session_id` received after exchange. Auth must establish an owning,
+issuer-derived binding from the authorization under review to that exact
+issued session before both decisions can be recorded from one user action.
+
+The public Supabase OAuth API documents an authorization ID at review and a
+redirect code at approval. The documented token Hook input exposes claims,
+user ID and authentication method. Those surfaces do not establish a signed
+authorization-ID-to-session link. The existing hosted implementation must be
+qualified separately. Using only Account and Client, the newest pending
+request, an observed grant or timing proximity cannot bind the two. Two
+concurrent consents for the same Account and Client must remain distinct.
+
+Possible owning delivery is a supported issuer transaction or an equivalent
+verified linkage supplied by Auth. It must preserve account/client/resource,
+policy hash, reviewed scope, replay protection, revoke, expiry and refresh
+semantics. Gate first use on that exact link. If the link cannot be verified,
+keep the post-exchange OTR Consent continuation. No new issuer, grant store,
+DCR or widening of Token scopes is authorized here.
+
 ## Standing Managed Supabase Consent on Shared DEV
 
 The five-minute challenge is also capped by the initiating access token.
