@@ -101,7 +101,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-function fixture() {
+function fixture(sync?: Parameters<typeof AccountPrivateProfileScreen>[0]["sync"]) {
   let scope = a;
   const read = vi.fn(async () => null as any);
   const saveDraft = vi.fn(async (input, draft): Promise<PrivateProfileLocalState> => ({
@@ -118,6 +118,7 @@ function fixture() {
       AccountPrivateProfileScreen({
         scope,
         local,
+        sync,
         onSaved,
       }),
     );
@@ -172,6 +173,35 @@ function pageFixture() {
   };
   return { render };
 }
+
+it("shows one neutral pending-save message and no extra Account sync hint", async () => {
+  const draft = privateProfileDraft({ displayName: "Local edit" });
+  const refresh = vi.fn(async () => null);
+  const screen = fixture({
+    refresh,
+    save: vi.fn(async (): Promise<PrivateProfileLocalState> => ({
+      accountId: a.accountId,
+      accepted: null,
+      draft,
+      pending: {
+        phase: "STAGED",
+        mutation: { operationId: a.accountId, expectedRevision: 1, changes: { displayName: draft.displayName } },
+      },
+    })),
+  });
+  const messages = () => screen.render()
+    .filter((node) => node.type === "Text" && typeof node.props.children === "string")
+    .map((node) => node.props.children);
+  screen.render();
+  await tick();
+  const profileMessages = () => messages().filter((message) => message.startsWith("privateProfile."));
+  expect(profileMessages()).toEqual([]);
+  screen.save().onPress();
+  await tick();
+  expect(profileMessages()).toEqual(["privateProfile.syncPending"]);
+  const status = screen.render().find((node) => node.props.children === "privateProfile.syncPending");
+  expect(status.props.accessibilityLiveRegion).toBe("polite");
+});
 
 it("loads the normal page through the existing local repository entry", async () => {
   const editor = { scope: a, local: fixture().local };

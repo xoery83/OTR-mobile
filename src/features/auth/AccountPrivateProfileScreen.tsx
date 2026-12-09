@@ -191,12 +191,14 @@ export function AccountPrivateProfileScreen({
             ) : null}
           </View>
         ) : null}
-        <UiText style={styles.hint}>{t(sync ? "privateProfile.syncHint" : "privateProfile.draftOnlyHint")}</UiText>
+        {!sync && visible?.draft && !visible.feedback ? (
+          <UiText style={styles.hint}>{t("privateProfile.draftOnlyHint")}</UiText>
+        ) : null}
         {!visible ? <ActivityIndicator accessibilityLabel={t("common.loading")} /> : null}
         {visible?.feedback && !readyToClose ? (
           <UiText
             accessibilityLiveRegion="polite"
-            style={styles.error}
+            style={visible.feedback === "syncPending" ? styles.hint : styles.error}
           >
             {t(`privateProfile.${visible.feedback}`)}
           </UiText>
