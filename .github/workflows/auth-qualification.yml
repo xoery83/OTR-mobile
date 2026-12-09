@@ -170,9 +170,9 @@ jobs:
         run: |
           npm test -- backend/src/guestAdoptionCompositeExecute.test.ts \
             backend/src/tripCoreV2PgStorage.test.ts backend/src/tripCoreV2SourcePgAuthority.test.ts
-      # The recovery fixture manages child processes and can contend with the full Auth suite.
+      # This fixture launches isolated Node processes with an existing 30-second child deadline.
       - name: Guest Capture adoption recovery
-        run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts
+        run: npm test -- src/data/auth/guestCaptureAdoptionRecovery.test.ts --testTimeout=30000
       - name: Auth, Profile and Contact Email tests
         run: |
           npm test -- $AUTH_TEST_PATHS \
