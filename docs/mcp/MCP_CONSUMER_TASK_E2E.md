@@ -395,6 +395,24 @@ still displayed connection unavailable for the same Account because the
 protected Reader remained unavailable in Sydney. Positive App connection
 status, full forward-sync timing and attachment retention remain open.
 
+**Desktop ChatGPT → foreground iPad timing control.** Without touching
+the iPad detail, desktop ChatGPT produced the exact L1 Preview for a
+title-only change using base revision 3. An independent Preview matched
+its digest. One platform approval applied the same operation. The owning
+receipt returned APPLIED for the same object at revision 4. The iPad
+continued rendering revision 3 throughout 32 one-second screen samples.
+A later sample still showed the old title 18.9 seconds after a successful
+independent read of the committed receipt, so even the conservative
+same-clock lower bound exceeded the 15-second target. Returning to the
+Trip and reopening the detail showed the new title and original date.
+This is a failed foreground timing sample for the installed build.
+PostgreSQL's `track_commit_timestamp` is disabled. The existing receipt
+timestamp uses the transaction clock and cannot establish an exact durable
+commit time for a positive measurement. The source fix registers the
+focused P1–P6 Details in the existing foreground reader. The 45-second
+fallback, formal commit tracing and a fresh loaded-build test remain
+required for the timing acceptance.
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
