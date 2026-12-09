@@ -83,7 +83,7 @@ vi.mock("@/features/auth/GuestAdoptionPanel", () => ({ GuestAdoptionPanel: "Gues
 vi.mock("@/data/repositories/defaultLedgerReportingRepository", () => ({ getDefaultLedgerReportingRepository: vi.fn() }));
 vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({ readLocalAccountDisplayName: async () => null }));
 vi.mock("@/ui/theme", () => ({ useUiTheme: () => ({}), useThemedStyles: () => ({}) }));
-vi.mock("@/ui/locale", () => ({ t: (key: string) => key }));
+vi.mock("@/ui/locale", () => ({ t: (key: string, values?: { name?: string }) => key === "account.removeBody" ? values?.name : key }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: vi.fn() }));
 vi.mock("@/ui/domainLabels", () => ({ systemMessage: (value: string) => value }));
 vi.mock("@/ui/forms", () => ({ UiTextInput: "TextInput" }));
@@ -116,26 +116,28 @@ beforeEach(() => {
 });
 
 it("removes only the confirmed inactive account from production account management", async () => {
-  const active = { userId: "active-account", displayName: "Active", active: true };
-  const remembered = { userId: "remembered-account", displayName: "remembered", email: "remembered@example.test", active: false };
-  state.listAccounts.mockResolvedValue([active, remembered]);
+  const active = { userId: "active-account", displayName: "Active", email: "remembered-CA@example.test", active: true };
+  const remembered = { userId: "remembered-account", displayName: "remembered-A", email: "remembered-A@example.test", active: false };
+  const other = { userId: "other-remembered-account", displayName: "remembered-B", email: "remembered-B@example.test", active: false };
+  state.listAccounts.mockResolvedValue([active, remembered, other]);
   state.removeLocalAccount.mockImplementationOnce(async () => {
-    state.listAccounts.mockResolvedValue([active]);
+    state.listAccounts.mockResolvedValue([active, other]);
   });
   await loadFocused(false);
   const row = render(false).find((node) => node.props.account?.userId === remembered.userId);
   expect(row.props.onPress).toBeUndefined();
   const content = nodes(row.type(row.props));
-  expect(content.filter((node) => node.props.children === "r•••@example.test")).toHaveLength(1);
+  expect(content.filter((node) => node.props.children === "r•••-A@example.test")).toHaveLength(1);
   expect(content.some((node) => node.props.children === "common.currentAccount")).toBe(false);
   row.props.onRemove();
   expect(state.removeLocalAccount).not.toHaveBeenCalled();
+  expect(state.alert).toHaveBeenCalledWith("account.removeQuestion", "r•••-A@example.test", expect.any(Array));
 
   state.alert.mock.lastCall?.[2].find((button: { style: string }) => button.style === "destructive").onPress();
   await tick();
 
   expect(state.removeLocalAccount).toHaveBeenCalledExactlyOnceWith(remembered.userId);
-  expect(render(false).filter((node) => node.props.account).map((node) => node.props.account)).toEqual([active]);
+  expect(render(false).filter((node) => node.props.account).map((node) => node.props.account)).toEqual([active, other]);
   expect(state.switchAccount).not.toHaveBeenCalled();
 });
 
@@ -147,7 +149,7 @@ it.each([
 ])("returns from an Account switch to %s only through an allowed route", async (returnTo, allowed) => {
   vi.stubGlobal("__DEV__", true);
   state.returnTo = returnTo;
-  state.listAccounts.mockResolvedValue([{ userId: "remembered-account", active: false }]);
+  state.listAccounts.mockResolvedValue([{ userId: "remembered-account", displayName: "Remembered", email: null, active: false }]);
   await loadFocused();
   const row = render().find((node) => node.props.account?.userId === "remembered-account");
   row.props.onPress();

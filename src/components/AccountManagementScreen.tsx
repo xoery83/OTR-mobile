@@ -42,7 +42,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
-import { accountPresentationName, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
+import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
@@ -184,10 +184,10 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
     }
   };
 
-  const removeAccount = (account: LocalAccount) =>
+  const removeAccount = (account: LocalAccount, label: string) =>
     Alert.alert(
       t("account.removeQuestion"),
-      t("account.removeBody", { name: rememberedAccountName(account) }),
+      t("account.removeBody", { name: label }),
       [
         { style: "cancel", text: t("account.cancel") },
         {
@@ -329,6 +329,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
     (account) => !account.active && (!devSelector || isApprovedDevIdentity(account)),
   );
 
+  const visibleAccountEmails = [...remembered.map((account) => account.email), active?.email ?? null];
   const signInPanels = (
     <>
       {adoption ? (
@@ -466,15 +467,20 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
             title={devSelector ? t("account.approved") : t("account.remembered")}
           >
             {remembered.length ? (
-              remembered.map((account) => (
-                <AccountRow
-                  account={account}
-                  disabled={busy || Boolean(adoption)}
-                  key={account.userId}
-                  onPress={__DEV__ ? () => void switchAccount(account) : undefined}
-                  onRemove={() => removeAccount(account)}
-                />
-              ))
+              remembered.map((account) => {
+                const emailLabel = distinguishRememberedEmail(account.email, visibleAccountEmails);
+                const label = rememberedAccountLabel(account, emailLabel);
+                return (
+                  <AccountRow
+                    account={account}
+                    disabled={busy || Boolean(adoption)}
+                    emailLabel={emailLabel}
+                    key={account.userId}
+                    onPress={__DEV__ ? () => void switchAccount(account) : undefined}
+                    onRemove={() => removeAccount(account, label)}
+                  />
+                );
+              })
             ) : (
               <Text style={styles.empty}>{t("account.empty")}</Text>
             )}
@@ -577,8 +583,8 @@ function AccountSection({
   );
 }
 
-function rememberedAccountName(account: LocalAccount) {
-  return accountPresentationName(account) ?? maskEmail(account.email) ?? t("account.remembered");
+function rememberedAccountLabel(account: LocalAccount, emailLabel: string | null) {
+  return [accountPresentationName(account), emailLabel].filter(Boolean).join(" · ") || t("account.remembered");
 }
 
 function AccountRow({
@@ -586,6 +592,7 @@ function AccountRow({
   active = false,
   disabled = false,
   displayName,
+  emailLabel = maskEmail(account.email),
   onPress,
   onRemove,
   role,
@@ -594,6 +601,7 @@ function AccountRow({
   active?: boolean;
   disabled?: boolean;
   displayName?: string | null;
+  emailLabel?: string | null;
   onPress?: () => void;
   onRemove?: () => void;
   role?: string | null;
@@ -601,12 +609,11 @@ function AccountRow({
   useUiLocale();
   const colors = useUiTheme();
   const styles = useThemedStyles(createStyles);
-  const maskedEmail = maskEmail(account.email);
   const presentationName = displayName || accountPresentationName(account);
-  const name = presentationName ?? (active ? t("common.currentAccount") : rememberedAccountName(account));
+  const name = presentationName ?? (active ? t("common.currentAccount") : emailLabel ?? t("account.remembered"));
   const detail = [
     role ? t(role === "owner" ? "role.organizer" : "role.member") : null,
-    maskedEmail !== name ? maskedEmail : null,
+    emailLabel !== name ? emailLabel : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -643,7 +650,7 @@ function AccountRow({
       {onRemove ? (
         <Pressable
           accessibilityLabel={t("account.removeAccessibility", {
-            name,
+            name: rememberedAccountLabel(account, emailLabel),
           })}
           accessibilityRole="button"
           disabled={disabled}
