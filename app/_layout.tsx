@@ -272,6 +272,16 @@ export default function RootLayout() {
                   orientation: "all",
                 }}
               />
+              <Stack.Screen
+                name="trip-member-name-sheet"
+                options={{
+                  presentation: "transparentModal",
+                  animation: "none",
+                  contentStyle: { backgroundColor: colors.transparent },
+                  gestureEnabled: false,
+                  orientation: "all",
+                }}
+              />
             </Stack.Protected>
             <Stack.Protected guard={hostedTripPhotosEnabled}>
               <Stack.Screen

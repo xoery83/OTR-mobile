@@ -55,3 +55,14 @@ it("keeps a verified self name visible on return only in its original roster and
   advanceAccountGeneration();
   expect(host.readOwnName(second)).toBeUndefined();
 });
+
+it("keeps the name editor write fence scoped to the original roster", () => {
+  const host = createTripMembersInvocations();
+  const first = host.stage(entry("trip-a"));
+  host.setNameEditorBusy(first, true);
+  expect(host.isNameEditorBusy(first)).toBe(true);
+  const second = host.stage(entry("trip-b"));
+  host.setNameEditorBusy(first, true);
+  expect(host.isNameEditorBusy(first)).toBe(false);
+  expect(host.isNameEditorBusy(second)).toBe(false);
+});
