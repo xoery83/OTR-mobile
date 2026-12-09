@@ -501,7 +501,9 @@ it("rejects a success code for Deny, an error for Approve, and an invalid reuse 
         redirect_url: callback + (allow ? "?error=access_denied" : "?code=unit"),
       }),
     );
-    await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+    await expect(q.repo.decide(!allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+    expect(q.request).toHaveBeenCalledOnce();
     await q.repo.close();
   }
   const q = fixture();

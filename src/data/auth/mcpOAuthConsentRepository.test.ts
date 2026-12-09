@@ -265,7 +265,7 @@ it.each([
     data: { redirect_url: url },
     error: null,
   });
-  await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
 });
 
 it("keeps OTP/rate errors visible and refuses repeated concurrent requests", async () => {
@@ -626,7 +626,7 @@ it.each(["exact", "other-host", "other-query"])(
     oauth.approveAuthorization.mockResolvedValueOnce({ data: { redirect_url: url.href }, error: null });
     await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT", clientName: "Registered Client" });
     if (target === "exact") await expect(repo.decide(true)).resolves.toEqual({ kind: "REDIRECT", url: url.href });
-    else await expect(repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    else await expect(repo.decide(true)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
     expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
     await repo.close();
   },
@@ -643,7 +643,9 @@ it.each(["denied", "code", "changed-account"])(
       auth.getUser.mockResolvedValueOnce({ data: { user: { id: other, is_anonymous: false } }, error: null });
     }
     if (result === "denied") await expect(repo.decide(false)).resolves.toEqual({ kind: "REDIRECT", url });
-    else await expect(repo.decide(false)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    else await expect(repo.decide(false)).rejects.toMatchObject({
+      code: result === "changed-account" ? "REQUEST_CHANGED" : "DECISION_UNKNOWN",
+    });
     expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
     expect(oauth.approveAuthorization).not.toHaveBeenCalled();
     expect(oauth.denyAuthorization).toHaveBeenCalledTimes(result === "changed-account" ? 0 : 1);

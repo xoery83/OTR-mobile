@@ -366,6 +366,16 @@ export function createMcpOAuthConsentRepository(
     if (matching) expectedRedirect = matching;
     return Object.freeze({ kind: "REDIRECT" as const, url: actual.href });
   }
+  function settleIssuerCallback(url: string, allow?: boolean) {
+    try {
+      const result = redirect(url, false, allow);
+      issuerDecision = "SETTLED";
+      return result;
+    } catch {
+      // The issuer can have recorded the decision even if its callback is unusable.
+      throw new McpConsentError("DECISION_UNKNOWN");
+    }
+  }
   function otpFailure(status?: number): never {
     throw new McpConsentError(
       status === 429
@@ -880,17 +890,7 @@ export function createMcpOAuthConsentRepository(
             .strictObject({ redirect_url: z.url() })
             .safeParse(await response.json().catch(() => null));
           if (!result.success) throw new McpConsentError("DECISION_UNKNOWN");
-          const target = new URL(result.data.redirect_url);
-          if (
-            allow
-              ? !target.searchParams.has("code") || target.searchParams.has("error")
-              : target.searchParams.get("error") !== "access_denied" ||
-                target.searchParams.has("code")
-          )
-            throw new McpConsentError("REQUEST_CHANGED");
-          const targetView = redirect(result.data.redirect_url);
-          issuerDecision = "SETTLED";
-          return targetView;
+          return settleIssuerCallback(result.data.redirect_url, allow);
         }
         if (standardManagedClient) {
           if (!shownAccount || !expectedClient || !expectedRedirect)
@@ -921,9 +921,7 @@ export function createMcpOAuthConsentRepository(
         current();
         if (error || !data) throw new McpConsentError("DECISION_UNKNOWN");
         presentedWriteAccount = undefined;
-        const targetView = redirect(data.redirect_url, false, standardManagedClient ? allow : undefined);
-        issuerDecision = "SETTLED";
-        return targetView;
+        return settleIssuerCallback(data.redirect_url, standardManagedClient ? allow : undefined);
       });
     },
     close,
