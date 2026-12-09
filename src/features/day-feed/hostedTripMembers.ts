@@ -23,7 +23,7 @@ export const TripMembersExitContext = createContext<{
 
 export function createTripMembersInvocations() {
   let sequence = 0;
-  let active: { id: string; tripId: string; generation: number; props: TripMembersProps } | undefined;
+  let active: { id: string; tripId: string; generation: number; props: TripMembersProps; ownName?: { personId: string; name: string | null } } | undefined;
   const listeners = new Set<() => void>();
   const publish = () => listeners.forEach(listener => listener());
   const read = (id: string | undefined) =>
@@ -43,6 +43,14 @@ export function createTripMembersInvocations() {
       publish();
     },
     read,
+    readOwnName(id: string | undefined) {
+      return read(id) ? active?.ownName : undefined;
+    },
+    rememberOwnName(id: string | undefined, personId: string, name: string | null) {
+      if (!active || !read(id)) return;
+      active.ownName = { personId, name };
+      publish();
+    },
     release(id: string | undefined) {
       if (!active || active.id !== id) return;
       active = undefined;

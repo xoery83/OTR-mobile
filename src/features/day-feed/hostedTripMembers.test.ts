@@ -38,3 +38,20 @@ it("rejects a missing scope and dispatches close only through the current invoca
   host.release(second);
   expect(host.read(second)).toBeUndefined();
 });
+
+it("keeps a verified self name visible on return only in its original roster and account", () => {
+  const host = createTripMembersInvocations();
+  const initial = entry("trip-a");
+  const id = host.stage(initial);
+  host.rememberOwnName(id, "me", "Verified name");
+  host.update(id, { ...initial });
+  expect(host.readOwnName(id)).toEqual({ personId: "me", name: "Verified name" });
+  host.rememberOwnName(id, "me", null);
+  expect(host.readOwnName(id)).toEqual({ personId: "me", name: null });
+  const second = host.stage(entry("trip-b"));
+  host.rememberOwnName(id, "me", "Stale save");
+  expect(host.readOwnName(second)).toBeUndefined();
+  host.rememberOwnName(second, "me", "Other trip");
+  advanceAccountGeneration();
+  expect(host.readOwnName(second)).toBeUndefined();
+});
