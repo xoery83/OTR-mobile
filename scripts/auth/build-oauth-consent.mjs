@@ -11,6 +11,7 @@ await build({
   minify: true,
   target: ["safari16", "chrome110"],
   jsx: "automatic",
+  loader: { ".png": "dataurl" },
   alias: {
     "@": resolve("src"),
     "react-native": resolve(

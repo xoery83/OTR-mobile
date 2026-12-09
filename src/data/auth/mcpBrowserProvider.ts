@@ -102,7 +102,10 @@ export function providerCallbackMessage(url: URL) {
   if (code && codePattern.test(code) && url.searchParams.size === 1)
     return { kind: "OTR_PROVIDER_CODE" as const, code };
   if (!code && url.searchParams.get("error"))
-    return { kind: "OTR_PROVIDER_FAILED" as const };
+    return url.searchParams.get("error") === "access_denied" ||
+      url.searchParams.get("error_code") === "access_denied"
+      ? { kind: "OTR_PROVIDER_CANCELLED" as const }
+      : { kind: "OTR_PROVIDER_FAILED" as const };
   throw Error("INVALID_PROVIDER_CALLBACK");
 }
 export function completeProviderPopup(window: Window): void {
@@ -133,14 +136,14 @@ export function openMcpProviderPopup(window: Window): McpProviderInteraction {
       if (used) return Promise.reject(Error("PROVIDER_POPUP_USED"));
       used = true;
       return new Promise<string>((resolve, reject) => {
-        const finish = (code?: string) => {
+        const finish = (code?: string, cancelled = false) => {
           clearTimeout(timeout);
           clearInterval(poll);
           window.removeEventListener("message", onMessage);
           signal.removeEventListener("abort", onAbort);
           popup.close();
           if (code) resolve(code);
-          else reject(Error("PROVIDER_LOGIN_UNAVAILABLE"));
+          else reject(Error(cancelled ? "PROVIDER_LOGIN_CANCELLED" : "PROVIDER_LOGIN_UNAVAILABLE"));
         };
         const onMessage = (event: MessageEvent) => {
           if (event.origin !== window.location.origin || event.source !== popup) return;
@@ -154,12 +157,13 @@ export function openMcpProviderPopup(window: Window): McpProviderInteraction {
             codePattern.test(data.code)
           )
             finish(data.code);
-          else finish();
+          else finish(undefined, data?.kind === "OTR_PROVIDER_CANCELLED" &&
+            Object.keys(data).length === 1);
         };
         const onAbort = () => finish();
         const timeout = setTimeout(onAbort, 120000);
         const poll = setInterval(() => {
-          if (popup.closed) finish();
+          if (popup.closed) finish(undefined, true);
         }, 250);
         window.addEventListener("message", onMessage);
         signal.addEventListener("abort", onAbort, { once: true });

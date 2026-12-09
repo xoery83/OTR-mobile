@@ -132,7 +132,7 @@ it("uses formal existing-user Email OTP, fresh identity and explicit provider co
     email: "unit@example.invalid",
     options: { shouldCreateUser: false },
   });
-  expect(await q.repo.verifyCode("unit@example.invalid", "12345678")).toEqual({
+  expect(await q.repo.verifyCode("unit@example.invalid", "12345678")).toMatchObject({
     kind: "CONSENT",
     accountId: id,
     clientName: "QA Read",
@@ -162,12 +162,15 @@ it("can decline and never implicitly approve a prior-grant redirect", async () =
   expect(q.oauth.denyAuthorization).toHaveBeenCalledWith("unit-authorization", {
     skipBrowserRedirect: true,
   });
-  q.oauth.getAuthorizationDetails.mockResolvedValueOnce({
+  await expect(q.repo.load()).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  expect(q.oauth.approveAuthorization).not.toHaveBeenCalled();
+  const reuse = fixture();
+  reuse.oauth.getAuthorizationDetails.mockResolvedValueOnce({
     data: { redirect_url: redirectUri + "?code=unit" },
     error: null,
   });
-  expect(await q.repo.load()).toMatchObject({ kind: "REDIRECT" });
-  expect(q.oauth.approveAuthorization).not.toHaveBeenCalled();
+  expect(await reuse.repo.load()).toMatchObject({ kind: "REDIRECT" });
+  expect(reuse.oauth.approveAuthorization).not.toHaveBeenCalled();
 });
 
 it.each(["client", "redirect", "account", "scope", "authorization"])(
@@ -245,7 +248,7 @@ it.each(["foreign", "anonymous"])(
       },
       error: null,
     });
-    await expect(q.repo.load()).rejects.toMatchObject({ code: "CLOSED" });
+    await expect(q.repo.load()).rejects.toMatchObject({ code: mode === "foreign" ? "ACCOUNT_MISMATCH" : "CLOSED" });
     expect(q.oauth.getAuthorizationDetails).not.toHaveBeenCalled();
   },
 );
@@ -262,7 +265,7 @@ it.each([
     data: { redirect_url: url },
     error: null,
   });
-  await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
 });
 
 it("keeps OTP/rate errors visible and refuses repeated concurrent requests", async () => {
@@ -623,7 +626,7 @@ it.each(["exact", "other-host", "other-query"])(
     oauth.approveAuthorization.mockResolvedValueOnce({ data: { redirect_url: url.href }, error: null });
     await expect(repo.load()).resolves.toMatchObject({ kind: "CONSENT", clientName: "Registered Client" });
     if (target === "exact") await expect(repo.decide(true)).resolves.toEqual({ kind: "REDIRECT", url: url.href });
-    else await expect(repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    else await expect(repo.decide(true)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
     expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
     await repo.close();
   },
@@ -640,7 +643,9 @@ it.each(["denied", "code", "changed-account"])(
       auth.getUser.mockResolvedValueOnce({ data: { user: { id: other, is_anonymous: false } }, error: null });
     }
     if (result === "denied") await expect(repo.decide(false)).resolves.toEqual({ kind: "REDIRECT", url });
-    else await expect(repo.decide(false)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    else await expect(repo.decide(false)).rejects.toMatchObject({
+      code: result === "changed-account" ? "REQUEST_CHANGED" : "DECISION_UNKNOWN",
+    });
     expect(oauth.getAuthorizationDetails).toHaveBeenCalledTimes(1);
     expect(oauth.approveAuthorization).not.toHaveBeenCalled();
     expect(oauth.denyAuthorization).toHaveBeenCalledTimes(result === "changed-account" ? 0 : 1);
@@ -674,7 +679,7 @@ it.each([
   const auth = { ...q.auth, getSession: vi.fn(async () => ({ data: { session: { access_token: "synthetic-first-party" } }, error: null })) };
   const challengeId = "55555555-5555-4555-8555-555555555555";
   const policyHash = "a".repeat(64);
-  const challenge = { id: challengeId, accountId: id, state: "PENDING", policy: { policyId: "unit", policyVersion: "1", policyHash } };
+  const challenge = { id: challengeId, accountId: id, state: "PENDING", identityScopes: ["openid", "email", "offline_access"], policy: { policyId: "unit", policyVersion: "1", policyHash } };
   const request = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({}, { status: 403 }))
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
@@ -701,7 +706,7 @@ it.each([
   await expect(repo.verifyCode("unit@example.invalid", "12345678"))
     .rejects.toMatchObject({ code: "UNAVAILABLE" });
   await expect(repo.verifyCode("unit@example.invalid", "12345678"))
-    .resolves.toMatchObject({ kind: "CONSENT" });
+    .resolves.toMatchObject({ kind: "CONSENT", identityScopes: ["openid", "email", "offline_access"] });
   expect(q.auth.verifyOtp).toHaveBeenCalledOnce();
   if (state !== "PENDING") await expect(repo.decide(allow)).resolves.toEqual({ kind: "DECIDED", decision: state });
   else await expect(repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
@@ -720,4 +725,34 @@ it.each([
     expect(q.auth.verifyOtp).toHaveBeenCalledOnce();
   }
   await repo.close();
+});
+
+it.each([true, false])("does not retry an uncertain issuer decision (%s)", async (allow) => {
+  const q = fixture("READ_WRITE");
+  await q.repo.load();
+  const sent = allow ? q.oauth.approveAuthorization : q.oauth.denyAuthorization;
+  sent.mockRejectedValueOnce(new TypeError("Decision response lost"));
+  await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  const reads = q.oauth.getAuthorizationDetails.mock.calls.length;
+  await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  await expect(q.repo.decide(!allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  await expect(q.repo.load()).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  await expect(q.repo.switchAccount()).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  expect(q.oauth.getAuthorizationDetails).toHaveBeenCalledTimes(reads);
+  expect(sent).toHaveBeenCalledOnce();
+  expect(allow ? q.oauth.denyAuthorization : q.oauth.approveAuthorization).not.toHaveBeenCalled();
+});
+
+it("clears the shown Account before a different person signs in", async () => {
+  const q = fixture("READ_WRITE", [id, other]);
+  await q.repo.load();
+  await q.repo.switchAccount();
+  expect(q.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+  await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+  expect(q.oauth.approveAuthorization).not.toHaveBeenCalled();
+  q.auth.getUser.mockResolvedValue({ data: { user: { id: other, is_anonymous: false } }, error: null });
+  q.oauth.getAuthorizationDetails.mockResolvedValue({ data: { ...q.details, user: { id: other } }, error: null });
+  await expect(q.repo.load()).resolves.toMatchObject({ kind: "CONSENT", accountId: other });
+  await expect(q.repo.decide(true)).resolves.toMatchObject({ kind: "REDIRECT" });
+  expect(q.oauth.approveAuthorization).toHaveBeenCalledOnce();
 });

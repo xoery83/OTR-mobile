@@ -56,6 +56,9 @@ function fixture(showUnavailableProviders = false) {
   const repo = {
     browserProviders: [] as ("google" | "apple")[],
     identityLinkEnabled: false,
+    platform: undefined,
+    supportsDecisionRecovery: true,
+    switchAccount: vi.fn(async () => undefined),
     linkProvider: vi.fn(),
     signInProvider: vi.fn(),
     requestCode: vi.fn(async () => undefined),
@@ -137,11 +140,11 @@ it("requires an explicit decision then normal session cleanup before redirect", 
   expect(events).toEqual(["cleanup", "navigate"]);
 });
 it.each([
-  ["READ_WRITE", "oauthConsent.allowWrite", "oauthConsent.writeScope"],
-  ["BETA_READ_WRITE", "oauthConsent.allowBeta", "oauthConsent.betaScope"],
+  ["READ_WRITE", "oauthConsent.writeScope"],
+  ["BETA_READ_WRITE", "oauthConsent.betaScope"],
 ])(
   "shows %s scope and waits for its connection decision",
-  async (businessAccess, allowKey, scopeKey) => {
+  async (businessAccess, scopeKey) => {
     const q = fixture();
     q.fill("oauthConsent.email", "qa@example.invalid");
     q.press("oauthConsent.send");
@@ -159,16 +162,15 @@ it.each([
     q.fill("oauthConsent.code", "12345678");
     q.press("oauthConsent.verify");
     await vi.waitFor(() =>
-      expect(q.render().some((n) => n.props.label === allowKey)).toBe(true),
+      expect(q.render().some((n) => n.props.label === "oauthConsent.allow")).toBe(true),
     );
     expect(q.render().some((n) => n.props.children === scopeKey)).toBe(true);
-    expect(q.render().some((n) => n.props.label === "oauthConsent.allow")).toBe(false);
     expect(q.repo.decide).not.toHaveBeenCalled();
     q.repo.decide.mockResolvedValueOnce({
       kind: "REDIRECT",
       url: "https://claude.ai/api/mcp/auth_callback?code=unit",
     });
-    q.press(allowKey);
+    q.press("oauthConsent.allow");
     await vi.waitFor(() => expect(q.repo.decide).toHaveBeenCalledWith(true));
   },
 );
@@ -285,4 +287,42 @@ it("checks the same uncertain consent read-only instead of offering another deci
   expect(q.repo.verifyCode).toHaveBeenCalledTimes(1);
   expect(q.repo.signInProvider).not.toHaveBeenCalled();
   expect(q.navigate).not.toHaveBeenCalled();
+});
+
+it("can switch accounts before consent without making any decision", async () => {
+  const q = fixture();
+  q.fill("oauthConsent.email", "first@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
+  q.repo.verifyCode.mockResolvedValueOnce({ kind: "CONSENT", accountId: "unit", accountLabel: "first@example.invalid" });
+  q.fill("oauthConsent.code", "12345678");
+  q.press("oauthConsent.verify");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.switchAccount")).toBe(true));
+  q.press("oauthConsent.switchAccount");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.send")).toBe(true));
+  expect(q.repo.switchAccount).toHaveBeenCalledOnce();
+  expect(q.repo.decide).not.toHaveBeenCalled();
+  expect(q.navigate).not.toHaveBeenCalled();
+});
+
+it("preserves the exact validated callback when navigation fails and never repeats consent", async () => {
+  const q = fixture();
+  q.fill("oauthConsent.email", "qa@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
+  q.repo.verifyCode.mockResolvedValueOnce({ kind: "CONSENT", accountId: "unit", platform: "ChatGPT" });
+  q.fill("oauthConsent.code", "12345678");
+  q.press("oauthConsent.verify");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.allow")).toBe(true));
+  const url = "https://chatgpt.com/connector/oauth/unit?code=unit";
+  q.repo.decide.mockResolvedValueOnce({ kind: "REDIRECT", url });
+  q.navigate.mockImplementationOnce(() => { throw Error("unavailable"); });
+  q.press("oauthConsent.allow");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.children === "oauthConsent.CALLBACK_FAILED")).toBe(true));
+  expect(q.render().some((n) => n.props.children === "oauthConsent.approvedTitle")).toBe(false);
+  q.press("oauthConsent.returnPlatform");
+  await vi.waitFor(() => expect(q.navigate).toHaveBeenCalledTimes(2));
+  expect(q.navigate).toHaveBeenLastCalledWith(url);
+  expect(q.repo.decide).toHaveBeenCalledOnce();
+  expect(q.repo.close).toHaveBeenCalledOnce();
 });

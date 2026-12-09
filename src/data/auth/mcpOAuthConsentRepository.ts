@@ -17,6 +17,7 @@ import { isSupabaseDevPublicKey } from "./devSupabasePublicKey";
 
 import {
   mcpConsentPolicyPinSchema,
+  mcpOidcScope,
   mcpConsentDetailsSchema,
   isMcpOidcScopeSet,
   matchesConsentPolicy,
@@ -120,11 +121,29 @@ export const mcpBetaConsentConfigSchema = z
   );
 export type McpBetaConsentConfig = z.infer<typeof mcpBetaConsentConfigSchema>;
 
+// Presentation uses only registered callbacks that the repository already validates.
+export function mcpConsentPlatform(redirect: string | undefined) {
+  if (!redirect) return undefined;
+  const url = new URL(redirect);
+  if (url.username || url.password || url.hash) return undefined;
+  if (url.origin === "https://chatgpt.com" && (
+    /^\/connector\/oauth\/[^/]+$/.test(url.pathname) ||
+    url.pathname === "/connector_platform_oauth_redirect"
+  )) return "ChatGPT";
+  if (url.origin === "https://claude.ai" && url.pathname === "/api/mcp/auth_callback")
+    return "Claude";
+  return undefined;
+}
+export type McpConsentPlatform = NonNullable<ReturnType<typeof mcpConsentPlatform>>;
+
 export class McpConsentError extends Error {
   constructor(
     public readonly code:
       | "CLOSED"
       | "BUSY"
+      | "ACCOUNT_MISMATCH"
+      | "LOGIN_CANCELLED"
+      | "CALLBACK_FAILED"
       | "UNAVAILABLE"
       | "OTP_FAILED"
       | "RATE_LIMIT"
@@ -139,8 +158,11 @@ export type McpConsentView =
   | Readonly<{
       kind: "CONSENT";
       accountId: string;
+      accountLabel?: string;
       clientName?: string;
-      businessAccess?: "READ_WRITE" | "BETA_READ_WRITE" | "MANAGED_READ";
+      platform?: McpConsentPlatform;
+      identityScopes?: readonly string[];
+      businessAccess?: "READ_WRITE" | "BETA_READ_WRITE" | "MANAGED_READ" | "IDENTITY_ONLY";
       managedPolicy?: { policyId: string; policyVersion: string; policyHash: string };
       managedRename?: { beforeName: string; afterName: string };
       linkableProviders?: readonly McpBrowserProvider[];
@@ -183,6 +205,16 @@ export function createMcpOAuthConsentRepository(
   let presentedWriteAccount: string | undefined;
   let managedVerifiedEmail: string | undefined;
   let managedDecisionPending = false;
+  let issuerDecision: "SENT" | "SETTLED" | undefined;
+  function requireUnsentIssuerDecision() {
+    if (issuerDecision) throw new McpConsentError(
+      issuerDecision === "SENT" ? "DECISION_UNKNOWN" : "REQUEST_CHANGED",
+    );
+  }
+  const configuredCallbacks = beta?.managedDev?.redirectUri
+    ? [beta.managedDev.redirectUri] : legacy?.redirectUris ?? [];
+  const platforms = new Set(configuredCallbacks.map(mcpConsentPlatform));
+  const configuredPlatform = platforms.size === 1 ? [...platforms][0] : undefined;
   const write = beta !== null || legacy?.businessAccess === "READ_WRITE";
   const current = () => {
     if (closed || Date.now() >= config.expiresAt) throw new McpConsentError("CLOSED");
@@ -334,6 +366,16 @@ export function createMcpOAuthConsentRepository(
     if (matching) expectedRedirect = matching;
     return Object.freeze({ kind: "REDIRECT" as const, url: actual.href });
   }
+  function settleIssuerCallback(url: string, allow?: boolean) {
+    try {
+      const result = redirect(url, false, allow);
+      issuerDecision = "SETTLED";
+      return result;
+    } catch {
+      // The issuer can have recorded the decision even if its callback is unusable.
+      throw new McpConsentError("DECISION_UNKNOWN");
+    }
+  }
   function otpFailure(status?: number): never {
     throw new McpConsentError(
       status === 429
@@ -348,14 +390,12 @@ export function createMcpOAuthConsentRepository(
     current();
     const { data: identity, error: identityError } = await client.auth.getUser();
     current();
+    if (identityError || !identity.user || identity.user.is_anonymous !== false)
+      throw new McpConsentError("CLOSED");
     if (
-      identityError ||
-      !identity.user ||
-      identity.user.is_anonymous !== false ||
       (beta?.managedDev?.accountId != null && identity.user.id !== beta.managedDev.accountId) ||
       (legacy !== null && !legacy.accountIds.includes(identity.user.id))
-    )
-      throw new McpConsentError("CLOSED");
+    ) throw new McpConsentError("ACCOUNT_MISMATCH");
     const { data, error } =
       await client.auth.oauth.getAuthorizationDetails(authorizationId);
     current();
@@ -399,6 +439,9 @@ export function createMcpOAuthConsentRepository(
         kind: "CONSENT",
         accountId: d.user.id,
         clientName: d.client.name,
+        accountLabel: identity.user.email,
+        platform: mcpConsentPlatform(d.redirect_uri),
+        identityScopes: d.scope.split(" "),
         businessAccess: "BETA_READ_WRITE",
         ...(linkableProviders?.length ? { linkableProviders } : {}),
       });
@@ -428,8 +471,11 @@ export function createMcpOAuthConsentRepository(
       kind: "CONSENT",
       accountId: identity.user.id,
       clientName: z.string().min(1).max(200).parse(data.client.name),
+      accountLabel: identity.user.email,
+      platform: mcpConsentPlatform(data.redirect_uri),
+      identityScopes: data.scope.split(" "),
       ...(beta?.managedNativeOAuth
-        ? { businessAccess: "MANAGED_READ" as const }
+        ? { businessAccess: "IDENTITY_ONLY" as const }
         : write
           ? {
               businessAccess: beta
@@ -446,6 +492,9 @@ export function createMcpOAuthConsentRepository(
     const { data, error } = await client.auth.getSession();
     current();
     if (error || !data.session) throw new McpConsentError("CLOSED");
+    const boundAccount = beta?.managedDev?.accountId;
+    if (boundAccount && data.session.user && data.session.user.id !== boundAccount)
+      throw new McpConsentError("ACCOUNT_MISMATCH");
     const token = data.session.access_token;
     const boundary = createRequestBoundary(20000, lifetime.signal);
     try {
@@ -470,15 +519,15 @@ export function createMcpOAuthConsentRepository(
       }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new McpConsentError("UNAVAILABLE");
+        throw new McpConsentError(response.status === 404 || response.status === 410 ? "CLOSED" : "UNAVAILABLE");
       }
-      return { body: await readBoundedJson(response, 4096, boundary), accountId: data.session.user?.id };
+      return { body: await readBoundedJson(response, 4096, boundary), user: data.session.user };
     } finally {
       boundary.close();
     }
   }
   async function managedDetails(): Promise<McpConsentView> {
-    const { body, accountId } = await managedRequest({ action: "inspect" }).catch((error) => {
+    const { body, user } = await managedRequest({ action: "inspect" }).catch((error) => {
       if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
       throw error;
     });
@@ -497,6 +546,7 @@ export function createMcpOAuthConsentRepository(
           .optional(),
         managedWrite: z.literal(true).optional(),
         clientName: z.string().trim().min(1).max(200).optional(),
+        identityScopes: z.array(mcpOidcScope).max(3).optional(),
       })
       .safeParse(body);
     if (!parsed.success)
@@ -506,7 +556,7 @@ export function createMcpOAuthConsentRepository(
       !managedPin ||
       view.id !== authorizationId ||
       (beta?.managedDev?.accountId === null
-        ? view.accountId !== accountId
+        ? view.accountId !== user?.id
         : view.accountId !== beta?.managedDev?.accountId) ||
       view.policy.policyId !== managedPin.policy.id ||
       view.policy.policyVersion !== managedPin.policy.version ||
@@ -523,6 +573,9 @@ export function createMcpOAuthConsentRepository(
     return {
       kind: "CONSENT",
       accountId: view.accountId,
+      ...(user?.id === view.accountId && user.email ? { accountLabel: user.email } : {}),
+      platform: configuredPlatform,
+      identityScopes: view.identityScopes,
       ...(view.clientName ? { clientName: view.clientName } : {}),
       businessAccess: view.managedWrite ? "BETA_READ_WRITE" : "MANAGED_READ",
       managedPolicy: view.policy,
@@ -560,6 +613,21 @@ export function createMcpOAuthConsentRepository(
   return Object.freeze({
     browserProviders: Object.freeze(beta?.browserProviders ?? []),
     identityLinkEnabled: beta?.identityLinkEnabled === true,
+    platform: configuredPlatform,
+    supportsDecisionRecovery: Boolean(managedPin),
+    switchAccount() {
+      return run(async () => {
+        requireUnsentIssuerDecision();
+        if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
+        presentedConsent = undefined;
+        loadedConsent = undefined;
+        presentedWriteAccount = undefined;
+        managedVerifiedEmail = undefined;
+        const { error } = await client.auth.signOut({ scope: "local" });
+        if (error) throw new McpConsentError("UNAVAILABLE");
+        linkAttempts.clear();
+      });
+    },
     async linkProvider(
       provider: McpBrowserProvider,
       accountId: string,
@@ -656,6 +724,8 @@ export function createMcpOAuthConsentRepository(
       let attempt: AbortController | undefined;
       try {
         return await run(async () => {
+          requireUnsentIssuerDecision();
+          if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
           if (!beta?.browserProviders?.includes(provider) || !beta.consentPolicy)
             throw new McpConsentError("CLOSED");
           presentedConsent = undefined;
@@ -680,7 +750,11 @@ export function createMcpOAuthConsentRepository(
           const url = new URL(data.url);
           if (!isMcpProviderAuthorizeUrl(url, origin, [provider], callbackOrigin))
             throw new McpConsentError("REQUEST_CHANGED");
-          const code = await interaction.receive(url.href, providerAttempt.signal);
+          const code = await interaction.receive(url.href, providerAttempt.signal).catch((failure: unknown) => {
+            if (failure instanceof Error && failure.message === "PROVIDER_LOGIN_CANCELLED")
+              throw new McpConsentError("LOGIN_CANCELLED");
+            throw failure;
+          });
           current();
           if (!/^[A-Za-z0-9_-]{1,2048}$/.test(code))
             throw new McpConsentError("REQUEST_CHANGED");
@@ -698,6 +772,8 @@ export function createMcpOAuthConsentRepository(
     },
     requestCode(email: string) {
       return run(async () => {
+        requireUnsentIssuerDecision();
+        if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
         if (legacy && email.toLowerCase() !== legacy.qaEmail.toLowerCase())
           throw new McpConsentError("CLOSED");
         presentedWriteAccount = undefined;
@@ -712,6 +788,8 @@ export function createMcpOAuthConsentRepository(
     },
     verifyCode(email: string, code: string) {
       return run(async () => {
+        requireUnsentIssuerDecision();
+        if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
         presentedWriteAccount = undefined;
         presentedConsent = undefined;
         if (legacy && email.toLowerCase() !== legacy.qaEmail.toLowerCase())
@@ -728,10 +806,14 @@ export function createMcpOAuthConsentRepository(
       });
     },
     load() {
-      return run(presentedDetails);
+      return run(() => {
+        requireUnsentIssuerDecision();
+        return presentedDetails();
+      });
     },
     decide(allow: boolean) {
       return run(async () => {
+        requireUnsentIssuerDecision();
         const shownAccount = presentedWriteAccount;
         if (managedPin) {
           if (managedDecisionPending) return managedDetails();
@@ -783,6 +865,7 @@ export function createMcpOAuthConsentRepository(
           // Do not re-read details: SATISFIED GET can issue a code before a user's Deny.
           presentedConsent = undefined;
           presentedWriteAccount = undefined;
+          issuerDecision = "SENT";
           const response = await providerFetch(
             origin + `/auth/v1/oauth/authorizations/${authorizationId}/consent`,
             {
@@ -797,21 +880,17 @@ export function createMcpOAuthConsentRepository(
                 decision_id: shown.consent.decision_id,
               }),
             },
-          );
-          if (response.status === 409) throw new McpConsentError("REQUEST_CHANGED");
-          if (!response.ok) throw new McpConsentError("UNAVAILABLE");
+          ).catch(() => { throw new McpConsentError("DECISION_UNKNOWN"); });
+          if (response.status === 409) {
+            issuerDecision = "SETTLED";
+            throw new McpConsentError("REQUEST_CHANGED");
+          }
+          if (!response.ok) throw new McpConsentError("DECISION_UNKNOWN");
           const result = z
             .strictObject({ redirect_url: z.url() })
-            .parse(await response.json());
-          const target = new URL(result.redirect_url);
-          if (
-            allow
-              ? !target.searchParams.has("code") || target.searchParams.has("error")
-              : target.searchParams.get("error") !== "access_denied" ||
-                target.searchParams.has("code")
-          )
-            throw new McpConsentError("REQUEST_CHANGED");
-          return redirect(result.redirect_url);
+            .safeParse(await response.json().catch(() => null));
+          if (!result.success) throw new McpConsentError("DECISION_UNKNOWN");
+          return settleIssuerCallback(result.data.redirect_url, allow);
         }
         if (standardManagedClient) {
           if (!shownAccount || !expectedClient || !expectedRedirect)
@@ -832,13 +911,17 @@ export function createMcpOAuthConsentRepository(
           }
         }
         const options = { skipBrowserRedirect: true };
-        const { data, error } = allow
-          ? await client.auth.oauth.approveAuthorization(authorizationId, options)
-          : await client.auth.oauth.denyAuthorization(authorizationId, options);
+        issuerDecision = "SENT";
+        const sent = allow
+          ? client.auth.oauth.approveAuthorization(authorizationId, options)
+          : client.auth.oauth.denyAuthorization(authorizationId, options);
+        const { data, error } = await sent.catch(() => {
+          throw new McpConsentError("DECISION_UNKNOWN");
+        });
         current();
-        if (error || !data) throw new McpConsentError("UNAVAILABLE");
+        if (error || !data) throw new McpConsentError("DECISION_UNKNOWN");
         presentedWriteAccount = undefined;
-        return redirect(data.redirect_url, false, standardManagedClient ? allow : undefined);
+        return settleIssuerCallback(data.redirect_url, standardManagedClient ? allow : undefined);
       });
     },
     close,

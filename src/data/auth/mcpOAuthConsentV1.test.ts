@@ -400,10 +400,9 @@ it("does not retry a stale server decision or an uncertain transport response", 
     const q = fixture();
     await q.repo.load();
     q.request.mockResolvedValueOnce(failure);
-    await expect(q.repo.decide(true)).rejects.toMatchObject({
-      code: failure.status === 409 ? "REQUEST_CHANGED" : "UNAVAILABLE",
-    });
-    await expect(q.repo.decide(true)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    const code = failure.status === 409 ? "REQUEST_CHANGED" : "DECISION_UNKNOWN";
+    await expect(q.repo.decide(true)).rejects.toMatchObject({ code });
+    await expect(q.repo.decide(true)).rejects.toMatchObject({ code });
     expect(q.request).toHaveBeenCalledOnce();
     await q.repo.close();
   }
@@ -502,7 +501,9 @@ it("rejects a success code for Deny, an error for Approve, and an invalid reuse 
         redirect_url: callback + (allow ? "?error=access_denied" : "?code=unit"),
       }),
     );
-    await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "REQUEST_CHANGED" });
+    await expect(q.repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+    await expect(q.repo.decide(!allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+    expect(q.request).toHaveBeenCalledOnce();
     await q.repo.close();
   }
   const q = fixture();

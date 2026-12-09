@@ -300,7 +300,7 @@ it("configured Host uses the issuer client name on the standard registration con
   const inspect = await f.host(f.consentRequest("inspect"));
   expect(inspect?.status).toBe(200);
   const disclosure = await inspect?.json();
-  expect(disclosure).toMatchObject({ clientName: "Registered test client" });
+  expect(disclosure).toMatchObject({ clientName: "Registered test client", identityScopes: ["openid"] });
   expect(disclosure).not.toHaveProperty("clientId");
   expect(f.consent.inspectById).toHaveBeenCalledTimes(1);
   expect(f.consent.decideById).not.toHaveBeenCalled();

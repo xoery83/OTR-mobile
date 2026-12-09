@@ -314,3 +314,24 @@ can perform the first real Create and requires explicit new Owner approval cover
 that risk. GET-only approval and absent rows cannot authorize replay. No Source
 activation or deployment follows from this local candidate; scopes, TTL, ACL,
 Core authority, Receipt/CAS and no-automatic-retry semantics remain unchanged.
+
+## Trip.XO Web authorization and return
+
+The browser uses the existing Auth SDK for sign-in, then shows the verified
+Account and requested authorization. It displays ChatGPT or Claude when the
+registered callback identifies that platform. A request without trusted
+platform metadata uses a generic label until Auth can verify the requester.
+Issuer grant scopes are disclosed only after they are read from the exact
+client's active grant. In the managed issuer path, OAuth identity and
+Trip.XO business consent remain separate decisions under the current contract.
+
+Standard issuer approval and denial navigate to the callback already
+validated by Auth and the browser repository, after local sign-out. The
+browser never repeats a decision when the response is uncertain. User
+recovery for a managed consent uses the existing request's read-only result.
+An issuer decision with no validated callback directs the user to check the
+requesting app. A confirmed post-exchange permission decision carries no
+OAuth callback. The original chat remains the continuation point. A named
+platform home action is offered only when the authorized client has trusted
+platform provenance. Neither page can attest to plugin token exchange or
+tool availability.

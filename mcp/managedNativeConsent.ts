@@ -395,6 +395,7 @@ export function managedNativeAuthorization(options: {
           return reply(200, {
             ...disclosure,
             ...(name.success ? { clientName: name.data } : {}),
+            identityScopes: matchingGrants[0].scopes,
             ...(options.standingWrites ? { managedWrite: true } : {}),
             ...(options.rename?.live() ? { rename: options.rename.disclosure } : {}),
           });
