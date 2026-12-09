@@ -1,9 +1,6 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View, StyleSheet } from "react-native";
-import { useNavigation } from "expo-router";
-import { usePreventRemove } from "expo-router/react-navigation";
-import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import { TripMembersExitContext } from "@/features/day-feed/hostedTripMembers";
+import { SheetActionOverlay } from "@/components/SheetActionOverlay";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { readNativeSelfTripNameOperations, requireAdoptedUserId } from "@/data/auth/authRepository";
@@ -14,17 +11,14 @@ import { UiTextInput } from "@/ui/forms";
 import { t } from "@/ui/locale";
 import { visual } from "@/ui/visual";
 
-export function OwnTripNameSheet({ tripId, personId, isCurrent, canReturn, onClose, onConfirmed, onPeopleChanged }: {
+export function OwnTripNameSheet({ tripId, personId, isCurrent, onClose, onConfirmed, onPeopleChanged }: {
   tripId: string;
   personId: string;
   isCurrent(): boolean;
-  canReturn(): boolean;
   onClose(): void;
   onConfirmed(name: string | null): void;
   onPeopleChanged(): void;
 }) {
-  const navigation = useNavigation();
-  const exit = useContext(TripMembersExitContext);
   const generation = getAccountGeneration();
   const [entry, setEntry] = useState<{
     scope: Awaited<ReturnType<typeof captureAccountRequestContext>> & { personId: string };
@@ -58,10 +52,6 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, canReturn, onClo
   const name = trimmed || null;
 
   const close = useCallback(() => { if (!inFlight.current) onClose(); }, [onClose]);
-  useLayoutEffect(() => exit?.register(close), [exit, close]);
-  usePreventRemove(busy, ({ data: { action } }) => {
-    if (canReturn()) navigation.dispatch(action);
-  });
 
   async function saveOrCheck() {
     if (!ready || !isCurrent() || inFlight.current || generation !== getAccountGeneration()) return;
@@ -103,8 +93,8 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, canReturn, onClo
   }
 
   return (
-    <SheetRoutePanel title={t("people.selfTripName.title")} onBack={close}
-      leadingIcon="close" leadingDisabled={busy} preferNativeScroll protectContentTouches>
+    <SheetActionOverlay title={t("people.selfTripName.title")} onClose={close}
+      busy={busy} closeOnLeft editor fitContent>
       <View style={styles.editor}>
         {ready ? (
           <>
@@ -125,10 +115,10 @@ export function OwnTripNameSheet({ tripId, personId, isCurrent, canReturn, onClo
           <UiButton label={t("common.tryAgain")} variant="text" onPress={() => { setFailed(false); setAttempt(value => value + 1); }} />
         ) : <UiText>{t("common.loading")}</UiText>}
       </View>
-    </SheetRoutePanel>
+    </SheetActionOverlay>
   );
 }
 
 const styles = StyleSheet.create({
-  editor: { gap: visual.space.card, paddingHorizontal: visual.space.page, paddingBottom: visual.space.card },
+  editor: { gap: visual.space.card },
 });

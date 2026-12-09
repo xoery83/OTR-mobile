@@ -8,7 +8,6 @@ import { TripMembersExitContext, tripMembersInvocations } from "@/features/day-f
 import { TripMemberManagement } from "@/features/people/TripMemberManagement";
 import type { PersonActionSheetProps } from "@/features/people/PersonActionSheet";
 import { PersonAvatar, PersonStatus } from "@/features/people/PersonRow";
-import { OwnTripNameSheet } from "@/features/people/OwnTripNameSheet";
 import { useOutgoingPersonInvitations } from "@/features/people/useOutgoingPersonInvitations";
 import { t } from "@/ui/locale";
 import { useUiTheme } from "@/ui/theme";
@@ -51,15 +50,7 @@ export default function TripMemberActionsRoute() {
   const person = roster?.people.find((candidate) => candidate.personId === personId);
   const unlinked = person?.connection === "NOT_CONNECTED" && !!entry?.onInvitePerson;
   const linked = person?.connection === "CONNECTED" && roster?.canManageLinkedMembers;
-  const outgoing = useOutgoingPersonInvitations(owningStack() && !person?.isCurrentActor && entry?.onInvitePerson ? entry.tripId : undefined);
-  if (owningStack() && entry?.tripId && person?.isCurrentActor &&
-      person.connection === "CONNECTED" && !person.localState) {
-    return <OwnTripNameSheet key={JSON.stringify([invocation, person.personId])}
-      tripId={entry.tripId} personId={person.personId} isCurrent={current} onClose={close}
-      canReturn={() => approvedReturn.current}
-      onConfirmed={name => tripMembersInvocations.rememberOwnName(invocation, person.personId, name)}
-      onPeopleChanged={() => read()?.onPeopleChanged?.()} />;
-  }
+  const outgoing = useOutgoingPersonInvitations(owningStack() && entry?.onInvitePerson ? entry.tripId : undefined);
   if (!owningStack() || !entry?.tripId || !person || person.isCurrentActor || person.localState || (!unlinked && !linked))
     return <SheetRoutePanel title={t("people.title")} leadingIcon="close" onBack={owningStack() ? close : undefined}>{null}</SheetRoutePanel>;
 
