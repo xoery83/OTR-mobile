@@ -848,6 +848,35 @@ account recovery, the manual platform return and draft preservation.
 First-install authorization, automatic return to the originating chat,
 overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
 
+### Managed Consent timeout recovery
+
+[PR #436](https://github.com/xoery83/OTR-mobile/pull/436) and
+[Auth qualification](https://github.com/xoery83/OTR-mobile/actions/runs/48469948608)
+passed for the browser change. A Managed decision and its automatic
+read-only readback use one 20-second deadline. Once it elapses, the
+existing Check access decision action starts a new read for the original
+request. The browser never submits a second decision for that attempt.
+
+The same isolated Chrome fault injected a 15-second failed decision
+response followed by a stalled read. The previous asset showed the
+uncertain state at 35.137 seconds and the new one at 20.154 seconds.
+macOS WebKit on a tablet viewport ran the exact HTTPS-downloaded
+deployed asset. It displayed the recovery state at 20.004 seconds,
+recovered the original decision from the manual read, and intercepted
+the verified ChatGPT destination after local sign-out. Both engines
+observed one decision submission. Auth, business and platform requests
+were intercepted by synthetic fixtures, including the return
+destination. These are browser measurements under the specified fault.
+Physical iPad timeout recovery remains open.
+
+Sydney Shared DEV Writer `e0e947117fe9` replaced only the browser asset
+after merging `ec8a4939f2589fc2b91b492f6305d221870483eb`. Writer
+`5538dd0d02fa` is retained stopped. Public HTTPS independently matched
+browser SHA-256 `3f2819edc04aee0b81a07277a9a116436c98d64c7b41b338aadc59c9ecf3ab4f`.
+Health returned HTTP 200, anonymous Reader HTTP 401, and the existing
+connected consumer Account context read succeeded. The Writer also
+verified the existing Capture, Managed MCP and runtime configuration.
+
 ### Private App tool discovery reconciliation
 
 On 10 December 2026 NZDT, Plugin Creator read the current releases of the
