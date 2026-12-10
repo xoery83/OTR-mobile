@@ -429,6 +429,35 @@ plugin installed. The App showed Connection status unavailable.
 [Before opening AI Connections](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_before.jpg) ·
 [After returning from ChatGPT](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_after.jpg).
 
+**QA1036 Expense detail foreground timing and ChatGPT tool continuity.**
+A new desktop private Trip.XO chat returned a valid L1 title-only Preview
+for a synthetic NZD 2.40 draft Expense at revision 2. ChatGPT's generated
+Save title change button submitted a follow-up without a Trip.XO app tag.
+The next turn reported the execution tool was unavailable and showed no
+Apply approval. The independent original Ledger lookup returned UNKNOWN
+without a receipt, and the Expense remained at revision 2 with the old
+title. No request was resent. Explicitly reselecting Trip.XO in the same
+conversation restored a normal read with HTTP 200.
+
+A separate new desktop private ChatGPT conversation received one ordinary
+language request to change only the same synthetic Expense's note. It ran
+a real L1 Preview and the matching Apply in the same turn. Two ChatGPT
+platform approvals were displayed and granted once each. The independent
+Preview matched the original operation and digest. The owning Ledger
+operation and object reads confirmed a single APPLIED update to revision
+3 with the same ID. Comparing the two owning object reads showed changes
+only to the note, revision, modification time and audit events. The title
+and NZD 2.40 amount were unchanged.
+
+The physical iPad on signed Main QA1036 remained on the same Expense
+detail throughout the operation. Frame 47 still showed the old note at
+least 35.62 seconds after the independent APPLIED response had already
+returned. Since the commit preceded that receipt, the observed lower
+bound exceeds the 15-second foreground requirement for Expense Detail. The
+new note appeared after returning to Ledger and reopening the same
+Expense. Timing used one host monotonic clock and a conservative
+post-receipt observation, without isolated database or SQLite timings.
+
 **QA1034 physical iPad focus regression.** The Main build
 `e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
 identity and installed in place over QA1033. CoreDevice read back QA1034
