@@ -66,7 +66,8 @@ existing private ChatGPT installation completed both approval stages and
 successfully read the C04 itinerary. A separate normal Email OTP sign-in
 to that exact Account called the live Sydney Reader with a first-party
 bearer. The Reader returned HTTP 200 for the same Account with ChatGPT
-CONNECTED and Claude UNAVAILABLE. Wall time was 374 ms. Local logout of
+CONNECTED and Claude UNAVAILABLE. The verifier received HTTP response
+headers after 374 ms. Local logout of
 the first-party verifier session returned 204. The original iPad
 Account still displayed ChatGPT Unknown. The positive result verifies the
 owning service for the second Account; rendering that Account's status
