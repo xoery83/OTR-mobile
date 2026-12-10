@@ -1640,6 +1640,29 @@ capability example, with a null instant and no fabricated provenance.
 
 [Observed time-field rejection on iPad](acceptance/NATIVE_V4_IPAD_P6_AUTHORED_CLOCK_REJECTED.png).
 
+[PR #467](https://github.com/xoery83/OTR-mobile/pull/467) merged at Main
+`20eea8a8a709` after successful Auth qualification. Sydney Writer
+`bc7f254a3cc7` installed only the new managed MCP artifact
+`f47dbcc68abd7b7643348efdf4c2cf64d47ee9a4933fb125155e8b1ab7f6cd80`
+and retained Writer `5fed50bc993d` stopped. Public health and discovery
+were HTTP 200, and the anonymous Reader remained HTTP 401. The unchanged
+Consent JS matched its previous SHA-256. The exact source's local SDK
+returned an L1 digest for both clocks, venue, entry, session and notes
+without dispatching a write.
+
+A fresh physical iPad chat received the identical original user prompt
+at 09:24:04 UTC. The new Writer recorded the guide, Trip list, Trip detail
+and capability schema at 757, 507, 395 and 72 ms. The one platform approval
+was for PREVIEW only. The Writer handled `create_trip_item` at 09:26:45 UTC
+in 345 ms. The tool again returned `INVALID_TEMPORAL_TUPLE` for
+`schedule.start` and `schedule.end`. ChatGPT received no digest; no APPLY
+was sent. The schema request is observed, while the platform's exact
+chosen clock tuple has yet to be independently captured. The full P6 create
+and edit stay open. The earlier simple P6 create remains independently
+qualified for its narrower field set.
+
+[Observed failed live retest](acceptance/NATIVE_V4_IPAD_P6_AUTHORED_CLOCK_LIVE_RETEST.png).
+
 Use the [frozen field rules](beta-contract-v1.1/GUIDE.md#fieldsp1) and
 [existing capability matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md)
 as the checklist. Record actual outcomes under the existing Capability IDs,
