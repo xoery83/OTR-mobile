@@ -828,8 +828,8 @@ ChatGPT thinking time. End-to-end duration, exact platform call counts
 and per-layer timing were unavailable. No business write was requested.
 
 **Service timing for this recovery.** A bounded read of the Sydney
-Writer logs matched the two successful consent POSTs to the iPad review
-and success captures by time. At 16:48:58 NZDT the POST before the review
+Writer logs found two successful consent POSTs shortly before the iPad
+review and success captures. At 16:48:58 NZDT the POST before the review
 capture took 452 ms, and at 16:49:11 the POST before the approval success
 capture took 115 ms. The return-window Native Reader GET was HTTP 200
 in 194 ms. These are Backend handler times. The historical log does not
