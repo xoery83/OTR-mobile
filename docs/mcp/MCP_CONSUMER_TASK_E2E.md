@@ -913,10 +913,11 @@ This physical run began with an Unknown ChatGPT state.
 
 A separate component regression reproduces an earlier Connected snapshot
 surviving a quick disconnect and reconnect before the offline effect settles.
-The shared Native component now discards provider results at the offline
-transition. The test shows Unavailable offline, Checking connection
-on reconnect, and the next authoritative result only after the Reader
-resolves. This component result is separate from the QA1037 device run.
+The shared Native component now invalidates the pre-disconnect Reader
+result, including a response that arrives after the offline render.
+The tests show Unavailable offline, Checking connection on reconnect,
+and the next authoritative result only after the fresh Reader resolves.
+These component tests are separate from the QA1037 device run.
 
 ### Managed Consent timeout recovery
 

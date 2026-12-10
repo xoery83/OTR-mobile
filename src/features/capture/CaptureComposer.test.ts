@@ -956,7 +956,7 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
   expect(count).toBeGreaterThan(editor);
 });
 
-it("does not reuse connected status when reconnecting before the offline read settles", async () => {
+it.each([false, true])("requires fresh status on reconnect when the previous Reader is late: %s", async (late) => {
   const renderConnections = () => {
     state.cursor = 0;
     return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
@@ -964,13 +964,25 @@ it("does not reuse connected status when reconnecting before the offline read se
   state.readCommittedSession.mockResolvedValue({
     identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
   });
-  state.readConnectionStatus.mockResolvedValueOnce({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
+  const connected = { chatgpt: "CONNECTED", claude: "UNAVAILABLE" } as const;
+  let resolvePrevious!: (value: typeof connected) => void;
+  const previous = new Promise<typeof connected>((resolve) => { resolvePrevious = resolve; });
+  state.readConnectionStatus.mockReturnValueOnce(previous);
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
-  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED")));
+  await vi.waitFor(() => expect(state.readConnectionStatus).toHaveBeenCalledOnce());
+  if (!late) {
+    resolvePrevious(connected);
+    await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED")));
+  }
+
   state.online = false;
   expect(renderConnections()).toContain(t("capture.connections.status.UNAVAILABLE"));
+  if (late) {
+    resolvePrevious(connected);
+    await previous.catch(() => undefined);
+  }
   expect(state.readConnectionStatus).toHaveBeenCalledOnce();
 
   state.online = true;

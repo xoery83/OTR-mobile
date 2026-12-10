@@ -43,23 +43,26 @@ function AiConnectionOptions() {
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
   );
-  const [refreshIndex, setRefreshIndex] = useState(0);
-  const refresh = useCallback(() => setRefreshIndex((value) => value + 1), []);
+  const network = useNetworkState();
+  const online = network.isConnected !== false && network.isInternetReachable !== false;
+  const [readScope, setReadScope] = useState({ online, refreshIndex: 0 });
+  const networkChanged = readScope.online !== online;
+  const refreshIndex = readScope.refreshIndex + (networkChanged ? 1 : 0);
+  if (networkChanged) {
+    // A quick reconnect must reject the previous Reader result even if it resolves late.
+    setReadScope({ online, refreshIndex });
+  }
+  const refresh = useCallback(() => setReadScope((scope) => ({
+    ...scope, refreshIndex: scope.refreshIndex + 1,
+  })), []);
   const [snapshot, setSnapshot] = useState<{
     generation: number;
     refreshIndex: number;
-    online: boolean;
     account?: string;
     providers?: Awaited<ReturnType<typeof readMcpConnectionStatus>>;
   } | null>(null);
   const current = snapshot?.generation === generation ? snapshot : null;
-  const network = useNetworkState();
-  const online = network.isConnected !== false && network.isInternetReachable !== false;
-  if (!online && current?.online) {
-    // Drop the old proof before a quick reconnect can make the previous snapshot eligible again.
-    setSnapshot({ ...current, online: false, providers: undefined });
-  }
-  const refreshing = current?.refreshIndex !== refreshIndex || current?.online !== online;
+  const refreshing = current?.refreshIndex !== refreshIndex;
 
   useEffect(() => {
     let previous = AppState.currentState;
@@ -73,10 +76,17 @@ function AiConnectionOptions() {
   useEffect(() => {
     const controller = new AbortController();
     const update = (value: NonNullable<typeof snapshot>) => {
-      if (!controller.signal.aborted && generation === getAccountGeneration()) setSnapshot(value);
+      if (!controller.signal.aborted && generation === getAccountGeneration()) {
+        setSnapshot((previous) =>
+          previous && (previous.generation > generation ||
+            (previous.generation === generation && previous.refreshIndex > refreshIndex))
+            ? previous
+            : value,
+        );
+      }
     };
     void (async () => {
-      const scope = { generation, refreshIndex, online };
+      const scope = { generation, refreshIndex };
       try {
         const session = await readCommittedLocalSession();
         const identity = session?.identity;
