@@ -67,7 +67,7 @@ function fixture(showUnavailableProviders = false) {
     verifyCode: vi.fn(),
     load: vi.fn(),
     decide: vi.fn(),
-    close: vi.fn(async () => undefined),
+    close: vi.fn(async (): Promise<void> => undefined),
   };
   const navigate = vi.fn();
   function render() {
