@@ -578,8 +578,11 @@ export function managedNativeAuthorization(options: {
                   isError: true,
                   content: [{
                     type: "text",
-                    text: "OTR_CONSENT_REQUIRED. The requested tool did not run. Open this short-lived link and sign in with the same OTR account selected for the connection. Review the requested access. After approving, retry the original request.\n" +
-                      `[Continue OTR authorization](${url.href})`,
+                    text: "OTR_CONSENT_REQUIRED. The requested tool did not run. " +
+                      "Show the user this exact clickable text link in the chat, without turning it into a separate action.\n\n" +
+                      `[Continue Trip.XO authorization](${url.href})\n\n` +
+                      "The link expires shortly. Sign in with the Trip.XO account selected for this connection, " +
+                      "review the requested access, then retry the original request after approval.",
                   }],
                 } }
               : { error: {
