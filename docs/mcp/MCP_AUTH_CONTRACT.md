@@ -28,7 +28,7 @@ resource and current OTR Consent. An unbound provider remains Unavailable.
 Return only Account ID and the per-provider status. The response is private
 and uncached. Availability and connection state confer no tool permission.
 
-### Positive status reader candidate
+### Positive status reader
 
 For a configured client, validate the issuer's exact, unique active grant
 and its OIDC scopes. The existing Auth-managed consent store may prove
@@ -38,9 +38,26 @@ current policy, unexpired originally verified bearer window, approval at or
 after the current issuer grant, and no managed revocation. An ended issuer
 session cannot qualify. The function returns one boolean to the existing
 gateway from a read-only transaction. Missing, older or ambiguous evidence
-projects to Unknown. The function is a candidate pending owning schema,
-issuer behavior, deployment and physical-device qualification. It creates
-no tables, changes no sessions, and does not authorize any MCP tool.
+projects to Unknown. The function and the existing ChatGPT client binding
+are deployed to Sydney Shared DEV. It creates no tables, changes no
+sessions, and does not authorize any MCP tool. Positive Connected,
+actual consumer token refresh and revoke still require device acceptance.
+
+A scoped post-deploy read for one existing synthetic iPad Account found
+one active issuer grant and four issuer sessions matching the Reader's
+eligibility predicate. Of three Managed approvals for the exact policy,
+zero retained their originally verified bearer window or joined to
+current proof. No Managed revocation was recorded in that scope. The App's Unknown state is consistent with both
+missing fresh proof and ambiguous sessions.
+
+A backend Consent adapter test with synthetic session evidence verifies
+that a valid bearer in the same session can use the original unexpired
+business Consent after the original bearer expires. The first-party Reader does not see that new
+consumer bearer. Its evidence can become Unknown while business calls
+with a live refreshed token are still permitted within the Consent
+lifetime. A different OAuth session or an expired business Consent
+requires its own eligible decision. Verify these as separate outcomes
+during the fresh-user run.
 
 Private ChatGPT verification uses the Sydney-managed resource and its existing
 issuer. An archived connector that sends authorization and the MCP resource
