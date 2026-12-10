@@ -166,6 +166,10 @@ export function createManagedDevConfiguredHost(
       requireFirstPartyL3: !!standing,
       preserveCompletedWriteReceipt: true,
       evidence: rename?.evidence,
+      observeRpc: (observation) => console.info(JSON.stringify({
+        event: "mcp_managed_rpc",
+        ...observation,
+      })),
       acceptanceCaptureReady: standing ? undefined : (event) => rename?.captureReady(event) === true,
       riskAdmission: approvalConnection ? createMcpRiskAdmission(approvalConnection, true) : undefined,
       operationApprovalCapability: "otr.trip.delete",

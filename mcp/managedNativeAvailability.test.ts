@@ -165,7 +165,7 @@ async function fixture(
     new Uint8Array([4]),
     consent,
   );
-  const request = (method = "tools/list") =>
+  const request = (method = "tools/list", name = "get_otr_operating_guide") =>
     new Request(resource, {
       method: "POST",
       headers: {
@@ -174,7 +174,7 @@ async function fixture(
         Accept: "application/json, text/event-stream",
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method,
-        ...(method === "tools/call" ? { params: { name: "get_otr_operating_guide", arguments: {} } } : {}),
+        ...(method === "tools/call" ? { params: { name, arguments: {} } } : {}),
       }),
     });
   const consentRequest = (action = "decide") =>
@@ -260,6 +260,30 @@ it("formal configured host still discovers tools through valid issuer and privat
   expect(await response?.text()).toContain("get_trip");
   expect(f.consent.readBinding).toHaveBeenCalledTimes(1);
   expect(f.build).not.toHaveBeenCalled();
+});
+
+it("observes authenticated tool requests without recording unknown tool names or identities", async () => {
+  const f = await fixture();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    expect((await f.host(f.request()))?.status).toBe(200);
+    expect((await f.host(f.request("tools/call")))?.status).toBe(200);
+    await f.host(f.request("tools/call", "untrusted-tool-name"));
+    const invalid = await fixture({ badSignature: true });
+    expect((await invalid.host(invalid.request("tools/call")))?.status).toBe(401);
+    expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      { event: "mcp_managed_rpc", method: "tools/list", status: 200, durationMs: expect.any(Number) },
+      {
+        event: "mcp_managed_rpc",
+        method: "tools/call",
+        tool: "get_otr_operating_guide",
+        status: 200,
+        durationMs: expect.any(Number),
+      },
+    ]);
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it.each([

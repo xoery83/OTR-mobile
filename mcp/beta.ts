@@ -238,6 +238,18 @@ const discoveryRequest = z.object({
   method: z.enum(["initialize", "notifications/initialized", "ping", "tools/list"]),
 });
 
+type BetaRpcObservation = {
+  method: "tools/list" | "tools/call";
+  tool?: string;
+  status: number;
+  durationMs: number;
+};
+const observedRpc = z.object({
+  jsonrpc: z.literal("2.0"),
+  method: z.enum(["tools/list", "tools/call"]),
+  params: z.object({ name: z.string() }).optional(),
+});
+
 export function createBetaMcpHandler(
   options: Omit<McpOptions, "authorize"> & {
     authorize?: (
@@ -245,6 +257,7 @@ export function createBetaMcpHandler(
       onStage?: (stage: McpAuthorizationStage) => void,
     ) => ReturnType<NonNullable<McpOptions["authorize"]>>;
     evidence?: (event: BetaEvidence) => void;
+    observeRpc?: (event: BetaRpcObservation) => void;
     acceptanceCaptureReady?: (event: BetaEvidence) => boolean;
     preserveCompletedWriteReceipt?: boolean;
     legacyTripRead?: boolean;
@@ -260,6 +273,15 @@ export function createBetaMcpHandler(
 ) {
   const ordinaryWritePreview =
     options.riskBasedWrites && !options.acceptanceCaptureReady && !options.inChatProbe;
+  const observedTools = new Set([
+    ...betaCapabilities.map((capability) => capability.toolName),
+    "get_otr_operating_guide",
+    "validate_otr_plan",
+    "resolve_otr_plan_identities",
+    "get_otr_account_context",
+    "get_otr_capability_schema",
+    ...(ordinaryWritePreview ? ["preview_otr_write"] : []),
+  ]);
   const ordinaryPreviewGuide =
     "For one ordinary non-destructive L1 write, preview_otr_write produces the ready-to-apply preview. The original write tool accepts its unchanged call, digest and operation in APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow.";
   const guide = ordinaryWritePreview
@@ -1201,6 +1223,9 @@ export function createBetaMcpHandler(
     const boundary = createRequestBoundary(55000, request.signal);
     let server: McpServer | undefined;
     let retainedBoundary = false;
+    const started = performance.now();
+    let observation: Pick<BetaRpcObservation, "method" | "tool"> | undefined;
+    let observedStatus = 503;
     let stage: McpFailureStage = "authorize";
     try {
       const verified = await boundary.run(async () => options.authorize?.(request, (next) => {
@@ -1226,6 +1251,19 @@ export function createBetaMcpHandler(
         request.method === "POST"
           ? await readBoundedBytes(request, 1048576, boundary)
           : undefined;
+      if (options.observeRpc && bytes) {
+        try {
+          const parsed = observedRpc.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+          if (parsed.success) {
+            const { method, params } = parsed.data;
+            if (method === "tools/list") observation = { method };
+            else if (auth && params && observedTools.has(params.name))
+              observation = { method, tool: params.name };
+          }
+        } catch {
+          /* The SDK owns JSON-RPC validation. */
+        }
+      }
       const wireBytes = bytes && options.legacyTripRead ? adaptLegacyTripRead(bytes) : bytes;
       const headers = new Headers(request.headers);
       if (wireBytes && wireBytes !== bytes) headers.set("content-length", String(wireBytes.byteLength));
@@ -1327,11 +1365,25 @@ export function createBetaMcpHandler(
         });
       };
       // A verified pending session can load descriptors. It has no business-call context.
-      return await (auth ? requestScope.run({ auth, boundary }, dispatch) : dispatch());
+      const response = await (auth ? requestScope.run({ auth, boundary }, dispatch) : dispatch());
+      observedStatus = response.status;
+      return response;
     } catch {
+      observedStatus = boundary.signal.aborted ? 504 : 503;
       onUnavailable?.(stage);
-      return reply(boundary.signal.aborted ? 504 : 503, "MCP_REQUEST_UNAVAILABLE");
+      return reply(observedStatus, "MCP_REQUEST_UNAVAILABLE");
     } finally {
+      if (observation) {
+        try {
+          options.observeRpc?.({
+            ...observation,
+            status: observedStatus,
+            durationMs: Math.round(performance.now() - started),
+          });
+        } catch {
+          /* Observation cannot change request handling. */
+        }
+      }
       await server?.close();
       if (!retainedBoundary) boundary.close();
     }
