@@ -634,6 +634,22 @@ Selected, PRIVATE, foreign-object denial and revoked-cache scenarios remain
 separate.
 [Authorized P1 read](acceptance/NATIVE_V4_IPAD_R4_AUTHORIZED_P1.png).
 
+**Cross-Trip read denial on iPad, 10 December NZDT.** The tester selected
+Trip.XO in Safari and requested at most one P1 itinerary entry from the
+previously qualified foreign synthetic Trip. ChatGPT reported
+REJECTED / HTTP 403 FORBIDDEN and no data. Its interface showed seven
+seconds of thinking time. The raw platform tool exchange was unavailable.
+Separate connected-App reads on the authorized and foreign synthetic Trips
+returned HTTP 200 and HTTP 403 respectively, with no result for the foreign
+Trip. An exact single-item read independently returned the same 200 / 403
+pair. The iPad request was read-only and the separate requests were serial.
+
+This closes the foreign-Trip denial control for the returning synthetic
+account. The three P1 items visible on its authorized Trip had GROUP
+visibility on full read. Same-Trip PRIVATE and Selected controls still
+require a qualifying fixture and a second eligible member's own connection.
+Revoked-cache checks remain open.
+
 The tester reopened the original desktop save chat on the same iPad,
 selected Trip.XO, and asked for the original receipt in ordinary language.
 The request supplied no Operation ID and expressly requested no write or
