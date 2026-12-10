@@ -14,6 +14,7 @@ import { createLedgerReadTransport } from "@/data/sync/ledgerReadTransport";
 import { ApiClientError } from "@/data/api/client";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { refreshLedgerPersonalPayments } from "./ledgerPersonalPaymentCoordinator";
+import { recordQaLedgerTiming } from "./recordQaMetadataTiming";
 import { refreshPersonalSettlementReview } from "./personalSettlementReviewCoordinator";
 import type {
   ParticipationCommand,
@@ -278,12 +279,16 @@ async function pullLedgerChanges(
   try {
     while (!canDispatch || canDispatch()) {
       countRequest();
+      if (assertRequestCurrent) recordQaLedgerTiming(journeyId, "READ_START");
       const response: LedgerChangesResponse = await (assertRequestCurrent
         ? transport.pull(journeyId, nextCursor, context, assertRequestCurrent)
         : transport.pull(journeyId, nextCursor, context));
       await assertAccountRequestContext(context, requireActiveUserId);
+      const changes = response.changes.length;
+      if (assertRequestCurrent) recordQaLedgerTiming(journeyId, "READ_RESPONSE", { changes });
       await repository.applyChanges(journeyId, response, context, nextCursor);
-      changed ||= response.changes.length > 0;
+      if (assertRequestCurrent) recordQaLedgerTiming(journeyId, "CACHE_INSTALLED", { changes });
+      changed ||= changes > 0;
       nextCursor = response.cursor;
       if (!response.hasMore) break;
     }

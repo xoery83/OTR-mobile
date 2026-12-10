@@ -1,5 +1,6 @@
 import {
   isFocusedExpenseLedgerReadDenied,
+  recordQaLedgerTiming,
   subscribeLedgerOperationalSyncCompletion,
 } from "@/data/operations/ledgerActivity";
 import { categoryLabel } from "@/ui/domainLabels";
@@ -78,6 +79,11 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   const linkedTripId = expense?.id === id && !expense.deletedAt &&
     expense.status !== "DELETED" ? expense.journeyId : null;
   const linkedServerId = linkedTripId ? expense?.serverId : null;
+  const expenseServerRevision = expense?.serverRevision;
+  useEffect(() => {
+    if (linkedTripId && expenseServerRevision !== undefined)
+      recordQaLedgerTiming(linkedTripId, "DETAIL_STATE_COMMITTED", { revision: expenseServerRevision });
+  }, [linkedTripId, expenseServerRevision]);
   const [linkedItems, setLinkedItems] = useState<{
     tripId: string;
     serverId: string;
