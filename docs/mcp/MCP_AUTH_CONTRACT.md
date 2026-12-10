@@ -70,9 +70,13 @@ CONNECTED and Claude UNAVAILABLE. The verifier received HTTP response
 headers after 374 ms. Local logout of
 the first-party verifier session returned 204. The original iPad
 Account still displayed ChatGPT Unknown. The positive result verifies the
-owning service for the second Account; rendering that Account's status
-in Native and provider revocation remain open.
-[Live iPad itinerary and Reader scope](MCP_CONSUMER_TASK_E2E.md#sydney-live-item-discovery-alignment-and-ordinary-ipad-read).
+owning service for the second Account. A subsequent physical QA1040 iPad
+run used normal Add / Sign In Another Account to activate the same
+second Account. Both Settings and Import showed Connected, including
+after returning to Native from Safari. After reactivating the original
+Account, its status refreshed to Unknown. Provider revocation and
+first-install acceptance remain open.
+[Positive status in both Native entries](MCP_CONSUMER_TASK_E2E.md#physical-ipad-positive-connection-status-in-settings-and-import).
 
 A backend Consent adapter test with synthetic session evidence verifies
 that a valid bearer in the same session can use the original unexpired

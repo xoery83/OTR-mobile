@@ -1161,8 +1161,39 @@ HTTP 200 for that exact Account from the live Auth Reader. ChatGPT was
 CONNECTED and Claude was UNAVAILABLE. The verifier received HTTP response
 headers after 374 ms. Local logout of the verifier returned 204. This is a positive
 service check for the same second Trip.XO Account that read the itinerary
-in ChatGPT. Its positive Native UI result remains pending.
+in ChatGPT.
 [Auth Reader contract and evidence](MCP_AUTH_CONTRACT.md#positive-status-reader).
+
+### Physical iPad positive connection status in Settings and Import
+
+On 10 December 2026 NZDT, QA1040 on the same physical iPad used the
+existing Add / Sign In Another Account action and one normal Email OTP to
+activate the second synthetic C04 Owner. The same Trip's Native Today
+view displayed the two controls visible to that role, Group and
+SelectedOwner. Settings AI Connections completed its refresh and showed
+ChatGPT Connected and Claude Unavailable.
+[Connected in Settings](acceptance/NATIVE_V4_IPAD_SETTINGS_CHATGPT_CONNECTED.png).
+
+The original Import Composer was opened from that C04 Trip. The tester
+entered a new synthetic text draft without submitting it and used the
+Composer AI Connections link. It showed ChatGPT Connected. Connect
+ChatGPT opened the existing private Trip.XO plugin in Safari. Returning
+through the iPad's Trip.XO return control restored the Composer's
+AI Connections page and refreshed to Connected. Back preserved the draft
+and the same C04 Trip in the Composer. This control used text only.
+The separate earlier iPad attachment and PDF preservation evidence above
+applies to that prior account round trip.
+[Connected in Import after returning from Safari](acceptance/NATIVE_V4_IPAD_IMPORT_CHATGPT_CONNECTED.png) ·
+[Original synthetic text on return to Composer](acceptance/NATIVE_V4_IPAD_IMPORT_CHATGPT_DRAFT_RETURN.png).
+
+The tester cleared only this new test draft and, through the same normal
+Native sign-in flow, restored the original synthetic Account. Its Settings
+AI Connections refreshed to ChatGPT Unknown, with no Connected carryover.
+The existing private ChatGPT installation and both ChatGPT connections
+were retained. This qualifies positive Native status in both entries,
+refresh on app return, and separation of the two observed Account states.
+It does not qualify new-user installation, single-review authorization,
+provider revocation, or Claude connectivity.
 
 ### Physical iPad read-only finance after the timeout rollout
 
