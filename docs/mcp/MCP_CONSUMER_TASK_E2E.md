@@ -934,8 +934,54 @@ known item returned the two visible rows and 404 NOT_VISIBLE for the
 other three. The denials disclosed no item IDs. Local logout returned 204
 for that exact test login. The role check found that Member 1 lacks a
 linked login and Member 2 is the creating Account. The Backend permission
-boundary has paired live evidence. A second real ChatGPT role's discovery
-and read, the Member 1 login and stale-cache-after-revoke stay open.
+boundary has paired live evidence.
+
+**Physical iPad second Trip.XO Account on the existing private ChatGPT plugin.**
+On 10 December 2026 NZDT, QA1040 opened the existing private Trip.XO plugin
+from Settings AI Connections. The plugin's App settings still displayed
+OTR DEV QA (openid). Connect another account opened the Sydney issuer
+login for the synthetic C04 Trip Owner. One Email OTP and one Allow
+Connection returned automatically to ChatGPT's App settings. Both the
+original synthetic Primary and the separately labeled C04 Owner QA
+connection appeared together. The tester kept the original connection
+and the Native Account unchanged.
+
+A fresh chat from Try in Chat used ordinary language to request the
+Owner's visible QA itinerary controls. The answer displayed
+OTR_CONSENT_REQUIRED and a working Continue Trip.XO authorization link.
+The separate business page required another Email OTP for the C04 Owner
+and one Allow Connection. It showed successful authorization. Return to
+ChatGPT opened Home, and the tester manually reopened the conversation.
+
+The retry identified the correct active Trip but reported
+INVALID_OR_UNAVAILABLE_CALL for all six family requests. In the bounded
+07:07:16–07:07:45 UTC retry window the Sydney Writer recorded one guide
+call (525 ms), one Trip list (750 ms), one Trip detail (354 ms) and six
+list_trip_items requests (56–104 ms), each HTTP 200 at the MCP transport.
+The request log omits arguments and response bodies. HTTP 200 does not
+establish that the business call succeeded. ChatGPT displayed 18 seconds
+of thinking for this retry.
+
+For a tool-directed P1-only diagnostic in the same conversation, ChatGPT
+displayed exactly Group and SelectedOwner, both at revision 1, with
+nextCursor null. This matched the independent Owner collection; Private, Selected1 and
+Selected2 were absent. The Writer logged exactly one list_trip_items
+request in the bounded 07:08:35–07:09:09 UTC window (HTTP 200, 525 ms).
+A subsequent natural-language request to open the Private control by
+name used search_trip_items (HTTP 200, 1,314 ms). ChatGPT displayed zero
+matches and no restricted item metadata. ChatGPT displayed four and seven
+seconds of thinking for the focused read and the name search respectively.
+The name search did not exercise a direct item-ID refusal in ChatGPT;
+the first-party owning read above independently returned NOT_VISIBLE.
+No business write was requested or performed.
+[Observed P1 entries on iPad](acceptance/NATIVE_V4_IPAD_C04_OWNER_P1_VISIBILITY.png).
+
+On return the original Native Account refreshed and settled on Unknown
+for ChatGPT. This run qualifies the second Trip.XO role's live P1 list
+and PRIVATE search on an existing ChatGPT installation. Ordinary
+multi-family retrieval, a direct ChatGPT item refusal, the unlinked
+Member 1 login, post-revoke cache behavior, a positive Native status and
+a separate zero-install ChatGPT identity remain open.
 
 The tester reopened the original desktop save chat on the same iPad,
 selected Trip.XO, and asked for the original receipt in ordinary language.
