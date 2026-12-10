@@ -28,7 +28,7 @@ import {
 import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccountSwitchCoordinator";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { authenticateDevAccount } from "@/data/auth/devAccountAuthentication";
-import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn } from "@/features/auth/hostedSignIn";
+import { hostedSignInEnabled, readSignIn, releaseSignIn, stageSignIn, type ReturningTripAction } from "@/features/auth/hostedSignIn";
 import { AccountLoginMethods } from "@/features/auth/AccountLoginMethods";
 import { EmailOtpSignIn } from "@/features/auth/EmailOtpSignIn";
 import { GuestAdoptionPanel } from "@/features/auth/GuestAdoptionPanel";
@@ -47,9 +47,10 @@ import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdent
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
-export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSignIn }: {
+export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSignIn, returningTripAction }: {
   authBoundary?: boolean;
-  finishEmbeddedSignIn?: () => void;
+  finishEmbeddedSignIn?: (signedIn?: true) => void;
+  returningTripAction?: ReturningTripAction;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -292,7 +293,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
       // activateSession holds one account transition lease.
       generation: generation + 1,
       finish: () => {
-        if (finishEmbeddedSignIn) finishEmbeddedSignIn();
+        if (finishEmbeddedSignIn) finishEmbeddedSignIn(true);
         else if (returnsToInvitation) router.dismissTo(returnTo);
         else if (switchedAccount) resetAccountTripStack(rootNavigation);
         else if (router.canGoBack()) router.back();
@@ -307,6 +308,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
     const invocation = stageSignIn({
       historyContext,
+      returningTripAction,
       onBusyChange: setBusy,
       onCancel: finishEmbeddedSignIn,
       async authenticate(session, generation, signal) {
@@ -375,7 +377,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
           }}
           onFinished={() => {
             setActivatingAdoption(null);
-            if (finishEmbeddedSignIn) finishEmbeddedSignIn();
+            if (finishEmbeddedSignIn) finishEmbeddedSignIn(true);
             else if (returnsToInvitation) router.dismissTo(returnTo);
             else if (router.canGoBack()) router.back();
             else router.replace(returnTo);
@@ -386,6 +388,7 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
       {showLogin && !devSelector && !adoption && !hostedSignInEnabled ? (
         <EmailOtpSignIn
           historyContext={historyContext}
+          returningTripAction={returningTripAction}
           onBusyChange={setBusy}
           onCancel={() => { setShowLogin(false); finishEmbeddedSignIn?.(); }}
           onAuthenticated={async (session, generation) => {
@@ -430,7 +433,9 @@ export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSi
       <>
         {signInPanels}
         {signInErrors}
-        {error ? <UiButton variant="text" label={t("common.cancel")} onPress={finishEmbeddedSignIn} /> : null}
+        {error || adoptionCheckFailed ? (
+          <UiButton variant="text" label={t("common.cancel")} onPress={() => finishEmbeddedSignIn()} />
+        ) : null}
       </>
     );
   }

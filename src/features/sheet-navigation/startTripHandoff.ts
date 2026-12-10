@@ -1,7 +1,7 @@
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 
 let sequence = 0;
-let active: { id: string; generation: number; create(): void } | undefined;
+let active: { id: string; generation: number; originRouteKey?: string; create(): void } | undefined;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(listener => listener());
 subscribeAccountGeneration(() => { active = undefined; notify(); });
@@ -11,10 +11,10 @@ export function subscribeStartTrip(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export function stageStartTrip(create: () => void) {
+export function stageStartTrip(create: () => void, originRouteKey?: string) {
   if (active) return undefined;
   const id = String(++sequence);
-  active = { id, generation: getAccountGeneration(), create };
+  active = { id, generation: getAccountGeneration(), originRouteKey, create };
   notify();
   return id;
 }

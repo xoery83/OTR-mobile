@@ -4,8 +4,12 @@ import type { LocalSession } from "@/domain/auth/localSession";
 
 export const hostedSignInEnabled: boolean = true;
 
+export type ReturningTripAction = "IMPORT" | "CREATE";
+export type MyTripsSignInIntent = "SIGN_IN" | ReturningTripAction;
+
 type SignInResult = { generation: number; apply(): void };
 type SignInOwner = {
+  returningTripAction?: ReturningTripAction;
   historyContext?: SignInHistoryContext;
   authenticate(session: LocalSession, generation: number, signal: AbortSignal): Promise<SignInResult>;
   onBusyChange(busy: boolean): void;

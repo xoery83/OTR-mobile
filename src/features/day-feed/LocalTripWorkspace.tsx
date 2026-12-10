@@ -1,4 +1,4 @@
-import { AccountManagementScreen } from "@/components/AccountManagementScreen";
+import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
 import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
@@ -156,9 +156,11 @@ type Props = {
   hostedCreate?: {
     registerClose(guard: () => boolean | Promise<boolean>): () => void;
     isCurrent(): boolean;
+    onSignIn(): void;
   };
   onOpen(id: string): void;
   onCreate(): void;
+  onMyTripsSignIn?(intent: MyTripsSignInIntent): void;
   onOpenToday(id: string, context: TodayEntry): void;
   onKnownTrip(kind: "LOCAL" | "CACHED" | "NONE"): void;
   onBackToTrips(): void;
@@ -191,6 +193,7 @@ function LocalTripContent({
   hostedCreate,
   onOpen,
   onCreate,
+  onMyTripsSignIn,
   onOpenToday,
   onKnownTrip,
   onBackToTrips,
@@ -217,24 +220,16 @@ function LocalTripContent({
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
   const [signedOutGeneration, setSignedOutGeneration] = useState<number | null>(null);
-  const [welcomeSignIn, setWelcomeSignIn] = useState(false);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
-  const openedCreateSignIn = useRef(false);
-  const openCreateSignIn = useCallback(() => {
-    if (!navigation.isFocused() || generation !== getAccountGeneration() ||
-        (hostedCreate && !hostedCreate.isCurrent()))
+  const openCreateSignIn = () => {
+    if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
+    if (hostedCreate) {
+      if (hostedCreate.isCurrent()) hostedCreate.onSignIn();
       return;
-    if (hostedCreate) router.replace("/foundation");
-    else {
-      onBackToTrips();
-      router.push("/foundation");
     }
-    return true;
-  }, [generation, hostedCreate, navigation, onBackToTrips]);
-  useFocusEffect(useCallback(() => {
-    if (mode === "CREATE" && createAccess === "SIGN_IN" && !openedCreateSignIn.current)
-      openedCreateSignIn.current = openCreateSignIn() === true;
-  }, [createAccess, mode, openCreateSignIn]));
+    onBackToTrips();
+    onMyTripsSignIn?.("CREATE");
+  };
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
@@ -603,7 +598,7 @@ function LocalTripContent({
           ? `ACCOUNT:${principal.accountId}`
           : null;
       setGuest(isGuest);
-      setSignedOutGeneration(!session?.identity && !isGuest ? captured : null);
+      setSignedOutGeneration(principal?.kind === "SIGNED_OUT" ? captured : null);
       if (mode === "CREATE")
         setCreateAccess(principal?.kind === "SIGNED_OUT"
           ? "SIGN_IN"
@@ -1916,7 +1911,7 @@ function LocalTripContent({
     </>
   ) : createAccess === "SIGN_IN" ? (
     <>
-      <Text style={styles.status}>{t("tripCreate.signIn")}</Text>
+      <Text style={styles.status}>{t("tripCreate.returningCreate")}</Text>
       <UiButton label={t("navigation.signIn")} onPress={openCreateSignIn} />
     </>
   ) : mode === "CREATE" ? (
@@ -2341,8 +2336,8 @@ function LocalTripContent({
           {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
               emptyAccountKind={
-                guest || signedOutGeneration === generation
-                  ? "GUEST"
+                signedOutGeneration === generation ? "SIGNED_OUT"
+                  : guest ? "GUEST"
                   : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined
               }
               trips={trips}
@@ -2352,7 +2347,7 @@ function LocalTripContent({
               onOpen={onOpen}
               onOpenToday={(id) => void openToday(id)}
               onCreate={onCreate}
-              onSignIn={() => setWelcomeSignIn(true)}
+              onSignIn={onMyTripsSignIn}
             />
           ) : status === "LOADING" || accountListPresentation === "RESTORING" ? (
             <MyTripsListSkeleton />
@@ -2406,9 +2401,6 @@ function LocalTripContent({
           </Modal>
         </>
       )}
-      {welcomeSignIn && mode === "LIST" && !tripId ? (
-        <AccountManagementScreen finishEmbeddedSignIn={() => setWelcomeSignIn(false)} />
-      ) : null}
     </View>
   );
 }

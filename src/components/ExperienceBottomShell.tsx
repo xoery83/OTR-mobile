@@ -248,7 +248,7 @@ export function ExperienceBottomShell({
       if (generation === getAccountGeneration() && rootNavigation.getCurrentRoute()?.key === originalKey) {
         pendingManualCreate.current = { routeKey: originalKey, generation };
       }
-    });
+    }, originalKey);
     if (invocation) {
       hostedStartTrip.current = invocation;
       router.push({ pathname: "/import-plans/start-trip", params: { invocation } });

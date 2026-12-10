@@ -19,12 +19,6 @@ import { LocalTripWorkspace } from "./LocalTripWorkspace";
 import { router } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { readPersonalTripCoverSheet } from "./tripCoverSheet";
-vi.mock("@/components/AccountManagementScreen", () => ({
-  AccountManagementScreen: (props: { finishEmbeddedSignIn(): void }) => {
-    state.nodes.push({ label: "close-embedded-sign-in", onPress: props.finishEmbeddedSignIn });
-    return createElement("div", { "data-embedded-sign-in": true });
-  },
-}));
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: (panel: { title: string; action: unknown; children: ReactNode }) => {
     state.nodes.push({ hostedTripCreate: panel.action });
@@ -456,6 +450,7 @@ const props = {
   hostedCreate: undefined as Parameters<typeof LocalTripWorkspace>[0]["hostedCreate"],
   onOpen: vi.fn(),
   onCreate: vi.fn(),
+  onMyTripsSignIn: vi.fn(),
   onOpenToday: vi.fn(),
   onKnownTrip: vi.fn(),
   onTripMetadataSaved: vi.fn(),
@@ -557,6 +552,7 @@ beforeEach(() => {
   props.onKnownTrip.mockClear();
   props.onTripMetadataSaved.mockReset();
   props.onBackToTrips.mockClear();
+  props.onMyTripsSignIn.mockClear();
   advanceAccountGeneration();
 });
 
@@ -1331,7 +1327,7 @@ it("guards hosted Create, then locks an already saved draft if the Sheet stays o
   state.repo.mockResolvedValue(repo);
   const registerClose = vi.fn<(guard: () => boolean | Promise<boolean>) => () => void>(() => () => {});
   props.mode = "CREATE";
-  props.hostedCreate = { registerClose, isCurrent: () => true };
+  props.hostedCreate = { registerClose, isCurrent: () => true, onSignIn: vi.fn() };
   render();
   await flush();
   render();
@@ -2112,7 +2108,7 @@ it("opens a genuine Guest principal without a formal Session and skips Account d
 });
 
 it.each([true, false])(
-  "takes previously signed-out Create directly to Sign In without opening the form (hosted %s)",
+  "signed-out Create offers a working sign-in action without opening the form (hosted %s)",
   async (hosted) => {
     vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "SIGNED_OUT" });
     vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
@@ -2120,16 +2116,20 @@ it.each([true, false])(
     state.repo.mockResolvedValue(repo);
     props.mode = "CREATE";
     if (hosted)
-      props.hostedCreate = { registerClose: () => () => {}, isCurrent: () => true };
+      props.hostedCreate = { registerClose: () => () => {}, isCurrent: () => true, onSignIn: vi.fn() };
 
-    const open = vi.mocked(hosted ? router.replace : router.push);
-    open.mockClear();
+    vi.mocked(router.push).mockClear();
+    vi.mocked(router.replace).mockClear();
     expect(render()).not.toContain("createTripV2.name");
     await flush();
     state.forceEffects = true;
-    expect(render()).toContain("tripCreate.signIn");
+    expect(render()).toContain("tripCreate.returningCreate");
     expect(render()).not.toContain("createTripV2.name");
-    expect(open).toHaveBeenCalledExactlyOnceWith("/foundation");
+    button("navigation.signIn").onPress();
+    if (hosted) expect(props.hostedCreate?.onSignIn).toHaveBeenCalledOnce();
+    else expect(props.onMyTripsSignIn).toHaveBeenCalledExactlyOnceWith("CREATE");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
     expect(props.onBackToTrips).toHaveBeenCalledTimes(hosted ? 0 : 1);
     expect(button("createTripV2.create")).toBeUndefined();
     state.forceEffects = false;
@@ -2986,14 +2986,14 @@ it("keeps the welcome hero shared and sends each identity only to its authorized
   expect(guest).not.toContain("myTrips.planWithAi");
   const priorPushCount = vi.mocked(router.push).mock.calls.length;
   button("myTrips.guestSignIn").onPress();
-  const opening = render();
-  expect(opening).toContain("data-my-trips-hero");
-  expect(opening).toContain("data-embedded-sign-in");
+  expect(props.onMyTripsSignIn).toHaveBeenCalledExactlyOnceWith("SIGN_IN");
+  expect(render()).toContain("data-my-trips-hero");
   expect(router.push).toHaveBeenCalledTimes(priorPushCount);
-  button("close-embedded-sign-in").onPress();
-  const returned = render();
-  expect(returned).toContain("data-my-trips-hero");
-  expect(returned).not.toContain("data-embedded-sign-in");
+  state.nodes.find((node) => node.accessibilityLabel === "actionIsland.importPlans")!.onPress();
+  expect(router.push).toHaveBeenLastCalledWith({
+    pathname: "/import-plans",
+    params: { origin: "TRIPS", originGeneration: String(getAccountGeneration()) },
+  });
 });
 
 it("gives an already signed-out iPhone the visitor sign-in block", async () => {
@@ -3007,6 +3007,9 @@ it("gives an already signed-out iPhone the visitor sign-in block", async () => {
   expect(page).toContain("myTrips.createHint");
   expect(page).toContain("myTrips.guestSignIn");
   expect(page).not.toContain("myTrips.planWithAi");
+  state.nodes.find((node) => node.accessibilityLabel === "actionIsland.importPlans")!.onPress();
+  state.nodes.find((node) => node.accessibilityLabel === "actionIsland.createManually")!.onPress();
+  expect(props.onMyTripsSignIn.mock.calls).toEqual([["IMPORT"], ["CREATE"]]);
 });
 
 it("F02 cached Trips remain visible during unavailable/offline restore", async () => {
