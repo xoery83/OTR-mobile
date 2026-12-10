@@ -672,9 +672,10 @@ it.each([
   { state: "APPROVED", allow: true, lost: false },
   { state: "APPROVED", allow: true, lost: true, closed: true },
   { state: "DENIED", allow: false, lost: true },
+  { state: "APPROVED", allow: true, lost: false, slowCleanup: true },
   { state: "PENDING", allow: true, lost: false },
   { state: "PENDING", allow: true, lost: true },
-])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost, closed }) => {
+])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost, closed, slowCleanup }) => {
   const q = fixture();
   const auth = { ...q.auth, getSession: vi.fn(async () => ({ data: { session: { access_token: "synthetic-first-party" } }, error: null })) };
   const challengeId = "55555555-5555-4555-8555-555555555555";
@@ -686,6 +687,9 @@ it.each([
     .mockResolvedValueOnce(Response.json(challenge))
     .mockImplementationOnce(async () => {
       if (lost) throw new TypeError("Transport closed");
+      if (slowCleanup) return new Response(new ReadableStream({
+        cancel: () => new Promise<void>(() => {}),
+      }), { status: 403 });
       return Response.json({}, { status: 403 });
     })
     .mockResolvedValueOnce(Response.json({ ...challenge, state }));
