@@ -84,6 +84,28 @@ describe("auth repository", () => {
     expect(await restarted.readSignInHistory({ accountId: accountB.userId })).toBeNull();
     expect(await restarted.readSignInHistory("ordinary")).toMatchObject({ method: "email" });
   });
+  it("retains a verified provider from the committed session when logout has no saved history", async () => {
+    const storage = createMemoryStorage();
+    const writer = createAuthRepository(storage);
+    await writer.writeLocalSession({ ...session(), signInMethod: "google" });
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+    await writer.clearLocalSession({ rememberVerifiedMethod: true });
+
+    const restarted = createAuthRepository(storage);
+    expect(await restarted.readLocalSession()).toBeNull();
+    expect(await restarted.readSignInHistory("ordinary")).toEqual({ method: "google", email: undefined });
+  });
+
+  it("does not infer a provider from an untyped session or remember one during generic session clearing", async () => {
+    const writer = createAuthRepository(createMemoryStorage());
+    await writer.writeLocalSession(session());
+    await writer.clearLocalSession({ rememberVerifiedMethod: true });
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+    await writer.writeLocalSession({ ...session(), signInMethod: "apple" });
+    await writer.clearLocalSession();
+    expect(await writer.readSignInHistory("ordinary")).toBeNull();
+  });
+
   it("restores Apple's optional first-name suggestion within its own Account after repository recreation", async () => {
     const storage = createMemoryStorage();
     const appleIdentity = {

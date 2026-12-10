@@ -64,7 +64,7 @@ export function GoogleSignInPill({
         source={require("../../../assets/google-sign-in-mark.png")}
         style={styles.mark}
       />
-      <UiText style={styles.label} maxFontSizeMultiplier={1.2}>{label}</UiText>
+      <UiText style={styles.label} maxFontSizeMultiplier={visual.authSignIn.providerTitleScale}>{label}</UiText>
     </Pressable>
   );
 }
@@ -91,8 +91,7 @@ const styles = StyleSheet.create({
   },
   label: {
     ...visual.type.row,
-    // Match the neighboring Apple control, whose native label stays proportional to the button.
-    fontSize: 20,
+    fontSize: visual.authSignIn.providerTitleSize,
     flexShrink: 1,
     textAlign: "center",
     color: googleSignInPalette.text,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
-import { Keyboard, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { AccountSignInMethod, LocalSession } from "@/domain/auth/localSession";
 import { emailLoginOtpLength, emailLoginOtpResendMs, isCompleteEmailOtp } from "@/domain/auth/emailOtp";
 import type { SignInHistoryContext } from "@/data/auth/authSessionRepository";
@@ -24,9 +24,9 @@ import { AppIcon } from "@/components/AppIcon";
 import { EmailVerification } from "./EmailVerification";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 
-const { rowHeight: loginRowHeight, actionSize: sendTargetSize } = visual.authSignIn;
-
 import type { ReturningTripAction } from "./hostedSignIn";
+
+const { rowHeight: loginRowHeight, actionSize: sendTargetSize, providerTitleSize, providerTitleScale } = visual.authSignIn;
 
 export function EmailOtpSignIn({
   onAuthenticated,
@@ -50,6 +50,8 @@ export function EmailOtpSignIn({
   isCurrent?(): boolean;
 }) {
   useUiLocale();
+  const { fontScale } = useWindowDimensions();
+  const providerHeight = Math.max(loginRowHeight, Math.ceil(loginRowHeight * Math.min(fontScale, providerTitleScale)));
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const flow = useMemo(() => createDevProvisionalSignIn(), []);
@@ -325,10 +327,10 @@ export function EmailOtpSignIn({
             {returningHint}
             {!challenge ? errorMessage : null}
             <View>
-              <GoogleSignInPill minHeight={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
+              <GoogleSignInPill minHeight={providerHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
               {badge("google")}
             </View>
-            <AppleSignInButton pill height={loginRowHeight} disabled={unavailable} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
+            <AppleSignInButton pill height={providerHeight} disabled={unavailable} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
             <View style={styles.emailField}>
               <View style={styles.emailInputSlot}>
                 <UiTextInput
@@ -344,10 +346,10 @@ export function EmailOtpSignIn({
                   scrollEnabled={false}
                   lineBreakModeIOS="char"
                   variant="bare"
-                  maxFontSizeMultiplier={1.5}
+                  maxFontSizeMultiplier={providerTitleScale}
                   editable={!unavailable}
                   value={email}
-                  style={styles.emailInput}
+                  style={[styles.emailInput, { minHeight: providerHeight }]}
                   onChangeText={updateEmail}
                   onFocus={() => setEmailFocused(true)}
                   onBlur={() => setEmailFocused(false)}
@@ -429,9 +431,9 @@ const createStyles = (colors: UiColors) =>
     },
     emailInputSlot: { flex: 1, minWidth: 0 },
     emailInput: {
-      minHeight: loginRowHeight,
+      fontSize: providerTitleSize,
       paddingHorizontal: visual.space.page,
-      paddingVertical: visual.space.row,
+      paddingVertical: visual.space.heading,
       backgroundColor: colors.transparent,
     },
     inlineEmailField: { flexDirection: "row", alignItems: "center" },

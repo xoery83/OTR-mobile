@@ -41,6 +41,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { create: (v: unknown) => v },
   View: "View",
+  useWindowDimensions: () => ({ fontScale: 1.2 }),
 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (run: typeof state.focus) => { state.focus = run; },
@@ -298,4 +299,18 @@ it("forwards the add-account context and preserves typing during the history loo
   resolve({ method: "email" });
   await vi.waitFor(() => expect(render(hosted).some((node) => node.props.testID === "login-last-used-email")).toBe(true));
   expect(render(hosted).find((node) => node.props.accessibilityLabel === "account.email")!.props.value).toBe("new@example.test");
+});
+
+it.each(["IMPORT", "CREATE"] as const)("shows the remembered method in the %s sheet at equal provider height", async (returningTripAction) => {
+  state.readHistory.mockResolvedValue({ method: "google" });
+  const hosted = { ...props, hosted: true, returningTripAction };
+  render(hosted);
+  state.focus?.();
+  await vi.waitFor(() => expect(render(hosted).some(node => node.props.testID === "login-last-used-google")).toBe(true));
+  const tree = render(hosted);
+  const google = tree.find(node => node.type === "GooglePill")!;
+  const apple = tree.find(node => node.type === "AppleButton")!;
+  expect(google.props.minHeight).toBe(apple.props.height);
+  expect(apple.props.height).toBe(63);
+  expect(tree.find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe("");
 });

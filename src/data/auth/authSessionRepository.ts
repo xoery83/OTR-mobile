@@ -241,7 +241,7 @@ export function createAuthRepository(
       await storage.setItem(legacySessionStorageKey, JSON.stringify(session));
     },
 
-    async clearLocalSession() {
+    async clearLocalSession(options?: { rememberVerifiedMethod: true }) {
       const index = await readIndex();
       if (index.activeUserId || (await storage.getItem(legacySessionStorageKey)))
         await launch.markPreviouslySignedIn();
@@ -249,9 +249,19 @@ export function createAuthRepository(
         await storage.deleteItem(legacySessionStorageKey);
         return;
       }
+      const history = signInHistory(index);
+      // An older or interrupted preference write may have left the committed session
+      // as the only evidence of the login method. Preserve only that method on explicit logout.
+      const fallback = options?.rememberVerifiedMethod && history.length === 0
+        ? signInHistorySchema.safeParse({
+            accountId: index.activeUserId,
+            method: await readAccountSession(index.activeUserId).then(session => session?.signInMethod, () => undefined),
+          })
+        : undefined;
       await storage.deleteItem(accountSessionStorageKey(index.activeUserId));
       await writeIndex({
         ...index,
+        ...(fallback?.success ? { signInHistory: [fallback.data] } : {}),
         activeUserId: null,
         accounts: index.accounts.filter(
           (account) => account.userId !== index.activeUserId,
