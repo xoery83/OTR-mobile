@@ -863,6 +863,39 @@ account recovery, the manual platform return and draft preservation.
 First-install authorization, automatic return to the originating chat,
 overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
 
+### Physical iPad read-only finance after the timeout rollout
+
+On QA1037 on 10 December 2026 NZDT, Import → AI Connections → Connect
+ChatGPT opened the existing private Trip.XO plugin in Safari. The tester
+started a new conversation and used one natural-language question about
+expenses, the ledger balance and settlements in an authorized synthetic
+Trip. ChatGPT reported HTTP 200 for Trip list, Trip detail, expense list,
+settlement preview and settlement list. There was no clarification,
+repeated consent or write prompt.
+
+ChatGPT showed two expense records totaling NZD 2.41, a zero net balance
+and no transfers. Separate owning reads confirmed both expense amounts,
+240 and 1 NZD minor units, and both were DRAFT and excluded from settlement.
+The independent settlement preview returned PREVIEW_READY with no
+eligible inputs, two DRAFT exclusions, zero balance, and no transfers.
+The settlement list contained no items. A separate owning Ledger history
+read returned five events for the first expense. The ChatGPT response
+did not report a Ledger history call. No business write was requested.
+
+ChatGPT displayed 27 seconds of thinking time. The first screenshot of the
+complete result was 53 seconds after sending the question. The bounded
+Writer log showed MCP POST handler times of 47–782 ms in that initial
+response interval, but did not expose client correlation or JSON-RPC
+method. The platform tool count, exact user wait, model token usage and
+database-only duration were unavailable.
+
+Returning from Safari reopened Import AI Connections for the same
+Account. The page displayed Unknown for ChatGPT and Unavailable for
+Claude. One nearby Reader GET returned HTTP 200 in 212 ms. Back restored
+the original text and PDF. This is a post-rollout returning-account read
+and draft control. A true iPad consent timeout, positive Native Connected
+and zero-install acceptance are still open.
+
 ### Managed Consent timeout recovery
 
 [PR #436](https://github.com/xoery83/OTR-mobile/pull/436) and
