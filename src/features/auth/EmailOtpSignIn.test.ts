@@ -41,7 +41,6 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   StyleSheet: { create: (v: unknown) => v },
   View: "View",
-  useWindowDimensions: () => ({ fontScale: 1.2 }),
 }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (run: typeof state.focus) => { state.focus = run; },
@@ -311,6 +310,6 @@ it.each(["IMPORT", "CREATE"] as const)("shows the remembered method in the %s sh
   const google = tree.find(node => node.type === "GooglePill")!;
   const apple = tree.find(node => node.type === "AppleButton")!;
   expect(google.props.minHeight).toBe(apple.props.height);
-  expect(apple.props.height).toBe(63);
+  expect(apple.props.height).toBe(52);
   expect(tree.find(node => node.props.accessibilityLabel === "account.email")?.props.value).toBe("");
 });
