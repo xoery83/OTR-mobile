@@ -96,23 +96,24 @@ owning safety checks. Surface any remaining platform-enforced prompts as an
 acceptance gap. A permissive app or account override is a separate control case
 and cannot qualify the normal-user Beta experience.
 
-## Reuse and navigation
+## Native AI Connections sheet — Owner direction, 11 December 2026 NZDT
 
-Current inspected code: app/settings.tsx; app/account.tsx; root Stack registrations
-in app/_layout.tsx; CaptureComposer.tsx → CaptureConnections.tsx page=ai. The latter
-is a disabled discovery panel, not an existing OAuth connection or status port.
-No Connected Apps screen or reusable external-browser wrapper was found in these
-callers; existing feature links use React Native Linking.openURL.
+Settings and the AI toolbar shortcuts in Start a Trip, Add to This Trip, and
+Import share one provider list in the standard sheet container. On My Trips the
+toolbar shortcut requires a signed-in Account with at least one visible Trip.
+Import restores its current editor, target and attachments when returning. Its
+Camera, Photos and Files actions appear as a three-tile row when the attachment
+tray is empty. Its previous email and AI links are hidden from the body.
 
-Add one root Connected AI destination from existing Settings. Provider sections
-can expand inline on this one screen; no second Settings system or new bottom tab.
-The Capture AI entry reuses that same ConnectedAiContent inside its existing
-page=ai Modal, with Back to the original composer and draft retained. Native
-inspected CaptureContent.hide(): without draftStaging it calls staging.cancel(),
-so do not hide/close/push merely to reach the new root route. Settings uses the
-new root Native Stack page; this is one content implementation in two existing
-navigation contexts, not another Settings system. Preserve the Email sibling,
-Source lifecycle and unrelated Capture/Account behavior.
+The list orders ChatGPT, Claude, Gemini and Muse. A row opens one chosen
+platform path. It shows a connected tag only for live or saved authoritative
+Account evidence (the latter keeps its last-checked accessibility status).
+ChatGPT uses the exact build-scoped private plugin page for install, Connect and
+Try in chat. ChatGPT owns the authenticated plugin selection and consent.
+Claude uses its Connector setup when connection evidence is absent and the
+existing chat handoff with the preset `@Trip.XO` draft for a verified connection.
+A draft string is not an activated connector. Gemini and Muse remain unavailable
+until their Trip.XO connector and launch path are verified.
 
 ## Small provider configuration
 

@@ -1,9 +1,10 @@
+import { ManualItineraryExitContext } from "@/features/day-feed/hostedManualItinerary";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { SheetHeader } from "@/components/SheetHeader";
 import { AppIcon } from "@/components/AppIcon";
 import { OverlayDismissAction } from "@/components/OverlayDismissAction";
 import { TripChoiceRow } from "@/components/TripChoiceRow";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActionSheetIOS,
   Alert,
@@ -123,6 +124,11 @@ export function CaptureComposer({
   const [page, setPage] = useState<"composer" | "email" | "ai" | "context" | "preview">(
     "composer",
   );
+  const sheetExit = useContext(ManualItineraryExitContext);
+  useEffect(() => {
+    if (hosted && visible && page === "ai")
+      return sheetExit?.registerChildClose?.(() => setPage("composer"));
+  }, [hosted, visible, page, sheetExit]);
   const languageMenu = useRef<{ sessionId: string; presented: boolean } | null>(null);
   const listening = voice.state.status === "listening";
   const activeLanguage = listening ? voice.state.language : undefined;
@@ -666,89 +672,26 @@ export function CaptureComposer({
               })}
             </ScrollView>
           ) : null}
-          <View style={styles.instructions}>
-            {!snapshot.items.length ? (
-              <>
-                <View style={styles.instructionRow}>
-                  <View
-                    accessible={false}
-                    importantForAccessibility="no"
-                    style={styles.bullet}
+          {!snapshot.items.length ? (
+            <View style={styles.sourceActions}>
+              {[
+                { icon: "camera" as const, label: t("capture.composer.camera"), press: onCamera },
+                { icon: "photo" as const, label: t("capture.composer.photos"), press: onPhotos },
+                { icon: "doc.badge.arrow.up" as const, label: t("capture.composer.files"), press: onFiles },
+              ].map(({ icon, label, press }) => (
+                <View key={icon} style={styles.sourceTile}>
+                  <UiButton
+                    size="large"
+                    variant="secondary"
+                    label={label}
+                    icon={<AppIcon name={icon} size={20} color={locked || !press ? colors.disabled : colors.accent} />}
+                    disabled={locked || !press}
+                    onPress={() => press?.()}
                   />
-                  <UiText style={styles.instruction}>
-                    {t("capture.composer.sourcesInstruction", {
-                      camera: "\uE000",
-                      photos: "\uE001",
-                      files: "\uE002",
-                    })
-                      .split(/([\uE000-\uE002])/)
-                      .map((part, index) => {
-                        const action =
-                          part === "\uE000"
-                            ? {
-                                label: t("capture.composer.camera"),
-                                press: onCamera,
-                              }
-                            : part === "\uE001"
-                              ? {
-                                  label: t("capture.composer.photos"),
-                                  press: onPhotos,
-                                }
-                              : part === "\uE002"
-                                ? {
-                                    label: t("capture.composer.files"),
-                                    press: onFiles,
-                                  }
-                                : null;
-                        return action ? (
-                          <UiText
-                            key={index}
-                            accessibilityRole="link"
-                            style={styles.link}
-                            onPress={locked ? undefined : action.press}
-                            accessibilityState={{
-                              disabled: locked || !action.press,
-                            }}
-                          >
-                            {action.label}
-                          </UiText>
-                        ) : (
-                          part
-                        );
-                      })}
-                  </UiText>
                 </View>
-                <View style={styles.instructionRow}>
-                  <View
-                    accessible={false}
-                    importantForAccessibility="no"
-                    style={styles.bullet}
-                  />
-                  <UiText
-                    style={[styles.instruction, styles.link]}
-                    accessibilityRole="link"
-                    onPress={voice.busy ? undefined : () => setPage("email")}
-                  >
-                    {t("capture.composer.emailInstruction")}
-                  </UiText>
-                </View>
-              </>
-            ) : null}
-            <View style={styles.instructionRow}>
-              <View
-                accessible={false}
-                importantForAccessibility="no"
-                style={styles.bullet}
-              />
-              <UiText
-                style={[styles.instruction, styles.link]}
-                accessibilityRole="link"
-                onPress={voice.busy ? undefined : () => setPage("ai")}
-              >
-                {t("capture.composer.aiInstruction")}
-              </UiText>
+              ))}
             </View>
-          </View>
+          ) : null}
           {snapshot.selecting ? (
             <UiText accessibilityLiveRegion="polite" style={styles.secondary}>
               {t("capture.selecting")}
@@ -860,6 +803,17 @@ export function CaptureComposer({
     )}
     </>
   );
+  const aiAction = page === "composer" && content == null && !onSignInForConnections ? {
+    icon: "sparkles" as const,
+    label: t("capture.composer.aiTitle"),
+    disabled: locked || previewBusy,
+    onPress: () => {
+      if (locked || previewBusy) return;
+      Keyboard.dismiss();
+      setMenu(false);
+      setPage("ai");
+    },
+  } : undefined;
   if (hosted) {
     if (!visible) return null;
     const nested = page !== "composer" || Boolean(onBack ?? onParentBack);
@@ -874,11 +828,11 @@ export function CaptureComposer({
         ownsScroll={content != null}
         compact={compactProgress}
         bodyStyle={fixedHeight ? styles.historyBody : undefined}
-        action={progressAction && {
+        action={progressAction ? {
           ...progressAction,
           // ui-foundation-exception: string -- native SF Symbol identifier for Refresh
           icon: "arrow.clockwise",
-        }}
+        } : aiAction}
         keyboardInsets={keyboardInsets}
         // The first input adds the count footer. Keep the same scroll mode while it appears.
         preferNativeScroll={isEditorPage}
@@ -914,14 +868,15 @@ export function CaptureComposer({
           ]}
         >
           <SheetHeader
-            category={onBack || progressAction ? "form" : "composer"}
-            leftLabel={onBack ? t("common.back") : progressAction ? t("common.close") : undefined}
+            category={onBack || progressAction || aiAction ? "form" : "composer"}
+            leftLabel={onBack ? t("common.back") : progressAction || aiAction ? t("common.close") : undefined}
             safeTop={false}
             title={header}
             wrapActions={content != null && contextLabel === ""}
             onLeft={close}
-            rightLabel={progressAction?.label}
-            onRight={progressAction?.onPress}
+            rightLabel={progressAction?.label ?? aiAction?.label}
+            onRight={progressAction?.onPress ?? aiAction?.onPress}
+            rightDisabled={!progressAction && aiAction?.disabled}
           />
           {body}
         </View>
@@ -978,17 +933,8 @@ const createStyles = (c: UiColors) =>
     contentViewport: { flexShrink: 1, minHeight: 44 },
     historyBody: { backgroundColor: c.background },
     fillViewport: { flexGrow: 1 },
-    instructions: { paddingVertical: 4 },
-    instructionRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-    bullet: {
-      width: 3,
-      height: 3,
-      borderRadius: 2,
-      marginTop: 11,
-      backgroundColor: c.textSecondary,
-    },
-    instruction: { ...visual.type.meta, color: c.textSecondary, lineHeight: 24, flex: 1 },
-    link: { color: c.accent, textDecorationLine: "underline" },
+    sourceActions: { flexDirection: "row", gap: visual.space.heading, paddingVertical: visual.space.heading },
+    sourceTile: { flex: 1, minWidth: 0 },
     tray: {
       gap: visual.space.card,
       paddingVertical: 8,

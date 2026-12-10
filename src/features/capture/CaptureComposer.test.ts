@@ -270,8 +270,7 @@ beforeEach(() => {
 });
 const button = (key: Parameters<typeof t>[0]) =>
   state.buttons.find((b) => b.label === t(key));
-const link = (key: Parameters<typeof t>[0]) =>
-  state.nodes.find((n) => n.children === t(key) && n.onPress);
+const provider = (name: string) => state.buttons.find((row) => row.label === name);
 it("empty composer offers real intake sources and a persistent disabled send in both locales and themes", () => {
   for (const locale of ["en", "zh-Hans"] as const)
     for (const scheme of ["light", "dark"] as const) {
@@ -281,9 +280,9 @@ it("empty composer offers real intake sources and a persistent disabled send in 
       expect(state.nodes.some((n) => n.horizontal)).toBe(false);
       expect(html).toContain(t("capture.composer.unassigned"));
       expect(button("capture.composer.submit").disabled).toBe(true);
-      link("capture.composer.camera").onPress();
-      link("capture.composer.photos").onPress();
-      link("capture.composer.files").onPress();
+      button("capture.composer.camera").onPress();
+      button("capture.composer.photos").onPress();
+      button("capture.composer.files").onPress();
       expect(props.onCamera).toHaveBeenCalledOnce();
       expect(props.onPhotos).toHaveBeenCalledOnce();
       expect(props.onFiles).toHaveBeenCalledOnce();
@@ -385,86 +384,32 @@ it("all attachments remain in one horizontal tray and removal only targets the s
   expect(props.onClear).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
-it("opens either AI app from the same modal and preserves the draft when returning", async () => {
-  for (const page of ["email", "ai"] as const) {
-    state.hooks = [];
-    const snapshot = { ...empty, editorText: "Keep this note" };
-    const { props } = render(snapshot, 1);
-    link(
-      page === "email"
-        ? "capture.composer.emailInstruction"
-        : "capture.composer.aiInstruction",
-    ).onPress();
-    const child = render(snapshot, 1);
-    if (page === "email") {
-      expect(child.html).toContain(t("capture.composer.emailUnavailable"));
-    } else {
-      expect(child.html).toContain(t("capture.connections.status.UNAVAILABLE"));
-      expect(child.html).not.toContain(t("capture.connections.status.REFRESHING"));
-      expect(button("capture.connections.connectChatGpt")).toBeUndefined();
-      const manageChatGpt = button("capture.connections.openChatGPT");
-      const manageClaude = button("capture.connections.openClaude");
-      manageChatGpt.onPress();
-      manageClaude.onPress();
-      await vi.waitFor(() => expect(state.openURL.mock.calls).toEqual([
-        ["https://chatgpt.com/plugins"], ["https://claude.ai/customize/connectors"],
-      ]));
-      expect(state.copyPrompt).not.toHaveBeenCalled();
-      state.openURL.mockClear();
-      const buttons = [
-        button("capture.connections.startChatGPT"),
-        button("capture.connections.startClaude"),
-      ];
-      const prompt = t("capture.connections.chatGptReadPrompt");
-      expect(prompt).toContain("Trip.XO");
-      expect(child.html).not.toContain(prompt);
-      state.openDraft.mockResolvedValueOnce(true);
-      buttons[0].onPress();
-      await vi.waitFor(() => expect(state.openDraft).toHaveBeenCalledExactlyOnceWith(prompt));
-      expect(state.openURL).not.toHaveBeenCalled();
-      expect(state.copyPrompt).not.toHaveBeenCalled();
-
-      buttons[0].onPress();
-      await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith("https://chatgpt.com/"));
-      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
-
-      const claudeDraft = `claude://claude.ai/new?q=${encodeURIComponent(prompt)}`;
-      buttons[1].onPress();
-      await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledWith(claudeDraft));
-      expect(state.openClaudeDraft).not.toHaveBeenCalled();
-      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
-
-      state.openURL.mockRejectedValueOnce(new Error("Claude scheme is unavailable"));
-      state.openClaudeDraft.mockResolvedValueOnce(true);
-      buttons[1].onPress();
-      await vi.waitFor(() => expect(state.openClaudeDraft).toHaveBeenCalledExactlyOnceWith(prompt));
-      expect(state.copyPrompt).toHaveBeenCalledExactlyOnceWith(prompt);
-
-      state.openURL.mockRejectedValueOnce(new Error("Claude app is missing"));
-      buttons[1].onPress();
-      await vi.waitFor(() => expect(state.openURL.mock.calls).toEqual([
-        ["https://chatgpt.com/"], [claudeDraft], [claudeDraft], [claudeDraft], ["https://claude.ai/new"],
-      ]));
-      expect(state.copyPrompt.mock.calls).toEqual([[prompt], [prompt]]);
-
-      state.copyPrompt.mockImplementationOnce(() => { throw new Error("Clipboard is unavailable"); });
-      state.openURL.mockRejectedValueOnce(new Error("Browser is unavailable"));
-      buttons[0].onPress();
-      await vi.waitFor(() => {
-        const fallback = render(snapshot, 1);
-        expect(fallback.html).toContain(prompt);
-        expect(fallback.html).toContain(t("capture.connections.openFailed"));
-        expect(state.nodes.some((node) => node.selectable)).toBe(true);
-      });
-    }
-    expect(state.nodes.filter((n) => n.visible === true)).toHaveLength(1);
-    expect(button("capture.composer.submit")).toBeUndefined();
-    button("common.close").onPress();
-    render(snapshot, 1);
-    expect(state.nodes.find((n) => n.multiline).value).toBe("Keep this note");
-    expect(props.onClear).not.toHaveBeenCalled();
-    expect(props.onClose).not.toHaveBeenCalled();
-  }
+it("uses one row per provider and preserves the draft when returning", async () => {
+  const snapshot = { ...empty, editorText: "Keep this note" };
+  state.readCommittedSession.mockResolvedValue({ identity: { userId: "qa", displayName: "QA" } });
+  state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "UNAVAILABLE", claude: "CONNECTED" });
+  const { props } = render(snapshot, 1, { hosted: true });
+  state.nodes.find(node => node.action?.icon === "sparkles").action.onPress();
+  state.runEffects = true;
+  render(snapshot, 1, { hosted: true });
+  state.runEffects = false;
+  await vi.waitFor(() => {
+    const child = render(snapshot, 1, { hosted: true });
+    expect(provider("Claude").disabled).toBe(false);
+    expect(child.html).toContain(t("capture.connections.status.CONNECTED"));
+  });
+  expect(state.buttons.filter(row => ["ChatGPT", "Claude", "Gemini", "Muse"].includes(row.label)).map(row => row.label))
+    .toEqual(["ChatGPT", "Claude", "Gemini", "Muse"]);
+  for (const name of ["ChatGPT", "Gemini", "Muse"]) expect(provider(name).disabled).toBe(true);
+  provider("Claude").onPress();
+  expect(state.openURL).toHaveBeenCalledExactlyOnceWith(`claude://claude.ai/new?q=${encodeURIComponent(t("capture.connections.tripXoDraft"))}`);
+  expect(state.copyPrompt).not.toHaveBeenCalled();
+  expect(button("capture.composer.submit")).toBeUndefined();
+  state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
+  render(snapshot, 1, { hosted: true });
+  expect(state.nodes.find((n) => n.multiline).value).toBe("Keep this note");
+  expect(props.onClear).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 it("selecting prevents editing or duplicate submission while keeping feedback visible", () => {
   const { html } = render({ ...empty, selecting: true }, 1);
@@ -609,7 +554,7 @@ it("focus reserves room for long text and hides guidance, then restores normal i
   expect(focused.html).not.toContain(t("capture.composer.emailInstruction"));
   expect(button("capture.composer.clearText")).toBeDefined();
   grown.onBlur();
-  expect(render(draft).html).toContain(t("capture.composer.emailInstruction"));
+  expect(render(draft).html).toContain(t("capture.composer.camera"));
 });
 
 it("voice input starts from the exact draft and active recording locks conflicting actions", () => {
@@ -690,22 +635,14 @@ it("DEV sample only fills the editor and never submits, remains absent in releas
     vi.unstubAllGlobals();
   }
 });
-it("auxiliary email and AI actions use the intake link style, and the glass editor has no opaque input fill", () => {
-  render();
-  for (const key of [
-    "capture.composer.emailInstruction",
-    "capture.composer.aiInstruction",
-  ] as const) {
-    const action = link(key);
-    expect(action.style).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          color: uiPalette("light").accent,
-          textDecorationLine: "underline",
-        }),
-      ]),
-    );
+it("uses three large source buttons, keeps the AI shortcut in the header and hides the two old links", () => {
+  const { html } = render(empty, 0, { hosted: true });
+  for (const key of ["capture.composer.camera", "capture.composer.photos", "capture.composer.files"] as const) {
+    expect(button(key).size).toBe("large");
   }
+  expect(state.nodes.find(node => node.action?.icon === "sparkles").action.label).toBe(t("capture.composer.aiTitle"));
+  expect(html).not.toContain(t("capture.composer.emailInstruction"));
+  expect(html).not.toContain(t("capture.composer.aiInstruction"));
   const editor = state.nodes.find((n) => n.multiline);
   expect(editor.style[0].backgroundColor).toBe(uiPalette("light").transparent);
 });
@@ -971,6 +908,7 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
 it("reuses prior connection evidence without querying on open, foreground, or network change", async () => {
   const renderConnections = () => {
     state.cursor = 0;
+    state.buttons = [];
     return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
   };
   state.readCommittedSession.mockResolvedValue({
@@ -980,13 +918,16 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
-  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED")));
+  await vi.waitFor(() => {
+    expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED"));
+    expect(provider("ChatGPT").accessibilityValue.text).toBe(t("capture.connections.status.LAST_CONNECTED"));
+  });
   state.connectionAppStateListener?.("background");
   state.connectionAppStateListener?.("active");
   state.online = false;
-  expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED"));
+  expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED"));
   state.online = true;
-  expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED"));
+  expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED"));
   expect(state.readConnectionStatus).not.toHaveBeenCalled();
 
   state.readConnectionStatus.mockResolvedValue({ chatgpt: "REVOKED", claude: "UNAVAILABLE" });
@@ -994,9 +935,12 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
-  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.REVOKED")));
+  await vi.waitFor(() => {
+    expect(renderConnections()).not.toContain(t("capture.connections.status.CONNECTED"));
+    expect(provider("ChatGPT").accessibilityValue.text).toBe(t("capture.connections.status.REVOKED"));
+  });
   state.online = false;
-  expect(renderConnections()).toContain(t("capture.connections.status.REVOKED"));
+  expect(renderConnections()).not.toContain(t("capture.connections.status.CONNECTED"));
   expect(state.readConnectionStatus).toHaveBeenCalledOnce();
 });
 
@@ -1017,6 +961,8 @@ it("makes no Reader call on open or reopen after a failed explicit check", async
   await vi.waitFor(() => expect(state.readSavedConnectionStatus).toHaveBeenCalledOnce());
   expect(state.readConnectionStatus).not.toHaveBeenCalled();
   state.readConnectionStatus.mockRejectedValueOnce(new Error("Reader unavailable"));
+  state.cursor = 0;
+  renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
   state.buttons.find(row => row.label === t("capture.connections.refresh")).onPress();
   state.cursor = 0;
   state.runEffects = true;
@@ -1035,6 +981,7 @@ it("checks once after returning from the connection flow", async () => {
   try {
     const renderConnections = () => {
       state.cursor = 0;
+      state.buttons = [];
       return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
     };
     state.readCommittedSession.mockResolvedValue({
@@ -1044,17 +991,15 @@ it("checks once after returning from the connection flow", async () => {
     state.runEffects = true;
     renderConnections();
     state.runEffects = false;
-    await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED")));
-
-    state.buttons.find(row => row.label === t("capture.connections.startChatGPT")).onPress();
-    await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith("https://chatgpt.com/"));
-    state.connectionAppStateListener?.("background");
-    state.connectionAppStateListener?.("active");
-    expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED"));
-    expect(state.readConnectionStatus).not.toHaveBeenCalled();
-    state.openURL.mockClear();
-
-    state.buttons.find(row => row.label === t("capture.connections.connectChatGpt")).onPress();
+    await vi.waitFor(() => {
+      renderConnections();
+      expect(provider("ChatGPT").accessibilityValue.text).toBe(t("capture.connections.status.NOT_CONNECTED"));
+      expect(provider("ChatGPT").disabled).toBe(false);
+    });
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    provider("ChatGPT").onPress();
     expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url);
     expect(state.readConnectionStatus).not.toHaveBeenCalled();
     state.readConnectionStatus.mockResolvedValue({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
@@ -1089,14 +1034,21 @@ it("opens the approved private ChatGPT plugin directly from an Import draft with
       editorText: "Keep the original Import draft",
       items: [attachment],
     };
-    const { props } = render(snapshot, 1);
-    link("capture.composer.aiInstruction").onPress();
-    render(snapshot, 1);
-    button("capture.connections.connectChatGpt").onPress();
+    const { props } = render(snapshot, 1, { hosted: true });
+    state.readCommittedSession.mockResolvedValue({ identity: { userId: "qa", displayName: "QA" } });
+    state.nodes.find(node => node.action?.icon === "sparkles").action.onPress();
+    state.runEffects = true;
+    render(snapshot, 1, { hosted: true });
+    state.runEffects = false;
+    await vi.waitFor(() => {
+      render(snapshot, 1, { hosted: true });
+      expect(provider("ChatGPT").disabled).toBe(false);
+    });
+    provider("ChatGPT").onPress();
     await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
     expect(state.copyPrompt).not.toHaveBeenCalled();
-    button("common.close").onPress();
-    const returned = render(snapshot, 1);
+    state.nodes.find(node => node.title === t("capture.composer.aiTitle")).onBack();
+    const returned = render(snapshot, 1, { hosted: true });
     expect(returned.html).toContain(attachment.name);
     expect(state.nodes.find((node) => node.multiline).value).toBe(snapshot.editorText);
     expect(props.onClear).not.toHaveBeenCalled();
