@@ -641,9 +641,9 @@ complete call count, exact end-to-end wait or separate database time.
 For a Managed DEV build with RPC observation, the restricted Writer log
 records observed tool discovery and authorized requests for known tools.
 Each record contains only the RPC method, known tool name for a call,
-HTTP status and MCP handler duration. The status describes the HTTP
-response, so an HTTP 200 still needs the original tool result for
-business acceptance. The log excludes Account and session identifiers,
+HTTP status and time to produce the HTTP response. For a streamed
+response, later tool work can complete after this point. An HTTP 200
+still needs the original tool result for business acceptance. The log excludes Account and session identifiers,
 request arguments and results. Use a single test in a bounded window
 and retain the client-visible activity separately. This measures the
 Writer, not the complete client tool count or model and database time.

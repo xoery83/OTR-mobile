@@ -247,7 +247,7 @@ type BetaRpcObservation = {
 const observedRpc = z.object({
   jsonrpc: z.literal("2.0"),
   method: z.enum(["tools/list", "tools/call"]),
-  params: z.object({ name: z.string() }).optional(),
+  params: z.object({ name: z.string().optional() }).optional(),
 });
 
 export function createBetaMcpHandler(
@@ -1257,7 +1257,7 @@ export function createBetaMcpHandler(
           if (parsed.success) {
             const { method, params } = parsed.data;
             if (method === "tools/list") observation = { method };
-            else if (auth && params && observedTools.has(params.name))
+            else if (auth && params?.name && observedTools.has(params.name))
               observation = { method, tool: params.name };
           }
         } catch {
