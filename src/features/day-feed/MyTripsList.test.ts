@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
+import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { MyTripsList } from "./MyTripsList";
 
 vi.mock("react-native-safe-area-context", () => ({
@@ -96,6 +97,7 @@ vi.mock("./tripCovers", () => ({
   tripCoverSource: () => 1,
   builtInTripCoverSource: () => 1,
 }));
+vi.mock("./MyTripsHero", () => ({ MyTripsHero: () => null }));
 vi.mock("./TripCoverVisual", () => ({
   TripCoverVisual: (p: { children?: ReactNode }) =>
     createElement("div", null, p.children),
@@ -369,4 +371,25 @@ it("opens empty My Trips Import over its invoking screen instead of navigating t
     pathname: "/import-plans",
     params: { origin: "TRIPS", originGeneration: expect.any(String) },
   });
+});
+
+it.each(["ACCOUNT", "GUEST"] as const)("rejects stale %s welcome actions after the account changes", (emptyAccountKind) => {
+  state.buttons = [];
+  state.push.mockClear();
+  const onCreate = vi.fn();
+  renderToStaticMarkup(createElement(MyTripsList, {
+    emptyAccountKind,
+    trips: [],
+    remoteTrips: [],
+    today: "2026-12-11",
+    eligibleToday: {},
+    onCreate,
+    onOpen: vi.fn(),
+    onOpenToday: vi.fn(),
+  }));
+  expect(state.buttons).toHaveLength(3);
+  advanceAccountGeneration();
+  state.buttons.forEach(({ onPress }) => onPress());
+  expect(state.push).not.toHaveBeenCalled();
+  expect(onCreate).not.toHaveBeenCalled();
 });

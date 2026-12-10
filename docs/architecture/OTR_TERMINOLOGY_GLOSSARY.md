@@ -137,6 +137,7 @@ Current exact-key exceptions:
 
 | Key                     | Rule    | Rationale                                                        |
 | ----------------------- | ------- | ---------------------------------------------------------------- |
+| myTrips.hero.brandBody  | journey | Owner-approved brand copy uses journey in its general travel sense. |
 | health.idle             | review  | Account data health inspection; not Review workflow.             |
 | ui.checkTheReviewFields | review  | 检查 is the imperative; 审核 names the fields.                   |
 | reviewFlow.label20      | expense | 支出 names Expense; 同一笔消费 describes Spending counted twice. |

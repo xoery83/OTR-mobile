@@ -2955,6 +2955,33 @@ it("F02 confirmed empty Account keeps its entry points during background discove
   expect(render()).not.toContain("myTrips.emptyTitle");
 });
 
+it("keeps the welcome hero shared and sends each identity only to its authorized action", async () => {
+  normalRestoreList();
+  emitRestore("CONFIRMED", true);
+  render();
+  await flush();
+  const account = render();
+  expect(account).toContain("data-my-trips-hero");
+  expect(account).toContain("myTrips.planWithAi");
+  expect(account).not.toContain("myTrips.guestSignIn");
+  state.nodes.find((node) => node.accessibilityLabel === "myTrips.planWithAi")!.onPress();
+  expect(router.push).toHaveBeenLastCalledWith("/settings-ai-connections");
+
+  advanceAccountGeneration();
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "GUEST", localId: "guest-welcome" });
+  vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
+  render();
+  await flush();
+  const guest = render();
+  expect(guest).toContain("data-my-trips-hero");
+  expect(guest).toContain("actionIsland.importPlans");
+  expect(guest).toContain("actionIsland.createManually");
+  expect(guest).toContain("myTrips.guestSignIn");
+  expect(guest).not.toContain("myTrips.planWithAi");
+  button("myTrips.guestSignIn").onPress();
+  expect(router.push).toHaveBeenLastCalledWith("/foundation");
+});
+
 it("F02 cached Trips remain visible during unavailable/offline restore", async () => {
   normalRestoreList();
   state.repo.mockResolvedValue(repository([trip("cached", "Offline cached Trip")]));
@@ -3433,6 +3460,8 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-router/react-navigation", () => ({
   useRoute: () => ({ key: "workspace", params: { tripId: props.tripId, view: state.routeView } }),
 }));
+
+vi.mock("./MyTripsHero", () => ({ MyTripsHero: () => createElement("div", { "data-my-trips-hero": true }) }));
 
 vi.mock("./TripViewContext", () => ({
   useTripView: () => ({ publishQuickActions: state.publish, localOutcome: null }),

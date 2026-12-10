@@ -2,6 +2,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { AppIcon } from "@/components/AppIcon";
+import { StartTripChoices } from "@/components/StartTripSheet";
+import { MyTripsHero } from "./MyTripsHero";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import type { Trip } from "@/domain/trip/types";
 import { validateCalendarDate } from "@/domain/trip/dayReadModel";
@@ -12,7 +14,7 @@ import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
-import { tripCoverId, tripCoverSource, builtInTripCoverSource } from "./tripCovers";
+import { tripCoverId, tripCoverSource } from "./tripCovers";
 import { groupLocalTrips } from "./tripListPresentation";
 import { TripCoverVisual } from "./TripCoverVisual";
 import { tripDestinationDisplay } from "./tripDestinationDisplay";
@@ -20,6 +22,7 @@ import { tripDestinationDisplay } from "./tripDestinationDisplay";
 export type TodayEntry = Readonly<{ date: string; zone: string }>;
 type Props = {
   pastOnly?: boolean;
+  emptyAccountKind?: "ACCOUNT" | "GUEST";
   trips: readonly Trip[];
   remoteTrips: readonly TripListSummary[];
   today: string;
@@ -72,6 +75,7 @@ const cardLabel = (trip: ListedTrip) =>
 
 export function MyTripsList({
   pastOnly = false,
+  emptyAccountKind,
   trips,
   remoteTrips,
   today,
@@ -90,36 +94,47 @@ export function MyTripsList({
     today,
     new Set(Object.keys(eligibleToday).filter((id) => localIds.has(id))),
   );
-  if (!pastOnly && !trips.length && !remoteTrips.length)
+  if (!pastOnly && !trips.length && !remoteTrips.length) {
+    const generation = getAccountGeneration();
+    const open = (route: "/settings-ai-connections" | "/foundation") => {
+      if (generation === getAccountGeneration()) router.push(route);
+    };
     return (
       <View style={styles.empty}>
-        <TripCoverVisual
-          source={builtInTripCoverSource("coast")}
-          style={styles.emptyImage}
+        <MyTripsHero />
+        {emptyAccountKind === "ACCOUNT" ? (
+          <View style={styles.emptyIntro}>
+            <Text accessibilityRole="header" style={styles.emptyTitle}>{t("myTrips.emptyTitle")}</Text>
+            <Text style={styles.meta}>{t("myTrips.emptyHint")}</Text>
+          </View>
+        ) : null}
+        <StartTripChoices
+          inline
+          onImport={() => {
+            if (generation !== getAccountGeneration()) return;
+            router.push({
+              pathname: "/import-plans",
+              params: { origin: "TRIPS", originGeneration: String(generation) },
+            });
+          }}
+          onCreate={() => { if (generation === getAccountGeneration()) onCreate(); }}
+          onPlanWithAi={emptyAccountKind === "ACCOUNT" ? () => open("/settings-ai-connections") : undefined}
         />
-        <View style={styles.emptyBody}>
-          <Text style={styles.emptyTitle}>{t("myTrips.emptyTitle")}</Text>
-          <Text style={styles.meta}>{t("myTrips.emptyHint")}</Text>
-          <UiButton
-            label={t("actionIsland.importPlans")}
-            onPress={() =>
-              router.push({
-                pathname: "/import-plans",
-                params: {
-                  origin: "TRIPS",
-                  originGeneration: String(getAccountGeneration()),
-                },
-              })
-            }
-          />
-          <UiButton
-            label={t("actionIsland.createManually")}
-            variant="secondary"
-            onPress={onCreate}
-          />
-        </View>
+        {emptyAccountKind === "GUEST" ? (
+          <View style={styles.guestCard}>
+            <View style={styles.guestIntro}>
+              <AppIcon name="sparkles" color={colors.accent} size={25} />
+              <View style={styles.guestCopy}>
+                <Text accessibilityRole="header" style={styles.emptyTitle}>{t("myTrips.guestTitle")}</Text>
+                <Text style={styles.meta}>{t("myTrips.guestHint")}</Text>
+              </View>
+            </View>
+            <UiButton label={t("myTrips.guestSignIn")} onPress={() => open("/foundation")} />
+          </View>
+        ) : null}
       </View>
     );
+  }
 
   const compact = (trip: ListedTrip) => (
     <Pressable
@@ -264,14 +279,12 @@ const createStyles = (c: UiColors) =>
     section: { gap: visual.space.heading },
     sectionHeading: { ...visual.type.tripSectionLabel, color: c.textSecondary },
     groupContent: { gap: visual.space.card },
-    empty: {
-      backgroundColor: c.surface,
-      borderRadius: visual.radius.hero,
-      overflow: "hidden",
-    },
-    emptyImage: { width: "100%", height: 170 },
-    emptyBody: { gap: visual.space.card, padding: visual.space.page },
+    empty: { gap: visual.space.page },
+    emptyIntro: { gap: visual.space.heading },
     emptyTitle: { ...visual.type.section, color: c.textPrimary },
+    guestCard: { gap: visual.space.page, padding: visual.space.page, borderRadius: visual.radius.hero, backgroundColor: c.accentSurface },
+    guestIntro: { flexDirection: "row", gap: visual.space.card },
+    guestCopy: { flex: 1, gap: visual.space.heading },
     meta: { ...visual.type.meta, color: c.textSecondary },
     date: { ...visual.type.tripDate, color: c.textSecondary },
     title: { ...visual.type.tripRowTitle, color: c.textPrimary },
