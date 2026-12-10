@@ -948,13 +948,15 @@ it.each(["CONNECTED", "REVOKED", "UNAVAILABLE"] as const)(
       state.readCommittedSession.mockResolvedValue({
         identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
       });
-      state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "NOT_CONNECTED", claude: "UNAVAILABLE" });
+      const initialStatus = result === "REVOKED" ? "CONNECTED" : "NOT_CONNECTED";
+      const initialDisplay = initialStatus === "CONNECTED" ? "LAST_CONNECTED" : initialStatus;
+      state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: initialStatus, claude: "UNAVAILABLE" });
       state.runEffects = true;
       renderConnections();
       state.runEffects = false;
       await vi.waitFor(() => {
         renderConnections();
-        expect(provider("ChatGPT").accessibilityValue.text).toBe(t("capture.connections.status.NOT_CONNECTED"));
+        expect(provider("ChatGPT").accessibilityValue.text).toBe(t(`capture.connections.status.${initialDisplay}`));
         expect(provider("ChatGPT").disabled).toBe(false);
       });
       state.runEffects = true;

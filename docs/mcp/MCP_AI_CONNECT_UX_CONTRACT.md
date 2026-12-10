@@ -20,7 +20,8 @@ or when current verification is unavailable. The stored evidence has
 display scope only. An explicit revocation, expiry or absence from the
 owning Reader supersedes the saved connected result. An Account without
 a saved Reader result displays that verification is unavailable. Reader
-calls are triggered by a return from Connect or Manage. Opening the view only reads saved status, even after the
+calls are triggered by a return from the ChatGPT plugin page or Claude
+Connector setup. Opening the view only reads saved status, even after the
 previous verification failed or the on-device record is unavailable.
 Merely reopening the view, ordinary chat handoff, routine foregrounding,
 network changes and App launch do not refresh a saved result. Returning

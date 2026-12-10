@@ -4,7 +4,7 @@ import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
 import { AppIcon } from "@/components/AppIcon";
-import { UiButton, UiSection, UiText } from "@/ui/controls";
+import { UiButton, UiText } from "@/ui/controls";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import {
@@ -154,10 +154,10 @@ function AiConnectionOptions() {
   }
 
   const privateChatGptPluginUrl: unknown = Constants.expoConfig?.extra?.privateChatGptPluginUrl;
-  async function openLink(url: string, verifyOnReturn = true) {
+  async function openLink(url: string) {
     setFeedback(null);
     const pending = { generation };
-    pendingRoundTrip.current = verifyOnReturn ? pending : null;
+    pendingRoundTrip.current = pending;
     try {
       await Linking.openURL(url);
     } catch {
@@ -175,22 +175,28 @@ function AiConnectionOptions() {
           const connected = status === "CONNECTED" || status === "LAST_CONNECTED";
           const available = supported && (id !== "chatgpt" || typeof privateChatGptPluginUrl === "string");
           const checking = status === "REFRESHING";
+          const needsSignIn = supported && current !== null && !current.signedIn;
+          const rowDetail = needsSignIn
+            ? t("capture.connections.signInRequired")
+            : !available && (!supported || current?.signedIn)
+              ? t("capture.connections.comingLater")
+              : undefined;
           const disabled = !current?.signedIn || !available || checking;
           return (
             <Pressable
               key={id}
               accessibilityRole="button"
               accessibilityLabel={name}
-              accessibilityValue={{ text: status
+              accessibilityValue={{ text: status && (connected || !rowDetail)
                 ? t(`capture.connections.status.${status}`)
-                : t("capture.connections.comingLater") }}
+                : rowDetail }}
               accessibilityState={{ disabled, busy: checking }}
               disabled={disabled}
               onPress={() => {
                 if (disabled || current?.generation !== getAccountGeneration()) return;
                 setFeedback(null);
                 if (id === "chatgpt" && typeof privateChatGptPluginUrl === "string") {
-                  void openLink(privateChatGptPluginUrl, !connected);
+                  void openLink(privateChatGptPluginUrl);
                 } else if (id === "claude") {
                   if (connected) void openClaudeChat();
                   else void openLink("https://claude.ai/customize/connectors");
@@ -206,8 +212,8 @@ function AiConnectionOptions() {
                 <View style={styles.connectedTag}>
                   <UiText style={styles.connectedText}>{t("capture.connections.status.CONNECTED")}</UiText>
                 </View>
-              ) : !available && (!supported || current?.signedIn) ? (
-                <UiText style={styles.detail}>{t("capture.connections.comingLater")}</UiText>
+              ) : rowDetail ? (
+                <UiText style={styles.detail}>{rowDetail}</UiText>
               ) : null}
               {!disabled ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
             </Pressable>
