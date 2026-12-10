@@ -919,6 +919,42 @@ The tests show Unavailable offline, Checking connection on reconnect,
 and the next authoritative result only after the fresh Reader resolves.
 These component tests are separate from the QA1037 device run.
 
+### QA1040 iPad build and authorization cancellation
+
+The signed QA1040 build came from Main
+`3a7da6e19126dc78fa60a22174a2d984d00fa001`. CoreDevice verified
+the original QA1037 and the in-place QA1040 installation on the same
+wired iPad. The bundle uses the existing App identifier and entitlements,
+the Sydney DEV transport and the same private plugin URL in Expo config.
+The [approved connectivity repair](https://github.com/xoery83/OTR-mobile/pull/440)
+is present. Its native JS SHA-256 is
+`5d906e97f9f1d85932ef2f663ff40f975cb619dfccb4adcdc5644cad73b49251`.
+The signed QA1037 fallback remains available. No TestFlight or
+Production distribution occurred.
+
+The relaunch retained the previous synthetic Account and Trip list.
+Reopening Import restored the original text and PDF. In QA1040,
+Airplane Mode made both provider rows Unavailable. Wi-Fi was restored
+and the page settled at ChatGPT Unknown and Claude Unavailable. The
+nearby Sydney Reader requests returned HTTP 200. The device stayed on
+QA1040. Its original Import draft is ready for the next run. The
+positive Connected fast-reconnect case remains a component
+regression because this live Account began Unknown.
+
+Before the upgrade, a new QA1037 ChatGPT conversation requested an
+ordinary Trip list through the existing private plugin. The expired
+business Consent returned OTR_CONSENT_REQUIRED and no Trip list.
+The generated Authorize Trip.XO button did not open anything on
+iPad Safari even after the keyboard closed. A follow-up request for
+the plain link reached the branded Sydney sign-in form. The tester
+closed that tab before signing in. Safari selected another existing
+tab and the tester manually reopened the originating conversation
+before returning to Trip.XO. The App refreshed to Unknown, and Import
+restored the original draft and PDF. The Writer recorded the consent
+page GET and no consent POST in the bounded cancellation window.
+This is pre-login cancellation. A formal Deny action and a first-time
+OAuth cancellation still require separate live tests.
+
 ### Managed Consent timeout recovery
 
 [PR #436](https://github.com/xoery83/OTR-mobile/pull/436) and
