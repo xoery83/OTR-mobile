@@ -35,7 +35,11 @@ export type ManagedNativeConsent = {
     session: Session,
     signal: AbortSignal,
   ): Promise<{ id: string; expiresAt: number }>;
-  readBinding(session: Session, signal: AbortSignal, consentQuery?: ManagedConsentQuery): Promise<unknown>;
+  readBinding(
+    session: Session, signal: AbortSignal, consentQuery?: ManagedConsentQuery,
+    includeStatusProof?: boolean,
+  ): Promise<unknown>;
+  observeConnectionBearer?(session: Session, evidenceId: string, signal: AbortSignal): Promise<void>;
   inspectById(principal: FirstParty, id: string, signal: AbortSignal): Promise<unknown>;
   decideById(
     principal: FirstParty,
@@ -110,6 +114,7 @@ const binding = z.object({
   clientId: z.uuid(),
   sessionId: z.uuid(),
   evidenceId: z.uuid(),
+  statusBearerExpiresAt: z.number().int().positive().optional(),
   policyId: z.string(),
   policyVersion: z.string(),
   policyHash: z.string(),
@@ -178,8 +183,14 @@ export function managedNativeAuthorization(options: {
       boundary.close();
     }
   };
-  const approved = async (session: Session, signal: AbortSignal, consentQuery?: ManagedConsentQuery) => {
-    const found = binding.safeParse(await options.consent.readBinding(session, signal, consentQuery));
+  const approved = async (
+    session: Session, signal: AbortSignal, consentQuery?: ManagedConsentQuery,
+    includeStatusProof = false,
+  ) => {
+    const result = includeStatusProof
+      ? await options.consent.readBinding(session, signal, undefined, true)
+      : await options.consent.readBinding(session, signal, consentQuery);
+    const found = binding.safeParse(result);
     signal.throwIfAborted();
     if (!found.success) return null;
     const b = found.data;
@@ -481,10 +492,25 @@ export function managedNativeAuthorization(options: {
         const verifiedAccount = await liveAccount(token, session, signal);
         if (!verifiedAccount) return null;
         enter("consent");
-        const consent = await approved(session, signal);
+        const observe = options.consent.observeConnectionBearer;
+        const statusClient = session.clientId === options.statusClients?.chatgpt ||
+          session.clientId === options.statusClients?.claude;
+        const consent = await approved(session, signal, undefined, Boolean(observe && statusClient));
         if (!consent) {
           pending.set(request, session);
           return null;
+        }
+        if (observe && statusClient && consent.statusBearerExpiresAt !== undefined &&
+          session.expiresAt > consent.statusBearerExpiresAt) {
+          // Status evidence is best-effort and never participates in tool admission.
+          const observation = createRequestBoundary(250, signal);
+          try {
+            await observation.run(() => observe(session, consent.evidenceId, observation.signal));
+          } catch {
+            // Missing schema, lock contention and expiry leave the previous proof intact.
+          } finally {
+            observation.close();
+          }
         }
         const grant: OAuthGrant = {
           ...(options.standingWrites ? { managedConsent: {

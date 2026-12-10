@@ -47,3 +47,26 @@ verified authorization-ID-to-session link for one-screen consent.
 
 [Grant and revoke source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go) ·
 [Session lookup source](https://github.com/supabase/auth/blob/v2.199.0/internal/api/auth.go)
+
+
+## Same-session refreshed bearer proof
+
+This forward change depends on the existing signed-window Reader migration
+and the deployed Managed Consent table and gateway role. Apply as postgres
+through the protected Auth path. Verify postgres ownership of both functions,
+SECURITY DEFINER, gateway-only execute, and no gateway SELECT on auth.sessions.
+The new nullable column has no historical backfill. Deploy the matching
+gateway code after SQL and retain the prior Writer runtime for rollback.
+No provider binding or issuer setting changes.
+
+Verify the exact registered test Account and configured Client after an
+actual same-session refresh while the original signed window has ended and
+the original Consent remains valid. Check a normal tool call, the same-Account
+Reader result, and that the original decision and expiry are unchanged.
+An ambiguous, ended or revoked session still cannot become Connected.
+
+For rollback, restore the previous Writer runtime first. Apply
+`20261210000100_mcp_refreshed_status_bearer.rollback.sql` as postgres.
+It restores the original read function and removes only the optional
+observation function and its status column. Keep the original Consent rows
+and issuer sessions. The Reader again uses only the signed expiry.
