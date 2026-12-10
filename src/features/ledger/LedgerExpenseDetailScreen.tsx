@@ -1,7 +1,5 @@
-import {
-  isFocusedExpenseLedgerReadDenied,
-  subscribeLedgerOperationalSyncCompletion,
-} from "@/data/operations/ledgerActivity";
+import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import { isFocusedExpenseLedgerReadDenied } from "@/data/sync/ledgerReportingCoordinator";
 import { categoryLabel } from "@/ui/domainLabels";
 import { useLedgerActiveSync } from "@/hooks/useLedgerActiveSync";
 import { t } from "@/ui/locale";
