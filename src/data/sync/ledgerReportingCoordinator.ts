@@ -7,7 +7,7 @@ import {
   assertAccountRequestContext,
   type AccountRequestContext,
 } from "@/data/auth/accountRequestContext";
-import type { MyLedgerPeriod } from "@/data/api/ledgerReadContracts";
+import type { LedgerChangesResponse, MyLedgerPeriod } from "@/data/api/ledgerReadContracts";
 import { getDefaultLedgerReadRepository } from "@/data/repositories/defaultLedgerReadRepository";
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import { createLedgerReadTransport } from "@/data/sync/ledgerReadTransport";
@@ -28,6 +28,9 @@ type JourneyPullResult = {
   reviewOutcome: "review_success" | "review_blocked_stable" | "review_error";
 };
 const activePulls = new Map<string, Promise<JourneyPullResult>>();
+const activeExpensePulls = new Map<string, Promise<{ changed: boolean; requestCount: number }>>();
+let deniedExpenseReadGeneration = -1;
+const deniedExpenseReads = new Set<string>();
 const cycleTails = new Map<string, Promise<void>>();
 function scopedCycle<T>(
   journeyId: string,
@@ -182,59 +185,115 @@ async function pullJourneyLedger(journeyId: string, context: AccountRequestConte
     pullApiRequestCount,
     reviewOutcome,
   });
-  await assertAccountRequestContext(context, requireActiveUserId);
-  const repository = await getDefaultLedgerReadRepository();
-  const cursor = (await repository.getCursor(journeyId))?.cursor ?? null;
-  if (!cursor) {
+  const changed = await pullLedgerChanges(journeyId, context, countRequest, {
+    onTripReadForbidden: () => {
+      if (personalError) throw personalError;
+      return false;
+    },
+  });
+  return finish(changed || personalChanged);
+}
+
+export function isTripReadForbidden(error: unknown) {
+  return error instanceof ApiClientError &&
+    error.status === 403 && error.code === "TRIP_READ_FORBIDDEN";
+}
+
+export function isFocusedExpenseLedgerReadDenied(journeyId: string) {
+  return deniedExpenseReadGeneration === getAccountGeneration() && deniedExpenseReads.has(journeyId);
+}
+
+export function refreshFocusedExpenseLedger(
+  journeyId: string,
+  canDispatch: () => boolean,
+) {
+  const key = `${getAccountGeneration()}:${journeyId}`;
+  const active = activeExpensePulls.get(key);
+  if (active) return active;
+  const pull = scopedCycle(journeyId, async (context) => {
+    let requestCount = 0;
     try {
-      countRequest();
-      const response = await createLedgerReadTransport().bootstrap(journeyId, context);
-      await assertAccountRequestContext(context, requireActiveUserId);
-      await repository.applyBootstrap(response, context);
-      return finish(true);
+      const changed = await pullLedgerChanges(journeyId, context, () => {
+        requestCount += 1;
+      }, { canDispatch });
+      const restoredAccess = requestCount > 0 && isFocusedExpenseLedgerReadDenied(journeyId);
+      if (restoredAccess) deniedExpenseReads.delete(journeyId);
+      return { changed: changed || restoredAccess, requestCount };
     } catch (error) {
-      if (
-        error instanceof ApiClientError &&
-        error.status === 403 &&
-        error.code === "TRIP_READ_FORBIDDEN"
-      ) {
-        if (personalError) throw personalError;
-        return finish(personalChanged);
+      if (isTripReadForbidden(error) && context.generation === getAccountGeneration()) {
+        if (deniedExpenseReadGeneration !== context.generation) {
+          deniedExpenseReadGeneration = context.generation;
+          deniedExpenseReads.clear();
+        }
+        deniedExpenseReads.add(journeyId);
       }
       throw error;
     }
-  }
+  }).finally(() => {
+    if (activeExpensePulls.get(key) === pull) activeExpensePulls.delete(key);
+  });
+  activeExpensePulls.set(key, pull);
+  return pull;
+}
+
+async function pullLedgerChanges(
+  journeyId: string,
+  context: AccountRequestContext,
+  countRequest: () => void,
+  {
+    canDispatch,
+    onTripReadForbidden,
+  }: {
+    canDispatch?: () => boolean;
+    onTripReadForbidden?: () => boolean;
+  } = {},
+) {
+  await assertAccountRequestContext(context, requireActiveUserId);
+  const repository = await getDefaultLedgerReadRepository();
+  const cursor = (await repository.getCursor(journeyId))?.cursor ?? null;
+  if (canDispatch && !canDispatch()) return false;
+  const assertRequestCurrent = canDispatch && (() => {
+    if (!canDispatch()) throw new Error("Focused Expense read no longer current.");
+  });
   const transport = createLedgerReadTransport();
+  const bootstrap = async () => {
+    countRequest();
+    const response = await (assertRequestCurrent
+      ? transport.bootstrap(journeyId, context, assertRequestCurrent)
+      : transport.bootstrap(journeyId, context));
+    await assertAccountRequestContext(context, requireActiveUserId);
+    await repository.applyBootstrap(response, context);
+    return true;
+  };
+  if (!cursor) {
+    try {
+      return await bootstrap();
+    } catch (error) {
+      if (onTripReadForbidden && isTripReadForbidden(error)) return onTripReadForbidden();
+      throw error;
+    }
+  }
   let nextCursor: string | null = cursor;
   let changed = false;
   try {
-    do {
+    while (!canDispatch || canDispatch()) {
       countRequest();
-      const response = await transport.pull(journeyId, nextCursor, context);
+      const response: LedgerChangesResponse = await (assertRequestCurrent
+        ? transport.pull(journeyId, nextCursor, context, assertRequestCurrent)
+        : transport.pull(journeyId, nextCursor, context));
       await assertAccountRequestContext(context, requireActiveUserId);
       await repository.applyChanges(journeyId, response, context, nextCursor);
       changed ||= response.changes.length > 0;
       nextCursor = response.cursor;
       if (!response.hasMore) break;
-    } while (true);
-  } catch (error) {
-    if (
-      error instanceof ApiClientError &&
-      error.status === 403 &&
-      error.code === "TRIP_READ_FORBIDDEN"
-    ) {
-      if (personalError) throw personalError;
-      return finish(personalChanged);
     }
+  } catch (error) {
+    if (onTripReadForbidden && isTripReadForbidden(error)) return onTripReadForbidden();
     if (!(error instanceof ApiClientError) || error.code !== "INVALID_CURSOR")
       throw error;
-    countRequest();
-    const response = await transport.bootstrap(journeyId, context);
-    await assertAccountRequestContext(context, requireActiveUserId);
-    await repository.applyBootstrap(response, context);
-    return finish(true);
+    if (!canDispatch || canDispatch()) return bootstrap();
   }
-  return finish(changed || personalChanged);
+  return changed;
 }
 
 export function revalidateJourneyLedger(journeyId: string) {

@@ -38,9 +38,10 @@ async function client(
   dependencies: Dependencies,
   timeoutMs = 15_000,
   context?: AccountScope,
+  assertRequestCurrent?: () => void,
 ) {
   if (!dependencies.readSession && !dependencies.createClient)
-    return createAuthenticatedApiClient({ timeoutMs }, undefined, context);
+    return createAuthenticatedApiClient({ timeoutMs, assertRequestCurrent }, undefined, context);
   const session = await (dependencies.readSession ?? readLocalSession)();
   if (context)
     await assertAccountRequestContext(
@@ -56,22 +57,26 @@ async function client(
     );
   return (
     dependencies.createClient ??
-    ((token) => createApiClient({ accessToken: token, timeoutMs }))
+    ((token) => createApiClient({ accessToken: token, timeoutMs, assertRequestCurrent }))
   )(session.accessToken);
 }
 
 export function createLedgerReadTransport(dependencies: Dependencies = {}) {
   return {
-    async bootstrap(journeyId: string, requestContext?: AccountRequestContext) {
+    async bootstrap(
+      journeyId: string,
+      requestContext?: AccountRequestContext,
+      assertRequestCurrent?: () => void,
+    ) {
       const getUser = async () =>
         (await (dependencies.readSession ?? readLocalSession)())?.identity?.userId ?? "";
       const context =
         requestContext ?? (await captureAccountRequestContext(journeyId, getUser));
       if (context.tripId !== journeyId) throw new Error("Trip request context mismatch.");
       await assertAccountRequestContext(context, getUser);
-      const response = await (
-        await client(dependencies, 120_000, context)
-      ).get(`/v2/trips/${journeyId}/ledger/bootstrap`, ledgerBootstrapResponseSchema, {
+      const api = await client(dependencies, 120_000, context, assertRequestCurrent);
+      assertRequestCurrent?.();
+      const response = await api.get(`/v2/trips/${journeyId}/ledger/bootstrap`, ledgerBootstrapResponseSchema, {
         "X-Review-Protocol": "2",
       });
       await assertAccountRequestContext(context, getUser);
@@ -88,6 +93,7 @@ export function createLedgerReadTransport(dependencies: Dependencies = {}) {
       journeyId: string,
       cursor: string | null,
       requestContext?: AccountRequestContext,
+      assertRequestCurrent?: () => void,
     ) {
       const getUser = async () =>
         (await (dependencies.readSession ?? readLocalSession)())?.identity?.userId ?? "";
@@ -96,9 +102,9 @@ export function createLedgerReadTransport(dependencies: Dependencies = {}) {
       if (context.tripId !== journeyId) throw new Error("Trip request context mismatch.");
       await assertAccountRequestContext(context, getUser);
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-      const response = await (
-        await client(dependencies, 15_000, context)
-      ).get(
+      const api = await client(dependencies, 15_000, context, assertRequestCurrent);
+      assertRequestCurrent?.();
+      const response = await api.get(
         `/v2/trips/${journeyId}/ledger/changes${query}`,
         ledgerChangesResponseSchema,
         { "X-Review-Protocol": "2" },

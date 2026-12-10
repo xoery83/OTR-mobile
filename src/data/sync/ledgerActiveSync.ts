@@ -2,10 +2,11 @@ import { ApiClientError } from "@/data/api/client";
 import { getLedgerQueueActivity } from "./ledgerQueueActivity";
 import { isLedgerOperationalSyncPaused } from "./ledgerOperationalSync";
 
-import { refreshJourneyLedgerWithStatus } from "./ledgerReportingCoordinator";
+import { isTripReadForbidden, refreshFocusedExpenseLedger, refreshJourneyLedgerWithStatus } from "./ledgerReportingCoordinator";
 import { refreshLedgerPersonalPayments } from "./ledgerPersonalPaymentCoordinator";
 
 export const LEDGER_POLL_INTERVAL_MS = 8_000;
+const FOCUSED_EXPENSE_POLL_INTERVAL_MS = 7_000;
 const idleIntervals = [8_000, 15_000, 30_000, 60_000];
 const failureIntervals = [15_000, 30_000, 60_000];
 
@@ -18,6 +19,7 @@ export type LedgerActiveSyncResult = {
   actionableNow: number;
   nextActionableAt: number | null;
   pullSucceeded: boolean;
+  tripReadDenied?: boolean;
   personalPaymentRefreshCount?: number;
   incomplete?: boolean;
   pullApiRequestCount?: number | null;
@@ -99,15 +101,28 @@ export async function runPersonalPaymentActiveSync(
   };
 }
 
+export async function runFocusedExpenseActiveSync(
+  journeyId: string,
+  canDispatch: () => boolean,
+): Promise<LedgerActiveSyncResult> {
+  const inactiveQueue = { pendingCount: 0, actionableNow: 0, nextActionableAt: null };
+  try {
+    const { changed, requestCount } = await refreshFocusedExpenseLedger(journeyId, canDispatch);
+    return { ...inactiveQueue, changed, pullSucceeded: true, pullApiRequestCount: requestCount };
+  } catch (error) {
+    if (!isTripReadForbidden(error)) throw error;
+    return { ...inactiveQueue, changed: false, pullSucceeded: false, tripReadDenied: true };
+  }
+}
+
+
 async function runActiveSync(
   journeyId: string,
   refresh: (journeyId: string) => Promise<boolean>,
 ): Promise<LedgerActiveSyncResult> {
   let changed = false;
   let pullSucceeded = true;
-  let personalPaymentRefreshCount = 0;
   try {
-    personalPaymentRefreshCount = 1;
     changed = await refresh(journeyId);
   } catch (error) {
     console.info(
@@ -136,12 +151,13 @@ async function runActiveSync(
     actionableNow: isLedgerOperationalSyncPaused() ? 0 : activity.actionableNow,
     nextActionableAt: isLedgerOperationalSyncPaused() ? null : activity.nextActionableAt,
     pullSucceeded,
-    personalPaymentRefreshCount,
+    personalPaymentRefreshCount: 1,
   };
 }
 
 export function createLedgerActiveSyncController(input: {
-  run: () => Promise<LedgerActiveSyncResult>;
+  run: (canDispatch: () => boolean) => Promise<LedgerActiveSyncResult>;
+  focusedExpense?: boolean;
   onStart: () => void;
   onSuccess: (result: LedgerActiveSyncResult) => void;
   onError: () => void;
@@ -149,6 +165,7 @@ export function createLedgerActiveSyncController(input: {
   isCurrent?: () => boolean;
   onCycle?: (metric: LedgerActiveSyncMetric) => void;
 }) {
+  const successfulInterval = input.focusedExpense ? FOCUSED_EXPENSE_POLL_INTERVAL_MS : LEDGER_POLL_INTERVAL_MS;
   let active = true;
   let visible = false;
   let online = input.initialOnline ?? true;
@@ -208,12 +225,12 @@ export function createLedgerActiveSyncController(input: {
     let reviewOutcome: LedgerActiveSyncResult["reviewOutcome"];
     input.onStart();
     try {
-      const result = await input.run();
+      const result = await input.run(() => startedGeneration === generation && canRun());
       if (startedGeneration !== generation || !canRun()) return;
       input.onSuccess(result);
       personalPaymentRefreshCount += result.personalPaymentRefreshCount ?? 0;
-      pendingCount = result.pendingCount;
-      actionableNow = result.actionableNow;
+      pendingCount = input.focusedExpense ? null : result.pendingCount;
+      actionableNow = input.focusedExpense ? null : result.actionableNow;
       nextActionableAt = result.nextActionableAt;
       reviewOutcome = result.reviewOutcome;
       pullApiRequestCount = result.pullApiRequestCount ?? null;
@@ -228,20 +245,20 @@ export function createLedgerActiveSyncController(input: {
         failureStreak = 0;
         emptyStreak = 0;
         resetReason = "remote_change";
-        nextIntervalMs = LEDGER_POLL_INTERVAL_MS;
+        nextIntervalMs = successfulInterval;
       } else if (result.actionableNow > 0) {
         outcome = "queue_nonempty";
         queueNonemptyCycles += 1;
         failureStreak = 0;
         emptyStreak = 0;
         resetReason = "queue_nonempty";
-        nextIntervalMs = LEDGER_POLL_INTERVAL_MS;
+        nextIntervalMs = successfulInterval;
       } else {
         outcome = "idle";
         successfulNoChangeCycles += 1;
         failureStreak = 0;
         emptyStreak += 1;
-        nextIntervalMs = idleIntervals[Math.min(emptyStreak - 1, 3)];
+        nextIntervalMs = input.focusedExpense ? successfulInterval : idleIntervals[Math.min(emptyStreak - 1, 3)];
       }
     } catch {
       if (startedGeneration !== generation || !canRun()) return;

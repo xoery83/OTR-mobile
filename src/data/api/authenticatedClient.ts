@@ -17,7 +17,12 @@ export function createAuthenticatedApiClient(
   return createApiClient({
     ...options,
     ...(context
-      ? { assertRequestCurrent: () => assertAccountRequestGeneration(context) }
+      ? {
+          assertRequestCurrent: () => {
+            assertAccountRequestGeneration(context);
+            options.assertRequestCurrent?.();
+          },
+        }
       : {}),
     ...(context
       ? {
