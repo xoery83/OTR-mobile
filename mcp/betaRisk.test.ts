@@ -160,7 +160,11 @@ it("offers read-only L1 previews that match existing Apply without touching owni
       name: "get_otr_operating_guide",
       arguments: { section: "OPERATING" },
     });
-    expect(guide.structuredContent).toMatchObject({ text: expect.stringContaining("preview_otr_write") });
+    expect(guide.structuredContent).toMatchObject({
+      text: expect.stringContaining(
+        "When that helper is unavailable, use the original write tool in mode PREVIEW",
+      ),
+    });
     const args = { call, idempotencyKey: intent.operationId };
     const readonlyPreview = (arguments_: Record<string, unknown>) =>
       client.callTool({ name: "preview_otr_write", arguments: arguments_ });

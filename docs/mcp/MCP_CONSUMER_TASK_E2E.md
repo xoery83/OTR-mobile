@@ -1310,6 +1310,21 @@ exposure of the standalone Preview. The two checks do not establish what
 the platform cached or exactly which descriptions its classifier used.
 [Observed standalone Preview unavailable](acceptance/NATIVE_V4_IPAD_STANDALONE_PREVIEW_UNAVAILABLE.png).
 
+A later fresh ChatGPT P6 attempt on the same iPad used an ordinary
+activity creation request for the synthetic C04 trip, with a named
+activity, explicit date, whole-trip visibility and participation, and
+no booking or ticket. The independently read complete P6 list was
+empty before the request. ChatGPT reported the dedicated Preview
+unavailable. A no-save preview follow-up also stopped. ChatGPT said it
+interpreted the guide as requiring the dedicated helper, even though
+the creation tool exposed PREVIEW. The Writer's bounded 08:24:44–08:26:22
+UTC log recorded only guide, Trip list and Trip detail (853, 793 and
+436 ms). No Preview or Apply was observed. The guide candidate explicitly
+describes the existing single-operation Preview fallback when the
+dedicated helper is unavailable. This preserves access, the digest,
+original operation and Apply enforcement. One-confirmation UX still
+depends on the actual ChatGPT client.
+
 ### Physical iPad read-only finance after the timeout rollout
 
 On QA1037 on 10 December 2026 NZDT, Import → AI Connections → Connect
