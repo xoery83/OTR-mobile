@@ -724,6 +724,42 @@ client's tool metadata refresh and the single-confirmation write flow
 open. It does not show why the tool was unavailable to the conversation.
 [OpenAI documents refresh for directly connected custom MCP servers](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata).
 
+**iPad platform reconnect and ordinary preview retry.** On 10 December
+2026 NZDT, the existing private Trip.XO plugin settings exposed a linked
+synthetic Primary Account under the legacy App label. Its account menu
+offered Rename, Reconnect and Disconnect. No tool refresh action was
+visible on either inspected settings screen. The supported Reconnect
+action and Continue opened the branded Sydney OAuth login. One Email OTP
+then returned automatically to the ChatGPT App settings and showed Trip.XO
+connected with the same Primary Account. No separate scope review was
+visible in this returning issuer flow. Back in Native, ChatGPT remained
+Unknown. This sample used the existing installation and connection.
+Platform permission readback showed the same effective permission setting,
+the same recorded OAuth scopes and one connection before and after.
+
+The tester opened a fresh ChatGPT conversation from the same Native
+entry and repeated the previous no-save P1 rename preview prompt.
+ChatGPT returned a working Continue Trip.XO authorization link and an
+unvalidated proposed change. That link required a second Email OTP on
+the same synthetic Account and one explicit Allow Connection in the
+Trip.XO business permissions review. The successful page linked to
+ChatGPT Home. The tester manually reopened the original conversation,
+selected Trip.XO and repeated the same preview-only prompt once.
+
+After the second login and business approval, ChatGPT could read the Trip
+list but still reported that the dedicated server preview tool was
+unavailable. The Writer logged an operating guide call at 535 ms and a
+Trip list call at 490 ms, both HTTP 200, in the 06:22:49–06:23:13 UTC
+retry window. The first 06:20:08–06:20:32 UTC prompt had one MCP POST
+(HTTP 200) without an authorized tool observation. No tools/list, preview,
+Apply or receipt request appeared in either sampled prompt window or the
+preceding bounded provider reconnect window. ChatGPT reported 4 seconds
+of thinking for the first prompt and 11 seconds for the retry. An
+independent P1 read returned HTTP 200 and the original title at revision
+7. Native still displayed Unknown on return. This verifies the issuer
+reconnect and subsequent authorization, and leaves fresh-install,
+single-step authorization and formal preview verification open.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
