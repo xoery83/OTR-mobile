@@ -1663,6 +1663,84 @@ qualified for its narrower field set.
 
 [Observed failed live retest](acceptance/NATIVE_V4_IPAD_P6_AUTHORED_CLOCK_LIVE_RETEST.png).
 
+### Real P6 authored-clock recovery and rich field save
+
+[PR #469](https://github.com/xoery83/OTR-mobile/pull/469) merged at
+`8f8d915c6fa55` after Auth CI and was deployed to Sydney Writer
+`9964f4b5579a`, retaining `bc7f254a3cc7` stopped. Only the Managed MCP
+artifact changed. Its SHA-256 is
+`0cf4e5097c65978eb8cedfa7585d434be9e7379c765e7052408f2c50e5298b67`.
+The public health and protected Reader readbacks passed. The Consent JS
+hash matched the previous release.
+
+The existing private app attempted the same ordinary P6 request at
+09:51:37 UTC. The client initially marked unresolved local clocks EXACT.
+The 317 ms tool response rejected both quality leaves and stated which
+value was valid. The operator asked only to correct the reported format,
+keep the reviewed facts and show the preview without saving. The client
+preserved the 18:00 and 19:15 clocks, used ESTIMATED and received a
+server-validated preview at 09:55:32 UTC. The 568 ms response issued the
+digest `f4ecd2236e33e8a36dcfe556bdbf58bf53d9f3762db4ddebe8b183c1bcab5b45`.
+The same original Operation `df8a73b1-ef4b-4b71-9e52-8273fbc65210` was sent
+once in APPLY with that digest. The Writer handled the final call in
+1,353 ms, followed by a 583 ms Item detail read. Both Preview requests
+and Apply each showed a separate platform confirmation. No authorization
+renewal took place in this run. The platform still displayed the legacy
+App label. This supports guided recovery, while first-pass formatting and
+the one-confirmation experience remain open.
+
+The independent first-party account read returned one APPLIED receipt
+`6766fd1e-a389-4604-8c3e-9af5166f4b98`, one matching P6 in the full list
+and the same Item at revision 1. The result retained 12 December 2026,
+18:00 and 19:15 at minute precision with Pacific/Auckland and no resolved
+instant, QA Gallery and its authored address, the separate East Door entry,
+Evening Tour session, POI category, distinct admission and trip notes,
+GROUP visibility and WHOLE_GROUP participation. QA1041 Native displayed
+the activity on 12 December, both local times, zone, venue and address,
+session, entry and admission note, and the whole group participant section.
+The separate trip note was present in the owning API but absent in the
+Native detail. The owning day projection currently omits `description` for
+P6 although the existing detail can render it. The Native view was opened
+after the commit, so this result does not measure the foreground target or
+verify any edit.
+
+The full flow had three user messages, one guide call, three owning
+read/discovery calls before Preview, two Preview calls, one Apply and one
+post-save Item read. Wall time from first send to owning Apply was about
+6m 51s, including operator inspection and time waiting for each platform
+confirmation. ChatGPT reported 15 seconds of thinking for the save turn.
+Per-turn token usage and isolated database execution time were unavailable.
+
+[iPad validated Preview](acceptance/NATIVE_V4_IPAD_P6_RICH_PREVIEW.png) ·
+[QA1041 Native activity](acceptance/NATIVE_V4_IPAD_P6_RICH_NATIVE.png).
+
+### QA1041 status cadence regression
+
+Signed Main `6b2865f6de32` QA1041 installed over QA1040 on the existing
+wired iPad using the same bundle identifier, entitlements, provisioning,
+private plugin and Sydney target. Native JS SHA-256
+`c1de6f869a209b143f3586cf8664e95d36b03795d17b12fd256517007dfa2819`.
+The device retained the original synthetic Account and C04 Trip. The
+previous signed package remains available. No distribution was performed.
+
+The physical Settings first-open at 10:05:25 UTC yielded HTTP 200 from
+the Reader at 10:05:26 UTC in 531 ms. Routine reopen at 10:05:59 UTC
+made another request completed at 10:06:01 UTC in 88 ms. The deliberate
+Refresh at 10:06:20 UTC yielded one request at 10:06:21 UTC in 90 ms.
+The app displayed that current status could not be verified for this
+Account. Transport HTTP 200 does not establish Connected. The candidate
+follow-up in [PR #472](https://github.com/xoery83/OTR-mobile/pull/472)
+removes automatic reads on cache miss or storage failure.
+
+The independent Auth observation draft [PR #471](https://github.com/xoery83/OTR-mobile/pull/471)
+has green CI and isolated SQL forward/rollback tests. The exact Sydney
+gateway currently holds table-wide SELECT and UPDATE on the existing
+approval table. Those inherited privileges would cover an added column.
+The draft SQL preflight stops before any change under that premise.
+An approved Auth storage or privilege design remains necessary before
+installing refreshed-bearer evidence.
+
+
 Use the [frozen field rules](beta-contract-v1.1/GUIDE.md#fieldsp1) and
 [existing capability matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md)
 as the checklist. Record actual outcomes under the existing Capability IDs,
@@ -1681,7 +1759,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Historical Notes-only ChatGPT edit. Current family write pass remains open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
-| P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Create verified title, civil date, group visibility and whole-group participation. Non-title edit and richer creation remain open. |
+| P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
 | Expense | Explicit legitimate consumption, payer, allocation, amount/currency and time. Separate quotes, deposits and accepted totals; verify eligible and excluded records and read-only balances. | A scoped DRAFT create with one exact split, title edit, and later note-only edit passed. Other field coverage remains open. |
 
 For each applicable writable leaf, record presence in the source, exact
