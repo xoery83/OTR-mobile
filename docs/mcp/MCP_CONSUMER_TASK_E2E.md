@@ -962,14 +962,14 @@ The request log omits arguments and response bodies. HTTP 200 does not
 establish that the business call succeeded. ChatGPT displayed 18 seconds
 of thinking for this retry.
 
-A focused P1-only diagnostic in the same conversation returned exactly
-Group and SelectedOwner, both at revision 1, with nextCursor null. The
-result matched the independent Owner collection; Private, Selected1 and
+For a tool-directed P1-only diagnostic in the same conversation, ChatGPT
+displayed exactly Group and SelectedOwner, both at revision 1, with
+nextCursor null. This matched the independent Owner collection; Private, Selected1 and
 Selected2 were absent. The Writer logged exactly one list_trip_items
 request in the bounded 07:08:35–07:09:09 UTC window (HTTP 200, 525 ms).
 A subsequent natural-language request to open the Private control by
-name used search_trip_items (HTTP 200, 1,314 ms) and returned zero matches
-without any restricted item metadata. ChatGPT displayed four and seven
+name used search_trip_items (HTTP 200, 1,314 ms). ChatGPT displayed zero
+matches and no restricted item metadata. ChatGPT displayed four and seven
 seconds of thinking for the focused read and the name search respectively.
 The name search did not exercise a direct item-ID refusal in ChatGPT;
 the first-party owning read above independently returned NOT_VISIBLE.
