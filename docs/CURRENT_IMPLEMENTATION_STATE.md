@@ -28,6 +28,8 @@
 
 - Main includes the verified P1 focused cadence from [PR #410](https://github.com/xoery83/OTR-mobile/pull/410). A fresh physical-iPad ChatGPT chat independently displayed the same authorized P1 revision 7. Reopening the original save chat on iPad surfaced the matching APPLIED receipt without a write prompt. Owning reads before and after showed the same receipt and unchanged item. The platform did not expose a fresh receipt transport trace. This adds the R4 positive control and R5 user-visible prior receipt evidence. Other roles, revoke/cache and transport recovery remain open.
 
+- The Owner confirmed the Beta experience requires ordinary eligible Accounts and Trips, visible Trip.XO branding for the underlying App, one initial account consent, one first ordinary write confirmation and no repeated routine prompts. The existing connector inherits Allow low-risk actions and still shows OTR DEV QA in ChatGPT approval cards. On iPad, the private create did not save, and the pure independent L1 Preview succeeded. An independent foreign synthetic P1 list returned 403. The host still asks about Preview on a tool that also supports Apply. The target remains open under the [AI Connections UX contract](mcp/MCP_AI_CONNECT_UX_CONTRACT.md#native-v4-beta-brand-and-routine-write-confirmations).
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict

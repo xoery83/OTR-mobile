@@ -648,6 +648,43 @@ unverified. This confirms the user-visible prior receipt and independent
 durability, with no injected transport failure or ambiguous POST.
 [Original receipt on iPad](acceptance/NATIVE_V4_IPAD_R5_ORIGINAL_RECEIPT.png).
 
+**Beta permission and branding diagnostic, 10 December NZDT.** The private
+plugin displayed Trip.XO. Its existing connected App still displayed
+OTR DEV QA (openid) in ChatGPT settings and both iPad and desktop approval
+cards. The same App was configured for Allow low-risk actions and had an
+existing primary OAuth connection. The settings view exposed permissions,
+connected accounts and details. An in-place App-owner branding edit was not
+verified. Preserve the existing connector and grants while qualifying it.
+
+A fresh natural-language iPad test asked to save a private, date-only
+synthetic itinerary entry. ChatGPT stopped without showing a write approval.
+The independent P1 collection was byte-equivalent at the item level before
+and after and contained no matching title. An independent, Preview-only test
+on the same fixture returned an exact digest with L1_NORMAL_WRITE, PRIVATE
+visibility and SELF participation. A ChatGPT follow-up showed a platform
+approval card for Preview, with a warning about instructive tool description
+content. Its request selected P6 for the generic activity wording. The
+tester declined before dispatch. A separate new chat explicitly asked for
+a private general itinerary Preview. The platform confirmation payload
+identified the correct P1 and PRIVATE and selected PREVIEW only. One
+platform approval dispatched it. The Trip.XO response then reported
+OTR_CONSENT_REQUIRED and returned a continuation link with no server Preview
+digest. This records a separate consent challenge after platform action
+approval. Its cause and lifecycle were not established from the client
+evidence. The test did not apply or retry a write. Private writes and
+non-owner visibility still require their own pass evidence.
+
+The standing Managed path and normal Trip discovery take the actor from
+verified OAuth and use owning permissions. The historical finite QA and
+single-rename paths are isolated from persistent Managed operation. With
+the current synthetic Account, an independent authorized P1 list returned
+200 and the equivalent call against a separate documented synthetic Trip
+returned 403 FORBIDDEN with no data. The old fixture's Trip metadata path
+returned 503 TRIP_METADATA_CLOSED, which is a different result. Neither
+probe establishes ordinary access for a second eligible Account, Selected or
+PRIVATE denial in a shared Trip, or Beta readiness.
+See the [first-write experience contract](MCP_AI_CONNECT_UX_CONTRACT.md#native-v4-beta-brand-and-routine-write-confirmations).
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
