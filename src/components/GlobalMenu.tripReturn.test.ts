@@ -28,7 +28,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   alerts: vi.fn(),
   logout: vi.fn(),
-  resetRoot: vi.fn(),
+  dispatch: vi.fn(),
   readMembers: vi.fn(),
   guestSave: undefined as undefined | ReturnType<typeof vi.fn>,
   peopleAuthoring: vi.fn(),
@@ -67,7 +67,13 @@ vi.mock("expo-router", () => ({
   useGlobalSearchParams: () => state.params,
   useLocalSearchParams: () => state.ownerParams ?? state.params,
   usePathname: () => state.path,
-  useNavigationContainerRef: () => ({ resetRoot: state.resetRoot }),
+  useNavigationContainerRef: () => ({
+    dispatch: state.dispatch,
+    getRootState: () => ({ key: "expo-root", routes: [{
+      name: "__root",
+      state: { key: "app-stack", routes: [{ name: "(tabs)" }, { name: "trip-home" }] },
+    }] }),
+  }),
   router: { navigate: state.navigate, push: state.push },
 }));
 vi.mock("react-native", () => ({ Alert: { alert: state.alerts } }));
@@ -551,11 +557,15 @@ it("drops the previous Account's Trip stack on successful logout", async () => {
   item.onPress();
   state.alerts.mock.lastCall?.[2].find((button: { style: string }) => button.style === "destructive").onPress();
   await new Promise((resolve) => setImmediate(resolve));
-  expect(state.resetRoot).toHaveBeenCalledExactlyOnceWith({
-    index: 1,
-    routes: [
-      { name: "(tabs)", params: { screen: "trip", params: { view: "trips" } } },
-      { name: "foundation" },
-    ],
+  expect(state.dispatch).toHaveBeenCalledExactlyOnceWith({
+    type: "RESET",
+    target: "app-stack",
+    payload: {
+      index: 1,
+      routes: [
+        { name: "(tabs)", params: { screen: "trip", params: { view: "trips" } } },
+        { name: "foundation" },
+      ],
+    },
   });
 });

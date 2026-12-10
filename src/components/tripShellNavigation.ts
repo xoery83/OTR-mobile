@@ -1,4 +1,9 @@
-import type { NavigationState, PartialState } from "expo-router/react-navigation";
+import type {
+  NavigationContainerRef,
+  NavigationState,
+  ParamListBase,
+  PartialState,
+} from "expo-router/react-navigation";
 
 // Route identity is navigation intent, never Trip read/write authority.
 export function isExplicitTripDay(params: {
@@ -30,11 +35,20 @@ type ShellState = {
 
 const myTripsParams = { view: "trips" };
 
-export function accountTripStack(showSignIn = false): PartialState<NavigationState> {
+export function resetAccountTripStack(
+  navigation: Pick<NavigationContainerRef<ParamListBase>, "getRootState" | "dispatch">,
+  showSignIn = false,
+) {
+  const stack = findTripShellNavigator(navigation.getRootState());
+  if (!stack?.key) return;
   const trips = { name: "(tabs)", params: { screen: "trip", params: myTripsParams } };
-  return showSignIn
-    ? { index: 1, routes: [trips, { name: "foundation" }] }
-    : { index: 0, routes: [trips] };
+  const routes = showSignIn ? [trips, { name: "foundation" }] : [trips];
+  // The Expo Router container wraps the application's Stack in its own root.
+  navigation.dispatch({
+    type: "RESET",
+    payload: { index: routes.length - 1, routes },
+    target: stack.key,
+  });
 }
 
 function routeParams(params: object | undefined) {

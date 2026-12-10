@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   scheduled: [] as (() => void)[],
   generation: 4,
   readPending: vi.fn(), activateSession: vi.fn(), push: vi.fn(), stageSignIn: vi.fn(),
-  alert: vi.fn(), removeLocalAccount: vi.fn(), listAccounts: vi.fn(), switchAccount: vi.fn(), resetRoot: vi.fn(), back: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
+  alert: vi.fn(), removeLocalAccount: vi.fn(), listAccounts: vi.fn(), switchAccount: vi.fn(), dispatch: vi.fn(), back: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), returnTo: undefined as string | undefined, mode: undefined as string | undefined,
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -52,7 +52,13 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { push: state.push, replace: state.replace, dismissTo: state.dismissTo, canGoBack: () => true, back: state.back },
-  useNavigationContainerRef: () => ({ resetRoot: state.resetRoot }),
+  useNavigationContainerRef: () => ({
+    dispatch: state.dispatch,
+    getRootState: () => ({ key: "expo-root", routes: [{
+      name: "__root",
+      state: { key: "app-stack", routes: [{ name: "(tabs)" }, { name: "trip-home" }] },
+    }] }),
+  }),
   useLocalSearchParams: () => ({ returnTo: state.returnTo, mode: state.mode }), useNavigation: () => ({ isFocused: () => true }),
   useFocusEffect(effect: () => void | (() => void)) {
     const i = state.focusCursor++;
@@ -308,7 +314,7 @@ it("hosts sign-in above the invitation without rendering or navigating to Manage
   result.apply();
   await tick();
   expect(finish).toHaveBeenCalledOnce();
-  expect(state.resetRoot).not.toHaveBeenCalled();
+  expect(state.dispatch).not.toHaveBeenCalled();
   expect(state.dismissTo).not.toHaveBeenCalled();
   expect(state.replace).not.toHaveBeenCalled();
 });
@@ -326,17 +332,21 @@ it.each([
   const [{ authenticate }] = state.stageSignIn.mock.calls[0];
   state.activateSession.mockImplementationOnce(async () => { state.generation++; });
   const result = await authenticate({ identity: { userId }, signInMethod: "google" }, 4, new AbortController().signal);
-  expect(state.resetRoot).not.toHaveBeenCalled();
+  expect(state.dispatch).not.toHaveBeenCalled();
   result.apply();
   await tick();
   if (reset) {
-    expect(state.resetRoot).toHaveBeenCalledExactlyOnceWith({
-      index: 0,
-      routes: [{ name: "(tabs)", params: { screen: "trip", params: { view: "trips" } } }],
+    expect(state.dispatch).toHaveBeenCalledExactlyOnceWith({
+      type: "RESET",
+      target: "app-stack",
+      payload: {
+        index: 0,
+        routes: [{ name: "(tabs)", params: { screen: "trip", params: { view: "trips" } } }],
+      },
     });
     expect(state.back).not.toHaveBeenCalled();
   } else {
-    expect(state.resetRoot).not.toHaveBeenCalled();
+    expect(state.dispatch).not.toHaveBeenCalled();
     expect(state.back).toHaveBeenCalledOnce();
   }
 });

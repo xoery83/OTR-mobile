@@ -42,7 +42,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
-import { accountTripStack } from "./tripShellNavigation";
+import { resetAccountTripStack } from "./tripShellNavigation";
 import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
@@ -241,13 +241,13 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
         style: "destructive",
         text: t("account.signout"),
         onPress: () => {
-          const generation = getAccountGeneration();
+          if (accountGeneration !== getAccountGeneration()) return;
           setBusy(true);
           void accountSwitch
             .logout()
             .then(() => {
-              if (getAccountGeneration() === generation + 1)
-                rootNavigation.resetRoot(accountTripStack(true));
+              if (getAccountGeneration() === accountGeneration + 1)
+                resetAccountTripStack(rootNavigation, true);
             })
             .catch((caught: unknown) =>
               setError(
@@ -294,7 +294,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
       finish: () => {
         if (finishInvitationSignIn) finishInvitationSignIn();
         else if (returnsToInvitation) router.dismissTo(returnTo);
-        else if (switchedAccount) rootNavigation.resetRoot(accountTripStack());
+        else if (switchedAccount) resetAccountTripStack(rootNavigation);
         else if (router.canGoBack()) router.back();
         else router.replace(returnTo);
       },

@@ -39,7 +39,7 @@ import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccoun
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import type { AccountIdentity } from "@/domain/auth/localSession";
 
-import { accountTripStack } from "./tripShellNavigation";
+import { resetAccountTripStack } from "./tripShellNavigation";
 import { AppNavigationMenu, type AppNavigationMenuItem } from "./AppNavigationMenu";
 import {
   contextualMenuDestinations,
@@ -402,7 +402,7 @@ export function GlobalMenu({
                       .logout()
                       .then(() => {
                         if (getAccountGeneration() === generation + 1)
-                          rootNavigation.resetRoot(accountTripStack(true));
+                          resetAccountTripStack(rootNavigation, true);
                       })
                       .catch(() =>
                         Alert.alert(
