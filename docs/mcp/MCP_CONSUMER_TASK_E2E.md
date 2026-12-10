@@ -459,7 +459,7 @@ Expense. Timing used one host monotonic clock and a conservative
 post-receipt observation, without isolated database or SQLite timings.
 
 **QA1037 focused Expense candidate on physical iPad.**
-Signed QA1037 contained the exact [draft PR #415](https://github.com/xoery83/OTR-mobile/pull/415)
+Signed QA1037 contained the exact [PR #415](https://github.com/xoery83/OTR-mobile/pull/415)
 commit `0f21ba4fa8a1` and was installed in place on the same iPad. It
 uses the existing owning Ledger cursor and cache installation while the
 Expense Detail is active. A separate authorized Sydney fixture had three
@@ -488,10 +488,47 @@ clock. That is a conservative upper bound for this sample. It includes
 the server write, change discovery, cache installation and visible
 render. Exact commit time, separate SQLite duration, the worst poll
 phase and representative concurrent load were unavailable. This
-qualifies the tested automatic update sample. The candidate remains a
-draft and broad 15-second qualification remains open.
+qualifies the tested automatic update sample. See the QA1038 follow-up
+for the near-start interval and device timing.
 [Before the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_OLD.png) ·
 [After the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_UPDATED.png).
+
+**QA1038 near-start-of-interval Expense timing on physical iPad.**
+The private QA1038 build used the same Expense behavior as QA1037, plus
+[DEV-only timing](https://github.com/xoery83/OTR-mobile/commit/0b22282bf8e9a6ebac4f917c7055cb14e0721fcd)
+for one authorized synthetic Trip. Device readback confirmed the signed
+build before the run. A new private ChatGPT chat received one ordinary
+note-only change request. The exact L1 Preview and matching Apply each
+received one platform approval. Independent Ledger reads confirmed the
+original APPLIED receipt, revision 5 and the same Expense. Only the note,
+revision, modification time and audit events changed.
+
+The host copied the bounded device trace immediately before and after
+an empty Ledger response was installed. The approval click began within
+1.01 seconds of that cache-install event using the same host clock and
+the prior copy start as a conservative lower bound. This placed approval
+near the start of the waiting interval for the next read. The iPad stayed
+on the same Expense Detail. Frame 7 still showed the old note. Frame 8
+showed the new note within 7.81 seconds of the pre-click timestamp.
+The separate on-device monotonic trace recorded these intervals.
+
+| Device interval | Observed |
+| --- | ---: |
+| Empty cache install to next read start | 7,049 ms |
+| Read attempt to parsed, Account-validated response | 438 ms |
+| Validated response to owning SQLite apply completion | 21.55 ms |
+| SQLite apply completion to detail state commit at revision 5 | 23.23 ms |
+
+Read time includes the authenticated client and network. The detail
+state event is a React commit marker. The frames establish actual pixel
+visibility. Exact durable server commit and database duration were
+unavailable for this operation. This was one device, one Trip and one
+write at the observed phase. Representative simultaneous foreground
+load remains open. The Expense fix merged as Main `589a927be` after these two
+single-iPad checks. QA1037 was restored on the iPad after this isolated run.
+The DEV-only timing commit and its signed QA1038 build remain private.
+[Old note during capture](acceptance/NATIVE_V4_IPAD_QA1038_EXPENSE_OLD.png) ·
+[New note on the same screen](acceptance/NATIVE_V4_IPAD_QA1038_EXPENSE_UPDATED.png).
 
 **QA1034 physical iPad focus regression.** The Main build
 `e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
