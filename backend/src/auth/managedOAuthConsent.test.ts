@@ -220,9 +220,14 @@ it("starts the finite standing Consent at approval and preserves it across same-
       id, secret_hash: secret, oauth_session: session, native_snapshot: native, policy,
       state: "PENDING", challenge_expires_ms: session.expiresAt, consent_expires_ms: session.expiresAt,
     };
+    let observed: readonly string[] = [];
     const lease = {
         retire() {},
         async query(sql: string, args: readonly string[] = []) {
+          if (sql.includes("mcp_managed_observe_status_bearer")) {
+            observed = args;
+            return { rows: [] };
+          }
           if (sql.includes("AS session_state")) return { rows: [{ session_state: "SESSION_OPEN" }] };
           if (sql.includes("WHERE id=$1::uuid") && sql.startsWith("SELECT")) return { rows: [row] };
           if (sql.includes("SET state=$2")) {
@@ -247,8 +252,18 @@ it("starts the finite standing Consent at approval and preserves it across same-
     await expect(adapter.readBinding(session, signal)).resolves.toBeNull();
     const refreshed = { ...session, expiresAt: now + 7_200_000 };
     await expect(adapter.readBinding(refreshed, signal)).resolves.toMatchObject({ evidenceId: id });
+    await expect(adapter.readBinding(refreshed, signal, undefined, true)).resolves.toMatchObject({
+      evidenceId: id, expiresAt: row.consent_expires_ms, statusBearerExpiresAt: session.expiresAt,
+    });
+    await adapter.observeConnectionBearer(refreshed, id, signal);
+    expect(observed).toEqual([
+      id, native.accountId, native.clientId, native.sessionId, native.issuer,
+      policy.policyHash, String(refreshed.expiresAt),
+    ]);
     const previousLeases = withLease.mock.calls.length;
-    await expect(adapter.readBinding(refreshed, signal, lease)).resolves.toMatchObject({ evidenceId: id });
+    const recheck = await adapter.readBinding(refreshed, signal, lease, true);
+    expect(recheck).toMatchObject({ evidenceId: id });
+    expect(recheck).not.toHaveProperty("statusBearerExpiresAt");
     expect(withLease).toHaveBeenCalledTimes(previousLeases);
     await expect(adapter.readBinding({ ...refreshed,
       sessionId: "44444444-4444-4444-8444-444444444444" }, signal)).resolves.toBeNull();

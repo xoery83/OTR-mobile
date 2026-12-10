@@ -52,11 +52,12 @@ const rowSchema = z.object({
   state: z.enum(["PENDING", "APPROVED", "DENIED", "REVOKED", "EXPIRED"]),
   challenge_expires_ms: z.coerce.number().int().positive(),
   consent_expires_ms: z.coerce.number().int().positive(),
+  status_bearer_expires_ms: z.unknown().optional(),
 });
-const select = `SELECT id::text, secret_hash, oauth_session, native_snapshot, policy, state,
+const selectedColumns = `id::text, secret_hash, oauth_session, native_snapshot, policy, state,
  (extract(epoch FROM challenge_expires_at)*1000)::bigint::text AS challenge_expires_ms,
- (extract(epoch FROM consent_expires_at)*1000)::bigint::text AS consent_expires_ms
- FROM public.otr_mcp_managed_consents`;
+ (extract(epoch FROM consent_expires_at)*1000)::bigint::text AS consent_expires_ms`;
+const select = `SELECT ${selectedColumns} FROM public.otr_mcp_managed_consents`;
 class ManagedConsentRejected extends Error {}
 function failure(): never {
   throw new ManagedConsentRejected("MANAGED_CONSENT_UNAVAILABLE");
@@ -481,18 +482,41 @@ export function createManagedOAuthConsent(
         return z.object({ connected: z.boolean() }).parse(result.rows[0]).connected;
       }, { readOnly: true });
     },
+    async observeConnectionBearer(
+      session: VerifiedManagedOAuthSession, evidenceId: string, signal: AbortSignal,
+    ) {
+      session = verifiedManagedOAuthSessionSchema.parse(session);
+      const id = z.uuid().parse(evidenceId);
+      const current = policy();
+      await transaction(signal, async (lease) => {
+        await lease.query("SET LOCAL statement_timeout='200ms'", []);
+        await lease.query(
+          "SELECT public.mcp_managed_observe_status_bearer($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7::bigint)",
+          [id, session.accountId, session.clientId, session.sessionId, session.issuer,
+            current.policyHash, String(session.expiresAt)],
+        );
+      });
+    },
     async readBinding(
       session: VerifiedManagedOAuthSession,
       signal: AbortSignal,
       consentQuery?: ManagedConsentQuery,
+      includeStatusProof = false,
     ) {
       try {
         session = verifiedManagedOAuthSessionSchema.parse(session);
         const current = policy();
         const readApproval = async (lease: ManagedOAuthReadPort) => {
           signal.throwIfAborted();
+          const readStatusProof = includeStatusProof && !consentQuery;
+          // A rolling deployment without the additive column must keep authorizing tools.
+          const projection = readStatusProof
+            ? `SELECT ${selectedColumns},
+                to_jsonb(consent)->>'status_bearer_expires_ms' AS status_bearer_expires_ms
+                FROM public.otr_mcp_managed_consents AS consent`
+            : select;
           const result = await lease.query(
-            select +
+            projection +
               ` WHERE oauth_session->>'issuer'=$1
             AND oauth_session->>'accountId'=$2 AND oauth_session->>'clientId'=$3
             AND oauth_session->>'sessionId'=$4 AND policy->>'policyHash'=$5
@@ -514,11 +538,19 @@ export function createManagedOAuthConsent(
           const saved = rowSchema.parse(result.rows[0]);
           const native = checkSession(saved, session);
           if (saved.state !== "APPROVED") return failure();
+          const initial = readStatusProof
+            ? verifiedManagedOAuthSessionSchema.safeParse(saved.oauth_session).data?.expiresAt
+            : undefined;
+          const observed = initial === undefined ? undefined
+            : z.coerce.number().int().positive().safeParse(saved.status_bearer_expires_ms).data;
           const binding = {
             ...native,
             ...saved.policy,
             evidenceId: saved.id,
             expiresAt: saved.consent_expires_ms,
+            ...(initial !== undefined && {
+              statusBearerExpiresAt: Math.max(initial, observed ?? 0),
+            }),
           };
           return binding.expiresAt > Date.now() ? binding : null;
         };
