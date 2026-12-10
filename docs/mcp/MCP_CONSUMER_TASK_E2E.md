@@ -1740,6 +1740,36 @@ The draft SQL preflight stops before any change under that premise.
 An approved Auth storage or privilege design remains necessary before
 installing refreshed-bearer evidence.
 
+### QA1042 physical iPad follow-up
+
+[PR #472](https://github.com/xoery83/OTR-mobile/pull/472) and
+[PR #473](https://github.com/xoery83/OTR-mobile/pull/473) passed independent
+review and their exact GitHub Auth checks. Signed QA1042 source tree
+`9139edbcbb9fc00876df646a3bb559aef73d2703` matched GitHub Main
+`d956707c34f9`. Native JS SHA-256
+`54cf0f519bcd140904ca811c6028b475718a060cb09b5bf31ba9d9d430018522`.
+The physical iPad installed it over QA1041 using the same App ID and
+retained the existing synthetic Account and Trip. The signed QA1041
+package is retained.
+
+- Settings first-open at 10:17:59 UTC and routine reopen at 10:18:10 UTC
+  had no Reader request. One deliberate refresh at 10:18:13 UTC yielded
+  one HTTP 200 at 10:18:14.497 UTC in 198 ms. The UI still reported
+  that current status could not be confirmed for this Account. This
+  sample verifies request cadence with no prior definitive state, while
+  refreshed consumer evidence remains open in Auth.
+- Opening AI Connections from the Import composer at 10:19:51 UTC
+  produced no Reader request. Returning to the composer preserved the
+  original unassigned text and PDF. This QA1042 sample exercised the
+  internal round trip. Previous physical external-browser return evidence
+  remains recorded separately.
+- The same 12 December P6 item now displays the admission note and the
+  separate trip note in separate sections. Native read the item from
+  the existing Trip. This was a display verification of the existing
+  receipt and adds no new write, edit or foreground timing evidence.
+  [QA1042 Native notes](acceptance/NATIVE_V4_IPAD_QA1042_P6_NOTES.png).
+
+### Field coverage checklist
 
 Use the [frozen field rules](beta-contract-v1.1/GUIDE.md#fieldsp1) and
 [existing capability matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md)
