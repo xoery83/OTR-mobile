@@ -5,7 +5,6 @@ import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiSection, UiText } from "@/ui/controls";
-import { accountPresentationName, maskEmail } from "@/components/globalMenuModel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
 import {
@@ -56,7 +55,6 @@ function AiConnectionOptions() {
   const [snapshot, setSnapshot] = useState<{
     generation: number;
     refreshIndex: number;
-    account?: string;
     signedIn?: true;
     providers?: Awaited<ReturnType<typeof readMcpConnectionStatus>>;
     saved?: Awaited<ReturnType<typeof readSavedMcpConnectionStatus>>;
@@ -98,14 +96,13 @@ function AiConnectionOptions() {
           update(scope);
           return;
         }
-        const account = accountPresentationName(identity) || maskEmail(identity.email) || undefined;
         const accountScope = { accountId: identity.userId, generation };
         const saved = await readSavedMcpConnectionStatus(accountScope).catch(() => undefined);
         if (controller.signal.aborted || generation !== getAccountGeneration()) return;
         const providers = onlineRef.current && refreshIndex > 0
           ? await readMcpConnectionStatus(accountScope, controller.signal).catch(() => undefined)
           : undefined;
-        update({ ...scope, account, providers, saved, signedIn: true });
+        update({ ...scope, providers, saved, signedIn: true });
       } catch {
         update(scope);
       }
@@ -217,14 +214,6 @@ function AiConnectionOptions() {
           );
         })}
       </View>
-      {current?.signedIn ? (
-        <>
-          {current.account ? <UiText style={styles.detail}>
-            {t("capture.connections.currentAccount", { account: current.account })}
-          </UiText> : null}
-          <UiButton variant="text" label={t("capture.connections.refresh")} disabled={refreshing} onPress={refresh} />
-        </>
-      ) : current ? <UiText style={styles.detail}>{t("capture.guest.connectionHint")}</UiText> : null}
       {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
         <UiText selectable style={styles.detail}>{prompt}</UiText>
       )}

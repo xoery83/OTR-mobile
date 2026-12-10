@@ -20,8 +20,7 @@ or when current verification is unavailable. The stored evidence has
 display scope only. An explicit revocation, expiry or absence from the
 owning Reader supersedes the saved connected result. An Account without
 a saved Reader result displays that verification is unavailable. Reader
-calls are triggered by the user’s Refresh action or a return from Connect
-or Manage. Opening the view only reads saved status, even after the
+calls are triggered by a return from Connect or Manage. Opening the view only reads saved status, even after the
 previous verification failed or the on-device record is unavailable.
 Merely reopening the view, ordinary chat handoff, routine foregrounding,
 network changes and App launch do not refresh a saved result. Returning
@@ -105,7 +104,8 @@ Import restores its current editor, target and attachments when returning. Its
 Camera, Photos and Files actions appear as a three-tile row when the attachment
 tray is empty. Its previous email and AI links are hidden from the body.
 
-The list orders ChatGPT, Claude, Gemini and Muse. A row opens one chosen
+The sheet normally shows only the provider rows. The list orders ChatGPT,
+Claude, Gemini and Muse. A row opens one chosen
 platform path. It shows a connected tag only for live or saved authoritative
 Account evidence (the latter keeps its last-checked accessibility status).
 ChatGPT uses the exact build-scoped private plugin page for install, Connect and
