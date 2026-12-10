@@ -659,6 +659,32 @@ Selected, PRIVATE, foreign-object denial and revoked-cache scenarios remain
 separate.
 [Authorized P1 read](acceptance/NATIVE_V4_IPAD_R4_AUTHORIZED_P1.png).
 
+**Sydney authoritative connection Reader rollout, 10 December NZDT.**
+Owner authorized the Shared DEV rollout. The reviewed SQL applied once
+under the existing Writer lock. Independent PostgreSQL readback verified
+the exact function body, postgres ownership, restricted search path and
+execution by the existing gateway. Public, anonymous, authenticated and
+service roles have no execution grant. The gateway still cannot select
+issuer sessions directly. No business tables or OAuth grants were changed.
+
+Sydney Writer `a5b4c08826aa` is healthy with Capture SHA-256
+`584c6721b6dc0fd9f19666f04de827ec66b9c7e1a51bd1befb777b7da30052de`.
+It binds only the existing registered ChatGPT client for status.
+The previous Writer `f099a928c51f` is retained stopped. Independent
+HTTPS returned 200 health, 401 on anonymous MCP and 401 AUTH_REQUIRED
+on the Reader where the old Writer returned 404. The browser asset and
+Managed MCP bundle independently matched their previous hashes.
+This verifies deployment and the anonymous credential boundary.
+
+Physical iPad QA1037 read the new state in Settings and Import on the
+same existing synthetic App account. A scoped Writer log readback counted
+three HTTP 200 Reader calls during the verification window. ChatGPT showed Unknown and Claude
+showed Unavailable. A manual Import refresh followed by Back restored
+the original composer text and existing PDF attachment. Nothing was
+submitted. Positive Connected evidence for a fresh, exact ChatGPT
+authorization remains open. The Owner will supply a distinct ChatGPT
+identity for the evening first-install test.
+
 **Cross-Trip read denial on iPad, 10 December NZDT.** The tester selected
 Trip.XO in Safari and requested at most one P1 itinerary entry from the
 previously qualified foreign synthetic Trip. ChatGPT reported
