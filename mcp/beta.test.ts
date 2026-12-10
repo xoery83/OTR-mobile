@@ -147,6 +147,9 @@ it("discovers exactly all 103 frozen capabilities with concrete schemas and the 
   expect(ids.sort()).toEqual(betaCapabilities.map((c) => c.capabilityId).sort());
   expect(new Set(ids).size).toBe(103);
   for (const t of tools) expect(t.inputSchema.type).toBe("object");
+  const legacyList = tools.find(({ name }: { name: string }) => name === "list_trip_items");
+  expect(legacyList.inputSchema.properties.call.anyOf[0].properties.query.properties)
+    .toHaveProperty("includeDeleted");
   for (const section of ["OPERATING", "FIELDS", "CAPABILITIES", "ALL"]) {
     const g = await f.tool("get_otr_operating_guide", { section });
     expect(g.isError).not.toBe(true);
@@ -162,6 +165,57 @@ it("discovers exactly all 103 frozen capabilities with concrete schemas and the 
   expect(unsupported.every((t: any) => t.annotations.readOnlyHint === true)).toBe(true);
   expect(f.backend).not.toHaveBeenCalled();
 });
+it("publishes the owning list and search queries for all six live item families", async () => {
+  const f = fixture(true);
+  f.auth.scopes = ["otr.trips.read"];
+  const { result: { tools } } = await f.rpc("tools/list");
+  const tripId = randomUUID();
+
+  for (const [toolName, action] of [
+    ["list_trip_items", "list"],
+    ["search_trip_items", "search"],
+  ] as const) {
+    const tool = tools.find(({ name }: { name: string }) => name === toolName);
+    const variants = tool.inputSchema.properties.call.anyOf;
+    expect(variants).toHaveLength(6);
+
+    for (const [index, family] of ["P1", "P2", "P3", "P4", "P5", "P6"].entries()) {
+      const capabilityId = `otr.${family.toLowerCase()}.${action}`;
+      const queryProperties = variants[index].properties.query.properties;
+      expect(variants[index].properties.capabilityId.const).toBe(capabilityId);
+      expect(queryProperties.family.const).toBe(family);
+      expect(queryProperties).not.toHaveProperty("includeDeleted");
+      expect(queryProperties.includeHidden.type).toBe("boolean");
+      expect(Object.hasOwn(queryProperties, "query")).toBe(action === "search");
+
+      const call = {
+        capabilityId,
+        toolName,
+        pathParams: { tripId },
+        query: { family, ...(action === "search" ? { query: "QA" } : {}) },
+        request: {},
+      };
+      const page = {
+        version: "otr.items.read/1",
+        tripId,
+        family,
+        items: [],
+        snapshot: "a".repeat(64),
+        nextCursor: null,
+      };
+      f.backend.mockResolvedValueOnce(Response.json(page));
+      const response = await f.tool(toolName, { call });
+      expect(response.structuredContent).toMatchObject({
+        outcome: "SERVER_RESPONSE",
+        result: page,
+      });
+    }
+  }
+
+  expect(f.backend).toHaveBeenCalledTimes(12);
+  expect(f.confirm).not.toHaveBeenCalled();
+});
+
 it("binds Preview and trusted confirmation to the exact downstream request/account/client/resource", async () => {
   const f = fixture();
   const args = { call, idempotencyKey: create.request.operationId };
