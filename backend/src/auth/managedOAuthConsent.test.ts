@@ -253,7 +253,7 @@ it("starts the finite standing Consent at approval and preserves it across same-
     const refreshed = { ...session, expiresAt: now + 7_200_000 };
     await expect(adapter.readBinding(refreshed, signal)).resolves.toMatchObject({ evidenceId: id });
     await expect(adapter.readBinding(refreshed, signal, undefined, true)).resolves.toMatchObject({
-      evidenceId: id, expiresAt: row.consent_expires_ms, statusBearerExpiresAt: session.expiresAt,
+      evidenceId: id, expiresAt: row.consent_expires_ms, originalBearerExpiresAt: session.expiresAt,
     });
     await adapter.observeConnectionBearer(refreshed, id, signal);
     expect(observed).toEqual([
@@ -263,7 +263,7 @@ it("starts the finite standing Consent at approval and preserves it across same-
     const previousLeases = withLease.mock.calls.length;
     const recheck = await adapter.readBinding(refreshed, signal, lease, true);
     expect(recheck).toMatchObject({ evidenceId: id });
-    expect(recheck).not.toHaveProperty("statusBearerExpiresAt");
+    expect(recheck).not.toHaveProperty("originalBearerExpiresAt");
     expect(withLease).toHaveBeenCalledTimes(previousLeases);
     await expect(adapter.readBinding({ ...refreshed,
       sessionId: "44444444-4444-4444-8444-444444444444" }, signal)).resolves.toBeNull();
@@ -330,4 +330,31 @@ it("reads only the exact Account, OAuth client, issuer grant and current policy 
     ],
     ["COMMIT", []],
   ]);
+});
+
+it("cancels the optional status observer while it is waiting for its gateway lease", async () => {
+  const signal = new AbortController();
+  const waiting = vi.fn();
+  const adapter = createManagedOAuthConsent({
+    async withLease(_work, options) {
+      expect(options?.signal).toBe(signal.signal);
+      return new Promise((_, reject) => {
+        options?.signal.addEventListener("abort", () => {
+          waiting();
+          reject(options.signal.reason);
+        }, { once: true });
+      });
+    },
+  }, () => ({ policyId: "unit", policyVersion: "1", policyHash: "a".repeat(64), expiresAt: Date.now() + 120_000 }));
+  const session = {
+    issuer: "https://tuqigdxrvrerfewsxqgm.supabase.co/auth/v1" as const,
+    accountId: "11111111-1111-4111-8111-111111111111",
+    clientId: "22222222-2222-4222-8222-222222222222",
+    sessionId: "33333333-3333-4333-8333-333333333333",
+    expiresAt: Date.now() + 120_000,
+  };
+  const observing = adapter.observeConnectionBearer(session, createManagedConsentRequest().id, signal.signal);
+  signal.abort();
+  await expect(observing).rejects.toThrow("MANAGED_CONSENT_UNAVAILABLE");
+  expect(waiting).toHaveBeenCalledTimes(1);
 });

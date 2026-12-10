@@ -114,7 +114,7 @@ const binding = z.object({
   clientId: z.uuid(),
   sessionId: z.uuid(),
   evidenceId: z.uuid(),
-  statusBearerExpiresAt: z.number().int().positive().optional(),
+  originalBearerExpiresAt: z.number().int().positive().optional(),
   policyId: z.string(),
   policyVersion: z.string(),
   policyHash: z.string(),
@@ -500,8 +500,8 @@ export function managedNativeAuthorization(options: {
           pending.set(request, session);
           return null;
         }
-        if (observe && statusClient && consent.statusBearerExpiresAt !== undefined &&
-          session.expiresAt > consent.statusBearerExpiresAt) {
+        if (observe && statusClient && consent.originalBearerExpiresAt !== undefined &&
+          session.expiresAt > consent.originalBearerExpiresAt) {
           // Status evidence is best-effort and never participates in tool admission.
           const observation = createRequestBoundary(250, signal);
           try {

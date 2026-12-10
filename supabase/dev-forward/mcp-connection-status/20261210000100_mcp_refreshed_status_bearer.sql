@@ -1,3 +1,5 @@
+-- Candidate only. Sydney currently grants table-wide access to the gateway.
+-- A separately reviewed storage or privilege decision is required before applying.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
@@ -5,6 +7,12 @@ SET LOCAL statement_timeout = '10s';
 DO $preflight$
 BEGIN
   IF current_user <> 'postgres'
+    OR NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class
+      WHERE oid = pg_catalog.to_regclass('public.otr_mcp_managed_consents')
+        AND pg_catalog.pg_get_userbyid(relowner) = 'postgres'
+    )
+    OR pg_catalog.has_table_privilege('otr_trip_core_v2_gateway', 'auth.sessions', 'SELECT')
     OR NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_proc
       WHERE oid = pg_catalog.to_regprocedure(
@@ -15,6 +23,11 @@ BEGIN
     )
   THEN
     RAISE EXCEPTION 'Managed connection status baseline is unavailable or not owned by postgres';
+  END IF;
+  IF pg_catalog.has_table_privilege(
+    'otr_trip_core_v2_gateway', 'public.otr_mcp_managed_consents', 'SELECT,UPDATE,INSERT'
+  ) THEN
+    RAISE EXCEPTION 'Managed connection proof requires no table-wide gateway SELECT, UPDATE or INSERT';
   END IF;
 END;
 $preflight$;
@@ -36,6 +49,18 @@ BEGIN
     OR p_expires_ms <= extract(epoch FROM clock_timestamp()) * 1000
     OR p_expires_ms > 9007199254740991
   THEN
+    RETURN;
+  END IF;
+
+  -- A repeated bearer should leave before contending on the session lock.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.otr_mcp_managed_consents AS consent
+    WHERE consent.id = p_evidence
+      AND p_expires_ms > greatest(
+        (consent.oauth_session->>'expiresAt')::bigint,
+        consent.status_bearer_expires_ms
+      )
+  ) THEN
     RETURN;
   END IF;
 

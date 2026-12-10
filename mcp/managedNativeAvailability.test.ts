@@ -26,7 +26,7 @@ async function fixture(
     audience?: string | string[];
     connectionClients?: boolean | "mismatch" | "mixed";
     verifiedConnection?: boolean;
-    statusBearerExpiresAt?: number;
+    originalBearerExpiresAt?: number;
     observeConnectionBearer?: ManagedNativeConsent["observeConnectionBearer"];
     grants?: unknown;
   } = {},
@@ -107,7 +107,7 @@ async function fixture(
       clientId,
       sessionId,
       evidenceId: randomUUID(),
-      statusBearerExpiresAt: overrides.statusBearerExpiresAt,
+      originalBearerExpiresAt: overrides.originalBearerExpiresAt,
       policyId: policy.policy.id,
       policyVersion: policy.policy.version,
       policyHash: policy.policyHash,
@@ -515,7 +515,7 @@ it.each([false, true])("scopes a mixed provider map to a pinned client when stan
   );
 });
 
-it.each(["newer", "already-observed", "other-client", "observation-failed", "issuer-rejected"] as const)(
+it.each(["newer", "same-or-older-expiry", "other-client", "observation-failed", "issuer-rejected"] as const)(
   "records status evidence only after successful configured-client authorization (%s)",
   async (kind) => {
     const observe = vi.fn(async () => {
@@ -523,7 +523,7 @@ it.each(["newer", "already-observed", "other-client", "observation-failed", "iss
     });
     const f = await fixture({
       connectionClients: kind === "other-client" ? "mismatch" : true,
-      statusBearerExpiresAt: kind === "already-observed" ? Date.now() + 120_000 : Date.now() - 60_000,
+      originalBearerExpiresAt: kind === "same-or-older-expiry" ? Date.now() + 120_000 : Date.now() - 60_000,
       observeConnectionBearer: observe,
       ...(kind === "issuer-rejected" && { issuerRevoked: () => true }),
     });
