@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Clipboard, Linking, Platform, View, StyleSheet } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
@@ -8,7 +8,9 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { accountPresentationName, maskEmail } from "@/components/globalMenuModel";
 import { getAccountGeneration, subscribeAccountGeneration } from "@/data/auth/accountGeneration";
 import { readCommittedLocalSession } from "@/data/auth/authRepository";
-import { readMcpConnectionStatus } from "@/data/auth/mcpConnectionStatusRepository";
+import {
+  readMcpConnectionStatus, readSavedMcpConnectionStatus,
+} from "@/data/auth/mcpConnectionStatusRepository";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -45,21 +47,23 @@ function AiConnectionOptions() {
   );
   const network = useNetworkState();
   const online = network.isConnected !== false && network.isInternetReachable !== false;
-  const [readScope, setReadScope] = useState({ online, refreshIndex: 0 });
-  const networkChanged = readScope.online !== online;
-  const refreshIndex = readScope.refreshIndex + (networkChanged ? 1 : 0);
-  if (networkChanged) {
-    // A quick reconnect must reject the previous Reader result even if it resolves late.
-    setReadScope({ online, refreshIndex });
-  }
-  const refresh = useCallback(() => setReadScope((scope) => ({
-    ...scope, refreshIndex: scope.refreshIndex + 1,
-  })), []);
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+  const [request, setRequest] = useState<{ generation: number; index: number } | null>(null);
+  const refreshIndex = request?.generation === generation ? request.index : 0;
+  const refresh = useCallback(() => {
+    const generation = getAccountGeneration();
+    setRequest((previous) => ({
+      generation, index: previous?.generation === generation ? previous.index + 1 : 1,
+    }));
+  }, []);
+  const pendingRoundTrip = useRef<{ generation: number } | null>(null);
   const [snapshot, setSnapshot] = useState<{
     generation: number;
     refreshIndex: number;
     account?: string;
     providers?: Awaited<ReturnType<typeof readMcpConnectionStatus>>;
+    saved?: Awaited<ReturnType<typeof readSavedMcpConnectionStatus>>;
   } | null>(null);
   const current = snapshot?.generation === generation ? snapshot : null;
   const refreshing = current?.refreshIndex !== refreshIndex;
@@ -67,7 +71,11 @@ function AiConnectionOptions() {
   useEffect(() => {
     let previous = AppState.currentState;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && previous !== "active") refresh();
+      if (state === "active" && previous !== "active") {
+        const pending = pendingRoundTrip.current;
+        pendingRoundTrip.current = null;
+        if (pending?.generation === getAccountGeneration()) refresh();
+      }
       previous = state;
     });
     return () => subscription.remove();
@@ -95,17 +103,29 @@ function AiConnectionOptions() {
           return;
         }
         const account = accountPresentationName(identity) || maskEmail(identity.email) || undefined;
-        const statuses = online
-          ? await readMcpConnectionStatus({ accountId: identity.userId, generation }, controller.signal)
-              .catch(() => undefined)
+        const accountScope = { accountId: identity.userId, generation };
+        const saved = await readSavedMcpConnectionStatus(accountScope).catch(() => undefined);
+        if (controller.signal.aborted || generation !== getAccountGeneration()) return;
+        const providers = onlineRef.current && (refreshIndex > 0 || !saved)
+          ? await readMcpConnectionStatus(accountScope, controller.signal).catch(() => undefined)
           : undefined;
-        update({ ...scope, account, providers: statuses });
+        update({ ...scope, account, providers, saved });
       } catch {
         update(scope);
       }
     })();
     return () => controller.abort();
-  }, [generation, refreshIndex, online]);
+  }, [generation, refreshIndex]);
+
+  function statusFor(provider: AiProvider["id"]) {
+    if (refreshing && online) return "REFRESHING";
+    const latest = current?.providers?.[provider];
+    const saved = current?.saved?.[provider];
+    if (latest && latest !== "UNKNOWN" && latest !== "UNAVAILABLE")
+      return latest === "CONNECTED" && !online ? "LAST_CONNECTED" : latest;
+    if (saved === "CONNECTED") return "LAST_CONNECTED";
+    return online ? latest ?? saved ?? "UNAVAILABLE" : "UNAVAILABLE";
+  }
 
   async function openPlatform(provider: AiProvider) {
     setFeedback(null);
@@ -145,9 +165,12 @@ function AiConnectionOptions() {
   const privateChatGptPluginUrl: unknown = Constants.expoConfig?.extra?.privateChatGptPluginUrl;
   async function openLink(url: string) {
     setFeedback(null);
+    const pending = { generation };
+    pendingRoundTrip.current = pending;
     try {
       await Linking.openURL(url);
     } catch {
+      if (pendingRoundTrip.current === pending) pendingRoundTrip.current = null;
       setFeedback("openFailed");
     }
   }
@@ -163,7 +186,7 @@ function AiConnectionOptions() {
       {providers.map((provider) => (
         <UiSection key={provider.id} title={provider.name}>
           <UiText style={styles.detail}>
-            {t(`capture.connections.status.${!online ? "UNAVAILABLE" : refreshing ? "REFRESHING" : (current?.providers?.[provider.id] ?? "UNAVAILABLE")}`)}
+            {t(`capture.connections.status.${statusFor(provider.id)}`)}
           </UiText>
           {provider.id === "chatgpt" && typeof privateChatGptPluginUrl === "string" && (
             <UiButton

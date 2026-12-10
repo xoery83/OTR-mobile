@@ -52,6 +52,8 @@ const state = vi.hoisted(() => ({
   online: true,
   readCommittedSession: vi.fn(),
   readConnectionStatus: vi.fn(),
+  readSavedConnectionStatus: vi.fn(),
+  connectionAppStateListener: undefined as ((state: string) => void) | undefined,
   privatePluginUrl: undefined as string | undefined,
 }));
 vi.mock("expo-constants", () => ({
@@ -64,6 +66,7 @@ vi.mock("@/data/auth/authRepository", async (original) => ({
 }));
 vi.mock("@/data/auth/mcpConnectionStatusRepository", () => ({
   readMcpConnectionStatus: state.readConnectionStatus,
+  readSavedMcpConnectionStatus: state.readSavedConnectionStatus,
 }));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
@@ -107,7 +110,13 @@ vi.mock("react-native", () => {
     return createElement("div", {}, props.children);
   };
   return {
-    AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
+    AppState: {
+      currentState: "active",
+      addEventListener: (_event: string, listener: (state: string) => void) => {
+        state.connectionAppStateListener = listener;
+        return { remove: vi.fn() };
+      },
+    },
     View: primitive,
     Text: primitive,
     Pressable: (props: any) => {
@@ -253,6 +262,8 @@ beforeEach(() => {
   state.online = true;
   state.readCommittedSession.mockReset().mockResolvedValue(null);
   state.readConnectionStatus.mockReset();
+  state.readSavedConnectionStatus.mockReset().mockResolvedValue(undefined);
+  state.connectionAppStateListener = undefined;
   state.readSpeechLanguages.mockResolvedValue([]);
   state.changeSpeechLanguage.mockReset().mockResolvedValue(true);
 
@@ -956,7 +967,7 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
   expect(count).toBeGreaterThan(editor);
 });
 
-it.each([false, true])("requires fresh status on reconnect when the previous Reader is late: %s", async (late) => {
+it("reuses prior connection evidence without querying on open, foreground, or network change", async () => {
   const renderConnections = () => {
     state.cursor = 0;
     return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
@@ -964,38 +975,73 @@ it.each([false, true])("requires fresh status on reconnect when the previous Rea
   state.readCommittedSession.mockResolvedValue({
     identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
   });
-  const connected = { chatgpt: "CONNECTED", claude: "UNAVAILABLE" } as const;
-  let resolvePrevious!: (value: typeof connected) => void;
-  const previous = new Promise<typeof connected>((resolve) => { resolvePrevious = resolve; });
-  state.readConnectionStatus.mockReturnValueOnce(previous);
+  state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
-  await vi.waitFor(() => expect(state.readConnectionStatus).toHaveBeenCalledOnce());
-  if (!late) {
-    resolvePrevious(connected);
-    await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED")));
-  }
-
+  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED")));
+  state.connectionAppStateListener?.("background");
+  state.connectionAppStateListener?.("active");
   state.online = false;
-  expect(renderConnections()).toContain(t("capture.connections.status.UNAVAILABLE"));
-  if (late) {
-    resolvePrevious(connected);
-    await previous.catch(() => undefined);
-  }
-  expect(state.readConnectionStatus).toHaveBeenCalledOnce();
-
+  expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED"));
   state.online = true;
-  const reconnected = renderConnections();
-  expect(reconnected).toContain(t("capture.connections.status.REFRESHING"));
-  expect(reconnected).not.toContain(t("capture.connections.status.CONNECTED"));
-  state.readConnectionStatus.mockResolvedValueOnce({ chatgpt: "NOT_CONNECTED", claude: "UNAVAILABLE" });
+  expect(renderConnections()).toContain(t("capture.connections.status.LAST_CONNECTED"));
+  expect(state.readConnectionStatus).not.toHaveBeenCalled();
+
+  state.readConnectionStatus.mockResolvedValue({ chatgpt: "REVOKED", claude: "UNAVAILABLE" });
+  state.buttons.find(row => row.label === t("capture.connections.refresh")).onPress();
   state.runEffects = true;
   renderConnections();
   state.runEffects = false;
-  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED")));
-  expect(state.readConnectionStatus).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.REVOKED")));
+  state.online = false;
+  expect(renderConnections()).toContain(t("capture.connections.status.REVOKED"));
+  expect(state.readConnectionStatus).toHaveBeenCalledOnce();
 });
+
+it("checks once after returning from the connection flow", async () => {
+  const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
+  state.privatePluginUrl = url;
+  try {
+    const renderConnections = () => {
+      state.cursor = 0;
+      return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    };
+    state.readCommittedSession.mockResolvedValue({
+      identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
+    });
+    state.readSavedConnectionStatus.mockResolvedValue({ chatgpt: "NOT_CONNECTED", claude: "UNAVAILABLE" });
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED")));
+
+    state.buttons.find(row => row.label === t("capture.connections.startChatGPT")).onPress();
+    await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith("https://chatgpt.com/"));
+    state.connectionAppStateListener?.("background");
+    state.connectionAppStateListener?.("active");
+    expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED"));
+    expect(state.readConnectionStatus).not.toHaveBeenCalled();
+    state.openURL.mockClear();
+
+    state.buttons.find(row => row.label === t("capture.connections.connectChatGpt")).onPress();
+    expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url);
+    expect(state.readConnectionStatus).not.toHaveBeenCalled();
+    state.readConnectionStatus.mockResolvedValue({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
+    state.connectionAppStateListener?.("background");
+    state.connectionAppStateListener?.("active");
+    state.connectionAppStateListener?.("background");
+    state.connectionAppStateListener?.("active");
+    state.runEffects = true;
+    renderConnections();
+    state.runEffects = false;
+    await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED")));
+    expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+  } finally {
+    state.privatePluginUrl = undefined;
+  }
+});
+
 it("opens the approved private ChatGPT plugin directly from an Import draft with an attachment", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;
