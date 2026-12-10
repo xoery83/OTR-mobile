@@ -1195,6 +1195,60 @@ refresh on app return, and separation of the two observed Account states.
 It does not qualify new-user installation, single-review authorization,
 provider revocation, or Claude connectivity.
 
+### Live issuer revoke and recover on the existing iPad ChatGPT installation
+
+On 10 December 2026 NZDT, the exact synthetic C04 Owner signed in
+separately with normal Email OTP. The first-party Reader showed ChatGPT
+CONNECTED. The issuer listed one grant for the pinned Sydney ChatGPT
+Client. Using that Account's first-party bearer, the tester called the
+issuer's self-service revoke for that one Client. It returned HTTP 204
+at 07:45:29 UTC. A fresh issuer list contained zero matching grants and
+the same first-party Reader returned NOT_CONNECTED. Claude stayed
+UNAVAILABLE. This Account had no unrelated grants in the list, so this
+sample does not independently test another grant on that Account.
+The separate verifier session logged out locally with HTTP 204.
+[Supabase self-service OAuth revocation](https://supabase.com/docs/reference/javascript/oauth-server-revokegrant).
+
+At 07:46:50 UTC, QA1040 reopened the old Safari ChatGPT conversation that
+contained the successful authorized itinerary. The tester selected the
+Trip.XO plugin and asked it to check the latest itinerary with only
+C04 Owner QA, with no use of history on failure. The new response
+reported a live-read failure and displayed no trip items. It showed a
+generic tool error with no reconnect link or HTTP status. The Writer
+recorded three MCP POST 401s (278, 43 and 37 ms) and no dispatched tool
+in the bounded 07:46:49–07:47:24 UTC window. The prior authorized
+conversation content remained on screen. This demonstrates denial of
+new server access in the existing chat and no data in this new response.
+[Old conversation rejection](acceptance/NATIVE_V4_IPAD_CHATGPT_ISSUER_REVOKE.png).
+
+The private plugin remained installed. ChatGPT settings still showed
+the C04 Owner QA row beside the original Primary. The tester selected
+Reconnect on the C04 row, then Continue, completed one Email OTP and
+one issuer consent review, and was redirected to ChatGPT settings.
+The first ordinary read in a fresh chat at 07:50:00 UTC presented
+OTR_CONSENT_REQUIRED and a working continuation link with no data.
+The second formal flow required another Email OTP on C04 Owner QA
+and one business consent review. Allow succeeded. Return to ChatGPT
+opened Home, so the tester reopened that new conversation and reselected
+Trip.XO.
+
+The 07:52:28 UTC retry showed exactly Group and SelectedOwner, both at
+revision 1. It reported completed P1–P6 counts 2/0/0/0/0/0 with no next
+page. ChatGPT displayed 18 seconds of thinking. The Writer logged
+eight successful tool calls in the 07:52:28–07:53:00 UTC window (one
+guide, one Trip list and six item lists). Summed handler time was
+3.976 seconds. There was no write. A separate normal first-party
+verification returned HTTP 200 for the exact C04 Owner with ChatGPT
+CONNECTED, Claude UNAVAILABLE and local logout 204. The original
+Primary row and the original Native Account were retained.
+[Live post-reconnect results](acceptance/NATIVE_V4_IPAD_CHATGPT_ISSUER_RECONNECT.png).
+
+This case qualifies actual provider grant revocation, denial of a new
+read after revocation, and manual recovery of the same private connection.
+Automatic OAuth refresh, an actionable in-chat response to 401, Native
+rendering of NOT_CONNECTED for the revoked Account, zero-install,
+and one-review connection acceptance remain open.
+
 ### Physical iPad read-only finance after the timeout rollout
 
 On QA1037 on 10 December 2026 NZDT, Import → AI Connections → Connect
