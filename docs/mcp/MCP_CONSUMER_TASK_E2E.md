@@ -734,6 +734,8 @@ then returned automatically to the ChatGPT App settings and showed Trip.XO
 connected with the same Primary Account. No separate scope review was
 visible in this returning issuer flow. Back in Native, ChatGPT remained
 Unknown. This sample used the existing installation and connection.
+Platform permission readback showed the same effective permission setting,
+the same recorded OAuth scopes and one connection before and after.
 
 The tester opened a fresh ChatGPT conversation from the same Native
 entry and repeated the previous no-save P1 rename preview prompt.
