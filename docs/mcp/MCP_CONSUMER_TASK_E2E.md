@@ -812,6 +812,32 @@ actual writes, automatic return to the original conversation,
 and authoritative Native connection status open. The Sydney status route's
 separate HTTPS check returned HTTP 404.
 
+**Physical iPad post-rollout Consent renewal and Import return — 10
+December 2026 NZDT.** QA1037 started in Import with a synthetic draft and
+PDF. From Import → AI Connections → Connect ChatGPT, Safari opened the
+installed private Trip.XO plugin. A new conversation using Trip.XO
+requested an authorized synthetic Trip and received OTR_CONSENT_REQUIRED
+with a working link. The tester completed one Email OTP verification and
+one Allow Connection on the branded Sydney page. The success page's
+Return to ChatGPT button opened ChatGPT Home. The tester then manually
+reopened the original conversation and retried the read. ChatGPT reported
+HTTP 200 for both the list and detail, with no further consent prompt.
+An independent owning item read on the same Trip returned HTTP 200 and
+revision 7. The initial and retried turns displayed 4 and 23 seconds of
+ChatGPT thinking time. End-to-end duration, exact platform call counts
+and per-layer timing were unavailable. No business write was requested.
+
+Returning to Trip.XO reopened Import AI Connections. ChatGPT displayed
+Unknown with the same synthetic Account, and Claude was Unavailable.
+A scoped database read showed one active issuer grant, four eligible
+issuer sessions, one current signed approval joining to an eligible
+session, and no managed revocation. The Reader's session uniqueness
+condition explains the conservative result even with the new Consent.
+Back restored the original import text and PDF. This verifies returning
+account recovery, the manual platform return and draft preservation.
+First-install authorization, automatic return to the originating chat,
+overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
+
 **Second-account diagnostic on the existing installation.** The Owner
 opened Connect another account on iPad; DeviceHub showed Sydney's connection
 page. One normal Email OTP send reached the dedicated QA receiver. The
