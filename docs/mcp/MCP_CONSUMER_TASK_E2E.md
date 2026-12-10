@@ -1011,13 +1011,13 @@ page. There was no extra user prompt to obtain the link and no Trip
 data before authorization. ChatGPT displayed seven seconds of thinking
 time.
 
-One Email OTP led to the formal permission panel for the same
-synthetic Account. Selecting Cancel once displayed Connection
+The tester signed in to the same synthetic Account with one Resend
+Email OTP and reached the formal permission panel. Selecting Cancel once displayed Connection
 canceled. Closing the authorization tab returned to a different
 existing Safari chat tab. Returning to Trip.XO refreshed to ChatGPT
 Unknown, and Back restored the original Import text and PDF. A bounded
 Writer read found the consent page GET, two HTTP 200 consent POSTs near
-the review and cancel captures, and the HTTP 200 Reader return. The
+the review and cancel captures, and a nearby HTTP 200 Reader response. The
 log does not identify the JSON action or provide an iPad request ID.
 The visible result verifies cancellation of this request after
 sign-in. It does not qualify first-time OAuth cancellation, provider
