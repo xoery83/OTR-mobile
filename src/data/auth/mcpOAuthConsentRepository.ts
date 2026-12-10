@@ -489,15 +489,15 @@ export function createMcpOAuthConsentRepository(
     input: { action: "inspect" } | { action: "decide"; allow: boolean },
   ) {
     if (!managedPin) throw new McpConsentError("CLOSED");
-    const { data, error } = await client.auth.getSession();
-    current();
-    if (error || !data.session) throw new McpConsentError("CLOSED");
-    const boundAccount = beta?.managedDev?.accountId;
-    if (boundAccount && data.session.user && data.session.user.id !== boundAccount)
-      throw new McpConsentError("ACCOUNT_MISMATCH");
-    const token = data.session.access_token;
     const boundary = createRequestBoundary(20000, lifetime.signal);
     try {
+      const { data, error } = await boundary.run(() => client.auth.getSession());
+      current();
+      if (error || !data.session) throw new McpConsentError("CLOSED");
+      const boundAccount = beta?.managedDev?.accountId;
+      if (boundAccount && data.session.user && data.session.user.id !== boundAccount)
+        throw new McpConsentError("ACCOUNT_MISMATCH");
+      const token = data.session.access_token;
       const send = () => boundary.run(() =>
         request(new URL("/oauth/consent", managedPin.policy.resource), {
           method: "POST",
@@ -514,7 +514,7 @@ export function createMcpOAuthConsentRepository(
       );
       let response = await send();
       if (input.action === "inspect" && response.status === 503) {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => undefined);
         response = await send();
       }
       if (input.action === "inspect" && response.status === 403) {
@@ -523,7 +523,7 @@ export function createMcpOAuthConsentRepository(
         throw new McpConsentError(rejected.success ? "CLOSED" : "UNAVAILABLE");
       }
       if (!response.ok) {
-        await response.body?.cancel();
+        void response.body?.cancel().catch(() => undefined);
         throw new McpConsentError(response.status === 404 || response.status === 410 ? "CLOSED" : "UNAVAILABLE");
       }
       return { body: await readBoundedJson(response, 4096, boundary), user: data.session.user };

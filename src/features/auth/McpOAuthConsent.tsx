@@ -76,11 +76,11 @@ export function McpOAuthConsent({
       failure instanceof McpConsentError ? failure.code : "UNAVAILABLE";
     if (active.current) setError(code);
   }
-  async function run(work: () => Promise<void>) {
+  async function run(work: () => Promise<void>, keepError = false) {
     if (inFlight.current || !repository) return;
     inFlight.current = true;
     setBusy(true);
-    setError(undefined);
+    if (!keepError) setError(undefined);
     try {
       await work();
     } catch (failure) {
@@ -121,6 +121,7 @@ export function McpOAuthConsent({
       if (active.current) setLinkState((state) => ({ ...state, [provider]: "linked" }));
     });
   }
+  const recoveringDecision = error === "DECISION_UNKNOWN" && repository?.supportsDecisionRecovery;
   const decisionBlocked = busy || error === "DECISION_UNKNOWN" ||
     error === "REQUEST_CHANGED" || error === "CLOSED" || error === "ACCOUNT_MISMATCH";
   const platform = (view?.kind === "CONSENT" ? view.platform : undefined) ??
@@ -139,6 +140,17 @@ export function McpOAuthConsent({
         : platform
           ? t("oauthConsent.connectPlatform", { platform })
           : t("oauthConsent.title");
+
+  function returnToPlatform(target: "ChatGPT" | "Claude") {
+    void run(async () => {
+      try {
+        await repository!.close();
+        if (active.current) navigate(target === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
+      } catch {
+        throw new McpConsentError(recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED");
+      }
+    }, recoveringDecision);
+  }
 
   function switchAccount() {
     void run(async () => {
@@ -301,7 +313,30 @@ export function McpOAuthConsent({
               ) : null}
             </View>
           ) : null}
-          {view?.kind === "CONSENT" ? (
+          {recoveringDecision ? (
+            <>
+              <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>
+                {t("oauthConsent.DECISION_UNKNOWN")}
+              </Text>
+              <UiButton
+                label={t("oauthConsent.checkDecision")}
+                disabled={busy}
+                onPress={() => void run(async () => {
+                  const result = await repository!.load();
+                  if (active.current) setError(undefined);
+                  await finish(result);
+                }, true)}
+              />
+              {platform ? (
+                <UiButton
+                  label={t("oauthConsent.returnPlatform", { platform })}
+                  variant="secondary"
+                  disabled={busy}
+                  onPress={() => returnToPlatform(platform)}
+                />
+              ) : null}
+            </>
+          ) : view?.kind === "CONSENT" ? (
             <>
               <Text style={styles.body}>{t("oauthConsent.applicant", { client })}</Text>
               <Text style={styles.body}>
@@ -377,14 +412,6 @@ export function McpOAuthConsent({
               />
             </>
           ) : null}
-          {error === "DECISION_UNKNOWN" && repository?.supportsDecisionRecovery ? (
-            <UiButton
-              label={t("oauthConsent.checkDecision")}
-              variant="secondary"
-              disabled={busy}
-              onPress={() => void run(async () => finish(await repository.load()))}
-            />
-          ) : null}
           {view?.kind === "REDIRECT" ? (
             <>
               <Text accessibilityLiveRegion="polite" style={styles.body}>
@@ -411,14 +438,7 @@ export function McpOAuthConsent({
           {view?.kind === "DECIDED" && view.decision === "APPROVED" && platform ? (
             <UiButton label={t("oauthConsent.returnPlatform", { platform })}
               disabled={busy}
-              onPress={() => void run(async () => {
-                try {
-                  await repository!.close();
-                  if (active.current) navigate(platform === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
-                } catch {
-                  throw new McpConsentError("CALLBACK_FAILED");
-                }
-              })} />
+              onPress={() => returnToPlatform(platform)} />
           ) : null}
           {error === "ACCOUNT_MISMATCH" && !view ? (
             <UiButton label={t("oauthConsent.switchAccount")} variant="text"
@@ -429,7 +449,7 @@ export function McpOAuthConsent({
               {t("oauthConsent.busy")}
             </Text>
           ) : null}
-          {error ? (
+          {error && !recoveringDecision ? (
             <Text
               accessibilityRole="alert"
               accessibilityLiveRegion="assertive"

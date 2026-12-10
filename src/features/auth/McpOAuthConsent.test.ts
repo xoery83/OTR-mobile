@@ -58,7 +58,7 @@ function fixture(showUnavailableProviders = false) {
   const repo = {
     browserProviders: [] as ("google" | "apple")[],
     identityLinkEnabled: false,
-    platform: undefined,
+    platform: undefined as "ChatGPT" | "Claude" | undefined,
     supportsDecisionRecovery: true,
     switchAccount: vi.fn(async () => undefined),
     linkProvider: vi.fn(),
@@ -67,7 +67,7 @@ function fixture(showUnavailableProviders = false) {
     verifyCode: vi.fn(),
     load: vi.fn(),
     decide: vi.fn(),
-    close: vi.fn(async () => undefined),
+    close: vi.fn(async (): Promise<void> => undefined),
   };
   const navigate = vi.fn();
   function render() {
@@ -264,6 +264,7 @@ it("shows unavailable social options on managed QA relink without starting provi
 
 it("checks the same uncertain consent read-only instead of offering another decision", async () => {
   const q = fixture();
+  q.repo.platform = "ChatGPT";
   q.fill("oauthConsent.email", "qa@example.invalid");
   q.press("oauthConsent.send");
   await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
@@ -275,20 +276,44 @@ it("checks the same uncertain consent read-only instead of offering another deci
   q.press("oauthConsent.allow");
   await vi.waitFor(() => expect(q.render().find((n) => n.props.accessibilityRole === "alert")?.props.children).toBe("oauthConsent.DECISION_UNKNOWN"));
   for (const label of ["oauthConsent.allow", "oauthConsent.decline"]) {
-    expect(q.render().find((n) => n.props.label === label)?.props.disabled).toBe(true);
+    expect(q.render().find((n) => n.props.label === label)).toBeUndefined();
   }
+  expect(q.render().find((n) => n.props.label === "oauthConsent.returnPlatform")).toBeDefined();
   q.repo.load.mockRejectedValueOnce(new McpConsentError("DECISION_UNKNOWN"));
   q.press("oauthConsent.checkDecision");
   await vi.waitFor(() => expect(q.repo.load).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(q.render().find((n) => n.props.label === "oauthConsent.checkDecision")?.props.disabled).toBe(false));
-  expect(q.render().find((n) => n.props.label === "oauthConsent.allow")?.props.disabled).toBe(true);
+  expect(q.render().find((n) => n.props.label === "oauthConsent.allow")).toBeUndefined();
   q.repo.load.mockResolvedValueOnce({ kind: "DECIDED", decision: "APPROVED" });
   q.press("oauthConsent.checkDecision");
-  await vi.waitFor(() => expect(q.render().some((n) => n.props.children === "oauthConsent.managedApproved")).toBe(true));
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.children === "oauthConsent.platformApproved")).toBe(true));
   expect(q.repo.decide).toHaveBeenCalledTimes(1);
   expect(q.repo.verifyCode).toHaveBeenCalledTimes(1);
   expect(q.repo.signInProvider).not.toHaveBeenCalled();
   expect(q.navigate).not.toHaveBeenCalled();
+});
+
+it("closes the temporary session before leaving an unresolved consent", async () => {
+  const q = fixture();
+  q.repo.platform = "ChatGPT";
+  q.fill("oauthConsent.email", "qa@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
+  q.repo.verifyCode.mockResolvedValueOnce({ kind: "CONSENT", accountId: "unit" });
+  q.fill("oauthConsent.code", "12345678");
+  q.press("oauthConsent.verify");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.allow")).toBe(true));
+  q.repo.decide.mockRejectedValueOnce(new McpConsentError("DECISION_UNKNOWN"));
+  q.press("oauthConsent.allow");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.checkDecision")).toBe(true));
+  let finishClose!: () => void;
+  q.repo.close.mockImplementationOnce(() => new Promise<void>((resolve) => { finishClose = resolve; }));
+  q.press("oauthConsent.returnPlatform");
+  expect(q.navigate).not.toHaveBeenCalled();
+  finishClose();
+  await vi.waitFor(() => expect(q.navigate).toHaveBeenCalledWith("https://chatgpt.com/"));
+  expect(q.repo.decide).toHaveBeenCalledTimes(1);
+  expect(q.repo.load).not.toHaveBeenCalled();
 });
 
 it("can switch accounts before consent without making any decision", async () => {
