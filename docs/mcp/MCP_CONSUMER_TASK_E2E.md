@@ -776,6 +776,31 @@ original-operation CAS and receipt path. The separate HTTP 409, ambiguous
 transport failure, token refresh and stale-cache-after-revoke cases remain
 open under R4/R5.
 
+**Live MCP receipt recovery with the Apply response discarded.** In the
+existing C04 synthetic Trip, the authorised Codex App prepared one
+L1 PRIVATE P1 create named QA MCP R5 Original Receipt Recovery. Before
+Apply, the exact item's read and the exact Operation lookup both returned
+HTTP 404. The accepted Preview returned a digest for the original
+Operation `90261453-f056-4c7c-856c-cca2c08daf54` and item `e45965ea-b93f-49d1-8306-d8abf788beb6`.
+
+The local test harness forwarded exactly one Apply with the original
+request and digest, discarded the tool response and gave its caller an
+unknown outcome. The runtime did not support the intended timeout error
+type, so the harness recorded a local error without the business result.
+It recovered through a separate original-Operation lookup and made no
+second Apply request. The Sydney Writer logged one create_trip_item HTTP
+200 at 588 ms during the bounded send window. A subsequent receipt read
+returned HTTP 200 with a FULL APPLIED receipt, one created item and zero
+changed items. Its SHA-256 is
+`ff30b7c4dbeed9e12d4c3d3548e5c0cc46d1266c02edd0cb238b8d7495dd6ef0`.
+The independent item read confirmed the exact ID, title and revision 1.
+The complete P1 collection contained exactly one matching item.
+
+This verifies recovery of an actual MCP write after a client-side lost
+result and preservation of its original Operation. The harness simulated
+the lost result after the tool boundary. A ChatGPT network-timeout test
+and the client's own no-retry behaviour remain open.
+
 An isolated Managed Host check models the GoTrue issuer's
 [OAuth grant revocation](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go#L530-L587)
 and [ended-session bearer denial](https://github.com/supabase/auth/blob/v2.199.0/internal/api/auth.go#L156-L169).
