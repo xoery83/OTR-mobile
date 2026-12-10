@@ -321,6 +321,7 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     });
     expect(guide.structuredContent).toMatchObject({
       guideVersion: "otr.mcp-beta.guide/1.1.0",
+      text: expect.stringContaining("L3 still requires trusted exact-operation approval"),
     });
     const resources = await client.listResources();
     expect(resources.resources.some((r) => r.uri === "otr://guide/1.1.0")).toBe(true);
@@ -336,7 +337,10 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     expect(operatingGuide?.description).toContain("authorized business reads");
     const update = tools.tools.find((t) => t.name === "update_trip");
     expect(update?.description).not.toContain("never execute");
-    expect(update?.description).toContain("Default PREVIEW, then identical APPLY");
+    expect(update?.annotations?.readOnlyHint).toBe(false);
+    expect(update?.description).toContain("PREVIEW validates the proposed change");
+    expect(update?.description).toContain("APPLY submits the same call");
+    expect(update?.description).not.toMatch(/approval click|trusted confirmation|decide risk/);
     expect(update?._meta).toMatchObject({
       authorizationPolicyVersion: "otr.mcp-beta.risk/1.1.0",
     });

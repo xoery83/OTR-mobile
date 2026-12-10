@@ -1249,6 +1249,45 @@ Automatic OAuth refresh, an actionable in-chat response to 401, Native
 rendering of NOT_CONNECTED for the revoked Account, zero-install,
 and one-review connection acceptance remain open.
 
+### OAuth 401 recovery signal and live iPad Preview approval
+
+[PR #460](https://github.com/xoery83/OTR-mobile/pull/460) on Main
+`e8c84e93e0ce3f4498ea70ba195f1a8ae3659bf9` was deployed on Sydney Writer
+`f684b6bc77c2` with `9d67accd6223` retained stopped. The exact Managed
+MCP bundle hash was
+`7f5453d5cf1773903aa5b9801db69ec7fe5cd449e4c781685bd3f99654bb2a3b`.
+The browser and Capture hashes were preserved. Targeted tests, independent
+review, Auth CI and isolated packaged checks passed. Live HTTPS gave
+health 200 and anonymous Reader 401. The public MCP challenge returned
+401 with its resource metadata and scope when no credential was sent.
+A deliberately invalid synthetic bearer returned the same 401 challenge
+with `error="invalid_token"`. This demonstrates the HTTP signal, not a
+real provider's user-facing recovery after the change.
+[RFC 6750 bearer errors](https://www.rfc-editor.org/rfc/rfc6750#section-3.1).
+
+After the C04 Owner's manual reconnect and before this rollout, a fresh
+iPad ChatGPT conversation asked in ordinary language for a validated,
+unsaved group-visible P1 proposal named QA C04 Preview Walk for
+10 December 2026. The user supplied the date, no set time and visibility;
+the ChatGPT proposal separately displayed whole-group participation.
+The platform asked to allow the `create_trip_item` tool and displayed a
+warning that the tool description attempted to prescribe risk and approval
+behavior. Platform Details showed mode PREVIEW. Allow Once sent one
+`create_trip_item` request (Writer HTTP 200, 421 ms). The displayed
+result included L1_NORMAL_WRITE, an original Operation and a validated
+Preview digest. The separate read-only `preview_otr_write` helper was not
+invoked. Independent owning reads found no receipt at the exact Operation
+(404 NOT_VISIBLE) and zero title matches in the complete P1 list. No Apply
+or business write occurred in this sample.
+[ChatGPT warning on Preview](acceptance/NATIVE_V4_IPAD_PREVIEW_APPROVAL_WARNING.png).
+
+The write-tool description candidate states Preview and Apply input/result
+semantics. The operating guide still describes the existing risk,
+approval, execution-plan and recovery contracts. This is a description
+change. The private ChatGPT client's actual Preview tool discovery,
+warning presentation and number of approvals require a fresh same-client
+run.
+
 ### Physical iPad read-only finance after the timeout rollout
 
 On QA1037 on 10 December 2026 NZDT, Import → AI Connections → Connect

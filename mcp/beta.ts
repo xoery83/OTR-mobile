@@ -644,7 +644,7 @@ export function createBetaMcpHandler(
       const executionDescription = write
         ? frozenDescription.replace(
             "Plan future write only after authorized current Base, exact preview and trusted human confirmation; never execute in Layer2.",
-            "Use formal current Base and unchanged owning validators/CAS/Receipt under risk1.1.",
+            "The server checks the current revision and records the result of a completed submission.",
           )
         : frozenDescription.replace(
             "Plan future authorized read; never execute in Layer2.",
@@ -677,7 +677,7 @@ export function createBetaMcpHandler(
             (!options.riskBasedWrites
               ? " Layer 3: use call with exactly the Plan call shape; unresolved references are rejected. Writes default to PREVIEW; APPLY requires its digest and separate trusted human approval. Read owning operation and target afterward."
               : write
-                ? " For a concrete multi-step write include the complete executionPlan on every PREVIEW/APPLY; the current call must be an actual APPLY step. A declared high-risk destructive plan registers restrictive fifteen-minute target fences and is blocked before the first business write; no bulk approval/executor is available. Risk v1.1: server registry and actual command/impact decide risk. L1/L2 use OAuth write scope and owning ACL/CAS/validation without an extra user approval click. Explain L2 lifecycle/sharing/financial side effects before executing; explanation is not authorization. L3 still needs exact trusted confirmation; never split destructive batches to lower risk. Default PREVIEW, then identical APPLY with its digest and original operation; never retry UNKNOWN."
+                ? " PREVIEW validates the proposed change and returns its digest. APPLY submits the same call with that digest and the original operation. The Trip.XO operating guide covers multi-step requests and recovery."
                 : ""),
           _meta: {
             securitySchemes: [{ type: "oauth2", scopes: providerScopes }],
