@@ -883,6 +883,35 @@ from the collection and from direct error results. This covers the owning
 read boundary with no mutation. Actual same-Trip ChatGPT role and
 post-revocation runs remain open.
 
+**Shared DEV same-Trip R4 owning read with paired synthetic Accounts.**
+In synthetic C04 A QA choose-another (`6e5174f2-5edd-40e1-8d73-f9e6ee70b98c`), the linked Member 2
+used the existing authorized Codex App to create five controls. Each used
+the exact server Preview and digest for an L1 create and one original
+Apply. Each independent receipt matched the original Operation and
+receipt SHA-256, with one created item and zero changed items. Individual
+owning reads returned revision 1 and the intended visibility. A complete
+P1 collection for the creating Member contained each control exactly once.
+Scoped read-only database checks confirmed the ACL roots and exact
+recipient edges for all five controls.
+
+| Control suffix | Visibility | Item | Original Operation | Owner direct read |
+| --- | --- | --- | --- | --- |
+| Group | GROUP | `6ee058e2-b430-49c6-b29e-09768fb46af8` | `09a7610f-032e-4d70-a5bf-03fca9d85fa2` | 200 |
+| Private | PRIVATE | `69fd2480-b74f-4555-8534-2b1c2f024b08` | `bbfa46a5-7b66-42c7-a626-ba5de8c95302` | 404 NOT_VISIBLE |
+| Selected1 | Selected to Member 1 | `236e4432-14db-4ee0-a9d9-ecf65136d8a6` | `202b5a00-de28-4df1-a246-ccd0a9c87f3e` | 404 NOT_VISIBLE |
+| Selected2 | Selected to Member 2 | `9ea520a1-65be-4f10-9ce5-85c5363c4c4a` | `495819d8-57ba-47b7-9a78-39a330fa0295` | 404 NOT_VISIBLE |
+| SelectedOwner | Selected to Owner | `b2b32a50-70d1-4477-94fe-12d874312dea` | `593efc0c-0172-4087-a4ae-93a62295ac25` | 200 |
+
+The separately linked synthetic Trip Owner authenticated with one normal
+Email OTP. The owning first-party P1 collection returned HTTP 200 and showed
+exactly the GROUP and Owner-selected controls. A serial read of each
+known item returned the two visible rows and 404 NOT_VISIBLE for the
+other three. The denials disclosed no item IDs. Local logout returned 204
+for that exact test login. The role check found that Member 1 lacks a
+linked login and Member 2 is the creating Account. The Backend permission
+boundary has paired live evidence. A second real ChatGPT role's discovery
+and read, the Member 1 login and stale-cache-after-revoke stay open.
+
 The tester reopened the original desktop save chat on the same iPad,
 selected Trip.XO, and asked for the original receipt in ordinary language.
 The request supplied no Operation ID and expressly requested no write or
