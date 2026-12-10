@@ -3303,7 +3303,7 @@ it("creates a typed water taxi with independent check-in and unknown arrival pre
     service: { transportSubtype: "WATER_TAXI" },
     operationalFacts: [{ role: "CHECKIN", time: { localTime: "08:45:00" } }],
   });
-  expect(row.details.service?.operatorLiteral).toBeUndefined();
+  expect(row.details).not.toHaveProperty("service.operatorLiteral");
   expect(f.graph().itinerary_reservations).toHaveLength(0);
   const proof = {
     rows: [

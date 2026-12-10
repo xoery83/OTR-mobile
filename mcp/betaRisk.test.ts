@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createBetaEvidenceRecorder } from "./betaEvidence";
 import unknownP5 from "./__fixtures__/p5-rejected-call.json";
 import rejectedP1 from "./__fixtures__/p1-rejected-call.json";
-import { coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
+import { coreBoundarySchema, coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
 import canonicalExpense from "./fixtures/expense-canonical.json";
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -365,6 +365,28 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
         },
       ]),
     });
+    const p6Schema = await client.callTool({
+      name: "get_otr_capability_schema",
+      arguments: { capabilityId: "otr.p6.create" },
+    });
+    const clockField = p6Schema.structuredContent as {
+      semanticRequirements: { field: string; example?: unknown }[];
+    };
+    const example = clockField.semanticRequirements.find(
+      ({ field }) => field === "request.payload.schedule.start or request.payload.schedule.end",
+    )?.example;
+    expect(coreBoundarySchema.parse(example)).toEqual({
+      ...coreDateBoundary("2030-04-12"),
+      local_time: "18:00",
+      clock_precision: -1,
+      quality: "ESTIMATED",
+      zone_id: "Pacific/Auckland",
+    });
+    expect(coreBoundarySchema.parse({
+      ...coreBoundarySchema.parse(example),
+      local_time: "19:15",
+      zone_id: null,
+    })).toMatchObject({ local_time: "19:15", instant: null, zone_id: null });
     const invalid = rejectedP1;
     const rejected = await client.callTool({
       name: "create_trip_item",

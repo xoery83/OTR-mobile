@@ -15,7 +15,7 @@ import { createBetaLegacySessions } from "./betaLegacySessions";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { t } from "../src/ui/locale";
-import { coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
+import { coreBoundarySchema, coreDateBoundary } from "../src/domain/trip/tripCoreV2Temporal";
 import {
   McpServer,
   createMcpHandler as createSdkMcpHandler,
@@ -534,6 +534,18 @@ export function createBetaMcpHandler(
                     requirement:
                       "When the user gives a calendar date without time or zone, use this complete date-only boundary and replace only local_date with the supplied date. Preserve null clock, instant, zone and provenance fields.",
                     example: coreDateBoundary("2030-04-12"),
+                  },
+                  {
+                    field: "request.payload.schedule.start or request.payload.schedule.end",
+                    requirement:
+                      "For each user-supplied minute-precision local clock, use this complete authored civil boundary. Replace the example date, clock and zone with the supplied facts. Keep zone_id null if unknown. Keep clock_precision -1, quality ESTIMATED, basis DERIVED_CIVIL and civil_resolution PENDING. Keep instant, offsets, source and interpretation fields null. Use each endpoint's own date, clock and zone. Do not turn a wall clock into an exact instant.",
+                    example: coreBoundarySchema.parse({
+                      ...coreDateBoundary("2030-04-12"),
+                      local_time: "18:00",
+                      clock_precision: -1,
+                      quality: "ESTIMATED",
+                      zone_id: "Pacific/Auckland",
+                    }),
                   },
                 ],
               }

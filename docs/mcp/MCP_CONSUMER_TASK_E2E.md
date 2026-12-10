@@ -1620,6 +1620,26 @@ through SQLite installation and rendered UI.
 
 ## Native V4 Beta field acceptance
 
+The first multi-field P6 control used the real private ChatGPT plugin on
+QA1040. The new conversation specified civil start and end, venue and
+address, separate entry, session label, admission and trip notes, category,
+group visibility and participation, and no purchased ticket. The existing
+business approval had expired. The user completed one renewed Email OTP
+and Allow Connection. The return button opened ChatGPT Home, so the tester
+reopened the same conversation. A follow-up reached the live guide. A second
+follow-up reached the actual P6 PREVIEW after one platform confirmation.
+
+The independent first-party P6 list before approval returned HTTP 200,
+one existing activity and zero items with the proposed title. At 09:11:58 UTC
+the Sydney Writer received `create_trip_item` and returned transport HTTP 200
+in 204 ms. The tool returned `INVALID_TEMPORAL_TUPLE` for both authored
+schedule boundaries. ChatGPT obtained no digest and did not execute Apply.
+The full-field object and its edit therefore remain unverified. The code
+candidate supplies the existing timed civil boundary as a complete
+capability example, with a null instant and no fabricated provenance.
+
+[Observed time-field rejection on iPad](acceptance/NATIVE_V4_IPAD_P6_AUTHORED_CLOCK_REJECTED.png).
+
 Use the [frozen field rules](beta-contract-v1.1/GUIDE.md#fieldsp1) and
 [existing capability matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md)
 as the checklist. Record actual outcomes under the existing Capability IDs,

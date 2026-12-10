@@ -126,6 +126,15 @@ All 103 identities below are frozen contract abilities, not a runtime registrati
 
 ## FIELDS.P1
 
+For a supplied minute-precision local start or end time on P1/P3/P4/P6
+creation, read its timed example from `get_otr_capability_schema`. Use the
+complete civil boundary at each supplied end of the schedule. Set
+`local_date` and `local_time` from the source, `clock_precision=-1`,
+`quality=ESTIMATED`, `basis=DERIVED_CIVIL` and `civil_resolution=PENDING`.
+Use the supplied IANA zone where known and leave it null where unknown.
+Leave the instant, offsets and source/interpretation fields null for this
+authored civil case. Dates, clocks and zones may differ between start and end.
+
 Existing Core semantic requirement for CREATE_ITEM P1/P3/P4/P6: `schedule.start.local_date` must be a non-null civil date. A schema-valid all-null UNKNOWN boundary is not a valid creation schedule. Time and instant may remain unknown. For date-only creation, copy the complete boundary example from `get_otr_capability_schema` for the selected capability and replace only `local_date`. Keep `quality=UNKNOWN`, `basis=DERIVED_CIVIL` and `civil_resolution=PENDING`. Keep clock, clock precision, instant, zone, offsets and source/provenance fields null. If the user has not specified a date, ask before Preview; never silently invent one from Trip dates. PREVIEW validates the concrete call, but does not reserve a successful business commit; formal ACL/CAS and all owning semantic checks still run at APPLY. A REJECTED receipt is terminal for its original Operation: do not change its request or reuse it for a corrected intent.
 
 | P1 | CREATE_ITEM `{family:'P1',core,participation,acl,schedule,place?,category?}` | SET_ITEM_TEXT `{title?,description?}`至少1项；SET_ITEM_SCHEDULE `{schedulePatch:SparseSchedulePatch}`新增稀疏分支；SET_ITEM_PLACE `{place:AuthoredPlacePatch}`新稀疏overload；SET_ITEM_CATEGORY `{family:'P1',category}`；SET_ITEM_GROUPING `{tripDayId:UUID|null,orderIndex:int32|null}`；SET_ITEM_STATUS `{status:'planned'|'skipped'|'completed'}` | category限POI/DINING/SHOPPING/HIKE/APPOINTMENT/GENERAL/null；不为Plan虚建Booking/Ticket |
