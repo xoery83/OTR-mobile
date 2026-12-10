@@ -20,7 +20,9 @@
 
 - On Main QA1036, the original private ChatGPT Expense title Preview remained UNKNOWN after its generated Save button submitted a follow-up without the app tag. Reselecting Trip.XO restored read access. A separate natural-language note-only request completed Preview and Apply in one ChatGPT turn with two platform approvals. The owning receipt and object confirmed the same Expense at revision 3. The iPad Expense detail still showed the old note 35.62 seconds after the successful receipt read. Reopening the expense displayed the new note. Expense foreground refresh remains open.
 
-- The signed [draft #415](https://github.com/xoery83/OTR-mobile/pull/415) QA1037 Expense focus candidate passed one real private ChatGPT → iPad foreground sample. The original owning Ledger receipt confirmed the same Expense at revision 4, and the open detail rendered the new title automatically within 7.75 seconds of the approval click's pre-dispatch timestamp. The candidate remains private on the single iPad. Worst-phase/concurrent load and per-stage timing are open.
+- The signed [PR #415](https://github.com/xoery83/OTR-mobile/pull/415) QA1037 Expense focus candidate passed one real private ChatGPT → iPad foreground sample. The original owning Ledger receipt confirmed the same Expense at revision 4, and the open detail rendered the new title automatically within 7.75 seconds of the approval click's pre-dispatch timestamp. QA1037 was a private single-iPad run. The Expense fix subsequently merged to Main `589a927be`.
+
+- Instrumented QA1038, with the same Expense behavior as QA1037, passed a second private ChatGPT → iPad run near the start of the polling interval. Approval began within 1.01 seconds of an empty Ledger cache installation. The exact Expense note reached revision 5 and was visible on the same screen by 7.81 seconds. On the iPad, the next authenticated read took 438 ms, SQLite apply 21.55 ms and apply-to-detail state commit 23.23 ms. QA1037 was restored. Concurrent load and exact durable server commit attribution remain open.
 
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
