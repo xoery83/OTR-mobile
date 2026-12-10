@@ -36,8 +36,11 @@ export function MyTripsHero() {
     void AccessibilityInfo.isScreenReaderEnabled().then((value) => { screenReader = value; }).catch(() => undefined);
     const timer = setInterval(() => {
       if (!focused || reduced || screenReader || AppState.currentState !== "active" || handoff.current) return;
-      if (page === pages.length - 1) pager.current?.setPageWithoutAnimation(0);
-      else pager.current?.setPage(page + 1);
+      if (!pager.current) return;
+      if (page === pages.length - 1) {
+        pager.current.setPageWithoutAnimation(0);
+        setPage(0);
+      } else pager.current.setPage(page + 1);
     }, 6000);
     return () => {
       focused = false;
@@ -54,12 +57,15 @@ export function MyTripsHero() {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={t("myTrips.hero.page", {
-        position: page + 1, count: pages.length, title: t(pages[page].titleKey), body: t(pages[page].body),
+        position: page + 1, count: pages.length, title: t(pages[page].titleKey).replace("\n", " "), body: t(pages[page].body),
       })}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={({ nativeEvent }) => {
         const step = nativeEvent.actionName === "increment" ? 1 : -1;
-        pager.current?.setPageWithoutAnimation((page + step + pages.length) % pages.length);
+        if (!pager.current) return;
+        const next = (page + step + pages.length) % pages.length;
+        pager.current.setPageWithoutAnimation(next);
+        setPage(next);
       }}
     >
       <PagerView

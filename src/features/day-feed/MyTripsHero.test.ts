@@ -4,6 +4,7 @@ import { MyTripsHero } from "./MyTripsHero";
 
 const state = vi.hoisted(() => ({
   page: 0,
+  setPageState: vi.fn(),
   cursor: 0,
   stateCursor: 0,
   refs: [{ current: { setPage: vi.fn(), setPageWithoutAnimation: vi.fn() } }, { current: false }],
@@ -16,7 +17,9 @@ const state = vi.hoisted(() => ({
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useRef: () => state.refs[state.cursor++],
-  useState: (value: number) => [state.stateCursor++ === 0 ? state.page : value, vi.fn()],
+  useState: (value: number) => state.stateCursor++ === 0
+    ? [state.page, state.setPageState]
+    : [value, vi.fn()],
   useCallback: (callback: unknown) => callback,
 }));
 vi.mock("react-native", () => ({
@@ -79,8 +82,10 @@ it("wraps from the final slide and exposes adjustable paging without visible con
   await vi.advanceTimersByTimeAsync(6000);
   const native = state.refs[0].current as { setPageWithoutAnimation: ReturnType<typeof vi.fn> };
   expect(native.setPageWithoutAnimation).toHaveBeenCalledExactlyOnceWith(0);
+  expect(state.setPageState).toHaveBeenCalledExactlyOnceWith(0);
   hero.props.onAccessibilityAction({ nativeEvent: { actionName: "decrement" } });
   expect(native.setPageWithoutAnimation).toHaveBeenLastCalledWith(1);
+  expect(state.setPageState).toHaveBeenLastCalledWith(1);
 });
 
 it.each(["background", "reduce motion", "screen reader", "swiping", "blurred"])("does not auto-advance while %s", async (when) => {
