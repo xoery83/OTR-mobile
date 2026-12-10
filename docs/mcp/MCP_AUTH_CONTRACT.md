@@ -93,6 +93,16 @@ qualified separately. Using only Account and Client, the newest pending
 request, an observed grant or timing proximity cannot bind the two. Two
 concurrent consents for the same Account and Client must remain distinct.
 
+The published GoTrue v2.199.0 handler for the hosted preflight version
+locks the exact authorization, issues the tokens and removes the used
+authorization in the same transaction. The issuance arguments carry
+the OAuth client and scopes but no authorization ID to bind in the
+signed session claims. An OpenID nonce belongs to the ID token response,
+not the MCP access token that the gateway verifies. This source
+readback leaves the existing continuation as the current supported path.
+[Issuer token exchange](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go#L350-L436) ·
+[Access token Hook contract](https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook)
+
 Possible owning delivery is a supported issuer transaction or an equivalent
 verified linkage supplied by Auth. It must preserve account/client/resource,
 policy hash, reviewed scope, replay protection, revoke, expiry and refresh
