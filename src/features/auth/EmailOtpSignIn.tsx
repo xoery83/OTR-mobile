@@ -27,6 +27,7 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import type { ReturningTripAction } from "./hostedSignIn";
 
 const { rowHeight: loginRowHeight, actionSize: sendTargetSize, providerTitleSize, providerTitleScale } = visual.authSignIn;
+const emailHitSlop = { top: visual.space.heading, bottom: visual.space.heading };
 
 export function EmailOtpSignIn({
   onAuthenticated,
@@ -344,6 +345,7 @@ export function EmailOtpSignIn({
                   scrollEnabled={false}
                   lineBreakModeIOS="char"
                   variant="bare"
+                  hitSlop={emailHitSlop}
                   maxFontSizeMultiplier={providerTitleScale}
                   editable={!unavailable}
                   value={email}
@@ -427,10 +429,11 @@ const createStyles = (colors: UiColors) =>
       borderColor: colors.disabled, borderRadius: visual.radius.pill, minHeight: loginRowHeight,
       paddingEnd: visual.space.row,
     },
-    emailInputSlot: { flex: 1, minWidth: 0 },
+    emailInputSlot: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center" },
     emailInput: {
+      // iOS positions multiline text at its top inset. Center the measured input in the pill.
       fontSize: providerTitleSize,
-      minHeight: loginRowHeight,
+      minHeight: 0,
       paddingHorizontal: visual.space.page,
       paddingVertical: visual.space.heading,
       backgroundColor: colors.transparent,

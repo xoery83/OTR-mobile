@@ -189,6 +189,7 @@ it("hosts the email submit with the unified Sheet and creates a full-screen chal
     multiline: true,
     scrollEnabled: false,
     lineBreakModeIOS: "char",
+    hitSlop: { top: 9, bottom: 9 },
     submitBehavior: "submit",
   });
   email.props.onFocus();
