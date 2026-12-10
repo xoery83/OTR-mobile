@@ -1156,6 +1156,13 @@ were not exposed. The previous rejected requests' argument values are
 unknown. This confirms the returned iPad itinerary after rollout and
 does not infer the exact cause of those prior requests. Returning to
 Native refreshed the original Account and still showed ChatGPT Unknown.
+A separately authenticated first-party login to the C04 Owner returned
+HTTP 200 for that exact Account from the live Auth Reader. ChatGPT was
+CONNECTED and Claude was UNAVAILABLE, in 374 ms end to end from the
+verifier. Local logout of the verifier returned 204. This is a positive
+service check for the same second Trip.XO Account that read the itinerary
+in ChatGPT. Its positive Native UI result remains pending.
+[Auth Reader contract and evidence](MCP_AUTH_CONTRACT.md#positive-status-reader).
 
 ### Physical iPad read-only finance after the timeout rollout
 
