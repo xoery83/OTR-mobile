@@ -46,6 +46,42 @@ and business permission confirmations are measured separately. The current
 post-exchange consent continuation remains a working compatibility path until
 Auth can bind the first explicit consent to the exact issued session.
 
+### Native V4 Beta brand and routine write confirmations
+
+The plugin, its underlying connected App, the OAuth pages and the ChatGPT
+approval card use the visible name **Trip.XO**. Preserve the existing plugin,
+App, OAuth Client, callback and grants when the platform supports an in-place
+name edit. Verify the settings and approval card after changing the display name.
+
+Use the persistent Managed runtime for Beta-style verification. Normal eligible
+Accounts can connect without a QA Account allowlist. Trip discovery, reads and
+writes follow current owning membership, visibility, role and operation rules.
+Include a fresh normal Account and a newly created Trip outside historical
+fixtures in the final verification. Use a distinct ordinary Account for the
+foreign Trip denial.
+
+Count identity sign-in, account consent, platform tool confirmations and Trip.XO
+trusted approvals separately. For the same Account, Client and valid grant,
+qualify this routine experience with a normal platform permission baseline:
+
+| User action | Expected user experience |
+| --- | --- |
+| First connection | One explicit Trip.XO account permission decision. |
+| Subsequent authorized read | The requested result, without a new consent or confirmation. |
+| First ordinary write, such as Trip, Trip Item or Expense creation or edit | One action confirmation. Preview, digest, original Operation and receipt are verified. |
+| Further ordinary writes after that confirmation | No further routine prompt while the same authorization is valid. Preserve exact Preview, Digest, CAS, Idempotency and Receipt. |
+| L3 operation | The existing trusted approval for the exact operation. |
+
+Trip.XO must not add a second dialog on top of an equivalent platform action
+confirmation. Record a visible platform prompt as an actual interaction even
+when the server requires no per-write approval. The current dual-use tool's
+write annotation is accurate for its full behavior. Any future read-only preview
+entry must be provably side-effect-free, including approval preparation and
+risk-fence registration. Keep legitimate platform controls, OAuth scopes and
+owning safety checks. Surface any remaining platform-enforced prompts as an
+acceptance gap. A permissive app or account override is a separate control case
+and cannot qualify the normal-user Beta experience.
+
 ## Reuse and navigation
 
 Current inspected code: app/settings.tsx; app/account.tsx; root Stack registrations
