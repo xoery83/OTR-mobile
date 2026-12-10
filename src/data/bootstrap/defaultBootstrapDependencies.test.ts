@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   scheduleHealth: vi.fn(),
   downstream: vi.fn(),
   foregroundDownstream: vi.fn(),
+  focusedDownstream: vi.fn(async (_canRefresh: () => boolean) => undefined),
   invitations: vi.fn(async () => undefined),
   profile: vi.fn(async (_generation: number) => {}),
   appStateListener: null as ((state: string) => void) | null,
@@ -51,6 +52,7 @@ vi.mock("@/data/auth/authRepository", () => ({
 }));
 vi.mock("../sync/tripDownstreamCoordinator", () => ({
   refreshAccountTripReads: mocks.downstream,
+  refreshFocusedTripReads: mocks.focusedDownstream,
   refreshForegroundTripReads: mocks.foregroundDownstream,
 }));
 vi.mock("@/data/repositories/defaultAccountProfileRepository", () => ({
@@ -175,6 +177,36 @@ describe("default bootstrap sync", () => {
       await vi.dynamicImportSettled();
       expect(mocks.profile.mock.calls).toEqual(Array.from({ length: 3 }, () => [mocks.generation]));
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("checks the focused Trip separately from Discovery and stops on background, offline and teardown", async () => {
+    vi.useFakeTimers();
+    const { subscribeOperationalSyncLifecycle } = await import("./defaultBootstrapDependencies");
+    const lifecycle = subscribeOperationalSyncLifecycle();
+    try {
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(mocks.focusedDownstream).toHaveBeenCalledOnce();
+      expect(mocks.foregroundDownstream).not.toHaveBeenCalled();
+      const [canRefresh] = mocks.focusedDownstream.mock.lastCall!;
+      expect(canRefresh()).toBe(true);
+      mocks.networkListener?.({ isConnected: false });
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(canRefresh()).toBe(false);
+      expect(mocks.focusedDownstream).toHaveBeenCalledOnce();
+      mocks.networkListener?.({ isConnected: true });
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(mocks.focusedDownstream).toHaveBeenCalledTimes(2);
+      mocks.appStateListener?.("background");
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(canRefresh()).toBe(false);
+      expect(mocks.focusedDownstream).toHaveBeenCalledTimes(2);
+      lifecycle.remove();
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(mocks.focusedDownstream).toHaveBeenCalledTimes(2);
+    } finally {
+      lifecycle.remove();
       vi.useRealTimers();
     }
   });

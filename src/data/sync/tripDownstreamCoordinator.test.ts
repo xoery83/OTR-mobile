@@ -51,6 +51,64 @@ function fixture() {
   };
 }
 
+it("checks the focused Trip without Discovery or the ordinary success cooldown, and keeps failure backoff", async () => {
+  const f = fixture();
+  const context = { ...(await f.deps.scope()), tripId: f.first };
+  const current = () => true;
+  await f.read.trip(f.first);
+  f.tick(7_000);
+  await f.read.focusedTrip(context, current);
+  expect(f.deps.pull).toHaveBeenCalledTimes(2);
+  expect(f.deps.pull).toHaveBeenLastCalledWith(await f.deps.scope(), f.first);
+  expect(f.deps.discover).not.toHaveBeenCalled();
+  f.deps.pull.mockRejectedValueOnce(Error("OFFLINE"));
+  await expect(f.read.focusedTrip(context, current)).rejects.toThrow("OFFLINE");
+  await f.read.focusedTrip(context, current);
+  expect(f.deps.pull).toHaveBeenCalledTimes(3);
+});
+
+it("joins an existing focused pull even when the next fast tick arrives", async () => {
+  const f = fixture();
+  const context = { ...(await f.deps.scope()), tripId: f.first };
+  let finish!: (changed: boolean) => void;
+  f.deps.pull.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const first = f.read.focusedTrip(context, () => true);
+  await vi.waitFor(() => expect(f.deps.pull).toHaveBeenCalledOnce());
+  f.tick(7_000);
+  const second = f.read.focusedTrip(context, () => true);
+  finish(false);
+  await Promise.all([first, second]);
+  expect(f.deps.pull).toHaveBeenCalledOnce();
+});
+
+it("drops a focused check when the view or Account changes during scope lookup", async () => {
+  const f = fixture();
+  const context = { ...(await f.deps.scope()), tripId: f.first };
+  let focused = true;
+  const check = f.read.focusedTrip(context, () => focused);
+  focused = false;
+  await check;
+  f.switchAccount();
+  await f.read.focusedTrip(context, () => true);
+  expect(f.deps.pull).not.toHaveBeenCalled();
+  expect(f.deps.discover).not.toHaveBeenCalled();
+});
+
+it("does not dispatch a Collection when a focused view goes inactive during a version check", async () => {
+  const f = fixture();
+  const context = { ...(await f.deps.scope()), tripId: f.first };
+  let finish!: (token: string) => void;
+  const version = vi.fn(async () => new Promise<string>(resolve => { finish = resolve; }));
+  const read = createTripDownstreamCoordinator({ ...f.deps, version });
+  let active = true;
+  const check = read.focusedTrip(context, () => active);
+  await vi.waitFor(() => expect(version).toHaveBeenCalledOnce());
+  active = false;
+  finish("version");
+  await check;
+  expect(f.deps.pull).not.toHaveBeenCalled();
+});
+
 it("a qualified invalidation bypasses successful read cooldown but preserves failure backoff", async () => {
   const f = fixture();
   const context = { ...(await f.deps.scope()), tripId: f.first };
