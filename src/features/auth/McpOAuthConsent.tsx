@@ -50,6 +50,7 @@ export function McpOAuthConsent({
   const [error, setError] = useState<McpConsentError["code"] | undefined>(
     repository ? undefined : "CLOSED",
   );
+  const [closedReturnFailed, setClosedReturnFailed] = useState(false);
   const [retryAt, setRetryAt] = useState(0),
     [now, setNow] = useState(Date.now);
   const active = useRef(true);
@@ -149,9 +150,11 @@ export function McpOAuthConsent({
         await repository!.close();
         if (active.current) navigate(target === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
       } catch {
-        throw new McpConsentError(
-          closedManagedRequest ? "CLOSED" : recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED",
-        );
+        if (closedManagedRequest) {
+          if (active.current) setClosedReturnFailed(true);
+          return;
+        }
+        throw new McpConsentError(recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED");
       }
     }, recoveringDecision || closedManagedRequest);
   }
@@ -461,10 +464,10 @@ export function McpOAuthConsent({
             >
               {error === "DECISION_UNKNOWN" && !repository?.supportsDecisionRecovery
                 ? t("oauthConsent.issuerDecisionUnknown")
-                : t(`oauthConsent.${error}`)}
+                : t(`oauthConsent.${closedReturnFailed ? "CALLBACK_FAILED" : error}`)}
             </Text>
           ) : null}
-          {closedManagedRequest && platform ? (
+          {closedManagedRequest && platform && !closedReturnFailed ? (
             <UiButton
               label={t("oauthConsent.returnPlatform", { platform })}
               disabled={busy}
