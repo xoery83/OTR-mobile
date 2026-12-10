@@ -776,6 +776,20 @@ original-operation CAS and receipt path. The separate HTTP 409, ambiguous
 transport failure, token refresh and stale-cache-after-revoke cases remain
 open under R4/R5.
 
+An isolated Managed Host check models the GoTrue issuer's
+[OAuth grant revocation](https://github.com/supabase/auth/blob/v2.199.0/internal/api/oauthserver/handlers.go#L530-L587)
+and [ended-session bearer denial](https://github.com/supabase/auth/blob/v2.199.0/internal/api/auth.go#L156-L169).
+The same signed OAuth bearer first reads Account context successfully.
+After issuer denial, the identical bearer receives HTTP 401 with no
+Account payload, new consent challenge or Backend dispatch, while its
+existing Managed approval remains in the fixture. A separate first-party
+session receives CONNECTED before revoke and NOT_CONNECTED after the
+issuer removes the matching grant while retaining an unrelated grant.
+This verifies both Host boundaries
+with a controlled issuer response. Real ChatGPT disconnect, token
+refresh, old-chat cache behavior and Native status after provider revoke
+remain device acceptance cases.
+
 **Physical iPad returning-account read and original receipt, 10 December NZDT.**
 A fresh Safari ChatGPT conversation launched from the existing private
 Trip.XO page. The tester asked in ordinary language whether the synthetic

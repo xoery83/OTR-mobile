@@ -18,6 +18,7 @@ async function fixture(
     userinfo?: unknown;
     profile?: unknown;
     denial?: number;
+    issuerRevoked?: () => boolean;
     badSignature?: boolean;
     anonymousProfile?: boolean;
     challengeUsesAnotherClient?: boolean;
@@ -52,7 +53,7 @@ async function fixture(
     .setProtectedHeader({ alg: "ES256", typ: "JWT" })
     .sign(signingKey);
   const firstPartyToken = await new SignJWT({
-    session_id: sessionId,
+    session_id: randomUUID(),
     role: "authenticated",
     is_anonymous: false,
   })
@@ -109,22 +110,28 @@ async function fixture(
       expiresAt: Date.now() + 60000,
     })),
   };
-  const provider = vi.fn<typeof fetch>(async (url) => {
+  const provider = vi.fn<typeof fetch>(async (url, init) => {
     if (String(url).endsWith("/.well-known/jwks.json"))
       return overrides.jwks ? overrides.jwks() : Response.json({ keys: [jwk] });
     if (overrides.denial) return new Response(null, { status: overrides.denial });
-    if (String(url) === issuer + "/user/oauth/grants")
-      return Response.json("grants" in overrides ? overrides.grants :
-        [clientId, otherClientId].map((id) => ({
-          client: { id, name: "Registered test client" },
-          scopes: ["openid"],
-          granted_at: new Date().toISOString(),
-        })),
-      );
-    if (String(url) === issuer + "/oauth/userinfo")
+    if (String(url) === issuer + "/user/oauth/grants") {
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${firstPartyToken}`);
+      if ("grants" in overrides) return Response.json(overrides.grants);
+      const clients = overrides.issuerRevoked?.() ? [otherClientId] : [clientId, otherClientId];
+      return Response.json(clients.map((id) => ({
+        client: { id, name: "Registered test client" },
+        scopes: ["openid"],
+        granted_at: new Date().toISOString(),
+      })));
+    }
+    if (String(url) === issuer + "/oauth/userinfo") {
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${token}`);
+      if (overrides.issuerRevoked?.())
+        return Response.json({ error_code: "session_not_found" }, { status: 403 });
       return Response.json(
         "userinfo" in overrides ? overrides.userinfo : { sub: accountId },
       );
+    }
     if (String(url) === issuer + "/user")
       return Response.json(
         "profile" in overrides
@@ -430,6 +437,40 @@ it.each([true, false])("requires the exact owning session proof (%s) to label a 
   expect(f.consent.isConnectionCurrent).toHaveBeenCalledExactlyOnceWith(
     f.accountId, f.clientId, expect.any(String), expect.any(AbortSignal),
   );
+  expect(f.build).not.toHaveBeenCalled();
+});
+
+it("rejects the same MCP bearer after issuer revocation and clears Native Connected", async () => {
+  let revoked = false;
+  const f = await fixture({
+    connectionClients: true,
+    verifiedConnection: true,
+    issuerRevoked: () => revoked,
+  });
+  const call = () => f.request("tools/call", { name: "get_otr_account_context" });
+  const authorized = await f.host(call());
+  expect(authorized?.status).toBe(200);
+  expect(await authorized?.text()).toContain(f.accountId);
+  expect(await (await f.host(f.statusRequest()))?.json()).toMatchObject({
+    providers: { chatgpt: "CONNECTED" },
+  });
+
+  // Keep the business approval fixture in place while the issuer removes the grant and session.
+  revoked = true;
+  const oldBearer = await f.host(call());
+  expect(oldBearer?.status).toBe(401);
+  expect(oldBearer?.headers.has("WWW-Authenticate")).toBe(true);
+  expect(await oldBearer?.json()).toEqual({ error: { code: "AUTH_REQUIRED" } });
+
+  const status = await f.host(f.statusRequest());
+  expect(status?.status).toBe(200);
+  expect(status?.headers.get("cache-control")).toBe("private, no-store");
+  expect(await status?.json()).toMatchObject({
+    providers: { chatgpt: "NOT_CONNECTED" },
+  });
+  expect(f.consent.isConnectionCurrent).toHaveBeenCalledTimes(1);
+  expect(f.consent.readBinding).toHaveBeenCalledTimes(1);
+  expect(f.consent.getOrCreateChallenge).not.toHaveBeenCalled();
   expect(f.build).not.toHaveBeenCalled();
 });
 
