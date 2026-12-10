@@ -23,6 +23,7 @@ export default function TripRoute({ sectionDay = false }: { sectionDay?: boolean
   }>();
   const navigation = useNavigation();
   const { key: routeKey } = useRoute();
+  // Own the sign-in above Trip content, which remounts during Account activation.
   const [signInIntent, setSignInIntent] = useState<MyTripsSignInIntent | null>(null);
 
   useFocusEffect(useCallback(() => {

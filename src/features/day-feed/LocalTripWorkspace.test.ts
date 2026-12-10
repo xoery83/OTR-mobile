@@ -3012,6 +3012,17 @@ it("gives an already signed-out iPhone the visitor sign-in block", async () => {
   expect(props.onMyTripsSignIn.mock.calls).toEqual([["IMPORT"], ["CREATE"]]);
 });
 
+it("keeps the visitor sign-in offer without claiming previous sign-in when no principal is stored", async () => {
+  normalRestoreList();
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue(null);
+  vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
+  render();
+  await flush();
+  expect(render()).toContain("myTrips.guestSignIn");
+  button("myTrips.guestSignIn").onPress();
+  expect(props.onMyTripsSignIn).toHaveBeenCalledExactlyOnceWith("SIGN_IN");
+});
+
 it("F02 cached Trips remain visible during unavailable/offline restore", async () => {
   normalRestoreList();
   state.repo.mockResolvedValue(repository([trip("cached", "Offline cached Trip")]));

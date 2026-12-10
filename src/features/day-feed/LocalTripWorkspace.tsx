@@ -219,7 +219,7 @@ function LocalTripContent({
     [remoteSelected, setRemoteSelected] = useState<TripListSummary | null>(null),
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
-  const [signedOutGeneration, setSignedOutGeneration] = useState<number | null>(null);
+  const [visitorKind, setVisitorKind] = useState<"GUEST" | "SIGNED_OUT" | null>(null);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
   const openCreateSignIn = () => {
     if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
@@ -598,7 +598,9 @@ function LocalTripContent({
           ? `ACCOUNT:${principal.accountId}`
           : null;
       setGuest(isGuest);
-      setSignedOutGeneration(principal?.kind === "SIGNED_OUT" ? captured : null);
+      setVisitorKind(!session?.identity
+        ? principal?.kind === "SIGNED_OUT" ? "SIGNED_OUT" : "GUEST"
+        : null);
       if (mode === "CREATE")
         setCreateAccess(principal?.kind === "SIGNED_OUT"
           ? "SIGN_IN"
@@ -2336,9 +2338,8 @@ function LocalTripContent({
           {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
               emptyAccountKind={
-                signedOutGeneration === generation ? "SIGNED_OUT"
-                  : guest ? "GUEST"
-                  : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined
+                visitorKind ??
+                  (accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined)
               }
               trips={trips}
               remoteTrips={remoteTrips}
