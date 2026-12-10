@@ -1,3 +1,4 @@
+import { TripSignInPrompt } from "@/features/auth/TripSignInPrompt";
 import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
@@ -157,6 +158,7 @@ type Props = {
     registerClose(guard: () => boolean | Promise<boolean>): () => void;
     isCurrent(): boolean;
     onSignIn(): void;
+    setImmersive?(immersive: boolean): void;
   };
   onOpen(id: string): void;
   onCreate(): void;
@@ -221,6 +223,10 @@ function LocalTripContent({
   const [guest, setGuest] = useState<boolean | null>(null);
   const [visitorKind, setVisitorKind] = useState<"GUEST" | "SIGNED_OUT" | null>(null);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
+  const setHostedCreateImmersive = hostedCreate?.setImmersive;
+  useLayoutEffect(() => {
+    setHostedCreateImmersive?.(createAccess === "ALLOWED" || createAccess === "UNAVAILABLE");
+  }, [createAccess, setHostedCreateImmersive]);
   const openCreateSignIn = () => {
     if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
     if (hostedCreate) {
@@ -1912,10 +1918,7 @@ function LocalTripContent({
       ) : null}
     </>
   ) : createAccess === "SIGN_IN" ? (
-    <>
-      <Text style={styles.status}>{t("tripCreate.returningCreate")}</Text>
-      <UiButton label={t("navigation.signIn")} onPress={openCreateSignIn} />
-    </>
+    <TripSignInPrompt message={t("tripCreate.returningCreate")} onSignIn={openCreateSignIn} />
   ) : mode === "CREATE" ? (
     <Text style={styles.status}>
       {t(createAccess === "UNAVAILABLE" || status === "UNAVAILABLE"
@@ -1931,11 +1934,13 @@ function LocalTripContent({
         action={createAccess === "ALLOWED"
           ? { label: t("createTripV2.create"), disabled: createDisabled, onPress: () => void save() }
           : undefined}
-        preferNativeScroll
+        preferNativeScroll={createAccess !== "SIGN_IN"}
       >
-        <TripCreatePickerFields generation={generation}>
-          <View style={styles.form}>{createFields}</View>
-        </TripCreatePickerFields>
+        {createAccess === "SIGN_IN" ? createFields : (
+          <TripCreatePickerFields generation={generation}>
+            <View style={styles.form}>{createFields}</View>
+          </TripCreatePickerFields>
+        )}
       </SheetRoutePanel>
     );
   }
@@ -2349,6 +2354,7 @@ function LocalTripContent({
               onOpenToday={(id) => void openToday(id)}
               onCreate={onCreate}
               onSignIn={onMyTripsSignIn}
+              importOriginRouteKey={route.key}
             />
           ) : status === "LOADING" || accountListPresentation === "RESTORING" ? (
             <MyTripsListSkeleton />
@@ -2390,7 +2396,7 @@ function LocalTripContent({
                 >
                   <ScrollView
                     style={styles.modal}
-                    contentContainerStyle={styles.form}
+                    contentContainerStyle={createAccess === "SIGN_IN" ? undefined : styles.form}
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="interactive"
                   >

@@ -52,7 +52,10 @@ export default function TripRoute({ sectionDay = false }: { sectionDay?: boolean
     if (!signedIn || !navigation.isFocused()) return;
     const generation = getAccountGeneration();
     if (signInIntent === "IMPORT") {
-      router.push({ pathname: "/import-plans", params: { origin: "TRIPS", originGeneration: String(generation) } });
+      router.push({
+        pathname: "/import-plans",
+        params: { origin: "TRIPS", originGeneration: String(generation), importOriginRouteKey: routeKey },
+      });
     } else if (signInIntent === "CREATE" && !openHostedTripCreate(routeKey, generation)) {
       router.setParams({ tripId: "", date: "", zone: "", view: "create" });
     }

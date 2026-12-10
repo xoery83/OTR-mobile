@@ -420,8 +420,8 @@ export function EmailOtpSignIn({
 
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
-    content: { padding: visual.space.page },
-    form: { alignSelf: "center", width: "100%", maxWidth: 480, gap: visual.space.card },
+    content: { alignSelf: "center", width: "100%", maxWidth: visual.authSignIn.contentMaxWidth, padding: visual.space.page },
+    form: { gap: visual.space.card },
     emailField: {
       alignItems: "center", flexDirection: "row", borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.disabled, borderRadius: visual.radius.pill, minHeight: loginRowHeight,

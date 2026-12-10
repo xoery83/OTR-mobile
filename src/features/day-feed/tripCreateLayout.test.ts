@@ -3,6 +3,7 @@ import TripCreateLayout from "../../../app/trip-create/_layout";
 
 const qa = vi.hoisted(() => ({
   generation: 7,
+  immersive: false,
   activeRoute: "create",
   push: vi.fn(),
   switchTrip: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("react", async original => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
   useRef: (current: unknown) => ({ current }),
+  useState: () => [qa.immersive, (next: boolean) => { qa.immersive = next; }],
 }));
 vi.mock("expo-router", () => ({
   router: { push: qa.push },
@@ -31,6 +33,7 @@ vi.mock("@/data/auth/accountGeneration", () => ({
 
 beforeEach(() => {
   qa.generation = 7;
+  qa.immersive = false;
   qa.activeRoute = "create";
   qa.push.mockClear();
   qa.switchTrip.mockClear();
@@ -63,4 +66,11 @@ it.each([
   children.props.onDismiss();
   expect(qa.switchTrip).not.toHaveBeenCalled();
   expect(qa.push).not.toHaveBeenCalled();
+});
+
+it("uses the compact content sheet until the full form is admitted", () => {
+  const { value, children } = TripCreateLayout().props;
+  expect(children.props.immersive).toBe(false);
+  value.setImmersive(true);
+  expect(TripCreateLayout().props.children.props.immersive).toBe(true);
 });

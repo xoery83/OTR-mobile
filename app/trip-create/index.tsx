@@ -31,6 +31,7 @@ export default function TripCreateRoute() {
       tripId={null}
       hostedCreate={{
         registerClose: port.registerClose,
+        setImmersive: port.setImmersive,
         onSignIn: () => requestCloseWithAction(() => {
           if (owner.generation !== getAccountGeneration() ||
               rootNavigation.getCurrentRoute()?.key !== owner.originRouteKey) return;

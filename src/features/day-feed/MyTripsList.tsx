@@ -31,6 +31,7 @@ type Props = {
   onOpen(id: string): void;
   onOpenToday(id: string): void;
   onCreate(): void;
+  importOriginRouteKey?: string;
   onSignIn?(intent: MyTripsSignInIntent): void;
 };
 
@@ -86,6 +87,7 @@ export function MyTripsList({
   onOpenToday,
   onCreate,
   onSignIn,
+  importOriginRouteKey,
 }: Props) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -115,7 +117,10 @@ export function MyTripsList({
             if (emptyAccountKind === "SIGNED_OUT" && onSignIn) return onSignIn("IMPORT");
             router.push({
               pathname: "/import-plans",
-              params: { origin: "TRIPS", originGeneration: String(generation) },
+              params: {
+                origin: "TRIPS", originGeneration: String(generation),
+                ...(importOriginRouteKey ? { importOriginRouteKey } : {}),
+              },
             });
           }}
           onCreate={() => {

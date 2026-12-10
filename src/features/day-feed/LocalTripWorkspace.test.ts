@@ -2992,7 +2992,7 @@ it("keeps the welcome hero shared and sends each identity only to its authorized
   state.nodes.find((node) => node.accessibilityLabel === "actionIsland.importPlans")!.onPress();
   expect(router.push).toHaveBeenLastCalledWith({
     pathname: "/import-plans",
-    params: { origin: "TRIPS", originGeneration: String(getAccountGeneration()) },
+    params: { origin: "TRIPS", originGeneration: String(getAccountGeneration()), importOriginRouteKey: "workspace" },
   });
 });
 

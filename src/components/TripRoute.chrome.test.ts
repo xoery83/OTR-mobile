@@ -124,7 +124,7 @@ it.each(["IMPORT", "CREATE"])("resumes %s with the committed account generation"
   expect(children()).toHaveLength(3);
   if (intent === "IMPORT") expect(route.push).toHaveBeenCalledExactlyOnceWith({
     pathname: "/import-plans",
-    params: { origin: "TRIPS", originGeneration: "6" },
+    params: { origin: "TRIPS", originGeneration: "6", importOriginRouteKey: "my-trips" },
   });
   else expect(route.openCreate).toHaveBeenCalledExactlyOnceWith("my-trips", 6);
 });

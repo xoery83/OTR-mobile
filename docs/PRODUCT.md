@@ -279,6 +279,7 @@ Guests have one sign-in call to action for AI connections, collaboration and syn
 It opens the existing sign-in sheet over the current My Trips view. A visitor
 who has signed out sees a device-specific sign-in prompt when choosing Import
 or manual Create. After activation, My Trips continues the selected action.
+The two sign-in prompts use the same compact sheet and action column.
 
 The top-left menu is a contextual utility menu, not a second app launcher. It
 combines the current account, Settings, Language, Log out, and low-frequency
