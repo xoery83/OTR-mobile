@@ -1044,8 +1044,14 @@ Unavailable. This pass did not confirm restoration of the original Import
 view on the successful return or verify the original draft again.
 
 This verifies the retry after a denied permission request for an existing
-provider connection. It leaves the original conversation return, Native
-Connected status and zero-install acceptance open.
+provider connection. The provider OAuth flow redirects only after the
+registered callback is validated. The managed recovery decision returns
+a decision and request identity without a conversation destination, so
+the current Return to ChatGPT action opens the provider homepage. The
+current browser component and repository tests passed all 85 cases at
+this checkpoint. The supported issuer callback and the conversation
+return are separate acceptance checks. Original conversation return,
+Native Connected status and zero-install acceptance remain open.
 
 ### Private App tool discovery reconciliation
 
