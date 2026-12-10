@@ -47,10 +47,19 @@ export const coreBoundarySchema = z
     provenance_refs: z.record(z.string().max(128), z.string().max(512)).nullable(),
   })
   .superRefine((t, c) => {
-    const fail = () => c.addIssue({ code: "custom", message: "INVALID_TEMPORAL_TUPLE" });
+    const fail = (field?: keyof typeof t, reason?: string) =>
+      c.addIssue({
+        code: "custom",
+        ...(field ? { path: [field] } : {}),
+        message: reason ? `INVALID_TEMPORAL_TUPLE. ${reason}` : "INVALID_TEMPORAL_TUPLE",
+      });
     try {
       if (t.local_date) validateCalendarDate(t.local_date);
-      if ((t.local_time === null) !== (t.clock_precision === null)) return fail();
+      if ((t.local_time === null) !== (t.clock_precision === null))
+        return fail(
+          "clock_precision",
+          "Supply local_time and clock_precision together, or leave both null. Use -1 for a minute clock.",
+        );
       if (t.local_time) normalizeCoreClock(t.local_time, t.clock_precision!);
       if ((t.source_instant === null) !== (t.source_instant_precision === null))
         return fail();
@@ -67,7 +76,11 @@ export const coreBoundarySchema = z
       }
       if (t.instant) {
         instantMicroseconds(t.instant);
-        if (t.quality !== "EXACT") return fail();
+        if (t.quality !== "EXACT")
+          return fail(
+            "instant",
+            "A supplied instant requires EXACT quality. Leave instant null for an unresolved authored local clock.",
+          );
         if (t.basis === "SOURCE_INSTANT") {
           if (
             !t.source_instant ||
@@ -87,17 +100,33 @@ export const coreBoundarySchema = z
             BigInt(t.resolution_offset_seconds) * 1000000n !==
             instantMicroseconds(t.instant)
         )
-          return fail();
-      } else if (
-        t.basis === "SOURCE_INSTANT" ||
-        t.source_instant !== null ||
-        !["PENDING", null].includes(t.civil_resolution)
-      )
-        return fail();
-      if (!t.local_time && !t.source_instant && t.quality !== "UNKNOWN") return fail();
-      if (t.local_time && !t.instant && t.quality !== "ESTIMATED") return fail();
+          return fail(
+            "instant",
+            "An exact derived instant requires matching civil time, zone, resolved offset and interpretation evidence.",
+          );
+      } else {
+        if (t.basis === "SOURCE_INSTANT" || t.source_instant !== null)
+          return fail(
+            "instant",
+            "Source-instant evidence requires a corresponding exact instant and basis.",
+          );
+        if (!["PENDING", null].includes(t.civil_resolution))
+          return fail(
+            "civil_resolution",
+            "Use PENDING or null when the civil time has no resolved instant.",
+          );
+      }
+      if (!t.local_time && !t.source_instant && t.quality !== "UNKNOWN")
+        return fail("quality", "Use UNKNOWN without a local clock or source instant.");
+      if (t.local_time && !t.instant && t.quality !== "ESTIMATED")
+        return fail("quality", "Use ESTIMATED for an authored local clock with null instant.");
       if (t.civil_resolution === "GAP" || t.civil_resolution === "FOLD") return fail();
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVALID_CLOCK_PRECISION")
+        return fail(
+          "local_time",
+          "Match local_time to clock_precision. For a minute clock use HH:MM and -1.",
+        );
       fail();
     }
   });

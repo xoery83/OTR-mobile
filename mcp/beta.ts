@@ -675,7 +675,7 @@ export function createBetaMcpHandler(
               ? " The read-only preview_otr_write tool prepares exact previews for single ordinary L1 writes."
               : "") +
             (options.riskBasedWrites && name === "create_trip_item"
-              ? " For P1, P3, P4 and P6 with only a calendar date, schedule.start has the supplied local_date, quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING. Its other fields are null. get_otr_capability_schema provides the complete boundary example."
+              ? " For P1, P3, P4 and P6 with only a calendar date, schedule.start has the supplied local_date, quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING. Its other fields are null. For a supplied minute clock, each timed start or end uses its own local_date and HH:MM local_time, clock_precision -1, quality ESTIMATED, basis DERIVED_CIVIL, civil_resolution PENDING, and instant null. Use a supplied IANA zone or null. The complete examples are in get_otr_capability_schema."
               : "") +
             (options.riskBasedWrites &&
             (name === "create_trip_item" || name === "update_trip_item")

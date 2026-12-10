@@ -415,6 +415,38 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
       },
     };
     expect(assessBetaRisk(dated).risk).toBe("L1_NORMAL_WRITE");
+    const timedBoundary = coreBoundarySchema.parse(example);
+    const invalidTimedActivity = {
+      ...dated,
+      capabilityId: "otr.p6.create",
+      request: {
+        ...dated.request,
+        payload: {
+          ...dated.request.payload,
+          family: "P6",
+          schedule: {
+            start: { ...timedBoundary, local_time: "18:27", clock_precision: 0 },
+            end: { ...timedBoundary, local_time: "19:46", quality: "UNKNOWN" },
+          },
+        },
+      },
+    };
+    const rejectedClock = await client.callTool({
+      name: "create_trip_item",
+      arguments: {
+        call: invalidTimedActivity,
+        idempotencyKey: invalidTimedActivity.request.operationId,
+        mode: "PREVIEW",
+      },
+    });
+    expect(rejectedClock.isError).toBe(true);
+    const clockError = JSON.stringify(rejectedClock);
+    expect(clockError).toContain("schedule.start.local_time");
+    expect(clockError).toContain("For a minute clock use HH:MM and -1.");
+    expect(clockError).toContain("schedule.end.quality");
+    expect(clockError).toContain("Use ESTIMATED for an authored local clock with null instant.");
+    expect(clockError).not.toMatch(/18:27|19:46/);
+    expect(backend).not.toHaveBeenCalled();
     const invalidP5 = unknownP5;
     const rejectedP5 = await client.callTool({
       name: "create_trip_item",
