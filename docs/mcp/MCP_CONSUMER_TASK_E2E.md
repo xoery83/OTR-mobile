@@ -659,6 +659,8 @@ Sydney Writer `ef39a648b792` is healthy and retains stopped
 `2e15b99fb97877941ae1beae0c305d6b141aaf6706e7741273a9db191fa2bd65`.
 Authorization browser and Capture asset hashes matched their preimages.
 Public health returned 200 and the anonymous Native connection Reader 401.
+The Writer release manifest SHA-256 is
+`b8a9223fcdfcaa8f577c83c7679f529ffafcfaa109875b20a397f7410cb7b272`.
 
 A normal authorized Codex App `list_trips` control asked for one active Trip
 before and after the change. Both calls returned HTTP 200 and the same
