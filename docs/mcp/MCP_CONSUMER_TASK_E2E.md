@@ -685,6 +685,27 @@ submitted. Positive Connected evidence for a fresh, exact ChatGPT
 authorization remains open. The Owner will supply a distinct ChatGPT
 identity for the evening first-install test.
 
+**Live Reader negative control and business Consent expiry — 10 December
+NZDT.** A second registered synthetic QA Account with no active ChatGPT
+issuer grant signed in by normal Email OTP. One first-party Reader call
+returned HTTP 200 with the same Account, ChatGPT NOT_CONNECTED and
+Claude UNAVAILABLE. Local logout returned 204 for the new test session.
+The control created no OAuth grant or business change.
+
+On the returning synthetic iPad account, a connected-App account-context
+call after the business Consent window returned OTR_CONSENT_REQUIRED
+with a continuation link and no Account result. The connected adapter
+reported INVALID_ARGUMENT and completed the call in 1.515 seconds.
+A bounded database read of the exact newly observed challenge found
+a fresh bearer window on the same issuer/Account/Client/session/policy
+as five earlier approvals. Each earlier approval lasted 3,600 seconds
+and was expired. All five recorded bearer deadlines preceded the
+challenge's bearer deadline. The provider refresh exchange was not
+visible in the client. The scoped readback proves a newer verified
+bearer window and expired business decisions on the same session.
+No new approval was submitted. Live same-session continuation before
+business Consent expiry and first-time positive Native status remain open.
+
 **Cross-Trip read denial on iPad, 10 December NZDT.** The tester selected
 Trip.XO in Safari and requested at most one P1 itinerary entry from the
 previously qualified foreign synthetic Trip. ChatGPT reported
