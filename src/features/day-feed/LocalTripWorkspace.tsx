@@ -215,6 +215,7 @@ function LocalTripContent({
     [remoteSelected, setRemoteSelected] = useState<TripListSummary | null>(null),
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
+  const [signedOutGeneration, setSignedOutGeneration] = useState<number | null>(null);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
   const openedCreateSignIn = useRef(false);
   const openCreateSignIn = useCallback(() => {
@@ -600,6 +601,7 @@ function LocalTripContent({
           ? `ACCOUNT:${principal.accountId}`
           : null;
       setGuest(isGuest);
+      setSignedOutGeneration(!session?.identity && !isGuest ? captured : null);
       if (mode === "CREATE")
         setCreateAccess(principal?.kind === "SIGNED_OUT"
           ? "SIGN_IN"
@@ -2336,7 +2338,11 @@ function LocalTripContent({
           ) : null}
           {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
-              emptyAccountKind={guest ? "GUEST" : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined}
+              emptyAccountKind={
+                guest || signedOutGeneration === generation
+                  ? "GUEST"
+                  : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined
+              }
               trips={trips}
               remoteTrips={remoteTrips}
               today={calendarDate(new Date())}

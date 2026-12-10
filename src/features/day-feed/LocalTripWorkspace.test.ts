@@ -2982,6 +2982,19 @@ it("keeps the welcome hero shared and sends each identity only to its authorized
   expect(router.push).toHaveBeenLastCalledWith("/foundation");
 });
 
+it("gives an already signed-out iPhone the visitor sign-in block", async () => {
+  normalRestoreList();
+  vi.mocked(readLocalTripPrincipal).mockResolvedValue({ kind: "SIGNED_OUT" });
+  vi.mocked(readCommittedLocalSession).mockResolvedValue(null);
+  render();
+  await flush();
+  const page = render();
+  expect(page).toContain("myTrips.importHint");
+  expect(page).toContain("myTrips.createHint");
+  expect(page).toContain("myTrips.guestSignIn");
+  expect(page).not.toContain("myTrips.planWithAi");
+});
+
 it("F02 cached Trips remain visible during unavailable/offline restore", async () => {
   normalRestoreList();
   state.repo.mockResolvedValue(repository([trip("cached", "Offline cached Trip")]));

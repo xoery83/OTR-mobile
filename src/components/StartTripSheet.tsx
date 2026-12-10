@@ -21,8 +21,8 @@ export function StartTripChoices({
   const styles = useThemedStyles(createStyles);
   const colors = useUiTheme();
   const choices = [
-    { labelKey: "actionIsland.importPlans", hint: "createTripV2.importHint", icon: "doc.badge.arrow.up", onPress: onImport },
-    { labelKey: "actionIsland.createManually", hint: "createTripV2.manualHint", icon: inline ? "calendar" : "map", onPress: onCreate },
+    { labelKey: "actionIsland.importPlans", hint: inline ? "myTrips.importHint" : "createTripV2.importHint", icon: "doc.badge.arrow.up", onPress: onImport },
+    { labelKey: "actionIsland.createManually", hint: inline ? "myTrips.createHint" : "createTripV2.manualHint", icon: inline ? "calendar" : "map", onPress: onCreate },
     ...(onPlanWithAi ? [{ labelKey: "myTrips.planWithAi", hint: "myTrips.planWithAiHint", icon: "sparkles", onPress: onPlanWithAi } as const] : []),
   ] as const;
   return (
