@@ -556,7 +556,42 @@ with 162–660 ms server handling time. The version-specific Reader returned
 conversation, the L1 title Preview returned, but ChatGPT reported it could
 not execute Apply in that turn, and no Apply approval was shown. The
 original operation receipt lookup returned 404. The operation was not
-resent and the candidate timing remains unverified.
+resent. QA1039 below provides a separate timing run for the same candidate.
+
+**QA1039 focused P1 timing on physical iPad.** The signed private
+instrumented build used the same six-path cadence candidate as PR #410
+at `2063783eb`. CoreDevice read back QA1039 before the run. In a fresh
+private desktop ChatGPT chat, the tester asked for one title-only P1
+change using ordinary language. The original L1 Preview and matching
+Apply each received one platform approval. The independent original
+receipt was APPLIED with one changed item and zero created items. A
+separate Reader returned the same item at revision 7 with the requested
+title and the same date.
+
+The iPad stayed on the same P1 detail without touch, navigation or
+manual refresh. The host bracketed an empty Core cache settle with
+trace copies. Apply approval began within 0.98 seconds of that settle
+using one host monotonic clock. Frame 7 still showed the old title and
+frame 8 showed the new title within 7.80 seconds of approval start.
+Approval preceded the durable commit, so this is a conservative
+end-to-end bound for this sample. The device trace recorded:
+
+| Device interval | Observed |
+| --- | ---: |
+| Empty Core cache settle to next focused read start | 6,648 ms |
+| Read attempt to validated collection response | 347 ms |
+| Validated response to SQLite cache apply and accepted-certificate readback | 138 ms |
+| Cache apply and certificate readback to detail state commit at revision 7 | 321 ms |
+
+The physical frames qualify visible rendering. The device state marker
+records the React commit. The read interval includes client auth and
+transport. The server's exact durable commit time and database duration
+were not measured on the same clock. Evidence covers the focused P1
+route with one iPad, one Trip, and one write at this observed phase.
+Other P2–P6 screens, off-focus Discovery, and representative simultaneous
+foreground load still require their own evidence.
+[Old title during capture](acceptance/NATIVE_V4_IPAD_QA1039_P1_OLD.png) ·
+[New title on the same screen](acceptance/NATIVE_V4_IPAD_QA1039_P1_UPDATED.png).
 
 **Focused Core read qualification control.** A normal hosted QA login
 performed 5 serialized complete collections for one existing small
@@ -565,9 +600,8 @@ for each, with server request durations of 162–660 ms. A subsequent
 `/core/authorized-version` read returned 503 `CORE_READ_UNAVAILABLE`.
 The test's local refresh session was cleaned up. This sample measures
 server handling for the small fixture. Native SQLite, rendering and
-representative concurrent-device load remain unmeasured. The 7-second
-focused Core cadence is a candidate for device qualification. Account
-Discovery stays on 45 seconds, and existing error backoff is retained.
+representative concurrent-device load remain unmeasured. The QA1039 run qualifies the 7-second cadence on the focused P1 detail.
+Account Discovery stays on 45 seconds, and existing error backoff is retained.
 
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
