@@ -603,6 +603,31 @@ server handling for the small fixture. Native SQLite, rendering and
 representative concurrent-device load remain unmeasured. The QA1039 run qualifies the 7-second cadence on the focused P1 detail.
 Account Discovery stays on 45 seconds, and existing error backoff is retained.
 
+### Consumer timing evidence and limits
+
+| Case | Platform or user interaction | Observed interval and boundary |
+| --- | --- | --- |
+| Returning iPad Account, authorized P1 read | One natural-language prompt. No clarification, consent or approval prompt. | ChatGPT displayed 22 s thinking. Total wait and Backend timing were unavailable. |
+| iPad cross-Trip denial | One read-only prompt. The response reported 403 and no data. | ChatGPT displayed 7 s thinking. Raw platform and Backend timing were unavailable. |
+| Fresh iPad title preview | One natural-language prompt and no visible approval. No server preview or digest was obtained. | ChatGPT displayed 28 s thinking. This is an unsuccessful preview sample. |
+| Focused P1 update, QA1039 | One platform approval for Preview and one for Apply. The same item and original receipt matched. | At most 7.80 s from before Apply approval to changed pixels. The next read, SQLite/certificate and React stages took 347, 138 and 321 ms respectively on the device trace. |
+| Focused Expense update, QA1038 | One platform approval for Preview and one for Apply. The same Expense and original receipt matched. | At most 7.81 s from before Apply approval to changed pixels. The next read, SQLite and React stages took 438, 21.55 and 23.23 ms respectively on the device trace. |
+
+The two foreground write bounds cover the accepted write, read, local
+installation and visible render in the tested screens. The device trace
+starts at the previous empty settle. Waiting for the next read is the
+largest measured interval (6,648 ms for P1 and 7,049 ms for Expense).
+These runs did not measure exact server commit time or isolate database
+duration. The earlier foreground timing failure occurred on a different
+installed baseline and remains in this record. Other surfaces and
+representative simultaneous load remain open.
+
+ChatGPT thinking time is the platform's displayed interval. It cannot be
+used as either end-to-end user wait or a Backend timing measurement. Raw
+platform call counts, discovery and repeated-read counts, model token
+usage and a complete interaction breakdown remain unavailable for these
+observations. No additional latency target was applied.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
