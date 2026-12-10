@@ -675,7 +675,9 @@ it.each([
   { state: "APPROVED", allow: true, lost: false, slowCleanup: true },
   { state: "PENDING", allow: true, lost: false },
   { state: "PENDING", allow: true, lost: true },
-])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost, closed, slowCleanup }) => {
+  { state: "PENDING", allow: true, lost: false, slowRecovery: true },
+])("reads the same Managed decision after failure ($state, lost=$lost)", async ({ state, allow, lost, closed, slowCleanup, slowRecovery }) => {
+  if (slowRecovery) vi.useFakeTimers();
   const q = fixture();
   const auth = { ...q.auth, getSession: vi.fn(async () => ({ data: { session: { access_token: "synthetic-first-party" } }, error: null })) };
   const challengeId = "55555555-5555-4555-8555-555555555555";
@@ -686,13 +688,17 @@ it.each([
     .mockResolvedValueOnce(Response.json({ error: "OTR_CONSENT_UNAVAILABLE" }, { status: 503 }))
     .mockResolvedValueOnce(Response.json(challenge))
     .mockImplementationOnce(async () => {
+      if (slowRecovery) await new Promise((resolve) => setTimeout(resolve, 15_000));
       if (lost) throw new TypeError("Transport closed");
       if (slowCleanup) return new Response(new ReadableStream({
         cancel: () => new Promise<void>(() => {}),
       }), { status: 403 });
       return Response.json({}, { status: 403 });
     })
-    .mockResolvedValueOnce(Response.json({ ...challenge, state }));
+    .mockImplementationOnce(async () => {
+      if (slowRecovery) return new Promise<Response>(() => {});
+      return Response.json({ ...challenge, state });
+    });
   const repo = createMcpOAuthConsentRepository({
     authOrigin: "https://tuqigdxrvrerfewsxqgm.supabase.co/",
     publishableKey: "sb_publishable_unit_fixture_no_live_credentials",
@@ -713,7 +719,11 @@ it.each([
     .resolves.toMatchObject({ kind: "CONSENT", identityScopes: ["openid", "email", "offline_access"] });
   expect(q.auth.verifyOtp).toHaveBeenCalledOnce();
   if (state !== "PENDING") await expect(repo.decide(allow)).resolves.toEqual({ kind: "DECIDED", decision: state });
-  else await expect(repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+  else {
+    const decision = expect(repo.decide(allow)).rejects.toMatchObject({ code: "DECISION_UNKNOWN" });
+    if (slowRecovery) await vi.advanceTimersByTimeAsync(20_000);
+    await decision;
+  }
   expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual(["inspect", "inspect", "inspect", "decide", "inspect"]);
   if (state === "PENDING") {
     request.mockResolvedValueOnce(Response.json({ ...challenge, state: "PENDING" }));

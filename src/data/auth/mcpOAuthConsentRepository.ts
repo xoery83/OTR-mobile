@@ -12,6 +12,7 @@ import {
   createRequestBoundary,
   readBoundedBytes,
   readBoundedJson,
+  type RequestBoundary,
 } from "../api/requestBoundary";
 import { isSupabaseDevPublicKey } from "./devSupabasePublicKey";
 
@@ -25,6 +26,7 @@ import {
   type McpConsentDetails,
 } from "./mcpOAuthConsentContract";
 
+const managedConsentTimeoutMs = 20_000;
 const devOrigin = "https://tuqigdxrvrerfewsxqgm.supabase.co";
 export const mcpConsentConfigSchema = z.object({
   clientId: z.uuid(),
@@ -487,9 +489,10 @@ export function createMcpOAuthConsentRepository(
   }
   async function managedRequest(
     input: { action: "inspect" } | { action: "decide"; allow: boolean },
+    sharedBoundary?: RequestBoundary,
   ) {
     if (!managedPin) throw new McpConsentError("CLOSED");
-    const boundary = createRequestBoundary(20000, lifetime.signal);
+    const boundary = sharedBoundary ?? createRequestBoundary(managedConsentTimeoutMs, lifetime.signal);
     try {
       const { data, error } = await boundary.run(() => client.auth.getSession());
       current();
@@ -528,11 +531,11 @@ export function createMcpOAuthConsentRepository(
       }
       return { body: await readBoundedJson(response, 4096, boundary), user: data.session.user };
     } finally {
-      boundary.close();
+      if (!sharedBoundary) boundary.close();
     }
   }
-  async function managedDetails(): Promise<McpConsentView> {
-    const { body, user } = await managedRequest({ action: "inspect" }).catch((error) => {
+  async function managedDetails(boundary?: RequestBoundary): Promise<McpConsentView> {
+    const { body, user } = await managedRequest({ action: "inspect" }, boundary).catch((error) => {
       if (managedDecisionPending) throw new McpConsentError("DECISION_UNKNOWN");
       throw error;
     });
@@ -825,8 +828,9 @@ export function createMcpOAuthConsentRepository(
           if (!shownAccount) throw new McpConsentError("REQUEST_CHANGED");
           const expected = allow ? "APPROVED" : "DENIED";
           managedDecisionPending = true;
+          const boundary = createRequestBoundary(managedConsentTimeoutMs, lifetime.signal);
           try {
-            const response = (await managedRequest({ action: "decide", allow })).body;
+            const response = (await managedRequest({ action: "decide", allow }, boundary)).body;
             const result = z
               .object({ id: z.uuid(), decision: z.enum(["APPROVED", "DENIED"]) })
               .parse(response);
@@ -836,11 +840,13 @@ export function createMcpOAuthConsentRepository(
             presentedWriteAccount = undefined;
             return { kind: "DECIDED" as const, decision: result.decision };
           } catch (error) {
-            // Recover this request read-only; never resend or reverse an uncertain decision.
-            const current = await managedDetails().catch(() => null);
+            // Read back within the original wait budget. A later manual check gets its own.
+            const current = await managedDetails(boundary).catch(() => null);
             if (current?.kind === "DECIDED") return current;
             if (error instanceof McpConsentError && error.code === "REQUEST_CHANGED") throw error;
             throw new McpConsentError("DECISION_UNKNOWN");
+          } finally {
+            boundary.close();
           }
         }
         if (consentPin) {
