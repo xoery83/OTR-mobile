@@ -1281,7 +1281,7 @@ invoked. Independent owning reads found no receipt at the exact Operation
 or business write occurred in this sample.
 [ChatGPT warning on Preview](acceptance/NATIVE_V4_IPAD_PREVIEW_APPROVAL_WARNING.png).
 
-Live write-tool descriptions now state Preview and Apply input/result
+The write-tool description candidate states Preview and Apply input/result
 semantics. The operating guide still describes the existing risk,
 approval, execution-plan and recovery contracts. This is a description
 change. The private ChatGPT client's actual Preview tool discovery,
