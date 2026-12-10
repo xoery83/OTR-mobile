@@ -283,7 +283,7 @@ export function createBetaMcpHandler(
     ...(ordinaryWritePreview ? ["preview_otr_write"] : []),
   ]);
   const ordinaryPreviewGuide =
-    "For one ordinary non-destructive L1 write, preview_otr_write produces the ready-to-apply preview. The original write tool accepts its unchanged call, digest and operation in APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow.";
+    "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow.";
   const guide = ordinaryWritePreview
     ? riskGuide.replace("## CAPABILITIES", ordinaryPreviewGuide + "\n\n## CAPABILITIES")
     : options.riskBasedWrites ? riskGuide : frozenGuide;
