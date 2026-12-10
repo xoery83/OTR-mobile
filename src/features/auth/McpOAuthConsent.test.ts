@@ -293,6 +293,29 @@ it("checks the same uncertain consent read-only instead of offering another deci
   expect(q.navigate).not.toHaveBeenCalled();
 });
 
+it("closes the temporary session before leaving an unresolved consent", async () => {
+  const q = fixture();
+  q.repo.platform = "ChatGPT";
+  q.fill("oauthConsent.email", "qa@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.accessibilityLabel === "oauthConsent.code")).toBe(true));
+  q.repo.verifyCode.mockResolvedValueOnce({ kind: "CONSENT", accountId: "unit" });
+  q.fill("oauthConsent.code", "12345678");
+  q.press("oauthConsent.verify");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.allow")).toBe(true));
+  q.repo.decide.mockRejectedValueOnce(new McpConsentError("DECISION_UNKNOWN"));
+  q.press("oauthConsent.allow");
+  await vi.waitFor(() => expect(q.render().some((n) => n.props.label === "oauthConsent.checkDecision")).toBe(true));
+  let finishClose!: () => void;
+  q.repo.close.mockImplementationOnce(() => new Promise<void>((resolve) => { finishClose = resolve; }));
+  q.press("oauthConsent.returnPlatform");
+  expect(q.navigate).not.toHaveBeenCalled();
+  finishClose();
+  await vi.waitFor(() => expect(q.navigate).toHaveBeenCalledWith("https://chatgpt.com/"));
+  expect(q.repo.decide).toHaveBeenCalledTimes(1);
+  expect(q.repo.load).not.toHaveBeenCalled();
+});
+
 it("can switch accounts before consent without making any decision", async () => {
   const q = fixture();
   q.fill("oauthConsent.email", "first@example.invalid");

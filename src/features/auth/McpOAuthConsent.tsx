@@ -141,6 +141,17 @@ export function McpOAuthConsent({
           ? t("oauthConsent.connectPlatform", { platform })
           : t("oauthConsent.title");
 
+  function returnToPlatform(target: "ChatGPT" | "Claude") {
+    void run(async () => {
+      try {
+        await repository!.close();
+        if (active.current) navigate(target === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
+      } catch {
+        throw new McpConsentError(recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED");
+      }
+    }, recoveringDecision);
+  }
+
   function switchAccount() {
     void run(async () => {
       await repository!.switchAccount();
@@ -321,7 +332,7 @@ export function McpOAuthConsent({
                   label={t("oauthConsent.returnPlatform", { platform })}
                   variant="secondary"
                   disabled={busy}
-                  onPress={() => navigate(platform === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/")}
+                  onPress={() => returnToPlatform(platform)}
                 />
               ) : null}
             </>
@@ -427,14 +438,7 @@ export function McpOAuthConsent({
           {view?.kind === "DECIDED" && view.decision === "APPROVED" && platform ? (
             <UiButton label={t("oauthConsent.returnPlatform", { platform })}
               disabled={busy}
-              onPress={() => void run(async () => {
-                try {
-                  await repository!.close();
-                  if (active.current) navigate(platform === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
-                } catch {
-                  throw new McpConsentError("CALLBACK_FAILED");
-                }
-              })} />
+              onPress={() => returnToPlatform(platform)} />
           ) : null}
           {error === "ACCOUNT_MISMATCH" && !view ? (
             <UiButton label={t("oauthConsent.switchAccount")} variant="text"
