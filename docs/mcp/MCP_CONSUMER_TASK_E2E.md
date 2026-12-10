@@ -628,6 +628,16 @@ platform call counts, discovery and repeated-read counts, model token
 usage and a complete interaction breakdown remain unavailable for these
 observations. No additional latency target was applied.
 
+The iPad's same-chat Trip retry after Managed Consent showed 17 seconds of
+ChatGPT thinking. During the 05:35:42–05:36:08 UTC observation window on
+10 December, the Sydney Writer logged three HTTP 200 MCP POSTs at 875,
+1,115 and 641 ms. The preceding Allow window contained one HTTP 200
+Consent POST at 99 ms. The subsequent Settings observation window
+contained one HTTP 200 connection Reader GET at 367 ms while the iPad
+displayed Unknown. These are server handling durations, associated by
+time window alone. They do not identify tool names or establish the
+complete call count, exact end-to-end wait or separate database time.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
