@@ -138,3 +138,16 @@ it("returns to the first slide after two automatic rounds and stays there", asyn
   expect(native.setPage).toHaveBeenCalledTimes(4);
   expect(native.setPageWithoutAnimation).toHaveBeenCalledTimes(2);
 });
+
+it("selects the brand slide on the last tick even if native drops a selection callback", async () => {
+  show(1);
+  stop = state.focus!();
+  await vi.advanceTimersByTimeAsync(42000);
+  const native = state.refs[0].current as {
+    setPage: ReturnType<typeof vi.fn>;
+    setPageWithoutAnimation: ReturnType<typeof vi.fn>;
+  };
+  expect(native.setPage).toHaveBeenCalledTimes(5);
+  expect(native.setPageWithoutAnimation).toHaveBeenCalledExactlyOnceWith(0);
+  expect(state.setPageState).toHaveBeenCalledExactlyOnceWith(0);
+});

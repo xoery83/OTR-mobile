@@ -46,8 +46,9 @@ export function MyTripsHero() {
       if (!focused || reduced || screenReader || AppState.currentState !== "active") return;
       if (!pager.current) return;
       automaticAdvances.current += 1;
-      if (automaticAdvances.current >= automaticAdvanceLimit) clearInterval(timer);
-      if (page === pages.length - 1) {
+      const finished = automaticAdvances.current >= automaticAdvanceLimit;
+      if (finished) clearInterval(timer);
+      if (finished || page === pages.length - 1) {
         pager.current.setPageWithoutAnimation(0);
         setPage(0);
       } else pager.current.setPage(page + 1);
