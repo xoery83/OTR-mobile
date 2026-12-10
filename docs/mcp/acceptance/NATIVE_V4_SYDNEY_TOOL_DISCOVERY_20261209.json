@@ -47,7 +47,7 @@
         "preview_otr_write"
       ],
       "removedTools": [],
-      "addedToolReadOnly": true,
+      "addedToolReadOnlyHint": true,
       "mappedFrozenCapabilityIds": 103
     },
     "connectedAppInventory": {
