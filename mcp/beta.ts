@@ -143,6 +143,22 @@ const result = (value: Record<string, unknown>, isError = false): CallToolResult
   content: [{ type: "text", text: JSON.stringify(value) }],
   structuredContent: value,
 });
+function callFailure(error: unknown, sent: boolean) {
+  const message = error instanceof Error ? error.message : undefined;
+  if (!sent && message === "CORE_START_LOCAL_DATE_REQUIRED")
+    return { code: message, field: "request.payload.schedule.start.local_date" };
+  if (
+    !sent &&
+    (message === "CORE_P5_SERVICE_IDENTITY_REQUIRED" ||
+      (error instanceof z.ZodError &&
+        error.issues.some((issue) => issue.message === "INVALID_TRANSPORT_IDENTITY")))
+  )
+    return {
+      code: "CORE_P5_SERVICE_IDENTITY_REQUIRED",
+      fields: p5ServiceIdentityFields.map((field) => "request.payload.service." + field),
+    };
+  return { code: sent ? "QUERY_ORIGINAL_OPERATION" : "INVALID_OR_UNAVAILABLE_CALL" };
+}
 function preview(
   auth: McpAuthorization,
   resource: string,
@@ -242,7 +258,13 @@ export function createBetaMcpHandler(
     inChatProbe?: ReturnType<typeof createInChatConfirmationProbe>;
   },
 ) {
-  const guide = options.riskBasedWrites ? riskGuide : frozenGuide;
+  const ordinaryWritePreview =
+    options.riskBasedWrites && !options.acceptanceCaptureReady && !options.inChatProbe;
+  const ordinaryPreviewGuide =
+    "For one ordinary non-destructive L1 write, preview_otr_write produces the ready-to-apply preview. The original write tool accepts its unchanged call, digest and operation in APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow.";
+  const guide = ordinaryWritePreview
+    ? riskGuide.replace("## CAPABILITIES", ordinaryPreviewGuide + "\n\n## CAPABILITIES")
+    : options.riskBasedWrites ? riskGuide : frozenGuide;
   const sections = guideSections(guide);
   const confirmationCodec = createBetaConfirmationCodec();
   const confirmationSchema = z.strictObject({ approve: z.boolean() });
@@ -497,6 +519,67 @@ export function createBetaMcpHandler(
         });
       },
     );
+    if (ordinaryWritePreview) {
+      const writeScopes = options.oauth?.authorizationScopes?.write ??
+        ["otr.trips.read", "otr.trips.write"];
+      server.registerTool(
+        "preview_otr_write",
+        {
+          inputSchema: z.strictObject({
+            call: z.unknown().describe("The complete concrete call accepted by the original write tool."),
+            idempotencyKey: keySchema,
+          }),
+          description: "Prepare the exact preview and digest for one ordinary non-destructive Trip.XO write. Read-only validation for a concrete L1 call and its original operation identity.",
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false,
+          },
+          _meta: {
+            securitySchemes: [{ type: "oauth2", scopes: writeScopes }],
+          },
+        },
+        async (input) => {
+          if (!active()) return result({ error: { code: "AUTH_REQUIRED" } }, true);
+          const { auth } = requestContext();
+          if (!auth.scopes.includes("otr.trips.write"))
+            return {
+              ...result({ error: { code: "WRITE_SCOPE_REQUIRED" } }, true),
+              _meta: {
+                "mcp/www_authenticate": [
+                  `Bearer error="insufficient_scope", scope="${writeScopes.join(" ")}"`,
+                ],
+              },
+            };
+          try {
+            const { capability, call } = parseBetaCall(input.call);
+            const risk = assessBetaRisk(call);
+            if (
+              capability.effect !== "WRITE" ||
+              risk.risk !== "L1_NORMAL_WRITE" ||
+              risk.destructive
+            )
+              return result(
+                { outcome: "REJECTED", error: { code: "ORDINARY_PREVIEW_UNAVAILABLE" } },
+                true,
+              );
+            const prepared = preview(auth, options.resource, call, input.idempotencyKey);
+            return result({
+              outcome: "PREVIEW",
+              authorizationRisk: risk,
+              capabilityId: capability.capabilityId,
+              previewDigest: prepared.digest,
+              summary: prepared.summary,
+              operationIds: prepared.operationIds,
+              call,
+            });
+          } catch (error) {
+            return result({ outcome: "REJECTED", error: callFailure(error, false) }, true);
+          }
+        },
+      );
+    }
     const names = [...new Set(betaCapabilities.map((c) => c.toolName))];
     for (const name of names) {
       const entries = betaCapabilities.filter((c) => c.toolName === name);
@@ -540,6 +623,9 @@ export function createBetaMcpHandler(
           inputSchema,
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
+            (ordinaryWritePreview && write
+              ? " The read-only preview_otr_write tool prepares exact previews for single ordinary L1 writes."
+              : "") +
             (options.riskBasedWrites && name === "create_trip_item"
               ? " For P1, P3, P4 and P6 with only a calendar date, schedule.start has the supplied local_date, quality UNKNOWN, basis DERIVED_CIVIL and civil_resolution PENDING. Its other fields are null. get_otr_capability_schema provides the complete boundary example."
               : "") +
@@ -1068,40 +1154,10 @@ export function createBetaMcpHandler(
               result: body,
             });
           } catch (error) {
-            const missingStartDate =
-              !sent &&
-              error instanceof Error &&
-              error.message === "CORE_START_LOCAL_DATE_REQUIRED";
-            const missingServiceIdentity =
-              !sent &&
-              error instanceof Error &&
-              (error.message === "CORE_P5_SERVICE_IDENTITY_REQUIRED" ||
-                (error instanceof z.ZodError &&
-                  error.issues.some(
-                    (issue) => issue.message === "INVALID_TRANSPORT_IDENTITY",
-                  )));
             return result(
               {
                 outcome: sent ? "UNKNOWN" : "REJECTED",
-                error: {
-                  code: missingServiceIdentity
-                    ? "CORE_P5_SERVICE_IDENTITY_REQUIRED"
-                    : missingStartDate
-                      ? "CORE_START_LOCAL_DATE_REQUIRED"
-                      : sent
-                        ? "QUERY_ORIGINAL_OPERATION"
-                        : "INVALID_OR_UNAVAILABLE_CALL",
-                  ...(missingStartDate
-                    ? { field: "request.payload.schedule.start.local_date" }
-                    : {}),
-                  ...(missingServiceIdentity
-                    ? {
-                        fields: p5ServiceIdentityFields.map(
-                          (field) => "request.payload.service." + field,
-                        ),
-                      }
-                    : {}),
-                },
+                error: callFailure(error, sent),
                 ...(sent
                   ? {
                       recovery: {

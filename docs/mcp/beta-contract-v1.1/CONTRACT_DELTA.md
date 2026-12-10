@@ -12,6 +12,23 @@ Release stays PARTIAL/BLOCKED pending real L1/L2 Consumer matrix, real L3 approv
 
 Beta machine threshold:10 distinct destructive targets constitute aggregate L3. Declared concrete plans are assessed before execution; durable serialized account/resource admission across clients also blocks the10th distinct destructive target within15minutes. Failed/UNKNOWN reservations consume budget conservatively until expiry; no deletion/reset to force tests. This is a bounded anti-decomposition rule, not inferred natural-language intent. Existing single-target operations retain L2.
 
+## Read-only Preview for one ordinary write
+
+Where tools/list exposes `preview_otr_write`, use it to prepare one
+non-destructive L1 operation with a current write-authorized Account.
+The helper accepts the existing concrete call and Idempotency Key. It
+returns the same exact digest and operation identity as the existing
+single-call Preview. It performs no owning request, approval preparation,
+or fence registration. The helper does not accept a mode, execution plan,
+or digest.
+
+Use the original write tool to apply the resulting command with the
+identical fields, digest and operation. Owning validation, ACL, CAS,
+Idempotency and Receipt still apply there. The existing paths for L2, L3,
+destructive operations and concrete multi-step plans still apply. No
+Capability ID or business request schema changes. Platform prompt counts
+require real Consumer acceptance.
+
 ## Existing Core date invariant at Preview
 
 Real Consumer P1 CREATE_ITEM request with all-null start boundary was structurally valid but received original terminal INVALID_FACT. Core already requires a non-null schedule.start.local_date for non-P5 CREATE_ITEM; no owning rule changes. Risk1.1 preflight now rejects this shape before Backend dispatch with CORE_START_LOCAL_DATE_REQUIRED and the exact field path; capability metadata and effective Guide expose the requirement. Unknown time/instant remains legal when a date exists. Missing dates require user input, not inferred Trip dates. Valid writes, original receipts/CAS/UNKNOWN and frozen v1.0 remain unchanged. Original rejected Operation cannot be reused with corrected body; use a new explicit dated intent.

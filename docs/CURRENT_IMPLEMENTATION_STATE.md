@@ -30,6 +30,8 @@
 
 - The Owner confirmed the Beta experience requires ordinary eligible Accounts and Trips, visible Trip.XO branding for the underlying App, one initial account consent, one first ordinary write confirmation and no repeated routine prompts. The existing connector inherits Allow low-risk actions and still shows OTR DEV QA in ChatGPT approval cards. On iPad, the private create did not save, and the pure independent L1 Preview succeeded. An independent foreign synthetic P1 list returned 403. The host still asks about Preview on a tool that also supports Apply. The target remains open under the [AI Connections UX contract](mcp/MCP_AI_CONNECT_UX_CONTRACT.md#native-v4-beta-brand-and-routine-write-confirmations).
 
+- The standalone read-only ordinary Preview candidate reuses the exact original L1 digest. The local MCP SDK verification confirms scope enforcement, rejection of destructive requests and invalid digests, and one owning dispatch only after the original Apply. Shared DEV activation, ChatGPT refresh and live approval counts remain open. The current hosted Tool List is unchanged.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict

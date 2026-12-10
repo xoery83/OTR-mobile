@@ -107,6 +107,117 @@ it("evaluates whole concrete plan; ten distinct deletes escalate but duplicate t
     assessRiskPlan({ ...plan, steps: [{ ...plan.steps[0], dependsOn: ["s0"] }] }),
   ).toThrow("DEPENDENCY");
 });
+it("offers read-only L1 previews that match existing Apply without touching owning ports", async () => {
+  let handle: ReturnType<typeof createBetaMcpHandler>;
+  const host = loopbackServer((request) => handle(request));
+  await new Promise<void>((resolve) => host.listen(0, "127.0.0.1", resolve));
+  const address = host.address();
+  if (!address || typeof address === "string") throw Error();
+  const resource = `http://127.0.0.1:${address.port}/mcp`;
+  const backend = vi.fn(async () => Response.json({
+    ...call.request,
+    actorAccountId: intent.accountId,
+    resultMetadataRevision: 3,
+  }));
+  const prepare = vi.fn();
+  const check = vi.fn();
+  const riskAdmission = vi.fn();
+  const confirm = vi.fn();
+  let scopes = ["otr.trips.read", "otr.trips.write"];
+  handle = createBetaMcpHandler({
+    resource,
+    riskBasedWrites: true,
+    requireFirstPartyL3: true,
+    operationApproval: { prepare, check },
+    riskAdmission,
+    confirm,
+    authorize: async () => ({
+      accountId: intent.accountId,
+      clientId: intent.clientId,
+      resource,
+      scopes,
+      expiresAt: Date.now() + 60000,
+      read: async () => Response.json({}),
+      betaBackend: backend,
+    }),
+  });
+  const client = new Client(
+    { name: "ORDINARY_PREVIEW_LOOPBACK", version: "1" },
+    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+  );
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(resource)));
+    const { tools } = await client.listTools();
+    const helper = tools.find((tool) => tool.name === "preview_otr_write");
+    expect(helper?.annotations).toMatchObject({
+      readOnlyHint: true, destructiveHint: false, openWorldHint: false,
+    });
+    expect(helper?.inputSchema).toMatchObject({ additionalProperties: false });
+    expect(Object.keys(helper?.inputSchema.properties ?? {}).sort()).toEqual([
+      "call", "idempotencyKey",
+    ]);
+    const guide = await client.callTool({
+      name: "get_otr_operating_guide",
+      arguments: { section: "OPERATING" },
+    });
+    expect(guide.structuredContent).toMatchObject({ text: expect.stringContaining("preview_otr_write") });
+    const args = { call, idempotencyKey: intent.operationId };
+    const readonlyPreview = (arguments_: Record<string, unknown>) =>
+      client.callTool({ name: "preview_otr_write", arguments: arguments_ });
+
+    scopes = ["otr.trips.read"];
+    expect((await readonlyPreview(args)).structuredContent).toMatchObject({
+      error: { code: "WRITE_SCOPE_REQUIRED" },
+    });
+    scopes = ["otr.trips.read", "otr.trips.write"];
+    const deletion = remove();
+    expect((await readonlyPreview({
+      call: deletion, idempotencyKey: deletion.request.operationId,
+    })).structuredContent).toMatchObject({
+      error: { code: "ORDINARY_PREVIEW_UNAVAILABLE" },
+    });
+    expect((await readonlyPreview({ ...args, idempotencyKey: randomUUID() })).isError).toBe(true);
+    const preview = await readonlyPreview(args);
+    expect(preview.structuredContent).toMatchObject({
+      outcome: "PREVIEW",
+      authorizationRisk: { risk: "L1_NORMAL_WRITE" },
+      operationIds: [intent.operationId],
+    });
+    const previousPreview = await client.callTool({
+      name: "update_trip", arguments: args,
+    });
+    expect(preview.structuredContent).toEqual(previousPreview.structuredContent);
+    expect(backend).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(riskAdmission).not.toHaveBeenCalled();
+    const wrong = await client.callTool({
+      name: "update_trip",
+      arguments: { ...args, mode: "APPLY", previewDigest: "0".repeat(64) },
+    });
+    expect(wrong.structuredContent).toMatchObject({ outcome: "NEEDS_PREVIEW" });
+    expect(backend).not.toHaveBeenCalled();
+    const applied = await client.callTool({
+      name: "update_trip",
+      arguments: { ...args, mode: "APPLY", previewDigest: (preview.structuredContent as { previewDigest: string }).previewDigest },
+    });
+    expect(applied.structuredContent).toMatchObject({
+      outcome: "SERVER_RESPONSE",
+      result: { operationId: intent.operationId, resultMetadataRevision: 3 },
+    });
+    expect(backend).toHaveBeenCalledTimes(1);
+    expect(backend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "POST", headers: expect.objectContaining({ "Idempotency-Key": intent.operationId }),
+      }),
+      expect.any(AbortSignal),
+    );
+  } finally {
+    await client.close();
+    host.close();
+  }
+});
 it("L1 uses current OAuth write scope and matching preview digest with no confirmation callback, preserving original receipt", async () => {
   let handle: ReturnType<typeof createBetaMcpHandler>;
   const host = loopbackServer((r) => handle(r));
@@ -214,6 +325,7 @@ it("L1 uses current OAuth write scope and matching preview digest with no confir
     const resources = await client.listResources();
     expect(resources.resources.some((r) => r.uri === "otr://guide/1.1.0")).toBe(true);
     const tools = await client.listTools();
+    expect(tools.tools.some((tool) => tool.name === "preview_otr_write")).toBe(false);
     for (const name of ["expense_list", "ledger_history", "settlement_list"]) {
       const read = tools.tools.find((tool) => tool.name === name);
       expect(read?.annotations?.readOnlyHint).toBe(true);
