@@ -104,15 +104,18 @@ export const coreBoundarySchema = z
             "instant",
             "An exact derived instant requires matching civil time, zone, resolved offset and interpretation evidence.",
           );
-      } else if (
-        t.basis === "SOURCE_INSTANT" ||
-        t.source_instant !== null ||
-        !["PENDING", null].includes(t.civil_resolution)
-      )
-        return fail(
-          "civil_resolution",
-          "For an unresolved authored clock, keep DERIVED_CIVIL, PENDING and null source_instant.",
-        );
+      } else {
+        if (t.basis === "SOURCE_INSTANT" || t.source_instant !== null)
+          return fail(
+            "instant",
+            "Source-instant evidence requires a corresponding exact instant and basis.",
+          );
+        if (!["PENDING", null].includes(t.civil_resolution))
+          return fail(
+            "civil_resolution",
+            "Use PENDING or null when the civil time has no resolved instant.",
+          );
+      }
       if (!t.local_time && !t.source_instant && t.quality !== "UNKNOWN")
         return fail("quality", "Use UNKNOWN without a local clock or source instant.");
       if (t.local_time && !t.instant && t.quality !== "ESTIMATED")
