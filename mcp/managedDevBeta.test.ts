@@ -381,14 +381,19 @@ it("uses the same signed native session for live user and private Consent and st
   expect((await handleDiscovery(call("invalid", "tools/call", tool))).status).toBe(401);
   const recovery = await handleDiscovery(call(token, "tools/call", tool));
   expect(recovery.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(await recovery.json()).toEqual({
+  const recoveryMessage = await recovery.json();
+  expect(recoveryMessage).toEqual({
     jsonrpc: "2.0",
     id: 4,
     result: {
       isError: true,
-      content: [{ type: "text", text: expect.stringContaining(`[Continue OTR authorization](${url.href})`) }],
+      content: [{ type: "text", text: expect.stringContaining(`[Continue Trip.XO authorization](${url.href})`) }],
     },
   });
+  const recoveryText = recoveryMessage.result.content[0].text;
+  expect(recoveryText).toContain("OTR_CONSENT_REQUIRED");
+  expect(recoveryText).toContain("this exact clickable text link");
+  expect(recoveryText).not.toContain("Continue OTR authorization");
   expect(adapter.decideById).not.toHaveBeenCalled();
   expect(validateAccessToken).not.toHaveBeenCalled();
   const retry = call(token, "initialize");
