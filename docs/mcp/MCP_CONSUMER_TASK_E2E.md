@@ -784,7 +784,8 @@ After issuer denial, the identical bearer receives HTTP 401 with no
 Account payload, new consent challenge or Backend dispatch, while its
 existing Managed approval remains in the fixture. A separate first-party
 session receives CONNECTED before revoke and NOT_CONNECTED after the
-issuer's active grant list is empty. This verifies both Host boundaries
+issuer removes the matching grant while retaining an unrelated grant.
+This verifies both Host boundaries
 with a controlled issuer response. Real ChatGPT disconnect, token
 refresh, old-chat cache behavior and Native status after provider revoke
 remain device acceptance cases.

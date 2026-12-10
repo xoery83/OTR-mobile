@@ -116,14 +116,13 @@ async function fixture(
     if (overrides.denial) return new Response(null, { status: overrides.denial });
     if (String(url) === issuer + "/user/oauth/grants") {
       expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${firstPartyToken}`);
-      if (overrides.issuerRevoked?.()) return Response.json([]);
-      return Response.json("grants" in overrides ? overrides.grants :
-        [clientId, otherClientId].map((id) => ({
-          client: { id, name: "Registered test client" },
-          scopes: ["openid"],
-          granted_at: new Date().toISOString(),
-        })),
-      );
+      if ("grants" in overrides) return Response.json(overrides.grants);
+      const clients = overrides.issuerRevoked?.() ? [otherClientId] : [clientId, otherClientId];
+      return Response.json(clients.map((id) => ({
+        client: { id, name: "Registered test client" },
+        scopes: ["openid"],
+        granted_at: new Date().toISOString(),
+      })));
     }
     if (String(url) === issuer + "/oauth/userinfo") {
       expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${token}`);
