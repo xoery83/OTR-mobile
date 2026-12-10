@@ -53,6 +53,8 @@ vi.mock("./personalSettlementReviewCoordinator", () => ({
 // eslint-disable-next-line import/first
 import {
   ensureJourneyLedgerActor,
+  isFocusedExpenseLedgerReadDenied,
+  refreshFocusedExpenseLedger,
   refreshJourneyLedger,
   refreshJourneyLedgerWithStatus,
   refreshMyLedger,
@@ -177,6 +179,62 @@ describe("Ledger pull recovery", () => {
     await expect(refreshJourneyLedger("journey")).resolves.toBe(true);
     expect(transport.pull.mock.calls.map((call) => call[1])).toEqual(["c0", "c1"]);
     expect(repository.applyChanges).toHaveBeenCalledTimes(2);
+  });
+
+  it("coalesces focused expense pulls without Personal Payment or Review requests", async () => {
+    repository.getCursor.mockResolvedValueOnce({ cursor: "existing" });
+    transport.pull.mockResolvedValueOnce({
+      changes: [{ entityId: "expense" }],
+      cursor: "updated",
+      hasMore: false,
+    });
+    const first = refreshFocusedExpenseLedger("journey", () => true);
+    const second = refreshFocusedExpenseLedger("journey", () => true);
+
+    expect(first).toBe(second);
+    await expect(second).resolves.toEqual({ changed: true, requestCount: 1 });
+    expect(repository.applyChanges).toHaveBeenCalledExactlyOnceWith(
+      "journey",
+      expect.objectContaining({ cursor: "updated" }),
+      expect.objectContaining({ accountId: accountScope.userId }),
+      "existing",
+    );
+    expect(refreshPersonal).not.toHaveBeenCalled();
+    expect(refreshReview).not.toHaveBeenCalled();
+    expect(transport.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it("stops a focused expense pull if the screen leaves while reading the local cursor", async () => {
+    let visible = true;
+    repository.getCursor.mockImplementationOnce(async () => {
+      visible = false;
+      return { cursor: "existing" };
+    });
+    await expect(refreshFocusedExpenseLedger("journey", () => visible))
+      .resolves.toEqual({ changed: false, requestCount: 0 });
+    expect(transport.pull).not.toHaveBeenCalled();
+    expect(transport.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it("reports authoritative read denial for a focused expense without installing data", async () => {
+    repository.getCursor.mockResolvedValueOnce({ cursor: "existing" });
+    transport.pull.mockRejectedValueOnce(
+      new ApiClientError("removed", "http", 403, "TRIP_READ_FORBIDDEN"),
+    );
+    await expect(refreshFocusedExpenseLedger("denied", () => true))
+      .rejects.toMatchObject({ status: 403, code: "TRIP_READ_FORBIDDEN" });
+    expect(repository.applyChanges).not.toHaveBeenCalled();
+    expect(transport.bootstrap).not.toHaveBeenCalled();
+    expect(isFocusedExpenseLedgerReadDenied("denied")).toBe(true);
+    expect(isFocusedExpenseLedgerReadDenied("other")).toBe(false);
+
+    accountScope.generation += 1;
+    expect(isFocusedExpenseLedgerReadDenied("denied")).toBe(false);
+    accountScope.generation -= 1;
+    transport.pull.mockResolvedValueOnce({ changes: [], cursor: "existing", hasMore: false });
+    await expect(refreshFocusedExpenseLedger("denied", () => true))
+      .resolves.toEqual({ changed: true, requestCount: 1 });
+    expect(isFocusedExpenseLedgerReadDenied("denied")).toBe(false);
   });
 
   it("uses controlled bootstrap after explicit invalid cursor", async () => {

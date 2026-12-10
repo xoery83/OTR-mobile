@@ -1,5 +1,9 @@
-import { subscribeLedgerOperationalSyncCompletion } from "@/data/operations/ledgerActivity";
+import {
+  isFocusedExpenseLedgerReadDenied,
+  subscribeLedgerOperationalSyncCompletion,
+} from "@/data/operations/ledgerActivity";
 import { categoryLabel } from "@/ui/domainLabels";
+import { useLedgerActiveSync } from "@/hooks/useLedgerActiveSync";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
@@ -70,6 +74,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   const navigation = useNavigation();
   const largeText = useWindowDimensions().fontScale > 2;
   const [expense, setExpense] = useState<LedgerExpense | null>(null);
+  const [deniedTripId, setDeniedTripId] = useState<string | null>(null);
   const linkedTripId = expense?.id === id && !expense.deletedAt &&
     expense.status !== "DELETED" ? expense.journeyId : null;
   const linkedServerId = linkedTripId ? expense?.serverId : null;
@@ -111,6 +116,7 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
   const [loadError, setLoadError] = useState(false);
   const [accessRefresh, setAccessRefresh] = useState(0);
   const accessReadRevision = useRef(0);
+  const refreshFocusedDetail = useRef<((result: "read" | "changed" | "denied") => void) | null>(null);
   const [sharingExpanded, setSharingExpanded] = useState(false);
   const [actorId, setActorId] = useState<string | null>(null);
   const [previewImages, setPreviewImages] = useState<AttachmentImage[]>([]);
@@ -142,134 +148,183 @@ function LedgerExpenseDetailBody({ id, generation }: { id: string; generation: n
         setAccessRefresh(++accessReadRevision.current);
       });
       const unavailable = [null, false, "Traveller", [] as ReceiptAsset[], null, 0, null] as const;
-      if (accessRefresh > 0) setLoadError(false);
-      if (id) {
-        void getDefaultLedgerExpenseRepository()
-          .then((repository) => repository.getVisibleExpense(id))
-          .then(async (nextExpense) => {
-            if (!nextExpense || !current()) return unavailable;
-            observedJourneyId = nextExpense.journeyId;
-            const [
-              nextHasOpenConflict,
-              members,
-              receipts,
-              journeys,
-              settlement,
-              findings,
-            ] = await Promise.all([
-              getDefaultLedgerReportingRepository().then((repository) =>
-                repository.hasOpenConflict(id),
-              ),
-              getDefaultLedgerReadRepository().then((repository) =>
-                repository.listMembers(nextExpense.journeyId),
-              ),
-              getDefaultLedgerReceiptRepository().then((repository) =>
-                repository.listReceipts(nextExpense.journeyId),
-              ),
-              getDefaultLedgerReportingRepository().then((repository) =>
-                repository.listJourneys(),
-              ),
-              getDefaultLedgerSettlementRepository().then((repository) =>
-                repository.isExpenseFinalized(
-                  nextExpense.journeyId,
-                  nextExpense.id,
-                  nextExpense.serverId,
-                ),
-              ),
-              getDefaultLedgerReviewRepository().then((repository) =>
-                repository.list(nextExpense.journeyId),
-              ),
-            ]);
-            const journey = journeys.find(
-              (item) => item.journeyId === nextExpense.journeyId,
-            );
-            const currency =
-              journey?.settlementCurrency ??
-              nextExpense.valuation?.settlement.currency ??
-              "";
-            const scale =
-              journey?.settlementScale ?? nextExpense.valuation?.settlement.scale ?? 2;
-            const estimates = currency
-              ? await loadDisplayEstimates(nextExpense.journeyId, currency, scale, [
-                  nextExpense,
-                ])
-              : new Map();
-            if (!current()) return unavailable;
-            const reports = await getDefaultLedgerReportingRepository();
-            const actor = await reports.getActorContext(nextExpense.journeyId);
-            if (!actor || !current()) return unavailable;
-            return [
-              nextExpense,
-              nextHasOpenConflict,
-              members.find((member) => member.id === nextExpense.payerMemberId)
-                ?.displayName ?? "Traveller",
-              receipts.filter(
-                (receipt) =>
-                  receipt.expenseId === nextExpense.id ||
-                  receipt.expenseId === nextExpense.serverId,
-              ),
-              estimates.get(nextExpense.id) ?? null,
-              findings.filter(
-                (finding) =>
-                  finding.origin === "HUMAN" &&
-                  finding.lifecycle === "ACTIVE" &&
-                  (finding.expenseId === nextExpense.id ||
-                    finding.expenseId === nextExpense.serverId),
-              ).length,
-              {
-                actorId: actor?.memberId ?? null,
-                currency,
-                scale,
-                canChange: canEditLedgerExpense(actor?.role, settlement),
-                canAttach: actor?.role === "owner" || actor?.role === "group_member",
-                locked: settlement,
-              },
-            ] as const;
-          })
-          .then(
-            ([
-              nextExpense,
-              nextHasOpenConflict,
-              nextPayerName,
-              nextReceipts,
-              nextEstimate,
-              nextReviewFlagCount,
-              access,
-            ]) => {
-              if (!current()) return;
-              setExpense(nextExpense);
-              setHasOpenConflict(nextHasOpenConflict);
-              setPayerName(nextPayerName);
-              setReceipts(nextReceipts);
-              setEstimate(nextEstimate);
-              setReviewFlagCount(nextReviewFlagCount);
-              if (access) {
-                setFxAccess(access);
-                setActorId(access.actorId);
-              }
-            },
-          )
-          .catch(() => {
-            if (current()) setLoadError(true);
-          })
-          .finally(() => {
-            if (current()) setLoading(false);
-          });
-      }
-      return () => {
-        active = false;
-        stop();
+      let installedExpense: LedgerExpense | null = null;
+      const clearExpense = () => {
+        installedExpense = null;
         closeReceiptPdf.current?.();
         closeReceiptPdf.current = undefined;
-        accessReadRevision.current += 1;
         setExpense(null);
-        setLoading(true);
-        setLoadError(false);
         setPreviewImages([]);
         setPreviewId(null);
       };
+      let detailRead = 0;
+      const load = (relatedDataMayHaveChanged = true) => {
+        const version = ++detailRead;
+        const canInstall = () => current() && detailRead === version;
+        if (id) {
+          void getDefaultLedgerExpenseRepository()
+            .then((repository) => repository.getVisibleExpense(id))
+            .then(async (nextExpense) => {
+              if (!nextExpense || !canInstall()) return unavailable;
+              observedJourneyId = nextExpense.journeyId;
+              if (isFocusedExpenseLedgerReadDenied(nextExpense.journeyId)) {
+                setDeniedTripId(nextExpense.journeyId);
+                return unavailable;
+              }
+              if (!relatedDataMayHaveChanged && installedExpense &&
+                  nextExpense.id === installedExpense.id &&
+                  nextExpense.revision === installedExpense.revision &&
+                  nextExpense.serverRevision === installedExpense.serverRevision &&
+                  nextExpense.updatedAt === installedExpense.updatedAt &&
+                  nextExpense.status === installedExpense.status &&
+                  nextExpense.syncStatus === installedExpense.syncStatus) return null;
+              const [
+                nextHasOpenConflict,
+                members,
+                receipts,
+                journeys,
+                settlement,
+                findings,
+              ] = await Promise.all([
+                getDefaultLedgerReportingRepository().then((repository) =>
+                  repository.hasOpenConflict(id),
+                ),
+                getDefaultLedgerReadRepository().then((repository) =>
+                  repository.listMembers(nextExpense.journeyId),
+                ),
+                getDefaultLedgerReceiptRepository().then((repository) =>
+                  repository.listReceipts(nextExpense.journeyId),
+                ),
+                getDefaultLedgerReportingRepository().then((repository) =>
+                  repository.listJourneys(),
+                ),
+                getDefaultLedgerSettlementRepository().then((repository) =>
+                  repository.isExpenseFinalized(
+                    nextExpense.journeyId,
+                    nextExpense.id,
+                    nextExpense.serverId,
+                  ),
+                ),
+                getDefaultLedgerReviewRepository().then((repository) =>
+                  repository.list(nextExpense.journeyId),
+                ),
+              ]);
+              const journey = journeys.find(
+                (item) => item.journeyId === nextExpense.journeyId,
+              );
+              const currency =
+                journey?.settlementCurrency ??
+                nextExpense.valuation?.settlement.currency ??
+                "";
+              const scale =
+                journey?.settlementScale ?? nextExpense.valuation?.settlement.scale ?? 2;
+              const estimates = currency
+                ? await loadDisplayEstimates(nextExpense.journeyId, currency, scale, [
+                    nextExpense,
+                  ])
+                : new Map();
+              if (!canInstall()) return unavailable;
+              const reports = await getDefaultLedgerReportingRepository();
+              const actor = await reports.getActorContext(nextExpense.journeyId);
+              if (!actor || !canInstall()) return unavailable;
+              return [
+                nextExpense,
+                nextHasOpenConflict,
+                members.find((member) => member.id === nextExpense.payerMemberId)
+                  ?.displayName ?? "Traveller",
+                receipts.filter(
+                  (receipt) =>
+                    receipt.expenseId === nextExpense.id ||
+                    receipt.expenseId === nextExpense.serverId,
+                ),
+                estimates.get(nextExpense.id) ?? null,
+                findings.filter(
+                  (finding) =>
+                    finding.origin === "HUMAN" &&
+                    finding.lifecycle === "ACTIVE" &&
+                    (finding.expenseId === nextExpense.id ||
+                      finding.expenseId === nextExpense.serverId),
+                ).length,
+                {
+                  actorId: actor?.memberId ?? null,
+                  currency,
+                  scale,
+                  canChange: canEditLedgerExpense(actor?.role, settlement),
+                  canAttach: actor?.role === "owner" || actor?.role === "group_member",
+                  locked: settlement,
+                },
+              ] as const;
+            })
+            .then(
+              (snapshot) => {
+                if (!canInstall() || !snapshot) return;
+                const [
+                  nextExpense,
+                  nextHasOpenConflict,
+                  nextPayerName,
+                  nextReceipts,
+                  nextEstimate,
+                  nextReviewFlagCount,
+                  access,
+                ] = snapshot;
+                if (!nextExpense || isFocusedExpenseLedgerReadDenied(nextExpense.journeyId)) {
+                  clearExpense();
+                  if (nextExpense) setDeniedTripId(nextExpense.journeyId);
+                } else {
+                  installedExpense = nextExpense;
+                  setExpense(nextExpense);
+                  setDeniedTripId(null);
+                }
+                setHasOpenConflict(nextHasOpenConflict);
+                setPayerName(nextPayerName);
+                setReceipts(nextReceipts);
+                setEstimate(nextEstimate);
+                setReviewFlagCount(nextReviewFlagCount);
+                if (access) {
+                  setFxAccess(access);
+                  setActorId(access.actorId);
+                }
+              },
+            )
+            .catch(() => {
+              if (canInstall()) setLoadError(true);
+            })
+            .finally(() => {
+              if (canInstall()) setLoading(false);
+            });
+        }
+      };
+      refreshFocusedDetail.current = (result) => {
+        if (!current()) return;
+        if (result === "denied") {
+          detailRead += 1;
+          accessReadRevision.current += 1;
+          clearExpense();
+          setDeniedTripId(observedJourneyId);
+          setLoadError(false);
+          setLoading(false);
+          return;
+        }
+        load(result === "changed");
+      };
+      if (accessRefresh > 0) setLoadError(false);
+      load();
+      return () => {
+        active = false;
+        stop();
+        refreshFocusedDetail.current = null;
+        setDeniedTripId(null);
+        accessReadRevision.current += 1;
+        clearExpense();
+        setLoading(true);
+        setLoadError(false);
+      };
     }, [accessRefresh, generation, id]),
   );
+  const refreshDetail = useCallback((_journeyId: string, changed: boolean) =>
+    refreshFocusedDetail.current?.(changed ? "changed" : "read"), []);
+  const hideDetail = useCallback(() => refreshFocusedDetail.current?.("denied"), []);
+  useLedgerActiveSync(linkedTripId ?? deniedTripId, refreshDetail, "EXPENSE_DETAIL", hideDetail);
   useEffect(() => {
     if (
       !expense ||

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient } from "@/data/api/client";
+import { readLocalSession } from "@/data/auth/authRepository";
+import { sessionAccessToken } from "@/data/auth/sessionAccessToken";
 import { advanceAccountGeneration } from "@/data/auth/accountGeneration";
 import { captureAccountRequestContext } from "@/data/auth/accountRequestContext";
 import type { LocalSession } from "@/domain/auth/localSession";
@@ -52,6 +54,38 @@ describe("shared transport response fence", () => {
       expect(send).toHaveBeenCalledOnce();
     },
   );
+  it.each([false, true])(
+    "blocks focused Expense fetches once focus is lost during token acquisition, retry=%s",
+    async (retry) => {
+      const context = await captureAccountRequestContext(trip, async () => account);
+      vi.mocked(readLocalSession).mockResolvedValue({
+        accessToken: "token",
+        refreshToken: "refresh",
+        expiresAt: "2099-01-01T00:00:00Z",
+        identity: { userId: account, displayName: "A", email: null },
+      });
+      let focused = true;
+      vi.mocked(sessionAccessToken).mockImplementation(async ({ forceRefresh } = {}) => {
+        if (!retry || forceRefresh) focused = false;
+        return { token: "token", userId: account };
+      });
+      const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+      vi.stubEnv("EXPO_PUBLIC_OTR_API_BASE_URL", "https://example.test");
+      vi.stubGlobal("fetch", fetch);
+      try {
+        await expect(createLedgerReadTransport().pull(trip, "cursor", context, () => {
+          if (!focused) throw new Error("Expense no longer focused");
+        })).rejects.toThrow();
+        expect(fetch).toHaveBeenCalledTimes(retry ? 1 : 0);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        vi.mocked(readLocalSession).mockReset();
+        vi.mocked(sessionAccessToken).mockReset();
+      }
+    },
+  );
+
   it("fences a delayed My Ledger ALL response after A→B→A", async () => {
     let active = account;
     const readSession = async () => ({
