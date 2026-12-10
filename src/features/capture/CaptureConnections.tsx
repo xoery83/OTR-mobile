@@ -66,7 +66,7 @@ function AiConnectionOptions() {
     saved?: Awaited<ReturnType<typeof readSavedMcpConnectionStatus>>;
   } | null>(null);
   const current = snapshot?.generation === generation ? snapshot : null;
-  const refreshing = current?.refreshIndex !== refreshIndex;
+  const refreshing = refreshIndex > 0 && current?.refreshIndex !== refreshIndex;
 
   useEffect(() => {
     let previous = AppState.currentState;

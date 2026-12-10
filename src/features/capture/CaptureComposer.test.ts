@@ -399,7 +399,8 @@ it("opens either AI app from the same modal and preserves the draft when returni
     if (page === "email") {
       expect(child.html).toContain(t("capture.composer.emailUnavailable"));
     } else {
-      expect(child.html).toContain(t("capture.connections.status.REFRESHING"));
+      expect(child.html).toContain(t("capture.connections.status.UNAVAILABLE"));
+      expect(child.html).not.toContain(t("capture.connections.status.REFRESHING"));
       expect(button("capture.connections.connectChatGpt")).toBeUndefined();
       const manageChatGpt = button("capture.connections.openChatGPT");
       const manageClaude = button("capture.connections.openClaude");
@@ -1004,8 +1005,9 @@ it("makes no Reader call on open or reopen after a failed explicit check", async
     state.hooks = [];
     state.cursor = 0;
     state.runEffects = true;
-    renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    const html = renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
     state.runEffects = false;
+    expect(html).not.toContain(t("capture.connections.status.REFRESHING"));
   };
   state.readCommittedSession.mockResolvedValue({
     identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
