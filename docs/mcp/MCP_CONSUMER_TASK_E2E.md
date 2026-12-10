@@ -619,6 +619,35 @@ original-operation CAS and receipt path. The separate HTTP 409, ambiguous
 transport failure, token refresh and stale-cache-after-revoke cases remain
 open under R4/R5.
 
+**Physical iPad returning-account read and original receipt, 10 December NZDT.**
+A fresh Safari ChatGPT conversation launched from the existing private
+Trip.XO page. The tester asked in ordinary language whether the synthetic
+P1 activity was on the itinerary. ChatGPT showed application activity for
+the operating guide and authorized itinerary metadata, followed by the
+correct item name, P1 classification, date, revision 7 and HTTP 200.
+The result matched the separate owning read. One user prompt was enough.
+No clarification, additional consent, approval, or write prompt appeared.
+ChatGPT displayed 22 seconds of thinking time. Raw tool count, total
+duration, tokens, and a Backend timing breakdown were unavailable.
+This is the R4 authorized read control on the returning synthetic Account.
+Selected, PRIVATE, foreign-object denial and revoked-cache scenarios remain
+separate.
+[Authorized P1 read](acceptance/NATIVE_V4_IPAD_R4_AUTHORIZED_P1.png).
+
+The tester reopened the original desktop save chat on the same iPad,
+selected Trip.XO, and asked for the original receipt in ordinary language.
+The request supplied no Operation ID and expressly requested no write or
+retry. ChatGPT showed HTTP 200, a receipt marked FULL with APPLIED outcome,
+base revision 6 and committed revision 7. The displayed original receipt ID and digest
+matched both independent owning reads. The item was identical at revision
+7 before and after, and no additional write approval appeared. ChatGPT
+displayed 10 seconds of thinking time. It reported one receipt lookup;
+the platform exposed no detailed tool event for that turn, so a fresh
+ChatGPT-to-Backend receipt request and the exact tool count remain
+unverified. This confirms the user-visible prior receipt and independent
+durability, with no injected transport failure or ambiguous POST.
+[Original receipt on iPad](acceptance/NATIVE_V4_IPAD_R5_ORIGINAL_RECEIPT.png).
+
 **New-user entry.** Final App-first acceptance starts in the iPad App from a
 distinct private tester's ChatGPT identity with zero Trip.XO installs, zero
 connections, and no prior Trip.XO grant. The tester follows **Connect
