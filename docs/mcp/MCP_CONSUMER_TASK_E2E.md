@@ -984,6 +984,45 @@ Health returned HTTP 200, anonymous Reader HTTP 401, and the existing
 connected consumer Account context read succeeded. The Writer also
 verified the existing Capture, Managed MCP and runtime configuration.
 
+### Physical iPad chat authorization link and formal cancellation
+
+[PR #442](https://github.com/xoery83/OTR-mobile/pull/442) is on Main
+`01b3c0d4005b4d3303675484e9e608b7d378d28e`. Auth CI passed in
+[run 48477648984](https://github.com/xoery83/OTR-mobile/actions/runs/48477648984).
+The packed candidate differs from the preceding deployed Managed MCP
+module only in the on-screen authorization message. Isolated signed
+discovery kept 59 tool names and the existing 103 Capability IDs.
+One exact challenge yielded the original branded Markdown URL. No
+business dispatch happened in that fixture.
+
+Sydney Writer `7a6e978cbf7e` is healthy and retains stopped Writer
+`e0e947117fe9`. The independent runtime read matched Managed MCP
+SHA-256 `91b8e66c9fbfee7ec5dca5f48e067bf98ea425b6732b8bbe8f9024f39c960aa3`.
+The browser bundle byte hash, Capture, and Writer configuration were
+preserved. Public HTTPS health returned 200 and the anonymous Native
+connection Reader returned 401.
+
+On QA1040 on 10 December 2026 NZDT, the returning synthetic tester
+opened the private Trip.XO plugin from Native Import and started a
+fresh Safari chat. One ordinary request to list accessible Trips
+returned a clickable Trip.XO authorization text link on its first
+response. The user tapped once and reached the official Sydney sign-in
+page. There was no extra user prompt to obtain the link and no Trip
+data before authorization. ChatGPT displayed seven seconds of thinking
+time.
+
+The tester signed in to the same synthetic Account with one Resend
+Email OTP and reached the formal permission panel. Selecting Cancel once displayed Connection
+canceled. Closing the authorization tab returned to a different
+existing Safari chat tab. Returning to Trip.XO refreshed to ChatGPT
+Unknown, and Back restored the original Import text and PDF. A bounded
+Writer read found the consent page GET, two HTTP 200 consent POSTs near
+the review and cancel captures, and a nearby HTTP 200 Reader response. The
+log does not identify the JSON action or provide an iPad request ID.
+The visible result verifies cancellation of this request after
+sign-in. It does not qualify first-time OAuth cancellation, provider
+revocation or a positive Native Connected state.
+
 ### Private App tool discovery reconciliation
 
 On 10 December 2026 NZDT, Plugin Creator read the current releases of the
