@@ -458,6 +458,41 @@ new note appeared after returning to Ledger and reopening the same
 Expense. Timing used one host monotonic clock and a conservative
 post-receipt observation, without isolated database or SQLite timings.
 
+**QA1037 focused Expense candidate on physical iPad.**
+Signed QA1037 contained the exact [draft PR #415](https://github.com/xoery83/OTR-mobile/pull/415)
+commit `0f21ba4fa8a1` and was installed in place on the same iPad. It
+uses the existing owning Ledger cursor and cache installation while the
+Expense Detail is active. A separate authorized Sydney fixture had three
+serialized no-change Ledger reads. All returned HTTP 200. Request-ID
+matched server durations were 726, 692 and 347 ms. Host response
+validation times were 993, 864 and 521 ms. This fixture used one Trip
+and one client, with no Expense writes.
+
+The desktop private ChatGPT consumer first returned
+`OTR_CONSENT_REQUIRED` before a business Preview. Its ordinary managed
+authorization flow reached Trip.XO, accepted one registered QA email OTP
+and one permission decision. The browser stayed on the Authorization
+successful page. The tester used Return to ChatGPT and opened a
+fresh private chat. ChatGPT acted on one ordinary
+user request and issued the exact L1 Preview and matching Apply. The two
+ChatGPT tool prompts were approved once each. The original owning Ledger
+receipt returned APPLIED at revision 4. An independent object read
+showed the same Expense ID and only the title, revision, modification
+time and audit events changed.
+
+The physical iPad remained on the exact Expense Detail with no touch,
+navigation or manual refresh during capture. The old title was visible
+in frame 7, and frame 8 contained the new title within 7.75 seconds of
+the approval click's pre-dispatch timestamp on the same host monotonic
+clock. That is a conservative upper bound for this sample. It includes
+the server write, change discovery, cache installation and visible
+render. Exact commit time, separate SQLite duration, the worst poll
+phase and representative concurrent load were unavailable. This
+qualifies the tested automatic update sample. The candidate remains a
+draft and broad 15-second qualification remains open.
+[Before the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_OLD.png) ·
+[After the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_UPDATED.png).
+
 **QA1034 physical iPad focus regression.** The Main build
 `e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
 identity and installed in place over QA1033. CoreDevice read back QA1034
