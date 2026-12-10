@@ -1,3 +1,4 @@
+import { AccountManagementScreen } from "@/components/AccountManagementScreen";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
 import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
@@ -216,6 +217,7 @@ function LocalTripContent({
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
   const [signedOutGeneration, setSignedOutGeneration] = useState<number | null>(null);
+  const [welcomeSignIn, setWelcomeSignIn] = useState(false);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
   const openedCreateSignIn = useRef(false);
   const openCreateSignIn = useCallback(() => {
@@ -2350,6 +2352,7 @@ function LocalTripContent({
               onOpen={onOpen}
               onOpenToday={(id) => void openToday(id)}
               onCreate={onCreate}
+              onSignIn={() => setWelcomeSignIn(true)}
             />
           ) : status === "LOADING" || accountListPresentation === "RESTORING" ? (
             <MyTripsListSkeleton />
@@ -2403,6 +2406,9 @@ function LocalTripContent({
           </Modal>
         </>
       )}
+      {welcomeSignIn && mode === "LIST" && !tripId ? (
+        <AccountManagementScreen finishEmbeddedSignIn={() => setWelcomeSignIn(false)} />
+      ) : null}
     </View>
   );
 }

@@ -19,6 +19,12 @@ import { LocalTripWorkspace } from "./LocalTripWorkspace";
 import { router } from "expo-router";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { readPersonalTripCoverSheet } from "./tripCoverSheet";
+vi.mock("@/components/AccountManagementScreen", () => ({
+  AccountManagementScreen: (props: { finishEmbeddedSignIn(): void }) => {
+    state.nodes.push({ label: "close-embedded-sign-in", onPress: props.finishEmbeddedSignIn });
+    return createElement("div", { "data-embedded-sign-in": true });
+  },
+}));
 vi.mock("@/components/SheetRoutePanel", () => ({
   SheetRoutePanel: (panel: { title: string; action: unknown; children: ReactNode }) => {
     state.nodes.push({ hostedTripCreate: panel.action });
@@ -2978,8 +2984,16 @@ it("keeps the welcome hero shared and sends each identity only to its authorized
   expect(guest).toContain("actionIsland.createManually");
   expect(guest).toContain("myTrips.guestSignIn");
   expect(guest).not.toContain("myTrips.planWithAi");
+  const priorPushCount = vi.mocked(router.push).mock.calls.length;
   button("myTrips.guestSignIn").onPress();
-  expect(router.push).toHaveBeenLastCalledWith("/foundation");
+  const opening = render();
+  expect(opening).toContain("data-my-trips-hero");
+  expect(opening).toContain("data-embedded-sign-in");
+  expect(router.push).toHaveBeenCalledTimes(priorPushCount);
+  button("close-embedded-sign-in").onPress();
+  const returned = render();
+  expect(returned).toContain("data-my-trips-hero");
+  expect(returned).not.toContain("data-embedded-sign-in");
 });
 
 it("gives an already signed-out iPhone the visitor sign-in block", async () => {

@@ -98,10 +98,10 @@ vi.mock("@/ui/controls", () => ({ UiButton: "Button", UiSection: "Section", UiTe
 vi.mock("@/components/AppIcon", () => ({ AppIcon: "Icon" }));
 
 const nodes = (value: any): any[] => Array.isArray(value) ? value.flatMap(nodes) : value?.props ? [value, ...nodes(value.props.children)] : [];
-const render = (authBoundary = true, finishInvitationSignIn?: () => void) => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary, finishInvitationSignIn })); };
+const render = (authBoundary = true, finishEmbeddedSignIn?: () => void) => { state.cursor = state.focusCursor = state.effectCursor = state.callbackCursor = 0; return nodes(AccountManagementScreen({ authBoundary, finishEmbeddedSignIn })); };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-const loadFocused = async (authBoundary = true, finishInvitationSignIn?: () => void) => {
-  render(authBoundary, finishInvitationSignIn);
+const loadFocused = async (authBoundary = true, finishEmbeddedSignIn?: () => void) => {
+  render(authBoundary, finishEmbeddedSignIn);
   state.scheduled.splice(0).forEach((run) => run());
   await tick();
 };
@@ -298,7 +298,7 @@ it.each([
 });
 
 
-it("hosts sign-in above the invitation without rendering or navigating to Manage account", async () => {
+it("hosts sign-in directly above its embedded caller and closes into the same screen", async () => {
   const finish = vi.fn();
   state.stageSignIn.mockReturnValue("embedded-invocation");
   state.readPending.mockResolvedValue(null);

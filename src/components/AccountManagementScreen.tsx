@@ -47,9 +47,9 @@ import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdent
 
 type LocalAccount = AccountIdentity & { active: boolean };
 
-export function AccountManagementScreen({ authBoundary = false, finishInvitationSignIn }: {
+export function AccountManagementScreen({ authBoundary = false, finishEmbeddedSignIn }: {
   authBoundary?: boolean;
-  finishInvitationSignIn?: () => void;
+  finishEmbeddedSignIn?: () => void;
 }) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -75,7 +75,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const returnTo = safeReturnPath(params.returnTo);
   const returnsToInvitation = returnTo === generalInvitationAccountReturn || isDirectedInvitationAccountReturn(returnTo);
   const manageMethods = !authBoundary && !devSelector && !returnsToInvitation;
-  const invitationSignIn = Boolean(finishInvitationSignIn) || (returnsToInvitation && params.mode === "invite-sign-in");
+  const autoSignIn = authBoundary || Boolean(finishEmbeddedSignIn) || (returnsToInvitation && params.mode === "invite-sign-in");
   const [accountView, setAccountView] = useState<
     Awaited<ReturnType<typeof readAccountView>> & { generation: number } | null
   >(null);
@@ -86,7 +86,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const [loadedGeneration, setLoadedGeneration] = useState<number | null>(null);
   const [adoptionCheckFailed, setAdoptionCheckFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showLogin, setShowLogin] = useState(authBoundary || invitationSignIn);
+  const [showLogin, setShowLogin] = useState(autoSignIn);
   const openedAtBoundary = useRef(false);
   const [adoption, setAdoption] = useState<{
     session: LocalSession;
@@ -292,7 +292,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
       // activateSession holds one account transition lease.
       generation: generation + 1,
       finish: () => {
-        if (finishInvitationSignIn) finishInvitationSignIn();
+        if (finishEmbeddedSignIn) finishEmbeddedSignIn();
         else if (returnsToInvitation) router.dismissTo(returnTo);
         else if (switchedAccount) resetAccountTripStack(rootNavigation);
         else if (router.canGoBack()) router.back();
@@ -301,14 +301,14 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
     };
   }
 
-  const historyContext = authBoundary || invitationSignIn || returnsToInvitation ? "ordinary" : "add-account";
+  const historyContext = autoSignIn || returnsToInvitation ? "ordinary" : "add-account";
 
   function openHostedSignIn() {
     if (!navigation.isFocused() || readSignIn(hostedInvocation.current)) return;
     const invocation = stageSignIn({
       historyContext,
       onBusyChange: setBusy,
-      onCancel: finishInvitationSignIn,
+      onCancel: finishEmbeddedSignIn,
       async authenticate(session, generation, signal) {
         const result = await authenticateOtp(session, generation, signal);
         return {
@@ -328,11 +328,11 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const openSignInAtBoundary = useEffectEvent(openHostedSignIn);
 
   useEffect(() => {
-    if (!hostedSignInEnabled || (!authBoundary && !invitationSignIn) || devSelector || loadingAccount || error ||
-        (!finishInvitationSignIn && loadAttempt > 0) || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
+    if (!hostedSignInEnabled || !autoSignIn || devSelector || loadingAccount || error ||
+        (!finishEmbeddedSignIn && loadAttempt > 0) || adoptionCheckFailed || adoption || !showLogin || openedAtBoundary.current) return;
     openedAtBoundary.current = true;
     openSignInAtBoundary();
-  }, [authBoundary, invitationSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin, finishInvitationSignIn]);
+  }, [autoSignIn, devSelector, loadingAccount, error, loadAttempt, adoptionCheckFailed, adoption, showLogin, finishEmbeddedSignIn]);
 
   const current = accountView?.generation === accountGeneration ? accountView : null;
   const accounts = current?.accounts ?? [];
@@ -361,7 +361,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
           onCancel={() => {
             setAdoption(null);
             setShowLogin(false);
-            finishInvitationSignIn?.();
+            finishEmbeddedSignIn?.();
           }}
           onComplete={async (session, generation) => {
             setActivatingAdoption(adoption);
@@ -375,7 +375,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
           }}
           onFinished={() => {
             setActivatingAdoption(null);
-            if (finishInvitationSignIn) finishInvitationSignIn();
+            if (finishEmbeddedSignIn) finishEmbeddedSignIn();
             else if (returnsToInvitation) router.dismissTo(returnTo);
             else if (router.canGoBack()) router.back();
             else router.replace(returnTo);
@@ -387,7 +387,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
         <EmailOtpSignIn
           historyContext={historyContext}
           onBusyChange={setBusy}
-          onCancel={() => { setShowLogin(false); finishInvitationSignIn?.(); }}
+          onCancel={() => { setShowLogin(false); finishEmbeddedSignIn?.(); }}
           onAuthenticated={async (session, generation) => {
             const signal = screenScope.current.signal;
             const result = await authenticateOtp(session, generation, signal);
@@ -424,13 +424,13 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
       ) : null}
     </>
   );
-  if (finishInvitationSignIn) {
+  if (finishEmbeddedSignIn) {
     if (loadingAccount || (!adoption && !adoptionCheckFailed && !error && hostedSignInEnabled)) return null;
     return (
       <>
         {signInPanels}
         {signInErrors}
-        {error ? <UiButton variant="text" label={t("common.cancel")} onPress={finishInvitationSignIn} /> : null}
+        {error ? <UiButton variant="text" label={t("common.cancel")} onPress={finishEmbeddedSignIn} /> : null}
       </>
     );
   }

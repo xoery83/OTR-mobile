@@ -276,6 +276,7 @@ manual swipe or accessibility page action stops automatic rotation for the rest
 of the visit. Import and manual creation use the existing
 actions. Signed-in Accounts can also open the existing AI Connections screen.
 Guests have one sign-in call to action for AI connections, collaboration and sync.
+It opens the existing sign-in sheet over the current My Trips view.
 
 The top-left menu is a contextual utility menu, not a second app launcher. It
 combines the current account, Settings, Language, Log out, and low-frequency
