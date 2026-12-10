@@ -1,5 +1,6 @@
 import { ApiClientError } from "../api/client";
 import { readRetryDeadline } from "./readBackoff";
+import { recordQaCoreTiming } from "./recordQaMetadataTiming";
 import type { createMemberAccessLossAdapter } from "../api/memberAccessLossAdapter";
 import { coreUuid, coreRevision } from "@/domain/trip/tripCoreV2";
 import { authorizedTripVersionFromCollection } from "@/domain/trip/tripAuthorizedVersion";
@@ -36,7 +37,9 @@ export async function refreshCoreDownstream(
   });
   let result;
   try {
+    recordQaCoreTiming(context.tripId, "READ_START");
     result = await transport.collection(context);
+    recordQaCoreTiming(context.tripId, "READ_RESPONSE");
   } catch (error) {
     if (
       readAccessLoss &&
@@ -71,11 +74,14 @@ export async function refreshCoreDownstream(
     await core.refresh(context, { collection: async () => result });
     if (!(await core.acceptedSnapshot(context)))
       throw Error("CORE_DOWNSTREAM_CERTIFICATE_MISSING");
+    recordQaCoreTiming(context.tripId, "CACHE_INSTALLED", { changes: 1 });
   }
   // A verified collection can arrive after the original Ledger CREATE has completed.
   const deferredChanged = await core.materializeDeferredExpenseItemRelations?.(context, context.tripId)
     .catch(() => false);
-  return !unchanged || deferredChanged === true;
+  const changed = !unchanged || deferredChanged === true;
+  recordQaCoreTiming(context.tripId, "CACHE_SETTLED", { changes: changed ? 1 : 0 });
+  return changed;
 }
 
 export type TripDiscoveryReadObservation = Readonly<{

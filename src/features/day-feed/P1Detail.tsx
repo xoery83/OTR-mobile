@@ -1,10 +1,11 @@
+import { recordQaCoreTiming } from "@/data/sync/recordQaMetadataTiming";
 import { DirectParticipantsEditor } from "./DirectParticipantsEditor";
 import { tripItemExpenseDestination } from "./tripItemExpenseDestination";
 import { LinkedItemExpenses } from "./LinkedItemExpenses";
 import { LocalItemImportOriginals } from "./LocalItemImportOriginals";
 import { useDetailCloudRefresh } from "./useDetailCloudRefresh";
 import { DayReadSkeleton } from "./DayReadSkeleton";
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { NavigationContentFrame } from "@/components/navigationChrome";
@@ -111,6 +112,12 @@ export function P1Detail() {
     state?.generation === generation && state.tripId === tripId && state.itemId === itemId
       ? state
       : null;
+  const detailRevision = visible?.presentation.display.semantic_revision;
+  useEffect(() => {
+    if (detailRevision !== undefined &&
+        itemId === process.env.EXPO_PUBLIC_OTR_QA_CORE_TIMING_ITEM)
+      recordQaCoreTiming(tripId, "DETAIL_STATE_COMMITTED", { revision: detailRevision });
+  }, [tripId, itemId, detailRevision]);
   const refreshSavedItem = (id: string) => {
     if (generation !== getAccountGeneration()) return;
     reportManualOutcome(tripId, generation, id);
