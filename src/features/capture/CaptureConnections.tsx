@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Clipboard, Linking, Platform, View, StyleSheet } from "react-native";
+import { AppState, Clipboard, Linking, Platform, Pressable, Image, View, StyleSheet } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { useNetworkState } from "expo-network";
@@ -17,30 +17,25 @@ import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { visual } from "@/ui/visual";
 
+// Local monochrome artwork from Simple Icons, with theme-aware ink.
+import chatgptLogo from "../../../assets/ai-providers/openai.png";
+import claudeLogo from "../../../assets/ai-providers/claude.png";
+import geminiLogo from "../../../assets/ai-providers/googlegemini.png";
+import museLogo from "../../../assets/ai-providers/meta.png";
+
 const providers = [
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    openLabel: "capture.connections.startChatGPT",
-    manageLabel: "capture.connections.openChatGPT",
-    platformUrl: "https://chatgpt.com/",
-    managementUrl: "https://chatgpt.com/plugins",
-  },
-  {
-    id: "claude",
-    name: "Claude",
-    openLabel: "capture.connections.startClaude",
-    manageLabel: "capture.connections.openClaude",
-    platformUrl: "https://claude.ai/new",
-    managementUrl: "https://claude.ai/customize/connectors",
-  },
+  { id: "chatgpt", name: "ChatGPT", logo: chatgptLogo },
+  { id: "claude", name: "Claude", logo: claudeLogo },
+  { id: "gemini", name: "Gemini", logo: geminiLogo },
+  { id: "muse", name: "Muse", logo: museLogo },
 ] as const;
-type AiProvider = (typeof providers)[number];
+type ActiveProvider = "chatgpt" | "claude";
 
 function AiConnectionOptions() {
   useUiLocale();
   const [feedback, setFeedback] = useState<"promptCopied" | "promptAvailable" | "openFailed" | "openFailedWithPrompt" | null>(null);
   const styles = useThemedStyles(createStyles);
+  const colors = useUiTheme();
 
   const generation = useSyncExternalStore(
     subscribeAccountGeneration, getAccountGeneration, getAccountGeneration,
@@ -62,6 +57,7 @@ function AiConnectionOptions() {
     generation: number;
     refreshIndex: number;
     account?: string;
+    signedIn?: true;
     providers?: Awaited<ReturnType<typeof readMcpConnectionStatus>>;
     saved?: Awaited<ReturnType<typeof readSavedMcpConnectionStatus>>;
   } | null>(null);
@@ -109,7 +105,7 @@ function AiConnectionOptions() {
         const providers = onlineRef.current && refreshIndex > 0
           ? await readMcpConnectionStatus(accountScope, controller.signal).catch(() => undefined)
           : undefined;
-        update({ ...scope, account, providers, saved });
+        update({ ...scope, account, providers, saved, signedIn: true });
       } catch {
         update(scope);
       }
@@ -117,7 +113,7 @@ function AiConnectionOptions() {
     return () => controller.abort();
   }, [generation, refreshIndex]);
 
-  function statusFor(provider: AiProvider["id"]) {
+  function statusFor(provider: ActiveProvider) {
     if (refreshing && online) return "REFRESHING";
     const latest = current?.providers?.[provider];
     const saved = current?.saved?.[provider];
@@ -127,26 +123,24 @@ function AiConnectionOptions() {
     return online ? latest ?? saved ?? "UNAVAILABLE" : "UNAVAILABLE";
   }
 
-  async function openPlatform(provider: AiProvider) {
-    setFeedback(null);
-    const prompt = t("capture.connections.chatGptReadPrompt");
-    if (provider.id === "claude" && Platform.OS !== "web") {
-      try {
+  const prompt = t("capture.connections.tripXoDraft");
+  async function openClaudeChat() {
+    try {
+      if (Platform.OS !== "web") {
         await Linking.openURL(`claude://claude.ai/new?q=${encodeURIComponent(prompt)}`);
         return;
-      } catch {
-        // Use the app-only HTTPS handoff if the explicit app scheme is unavailable.
       }
+    } catch {
+      // Claude's HTTPS draft handoff may still be available on iOS.
     }
     if (Platform.OS === "ios") {
       try {
         const app = requireOptionalNativeModule<{
-          openDraft(prompt: string): Promise<boolean>;
-          openClaudeDraft(prompt: string): Promise<boolean>;
+          openClaudeDraft?(prompt: string): Promise<boolean>;
         }>("OtrChatGptDraft");
-        if (provider.id === "chatgpt" ? await app?.openDraft(prompt) : await app?.openClaudeDraft?.(prompt)) return;
+        if (await app?.openClaudeDraft?.(prompt)) return;
       } catch {
-        // The browser fallback must never receive a prompt in its URL.
+        // Keep the preset available to paste from the supported browser entry.
       }
     }
     try {
@@ -156,17 +150,17 @@ function AiConnectionOptions() {
       setFeedback("promptAvailable");
     }
     try {
-      await Linking.openURL(provider.platformUrl);
+      await Linking.openURL("https://claude.ai/new");
     } catch {
       setFeedback((current) => current === "promptAvailable" ? "openFailedWithPrompt" : "openFailed");
     }
   }
 
   const privateChatGptPluginUrl: unknown = Constants.expoConfig?.extra?.privateChatGptPluginUrl;
-  async function openLink(url: string) {
+  async function openLink(url: string, verifyOnReturn = true) {
     setFeedback(null);
     const pending = { generation };
-    pendingRoundTrip.current = pending;
+    pendingRoundTrip.current = verifyOnReturn ? pending : null;
     try {
       await Linking.openURL(url);
     } catch {
@@ -177,29 +171,62 @@ function AiConnectionOptions() {
 
   return (
     <>
-      {current?.account && (
-        <UiText style={styles.detail}>
-          {t("capture.connections.currentAccount", { account: current.account })}
-        </UiText>
-      )}
-      <UiButton label={t("capture.connections.refresh")} onPress={refresh} />
-      {providers.map((provider) => (
-        <UiSection key={provider.id} title={provider.name}>
-          <UiText style={styles.detail}>
-            {t(`capture.connections.status.${statusFor(provider.id)}`)}
-          </UiText>
-          {provider.id === "chatgpt" && typeof privateChatGptPluginUrl === "string" && (
-            <UiButton
-              label={t("capture.connections.connectChatGpt")}
-              onPress={() => void openLink(privateChatGptPluginUrl)}
-            />
-          )}
-          <UiButton label={t(provider.manageLabel)} onPress={() => void openLink(provider.managementUrl)} />
-          <UiButton label={t(provider.openLabel)} onPress={() => void openPlatform(provider)} />
-        </UiSection>
-      ))}
+      <View style={styles.providerGroup}>
+        {providers.map(({ id, name, logo }, index) => {
+          const supported = id === "chatgpt" || id === "claude";
+          const status = supported ? statusFor(id) : undefined;
+          const connected = status === "CONNECTED" || status === "LAST_CONNECTED";
+          const available = supported && (id !== "chatgpt" || typeof privateChatGptPluginUrl === "string");
+          const checking = status === "REFRESHING";
+          const disabled = !current?.signedIn || !available || checking;
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityLabel={name}
+              accessibilityValue={{ text: status
+                ? t(`capture.connections.status.${status}`)
+                : t("capture.connections.comingLater") }}
+              accessibilityState={{ disabled, busy: checking }}
+              disabled={disabled}
+              onPress={() => {
+                if (disabled || current?.generation !== getAccountGeneration()) return;
+                setFeedback(null);
+                if (id === "chatgpt" && typeof privateChatGptPluginUrl === "string") {
+                  void openLink(privateChatGptPluginUrl, !connected);
+                } else if (id === "claude") {
+                  if (connected) void openClaudeChat();
+                  else void openLink("https://claude.ai/customize/connectors");
+                }
+              }}
+              style={({ pressed }) => [styles.providerRow, index > 0 && styles.divider, pressed && styles.pressed]}
+            >
+              <View style={styles.logoBox}>
+                <Image source={logo} style={[styles.providerLogo, { tintColor: colors.textPrimary }]} accessible={false} />
+              </View>
+              <UiText style={[styles.title, styles.providerName]}>{name}</UiText>
+              {connected ? (
+                <View style={styles.connectedTag}>
+                  <UiText style={styles.connectedText}>{t("capture.connections.status.CONNECTED")}</UiText>
+                </View>
+              ) : !available && (!supported || current?.signedIn) ? (
+                <UiText style={styles.detail}>{t("capture.connections.comingLater")}</UiText>
+              ) : null}
+              {!disabled ? <AppIcon name="chevron.right" size={13} color={colors.textSecondary} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+      {current?.signedIn ? (
+        <>
+          {current.account ? <UiText style={styles.detail}>
+            {t("capture.connections.currentAccount", { account: current.account })}
+          </UiText> : null}
+          <UiButton variant="text" label={t("capture.connections.refresh")} disabled={refreshing} onPress={refresh} />
+        </>
+      ) : current ? <UiText style={styles.detail}>{t("capture.guest.connectionHint")}</UiText> : null}
       {(feedback === "promptAvailable" || feedback === "openFailedWithPrompt") && (
-        <UiText selectable style={styles.detail}>{t("capture.connections.chatGptReadPrompt")}</UiText>
+        <UiText selectable style={styles.detail}>{prompt}</UiText>
       )}
       {feedback && feedback !== "promptAvailable" && (
         <UiText accessibilityRole="alert" style={styles.detail}>
@@ -267,4 +294,16 @@ const createStyles = (c: UiColors) =>
     copy: { flex: 1 },
     title: { ...visual.type.row, color: c.textPrimary },
     detail: { ...visual.type.meta, color: c.textSecondary },
+    providerGroup: { backgroundColor: c.surface, borderRadius: visual.radius.card, overflow: "hidden" },
+    providerRow: {
+      flexDirection: "row", alignItems: "center", minHeight: 58,
+      paddingHorizontal: visual.space.row, paddingVertical: visual.space.heading, gap: visual.space.card,
+    },
+    divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.separator },
+    pressed: { backgroundColor: c.accentSurface },
+    logoBox: { width: 34, height: 34, borderRadius: visual.radius.control, backgroundColor: c.groupedBackground, alignItems: "center", justifyContent: "center" },
+    providerLogo: { width: 21, height: 21 },
+    providerName: { flex: 1, flexShrink: 1 },
+    connectedTag: { borderRadius: visual.radius.pill, backgroundColor: c.accentSurface, paddingHorizontal: visual.space.heading, paddingVertical: 4 },
+    connectedText: { ...visual.type.meta, color: c.accent },
   });

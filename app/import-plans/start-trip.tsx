@@ -1,10 +1,11 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation, useNavigationContainerRef } from "expo-router";
 import { useRoute } from "expo-router/react-navigation";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StartTripChoices } from "@/components/StartTripSheet";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
 import { readStartTrip, releaseStartTrip, subscribeStartTrip } from "@/features/sheet-navigation/startTripHandoff";
+import { readLocalTripDiscoveryRepository } from "@/data/repositories/tripDiscoveryRepository";
 import { readLocalTripPrincipal } from "@/data/auth/localTripAccess";
 import type { ReturningTripAction } from "@/features/auth/hostedSignIn";
 import { t } from "@/ui/locale";
@@ -24,6 +25,18 @@ function HostedStartTrip() {
     getCurrentRoute(): { key: string } | undefined;
   };
   const opening = useRef(false);
+  const [aiEntry, setAiEntry] = useState<typeof entry>();
+  useEffect(() => {
+    if (!entry) return;
+    let active = true;
+    void (async () => {
+      const principal = await readLocalTripPrincipal();
+      if (principal?.kind !== "ACCOUNT" || !active || readStartTrip(invocation) !== entry) return;
+      const trips = await (await readLocalTripDiscoveryRepository()).readMerged();
+      if (active && trips.trips.length && readStartTrip(invocation) === entry) setAiEntry(entry);
+    })().catch(() => {});
+    return () => { active = false; };
+  }, [entry, invocation]);
   useFocusEffect(useCallback(() => { opening.current = false; }, []));
   const { requestCloseWithAction, isExitPending } = useSheetMotion();
   useEffect(() => () => {
@@ -56,7 +69,16 @@ function HostedStartTrip() {
     }
   }
 
-  return <SheetRoutePanel title={t("actionIsland.startTrip")}>
+  return <SheetRoutePanel title={t("actionIsland.startTrip")} action={entry && aiEntry === entry ? {
+    // ui-foundation-exception: string -- native SF Symbol for AI Connections
+    icon: "sparkles",
+    label: t("capture.composer.aiTitle"),
+    onPress: () => {
+      if (!current() || opening.current) return;
+      opening.current = true;
+      router.push("/import-plans/ai-connections");
+    },
+  } : undefined}>
     {entry ? <StartTripChoices onImport={() => void choose("IMPORT")} onCreate={() => void choose("CREATE")} /> : null}
   </SheetRoutePanel>;
 }

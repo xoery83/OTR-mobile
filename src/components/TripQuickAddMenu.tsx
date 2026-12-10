@@ -437,7 +437,17 @@ export function TripQuickAddPanel({
       <SheetRoutePanel
         title={pickerOpen ? t("actionIsland.selectDate") : t("actionIsland.addToTrip")}
         onBack={pickerOpen ? () => setPickerOpen(false) : undefined}
-        action={pickerOpen ? { label: t("common.done"), onPress: commitPicker } : undefined}
+        action={pickerOpen ? { label: t("common.done"), onPress: commitPicker } :
+          !localOnly && openedScope?.generation === generation ? {
+            // ui-foundation-exception: string -- native SF Symbol for AI Connections
+            icon: "sparkles",
+            label: t("capture.composer.aiTitle"),
+            onPress: () => {
+              if (!current() || openingComposer.current) return;
+              openingComposer.current = true;
+              router.push("/import-plans/ai-connections");
+            },
+          } : undefined}
       >
         {pickerOpen ? datePicker : menuBody}
       </SheetRoutePanel>

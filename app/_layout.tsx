@@ -542,7 +542,12 @@ export default function RootLayout() {
             />
             <Stack.Screen
               name="settings-ai-connections"
-              options={{ headerShown: true, headerTitle: t("capture.composer.aiTitle") }}
+              options={{
+                presentation: "transparentModal",
+                animation: "none",
+                contentStyle: { backgroundColor: colors.transparent },
+                gestureEnabled: false,
+              }}
             />
             <Stack.Screen
               name="settings-language"
