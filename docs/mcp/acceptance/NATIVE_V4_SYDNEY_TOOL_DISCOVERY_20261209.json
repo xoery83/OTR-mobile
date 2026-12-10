@@ -34,6 +34,39 @@
     "rawToolsListExchangeCaptured": false,
     "accountContextDiagnostic": "OTR_CONSENT_REQUIRED"
   },
+  "postPreviewReleaseObservation": {
+    "observedAt": "2026-12-10",
+    "sourceCommit": "9d8b34d6305dc55387470f4f556e143cde328e56",
+    "compiledReleaseSha256": "bb7640da3fc857f95af96465834cf131404568e5ca7b682bb485a9682e8e1304",
+    "compiledDiscovery": {
+      "qualification": "SYNTHETIC_OAUTH_SIGNED_SESSION_BEFORE_MANAGED_CONSENT",
+      "anonymousHttpStatus": 401,
+      "authenticatedHttpStatus": 200,
+      "uniqueToolNames": 59,
+      "addedTools": [
+        "preview_otr_write"
+      ],
+      "removedTools": [],
+      "addedToolReadOnlyHint": true,
+      "mappedFrozenCapabilityIds": 103
+    },
+    "connectedAppInventory": {
+      "uniqueToolNames": 58,
+      "matchesReferenceNames": true,
+      "standalonePreviewExposed": false
+    },
+    "ipadPrivateChatGPT": {
+      "freshConversationPreviewObtained": false,
+      "platformReportedThinkingSeconds": 28,
+      "namedToolDiagnostic": "TOOL_NOT_AVAILABLE_REPORTED_BY_CHATGPT",
+      "rawToolsListExchangeCaptured": false,
+      "businessMutationSubmitted": false
+    },
+    "platformDocumentation": [
+      "https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata",
+      "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt"
+    ]
+  },
   "tools": [
     {
       "name": "get_otr_operating_guide",
