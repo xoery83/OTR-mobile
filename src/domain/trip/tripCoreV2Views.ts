@@ -327,7 +327,7 @@ export function projectCoreItem(
     itemRevision: item.semantic_revision,
     family,
     title: item.title,
-    ...(["P1", "P3", "P4", "P5"].includes(family)
+    ...(["P1", "P3", "P4", "P5", "P6"].includes(family)
       ? { description: item.description }
       : {}),
     status: item.status,
