@@ -698,6 +698,32 @@ return window a Reader GET returned HTTP 200 in 249 ms. Back on Settings
 AI Connections, the same Account showed ChatGPT Unknown. The zero-install
 case and a positive Native Connected state remain open.
 
+**Physical iPad ordinary P1 rename preview availability.** On 10 December
+2026 NZDT, QA1040 opened a fresh Safari chat from the private Trip.XO
+plugin using the existing authorized connection. The tester asked to
+preview renaming the synthetic itinerary item QA Riverside Poll Phase
+1349 to QA Riverside Evening Walk and explicitly asked to leave it unsaved.
+The request used ordinary language with no Tool name, schema or ID.
+
+The first answer displayed both titles and marked Server validation
+Unavailable and Not saved. ChatGPT said it did not have the dedicated
+preview tool. It displayed 8 seconds of thinking, and the finished answer
+was captured about 19 seconds after send. There were zero platform
+confirmation or consent prompts in this sample. The Sydney Writer's
+06:13:12–06:13:33 UTC window recorded just one MCP request, an authorized
+get_otr_operating_guide call with HTTP 200 and 482 ms handler duration. No
+tools/list, preview, Apply or receipt request appeared in that window.
+The answer therefore did not qualify a server Preview or provide a digest
+or operation identity. An independent authorized read returned the exact
+P1 item at revision 7 with its original title. The tester returned the iPad
+to Settings AI Connections.
+
+The same live release exposed preview_otr_write in the isolated signed
+59-tool discovery check. This physical case leaves the current private
+client's tool metadata refresh and the single-confirmation write flow
+open. It does not show why the tool was unavailable to the conversation.
+[OpenAI documents refresh for directly connected custom MCP servers](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata).
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
