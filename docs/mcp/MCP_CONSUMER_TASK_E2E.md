@@ -1644,7 +1644,7 @@ capability example, with a null instant and no fabricated provenance.
 `20eea8a8a709` after successful Auth qualification. Sydney Writer
 `bc7f254a3cc7` installed only the new managed MCP artifact
 `f47dbcc68abd7b7643348efdf4c2cf64d47ee9a4933fb125155e8b1ab7f6cd80`
-and retained Writer `5fed50bc993d` stopped. Public health and discovery
+and retained Writer `5fed50bc993d` stopped. Public health and OAuth resource metadata
 were HTTP 200, and the anonymous Reader remained HTTP 401. The unchanged
 Consent JS matched its previous SHA-256. The exact source's local SDK
 returned an L1 digest for both clocks, venue, entry, session and notes
@@ -1654,7 +1654,7 @@ A fresh physical iPad chat received the identical original user prompt
 at 09:24:04 UTC. The new Writer recorded the guide, Trip list, Trip detail
 and capability schema at 757, 507, 395 and 72 ms. The one platform approval
 was for PREVIEW only. The Writer handled `create_trip_item` at 09:26:45 UTC
-in 345 ms. The tool again returned `INVALID_TEMPORAL_TUPLE` for
+with transport HTTP 200 in 345 ms. The tool again returned `INVALID_TEMPORAL_TUPLE` for
 `schedule.start` and `schedule.end`. ChatGPT received no digest; no APPLY
 was sent. The schema request is observed, while the platform's exact
 chosen clock tuple has yet to be independently captured. The full P6 create
