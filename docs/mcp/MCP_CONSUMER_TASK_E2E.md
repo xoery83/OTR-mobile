@@ -698,6 +698,32 @@ from an ordinary request and require the same single review. A connected
 control must read without showing Connect. Also validate cancellation and
 return from the original Import entry with its draft context intact.
 
+**Returning iPad account after the Consent recovery rollout — 10 December
+2026 NZDT.** The installed private Trip.XO plugin returned a fresh managed
+Consent link after an authorized-Trip request. On iPad Safari, the existing
+synthetic Account used Email OTP and selected Allow Connection once. The
+success screen's Return to ChatGPT action opened ChatGPT Home. The tester
+reopened the originating conversation manually. The ChatGPT response
+reported HTTP 200 for the Trip list and detail. No repeated permission
+prompt was observed. This run did not start
+with a zero-install ChatGPT identity.
+
+A subsequent natural-language title-only preview returned a proposed title
+without any visible confirmation, but explicitly reported that it had
+neither a Trip.XO server preview nor its digest. An independent owning read
+matched the prior item revision and fields. The Sydney operating guide
+advertised the standalone preview tool, while the connected Codex App
+inventory listed 58 tools without that tool. The iPad separately confirmed
+that the private Trip.XO plugin still uses the underlying App named
+OTR DEV QA (openid). Plugin Creator listed separate personal private records
+for Trip.XO and the legacy developer plugin. The existing App's settings
+and editor did not expose a Refresh action. The underlying App and OAuth
+registration were left in place. These results leave standalone preview
+tool discovery in the private ChatGPT plugin, confirmation cadence on
+actual writes, automatic return to the original conversation,
+and authoritative Native connection status open. The Sydney status route's
+separate HTTPS check returned HTTP 404.
+
 **Second-account diagnostic on the existing installation.** The Owner
 opened Connect another account on iPad; DeviceHub showed Sydney's connection
 page. One normal Email OTP send reached the dedicated QA receiver. The
