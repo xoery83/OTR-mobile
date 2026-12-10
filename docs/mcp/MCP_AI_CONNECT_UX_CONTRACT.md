@@ -13,6 +13,19 @@ action when configured. ChatGPT owns installation and OAuth interaction. OTR
 Consent still uses the exact Account, Client, resource and session. On return,
 refresh the Auth-owned status and preserve Import draft and attachments.
 
+Owner update, 10 December 2026 NZDT. Both entrances reuse the last
+server-verified status for the current Trip.XO Account. A previously
+confirmed connection displays “Connected when last checked” on reopening
+or when current verification is unavailable. The stored evidence has
+display scope only. An explicit revocation, expiry or absence from the
+owning Reader supersedes the saved connected result. An Account without
+a saved Reader result may read once on opening this screen. A saved Unknown
+result stays Unknown until a deliberate check. Further reads are triggered
+by the user’s Refresh action or a return from Connect or Manage.
+Merely reopening the view, ordinary chat handoff, routine foregrounding,
+network changes and App launch do not refresh a saved result. Returning
+from Connect or Manage is a trigger to verify, never evidence of connection.
+
 For final App-first acceptance, use a distinct ChatGPT test identity with no
 Trip.XO plugin installed and no existing Trip.XO connection or OAuth grant.
 Pair it with a fresh, normal Trip.XO QA Account and confirm the private
