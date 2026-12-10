@@ -259,9 +259,23 @@ it.each([401, 403])(
     expect(f.build).not.toHaveBeenCalled();
   },
 );
+it("challenges a missing credential without reporting an invalid token", async () => {
+  const f = await fixture();
+  const request = f.request();
+  request.headers.delete("Authorization");
+  const response = await f.host(request);
+  expect(response?.status).toBe(401);
+  expect(response?.headers.get("WWW-Authenticate")).toBe(
+    `Bearer resource_metadata="${new URL("/.well-known/oauth-protected-resource/mcp", resource)}", scope="openid"`,
+  );
+  expect(f.provider).not.toHaveBeenCalled();
+});
+
 it("formal configured host preserves signature rejection", async () => {
   const f = await fixture({ badSignature: true });
-  expect((await f.host(f.request()))?.status).toBe(401);
+  const response = await f.host(f.request());
+  expect(response?.status).toBe(401);
+  expect(response?.headers.get("WWW-Authenticate")).toContain('error="invalid_token"');
   expect(f.provider).toHaveBeenCalledTimes(1);
   expect(f.consent.readBinding).not.toHaveBeenCalled();
 });
@@ -459,7 +473,9 @@ it("rejects the same MCP bearer after issuer revocation and clears Native Connec
   revoked = true;
   const oldBearer = await f.host(call());
   expect(oldBearer?.status).toBe(401);
-  expect(oldBearer?.headers.has("WWW-Authenticate")).toBe(true);
+  expect(oldBearer?.headers.get("WWW-Authenticate")).toBe(
+    `Bearer resource_metadata="${new URL("/.well-known/oauth-protected-resource/mcp", resource)}", scope="openid", error="invalid_token"`,
+  );
   expect(await oldBearer?.json()).toEqual({ error: { code: "AUTH_REQUIRED" } });
 
   const status = await f.host(f.statusRequest());

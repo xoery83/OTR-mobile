@@ -1217,7 +1217,8 @@ export function createBetaMcpHandler(
   ): Promise<Response> => {
     const meta = options.oauth?.handle(request);
     if (meta) return meta;
-    const reply = (status: number, code: string) =>
+    const challenge = options.oauth?.challenge ?? "Bearer";
+    const reply = (status: number, code: string, invalidBearer = false) =>
       Response.json(
         { error: { code } },
         {
@@ -1226,7 +1227,11 @@ export function createBetaMcpHandler(
             "Cache-Control": "private, no-store",
             Vary: "Authorization",
             ...(status === 401
-              ? { "WWW-Authenticate": options.oauth?.challenge ?? "Bearer" }
+              ? {
+                  "WWW-Authenticate": invalidBearer
+                    ? `${challenge}${options.oauth ? ", " : " "}error="invalid_token"`
+                    : challenge,
+                }
               : {}),
           },
         },
@@ -1250,6 +1255,7 @@ export function createBetaMcpHandler(
         verified.clientId &&
         verified.expiresAt > Date.now() &&
         verified.scopes.includes("otr.trips.read") ? verified : undefined;
+      const invalidBearer = !verified && ["jwt", "issuer"].includes(stage);
       stage = "request_body";
       const discovery = !auth && request.method === "POST" ? options.discoveryIdentity?.(request) : undefined;
       const transportIdentity = auth ?? (
@@ -1259,7 +1265,8 @@ export function createBetaMcpHandler(
       );
       if (!transportIdentity) {
         stage = "challenge";
-        return (await options.unapproved?.(request, boundary.signal)) ?? reply(401, "AUTH_REQUIRED");
+        return (await options.unapproved?.(request, boundary.signal)) ??
+          reply(401, "AUTH_REQUIRED", invalidBearer);
       }
       const bytes =
         request.method === "POST"
