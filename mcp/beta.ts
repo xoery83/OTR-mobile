@@ -606,7 +606,18 @@ export function createBetaMcpHandler(
     for (const name of names) {
       const entries = betaCapabilities.filter((c) => c.toolName === name);
       const write = entries[0].effect === "WRITE";
-      const variants = entries.map((c) => callSchemas[betaCapabilities.indexOf(c)]);
+      const liveItemQuery =
+        options.riskBasedWrites &&
+        (name === "list_trip_items" || name === "search_trip_items");
+      const variants = entries.map((capability) => {
+        const frozenCall = callSchemas[betaCapabilities.indexOf(capability)];
+        return liveItemQuery
+          ? z.strictObject({
+              ...frozenCall.shape,
+              query: betaRequestSchema(capability.capabilityId),
+            })
+          : frozenCall;
+      });
       const callSchema =
         variants.length === 1
           ? variants[0]
@@ -645,6 +656,9 @@ export function createBetaMcpHandler(
           inputSchema,
           description:
             (options.riskBasedWrites ? executionDescription : frozenDescription) +
+            (liveItemQuery
+              ? " Set query.family to the requested family matching the capability ID. Omit unused filters."
+              : "") +
             (ordinaryWritePreview && write
               ? " The read-only preview_otr_write tool prepares exact previews for single ordinary L1 writes."
               : "") +
