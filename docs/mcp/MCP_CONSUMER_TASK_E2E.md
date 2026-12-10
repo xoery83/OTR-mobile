@@ -1281,12 +1281,34 @@ invoked. Independent owning reads found no receipt at the exact Operation
 or business write occurred in this sample.
 [ChatGPT warning on Preview](acceptance/NATIVE_V4_IPAD_PREVIEW_APPROVAL_WARNING.png).
 
-The write-tool description candidate states Preview and Apply input/result
-semantics. The operating guide still describes the existing risk,
-approval, execution-plan and recovery contracts. This is a description
-change. The private ChatGPT client's actual Preview tool discovery,
-warning presentation and number of approvals require a fresh same-client
-run.
+[PR #461](https://github.com/xoery83/OTR-mobile/pull/461) moved platform-
+facing write descriptions to factual Preview and Apply semantics.
+The existing operating guide, tool annotations, risk policy and execution
+checks were unchanged. The exact reviewed Main
+`6cc298c68320b28321da29e667e8d6ac55feae34` was deployed on Sydney
+Writer `20a9630a3470`, retaining `f684b6bc77c2` stopped. The running
+module SHA-256 matched
+`94328b4500d2b9cb098dd323c290d2908a26ed57269752efdcf99f568ed7a0ce`.
+Browser and Capture hashes were preserved. Independent HTTPS returned
+200 for health and 401 for anonymous MCP and the Reader. A local signed
+test of the installed package showed 59 tools, the same 103 Capability
+IDs and factual descriptions for all 22 write tools with write
+annotations preserved. Auth CI and independent review passed.
+
+At 08:13:10 UTC on QA1040, the tester sent the same no-save prompt to a
+fresh private Trip.XO chat using the same C04 Owner without changing
+permissions. ChatGPT showed the proposal as unsaved, reported the
+dedicated `preview_otr_write` unavailable and issued no Preview digest.
+The Writer logged the guide, Trip list and Trip detail (814, 481 and
+458 ms). The platform displayed 16 seconds of thinking. One no-save
+diagnostic follow-up at 08:14:35 UTC still displayed an approval card
+with the risk/approval warning. The tester declined it. A capability
+schema call was logged (415 ms). No tools/list or Preview or Apply tool
+was logged in the bounded 08:13:09–08:16:00 UTC window. The existing
+private client has not demonstrated adoption of the updated catalog or
+exposure of the standalone Preview. The two checks do not establish what
+the platform cached or exactly which descriptions its classifier used.
+[Observed standalone Preview unavailable](acceptance/NATIVE_V4_IPAD_STANDALONE_PREVIEW_UNAVAILABLE.png).
 
 ### Physical iPad read-only finance after the timeout rollout
 
