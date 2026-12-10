@@ -648,6 +648,27 @@ request arguments and results. Use a single test in a bounded window
 and retain the client-visible activity separately. This measures the
 Writer, not the complete client tool count or model and database time.
 
+**Managed DEV RPC observation rollout.** On 10 December 2026 NZDT,
+[PR #446](https://github.com/xoery83/OTR-mobile/pull/446) was deployed at
+Main `809f7035504589da9d6df6d37ccaa882a22cbc90`. The source tree matched the
+independently reviewed candidate and
+[Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48483250402) passed.
+The exact container image imported the module with networking disabled.
+Sydney Writer `ef39a648b792` is healthy and retains stopped
+`7a6e978cbf7e` for rollback. The runtime module read back as SHA-256
+`2e15b99fb97877941ae1beae0c305d6b141aaf6706e7741273a9db191fa2bd65`.
+Authorization browser and Capture asset hashes matched their preimages.
+Public health returned 200 and the anonymous Native connection Reader 401.
+
+A normal authorized Codex App `list_trips` control asked for one active Trip
+before and after the change. Both calls returned HTTP 200 and the same
+complete row. The post-switch request took 1,359 ms at the Codex tool
+boundary. The Sydney log in the corresponding UTC window contained
+`tools/call`, `list_trips`, HTTP 200 and 310 ms. The log contained only
+the permitted fields. Correlation was by the bounded window and tool name.
+This qualifies live Writer observation and the existing Codex connection.
+Actual ChatGPT tool counts and first-install acceptance remain open.
+
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
 against P1 revision 4. The independent Preview matched the original digest.
