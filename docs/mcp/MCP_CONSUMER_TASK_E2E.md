@@ -978,10 +978,10 @@ No business write was requested or performed.
 
 On return the original Native Account refreshed and settled on Unknown
 for ChatGPT. This run qualifies the second Trip.XO role's live P1 list
-and PRIVATE search on an existing ChatGPT installation. Ordinary
-multi-family retrieval, a direct ChatGPT item refusal, the unlinked
-Member 1 login, post-revoke cache behavior, a positive Native status and
-a separate zero-install ChatGPT identity remain open.
+and PRIVATE search on an existing ChatGPT installation. A direct
+ChatGPT item refusal, the unlinked Member 1 login, post-revoke cache
+behavior, a positive Native status and a separate zero-install ChatGPT
+identity remain open.
 
 The tester reopened the original desktop save chat on the same iPad,
 selected Trip.XO, and asked for the original receipt in ordinary language.
@@ -1108,6 +1108,54 @@ Back restored the original import text and PDF. This verifies returning
 account recovery, the manual platform return and draft preservation.
 First-install authorization, automatic return to the originating chat,
 overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
+
+### Sydney live item discovery alignment and ordinary iPad read
+[PR #455](https://github.com/xoery83/OTR-mobile/pull/455) makes the
+operational list and search tools advertise the current, family-specific
+owning query. The frozen planning shape had advertised includeDeleted
+for item reads even though the execution validator rejects that field.
+The fix maintains both execution validators, the owning permission
+checks and all frozen Capability IDs. The affected tests and independent
+review passed. Full MCP had the same three failing files and four failing
+tests on the exact base and the candidate. Missing historical test
+artifacts and a preexisting P5 Water Taxi assertion caused those failures.
+[Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48494253686)
+passed. A signed synthetic discovery of the packaged module found 59
+tools, the same 103 Capability IDs and the twelve corrected item query
+variants. This was isolated from the live service.
+
+Main `11e176de9fca7ff8214f9b22c13346384b3df38b` was deployed on Sydney
+Writer `9d67accd6223` with previous Writer `ef39a648b792` retained stopped.
+The running module matched SHA-256
+`85e984df86ef17f7c72d007e9e85f845000d243cef589b69d2c52c3e6db83dd1`.
+Independent readback confirmed the prior browser and Capture hashes.
+Public HTTPS health returned 200 and unauthenticated MCP and connection
+Reader returned 401. The first post-cutover check through the separate
+connected Codex App returned OTR_CONSENT_REQUIRED. The already-approved
+iPad ChatGPT connection below could read without fresh consent. These
+are separate Consumer observations.
+
+On 10 December 2026 NZDT, a fresh iPad Safari chat from the existing
+private Trip.XO plugin received one ordinary prompt requesting the C04
+Owner's itinerary for 10–12 December. The prompt supplied the Trip and
+Account names and date range with no tool, schema or UUID. ChatGPT
+displayed Group and SelectedOwner at revision 1 and showed all P1–P6
+queries succeeded with counts 2/0/0/0/0/0 and no next page. The P1
+results matched the independent owning read above. There was no extra
+user clarification, consent or approval and no write.
+[Observed six-family iPad result](acceptance/NATIVE_V4_IPAD_C04_OWNER_ITINERARY_RECOVERY.png).
+
+The bounded 07:25:39–07:26:19 UTC Writer window logged nine HTTP 200
+tool calls. One guide (273 ms), one Trip list (441 ms), one Trip detail
+(368 ms) and six Item lists (537, 276, 270, 338, 256 and 233 ms).
+There was no tools/list or duplicate read indicated in the platform's
+six-family result. The recorded MCP responses took 2.992 seconds
+summed across handlers. ChatGPT displayed 23 seconds of thinking;
+platform queueing, token usage, request arguments and database timings
+were not exposed. The previous rejected requests' argument values are
+unknown. This confirms the returned iPad itinerary after rollout and
+does not infer the exact cause of those prior requests. Returning to
+Native refreshed the original Account and still showed ChatGPT Unknown.
 
 ### Physical iPad read-only finance after the timeout rollout
 
