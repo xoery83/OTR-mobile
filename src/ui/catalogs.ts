@@ -5780,7 +5780,7 @@ export const zhHans: Record<MessageKey, string> = {
   "myTrips.planWithAi": "用 AI 规划旅行",
   "myTrips.planWithAiHint": "用自然语言与 ChatGPT 或 Claude 一起规划旅行。",
   "myTrips.guestTitle": "登录，开启更多功能",
-  "myTrips.guestHint": "连接 AI 助手、邀请同行人，并在不同设备间同步。",
+  "myTrips.guestHint": "连接 AI、邀请同行人，跨设备同步。",
   "myTrips.guestSignIn": "登录或创建账户",
   "myTrips.hero.brandTitle": "探索更多，\n轻松规划每一程。",
   "myTrips.hero.brandBody": "旅行的一切，尽在掌握。",

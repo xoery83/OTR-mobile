@@ -4,6 +4,7 @@ import { MyTripsHero } from "./MyTripsHero";
 
 const state = vi.hoisted(() => ({
   page: 0,
+  brandTitle: "",
   setPageState: vi.fn(),
   cursor: 0,
   stateCursor: 0,
@@ -35,8 +36,8 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-pager-view", () => ({ default: "pager" }));
 vi.mock("expo-router", () => ({ useFocusEffect: (callback: typeof state.focus) => { state.focus = callback; } }));
 vi.mock("@/ui/controls", () => ({ UiText: "span" }));
-vi.mock("@/ui/locale", () => ({ t: (key: string, params?: { position?: number }) => params?.position ? `${key} ${params.position}` : key }));
-vi.mock("@/ui/theme", () => ({ useThemedStyles: () => ({}) }));
+vi.mock("@/ui/locale", () => ({ t: (key: string, params?: { position?: number }) => params?.position ? `${key} ${params.position}` : key === "myTrips.hero.brandTitle" && state.brandTitle ? state.brandTitle : key }));
+vi.mock("@/ui/theme", () => ({ useThemedStyles: (make: (colors: object) => unknown) => make({}) }));
 vi.mock("@/ui/useUiLocale", () => ({ useUiLocale: () => {} }));
 vi.mock("./tripCovers", () => ({ builtInTripCoverSource: () => 1 }));
 vi.mock("../../../assets/trips/welcome/alpine.jpg", () => ({ default: 2 }));
@@ -48,6 +49,7 @@ function show(page = 0) {
   state.cursor = state.stateCursor = 0;
   const hero = MyTripsHero();
   const pager = hero.props.children[0] as ReactElement<{
+    children: ReactElement[];
     onPageScrollStateChanged(event: { nativeEvent: { pageScrollState: "dragging" | "idle" } }): void;
   }>;
   return { hero, pager };
@@ -58,6 +60,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.app.currentState = "active";
   state.reduced = state.reader = false;
+  state.brandTitle = "";
   state.refs[1].current = false;
   state.refs[2].current = 0;
 });
@@ -150,4 +153,14 @@ it("selects the brand slide on the last tick even if native drops a selection ca
   expect(native.setPage).toHaveBeenCalledTimes(5);
   expect(native.setPageWithoutAnimation).toHaveBeenCalledExactlyOnceWith(0);
   expect(state.setPageState).toHaveBeenCalledExactlyOnceWith(0);
+});
+
+it("lays out both translated headline clauses as whole pieces on wrapping rows", () => {
+  state.brandTitle = "First clause.\nSecond clause.";
+  const { pager } = show();
+  const brand = pager.props.children[0] as ReactElement<{ children: ReactElement[] }>;
+  const copy = brand.props.children[2] as ReactElement<{ children: ReactElement[] }>;
+  const title = copy.props.children[0] as ReactElement<{ style: object; children: ReactElement<{ children: string }>[] }>;
+  expect(title.props.style).toMatchObject({ flexDirection: "row", flexWrap: "wrap" });
+  expect(title.props.children.map((clause) => clause.props.children)).toEqual(["First clause.", "Second clause."]);
 });
