@@ -117,7 +117,7 @@ export function MyTripsList({
               params: { origin: "TRIPS", originGeneration: String(generation) },
             });
           }}
-          onCreate={onCreate}
+          onCreate={() => { if (generation === getAccountGeneration()) onCreate(); }}
           onPlanWithAi={emptyAccountKind === "ACCOUNT" ? () => open("/settings-ai-connections") : undefined}
         />
         {emptyAccountKind === "GUEST" ? (

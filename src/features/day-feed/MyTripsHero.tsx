@@ -8,18 +8,20 @@ import { useThemedStyles } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { visual } from "@/ui/visual";
+import alpine from "../../../assets/trips/welcome/alpine.jpg";
+import tuscany from "../../../assets/trips/welcome/tuscany.jpg";
 import { builtInTripCoverSource } from "./tripCovers";
 
 const pages = [
   { photo: builtInTripCoverSource("coast"), titleKey: "myTrips.hero.brandTitle", body: "myTrips.hero.brandBody" },
-  { photo: require("../../../assets/trips/welcome/alpine.jpg"), titleKey: "myTrips.hero.offlineTitle", body: "myTrips.hero.offlineBody" },
-  { photo: require("../../../assets/trips/welcome/tuscany.jpg"), titleKey: "myTrips.hero.togetherTitle", body: "myTrips.hero.togetherBody" },
+  { photo: alpine, titleKey: "myTrips.hero.offlineTitle", body: "myTrips.hero.offlineBody" },
+  { photo: tuscany, titleKey: "myTrips.hero.togetherTitle", body: "myTrips.hero.togetherBody" },
 ] as const;
 
 export function MyTripsHero() {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
   const pager = useRef<PagerView>(null);
   const handoff = useRef(false);
   const [page, setPage] = useState(0);
@@ -44,7 +46,7 @@ export function MyTripsHero() {
       reader.remove();
     };
   }, [page]));
-  const height = Math.min(320, Math.max(160, width ? width / 2.2 : 170));
+  const height = Math.min(320, Math.max(160, (width || windowWidth - visual.space.page * 2) / 2.2));
   return (
     <View
       style={[styles.hero, { height: height + Math.max(0, fontScale - 1) * 120 }]}
