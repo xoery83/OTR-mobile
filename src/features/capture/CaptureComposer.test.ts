@@ -399,7 +399,8 @@ it("opens either AI app from the same modal and preserves the draft when returni
     if (page === "email") {
       expect(child.html).toContain(t("capture.composer.emailUnavailable"));
     } else {
-      expect(child.html).toContain(t("capture.connections.status.REFRESHING"));
+      expect(child.html).toContain(t("capture.connections.status.UNAVAILABLE"));
+      expect(child.html).not.toContain(t("capture.connections.status.REFRESHING"));
       expect(button("capture.connections.connectChatGpt")).toBeUndefined();
       const manageChatGpt = button("capture.connections.openChatGPT");
       const manageClaude = button("capture.connections.openClaude");
@@ -996,6 +997,35 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.REVOKED")));
   state.online = false;
   expect(renderConnections()).toContain(t("capture.connections.status.REVOKED"));
+  expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+});
+
+it("makes no Reader call on open or reopen after a failed explicit check", async () => {
+  const openConnections = () => {
+    state.hooks = [];
+    state.cursor = 0;
+    state.runEffects = true;
+    const html = renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    state.runEffects = false;
+    expect(html).not.toContain(t("capture.connections.status.REFRESHING"));
+  };
+  state.readCommittedSession.mockResolvedValue({
+    identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
+  });
+  state.readSavedConnectionStatus.mockRejectedValue(new Error("Evidence store unavailable"));
+  openConnections();
+  await vi.waitFor(() => expect(state.readSavedConnectionStatus).toHaveBeenCalledOnce());
+  expect(state.readConnectionStatus).not.toHaveBeenCalled();
+  state.readConnectionStatus.mockRejectedValueOnce(new Error("Reader unavailable"));
+  state.buttons.find(row => row.label === t("capture.connections.refresh")).onPress();
+  state.cursor = 0;
+  state.runEffects = true;
+  renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+  state.runEffects = false;
+  await vi.waitFor(() => expect(state.readConnectionStatus).toHaveBeenCalledOnce());
+
+  openConnections();
+  await vi.waitFor(() => expect(state.readSavedConnectionStatus).toHaveBeenCalledTimes(3));
   expect(state.readConnectionStatus).toHaveBeenCalledOnce();
 });
 

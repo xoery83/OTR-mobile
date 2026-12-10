@@ -19,9 +19,10 @@ confirmed connection displays “Connected when last checked” on reopening
 or when current verification is unavailable. The stored evidence has
 display scope only. An explicit revocation, expiry or absence from the
 owning Reader supersedes the saved connected result. An Account without
-a saved Reader result may read once on opening this screen. A saved Unknown
-result stays Unknown until a deliberate check. Further reads are triggered
-by the user’s Refresh action or a return from Connect or Manage.
+a saved Reader result displays that verification is unavailable. Reader
+calls are triggered by the user’s Refresh action or a return from Connect
+or Manage. Opening the view only reads saved status, even after the
+previous verification failed or the on-device record is unavailable.
 Merely reopening the view, ordinary chat handoff, routine foregrounding,
 network changes and App launch do not refresh a saved result. Returning
 from Connect or Manage is a trigger to verify, never evidence of connection.
