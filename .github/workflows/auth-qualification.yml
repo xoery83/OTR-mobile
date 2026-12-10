@@ -36,6 +36,9 @@ on:
       - "src/domain/trip/tripCoreV2.ts"
       - "mcp/package*.json"
       - "mcp/read.ts"
+      - "mcp/beta.ts"
+      - "mcp/managedDevBeta.ts"
+      - "mcp/managedNativeAvailability.test.ts"
       - "mcp/managedNativeConsent.ts"
       - "mcp/managedDevBeta.test.ts"
       - "mcp/read.test.ts"
@@ -150,7 +153,7 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- \
             app.config.ts backend/src/auth/managedOAuthConsent.ts backend/src/auth/managedOAuthConsent.test.ts \
             backend/src/mcpIngress.ts backend/src/mcpQaRuntime.test.ts \
-            mcp/managedDevBeta.ts mcp/managedDevBeta.test.ts mcp/managedNativeConsent.ts mcp/managedNativeAvailability.test.ts \
+            mcp/beta.ts mcp/managedDevBeta.ts mcp/managedDevBeta.test.ts mcp/managedNativeConsent.ts mcp/managedNativeAvailability.test.ts \
             src/data/auth/mcpConnectionStatus.ts src/data/auth/mcpConnectionStatusRepository.ts \
             src/features/capture/CaptureConnections.tsx src/features/capture/CaptureComposer.test.ts \
             supabase/dev-forward/mcp-connection-status; then
