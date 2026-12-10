@@ -50,6 +50,17 @@ zero retained their originally verified bearer window or joined to
 current proof. No Managed revocation was recorded in that scope. The App's Unknown state is consistent with both
 missing fresh proof and ambiguous sessions.
 
+A follow-up on the same iPad Account captured a newly approved Consent,
+then successful ChatGPT Trip reads. A separate read for the exact
+Account, client and policy found one active issuer grant, four eligible
+issuer sessions, one current signed approval joining to an eligible
+session, and zero managed revocations. With multiple eligible sessions
+the current Reader still returned Unknown in the App. This rules out
+missing fresh approval as the only cause for that run. The issuer grant
+read does not name the current provider session, and one fresh approval
+alone does not establish which eligible session the provider retains.
+Keep Unknown until Auth can bind current issuer evidence to that session.
+
 A backend Consent adapter test with synthetic session evidence verifies
 that a valid bearer in the same session can use the original unexpired
 business Consent after the original bearer expires. The first-party Reader does not see that new
