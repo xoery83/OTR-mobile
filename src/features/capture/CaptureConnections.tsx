@@ -55,6 +55,10 @@ function AiConnectionOptions() {
   const current = snapshot?.generation === generation ? snapshot : null;
   const network = useNetworkState();
   const online = network.isConnected !== false && network.isInternetReachable !== false;
+  if (!online && current?.online) {
+    // Drop the old proof before a quick reconnect can make the previous snapshot eligible again.
+    setSnapshot({ ...current, online: false, providers: undefined });
+  }
   const refreshing = current?.refreshIndex !== refreshIndex || current?.online !== online;
 
   useEffect(() => {

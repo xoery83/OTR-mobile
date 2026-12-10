@@ -896,6 +896,28 @@ the original text and PDF. This is a post-rollout returning-account read
 and draft control. A true iPad consent timeout, positive Native Connected
 and zero-install acceptance are still open.
 
+### Physical iPad network-loss control
+
+On QA1037 on 10 December 2026 NZDT, Import AI Connections initially
+showed ChatGPT Unknown and Claude Unavailable. The tester temporarily
+enabled Airplane Mode on the wired iPad and verified Wi-Fi was off.
+Both rows displayed Connection status unavailable, including after
+a manual refresh. The Account label stayed in place. A bounded Sydney
+Reader log showed no requests in the verified offline interval.
+
+After restoring Airplane Mode and Wi-Fi to their original settings, the
+page showed Checking connection. The nearby Reader logs returned HTTP 200.
+Re-entering the same page settled to ChatGPT Unknown and Claude
+Unavailable. Back returned to the same original Import text and PDF.
+This physical run began with an Unknown ChatGPT state.
+
+A separate component regression reproduces an earlier Connected snapshot
+surviving a quick disconnect and reconnect before the offline effect settles.
+The shared Native component now discards provider results at the offline
+transition. The test shows Unavailable offline, Checking connection
+on reconnect, and the next authoritative result only after the Reader
+resolves. This component result is separate from the QA1037 device run.
+
 ### Managed Consent timeout recovery
 
 [PR #436](https://github.com/xoery83/OTR-mobile/pull/436) and

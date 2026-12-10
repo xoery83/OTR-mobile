@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
 import { CaptureComposer } from "./CaptureComposer";
+import { CaptureConnections } from "./CaptureConnections";
 import { CaptureActivityList, captureJobTitle } from "./CaptureActivity";
 import { fixture } from "@/data/repositories/__fixtures__/captureBatchAssessment";
 import { t, setUiLocale } from "@/ui/locale";
@@ -48,12 +49,22 @@ const state = vi.hoisted(() => ({
   scheme: "light" as "light" | "dark",
   keyboardListeners: {} as Record<string, (event?: { endCoordinates: { height: number } }) => void>,
   runEffects: false,
+  online: true,
+  readCommittedSession: vi.fn(),
+  readConnectionStatus: vi.fn(),
   privatePluginUrl: undefined as string | undefined,
 }));
 vi.mock("expo-constants", () => ({
   default: { expoConfig: { extra: { get privateChatGptPluginUrl() { return state.privatePluginUrl; } } } },
 }));
-vi.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: true }) }));
+vi.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: state.online }) }));
+vi.mock("@/data/auth/authRepository", async (original) => ({
+  ...(await original<typeof import("@/data/auth/authRepository")>()),
+  readCommittedLocalSession: state.readCommittedSession,
+}));
+vi.mock("@/data/auth/mcpConnectionStatusRepository", () => ({
+  readMcpConnectionStatus: state.readConnectionStatus,
+}));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ openDraft: state.openDraft, openClaudeDraft: state.openClaudeDraft }),
 }));
@@ -239,6 +250,9 @@ beforeEach(() => {
   setUiLocale("en");
   state.scheme = "light";
   state.runEffects = false;
+  state.online = true;
+  state.readCommittedSession.mockReset().mockResolvedValue(null);
+  state.readConnectionStatus.mockReset();
   state.readSpeechLanguages.mockResolvedValue([]);
   state.changeSpeechLanguage.mockReset().mockResolvedValue(true);
 
@@ -942,6 +956,34 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
   expect(count).toBeGreaterThan(editor);
 });
 
+it("does not reuse connected status when reconnecting before the offline read settles", async () => {
+  const renderConnections = () => {
+    state.cursor = 0;
+    return renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+  };
+  state.readCommittedSession.mockResolvedValue({
+    identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
+  });
+  state.readConnectionStatus.mockResolvedValueOnce({ chatgpt: "CONNECTED", claude: "UNAVAILABLE" });
+  state.runEffects = true;
+  renderConnections();
+  state.runEffects = false;
+  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.CONNECTED")));
+  state.online = false;
+  expect(renderConnections()).toContain(t("capture.connections.status.UNAVAILABLE"));
+  expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+
+  state.online = true;
+  const reconnected = renderConnections();
+  expect(reconnected).toContain(t("capture.connections.status.REFRESHING"));
+  expect(reconnected).not.toContain(t("capture.connections.status.CONNECTED"));
+  state.readConnectionStatus.mockResolvedValueOnce({ chatgpt: "NOT_CONNECTED", claude: "UNAVAILABLE" });
+  state.runEffects = true;
+  renderConnections();
+  state.runEffects = false;
+  await vi.waitFor(() => expect(renderConnections()).toContain(t("capture.connections.status.NOT_CONNECTED")));
+  expect(state.readConnectionStatus).toHaveBeenCalledTimes(2);
+});
 it("opens the approved private ChatGPT plugin directly from an Import draft with an attachment", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;

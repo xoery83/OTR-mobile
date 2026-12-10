@@ -61,6 +61,8 @@ on:
       - "src/data/repositories/defaultAccountProfileRepository*.ts"
       - "src/domain/auth/**"
       - "src/features/auth/**"
+      - "src/features/capture/CaptureConnections.tsx"
+      - "src/features/capture/CaptureComposer.test.ts"
       - "src/ui/**"
       - "test-runtime-setup.ts"
       - "tsconfig.json"
