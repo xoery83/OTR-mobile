@@ -853,7 +853,7 @@ overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
 [PR #436](https://github.com/xoery83/OTR-mobile/pull/436) and
 [Auth qualification](https://github.com/xoery83/OTR-mobile/actions/runs/48469948608)
 passed for the browser change. A Managed decision and its automatic
-read-only retry use one 20-second deadline. Once it elapses, the
+read-only readback use one 20-second deadline. Once it elapses, the
 existing Check access decision action starts a new read for the original
 request. The browser never submits a second decision for that attempt.
 
