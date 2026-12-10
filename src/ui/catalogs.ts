@@ -4806,7 +4806,7 @@ export const zhHans: Record<MessageKey, string> = {
   "auth.verifyUnavailable": "验证暂不可用",
   "auth.verifyRequestNew": "请请求新验证码。",
   "auth.continueGoogle": "使用 Google 继续",
-  "auth.continueApple": "使用 Apple 继续",
+  "auth.continueApple": "通过 Apple 继续",
   "auth.appleLinkTitle": "连接 Apple 账户",
   "auth.appleLinkExplanation": "将 Apple 登录连接到当前 OTR 账号。",
   "auth.appleLinkConfirmation": "授权 Apple 登录连接到当前已登录的 OTR 账号？",

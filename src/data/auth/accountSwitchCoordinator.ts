@@ -18,7 +18,7 @@ export type AccountSwitchDependencies = {
   readSession(): Promise<LocalSession | null>;
   writeSession(session: LocalSession): Promise<void>;
   prepareSessionInstall?(session: LocalSession, signal?: AbortSignal): Promise<PreparedSessionInstall>;
-  clearSession(): Promise<void>;
+  clearSession(options?: { rememberVerifiedMethod: true }): Promise<void>;
   recordSuccessfulSignIn?(session: LocalSession, generation: number): Promise<void>;
   selectAccount(userId: string): Promise<boolean>;
   adoptLocalState(userId: string): Promise<void>;
@@ -245,7 +245,7 @@ export function createAccountSwitchCoordinator(dependencies: AccountSwitchDepend
         });
         if (!lease) throw new Error("AUTH_CONTEXT_CHANGED");
         await dependencies.clearInMemoryState();
-        await dependencies.clearSession();
+        await dependencies.clearSession({ rememberVerifiedMethod: true });
         endAccountTransition(lease);
         lease = null;
         await dependencies.bootstrapAccount(null);
