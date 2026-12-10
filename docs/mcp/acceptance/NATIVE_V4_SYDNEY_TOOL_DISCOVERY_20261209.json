@@ -456,5 +456,127 @@
         "otr.trip.lifecycle.base"
       ]
     }
-  ]
+  ],
+  "nativeV4ConsumerEvidenceOverlay": {
+    "observedAt": "2026-12-10",
+    "registryUnchanged": true,
+    "liveManagedModule": {
+      "sourceCommit": "e8c84e93e0ce3f4498ea70ba195f1a8ae3659bf9",
+      "writer": "f684b6bc77c2",
+      "sha256": "7f5453d5cf1773903aa5b9801db69ec7fe5cd449e4c781685bd3f99654bb2a3b",
+      "exactPackageSignedDiscovery": {
+        "uniqueToolNames": 59,
+        "mappedFrozenCapabilityIds": 103,
+        "exactCapabilityToToolRegistryMatch": true,
+        "additionalTools": [
+          "preview_otr_write"
+        ],
+        "qualification": "SYNTHETIC_ISSUER_ON_EXACT_DEPLOYED_MODULE"
+      }
+    },
+    "connectedCodexApp": {
+      "uniqueToolNames": 58,
+      "additionalNames": [],
+      "missingReferenceNames": [],
+      "standalonePreviewExposed": false
+    },
+    "privateChatGPT": {
+      "rawToolsListExchangeCaptured": false,
+      "standalonePreviewObservation": "NOT_INVOKED_ON_LATEST_PHYSICAL_IPAD_CONTROL",
+      "approvalObservation": "ONE_PLATFORM_APPROVAL_ON_THE_EXISTING_WRITE_TOOL_IN_PREVIEW_MODE",
+      "evidence": "../MCP_CONSUMER_TASK_E2E.md#oauth-401-recovery-signal-and-live-ipad-preview-approval"
+    },
+    "capabilityEvidenceGroups": [
+      {
+        "id": "managed_trip_and_item_reads",
+        "consumerCases": [
+          "R1",
+          "R4"
+        ],
+        "capabilityIds": [
+          "otr.trip.list",
+          "otr.trip.get",
+          "otr.p1.list",
+          "otr.p2.list",
+          "otr.p3.list",
+          "otr.p4.list",
+          "otr.p5.list",
+          "otr.p6.list"
+        ],
+        "observedResult": "REAL_IPAD_CHATGPT_RESULTS_AND_WRITER_EVENTS",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#sydney-live-item-discovery-alignment-and-ordinary-ipad-read",
+        "scope": "C04 owner read displayed two authorized P1 items and successful list results for all six families. Empty results do not exercise item-bearing P2\u2013P6 cases."
+      },
+      {
+        "id": "private_name_search",
+        "consumerCases": [
+          "R4"
+        ],
+        "capabilityIds": [
+          "otr.p1.search"
+        ],
+        "observedResult": "REAL_IPAD_CHATGPT_RESULT_AND_WRITER_EVENT",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#consumer-timing-evidence-and-limits",
+        "scope": "Exact C04 Owner found zero matches for a PRIVATE control. The separate direct denial was a first-party Backend read."
+      },
+      {
+        "id": "finance_read_only",
+        "consumerCases": [
+          "R1"
+        ],
+        "capabilityIds": [
+          "otr.expense.list",
+          "otr.settlement.preview",
+          "otr.settlement.list"
+        ],
+        "observedResult": "REAL_IPAD_CHATGPT_RESULTS_AND_INDEPENDENT_READBACK",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#physical-ipad-read-only-finance-after-the-timeout-rollout",
+        "scope": "Returning synthetic Account. Excluded draft expense amounts and settlement preview and list checked independently."
+      },
+      {
+        "id": "ledger_history",
+        "consumerCases": [
+          "R1"
+        ],
+        "capabilityIds": [
+          "otr.ledger.history"
+        ],
+        "observedResult": "HISTORICAL_REAL_IPAD_CHATGPT_RESULT",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#native-v4-private-consumer-checkpoint--9-december-2026-nzdt",
+        "scope": "Earlier #400 returning-account finance run. The later QA1037 conversation did not show Ledger history."
+      },
+      {
+        "id": "ordinary_writes",
+        "consumerCases": [
+          "R2",
+          "R3"
+        ],
+        "capabilityIds": [
+          "otr.p1.create",
+          "otr.p1.update",
+          "otr.expense.create",
+          "otr.expense.update"
+        ],
+        "observedResult": "HISTORICAL_REAL_IPAD_CHATGPT_APPLY_AND_OWNING_READBACK",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#native-v4-private-consumer-checkpoint--9-december-2026-nzdt",
+        "scope": "Synthetic P1 and Expense commands. Individual previews and confirmed receipts were checked. These controls do not qualify one-prompt UX or write support for other families."
+      },
+      {
+        "id": "original_core_receipt",
+        "consumerCases": [
+          "R5"
+        ],
+        "capabilityIds": [
+          "otr.core.operation.get"
+        ],
+        "observedResult": "REAL_IPAD_CHATGPT_DISPLAY_AND_INDEPENDENT_ORIGINAL_RECEIPT",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#consumer-timing-evidence-and-limits",
+        "scope": "ChatGPT displayed the matching original receipt; the application did not expose raw per-call platform telemetry for that turn."
+      }
+    ],
+    "selectedObservedCapabilityIds": 18,
+    "otherFrozenCapabilityIds": 85,
+    "otherCapabilityDisposition": "EXISTING_DISCOVERY_AND_CONTRACT_EVIDENCE_ONLY_IN_THIS_OVERLAY",
+    "releaseQualification": "SCOPED_OBSERVATIONS; NOT_FULL_CONSUMER_ACCEPTANCE"
+  }
 }
