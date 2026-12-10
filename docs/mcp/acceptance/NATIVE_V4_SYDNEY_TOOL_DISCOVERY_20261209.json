@@ -562,6 +562,18 @@
         "scope": "Synthetic P1 and Expense commands. Individual previews and confirmed receipts were checked. Reverse Native-to-ChatGPT sync applies only to the same P1 title edit. These controls do not qualify one-prompt UX or write support for other families."
       },
       {
+        "id": "p6_activity_create",
+        "consumerCases": [
+          "R2"
+        ],
+        "capabilityIds": [
+          "otr.p6.create"
+        ],
+        "observedResult": "REAL_IPAD_CHATGPT_PREVIEW_APPLY_AND_OWNING_READBACK",
+        "evidence": "../MCP_CONSUMER_TASK_E2E.md#physical-ipad-p6-create-and-automatic-oauth-refresh",
+        "scope": "One synthetic P6 activity, one APPLIED receipt, and one owning object also visible in Native after returning. Preview and Apply each prompted. Scope excludes edit and timed foreground sync."
+      },
+      {
         "id": "original_core_receipt",
         "consumerCases": [
           "R5"
@@ -574,8 +586,8 @@
         "scope": "ChatGPT displayed the matching original receipt; the application did not expose raw per-call platform telemetry for that turn."
       }
     ],
-    "selectedObservedCapabilityIds": 18,
-    "otherFrozenCapabilityIds": 85,
+    "selectedObservedCapabilityIds": 19,
+    "otherFrozenCapabilityIds": 84,
     "otherCapabilityDisposition": "EXISTING_DISCOVERY_AND_CONTRACT_EVIDENCE_ONLY_IN_THIS_OVERLAY",
     "releaseQualification": "SCOPED_OBSERVATIONS; NOT_FULL_CONSUMER_ACCEPTANCE"
   }

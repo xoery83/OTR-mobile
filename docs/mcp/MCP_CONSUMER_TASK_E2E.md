@@ -1325,6 +1325,56 @@ dedicated helper is unavailable. This preserves access, the digest,
 original operation and Apply enforcement. One-confirmation UX still
 depends on the actual ChatGPT client.
 
+### Physical iPad P6 create and automatic OAuth refresh
+
+[PR #464](https://github.com/xoery83/OTR-mobile/pull/464) deployed the
+single-operation Preview instructions from Main `9f82f044aa19` on Sydney Writer
+`5fed50bc993d`. The previous Writer `20a9630a3470` was retained stopped.
+The unchanged dedicated read-only Preview remained unavailable in the
+existing private ChatGPT client. The regular create tool reached the verified
+Preview using its existing PREVIEW mode.
+
+On QA1040, a fresh private ChatGPT conversation asked in ordinary language
+for a group-visible activity with whole-group participation, no booking or
+ticket, and a Preview before saving. The complete owning P6 list was empty
+before the test. ChatGPT showed two separate action confirmations with the
+legacy app name, first for PREVIEW and then for APPLY. The user reviewed the
+proposed fields and requested the exact validated Preview be saved once.
+Writer PREVIEW returned HTTP 200 in 146 ms and APPLY returned HTTP 200 in
+1,389 ms. The action details showed the identical digest and Operation
+`71a8f213-4e2a-4d4b-9c1f-8e5b2c79d603` on both calls.
+
+A separate first-party read confirmed one APPLIED receipt
+`237e1a9e-f8af-4ebb-a6e6-fd0c061ab71b` for the original Operation and one
+P6 object in the complete list. The owning object was revision 1, on
+11 December 2026, with GROUP visibility and WHOLE_GROUP participation.
+The original authorized iPad member saw the same title on the correct day
+after returning to the Native itinerary and scrolling.
+[Native activity screenshot](acceptance/NATIVE_V4_IPAD_C04_P6_NATIVE_READBACK.png).
+This case covers create only. The foreground 15-second target, P6 edit,
+single write confirmation and platform action label remain open here.
+
+The exact synthetic C04 Owner OAuth session had no refresh stamp at
+08:30:40 UTC. Its issuer recorded a refresh at 08:41:19.159 UTC, immediately
+before the first business tool call in that conversation. No new sign-in,
+Connect or review occurred during that refresh. The same sole eligible
+session and business approval remained at 08:50:25 UTC. In a new iPad
+ChatGPT conversation at 08:50:13 UTC, after the original bearer expiry
+of 08:49:16 UTC and before business Consent expiry of 08:51:22 UTC,
+the Writer returned 200 for the guide, Trip list and two Item list calls
+(365, 773, 65 and 521 ms). ChatGPT displayed the current activity and
+reported 15 seconds of model thinking separately from the Writer timings.
+[Refreshed ChatGPT read](acceptance/NATIVE_V4_IPAD_C04_REFRESH_READ.png).
+This verifies an actual refreshed consumer connection on the existing
+installation.
+
+The same independently signed-in first-party verifier received ChatGPT
+CONNECTED at 08:44:28 UTC and UNKNOWN at 08:49:53 UTC, both HTTP 200.
+Its local logout returned 204. The Reader's original signed bearer proof
+had expired while the refreshed third-party client could still call MCP
+within the active business approval. This is an Auth-owned evidence gap.
+Current Reader semantics correctly withhold Connected in this case.
+
 ### Physical iPad read-only finance after the timeout rollout
 
 On QA1037 on 10 December 2026 NZDT, Import → AI Connections → Connect
