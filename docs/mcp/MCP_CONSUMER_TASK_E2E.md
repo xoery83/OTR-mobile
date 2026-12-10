@@ -703,8 +703,9 @@ return from the original Import entry with its draft context intact.
 Consent link after an authorized-Trip request. On iPad Safari, the existing
 synthetic Account used Email OTP and selected Allow Connection once. The
 success screen's Return to ChatGPT action opened ChatGPT Home. The tester
-reopened the originating conversation manually. Trip list and detail both
-returned HTTP 200 with no repeated permission prompt. This run did not start
+reopened the originating conversation manually. The ChatGPT response
+reported HTTP 200 for the Trip list and detail. No repeated permission
+prompt was observed. This run did not start
 with a zero-install ChatGPT identity.
 
 A subsequent natural-language title-only preview returned a proposed title
@@ -714,10 +715,12 @@ matched the prior item revision and fields. The Sydney operating guide
 advertised the standalone preview tool, while the connected Codex App
 inventory listed 58 tools without that tool. The iPad separately confirmed
 that the private Trip.XO plugin still uses the underlying App named
-OTR DEV QA (openid). The existing App's settings and editor did not expose
-a Refresh action. The underlying App and OAuth registration were left in
-place. These results leave positive ChatGPT tool discovery, confirmation
-cadence on actual writes, automatic return to the original conversation,
+OTR DEV QA (openid). Plugin Creator listed separate personal private records
+for Trip.XO and the legacy developer plugin. The existing App's settings
+and editor did not expose a Refresh action. The underlying App and OAuth
+registration were left in place. These results leave standalone preview
+tool discovery in the private ChatGPT plugin, confirmation cadence on
+actual writes, automatic return to the original conversation,
 and authoritative Native connection status open. The Sydney status route's
 separate HTTPS check returned HTTP 404.
 
