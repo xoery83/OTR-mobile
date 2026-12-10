@@ -843,13 +843,14 @@ overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
 On 10 December 2026 NZDT, Plugin Creator read the current releases of the
 personal Trip.XO plugin and the legacy OTR DEV QA listing. Their .app.json
 files reference the same exact App. The package has no separate tool
-inventory. This explains why renaming the Trip.XO plugin did not change
-the App label shown on its connection and confirmation screens.
+inventory. The connection and confirmation screens still showed the
+legacy App label under the Trip.XO plugin.
 
 The connected Codex App exposed exactly the 58 names in the
 [previous discovery record](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json).
-There were no name additions or removals. An isolated signed discovery on
-the exact Sydney bundle from PR #421 returned those 58 plus the read-only
+There were no name additions or removals. An isolated discovery using a
+signed synthetic OAuth session before Managed Consent on the exact Sydney
+bundle from PR #421 returned those 58 plus the read-only
 preview_otr_write, preserving the 103 frozen Capability IDs. The fixture
 sent no business requests or network traffic. The connected Codex tool
 inventory and the iPad conversation are separate observations. The raw
