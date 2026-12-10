@@ -693,10 +693,10 @@ two tool calls in the bounded 06:08:02–06:08:19 UTC window:
 No tools/list event or repeated read appeared in that window. The record
 correlates one iPad prompt and the two Writer observations by time. It
 does not establish the complete ChatGPT discovery inventory, cache
-behavior, token use or database processing time. Returning to the Native
-Settings AI Connections page triggered a Reader GET (HTTP 200, 249 ms
-in the separate return window). The same Account showed ChatGPT Unknown.
-The zero-install case and a positive Native Connected state remain open.
+behavior, token use or database processing time. In the separate Native
+return window a Reader GET returned HTTP 200 in 249 ms. Back on Settings
+AI Connections, the same Account showed ChatGPT Unknown. The zero-install
+case and a positive Native Connected state remain open.
 
 **R5 real Consumer CAS conflict and original receipt.** In a new private
 desktop ChatGPT conversation, the tester created an L1 title-only Preview
