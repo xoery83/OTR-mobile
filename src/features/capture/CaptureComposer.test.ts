@@ -942,11 +942,23 @@ it("keeps the hosted portrait editor ahead of the count that appears on first in
   expect(count).toBeGreaterThan(editor);
 });
 
-it("opens the approved private ChatGPT plugin directly without clearing the Import draft", async () => {
+it("opens the approved private ChatGPT plugin directly from an Import draft with an attachment", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;
   try {
-    const snapshot = { ...empty, editorText: "Keep the original Import draft" };
+    const attachment = {
+      source: "files" as const,
+      temporaryUri: "file://qa-offline-attachment.pdf",
+      name: "qa-offline-attachment.pdf",
+      typeHint: "application/pdf",
+      stagingId: 1,
+      availability: "unverified" as const,
+    };
+    const snapshot = {
+      ...empty,
+      editorText: "Keep the original Import draft",
+      items: [attachment],
+    };
     const { props } = render(snapshot, 1);
     link("capture.composer.aiInstruction").onPress();
     render(snapshot, 1);
@@ -954,9 +966,12 @@ it("opens the approved private ChatGPT plugin directly without clearing the Impo
     await vi.waitFor(() => expect(state.openURL).toHaveBeenCalledExactlyOnceWith(url));
     expect(state.copyPrompt).not.toHaveBeenCalled();
     button("common.close").onPress();
-    render(snapshot, 1);
+    const returned = render(snapshot, 1);
+    expect(returned.html).toContain(attachment.name);
     expect(state.nodes.find((node) => node.multiline).value).toBe(snapshot.editorText);
     expect(props.onClear).not.toHaveBeenCalled();
+    expect(props.onRemove).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
   } finally {
     state.privatePluginUrl = undefined;
   }

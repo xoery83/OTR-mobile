@@ -665,87 +665,90 @@ export function CaptureComposer({
                 );
               })}
             </ScrollView>
-          ) : (
-            <View style={styles.instructions}>
-              <View style={styles.instructionRow}>
-                <View
-                  accessible={false}
-                  importantForAccessibility="no"
-                  style={styles.bullet}
-                />
-                <UiText style={styles.instruction}>
-                  {t("capture.composer.sourcesInstruction", {
-                    camera: "\uE000",
-                    photos: "\uE001",
-                    files: "\uE002",
-                  })
-                    .split(/([\uE000-\uE002])/)
-                    .map((part, index) => {
-                      const action =
-                        part === "\uE000"
-                          ? {
-                              label: t("capture.composer.camera"),
-                              press: onCamera,
-                            }
-                          : part === "\uE001"
+          ) : null}
+          <View style={styles.instructions}>
+            {!snapshot.items.length ? (
+              <>
+                <View style={styles.instructionRow}>
+                  <View
+                    accessible={false}
+                    importantForAccessibility="no"
+                    style={styles.bullet}
+                  />
+                  <UiText style={styles.instruction}>
+                    {t("capture.composer.sourcesInstruction", {
+                      camera: "\uE000",
+                      photos: "\uE001",
+                      files: "\uE002",
+                    })
+                      .split(/([\uE000-\uE002])/)
+                      .map((part, index) => {
+                        const action =
+                          part === "\uE000"
                             ? {
-                                label: t("capture.composer.photos"),
-                                press: onPhotos,
+                                label: t("capture.composer.camera"),
+                                press: onCamera,
                               }
-                            : part === "\uE002"
+                            : part === "\uE001"
                               ? {
-                                  label: t("capture.composer.files"),
-                                  press: onFiles,
+                                  label: t("capture.composer.photos"),
+                                  press: onPhotos,
                                 }
-                              : null;
-                      return action ? (
-                        <UiText
-                          key={index}
-                          accessibilityRole="link"
-                          style={styles.link}
-                          onPress={locked ? undefined : action.press}
-                          accessibilityState={{
-                            disabled: locked || !action.press,
-                          }}
-                        >
-                          {action.label}
-                        </UiText>
-                      ) : (
-                        part
-                      );
-                    })}
-                </UiText>
-              </View>
-              <View style={styles.instructionRow}>
-                <View
-                  accessible={false}
-                  importantForAccessibility="no"
-                  style={styles.bullet}
-                />
-                <UiText
-                  style={[styles.instruction, styles.link]}
-                  accessibilityRole="link"
-                  onPress={voice.busy ? undefined : () => setPage("email")}
-                >
-                  {t("capture.composer.emailInstruction")}
-                </UiText>
-              </View>
-              <View style={styles.instructionRow}>
-                <View
-                  accessible={false}
-                  importantForAccessibility="no"
-                  style={styles.bullet}
-                />
-                <UiText
-                  style={[styles.instruction, styles.link]}
-                  accessibilityRole="link"
-                  onPress={voice.busy ? undefined : () => setPage("ai")}
-                >
-                  {t("capture.composer.aiInstruction")}
-                </UiText>
-              </View>
+                              : part === "\uE002"
+                                ? {
+                                    label: t("capture.composer.files"),
+                                    press: onFiles,
+                                  }
+                                : null;
+                        return action ? (
+                          <UiText
+                            key={index}
+                            accessibilityRole="link"
+                            style={styles.link}
+                            onPress={locked ? undefined : action.press}
+                            accessibilityState={{
+                              disabled: locked || !action.press,
+                            }}
+                          >
+                            {action.label}
+                          </UiText>
+                        ) : (
+                          part
+                        );
+                      })}
+                  </UiText>
+                </View>
+                <View style={styles.instructionRow}>
+                  <View
+                    accessible={false}
+                    importantForAccessibility="no"
+                    style={styles.bullet}
+                  />
+                  <UiText
+                    style={[styles.instruction, styles.link]}
+                    accessibilityRole="link"
+                    onPress={voice.busy ? undefined : () => setPage("email")}
+                  >
+                    {t("capture.composer.emailInstruction")}
+                  </UiText>
+                </View>
+              </>
+            ) : null}
+            <View style={styles.instructionRow}>
+              <View
+                accessible={false}
+                importantForAccessibility="no"
+                style={styles.bullet}
+              />
+              <UiText
+                style={[styles.instruction, styles.link]}
+                accessibilityRole="link"
+                onPress={voice.busy ? undefined : () => setPage("ai")}
+              >
+                {t("capture.composer.aiInstruction")}
+              </UiText>
             </View>
-          )}
+          </View>
           {snapshot.selecting ? (
             <UiText accessibilityLiveRegion="polite" style={styles.secondary}>
               {t("capture.selecting")}

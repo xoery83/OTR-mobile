@@ -95,6 +95,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     const serializedBody = body === undefined ? undefined : JSON.stringify(body);
 
     async function send(accessToken?: string | null) {
+      options.assertRequestCurrent?.();
       reserveNativeQaGet(method, path, baseUrl);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);

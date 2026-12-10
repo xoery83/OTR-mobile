@@ -413,6 +413,151 @@ focused P1–P6 Details in the existing foreground reader. The 45-second
 fallback, formal commit tracing and a fresh loaded-build test remain
 required for the timing acceptance.
 
+**QA1036 physical iPad Import draft with attachment.** QA1035 hid the
+existing Import AI Connections link after adding a PDF. The fix in
+[PR #412](https://github.com/xoery83/OTR-mobile/pull/412) keeps that link
+available in the same composer when the attachment tray is visible. Signed
+QA1036 from Main `f08496d58a1e` was installed in place and read back on the
+same iPad. With a synthetic note and `QA852-Offline-Attachment.pdf` in the
+unassigned draft, the tester opened the existing AI Connections page,
+selected Connect ChatGPT, and reached the private Trip.XO plugin in Safari.
+The iPad system return went back to AI Connections in Import. The composer
+Back control restored the same text, PDF, and unassigned context. Opening
+the PDF from the returned draft displayed the original synthetic page.
+The draft was never submitted. The returning account already had the
+plugin installed. The App showed Connection status unavailable.
+[Before opening AI Connections](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_before.jpg) ·
+[After returning from ChatGPT](acceptance/NATIVE_V4_IPAD_QA1036_IMPORT_DRAFT_after.jpg).
+
+**QA1036 Expense detail foreground timing and ChatGPT tool continuity.**
+A new desktop private Trip.XO chat returned a valid L1 title-only Preview
+for a synthetic NZD 2.40 draft Expense at revision 2. ChatGPT's generated
+Save title change button submitted a follow-up without a Trip.XO app tag.
+The next turn reported the execution tool was unavailable and showed no
+Apply approval. The independent original Ledger lookup returned UNKNOWN
+without a receipt, and the Expense remained at revision 2 with the old
+title. No request was resent. Explicitly reselecting Trip.XO in the same
+conversation restored a normal read with HTTP 200.
+
+A separate new desktop private ChatGPT conversation received one ordinary
+language request to change only the same synthetic Expense's note. It ran
+a real L1 Preview and the matching Apply in the same turn. Two ChatGPT
+platform approvals were displayed and granted once each. The independent
+Preview matched the original operation and digest. The owning Ledger
+operation and object reads confirmed a single APPLIED update to revision
+3 with the same ID. Comparing the two owning object reads showed changes
+only to the note, revision, modification time and audit events. The title
+and NZD 2.40 amount were unchanged.
+
+The physical iPad on signed Main QA1036 remained on the same Expense
+detail throughout the operation. Frame 47 still showed the old note at
+least 35.62 seconds after the independent APPLIED response had already
+returned. Since the commit preceded that receipt, the observed lower
+bound exceeds the 15-second foreground requirement for Expense Detail. The
+new note appeared after returning to Ledger and reopening the same
+Expense. Timing used one host monotonic clock and a conservative
+post-receipt observation, without isolated database or SQLite timings.
+
+**QA1037 focused Expense candidate on physical iPad.**
+Signed QA1037 contained the exact [PR #415](https://github.com/xoery83/OTR-mobile/pull/415)
+commit `0f21ba4fa8a1` and was installed in place on the same iPad. It
+uses the existing owning Ledger cursor and cache installation while the
+Expense Detail is active. A separate authorized Sydney fixture had three
+serialized no-change Ledger reads. All returned HTTP 200. Request-ID
+matched server durations were 726, 692 and 347 ms. Host response
+validation times were 993, 864 and 521 ms. This fixture used one Trip
+and one client, with no Expense writes.
+
+The desktop private ChatGPT consumer first returned
+`OTR_CONSENT_REQUIRED` before a business Preview. Its ordinary managed
+authorization flow reached Trip.XO, accepted one registered QA email OTP
+and one permission decision. The browser stayed on the Authorization
+successful page. The tester used Return to ChatGPT and opened a
+fresh private chat. ChatGPT acted on one ordinary
+user request and issued the exact L1 Preview and matching Apply. The two
+ChatGPT tool prompts were approved once each. The original owning Ledger
+receipt returned APPLIED at revision 4. An independent object read
+showed the same Expense ID and only the title, revision, modification
+time and audit events changed.
+
+The physical iPad remained on the exact Expense Detail with no touch,
+navigation or manual refresh during capture. The old title was visible
+in frame 7, and frame 8 contained the new title within 7.75 seconds of
+the approval click's pre-dispatch timestamp on the same host monotonic
+clock. That is a conservative upper bound for this sample. It includes
+the server write, change discovery, cache installation and visible
+render. Exact commit time, separate SQLite duration, the worst poll
+phase and representative concurrent load were unavailable. This
+qualifies the tested automatic update sample. See the QA1038 follow-up
+for the near-start interval and device timing.
+[Before the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_OLD.png) ·
+[After the automatic update](acceptance/NATIVE_V4_IPAD_QA1037_EXPENSE_UPDATED.png).
+
+**QA1038 near-start-of-interval Expense timing on physical iPad.**
+The private QA1038 build used the same Expense behavior as QA1037, plus
+[DEV-only timing](https://github.com/xoery83/OTR-mobile/commit/0b22282bf8e9a6ebac4f917c7055cb14e0721fcd)
+for one authorized synthetic Trip. Device readback confirmed the signed
+build before the run. A new private ChatGPT chat received one ordinary
+note-only change request. The exact L1 Preview and matching Apply each
+received one platform approval. Independent Ledger reads confirmed the
+original APPLIED receipt, revision 5 and the same Expense. Only the note,
+revision, modification time and audit events changed.
+
+The host copied the bounded device trace immediately before and after
+an empty Ledger response was installed. The approval click began within
+1.01 seconds of that cache-install event using the same host clock and
+the prior copy start as a conservative lower bound. This placed approval
+near the start of the waiting interval for the next read. The iPad stayed
+on the same Expense Detail. Frame 7 still showed the old note. Frame 8
+showed the new note within 7.81 seconds of the pre-click timestamp.
+The separate on-device monotonic trace recorded these intervals.
+
+| Device interval | Observed |
+| --- | ---: |
+| Empty cache install to next read start | 7,049 ms |
+| Read attempt to parsed, Account-validated response | 438 ms |
+| Validated response to owning SQLite apply completion | 21.55 ms |
+| SQLite apply completion to detail state commit at revision 5 | 23.23 ms |
+
+Read time includes the authenticated client and network. The detail
+state event is a React commit marker. The frames establish actual pixel
+visibility. Exact durable server commit and database duration were
+unavailable for this operation. This was one device, one Trip and one
+write at the observed phase. Representative simultaneous foreground
+load remains open. The Expense fix merged as Main `589a927be` after these two
+single-iPad checks. QA1037 was restored on the iPad after this isolated run.
+The DEV-only timing commit and its signed QA1038 build remain private.
+[Old note during capture](acceptance/NATIVE_V4_IPAD_QA1038_EXPENSE_OLD.png) ·
+[New note on the same screen](acceptance/NATIVE_V4_IPAD_QA1038_EXPENSE_UPDATED.png).
+
+**QA1034 physical iPad focus regression.** The Main build
+`e3901401201f13807a4635d9a5e507b9650a4f22` was signed with the existing
+identity and installed in place over QA1033. CoreDevice read back QA1034
+before the app was launched. The same local Account and synthetic Trip
+were available. While the iPad remained on the same P1 detail with no
+navigation or manual refresh, a fresh desktop private ChatGPT conversation
+applied the verified original L1 Preview once. The owning receipt
+confirmed revision 6 on the original item. The prior title was still
+visible 4.51 seconds after the start of the platform approval click.
+The new title first appeared in frame 6, within 5.82 seconds of that
+same-clock pre-click bound. This verifies automatic focused detail
+refresh on the installed fix. The conservative bound uses a point before
+a durable commit could occur. The 45-second configured interval remains
+unchanged in QA1034, and the observation does not qualify a worst-case
+15-second acceptance path or instrument each intermediate stage.
+
+**QA1035 cadence candidate.** The signed build of draft PR #410
+(`7975ef4bef0e`) installed in place on the iPad and kept the same local
+Account and Trip. The candidate schedules existing focused Core reads every
+7 seconds and retains the existing 45-second Discovery cadence. A small
+synthetic Trip returned 200 in five sequential existing Core Reader calls,
+with 162–660 ms server handling time. The version-specific Reader returned
+503. This check used one client and one Trip. In a fresh desktop ChatGPT
+conversation, the L1 title Preview returned, but ChatGPT reported it could
+not execute Apply in that turn, and no Apply approval was shown. The
+original operation receipt lookup returned 404. The operation was not
+resent and the candidate timing remains unverified.
+
 **Focused Core read qualification control.** A normal hosted QA login
 performed 5 serialized complete collections for one existing small
 synthetic Trip at approximately 7-second spacing. Sydney returned 200

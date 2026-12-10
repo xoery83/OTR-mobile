@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   isOperationalPaused: vi.fn(),
   refreshJourney: vi.fn(),
   refreshJourneyWithStatus: vi.fn(),
+  refreshFocusedExpense: vi.fn(),
+  isTripReadForbidden: vi.fn(),
   refreshPersonal: vi.fn(),
 }));
 
@@ -18,6 +20,8 @@ vi.mock("./ledgerOperationalSync", () => ({
 vi.mock("./ledgerReportingCoordinator", () => ({
   refreshJourneyLedger: mocks.refreshJourney,
   refreshJourneyLedgerWithStatus: mocks.refreshJourneyWithStatus,
+  refreshFocusedExpenseLedger: mocks.refreshFocusedExpense,
+  isTripReadForbidden: mocks.isTripReadForbidden,
 }));
 vi.mock("./ledgerPersonalPaymentCoordinator", () => ({
   refreshLedgerPersonalPayments: mocks.refreshPersonal,
@@ -29,6 +33,7 @@ import {
   deriveLedgerSyncStatus,
   getLedgerPendingMutationCount,
   runLedgerActiveSync,
+  runFocusedExpenseActiveSync,
   runPersonalPaymentActiveSync,
   type LedgerActiveSyncResult,
 } from "./ledgerActiveSync";
@@ -335,6 +340,67 @@ describe("active Ledger sync", () => {
       wakeups: 3,
       coalescedWakeups: 1,
     });
+    controller.stop();
+  });
+
+  it("keeps installed Expense changes and read denial independent of queue diagnostics", async () => {
+    mocks.refreshFocusedExpense.mockResolvedValueOnce({ changed: true, requestCount: 1 });
+    mocks.refreshFocusedExpense.mockRejectedValueOnce(new Error("trip denied"));
+    mocks.isTripReadForbidden.mockReturnValueOnce(true);
+
+    await expect(runFocusedExpenseActiveSync("journey", () => true))
+      .resolves.toMatchObject({ changed: true, pullSucceeded: true, pullApiRequestCount: 1 });
+    await expect(runFocusedExpenseActiveSync("journey", () => true))
+      .resolves.toMatchObject({ changed: false, pullSucceeded: false, tripReadDenied: true });
+    expect(mocks.getQueueActivity).not.toHaveBeenCalled();
+    expect(mocks.refreshPersonal).not.toHaveBeenCalled();
+  });
+
+  it("keeps successful focused Expense cycles at seven seconds and stops dispatch on blur", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn(async (_canDispatch: () => boolean) => result);
+    const controller = createLedgerActiveSyncController({
+      run,
+      focusedExpense: true,
+      onStart: vi.fn(),
+      onSuccess: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    controller.start();
+    await vi.advanceTimersByTimeAsync(28_000);
+    expect(run).toHaveBeenCalledTimes(5);
+    const canDispatch = run.mock.lastCall?.[0];
+    expect(canDispatch?.()).toBe(true);
+    controller.stop();
+    expect(canDispatch?.()).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(run).toHaveBeenCalledTimes(5);
+  });
+
+  it("delivers the next empty Expense result after an in-progress read finishes in the background", async () => {
+    vi.useFakeTimers();
+    let finish!: (value: LedgerActiveSyncResult) => void;
+    const delayed = new Promise<LedgerActiveSyncResult>((resolve) => { finish = resolve; });
+    const run = vi.fn().mockReturnValueOnce(delayed).mockResolvedValue(result);
+    const onSuccess = vi.fn();
+    const controller = createLedgerActiveSyncController({
+      run,
+      focusedExpense: true,
+      onStart: vi.fn(),
+      onSuccess,
+      onError: vi.fn(),
+    });
+
+    controller.start();
+    controller.setActive(false);
+    finish({ ...result, changed: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    controller.setActive(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(result);
     controller.stop();
   });
 

@@ -7,6 +7,7 @@ import {
   createLedgerActiveSyncController,
   deriveLedgerSyncStatus,
   getLedgerPendingMutationCount,
+  runFocusedExpenseActiveSync,
   runLedgerActiveSync,
   runPersonalPaymentActiveSync,
   type LedgerActiveSyncResult,
@@ -20,8 +21,9 @@ import { getAccountGeneration } from "@/data/auth/accountGeneration";
 
 export function useLedgerActiveSync(
   journeyId: string | null,
-  onChanged: (journeyId: string) => void | Promise<void>,
-  scope: "LEDGER" | "SETTLEMENT" = "LEDGER",
+  onChanged: (journeyId: string, changed: boolean) => void | Promise<void>,
+  scope: "LEDGER" | "SETTLEMENT" | "EXPENSE_DETAIL" = "LEDGER",
+  onTripReadDenied?: (journeyId: string) => void,
 ) {
   const accountGeneration = getAccountGeneration();
   const network = useNetworkState();
@@ -34,11 +36,16 @@ export function useLedgerActiveSync(
 
   const controller = useMemo(() => {
     if (!journeyId) return null;
+    const run = (canDispatch: () => boolean) => {
+      switch (scope) {
+        case "EXPENSE_DETAIL": return runFocusedExpenseActiveSync(journeyId, canDispatch);
+        case "SETTLEMENT": return runPersonalPaymentActiveSync(journeyId);
+        case "LEDGER": return runLedgerActiveSync(journeyId);
+      }
+    };
     return createLedgerActiveSyncController({
-      run: () =>
-        scope === "SETTLEMENT"
-          ? runPersonalPaymentActiveSync(journeyId)
-          : runLedgerActiveSync(journeyId),
+      run,
+      focusedExpense: scope === "EXPENSE_DETAIL",
       initialOnline: false,
       isCurrent: () => accountGeneration === getAccountGeneration(),
       onCycle: (metric) => {
@@ -64,7 +71,9 @@ export function useLedgerActiveSync(
             pullSucceeded: result.pullSucceeded && !result.incomplete,
           }),
         });
-        if (result.pullSucceeded && result.changed) void onChanged(journeyId);
+        if (result.tripReadDenied) onTripReadDenied?.(journeyId);
+        else if (result.pullSucceeded && (result.changed || scope === "EXPENSE_DETAIL"))
+          void onChanged(journeyId, result.changed);
       },
       onError: () => {
         setStatus({
@@ -78,14 +87,14 @@ export function useLedgerActiveSync(
         });
       },
     });
-  }, [accountGeneration, journeyId, onChanged, scope, online]);
+  }, [accountGeneration, journeyId, onChanged, onTripReadDenied, scope, online]);
 
   useEffect(() => {
-    if (!controller) return;
+    if (!controller || scope === "EXPENSE_DETAIL") return;
     return subscribeLedgerOperationalSyncKick((generation) => {
       if (generation === accountGeneration) controller.wake();
     });
-  }, [accountGeneration, controller]);
+  }, [accountGeneration, controller, scope]);
 
   useFocusEffect(
     useCallback(() => {
@@ -106,13 +115,13 @@ export function useLedgerActiveSync(
   useEffect(() => {
     const recovered = online && wasOnline.current === false;
     wasOnline.current = online;
-    if (recovered)
+    if (recovered && scope !== "EXPENSE_DETAIL")
       void reactivateLongLivedLedgerFailures()
         .catch(() => undefined)
         .then(() => controller?.setOnline(true));
     else controller?.setOnline(online);
     let current = true;
-    if (!online && journeyId)
+    if (!online && journeyId && scope !== "EXPENSE_DETAIL")
       void getLedgerPendingMutationCount(journeyId).then((count) => {
         if (!current) return;
         setStatus({
@@ -128,7 +137,7 @@ export function useLedgerActiveSync(
     return () => {
       current = false;
     };
-  }, [controller, journeyId, online]);
+  }, [controller, journeyId, online, scope]);
 
   return status?.journeyId === journeyId ? status.value : null;
 }

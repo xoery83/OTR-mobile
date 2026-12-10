@@ -14,6 +14,16 @@
 
 - R5 CAS passed for one real desktop ChatGPT operation. A physical iPad update advanced the same P1 item from revision 4 to 5 before the original desktop Preview was applied. The matching original receipt returned `REVISION_CONFLICT` and independent readback confirmed the newer title and no replacement object. The HTTP 409, transport recovery, permissions and token cases remain distinct.
 
+- Signed QA1034 was installed in place on iPad and verified at Main `e39014012`. A fresh desktop ChatGPT write returned the original APPLIED receipt at revision 6, and the open iPad P1 detail automatically showed the title within 5.82 seconds of the approval-click lower bound. This validates the focused-detail fix. The 45-second cadence and worst-case measurement remain open. The separately signed [draft PR #410](https://github.com/xoery83/OTR-mobile/pull/410) QA1035 candidate installed on the iPad with a 7-second focused-read interval. ChatGPT produced the candidate test Preview but did not expose an Apply approval, and the original receipt lookup returned 404. No timing result was recorded for QA1035.
+
+- [PR #412](https://github.com/xoery83/OTR-mobile/pull/412) keeps the existing Import AI Connections link visible with staged attachments. Signed Main QA1036 verified on the physical iPad: a synthetic note, PDF and unassigned context survived Import → AI Connections → private Trip.XO in Safari → App → original composer, and the same PDF still previewed. This used a returning account and displayed Connection status unavailable.
+
+- On Main QA1036, the original private ChatGPT Expense title Preview remained UNKNOWN after its generated Save button submitted a follow-up without the app tag. Reselecting Trip.XO restored read access. A separate natural-language note-only request completed Preview and Apply in one ChatGPT turn with two platform approvals. The owning receipt and object confirmed the same Expense at revision 3. The iPad Expense detail still showed the old note 35.62 seconds after the successful receipt read. Reopening the expense displayed the new note. Expense foreground refresh remains open.
+
+- The signed [PR #415](https://github.com/xoery83/OTR-mobile/pull/415) QA1037 Expense focus candidate passed one real private ChatGPT → iPad foreground sample. The original owning Ledger receipt confirmed the same Expense at revision 4, and the open detail rendered the new title automatically within 7.75 seconds of the approval click's pre-dispatch timestamp. QA1037 was a private single-iPad run. The Expense fix subsequently merged to Main `589a927be`.
+
+- Instrumented QA1038, with the same Expense behavior as QA1037, passed a second private ChatGPT → iPad run near the start of the polling interval. Approval began within 1.01 seconds of an empty Ledger cache installation. The exact Expense note reached revision 5 and was visible on the same screen by 7.81 seconds. On the iPad, the next authenticated read took 438 ms, SQLite apply 21.55 ms and apply-to-detail state commit 23.23 ms. QA1037 was restored. Concurrent load and exact durable server commit attribution remain open.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict
