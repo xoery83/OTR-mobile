@@ -1,0 +1,114 @@
+import { useCallback, useRef, useState } from "react";
+import { AccessibilityInfo, AppState, Image, StyleSheet, View, useWindowDimensions } from "react-native";
+import { useFocusEffect } from "expo-router";
+import PagerView from "react-native-pager-view";
+import { UiText } from "@/ui/controls";
+import { t } from "@/ui/locale";
+import { useThemedStyles } from "@/ui/theme";
+import type { UiColors } from "@/ui/palette";
+import { useUiLocale } from "@/ui/useUiLocale";
+import { visual } from "@/ui/visual";
+import { builtInTripCoverSource } from "./tripCovers";
+
+const pages = [
+  { photo: builtInTripCoverSource("coast"), titleKey: "myTrips.hero.brandTitle", body: "myTrips.hero.brandBody" },
+  { photo: require("../../../assets/trips/welcome/alpine.jpg"), titleKey: "myTrips.hero.offlineTitle", body: "myTrips.hero.offlineBody" },
+  { photo: require("../../../assets/trips/welcome/tuscany.jpg"), titleKey: "myTrips.hero.togetherTitle", body: "myTrips.hero.togetherBody" },
+] as const;
+
+export function MyTripsHero() {
+  useUiLocale();
+  const styles = useThemedStyles(createStyles);
+  const { fontScale } = useWindowDimensions();
+  const pager = useRef<PagerView>(null);
+  const handoff = useRef(false);
+  const [page, setPage] = useState(0);
+  const [width, setWidth] = useState(0);
+  useFocusEffect(useCallback(() => {
+    let focused = true;
+    let reduced = true;
+    let screenReader = true;
+    const motion = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => { reduced = value; });
+    const reader = AccessibilityInfo.addEventListener("screenReaderChanged", (value) => { screenReader = value; });
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { reduced = value; }).catch(() => undefined);
+    void AccessibilityInfo.isScreenReaderEnabled().then((value) => { screenReader = value; }).catch(() => undefined);
+    const timer = setInterval(() => {
+      if (!focused || reduced || screenReader || AppState.currentState !== "active" || handoff.current) return;
+      if (page === pages.length - 1) pager.current?.setPageWithoutAnimation(0);
+      else pager.current?.setPage(page + 1);
+    }, 6000);
+    return () => {
+      focused = false;
+      clearInterval(timer);
+      motion.remove();
+      reader.remove();
+    };
+  }, [page]));
+  const height = Math.min(320, Math.max(160, width ? width / 2.2 : 170));
+  return (
+    <View
+      style={[styles.hero, { height: height + Math.max(0, fontScale - 1) * 120 }]}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel={t("myTrips.hero.page", {
+        position: page + 1, count: pages.length, title: t(pages[page].titleKey), body: t(pages[page].body),
+      })}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        const step = nativeEvent.actionName === "increment" ? 1 : -1;
+        pager.current?.setPageWithoutAnimation((page + step + pages.length) % pages.length);
+      }}
+    >
+      <PagerView
+        ref={pager}
+        style={styles.pager}
+        initialPage={0}
+        onPageSelected={({ nativeEvent }) => setPage(nativeEvent.position)}
+        onPageScrollStateChanged={({ nativeEvent }) => { handoff.current = nativeEvent.pageScrollState !== "idle"; }}
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+      >
+        {pages.map(({ photo, titleKey, body }) => (
+          <View key={titleKey} collapsable={false} style={styles.page}>
+            <Image resizeMode="cover" source={photo} style={styles.photo} accessible={false} />
+            <View style={styles.scrim} pointerEvents="none" />
+            <View style={styles.copy} pointerEvents="none">
+              <UiText style={styles.title} numberOfLines={fontScale <= 1.2 ? 2 : undefined}>{t(titleKey)}</UiText>
+              <UiText style={styles.body}>{t(body)}</UiText>
+            </View>
+          </View>
+        ))}
+      </PagerView>
+      <View pointerEvents="none" style={styles.dots} accessible={false}>
+        {pages.map(({ titleKey }, index) => <View key={titleKey} style={[styles.dot, index === page && styles.selected]} />)}
+      </View>
+    </View>
+  );
+}
+
+const createStyles = (colors: UiColors) => StyleSheet.create({
+  hero: { borderRadius: visual.radius.hero, overflow: "hidden", backgroundColor: colors.mediaBackground },
+  pager: { flex: 1 },
+  page: { width: "100%", height: "100%" },
+  photo: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    experimental_backgroundImage: [{
+      type: "linear-gradient",
+      // ui-foundation-exception: string -- native gradient direction identifier.
+      direction: "to bottom",
+      colorStops: [
+        { color: colors.transparent, positions: ["20%"] },
+        { color: colors.mediaScrim, positions: ["65%"] },
+        { color: colors.mediaBackground, positions: ["100%"] },
+      ],
+    }],
+  },
+  copy: { position: "absolute", left: visual.space.page, right: visual.space.page + 36, bottom: visual.space.page, gap: 4 },
+  title: { ...visual.type.tripHeroTitle, fontSize: 24, color: colors.mediaText },
+  body: { ...visual.type.meta, fontSize: 14, color: colors.mediaText },
+  dots: { position: "absolute", flexDirection: "row", bottom: visual.space.page, right: visual.space.page, gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 3, borderWidth: 1, borderColor: colors.mediaText },
+  selected: { backgroundColor: colors.mediaText },
+});

@@ -3,6 +3,11 @@ type Catalog = Record<string, string>;
 
 // Exact-key exceptions, not namespace exemptions. English context is validated.
 export const terminologyExceptions = {
+  "myTrips.hero.brandBody": {
+    english: "Your journey, all in one place.",
+    rule: "journey",
+    reason: "Owner-approved brand slogan uses journey in its general travel sense.",
+  },
   "reviewFlow.label20": {
     english:
       "This looks similar to another Expense and may count the same spending twice.",

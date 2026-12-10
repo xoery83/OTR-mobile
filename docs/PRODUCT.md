@@ -269,6 +269,12 @@ provide a functional global Search yet. Preserve existing Ledger routes and
 deep links. See the byte-exact Trips Delta and BD50; the first three cover
 images are an initial asset batch, not a mandatory library count.
 
+A confirmed empty My Trips uses the same three bundled photographic banners for
+Guests and signed-in Accounts. The banner starts on the brand slide and supports
+swiping and six-second rotation. Import and manual creation use the existing
+actions. Signed-in Accounts can also open the existing AI Connections screen.
+Guests have one sign-in call to action for AI connections, collaboration and sync.
+
 The top-left menu is a contextual utility menu, not a second app launcher. It
 combines the current account, Settings, Language, Log out, and low-frequency
 actions for the current primary module. While Ledger is active, those actions

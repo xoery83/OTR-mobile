@@ -2336,6 +2336,7 @@ function LocalTripContent({
           ) : null}
           {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
+              emptyAccountKind={guest ? "GUEST" : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined}
               trips={trips}
               remoteTrips={remoteTrips}
               today={calendarDate(new Date())}

@@ -23,7 +23,7 @@ it("offers Import and Create as distinct actions in the hosted chooser", () => {
   const choices = (view.props.children as ReactElement<{
     accessibilityLabel: string;
     onPress(): void;
-  }>[]).filter(isValidElement);
+  }>[][]).flat().filter(isValidElement);
   expect(choices.map((choice) => choice.props.accessibilityLabel)).toEqual([
     "actionIsland.importPlans",
     "actionIsland.createManually",
