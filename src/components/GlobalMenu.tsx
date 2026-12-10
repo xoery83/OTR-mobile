@@ -23,6 +23,7 @@ import {
   router,
   useGlobalSearchParams,
   useLocalSearchParams,
+  useNavigationContainerRef,
   usePathname,
 } from "expo-router";
 import { useTripView } from "@/features/day-feed/TripViewContext";
@@ -38,6 +39,7 @@ import { createDefaultAccountSwitchCoordinator } from "@/data/auth/defaultAccoun
 import { getDefaultLedgerReportingRepository } from "@/data/repositories/defaultLedgerReportingRepository";
 import type { AccountIdentity } from "@/domain/auth/localSession";
 
+import { resetAccountTripStack } from "./tripShellNavigation";
 import { AppNavigationMenu, type AppNavigationMenuItem } from "./AppNavigationMenu";
 import {
   contextualMenuDestinations,
@@ -61,6 +63,7 @@ export function GlobalMenu({
   useUiLocale();
   const params = useGlobalSearchParams<{ tripId?: string; view?: string }>();
   const pathname = usePathname();
+  const rootNavigation = useNavigationContainerRef();
   const ownerParams = useLocalSearchParams<{ tripId?: string; view?: string }>();
   const generation = useSyncExternalStore(
     subscribeAccountGeneration,
@@ -397,7 +400,10 @@ export function GlobalMenu({
                     if (!authActionIsCurrent()) return;
                     void accountSwitch
                       .logout()
-                      .then(() => router.replace("/foundation"))
+                      .then(() => {
+                        if (getAccountGeneration() === generation + 1)
+                          resetAccountTripStack(rootNavigation, true);
+                      })
                       .catch(() =>
                         Alert.alert(
                           t("navigation.logOutFailed"),
