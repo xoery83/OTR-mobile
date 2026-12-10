@@ -96,7 +96,13 @@ export function MyTripsHero() {
             <Image resizeMode="cover" source={photo} style={styles.photo} accessible={false} />
             <View style={styles.scrim} pointerEvents="none" />
             <View style={styles.copy} pointerEvents="none">
-              <UiText style={[styles.title, compact && styles.compactTitle]} numberOfLines={fontScale <= 1.2 ? 2 : undefined}>{t(titleKey)}</UiText>
+              <View style={styles.titleLines}>
+                {t(titleKey).split("\n").map((clause) => (
+                  <UiText key={clause} style={[styles.title, compact && styles.compactTitle]}>
+                    {clause}
+                  </UiText>
+                ))}
+              </View>
               <UiText style={[styles.body, compact && styles.compactBody]}>{t(body)}</UiText>
             </View>
           </View>
@@ -127,9 +133,10 @@ const createStyles = (colors: UiColors) => StyleSheet.create({
       ],
     }],
   },
-  copy: { position: "absolute", left: visual.space.page, right: visual.space.page + 36, bottom: visual.space.page, gap: 4 },
-  title: { ...visual.type.tripHeroTitle, fontSize: 24, color: colors.mediaText },
-  body: { ...visual.type.meta, fontSize: 14, color: colors.mediaText },
+  copy: { position: "absolute", left: visual.space.page, right: visual.space.page, bottom: visual.space.page, gap: 4 },
+  titleLines: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 4 },
+  title: { ...visual.type.tripHeroTitle, flexShrink: 1, fontSize: 24, color: colors.mediaText },
+  body: { ...visual.type.meta, marginRight: 36, fontSize: 14, color: colors.mediaText },
   compactTitle: { fontSize: 20 },
   compactBody: { fontSize: 12 },
   dots: { position: "absolute", flexDirection: "row", bottom: visual.space.page, right: visual.space.page, gap: 5 },
