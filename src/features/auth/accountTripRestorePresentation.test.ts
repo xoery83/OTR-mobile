@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { accountTripListPresentation as present } from "./accountTripRestorePresentation";
 const a = { accountId: "synthetic-account-a", generation: 4 };
 const b = { accountId: "synthetic-account-b", generation: 5 };
-const empty = { scope: a, visibleTripCount: 0 };
+const empty = { scope: a, visibleTripCount: 0, hasDiscoverySnapshot: true };
 const base = { current: a, cache: empty, observation: null, waitExpired: false };
 
 it("never treats initially empty or stale empty cache as confirmed empty during returning-account restore", () => {
@@ -22,7 +22,7 @@ it("keeps qualified cached Trips accessible offline, pending, failed or beyond t
     expect(
       present({
         ...base,
-        cache: { scope: a, visibleTripCount: 1 },
+        cache: { scope: a, visibleTripCount: 1, hasDiscoverySnapshot: false },
         observation: { scope: a, status, hasConfirmedSnapshot: status === "CONFIRMED" },
         waitExpired: true,
       }),
@@ -40,7 +40,7 @@ it("rejects late prior Account or generation observations and never presents the
       present({
         ...base,
         current,
-        cache: { scope: a, visibleTripCount: 2 },
+        cache: { scope: a, visibleTripCount: 2, hasDiscoverySnapshot: false },
         observation: { scope: a, status: "CONFIRMED", hasConfirmedSnapshot: true },
       }),
     ).toBe("RESTORING");
@@ -55,7 +55,7 @@ it("projects the actual returning-account sequence without a false empty frame",
     present({ ...base, observation: { scope: a, status: "RESTORING", hasConfirmedSnapshot: false } }),
     present({
       ...base,
-      cache: { scope: a, visibleTripCount: 1 },
+      cache: { scope: a, visibleTripCount: 1, hasDiscoverySnapshot: false },
       observation: { scope: a, status: "CONFIRMED", hasConfirmedSnapshot: true },
     }),
   ];
@@ -68,8 +68,8 @@ it("keeps the last confirmed empty page visible during same-Account refresh and 
     const observation = { scope: a, status, hasConfirmedSnapshot: true };
     expect(present({ ...base, observation })).toBe("CONFIRMED_EMPTY");
     expect(present({ ...base, current: b, observation })).toBe("RESTORING");
-    expect(present({ ...base, cache: null, observation })).toBe(
-      status === "UNAVAILABLE" ? "UNAVAILABLE" : "RESTORING",
-    );
+    const waiting = status === "UNAVAILABLE" ? "UNAVAILABLE" : "RESTORING";
+    expect(present({ ...base, cache: null, observation })).toBe(waiting);
+    expect(present({ ...base, cache: { ...empty, hasDiscoverySnapshot: false }, observation })).toBe(waiting);
   }
 });

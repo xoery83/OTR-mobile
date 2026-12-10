@@ -236,6 +236,7 @@ function LocalTripContent({
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
     observation: TripDiscoveryReadObservation | null;
+    hasDiscoverySnapshot: boolean;
   } | null>(null);
   const [restoreWaitExpired, setRestoreWaitExpired] = useState(false);
   const accountListPresentation = accountRestore
@@ -244,6 +245,7 @@ function LocalTripContent({
         cache: {
           scope: accountRestore.scope,
           visibleTripCount: trips.length + remoteTrips.length,
+          hasDiscoverySnapshot: accountRestore.hasDiscoverySnapshot,
         },
         observation: accountRestore.observation,
         waitExpired: restoreWaitExpired,
@@ -697,6 +699,7 @@ function LocalTripContent({
         const scope = { accountId: principal.accountId, generation: captured };
         setAccountRestore({
           scope,
+          hasDiscoverySnapshot: discovery?.cachedAt != null,
           observation: discoveryReadFailed
             ? { scope, status: "UNAVAILABLE", hasConfirmedSnapshot: false }
             : readTripDiscoveryReadObservation(scope),

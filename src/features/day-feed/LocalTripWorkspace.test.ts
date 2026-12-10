@@ -2930,11 +2930,16 @@ it("F02 historical cachedAt and cache-only refresh cannot confirm a cold empty A
 it("F02 confirmed empty Account keeps its entry points during background discovery", async () => {
   normalRestoreList();
   let rows: any[] = [];
+  let cachedAt: string | null = null;
   state.discovery.mockResolvedValue({
-    readMerged: async () => ({ cachedAt: null, trips: rows }),
+    readMerged: async () => ({ cachedAt, trips: rows }),
   });
   render();
   await flush();
+  emitRestore("CONFIRMED", true);
+  await flush();
+  expect(render()).not.toContain("myTrips.emptyTitle");
+  cachedAt = "2026-12-11T00:00:00Z";
   for (const status of ["CONFIRMED", "RESTORING", "UNAVAILABLE", "RESTORING"] as const) {
     emitRestore(status, true);
     await flush();
@@ -3559,6 +3564,9 @@ function normalRestoreList() {
     accountId: "10000000-0000-4000-8000-000000000001",
   });
   state.repo.mockResolvedValue(repository());
+  state.discovery.mockResolvedValue({
+    readMerged: async () => ({ cachedAt: "2026-12-11T00:00:00Z", trips: [] }),
+  });
 }
 
 function emitRestore(

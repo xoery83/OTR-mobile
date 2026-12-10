@@ -1,5 +1,4 @@
 import type { AccountScope } from "@/data/auth/accountRequestContext";
-
 import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
 
 export type AccountTripListPresentation =
@@ -10,7 +9,7 @@ const same = (a: AccountScope, b: AccountScope) =>
 // Normal Account list only. Guest local lists keep their existing independent path.
 export function accountTripListPresentation(input: {
   current: AccountScope;
-  cache: Readonly<{ scope: AccountScope; visibleTripCount: number }> | null;
+  cache: Readonly<{ scope: AccountScope; visibleTripCount: number; hasDiscoverySnapshot: boolean }> | null;
   observation: TripDiscoveryReadObservation | null;
   waitExpired: boolean;
 }): AccountTripListPresentation {
@@ -21,7 +20,7 @@ export function accountTripListPresentation(input: {
     input.observation && same(input.current, input.observation.scope)
       ? input.observation
       : null;
-  if (cache && cache.visibleTripCount === 0 && observation?.hasConfirmedSnapshot)
+  if (cache?.hasDiscoverySnapshot && observation?.hasConfirmedSnapshot)
     return "CONFIRMED_EMPTY";
   if (input.waitExpired || observation?.status === "UNAVAILABLE") return "UNAVAILABLE";
   return "RESTORING";
