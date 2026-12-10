@@ -271,7 +271,9 @@ images are an initial asset batch, not a mandatory library count.
 
 A confirmed empty My Trips uses the same three bundled photographic banners for
 Guests and signed-in Accounts. The banner starts on the brand slide and supports
-swiping and six-second rotation. Import and manual creation use the existing
+six-second rotation for up to two rounds, ending on the brand slide. The first
+manual swipe or accessibility page action stops automatic rotation for the rest
+of the visit. Import and manual creation use the existing
 actions. Signed-in Accounts can also open the existing AI Connections screen.
 Guests have one sign-in call to action for AI connections, collaboration and sync.
 

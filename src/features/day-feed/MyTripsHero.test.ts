@@ -7,8 +7,8 @@ const state = vi.hoisted(() => ({
   setPageState: vi.fn(),
   cursor: 0,
   stateCursor: 0,
-  refs: [{ current: { setPage: vi.fn(), setPageWithoutAnimation: vi.fn() } }, { current: false }],
-  focus: undefined as (() => () => void) | undefined,
+  refs: [{ current: { setPage: vi.fn(), setPageWithoutAnimation: vi.fn() } }, { current: false }, { current: 0 }],
+  focus: undefined as (() => (() => void) | undefined) | undefined,
   app: { currentState: "active" },
   reduced: false,
   reader: false,
@@ -47,7 +47,9 @@ function show(page = 0) {
   state.page = page;
   state.cursor = state.stateCursor = 0;
   const hero = MyTripsHero();
-  const pager = hero.props.children[0] as ReactElement;
+  const pager = hero.props.children[0] as ReactElement<{
+    onPageScrollStateChanged(event: { nativeEvent: { pageScrollState: "dragging" | "idle" } }): void;
+  }>;
   return { hero, pager };
 }
 
@@ -57,6 +59,7 @@ beforeEach(() => {
   state.app.currentState = "active";
   state.reduced = state.reader = false;
   state.refs[1].current = false;
+  state.refs[2].current = 0;
 });
 afterEach(() => {
   stop?.();
@@ -86,6 +89,7 @@ it("wraps from the final slide and exposes adjustable paging without visible con
   hero.props.onAccessibilityAction({ nativeEvent: { actionName: "decrement" } });
   expect(native.setPageWithoutAnimation).toHaveBeenLastCalledWith(1);
   expect(state.setPageState).toHaveBeenLastCalledWith(1);
+  expect(state.refs[1].current).toBe(true);
 });
 
 it.each(["background", "reduce motion", "screen reader", "swiping", "blurred"])("does not auto-advance while %s", async (when) => {
@@ -95,8 +99,42 @@ it.each(["background", "reduce motion", "screen reader", "swiping", "blurred"])(
   state.reader = when === "screen reader";
   state.refs[1].current = when === "swiping";
   stop = state.focus!();
-  if (when === "blurred") stop();
+  if (when === "blurred") stop?.();
   await vi.advanceTimersByTimeAsync(12000);
   const native = state.refs[0].current as { setPage: ReturnType<typeof vi.fn> };
   expect(native.setPage).not.toHaveBeenCalled();
+});
+
+it("keeps manual paging after a swipe settles and after the screen refocuses", async () => {
+  const { pager } = show();
+  stop = state.focus!();
+  pager.props.onPageScrollStateChanged({ nativeEvent: { pageScrollState: "dragging" } });
+  pager.props.onPageScrollStateChanged({ nativeEvent: { pageScrollState: "idle" } });
+  const native = state.refs[0].current as { setPage: ReturnType<typeof vi.fn> };
+  await vi.advanceTimersByTimeAsync(24000);
+  expect(native.setPage).not.toHaveBeenCalled();
+  stop?.();
+  expect(state.focus!()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(native.setPage).not.toHaveBeenCalled();
+});
+
+it("returns to the first slide after two automatic rounds and stays there", async () => {
+  for (const page of [0, 1, 2, 0, 1, 2]) {
+    show(page);
+    stop = state.focus!();
+    await vi.advanceTimersByTimeAsync(6000);
+    stop?.();
+  }
+  const native = state.refs[0].current as {
+    setPage: ReturnType<typeof vi.fn>;
+    setPageWithoutAnimation: ReturnType<typeof vi.fn>;
+  };
+  expect(native.setPage.mock.calls).toEqual([[1], [2], [1], [2]]);
+  expect(native.setPageWithoutAnimation.mock.calls).toEqual([[0], [0]]);
+  show(0);
+  expect(state.focus!()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(18000);
+  expect(native.setPage).toHaveBeenCalledTimes(4);
+  expect(native.setPageWithoutAnimation).toHaveBeenCalledTimes(2);
 });
