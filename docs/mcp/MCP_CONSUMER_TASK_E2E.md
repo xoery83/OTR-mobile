@@ -838,6 +838,36 @@ account recovery, the manual platform return and draft preservation.
 First-install authorization, automatic return to the originating chat,
 overall PRIVATE_CONNECT_PASS and provider refresh/revoke remain open.
 
+### Private App tool discovery reconciliation
+
+On 10 December 2026 NZDT, Plugin Creator read the current releases of the
+personal Trip.XO plugin and the legacy OTR DEV QA listing. Their .app.json
+files reference the same exact App. The package has no separate tool
+inventory. The connection and confirmation screens still showed the
+legacy App label under the Trip.XO plugin.
+
+The connected Codex App exposed exactly the 58 names in the
+[previous discovery record](acceptance/NATIVE_V4_SYDNEY_TOOL_DISCOVERY_20261209.json).
+There were no name additions or removals. An isolated discovery using a
+signed synthetic OAuth session before Managed Consent on the exact Sydney
+bundle from PR #421 returned those 58 plus the read-only
+preview_otr_write, preserving the 103 frozen Capability IDs. The fixture
+sent no business requests or network traffic. The connected Codex tool
+inventory and the iPad conversation are separate observations. The raw
+ChatGPT tool inventory is still unverified.
+
+OpenAI documents a Refresh action for directly connected MCP servers and
+owner-side App management controls where available. The settings and
+editor inspected on this personal connection did not show Refresh.
+The App reference, private audience, OAuth grant and permissions were
+left in place. In the zero-install run, first verify that the new identity
+can open the private plugin directly from the App. After successful
+authorization, test a natural-language preview with a separate synthetic
+write case and verify the server digest before applying any change.
+
+[OpenAI connection and refresh guide](https://developers.openai.com/plugins/deploy/connect-chatgpt#refresh-metadata) ·
+[OpenAI App management controls](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
 **Second-account diagnostic on the existing installation.** The Owner
 opened Connect another account on iPad; DeviceHub showed Sydney's connection
 page. One normal Email OTP send reached the dedicated QA receiver. The
