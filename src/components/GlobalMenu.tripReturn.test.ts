@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   alerts: vi.fn(),
   logout: vi.fn(),
+  resetRoot: vi.fn(),
   readMembers: vi.fn(),
   guestSave: undefined as undefined | ReturnType<typeof vi.fn>,
   peopleAuthoring: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("expo-router", () => ({
   useGlobalSearchParams: () => state.params,
   useLocalSearchParams: () => state.ownerParams ?? state.params,
   usePathname: () => state.path,
+  useNavigationContainerRef: () => ({ resetRoot: state.resetRoot }),
   router: { navigate: state.navigate, push: state.push },
 }));
 vi.mock("react-native", () => ({ Alert: { alert: state.alerts } }));
@@ -540,3 +542,20 @@ it.each([false, true])(
     expect(renderTree("LEDGER", "next-ledger-trip", guest)[1].props.visible).toBe(false);
   },
 );
+
+it("drops the previous Account's Trip stack on successful logout", async () => {
+  state.path = "/trip-day";
+  state.mountedIdentity = { generation: state.generation, identity: { userId: "old-account" } };
+  state.logout.mockImplementationOnce(async () => { state.generation++; });
+  const item = render().props.sections.flat().find((item: { label: string }) => item.label === "navigation.logOut");
+  item.onPress();
+  state.alerts.mock.lastCall?.[2].find((button: { style: string }) => button.style === "destructive").onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(state.resetRoot).toHaveBeenCalledExactlyOnceWith({
+    index: 1,
+    routes: [
+      { name: "(tabs)", params: { screen: "trip", params: { view: "trips" } } },
+      { name: "foundation" },
+    ],
+  });
+});

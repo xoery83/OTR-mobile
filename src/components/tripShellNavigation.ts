@@ -28,6 +28,15 @@ type ShellState = {
   routes: readonly ShellRoute[];
 };
 
+const myTripsParams = { view: "trips" };
+
+export function accountTripStack(showSignIn = false): PartialState<NavigationState> {
+  const trips = { name: "(tabs)", params: { screen: "trip", params: myTripsParams } };
+  return showSignIn
+    ? { index: 1, routes: [trips, { name: "foundation" }] }
+    : { index: 0, routes: [trips] };
+}
+
 function routeParams(params: object | undefined) {
   return params as Readonly<Record<string, unknown>> | undefined;
 }
@@ -91,7 +100,6 @@ export function tripShellBackStack(state: ShellState): ShellRoute[] | undefined 
 
   const tabs = state.routes.find((route) => route.name === "(tabs)");
   const currentTab = focused(tabs?.state);
-  const myTripsParams = { view: "trips" };
   const tabParams = routeParams(tabs?.params);
   const myTrips = currentTab
     ? currentTab.name === "trip" && !legacyTrip &&

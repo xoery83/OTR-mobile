@@ -17,7 +17,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation, useNavigationContainerRef } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -42,6 +42,7 @@ import { UiButton, UiSection, UiText } from "@/ui/controls";
 import { UiTextInput as TextInput } from "@/ui/forms";
 
 import { AppIcon } from "./AppIcon";
+import { accountTripStack } from "./tripShellNavigation";
 import { accountPresentationName, distinguishRememberedEmail, isApprovedDevIdentity, maskEmail } from "./globalMenuModel";
 
 type LocalAccount = AccountIdentity & { active: boolean };
@@ -56,6 +57,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
   const screenScope = useRef(new AbortController());
   const hostedInvocation = useRef<string>(undefined);
   const navigation = useNavigation();
+  const rootNavigation = useNavigationContainerRef();
   useEffect(() => () => releaseSignIn(hostedInvocation.current), []);
   const getScreenScope = useCallback(() => {
     if (screenScope.current.signal.aborted) screenScope.current = new AbortController();
@@ -239,10 +241,14 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
         style: "destructive",
         text: t("account.signout"),
         onPress: () => {
+          const generation = getAccountGeneration();
           setBusy(true);
           void accountSwitch
             .logout()
-            .then(() => router.replace("/foundation"))
+            .then(() => {
+              if (getAccountGeneration() === generation + 1)
+                rootNavigation.resetRoot(accountTripStack(true));
+            })
             .catch((caught: unknown) =>
               setError(
                 t(
@@ -262,6 +268,10 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
     generation: number,
     signal: AbortSignal,
   ) {
+    const previousAccountId = accountView?.generation === generation
+      ? accountView.accounts.find((account) => account.active)?.userId
+      : undefined;
+    const switchedAccount = previousAccountId && previousAccountId !== session.identity?.userId;
     try {
       await accountSwitch.activateSession(session, generation, signal);
     } catch (error) {
@@ -284,6 +294,7 @@ export function AccountManagementScreen({ authBoundary = false, finishInvitation
       finish: () => {
         if (finishInvitationSignIn) finishInvitationSignIn();
         else if (returnsToInvitation) router.dismissTo(returnTo);
+        else if (switchedAccount) rootNavigation.resetRoot(accountTripStack());
         else if (router.canGoBack()) router.back();
         else router.replace(returnTo);
       },
