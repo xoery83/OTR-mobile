@@ -1618,6 +1618,40 @@ classification, unique receipt, authorized independent object read and Native
 observation. Measure foreground visibility from accepted external commit
 through SQLite installation and rendered UI.
 
+## Native V4 Beta field acceptance
+
+Use the [frozen field rules](beta-contract-v1.1/GUIDE.md#fieldsp1) and
+[existing capability matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md)
+as the checklist. Record actual outcomes under the existing Capability IDs,
+the F101–F601 field rows and the applicable named field leaves. The rows
+below are test scenarios. They do not establish current tool availability.
+Use the [synthetic Nelson source materials](../../mcp/fixtures/nelson-assistant-materials.md)
+as the basis for provider confirmations, amendments, trip notes and payment
+evidence. Use authorized synthetic accounts, documents and Trips. Supply files or
+text in the conversation as evidence and exercise only existing ordinary business
+commands. MCP document upload, Import and Booking writes are outside this case.
+
+| Family | Realistic Consumer cases against the frozen fields | Current private ChatGPT evidence |
+| --- | --- | --- |
+| P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
+| P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Historical Notes-only ChatGPT edit. Current family write pass remains open. |
+| P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
+| P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
+| P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Create verified title, civil date, group visibility and whole-group participation. Non-title edit and richer creation remain open. |
+| Expense | Explicit legitimate consumption, payer, allocation, amount/currency and time. Separate quotes, deposits and accepted totals; verify eligible and excluded records and read-only balances. | A scoped DRAFT create with one exact split, title edit, and later note-only edit passed. Other field coverage remains open. |
+
+For each applicable writable leaf, record presence in the source, exact
+Preview value, original Operation and receipt, independent owning read,
+and Native value. On an independent sparse edit, record which field changed
+and which neighboring values and provenance stayed intact. Exercise omission,
+clear and unknown according to each field's rules. For derived, read-only,
+source-owned and Post-Beta fields, verify lawful projection, preservation and
+the correct rejection or unsupported result when a write is requested. A
+fixture, prepared Preview or friendly model summary does not close a real
+Consumer field. Run Shared DEV writes serially and verify the original
+operation before any recovery.
+
 ## Historical Phase4 evidence
 
 Status: NOT_TESTED in ChatGPT/Claude. No new deployment, OAuth, Provider, device or
