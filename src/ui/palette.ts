@@ -103,6 +103,7 @@ export const uiPalette = (
 
 // Background of the official Sign in with Apple dark artwork.
 export const appleSignInBackground = "#000000";
+export const appleSignInForeground = "#FFFFFF";
 
 // Google Identity dark button roles used with the Google multicolor mark.
 export const googleSignInPalette = {

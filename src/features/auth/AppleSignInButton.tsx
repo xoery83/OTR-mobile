@@ -1,14 +1,10 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- older QA binaries lack this native module */
 import { useEffect, useState, type ReactNode } from "react";
-import { Image, Pressable, View, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { loadNativeApple } from "@/data/auth/appleSignIn";
 import { useUiAppearance } from "@/ui/theme";
 import { visual } from "@/ui/visual";
-import { t } from "@/ui/locale";
-import { useUiLocale } from "@/ui/useUiLocale";
-import { appleSignInBackground } from "@/ui/palette";
-import appleEnglish from "../../../browser/auth-consent/apple-continue-en.png";
-import appleChinese from "../../../browser/auth-consent/apple-continue-zh.png";
+import { ProviderSignInPill } from "./ProviderSignInPill";
 
 export function AppleSignInButton({
   disabled,
@@ -24,7 +20,6 @@ export function AppleSignInButton({
   overlay?: ReactNode;
 }) {
   const appearance = useUiAppearance();
-  const locale = useUiLocale();
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     let active = true;
@@ -42,24 +37,7 @@ export function AppleSignInButton({
   if (pill) {
     return (
       <View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("auth.continueApple")}
-          accessibilityState={{ disabled }}
-          disabled={disabled}
-          onPress={onPress}
-          style={({ pressed }) => [
-            styles.pill, { height, borderRadius: height / 2 },
-            (pressed || disabled) && styles.muted,
-          ]}
-        >
-          <Image
-            accessible={false}
-            source={locale === "zh-Hans" ? appleChinese : appleEnglish}
-            resizeMode="contain"
-            style={{ height, aspectRatio: 320 / 52 }}
-          />
-        </Pressable>
+        <ProviderSignInPill provider="apple" height={height} disabled={disabled} onPress={onPress} />
         {overlay}
       </View>
     );
@@ -85,14 +63,4 @@ export function AppleSignInButton({
     </View>
   );
 }
-const styles = StyleSheet.create({
-  button: { width: "100%" },
-  pill: {
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    backgroundColor: appleSignInBackground,
-  },
-  muted: { opacity: 0.65 },
-});
+const styles = StyleSheet.create({ button: { width: "100%" } });

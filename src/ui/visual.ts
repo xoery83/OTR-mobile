@@ -1,5 +1,5 @@
 export const visual = {
-  authSignIn: { rowHeight: 52, actionSize: 44, contentMaxWidth: 512, providerTitleSize: 22, providerTitleScale: 1.2 },
+  authSignIn: { rowHeight: 52, actionSize: 44, contentMaxWidth: 512, providerTitleSize: 17, providerTitleScale: 1.2 },
   radius: {
     feedFocus: 13,
     association: 17,
