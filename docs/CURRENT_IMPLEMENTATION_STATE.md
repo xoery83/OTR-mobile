@@ -26,6 +26,8 @@
 
 - Signed instrumented QA1039 verified the [PR #410](https://github.com/xoery83/OTR-mobile/pull/410) cadence candidate on the physical iPad. The original private ChatGPT L1 receipt confirmed the same P1 item at revision 7, with only its title changed. Approval began within 0.98 seconds of an empty Core cache settle. The same detail showed the new title by 7.80 seconds. The next authenticated collection read took 347 ms, owning SQLite apply and accepted-certificate readback 138 ms, and the following React detail commit 321 ms. This covers one focused P1 detail. Concurrent load and other routes remain open.
 
+- Main includes the verified P1 focused cadence from [PR #410](https://github.com/xoery83/OTR-mobile/pull/410). A fresh physical-iPad ChatGPT chat independently displayed the same authorized P1 revision 7. Reopening the original save chat on iPad surfaced the matching APPLIED receipt without a write prompt. Owning reads before and after showed the same receipt and unchanged item. The platform did not expose a fresh receipt transport trace. This adds the R4 positive control and R5 user-visible prior receipt evidence. Other roles, revoke/cache and transport recovery remain open.
+
 ## Shared DEV SQLSTATE follow-up · 8 December 2026 NZDT
 
 - Main `2bea78736` includes the P0 request budget fixes, Profile conflict
