@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation, useNavigationContainerRef } from "expo-router";
 import { useContext, useEffect, useSyncExternalStore } from "react";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { useSheetMotion } from "@/components/SheetHost";
@@ -16,7 +16,10 @@ export default function TripCreateRoute() {
   const { invocation } = useLocalSearchParams<{ invocation?: string }>();
   const port = useContext(TripCreateSheetContext);
   const navigation = useNavigation();
-  const { requestClose, isExitPending } = useSheetMotion();
+  const rootNavigation = useNavigationContainerRef() as {
+    getCurrentRoute(): { key: string } | undefined;
+  };
+  const { requestClose, requestCloseWithAction, isExitPending } = useSheetMotion();
   const owner = readHostedTripCreate(invocation);
   useEffect(() => () => {
     queueMicrotask(() => releaseHostedTripCreate(invocation));
@@ -28,6 +31,12 @@ export default function TripCreateRoute() {
       tripId={null}
       hostedCreate={{
         registerClose: port.registerClose,
+        setImmersive: port.setImmersive,
+        onSignIn: () => requestCloseWithAction(() => {
+          if (owner.generation !== getAccountGeneration() ||
+              rootNavigation.getCurrentRoute()?.key !== owner.originRouteKey) return;
+          router.setParams({ tripSignIn: `CREATE:${owner.generation}` });
+        }),
         isCurrent: () => navigation.isFocused() && !isExitPending() && readHostedTripCreate(invocation) === owner,
       }}
       onOpen={id => {

@@ -31,6 +31,7 @@ export function releaseHostedTripCreate(id: string | undefined) {
 }
 
 export const TripCreateSheetContext = createContext<{
+  setImmersive(immersive: boolean): void;
   registerClose(guard: () => boolean | Promise<boolean>): () => void;
   recordCreatedTrip(tripId: string, owner: CreateInvocation): void;
 } | undefined>(undefined);

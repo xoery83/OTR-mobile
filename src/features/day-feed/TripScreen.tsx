@@ -115,6 +115,7 @@ import { wholeTripCalendarDates } from "./tripListPresentation";
 import { tripCoreDayNumber } from "./tripCoreDayNumber";
 import { createCoreExperienceRenderer } from "./coreExperienceRenderer";
 import { acceptedHomeHeader, useTripView } from "./TripViewContext";
+import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
 import { LocalTripWorkspace } from "./LocalTripWorkspace";
 import type { TodayEntry } from "./MyTripsList";
 import {
@@ -162,11 +163,13 @@ export function TripScreen({
   sectionDay = false,
   contentFrameManaged = false,
   hasBottomShell = false,
+  onMyTripsSignIn,
 }: {
   today?: boolean;
   sectionDay?: boolean;
   contentFrameManaged?: boolean;
   hasBottomShell?: boolean;
+  onMyTripsSignIn?(intent: MyTripsSignInIntent): void;
 }) {
   const params = useLocalSearchParams();
   const generation = useSyncExternalStore(
@@ -185,6 +188,7 @@ export function TripScreen({
       sectionDay={sectionDay}
       contentFrameManaged={contentFrameManaged}
       hasBottomShell={hasBottomShell}
+      onMyTripsSignIn={onMyTripsSignIn}
     />
   );
 }
@@ -193,11 +197,13 @@ function TripContent({
   sectionDay = false,
   contentFrameManaged = false,
   hasBottomShell = false,
+  onMyTripsSignIn,
 }: {
   today?: boolean;
   sectionDay?: boolean;
   contentFrameManaged?: boolean;
   hasBottomShell?: boolean;
+  onMyTripsSignIn?(intent: MyTripsSignInIntent): void;
 }) {
   const pathname = usePathname();
   useUiLocale();
@@ -1844,6 +1850,7 @@ function TripContent({
           mode={params.view === "create" ? "CREATE" : "LIST"}
           onOpen={open}
           onCreate={createTrip}
+          onMyTripsSignIn={onMyTripsSignIn}
           onOpenToday={openToday}
           onKnownTrip={knownTrip}
           onManualItemSaved={manualItemSaved}

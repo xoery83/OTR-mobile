@@ -22,7 +22,7 @@ import { createCaptureStaging } from "@/features/capture/captureStaging";
 import { pickCaptureMaterial } from "@/native/capturePicker";
 import { CaptureContent } from "@/features/capture/CaptureContent";
 import { releaseImportManualFallback, stageImportManualFallback } from "@/features/capture/hostedImportManual";
-import { UiButton } from "@/ui/controls";
+import { TripSignInPrompt } from "@/features/auth/TripSignInPrompt";
 import { t } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles } from "@/ui/theme";
@@ -54,15 +54,17 @@ subscribeAccountGeneration(() => {
     retained.current = null;
   }
 });
-export default function CaptureRoute({ overlay = false, hosted = false, hostedChild = false, onHostedClose, canUseHostedSource }: {
+export default function CaptureRoute({ overlay = false, hosted = false, hostedChild = false, onHostedClose, canUseHostedSource, onReturningTripSignIn }: {
   overlay?: boolean; hosted?: boolean; hostedChild?: boolean; onHostedClose?: () => void;
   canUseHostedSource?: () => boolean;
+  onReturningTripSignIn?: (generation: number, routeKey: string) => void;
 } = {}) {
-  const { jobId, origin, originGeneration, tripId } = useLocalSearchParams<{
+  const { jobId, origin, originGeneration, tripId, importOriginRouteKey } = useLocalSearchParams<{
     tripId?: string;
     jobId?: string;
     origin?: string;
     originGeneration?: string;
+    importOriginRouteKey?: string;
   }>();
   const navigation = useNavigation<Omit<NavigationProp<{
     capture: { tripId?: string; jobId?: string; origin?: string; originGeneration?: string };
@@ -78,7 +80,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
   );
   const retained = overlay ? overlayRetained : tabRetained;
   const [admission, setAdmission] = useState<Admission | null>(null);
-  const [preparation, setPreparation] = useState<{ generation: number; stage: "draft" | "done" } | null>(null);
+  const [preparation, setPreparation] = useState<{ generation: number; stage: "draft" | "done"; returning?: boolean } | null>(null);
   const [draftWarning, setDraftWarning] = useState(false);
   const openingHostedReview = useRef(false);
   const activityPositionsRef = useRef<Record<string, number>>({});
@@ -197,7 +199,7 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
               guest,
             });
           } else if (hosted) setAdmission(null);
-          setPreparation({ generation, stage: "done" });
+          setPreparation({ generation, stage: "done", returning: principal?.kind === "SIGNED_OUT" });
         })
         .catch(() => {
           if (!active) return;
@@ -379,24 +381,25 @@ export default function CaptureRoute({ overlay = false, hosted = false, hostedCh
             else router.navigate("/");
           }}
         />
+      ) : stage === "done" ? (
+        <TripSignInPrompt
+          message={t(tripId ? "actionIsland.tripCaptureUnavailable"
+            : preparation?.returning ? "tripCreate.returningImport" : "capture.signIn")}
+          onSignIn={() => {
+            if (!navigation.isFocused() || generation !== getAccountGeneration() ||
+                canUseHostedSource?.() === false) return;
+            if (origin === "TRIPS" && originGeneration !== String(generation)) return;
+            if (preparation?.returning && onReturningTripSignIn && !tripId && origin === "TRIPS" && importOriginRouteKey) {
+              onReturningTripSignIn(generation, importOriginRouteKey);
+              return;
+            }
+            router.push("/foundation");
+          }}
+        />
       ) : (
-        <>
-          <Text style={styles.message}>
-            {t(
-              stage === "done"
-                ? tripId
-                  ? "actionIsland.tripCaptureUnavailable"
-                  : "capture.signIn"
-                : stage === "draft" ? "capture.preparingDraft" : "capture.checking",
-            )}
-          </Text>
-          {stage === "done" ? (
-            <UiButton
-              label={t("navigation.signIn")}
-              onPress={() => router.push("/foundation")}
-            />
-          ) : null}
-        </>
+        <Text style={styles.message}>
+          {t(stage === "draft" ? "capture.preparingDraft" : "capture.checking")}
+        </Text>
       );
   if (hosted) {
     return admitted ? <View style={styles.hosted}>{body}</View> : (

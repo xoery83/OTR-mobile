@@ -377,8 +377,10 @@ it.each(["ACCOUNT", "GUEST"] as const)("rejects stale %s welcome actions after t
   state.buttons = [];
   state.push.mockClear();
   const onCreate = vi.fn();
+  const onSignIn = vi.fn();
   renderToStaticMarkup(createElement(MyTripsList, {
     emptyAccountKind,
+    onSignIn,
     trips: [],
     remoteTrips: [],
     today: "2026-12-11",
@@ -392,4 +394,5 @@ it.each(["ACCOUNT", "GUEST"] as const)("rejects stale %s welcome actions after t
   state.buttons.forEach(({ onPress }) => onPress());
   expect(state.push).not.toHaveBeenCalled();
   expect(onCreate).not.toHaveBeenCalled();
+  expect(onSignIn).not.toHaveBeenCalled();
 });

@@ -250,7 +250,7 @@ export default function OpenTripInvitationRoute() {
               </>
             ) : <UiText>{t("people.claimResolution.unavailable")}</UiText>
           )}
-          {inviteSignIn ? <AccountManagementScreen finishInvitationSignIn={finishInvitationSignIn} /> : null}
+          {inviteSignIn ? <AccountManagementScreen finishEmbeddedSignIn={finishInvitationSignIn} /> : null}
         </View>
       </SheetRoutePanel>
     </>

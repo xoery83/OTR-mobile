@@ -1,3 +1,5 @@
+import { TripSignInPrompt } from "@/features/auth/TripSignInPrompt";
+import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
 import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
@@ -155,9 +157,12 @@ type Props = {
   hostedCreate?: {
     registerClose(guard: () => boolean | Promise<boolean>): () => void;
     isCurrent(): boolean;
+    onSignIn(): void;
+    setImmersive?(immersive: boolean): void;
   };
   onOpen(id: string): void;
   onCreate(): void;
+  onMyTripsSignIn?(intent: MyTripsSignInIntent): void;
   onOpenToday(id: string, context: TodayEntry): void;
   onKnownTrip(kind: "LOCAL" | "CACHED" | "NONE"): void;
   onBackToTrips(): void;
@@ -190,6 +195,7 @@ function LocalTripContent({
   hostedCreate,
   onOpen,
   onCreate,
+  onMyTripsSignIn,
   onOpenToday,
   onKnownTrip,
   onBackToTrips,
@@ -215,24 +221,21 @@ function LocalTripContent({
     [remoteSelected, setRemoteSelected] = useState<TripListSummary | null>(null),
     [eligibleToday, setEligibleToday] = useState<Record<string, TodayEntry>>({});
   const [guest, setGuest] = useState<boolean | null>(null);
-  const [signedOutGeneration, setSignedOutGeneration] = useState<number | null>(null);
+  const [visitorKind, setVisitorKind] = useState<"GUEST" | "SIGNED_OUT" | null>(null);
   const [createAccess, setCreateAccess] = useState<"ALLOWED" | "SIGN_IN" | "UNAVAILABLE" | null>(null);
-  const openedCreateSignIn = useRef(false);
-  const openCreateSignIn = useCallback(() => {
-    if (!navigation.isFocused() || generation !== getAccountGeneration() ||
-        (hostedCreate && !hostedCreate.isCurrent()))
+  const setHostedCreateImmersive = hostedCreate?.setImmersive;
+  useLayoutEffect(() => {
+    setHostedCreateImmersive?.(createAccess === "ALLOWED" || createAccess === "UNAVAILABLE");
+  }, [createAccess, setHostedCreateImmersive]);
+  const openCreateSignIn = () => {
+    if (!navigation.isFocused() || generation !== getAccountGeneration()) return;
+    if (hostedCreate) {
+      if (hostedCreate.isCurrent()) hostedCreate.onSignIn();
       return;
-    if (hostedCreate) router.replace("/foundation");
-    else {
-      onBackToTrips();
-      router.push("/foundation");
     }
-    return true;
-  }, [generation, hostedCreate, navigation, onBackToTrips]);
-  useFocusEffect(useCallback(() => {
-    if (mode === "CREATE" && createAccess === "SIGN_IN" && !openedCreateSignIn.current)
-      openedCreateSignIn.current = openCreateSignIn() === true;
-  }, [createAccess, mode, openCreateSignIn]));
+    onBackToTrips();
+    onMyTripsSignIn?.("CREATE");
+  };
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
@@ -601,7 +604,9 @@ function LocalTripContent({
           ? `ACCOUNT:${principal.accountId}`
           : null;
       setGuest(isGuest);
-      setSignedOutGeneration(!session?.identity && !isGuest ? captured : null);
+      setVisitorKind(!session?.identity
+        ? principal?.kind === "SIGNED_OUT" ? "SIGNED_OUT" : "GUEST"
+        : null);
       if (mode === "CREATE")
         setCreateAccess(principal?.kind === "SIGNED_OUT"
           ? "SIGN_IN"
@@ -1913,10 +1918,7 @@ function LocalTripContent({
       ) : null}
     </>
   ) : createAccess === "SIGN_IN" ? (
-    <>
-      <Text style={styles.status}>{t("tripCreate.signIn")}</Text>
-      <UiButton label={t("navigation.signIn")} onPress={openCreateSignIn} />
-    </>
+    <TripSignInPrompt message={t("tripCreate.returningCreate")} onSignIn={openCreateSignIn} />
   ) : mode === "CREATE" ? (
     <Text style={styles.status}>
       {t(createAccess === "UNAVAILABLE" || status === "UNAVAILABLE"
@@ -1932,11 +1934,13 @@ function LocalTripContent({
         action={createAccess === "ALLOWED"
           ? { label: t("createTripV2.create"), disabled: createDisabled, onPress: () => void save() }
           : undefined}
-        preferNativeScroll
+        preferNativeScroll={createAccess !== "SIGN_IN"}
       >
-        <TripCreatePickerFields generation={generation}>
-          <View style={styles.form}>{createFields}</View>
-        </TripCreatePickerFields>
+        {createAccess === "SIGN_IN" ? createFields : (
+          <TripCreatePickerFields generation={generation}>
+            <View style={styles.form}>{createFields}</View>
+          </TripCreatePickerFields>
+        )}
       </SheetRoutePanel>
     );
   }
@@ -2339,9 +2343,8 @@ function LocalTripContent({
           {status !== "ADOPTION_PENDING" && showTripList ? (
             <MyTripsList
               emptyAccountKind={
-                guest || signedOutGeneration === generation
-                  ? "GUEST"
-                  : accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined
+                visitorKind ??
+                  (accountRestore?.scope.generation === generation ? "ACCOUNT" : undefined)
               }
               trips={trips}
               remoteTrips={remoteTrips}
@@ -2350,6 +2353,8 @@ function LocalTripContent({
               onOpen={onOpen}
               onOpenToday={(id) => void openToday(id)}
               onCreate={onCreate}
+              onSignIn={onMyTripsSignIn}
+              importOriginRouteKey={route.key}
             />
           ) : status === "LOADING" || accountListPresentation === "RESTORING" ? (
             <MyTripsListSkeleton />
@@ -2391,7 +2396,7 @@ function LocalTripContent({
                 >
                   <ScrollView
                     style={styles.modal}
-                    contentContainerStyle={styles.form}
+                    contentContainerStyle={createAccess === "SIGN_IN" ? undefined : styles.form}
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="interactive"
                   >

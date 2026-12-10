@@ -1,5 +1,5 @@
 import { router, useNavigationContainerRef } from "expo-router";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { SheetRouteLayout } from "@/components/SheetRouteLayout";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { TripCreateSheetContext } from "@/features/day-feed/hostedTripCreate";
@@ -9,10 +9,12 @@ export default function TripCreateLayout() {
   const navigation = useNavigationContainerRef() as {
     getCurrentRoute(): { key: string } | undefined;
   };
+  const [immersive, setImmersive] = useState(false);
   const { switchTrip } = useTripView();
   const closeGuard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   const created = useRef<{ tripId: string; originRouteKey: string; generation: number } | undefined>(undefined);
   const port = useMemo(() => ({
+    setImmersive,
     registerClose(guard: () => boolean | Promise<boolean>) {
       closeGuard.current = guard;
       return () => {
@@ -35,7 +37,7 @@ export default function TripCreateLayout() {
   }, [navigation, switchTrip]);
   return (
     <TripCreateSheetContext.Provider value={port}>
-      <SheetRouteLayout immersive guardNativeBack confirmClose={confirmClose} onDismiss={onDismiss} />
+      <SheetRouteLayout immersive={immersive} guardNativeBack confirmClose={confirmClose} onDismiss={onDismiss} />
     </TripCreateSheetContext.Provider>
   );
 }

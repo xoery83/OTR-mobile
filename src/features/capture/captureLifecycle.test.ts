@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { CaptureContent } from "./CaptureContent";
+import { TripSignInPrompt } from "@/features/auth/TripSignInPrompt";
 import CaptureRoute from "../../../app/(tabs)/capture";
 import {
   advanceAccountGeneration,
@@ -36,6 +37,10 @@ const ui = vi.hoisted(() => ({
   canGoBack: vi.fn(),
   setParams: vi.fn(),
   focused: true,
+  signedOut: false,
+  origin: undefined as string | undefined,
+  originGeneration: undefined as string | undefined,
+  importOriginRouteKey: undefined as string | undefined,
   jobId: undefined as string | undefined,
   tripId: undefined as string | undefined,
   priorRead: vi.fn(),
@@ -130,7 +135,10 @@ const navigation = {
 vi.mock("expo-router", () => ({
   useNavigation: () => navigation,
   useIsFocused: () => ui.focused,
-  useLocalSearchParams: () => ({ jobId: ui.jobId, tripId: ui.tripId }),
+  useLocalSearchParams: () => ({
+    jobId: ui.jobId, tripId: ui.tripId, origin: ui.origin, originGeneration: ui.originGeneration,
+    importOriginRouteKey: ui.importOriginRouteKey,
+  }),
   router: {
     navigate: ui.navigate,
     push: vi.fn(),
@@ -165,6 +173,7 @@ vi.mock("@/data/auth/authRepository", () => ({
   readLocalSession: ui.session,
   readCommittedLocalPrincipal: () => withAccountApplyGate(async () => {
     const session = await ui.session();
+    if (ui.signedOut) return { kind: "SIGNED_OUT" };
     return session?.identity?.userId ? { kind: "ACCOUNT", accountId: session.identity.userId } : null;
   }),
 }));
@@ -221,6 +230,10 @@ beforeEach(() => {
   advanceAccountGeneration();
   ui.focused = true;
   ui.jobId = undefined;
+  ui.signedOut = false;
+  ui.origin = undefined;
+  ui.originGeneration = undefined;
+  ui.importOriginRouteKey = undefined;
   ui.tripId = undefined;
   ui.priorRead.mockResolvedValue(null);
   ui.targetsRead.mockReset();
@@ -287,7 +300,7 @@ it("switches from checking the account to opening the draft while a local Trip r
   ui.session.mockResolvedValue({ identity: { userId: "A" } });
   let resolve!: (value: { id: string; name: string }) => void;
   ui.priorRead.mockImplementation(() => new Promise((done) => { resolve = done; }));
-  const message = () => renderRoute().props.children[0].props.children;
+  const message = () => renderRoute().props.children;
 
   expect(message()).toBe("Checking the account on this device…");
   await vi.waitFor(() => expect(ui.priorRead).toHaveBeenCalledOnce());
@@ -1109,4 +1122,26 @@ it("popping the root overlay does not dispatch SET_PARAMS to a removed route", a
   ui.setParams.mockClear();
   ui.focusCleanup?.();
   expect(ui.setParams).not.toHaveBeenCalled();
+});
+
+it("uses the shared returning sign-in prompt from an authorized My Trips import origin", async () => {
+  ui.signedOut = true;
+  ui.origin = "TRIPS";
+  ui.originGeneration = String(getAccountGeneration());
+  ui.importOriginRouteKey = "my-trips";
+  const resumeSignIn = vi.fn();
+  const render = () => {
+    ui.cursor = 0;
+    return CaptureRoute({ overlay: true, hosted: true, onReturningTripSignIn: resumeSignIn }).props.children;
+  };
+  render();
+  await vi.waitFor(() => expect(render().type).toBe(TripSignInPrompt));
+  const prompt = render();
+  expect(prompt.props.message).toBe("You’ve signed in to Trip.XO on this device before. Sign in again to continue importing your plans.");
+  prompt.props.onSignIn();
+  expect(resumeSignIn).toHaveBeenCalledExactlyOnceWith(getAccountGeneration(), "my-trips");
+
+  advanceAccountGeneration();
+  prompt.props.onSignIn();
+  expect(resumeSignIn).toHaveBeenCalledOnce();
 });

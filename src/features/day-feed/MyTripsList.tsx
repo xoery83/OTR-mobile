@@ -1,5 +1,6 @@
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
+import type { MyTripsSignInIntent } from "@/features/auth/hostedSignIn";
 import { getAccountGeneration } from "@/data/auth/accountGeneration";
 import { AppIcon } from "@/components/AppIcon";
 import { StartTripChoices } from "@/components/StartTripSheet";
@@ -22,7 +23,7 @@ import { tripDestinationDisplay } from "./tripDestinationDisplay";
 export type TodayEntry = Readonly<{ date: string; zone: string }>;
 type Props = {
   pastOnly?: boolean;
-  emptyAccountKind?: "ACCOUNT" | "GUEST";
+  emptyAccountKind?: "ACCOUNT" | "GUEST" | "SIGNED_OUT";
   trips: readonly Trip[];
   remoteTrips: readonly TripListSummary[];
   today: string;
@@ -30,6 +31,8 @@ type Props = {
   onOpen(id: string): void;
   onOpenToday(id: string): void;
   onCreate(): void;
+  importOriginRouteKey?: string;
+  onSignIn?(intent: MyTripsSignInIntent): void;
 };
 
 const displayDate = (value: string) =>
@@ -83,6 +86,8 @@ export function MyTripsList({
   onOpen,
   onOpenToday,
   onCreate,
+  onSignIn,
+  importOriginRouteKey,
 }: Props) {
   useUiLocale();
   const styles = useThemedStyles(createStyles);
@@ -96,9 +101,6 @@ export function MyTripsList({
   );
   if (!pastOnly && !trips.length && !remoteTrips.length) {
     const generation = getAccountGeneration();
-    const open = (route: "/settings-ai-connections" | "/foundation") => {
-      if (generation === getAccountGeneration()) router.push(route);
-    };
     return (
       <View style={styles.empty}>
         <MyTripsHero />
@@ -112,15 +114,25 @@ export function MyTripsList({
           inline
           onImport={() => {
             if (generation !== getAccountGeneration()) return;
+            if (emptyAccountKind === "SIGNED_OUT" && onSignIn) return onSignIn("IMPORT");
             router.push({
               pathname: "/import-plans",
-              params: { origin: "TRIPS", originGeneration: String(generation) },
+              params: {
+                origin: "TRIPS", originGeneration: String(generation),
+                ...(importOriginRouteKey ? { importOriginRouteKey } : {}),
+              },
             });
           }}
-          onCreate={() => { if (generation === getAccountGeneration()) onCreate(); }}
-          onPlanWithAi={emptyAccountKind === "ACCOUNT" ? () => open("/settings-ai-connections") : undefined}
+          onCreate={() => {
+            if (generation !== getAccountGeneration()) return;
+            if (emptyAccountKind === "SIGNED_OUT" && onSignIn) return onSignIn("CREATE");
+            onCreate();
+          }}
+          onPlanWithAi={emptyAccountKind === "ACCOUNT" ? () => {
+            if (generation === getAccountGeneration()) router.push("/settings-ai-connections");
+          } : undefined}
         />
-        {emptyAccountKind === "GUEST" ? (
+        {(emptyAccountKind === "GUEST" || emptyAccountKind === "SIGNED_OUT") && onSignIn ? (
           <View style={styles.guestCard}>
             <View style={styles.guestIntro}>
               <AppIcon name="sparkles" color={colors.accent} size={25} />
@@ -129,7 +141,10 @@ export function MyTripsList({
                 <Text style={styles.meta}>{t("myTrips.guestHint")}</Text>
               </View>
             </View>
-            <UiButton label={t("myTrips.guestSignIn")} onPress={() => open("/foundation")} />
+            <UiButton
+              label={t("myTrips.guestSignIn")}
+              onPress={() => { if (generation === getAccountGeneration()) onSignIn("SIGN_IN"); }}
+            />
           </View>
         ) : null}
       </View>

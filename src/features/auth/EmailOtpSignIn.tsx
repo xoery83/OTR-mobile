@@ -26,11 +26,14 @@ import { SheetRoutePanel } from "@/components/SheetRoutePanel";
 
 const { rowHeight: loginRowHeight, actionSize: sendTargetSize } = visual.authSignIn;
 
+import type { ReturningTripAction } from "./hostedSignIn";
+
 export function EmailOtpSignIn({
   onAuthenticated,
   onBusyChange,
   onCancel,
   hosted = false,
+  returningTripAction,
   historyContext = "ordinary",
   isExitPending,
   exitPending = false,
@@ -40,6 +43,7 @@ export function EmailOtpSignIn({
   onBusyChange(busy: boolean): void;
   onCancel(): void;
   hosted?: boolean;
+  returningTripAction?: ReturningTripAction;
   historyContext?: SignInHistoryContext;
   isExitPending?(): boolean;
   exitPending?: boolean;
@@ -292,6 +296,10 @@ export function EmailOtpSignIn({
     />
   ) : null;
 
+  const returningHint = returningTripAction ? (
+    <UiText style={styles.body}>{t(returningTripAction === "IMPORT" ? "tripCreate.returningImport" : "tripCreate.returningCreate")}</UiText>
+  ) : null;
+
   if (hosted) {
     const showSubmit = !completed && (emailFocused || !!email.length);
     const unavailable = busy || completed || closingOtp;
@@ -314,6 +322,7 @@ export function EmailOtpSignIn({
       >
         <View style={styles.content}>
           <View style={styles.form}>
+            {returningHint}
             {!challenge ? errorMessage : null}
             <View>
               <GoogleSignInPill minHeight={loginRowHeight} disabled={unavailable} onPress={() => void submit(true, "google")} />
@@ -370,6 +379,7 @@ export function EmailOtpSignIn({
 
   return (
     <UiSection title={t("auth.emailTitle")}>
+      {returningHint}
       {errorMessage}
       <AppleSignInButton disabled={busy} overlay={badge("apple")} onPress={() => void submit(true, "apple")} />
       <View>
@@ -410,8 +420,8 @@ export function EmailOtpSignIn({
 
 const createStyles = (colors: UiColors) =>
   StyleSheet.create({
-    content: { padding: visual.space.page },
-    form: { alignSelf: "center", width: "100%", maxWidth: 480, gap: visual.space.card },
+    content: { alignSelf: "center", width: "100%", maxWidth: visual.authSignIn.contentMaxWidth, padding: visual.space.page },
+    form: { gap: visual.space.card },
     emailField: {
       alignItems: "center", flexDirection: "row", borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.disabled, borderRadius: visual.radius.pill, minHeight: loginRowHeight,

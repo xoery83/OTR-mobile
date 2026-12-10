@@ -165,7 +165,7 @@ export default function PendingClaimRoute() {
             </UiText>
           </View>
         )}
-        {inviteSignIn ? <AccountManagementScreen finishInvitationSignIn={finishInvitationSignIn} /> : null}
+        {inviteSignIn ? <AccountManagementScreen finishEmbeddedSignIn={finishInvitationSignIn} /> : null}
         </View>
       </SheetRoutePanel>
     </>
