@@ -43,7 +43,7 @@ export function McpOAuthConsent({
     [code, setCode] = useState("");
   const [sent, setSent] = useState(false),
     [busy, setBusy] = useState(false);
-  const [view, setView] = useState<McpConsentView>();
+  const [loadedView, setView] = useState<McpConsentView>();
   const [linkState, setLinkState] = useState<
     Partial<Record<McpBrowserProvider, "attempted" | "linked">>
   >({});
@@ -121,11 +121,13 @@ export function McpOAuthConsent({
       if (active.current) setLinkState((state) => ({ ...state, [provider]: "linked" }));
     });
   }
+  const closedManagedRequest = error === "CLOSED" && repository?.supportsDecisionRecovery === true;
+  const view = closedManagedRequest ? undefined : loadedView;
   const recoveringDecision = error === "DECISION_UNKNOWN" && repository?.supportsDecisionRecovery;
   const decisionBlocked = busy || error === "DECISION_UNKNOWN" ||
     error === "REQUEST_CHANGED" || error === "CLOSED" || error === "ACCOUNT_MISMATCH";
-  const platform = (view?.kind === "CONSENT" ? view.platform : undefined) ??
-    (view?.kind === "REDIRECT" ? mcpConsentPlatform(view.url) : undefined) ??
+  const platform = (loadedView?.kind === "CONSENT" ? loadedView.platform : undefined) ??
+    (loadedView?.kind === "REDIRECT" ? mcpConsentPlatform(loadedView.url) : undefined) ??
     repository?.platform;
   const client = platform ?? (view?.kind === "CONSENT" && view.clientName &&
     !/^(?:OTR|DEV|QA)(?:\s|$)|^[0-9a-f-]{36}$/i.test(view.clientName)
@@ -147,9 +149,11 @@ export function McpOAuthConsent({
         await repository!.close();
         if (active.current) navigate(target === "ChatGPT" ? "https://chatgpt.com/" : "https://claude.ai/");
       } catch {
-        throw new McpConsentError(recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED");
+        throw new McpConsentError(
+          closedManagedRequest ? "CLOSED" : recoveringDecision ? "DECISION_UNKNOWN" : "CALLBACK_FAILED",
+        );
       }
-    }, recoveringDecision);
+    }, recoveringDecision || closedManagedRequest);
   }
 
   function switchAccount() {
@@ -205,7 +209,7 @@ export function McpOAuthConsent({
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         </View>
         <UiSection>
-          {!view && repository ? (
+          {!view && repository && !closedManagedRequest ? (
             <View style={styles.loginControls}>
               <Text style={styles.body}>{t("oauthConsent.explanation")}</Text>
               {providers.map((provider) => {
@@ -459,6 +463,13 @@ export function McpOAuthConsent({
                 ? t("oauthConsent.issuerDecisionUnknown")
                 : t(`oauthConsent.${error}`)}
             </Text>
+          ) : null}
+          {closedManagedRequest && platform ? (
+            <UiButton
+              label={t("oauthConsent.returnPlatform", { platform })}
+              disabled={busy}
+              onPress={() => returnToPlatform(platform)}
+            />
           ) : null}
         </UiSection>
       </View>

@@ -105,6 +105,42 @@ it("shows invalid/expired OTP as a localized alert and never proceeds", async ()
   expect(q.repo.decide).not.toHaveBeenCalled();
   expect(q.navigate).not.toHaveBeenCalled();
 });
+it.each([
+  ["ChatGPT", "https://chatgpt.com/"],
+  ["Claude", "https://claude.ai/"],
+  [undefined, undefined],
+] as const)("offers only a verified platform return after an expired managed request (%s)", async (platform, target) => {
+  const q = fixture();
+  q.repo.platform = platform;
+  q.fill("oauthConsent.email", "qa@example.invalid");
+  q.press("oauthConsent.send");
+  await vi.waitFor(() =>
+    expect(q.render().some((node) => node.props.accessibilityLabel === "oauthConsent.code")).toBe(true),
+  );
+  q.repo.verifyCode.mockRejectedValueOnce(new McpConsentError("CLOSED"));
+  q.fill("oauthConsent.code", "12345678");
+  q.press("oauthConsent.verify");
+  await vi.waitFor(() =>
+    expect(q.render().find((node) => node.props.accessibilityRole === "alert")?.props.children)
+      .toBe("oauthConsent.CLOSED"),
+  );
+  const rendered = q.render();
+  expect(rendered.some((node) => node.props.accessibilityLabel === "oauthConsent.email")).toBe(false);
+  expect(rendered.some((node) => node.props.label === "oauthConsent.allow")).toBe(false);
+  expect(rendered.some((node) => node.props.label === "oauthConsent.returnPlatform")).toBe(!!target);
+  expect(q.repo.decide).not.toHaveBeenCalled();
+  if (target) {
+    let finishClose!: () => void;
+    q.repo.close.mockImplementationOnce(() => new Promise<void>((resolve) => { finishClose = resolve; }));
+    q.press("oauthConsent.returnPlatform");
+    expect(q.navigate).not.toHaveBeenCalled();
+    finishClose();
+    await vi.waitFor(() => expect(q.navigate).toHaveBeenCalledWith(target));
+  } else {
+    expect(q.navigate).not.toHaveBeenCalled();
+  }
+});
+
 it("requires an explicit decision then normal session cleanup before redirect", async () => {
   const q = fixture(),
     events: string[] = [];
