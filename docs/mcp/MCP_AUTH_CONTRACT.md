@@ -61,6 +61,19 @@ read does not name the current provider session, and one fresh approval
 alone does not establish which eligible session the provider retains.
 Keep Unknown until Auth can bind current issuer evidence to that session.
 
+On 10 December 2026 NZDT, the second synthetic Trip.XO Account on the
+existing private ChatGPT installation completed both approval stages and
+successfully read the C04 itinerary. A separate normal Email OTP sign-in
+to that exact Account called the live Sydney Reader with a first-party
+bearer. The Reader returned HTTP 200 for the same Account with ChatGPT
+CONNECTED and Claude UNAVAILABLE. The verifier received HTTP response
+headers after 374 ms. Local logout of
+the first-party verifier session returned 204. The original iPad
+Account still displayed ChatGPT Unknown. The positive result verifies the
+owning service for the second Account; rendering that Account's status
+in Native and provider revocation remain open.
+[Live iPad itinerary and Reader scope](MCP_CONSUMER_TASK_E2E.md#sydney-live-item-discovery-alignment-and-ordinary-ipad-read).
+
 A backend Consent adapter test with synthetic session evidence verifies
 that a valid bearer in the same session can use the original unexpired
 business Consent after the original bearer expires. The first-party Reader does not see that new
