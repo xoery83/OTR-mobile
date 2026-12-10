@@ -35,6 +35,13 @@ on:
       - "backend/src/tripCoreV2SourcePgAuthority*.ts"
       - "src/domain/trip/tripCoreV2.ts"
       - "mcp/package*.json"
+      - "mcp/read.ts"
+      - "mcp/read.test.ts"
+      - "mcp/server.ts"
+      - "src/domain/trip/tripCoreV2Mutation.ts"
+      - "src/domain/trip/tripCoreV2Views.ts"
+      - "backend/src/tripCoreV2Collection.ts"
+      - "backend/src/tripCoreV2Http.ts"
       - "package.json"
       - "package-lock.json"
       - "scripts/ui/**"
@@ -153,6 +160,15 @@ jobs:
           npm install --prefix "$status_fixture_deps" --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.6.1
           node supabase/dev-forward/mcp-connection-status/isolated-check.mjs \
             "$status_fixture_deps/node_modules/@electric-sql/pglite/dist/index.js"
+      - name: MCP owning read access qualification
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- \
+            mcp/read.ts mcp/read.test.ts mcp/server.ts mcp/package.json mcp/package-lock.json \
+            src/domain/trip/tripCoreV2.ts src/domain/trip/tripCoreV2Mutation.ts src/domain/trip/tripCoreV2Views.ts \
+            backend/src/app.ts backend/src/tripCoreV2Collection.ts backend/src/tripCoreV2Http.ts; then
+            exit 0
+          fi
+          npm exec vitest -- run --config mcp/vitest.config.mts --configLoader runner mcp/read.test.ts
       - name: Joined roster name qualification
         run: |
           if git diff --quiet HEAD^1 HEAD -- \

@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
   vi.restoreAllMocks();
 });
-function fixture() {
+function fixture(memberPersonId?: string) {
   const actor: CoreActor = {
     accountId: a,
     tripId: trip,
@@ -54,7 +54,7 @@ function fixture() {
   const service = {
     ...Object.fromEntries(
       Object.keys(itinerary_transport_servicesSchema.shape)
-        .filter((k) => !["trip_id", "event_id"].includes(k))
+        .filter((k) => !["trip_id", "event_id", "identity_state"].includes(k))
         .map((k) => [k, null]),
     ),
     service_key: "train",
@@ -117,7 +117,16 @@ function fixture() {
   }
   graph.itinerary_events[0].visibility = "PRIVATE";
   const state = { epoch: randomUUID(), revision: 1, accessRevision: 1, generatedAt: now };
-  const asActor = (account: string) => ({ ...actor, accountId: account });
+  const asActor = (account: string) =>
+    account === b && memberPersonId
+      ? {
+          ...actor,
+          accountId: account,
+          personId: memberPersonId,
+          personIds: [memberPersonId],
+          canManageShared: false,
+        }
+      : { ...actor, accountId: account };
   const gateway = {
     validateAccessToken: vi.fn(async (token: string) =>
       token === "a"
@@ -413,6 +422,45 @@ it("enforces real Backend Trip + Item ACL, cross-Trip IDs and client-independent
       status: 200,
     }),
   );
+});
+it("filters PRIVATE and Selected Items for a same-Trip member in direct and collection reads", async () => {
+  const member = randomUUID();
+  const f = fixture(member);
+  const [privateItem, groupItem, selectedItem, unselectedItem] = f.ids;
+  for (const id of [selectedItem, unselectedItem]) {
+    f.graph.itinerary_events.find((row) => row.id === id)!.visibility = "SELECTED_PERSONS";
+  }
+  f.graph.trip_item_visibility_people.push(
+    { trip_id: trip, item_id: selectedItem, person_id: member },
+    { trip_id: trip, item_id: unselectedItem, person_id: randomUUID() },
+  );
+  const owner = await protocol(f, "a", "owner-client");
+  const memberClient = await protocol(f, "b", "member-client");
+  const list = async (client: Client) => {
+    const result = await client.callTool({ name: "list_trip_items", arguments: { trip_id: trip } });
+    expect(result).not.toHaveProperty("isError", true);
+    return (structured(result).items as { itemId: string }[]).map((item) => item.itemId);
+  };
+  const get = (client: Client, itemId: string) => client.callTool({
+    name: "get_trip_item",
+    arguments: { trip_id: trip, item_id: itemId },
+  });
+
+  expect((await list(owner.client)).sort()).toEqual([...f.ids].sort());
+  expect((await list(memberClient.client)).sort()).toEqual(
+    [groupItem, selectedItem, ...f.ids.slice(4)].sort(),
+  );
+  for (const itemId of [groupItem, selectedItem]) {
+    expect(structured(await get(memberClient.client, itemId))).toMatchObject({ item: { itemId } });
+  }
+  for (const itemId of [privateItem, unselectedItem]) {
+    expect(structured(await get(owner.client, itemId))).toMatchObject({ item: { itemId } });
+    const denied = await get(memberClient.client, itemId);
+    expect(denied).toHaveProperty("isError", true);
+    expect(JSON.stringify(denied)).toContain("NOT_VISIBLE");
+    expect(JSON.stringify(denied)).not.toContain(itemId);
+  }
+  expect(f.commands.mutate).not.toHaveBeenCalled();
 });
 it.each(["BACKEND_401", "EXPIRED_AFTER_BACKEND"] as const)(
   "logs only the observed Read auth source %s while retaining the public challenge",

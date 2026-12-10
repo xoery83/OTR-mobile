@@ -722,6 +722,21 @@ visibility on full read. Same-Trip PRIVATE and Selected controls still
 require a qualifying fixture and a second eligible member's own connection.
 Revoked-cache checks remain open.
 
+The existing Shared DEV synthetic C04 Trip returned a complete roster with
+one active Owner and two active Members, all with verified mappings. The
+connected control returned HTTP 200 for each P1–P6 list, all empty. The
+roster qualifies it as a candidate for a same-Trip permission scenario
+after test data and separate Member connections are available. No fixture
+write was made in this check.
+
+An isolated SDK-to-Backend regression uses two normal synthetic Account
+credentials in one Trip. The Owner reads all four controls. The Member
+reads GROUP and Selected-for-member items and receives NOT_VISIBLE for
+PRIVATE and Selected-for-someone-else items. The denied IDs are absent
+from the collection and from direct error results. This covers the owning
+read boundary with no mutation. Actual same-Trip ChatGPT role and
+post-revocation runs remain open.
+
 The tester reopened the original desktop save chat on the same iPad,
 selected Trip.XO, and asked for the original receipt in ordinary language.
 The request supplied no Operation ID and expressly requested no write or
