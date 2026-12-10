@@ -1,8 +1,6 @@
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import {
-  accountTripListPresentation,
-  type AccountTripRestoreObservation,
-} from "@/features/auth/accountTripRestorePresentation";
+import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
+import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 import {
   readTripDiscoveryReadObservation,
@@ -237,7 +235,8 @@ function LocalTripContent({
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
-    observation: AccountTripRestoreObservation | null;
+    observation: TripDiscoveryReadObservation | null;
+    hasDiscoverySnapshot: boolean;
   } | null>(null);
   const [restoreWaitExpired, setRestoreWaitExpired] = useState(false);
   const accountListPresentation = accountRestore
@@ -246,6 +245,7 @@ function LocalTripContent({
         cache: {
           scope: accountRestore.scope,
           visibleTripCount: trips.length + remoteTrips.length,
+          hasDiscoverySnapshot: accountRestore.hasDiscoverySnapshot,
         },
         observation: accountRestore.observation,
         waitExpired: restoreWaitExpired,
@@ -699,8 +699,9 @@ function LocalTripContent({
         const scope = { accountId: principal.accountId, generation: captured };
         setAccountRestore({
           scope,
+          hasDiscoverySnapshot: discovery?.cachedAt != null,
           observation: discoveryReadFailed
-            ? { scope, status: "UNAVAILABLE" }
+            ? { scope, status: "UNAVAILABLE", hasConfirmedSnapshot: false }
             : readTripDiscoveryReadObservation(scope),
         });
       } else setAccountRestore(null);
@@ -884,7 +885,7 @@ function LocalTripContent({
             currentScope === `ACCOUNT:${prior.scope.accountId}`
               ? {
                   ...prior,
-                  observation: { scope: prior.scope, status: "UNAVAILABLE" },
+                  observation: { scope: prior.scope, status: "UNAVAILABLE", hasConfirmedSnapshot: false },
                 }
               : null,
           );
