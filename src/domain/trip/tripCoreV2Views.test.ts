@@ -213,15 +213,21 @@ describe("Core2 supplemental read and deterministic Day, synthetic accepted fact
       serviceKey: "water.main",
     });
   });
-  it("private objects withhold supplemental view even for organizer", () => {
+  it("shows P6 Notes separately from admission details under the existing Item read authority", () => {
+    const note = "Meet ten minutes early.\nWait by the entrance.";
     const { id, graph } = create(emptyCoreGraph(), "P6", "2026-12-14", undefined, {
       ...coreDefaults("member"),
-      details: { session_label: "Morning" },
+      core: { title: "Private activity", description: note },
+      details: { session_label: "Morning", admission_note: "Bring the confirmation" },
     });
     expect(projectCoreItem(graph, { ...actor, accountId: randomUUID() }, id)).toBeNull();
-    expect(projectCoreItem(graph, actor, id)?.details).toMatchObject({
-      sessionLabel: "Morning",
+    expect(projectCoreItem(graph, actor, id)).toMatchObject({
+      description: note,
+      details: { sessionLabel: "Morning", admissionNote: "Bring the confirmation" },
     });
+
+    const empty = create(emptyCoreGraph(), "P6", "2026-12-14");
+    expect(projectCoreItem(empty.graph, actor, empty.id)).toHaveProperty("description", null);
   });
 });
 
