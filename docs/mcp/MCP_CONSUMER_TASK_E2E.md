@@ -1023,6 +1023,30 @@ The visible result verifies cancellation of this request after
 sign-in. It does not qualify first-time OAuth cancellation, provider
 revocation or a positive Native Connected state.
 
+### Physical iPad retry after denying permission
+
+On QA1040 on 10 December 2026 NZDT, the same synthetic tester opened
+Trip.XO again through Import AI Connections after the formal cancellation.
+ChatGPT still showed its existing provider connection. In a fresh chat,
+the first request to list accessible Trips returned a new clickable
+authorization link and no Trip data. The tester opened the link, signed
+in with one Email OTP and selected Allow once in the official review.
+Trip.XO showed Authorization successful within the four-second observation
+window after selecting Allow.
+
+Return to ChatGPT opened the platform home page. The tester manually
+reopened the original conversation, selected Trip.XO and repeated the same
+natural-language query. ChatGPT then showed that Trip.XO returned actual Trip
+records, without another permission prompt. The only Trip request was a
+read. Returning from Safari reopened Native at My Trips. Opening Settings
+AI Connections for the same Account showed ChatGPT Unknown and Claude
+Unavailable. This pass did not confirm restoration of the original Import
+view on the successful return or verify the original draft again.
+
+This verifies the retry after a denied permission request for an existing
+provider connection. It leaves the original conversation return, Native
+Connected status and zero-install acceptance open.
+
 ### Private App tool discovery reconciliation
 
 On 10 December 2026 NZDT, Plugin Creator read the current releases of the
