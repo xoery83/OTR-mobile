@@ -44,15 +44,15 @@ sessions, and does not authorize any MCP tool. Positive Connected,
 actual consumer token refresh and revoke still require device acceptance.
 
 A scoped post-deploy read for one existing synthetic iPad Account found
-one active issuer grant and four eligible issuer sessions. Of three
-Managed approvals for the exact policy, zero retained their originally
-verified bearer window or joined to current proof. No revocation was
-recorded in that scope. The App's Unknown state is consistent with both
+one active issuer grant and four issuer sessions matching the Reader's
+eligibility predicate. Of three Managed approvals for the exact policy,
+zero retained their originally verified bearer window or joined to
+current proof. No Managed revocation was recorded in that scope. The App's Unknown state is consistent with both
 missing fresh proof and ambiguous sessions.
 
-A backend test independently verifies that a new live bearer in the
-same session can use the original unexpired business Consent after the
-original bearer expires. The first-party Reader does not see that new
+A backend Consent adapter test with synthetic session evidence verifies
+that a valid bearer in the same session can use the original unexpired
+business Consent after the original bearer expires. The first-party Reader does not see that new
 consumer bearer. Its evidence can become Unknown while business calls
 with a live refreshed token are still permitted within the Consent
 lifetime. A different OAuth session or an expired business Consent
