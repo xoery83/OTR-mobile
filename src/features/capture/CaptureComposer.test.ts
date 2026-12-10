@@ -999,6 +999,34 @@ it("reuses prior connection evidence without querying on open, foreground, or ne
   expect(state.readConnectionStatus).toHaveBeenCalledOnce();
 });
 
+it("makes no Reader call on open or reopen after a failed explicit check", async () => {
+  const openConnections = () => {
+    state.hooks = [];
+    state.cursor = 0;
+    state.runEffects = true;
+    renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+    state.runEffects = false;
+  };
+  state.readCommittedSession.mockResolvedValue({
+    identity: { userId: "synthetic-account", displayName: "QA", email: "qa@example.invalid" },
+  });
+  state.readSavedConnectionStatus.mockRejectedValue(new Error("Evidence store unavailable"));
+  openConnections();
+  await vi.waitFor(() => expect(state.readSavedConnectionStatus).toHaveBeenCalledOnce());
+  expect(state.readConnectionStatus).not.toHaveBeenCalled();
+  state.readConnectionStatus.mockRejectedValueOnce(new Error("Reader unavailable"));
+  state.buttons.find(row => row.label === t("capture.connections.refresh")).onPress();
+  state.cursor = 0;
+  state.runEffects = true;
+  renderToStaticMarkup(createElement(CaptureConnections, { page: "ai" }));
+  state.runEffects = false;
+  await vi.waitFor(() => expect(state.readConnectionStatus).toHaveBeenCalledOnce());
+
+  openConnections();
+  await vi.waitFor(() => expect(state.readSavedConnectionStatus).toHaveBeenCalledTimes(3));
+  expect(state.readConnectionStatus).toHaveBeenCalledOnce();
+});
+
 it("checks once after returning from the connection flow", async () => {
   const url = "https://chatgpt.com/plugins/plugins_0123456789abcdef0123456789abcdef";
   state.privatePluginUrl = url;

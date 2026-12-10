@@ -106,7 +106,7 @@ function AiConnectionOptions() {
         const accountScope = { accountId: identity.userId, generation };
         const saved = await readSavedMcpConnectionStatus(accountScope).catch(() => undefined);
         if (controller.signal.aborted || generation !== getAccountGeneration()) return;
-        const providers = onlineRef.current && (refreshIndex > 0 || !saved)
+        const providers = onlineRef.current && refreshIndex > 0
           ? await readMcpConnectionStatus(accountScope, controller.signal).catch(() => undefined)
           : undefined;
         update({ ...scope, account, providers, saved });
