@@ -81,6 +81,7 @@ export async function refreshCoreDownstream(
 export type TripDiscoveryReadObservation = Readonly<{
   scope: AccountScope;
   status: "RESTORING" | "CONFIRMED" | "UNAVAILABLE";
+  hasConfirmedSnapshot: boolean;
 }>;
 export async function refreshCoreDownstreamVersioned(
   core: Parameters<typeof refreshCoreDownstream>[0],
@@ -173,7 +174,12 @@ export function createTripDownstreamCoordinator(deps: Dependencies) {
     let skipped = false;
     const observe = (status: TripDiscoveryReadObservation["status"]) => {
       if (id !== "discovery") return;
-      current.observation = { scope: { ...scope }, status };
+      current.observation = {
+        scope: { ...scope },
+        status,
+        hasConfirmedSnapshot: status === "CONFIRMED" ||
+          current.observation?.hasConfirmedSnapshot === true,
+      };
       try {
         deps.observeDiscovery?.(current.observation);
       } catch {

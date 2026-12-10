@@ -505,12 +505,12 @@ it("discovery observation confirms only a completed current discovery/cache appl
   expect(f.read.discoveryObservation(scope)).toBeNull();
   const pending = f.read.discovery();
   await vi.waitFor(() => expect(f.deps.discover).toHaveBeenCalledOnce());
-  expect(f.read.discoveryObservation(scope)?.status).toBe("RESTORING");
+  expect(f.read.discoveryObservation(scope)).toEqual({ scope, status: "RESTORING", hasConfirmedSnapshot: false });
   f.deps.notify(scope, [], true); // A bootstrap/cache-only notification is not discovery success.
   expect(f.read.discoveryObservation(scope)?.status).toBe("RESTORING");
   finish([]);
   await pending;
-  expect(f.read.discoveryObservation(scope)).toEqual({ scope, status: "CONFIRMED" });
+  expect(f.read.discoveryObservation(scope)).toEqual({ scope, status: "CONFIRMED", hasConfirmedSnapshot: true });
   expect(f.deps.observeDiscovery.mock.calls.map(([event]) => event.status)).toEqual([
     "RESTORING",
     "CONFIRMED",
@@ -523,7 +523,13 @@ it("failed discovery stays unavailable without replacing cache and old-generatio
   f.tick(15_001);
   f.deps.discover.mockRejectedValueOnce(Error("DISCOVERY_FAILED"));
   await expect(f.read.discovery()).rejects.toThrow("DISCOVERY_FAILED");
-  expect(f.read.discoveryObservation(scope)?.status).toBe("UNAVAILABLE");
+  expect(f.read.discoveryObservation(scope)).toEqual({ scope, status: "UNAVAILABLE", hasConfirmedSnapshot: true });
+  expect(f.deps.observeDiscovery.mock.calls.map(([event]) => [event.status, event.hasConfirmedSnapshot])).toEqual([
+    ["RESTORING", false],
+    ["CONFIRMED", true],
+    ["RESTORING", true],
+    ["UNAVAILABLE", true],
+  ]);
   expect(f.deps.notify).toHaveBeenCalledTimes(1);
   f.switchAccount();
   expect(f.read.discoveryObservation(scope)).toBeNull();

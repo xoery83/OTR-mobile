@@ -2927,6 +2927,29 @@ it("F02 historical cachedAt and cache-only refresh cannot confirm a cold empty A
   expect(render()).toContain("myTrips.emptyTitle");
 });
 
+it("F02 confirmed empty Account keeps its entry points during background discovery", async () => {
+  normalRestoreList();
+  let rows: any[] = [];
+  state.discovery.mockResolvedValue({
+    readMerged: async () => ({ cachedAt: null, trips: rows }),
+  });
+  render();
+  await flush();
+  for (const status of ["CONFIRMED", "RESTORING", "UNAVAILABLE", "RESTORING"] as const) {
+    emitRestore(status, true);
+    await flush();
+    const html = render();
+    expect(html).toContain("actionIsland.importPlans");
+    expect(html).toContain("actionIsland.createManually");
+    expect(html).not.toContain("data-my-trips-skeleton");
+  }
+  rows = [{ ...trip("new-trip", "New Trip"), localStatus: null, remoteListed: true }];
+  emitRestore("CONFIRMED");
+  await flush();
+  expect(render()).toContain("New Trip");
+  expect(render()).not.toContain("myTrips.emptyTitle");
+});
+
 it("F02 cached Trips remain visible during unavailable/offline restore", async () => {
   normalRestoreList();
   state.repo.mockResolvedValue(repository([trip("cached", "Offline cached Trip")]));
@@ -3538,13 +3561,17 @@ function normalRestoreList() {
   state.repo.mockResolvedValue(repository());
 }
 
-function emitRestore(status: "RESTORING" | "CONFIRMED" | "UNAVAILABLE") {
+function emitRestore(
+  status: "RESTORING" | "CONFIRMED" | "UNAVAILABLE",
+  hasConfirmedSnapshot = status === "CONFIRMED",
+) {
   restore.observation = {
     scope: {
       accountId: "10000000-0000-4000-8000-000000000001",
       generation: getAccountGeneration(),
     },
     status,
+    hasConfirmedSnapshot,
   };
   for (const listener of restore.listeners) listener(restore.observation);
 }

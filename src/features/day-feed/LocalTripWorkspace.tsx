@@ -1,8 +1,6 @@
 import { SheetRoutePanel } from "@/components/SheetRoutePanel";
-import {
-  accountTripListPresentation,
-  type AccountTripRestoreObservation,
-} from "@/features/auth/accountTripRestorePresentation";
+import { accountTripListPresentation } from "@/features/auth/accountTripRestorePresentation";
+import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 import {
   readTripDiscoveryReadObservation,
@@ -237,7 +235,7 @@ function LocalTripContent({
   const [status, setStatus] = useState<"LOADING" | "READY" | "UNAVAILABLE" | "ADOPTION_PENDING">("LOADING");
   const [accountRestore, setAccountRestore] = useState<{
     scope: AccountScope;
-    observation: AccountTripRestoreObservation | null;
+    observation: TripDiscoveryReadObservation | null;
   } | null>(null);
   const [restoreWaitExpired, setRestoreWaitExpired] = useState(false);
   const accountListPresentation = accountRestore
@@ -700,7 +698,7 @@ function LocalTripContent({
         setAccountRestore({
           scope,
           observation: discoveryReadFailed
-            ? { scope, status: "UNAVAILABLE" }
+            ? { scope, status: "UNAVAILABLE", hasConfirmedSnapshot: false }
             : readTripDiscoveryReadObservation(scope),
         });
       } else setAccountRestore(null);
@@ -884,7 +882,7 @@ function LocalTripContent({
             currentScope === `ACCOUNT:${prior.scope.accountId}`
               ? {
                   ...prior,
-                  observation: { scope: prior.scope, status: "UNAVAILABLE" },
+                  observation: { scope: prior.scope, status: "UNAVAILABLE", hasConfirmedSnapshot: false },
                 }
               : null,
           );

@@ -1,10 +1,7 @@
 import type { AccountScope } from "@/data/auth/accountRequestContext";
 
-// UI observation only: CONFIRMED must follow the existing complete discovery/cache apply.
-export type AccountTripRestoreObservation = Readonly<{
-  scope: AccountScope;
-  status: "RESTORING" | "CONFIRMED" | "UNAVAILABLE";
-}>;
+import type { TripDiscoveryReadObservation } from "@/data/sync/tripDownstreamCoordinator";
+
 export type AccountTripListPresentation =
   "SHOW_TRIPS" | "CONFIRMED_EMPTY" | "RESTORING" | "UNAVAILABLE";
 const same = (a: AccountScope, b: AccountScope) =>
@@ -14,7 +11,7 @@ const same = (a: AccountScope, b: AccountScope) =>
 export function accountTripListPresentation(input: {
   current: AccountScope;
   cache: Readonly<{ scope: AccountScope; visibleTripCount: number }> | null;
-  observation: AccountTripRestoreObservation | null;
+  observation: TripDiscoveryReadObservation | null;
   waitExpired: boolean;
 }): AccountTripListPresentation {
   const cache =
@@ -24,7 +21,7 @@ export function accountTripListPresentation(input: {
     input.observation && same(input.current, input.observation.scope)
       ? input.observation
       : null;
-  if (cache && cache.visibleTripCount === 0 && observation?.status === "CONFIRMED")
+  if (cache && cache.visibleTripCount === 0 && observation?.hasConfirmedSnapshot)
     return "CONFIRMED_EMPTY";
   if (input.waitExpired || observation?.status === "UNAVAILABLE") return "UNAVAILABLE";
   return "RESTORING";
