@@ -132,6 +132,7 @@ jobs:
             'supabase/dev-forward/trip-sustained-sync/20261024000200_trip_sustained_dev*.sql' \
             supabase/dev-forward/core-v2/20261113000200_import_normal_admission.sql \
             supabase/dev-forward/mcp-managed/20261120000100_mcp_managed_standing.sql \
+            supabase/dev-forward/r3-v1/202610080001_fresh_trip_ledger_initialization.sql \
             supabase/migrations/20261014000200_trip_document_private_reference_custody.sql \
             supabase/migrations/20261110000100_trip_document_local_only_metadata.sql \
             backend/sql/core_v3_local_document_capabilities_candidate.sql backend/sql/core-manual-compat \
