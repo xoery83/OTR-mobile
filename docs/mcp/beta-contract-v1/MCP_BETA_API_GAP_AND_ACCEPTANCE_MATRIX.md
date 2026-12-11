@@ -22,111 +22,147 @@ Sync有31个能力带新增/变化生命周期影响，但不是31个新Reader�
 
 Layer1拥有Server/Sync工程，Layer2拥有Guide/Plan，Layer3拥有MCP运行接线。以下每行完成定义同时引用Server API相应L1-ID和Sync组五层验收。
 
-| Capability ID | Server当前/缺口种类 | 重叠标签 | 对应Agent | 完成定义 / 大小 |
-| --- | --- | --- | --- | --- |
-| otr.trip.list | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 既有Discovery Reader补lifecycle筛选/状态/metadataRevision；校pagination/currentAccount；L1-otr.trip.list及TRIP；S |
-| otr.trip.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 去除产品读取对创建operation的依赖；保持正常ACL；L1-otr.trip.get及TRIP；M |
-| otr.trip.create | READY_EXISTING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 复用正式creator与ownerPerson；修复MCP WriteBinding允许路径；L1-otr.trip.create及TRIP；M |
-| otr.trip.update | READY_EXISTING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式revisioned updater资格、foreign读写拒绝；L1-otr.trip.update及TRIP；M |
-| otr.trip.archive | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 新增Trip lifecycle owning行为/不可变receipt；按已批准OD01实现；L1-otr.trip.archive及TRIP；M |
-| otr.trip.unarchive | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 同一Trip lifecycle UNARCHIVE分支；原ID Receipt/状态恢复；L1-otr.trip.unarchive及TRIP；M |
-| otr.trip.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逻辑移除/保留财务及历史，禁止级联物理删除；L1-otr.trip.delete及TRIP；M |
-| otr.trip.currency.preview | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 纯业务只读投影，不执行现有rate-demand claim；缓存写入/报价请求从此预览分离；L1-otr.trip.currency.preview及LEDGER；M |
-| otr.trip.currency.update | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 沿用guard/失效既有估值与final保护，不改历史Final金额；L1-otr.trip.currency.update及LEDGER；M |
-| otr.p1.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p1.list及CORE；S |
-| otr.p1.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p1.search及CORE；S |
-| otr.p1.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p1.get及CORE；S |
-| otr.p1.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p1.create及CORE；M |
-| otr.p1.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | P1文本/稀疏日期地点/类别/分组/状态逐字段及Source保护；L1-otr.p1.update及CORE；M |
-| otr.p1.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.hide及CORE；M |
-| otr.p1.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.restore及CORE；M |
-| otr.p1.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.delete及CORE；M |
-| otr.p1.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.visibility及CORE；M |
-| otr.p1.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.participation及CORE；M |
-| otr.p2.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p2.list及CORE；S |
-| otr.p2.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p2.search及CORE；S |
-| otr.p2.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p2.get及CORE；S |
-| otr.p2.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p2.create及CORE；M |
-| otr.p2.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p2.update及CORE；M |
-| otr.p2.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.hide及CORE；M |
-| otr.p2.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.restore及CORE；M |
-| otr.p2.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.delete及CORE；M |
-| otr.p2.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.visibility及CORE；M |
-| otr.p2.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.participation及CORE；M |
-| otr.p3.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p3.list及CORE；S |
-| otr.p3.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p3.search及CORE；S |
-| otr.p3.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p3.get及CORE；S |
-| otr.p3.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p3.create及CORE；M |
-| otr.p3.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 现有setter逐字段/Source保护；P3 sparse room正式接线；L1-otr.p3.update及CORE；M |
-| otr.p3.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.hide及CORE；M |
-| otr.p3.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.restore及CORE；M |
-| otr.p3.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.delete及CORE；M |
-| otr.p3.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.visibility及CORE；M |
-| otr.p3.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.participation及CORE；M |
-| otr.p4.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p4.list及CORE；S |
-| otr.p4.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p4.search及CORE；S |
-| otr.p4.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p4.get及CORE；S |
-| otr.p4.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p4.create及CORE；M |
-| otr.p4.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | P4五标量及pickup/return稀疏编辑；false/null/对侧地点及Source保护；L1-otr.p4.update及CORE；M |
-| otr.p4.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.hide及CORE；M |
-| otr.p4.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.restore及CORE；M |
-| otr.p4.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.delete及CORE；M |
-| otr.p4.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.visibility及CORE；M |
-| otr.p4.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.participation及CORE；M |
-| otr.p5.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p5.list及CORE；S |
-| otr.p5.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p5.search及CORE；S |
-| otr.p5.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p5.get及CORE；S |
-| otr.p5.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p5.create及CORE；M |
-| otr.p5.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p5.update及CORE；M |
-| otr.p5.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.hide及CORE；M |
-| otr.p5.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.restore及CORE；M |
-| otr.p5.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.delete及CORE；M |
-| otr.p5.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.visibility及CORE；M |
-| otr.p5.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.participation及CORE；M |
-| otr.p6.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p6.list及CORE；S |
-| otr.p6.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p6.search及CORE；S |
-| otr.p6.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p6.get及CORE；S |
-| otr.p6.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p6.create及CORE；M |
-| otr.p6.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p6.update及CORE；M |
-| otr.p6.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.hide及CORE；M |
-| otr.p6.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.restore及CORE；M |
-| otr.p6.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.delete及CORE；M |
-| otr.p6.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.visibility及CORE；M |
-| otr.p6.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.participation及CORE；M |
-| otr.people.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式Person/Ledger Authority映射ledgerMemberId，缺映射阻塞Expense，无身份管理；L1-otr.people.list及ROSTER；M |
-| otr.expense.list | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.list及LEDGER；S |
-| otr.expense.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.get及LEDGER；S |
-| otr.expense.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.create及LEDGER；M |
-| otr.expense.update | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.update及LEDGER；M |
-| otr.expense.delete | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.delete及LEDGER；M |
-| otr.expense.restore | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.restore及LEDGER；M |
-| otr.expense.valuation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.valuation及LEDGER；M |
-| otr.expense.payment_record | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.payment_record及LEDGER；M |
-| otr.expense.conflicts | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.conflicts及LEDGER；S |
-| otr.expense.resolve | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.resolve及LEDGER；M |
-| otr.fx.lookup | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.fx.lookup及LEDGER；M |
-| otr.fx.snapshots | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.fx.snapshots及LEDGER；S |
-| otr.expense.link | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.link及LEDGER；M |
-| otr.expense.unlink | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.unlink及LEDGER；M |
-| otr.settlement.preview | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.preview及SETTLEMENT；M |
-| otr.settlement.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.list及SETTLEMENT；S |
-| otr.settlement.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.get及SETTLEMENT；S |
-| otr.settlement.history | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.history及SETTLEMENT；S |
-| otr.settlement.payments.read | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.payments.read及SETTLEMENT；S |
-| otr.personal_payment.list | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_payment.list及PERSONAL；S |
-| otr.personal_payment.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_payment.get及PERSONAL；S |
-| otr.personal_review.read | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_review.read及REVIEW；S |
-| otr.ledger.history | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.ledger.history及LEDGER；S |
-| otr.ledger.export | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.ledger.export及LEDGER；S |
-| otr.core.operation.get | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 继承原ID receipt/不可见语义；L1-otr.core.operation.get及CORE；M |
-| otr.trip.operation.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 与TripCreate同Authority，不使用Core receipt伪装；L1-otr.trip.operation.get及CORE；M |
-| otr.metadata.operation.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 保留before/after和resultMetadataRevision；L1-otr.metadata.operation.get及CORE；M |
-| otr.ledger.operation.get | SERVER_GAP:NEW_OWNING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | existing owning idempotency/receipt只读投影；缺持久原intent binding需修Owning Port，禁止新receipt engine；L1-otr.ledger.operation.get及LEDGER；M |
-| otr.trip.lifecycle.operation.get | SERVER_GAP:NEW_OWNING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 复用Trip owning operation持久性和actor绑定；L1-otr.trip.lifecycle.operation.get及TRIP；M |
-| otr.permissions.read | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 聚合已有Core/Ledger权限，只陈述不授予，不新增审批Gate；L1-otr.permissions.read及ROSTER；M |
-| otr.core.collection.read | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 保留完整性/哈希/人群证书，供Layer1/iOS独立读回；L1-otr.core.collection.read及CORE；M |
-| otr.item.lifecycle.base | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | Owning closed subgraph hash和影响Reader，不能从redacted图自行hash；L1-otr.item.lifecycle.base及CORE；M |
-| otr.trip.lifecycle.base | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | Trip合法lifecycle影响和hash Reader；L1-otr.trip.lifecycle.base及TRIP；M |
+| Capability ID | Server当前/缺口种类 | 重叠标签 | 对应Agent | 完成定义 / 大小 | Consumer 证据 |
+| --- | --- | --- | --- | --- | --- |
+| otr.trip.list | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 既有Discovery Reader补lifecycle筛选/状态/metadataRevision；校pagination/currentAccount；L1-otr.trip.list及TRIP；S | H · C |
+| otr.trip.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 去除产品读取对创建operation的依赖；保持正常ACL；L1-otr.trip.get及TRIP；M | H |
+| otr.trip.create | READY_EXISTING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 复用正式creator与ownerPerson；修复MCP WriteBinding允许路径；L1-otr.trip.create及TRIP；M | A · C |
+| otr.trip.update | READY_EXISTING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式revisioned updater资格、foreign读写拒绝；L1-otr.trip.update及TRIP；M | P |
+| otr.trip.archive | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 新增Trip lifecycle owning行为/不可变receipt；按已批准OD01实现；L1-otr.trip.archive及TRIP；M | P |
+| otr.trip.unarchive | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 同一Trip lifecycle UNARCHIVE分支；原ID Receipt/状态恢复；L1-otr.trip.unarchive及TRIP；M | P |
+| otr.trip.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逻辑移除/保留财务及历史，禁止级联物理删除；L1-otr.trip.delete及TRIP；M | A |
+| otr.trip.currency.preview | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 纯业务只读投影，不执行现有rate-demand claim；缓存写入/报价请求从此预览分离；L1-otr.trip.currency.preview及LEDGER；M | P |
+| otr.trip.currency.update | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 沿用guard/失效既有估值与final保护，不改历史Final金额；L1-otr.trip.currency.update及LEDGER；M | P |
+| otr.p1.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p1.list及CORE；S | H |
+| otr.p1.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p1.search及CORE；S | H |
+| otr.p1.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p1.get及CORE；S | P |
+| otr.p1.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p1.create及CORE；M | H · A |
+| otr.p1.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | P1文本/稀疏日期地点/类别/分组/状态逐字段及Source保护；L1-otr.p1.update及CORE；M | H · A |
+| otr.p1.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.hide及CORE；M | P |
+| otr.p1.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.restore及CORE；M | P |
+| otr.p1.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.delete及CORE；M | P |
+| otr.p1.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.visibility及CORE；M | P |
+| otr.p1.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p1.participation及CORE；M | P |
+| otr.p2.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p2.list及CORE；S | H |
+| otr.p2.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p2.search及CORE；S | P |
+| otr.p2.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p2.get及CORE；S | P |
+| otr.p2.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p2.create及CORE；M | A |
+| otr.p2.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p2.update及CORE；M | A |
+| otr.p2.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.hide及CORE；M | P |
+| otr.p2.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.restore及CORE；M | P |
+| otr.p2.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.delete及CORE；M | P |
+| otr.p2.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.visibility及CORE；M | P |
+| otr.p2.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p2.participation及CORE；M | P |
+| otr.p3.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p3.list及CORE；S | H |
+| otr.p3.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p3.search及CORE；S | H |
+| otr.p3.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p3.get及CORE；S | H |
+| otr.p3.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p3.create及CORE；M | H · A · C |
+| otr.p3.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 现有setter逐字段/Source保护；P3 sparse room正式接线；L1-otr.p3.update及CORE；M | H · A · C |
+| otr.p3.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.hide及CORE；M | P |
+| otr.p3.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.restore及CORE；M | P |
+| otr.p3.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.delete及CORE；M | P |
+| otr.p3.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.visibility及CORE；M | P |
+| otr.p3.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p3.participation及CORE；M | P |
+| otr.p4.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p4.list及CORE；S | H |
+| otr.p4.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p4.search及CORE；S | P |
+| otr.p4.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p4.get及CORE；S | P |
+| otr.p4.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p4.create及CORE；M | A |
+| otr.p4.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | P4五标量及pickup/return稀疏编辑；false/null/对侧地点及Source保护；L1-otr.p4.update及CORE；M | A |
+| otr.p4.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.hide及CORE；M | P |
+| otr.p4.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.restore及CORE；M | P |
+| otr.p4.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.delete及CORE；M | P |
+| otr.p4.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.visibility及CORE；M | P |
+| otr.p4.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p4.participation及CORE；M | P |
+| otr.p5.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p5.list及CORE；S | H |
+| otr.p5.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p5.search及CORE；S | P |
+| otr.p5.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p5.get及CORE；S | P |
+| otr.p5.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p5.create及CORE；M | A |
+| otr.p5.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p5.update及CORE；M | A |
+| otr.p5.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.hide及CORE；M | P |
+| otr.p5.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.restore及CORE；M | P |
+| otr.p5.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.delete及CORE；M | P |
+| otr.p5.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.visibility及CORE；M | P |
+| otr.p5.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p5.participation及CORE；M | P |
+| otr.p6.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p6.list及CORE；S | H |
+| otr.p6.search | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；L1-otr.p6.search及CORE；S | H |
+| otr.p6.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 把既有认证collection/ItemReader做非MCP普通HTTP投影，family/query严格校验；补完整ItemSnapshot/relations/coverage；L1-otr.p6.get及CORE；S | H |
+| otr.p6.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 逐类型完整字段/ordinary资格+原Receipt；L1-otr.p6.create及CORE；M | H · A |
+| otr.p6.update | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 稀疏overload保留未修改来源/hidden事实；L1-otr.p6.update及CORE；M | H · A |
+| otr.p6.hide | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.hide及CORE；M | P |
+| otr.p6.restore | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.restore及CORE；M | P |
+| otr.p6.delete | SERVER_GAP:NEW_OWNING | SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.delete及CORE；M | P |
+| otr.p6.visibility | READY_EXISTING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.visibility及CORE；M | P |
+| otr.p6.participation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式ordinary命令选择/ACL及增量可见性处理，非扩大权限；L1-otr.p6.participation及CORE；M | P |
+| otr.people.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 正式Person/Ledger Authority映射ledgerMemberId，缺映射阻塞Expense，无身份管理；L1-otr.people.list及ROSTER；M | P |
+| otr.expense.list | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.list及LEDGER；S | H |
+| otr.expense.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.get及LEDGER；S | P |
+| otr.expense.create | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.create及LEDGER；M | H · A |
+| otr.expense.update | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.update及LEDGER；M | H · A |
+| otr.expense.delete | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.delete及LEDGER；M | P |
+| otr.expense.restore | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.restore及LEDGER；M | P |
+| otr.expense.valuation | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.valuation及LEDGER；M | P |
+| otr.expense.payment_record | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.payment_record及LEDGER；M | W |
+| otr.expense.conflicts | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.conflicts及LEDGER；S | P |
+| otr.expense.resolve | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.resolve及LEDGER；M | W |
+| otr.fx.lookup | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.fx.lookup及LEDGER；M | P |
+| otr.fx.snapshots | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.fx.snapshots及LEDGER；S | P |
+| otr.expense.link | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.link及LEDGER；M | P |
+| otr.expense.unlink | SERVER_GAP:NEW_OWNING | SERVER_GAP:QUALIFICATION, SYNC_GAP, MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.expense.unlink及LEDGER；M | P |
+| otr.settlement.preview | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.preview及SETTLEMENT；M | H |
+| otr.settlement.list | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.list及SETTLEMENT；S | H · A |
+| otr.settlement.get | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.get及SETTLEMENT；S | P |
+| otr.settlement.history | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.history及SETTLEMENT；S | P |
+| otr.settlement.payments.read | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.settlement.payments.read及SETTLEMENT；S | P |
+| otr.personal_payment.list | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_payment.list及PERSONAL；S | P |
+| otr.personal_payment.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_payment.get及PERSONAL；S | P |
+| otr.personal_review.read | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.personal_review.read及REVIEW；S | P |
+| otr.ledger.history | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.ledger.history及LEDGER；S | H |
+| otr.ledger.export | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 原Ledger/关系读写合同；仅Expense域写，Settlement域只读；L1-otr.ledger.export及LEDGER；S | P |
+| otr.core.operation.get | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 继承原ID receipt/不可见语义；L1-otr.core.operation.get及CORE；M | A |
+| otr.trip.operation.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 与TripCreate同Authority，不使用Core receipt伪装；L1-otr.trip.operation.get及CORE；M | P |
+| otr.metadata.operation.get | READY_EXISTING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 保留before/after和resultMetadataRevision；L1-otr.metadata.operation.get及CORE；M | P |
+| otr.ledger.operation.get | SERVER_GAP:NEW_OWNING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | existing owning idempotency/receipt只读投影；缺持久原intent binding需修Owning Port，禁止新receipt engine；L1-otr.ledger.operation.get及LEDGER；M | A |
+| otr.trip.lifecycle.operation.get | SERVER_GAP:NEW_OWNING | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 复用Trip owning operation持久性和actor绑定；L1-otr.trip.lifecycle.operation.get及TRIP；M | P |
+| otr.permissions.read | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 聚合已有Core/Ledger权限，只陈述不授予，不新增审批Gate；L1-otr.permissions.read及ROSTER；M | P |
+| otr.core.collection.read | READY_EXISTING | GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | 保留完整性/哈希/人群证书，供Layer1/iOS独立读回；L1-otr.core.collection.read及CORE；M | A |
+| otr.item.lifecycle.base | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | Owning closed subgraph hash和影响Reader，不能从redacted图自行hash；L1-otr.item.lifecycle.base及CORE；M | P |
+| otr.trip.lifecycle.base | SERVER_GAP:NEW_READER | MCP_BINDING_GAP, GUIDE_GAP | L1 Server/Sync，L2 Guide，L3 Binding | Trip合法lifecycle影响和hash Reader；L1-otr.trip.lifecycle.base及TRIP；M | P |
+
+
+### Consumer 验收证据
+
+**Owner 更新 · 2026-12-12 NZDT。** 上述 103 项及完成定义沿用冻结合同。每行都属于 `COMMON` 公共业务验证。ChatGPT 是主验收平台。仅当 Backend、Handler、权限、字段处理和实际运行边界相同，且来源证据满足原行完成定义，才复用已完成场景。统一 OAuth 改变的授权、Writer 接线、异常恢复和跨端同步按变更范围补回归。Claude 代表性业务写入仅用于证明真实授权贯穿至回执和读回。
+
+| 标记 | 证据来源与适用范围 | 剩余缺口 |
+| --- | --- | --- |
+| H | 既有私有 ChatGPT 的实测场景，见 [R1–R5 记录](../MCP_CONSUMER_TASK_E2E.md)、[六类列表](../MCP_CONSUMER_TASK_E2E.md#sydney-live-item-discovery-alignment-and-ordinary-ipad-read)、[字段验收](../MCP_CONSUMER_TASK_E2E.md#field-coverage-checklist)。P2、P4、P5 列表样本含空列表，Settlement Preview 样本只证明空账本。 | 补齐原行尚无证据的字段、非空与角色变体，并对新 Issuer 改变的路径在独立 ChatGPT 候选回归。 |
+| A | `AUTOMATED`，统一 OAuth 挂载隔离环境、原操作与独立读回。见 [P1–P6](../MCP_FIELD_COVERAGE_MATRIX.md#unified-oauth-candidate-evidence--12-december-2026-nzdt)、[候选部署与端口](../MCP_AUTH_V2_CANDIDATE_RUNBOOK.md)、[当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt)。 | 覆盖范围限已运行的值、角色、操作和端口。剩余字段、相关角色、真实平台交互与签名 Native 证据各自验收。 |
+| W | `AUTOMATED`，只验证隔离 Writer／SQL 证据，见 [SEC01](../SEC01_MCP_AUTH_V2.md) 与 [候选部署与端口](../MCP_AUTH_V2_CANDIDATE_RUNBOOK.md)。 | 补正式 Consumer 路径与原行需要的回执、业务读回和角色证据。 |
+| C | `CLAUDE_ONLY` 的代表性 Consumer 证据。既有 Claude Free 在新隔离 Connector 读取并创建 Trip，以及创建和修改 P3，有独立 PostgreSQL 和 App API 读回。Trip 创建预览需要一次操作编号指导。见 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt)。 | 独立新用户与 Claude 授权生命周期仍需实测。公共业务的剩余覆盖沿用原行及 H/A/W 标记。 |
+| P | 对应 Registry、Schema 或历史辅助证据。现有证据不足以记录本行完整覆盖。 | 按原行完成定义补齐独立验证。 |
+
+分层计数为 25 行有 H、11 行只有新增 A 作为主要业务证据、2 行只有 W、65 行为 P。C 与已有公共业务证据重叠。Discovery 的历史 58 工具和隔离 59 工具只证明相应目录，不能推断某行业务成功。
+
+### 平台与 Auth 安全验收
+
+本表与业务行共用 [Consumer E2E](../MCP_CONSUMER_TASK_E2E.md)、[SEC01](../SEC01_MCP_AUTH_V2.md) 及 [候选部署流程](../MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) 的原始证据，不复制 Capability 或安全合同。每行记录验证环境、平台账号类别、具体用例、回执及缺口。
+
+| 类型 | 验收项 | 已有证据 | 剩余缺口 |
+| --- | --- | --- | --- |
+| CHATGPT_ONLY | 私有插件发现、安装、从 App 进入与聊天工具发现 | 既有 Owner 私有插件有实际对话和预览；独立账户曾受私有分发限制。 [Consumer E2E](../MCP_CONSUMER_TASK_E2E.md#private-app-tool-discovery-reconciliation) | 用独立私有候选读取其真实回调与 Client，完成零安装／零连接和新 Issuer 实测。 |
+| CHATGPT_ONLY | 真实确认、Preview／Save、401 恢复、刷新请求 | 既有平台有真实确认与 refresh 控制。 [既有实测](../MCP_CONSUMER_TASK_E2E.md#physical-ipad-p6-create-and-automatic-oauth-refresh) | 在新 Issuer 确认实际 refresh 参数，验证最少合理确认与撤销后重连。 |
+| CLAUDE_ONLY | 普通新 Claude Free 用户建立独立 Custom Connector | 既有 Free 账号首次连接隔离 Connector，通过真实 OTP、Consent、返回与读取。 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt) | 用未配置 Connector 的独立 Claude 用户和独立 Trip.XO 合成账号，核对实际授权、Callback 和首次读取。 |
+| CLAUDE_ONLY | 工具发现、Schema、参数与批准机制 | 真实 List trips、Trip Create、P3 Create／Update 已运行。观察到「允许一次」的逐工具提示，保留操作编号错配证据。 [Claude 隔离 Consumer 实测](../MCP_CONSUMER_TASK_E2E.md#claude-isolated-consumer-observations--12-december-2026-nzdt) | 在新会话确认 #554 后无指导预览。使用代表性用例记录平台确认和恢复，省去其他平台已覆盖的公共字段组合。 |
+| CLAUDE_ONLY | 真实 refresh、撤销、再次授权和恢复 | 候选替换后继续使用原连接和原 P3 预览完成更新。隔离协议测试覆盖带 Resource 与省略 Resource。 [候选部署流程](../MCP_AUTH_V2_CANDIDATE_RUNBOOK.md) | 记录 Claude 实际凭据续期、撤销后的旧授权拒绝，以及同账号重连。进程生命周期证据单独保留。 |
+| CROSS_CLIENT | 同一 Trip.XO Account 同时连接两个客户端 | 两个合成注册和独立 Pool 已验证绑定；真实 Claude + 普通 App API 显示权威 CONNECTED。 [当前实现证据](../../CURRENT_IMPLEMENTATION_STATE.md#mcp-auth-v2-isolated-integration--12-december-2026-nzdt) | 两个真实客户端同 Account 并存，逐项撤销仅影响对应 Client，另一个可继续读写。 |
+| CROSS_CLIENT | 不同客户端、不同账号、切换和 Trip 权限 | 候选有 Account 隔离、ACL、Trip access-loss 与 Reader 证据。 [SEC01](../SEC01_MCP_AUTH_V2.md) | 真实平台与签名 Native 确认冷恢复、切换后状态、拒绝非授权 Trip 和缓存不可延续授权。 |
+| COMMON | 两个 App 入口、草稿及双向数据一致性 | 既有环境实测和新隔离普通 API 的 P3 数据回读。 [字段矩阵](../MCP_FIELD_COVERAGE_MATRIX.md) | 新候选签名 Native、草稿、设备浏览器返回、前台 ≤15 秒。结果可复用至同执行路径的客户端。 |
+| AUTOMATED | 资源、Client、Scope、PKCE、精确回调与 Token 生命周期 | 候选 ISO HTTPS、持久化、跨进程 refresh／revoke 和独立读回。 [SEC01](../SEC01_MCP_AUTH_V2.md) | 新 Client 注册时核对真实参数，与平台行合并验收仍缺的协议证据。 |
+| AUTOMATED | MCP / App / PostgREST / Storage RLS 及运维边界 | 本机真实 Storage 和隔离服务验证、回滚及候选证据。 [SEC01](../SEC01_MCP_AUTH_V2.md) · [Storage Evidence](../MCP_AUTH_V2_LOCAL_STORAGE.json) | 部署前核对精确运行环境、密钥与备份恢复、告警和现役切换门。 |
+
+### Claude 额度恢复后的最小顺序
+
+先读回服务端当前连接、待处理预览和原操作记录。额度提示发生在 Expense 预览前，因此保持原对话用于需要时诊断 Claude 特有的 Schema 或确认问题。公共 Expense 业务优先由 ChatGPT 与现有自动化覆盖；未知状态先查原操作与回执。下一轮优先验证真实续期与撤销重连，再完成独立新 Claude 账号和跨客户端隔离。用一笔已明确成功或一笔合法可控的新写入佐证连接路径，避免重复业务矩阵。需要 Owner 操作前先核对可用客户端配置、精确地址和预期观察，并提供可复制的自然语言请求。
 
 ## 3. Sync / 领域工作量及最小完成集合
 

@@ -1,5 +1,39 @@
 # Phase4 consumer task acceptance
 
+## Current approval and evidence reuse — 12 December 2026 NZDT
+
+ChatGPT is the primary Consumer functional acceptance client. Shared runtime
+and business evidence is reused only within the tested scope. Claude covers
+new-account installation, Claude-specific interaction and authorization, and
+required cross-client isolation, with the already-recorded representative
+Trip and P3 operations. The [unified acceptance matrix](beta-contract-v1/MCP_BETA_API_GAP_AND_ACCEPTANCE_MATRIX.md#consumer-验收证据)
+contains the current per-Capability evidence and platform/Auth checks. Earlier
+sections below record their historical scope.
+
+## Claude isolated Consumer observations — 12 December 2026 NZDT
+
+On isolated Main `67e77cd36`, the Owner's existing Claude Free account created
+its first Trip.XO Custom Connector for this issuer. The independent synthetic
+Trip.XO Account completed Resend Email OTP and one Consent, and Claude's new
+conversation used List trips to read its empty trip list. On `045f9690e`,
+a later natural-language Trip preview produced an actionable diagnosis: the
+model sent two different operation UUIDs and neither attempt wrote data.
+After guided correction, one Apply created one Trip and one receipt. The
+same Claude account previewed and created a P3 stay with address, schedule,
+hotel policy times, room, notes and group sharing. Its Get read back those
+fields and PostgreSQL independently matched the original APPLIED receipt.
+
+Claude displayed approval buttons for both read and write tools. Each
+observed permission prompt was handled with “Allow once”. This records the
+default interaction exercised with that setting and does not infer how
+“Always allow” behaves. The P3 checkout-time update used the same connection
+and pre-replacement preview after `61a099aac` replaced the isolated container.
+Claude and the App API read version 2 and the original APPLIED receipt. A fresh
+first-party sign-in could also display authoritative Claude CONNECTED through
+the Reader. No platform refresh or revoke was inferred from that result. In the
+next expense conversation, Claude Free hit its quota before Preview and its
+page reported 15:10 NZDT. No Expense Apply was submitted.
+
 ## Native V4 private Consumer checkpoint — 9 December 2026 NZDT
 
 | Surface | Verified | Open |
