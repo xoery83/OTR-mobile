@@ -218,16 +218,22 @@ describe("Core2 supplemental read and deterministic Day, synthetic accepted fact
     const { id, graph } = create(emptyCoreGraph(), "P6", "2026-12-14", undefined, {
       ...coreDefaults("member"),
       core: { title: "Private activity", description: note },
+      category: "POI",
       details: { session_label: "Morning", admission_note: "Bring the confirmation" },
     });
     expect(projectCoreItem(graph, { ...actor, accountId: randomUUID() }, id)).toBeNull();
     expect(projectCoreItem(graph, actor, id)).toMatchObject({
       description: note,
-      details: { sessionLabel: "Morning", admissionNote: "Bring the confirmation" },
+      details: {
+        category: "POI",
+        sessionLabel: "Morning",
+        admissionNote: "Bring the confirmation",
+      },
     });
 
     const empty = create(emptyCoreGraph(), "P6", "2026-12-14");
     expect(projectCoreItem(empty.graph, actor, empty.id)).toHaveProperty("description", null);
+    expect(projectCoreItem(empty.graph, actor, empty.id)?.details).not.toHaveProperty("category");
   });
 });
 

@@ -300,6 +300,7 @@ export function projectCoreItem(
   else if (family === "P6") {
     const entry = place(g, "trip_activity_entry_places", itemId, "ENTRY");
     details = {
+      ...(item.activity_category == null ? {} : { category: item.activity_category }),
       ...select(
         g.trip_activity_details.find((r) => r.event_id === itemId),
         ["session_label", "admission_note"],
