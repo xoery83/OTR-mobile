@@ -75,8 +75,11 @@ export const betaGuideInput = z.strictObject({
   section: z.enum(["ALL", "OPERATING", "FIELDS", "CAPABILITIES"]).default("ALL"),
 });
 const keySchema = z.uuid();
+const operationIdentityHint =
+  "Use the same UUID for idempotencyKey and the operation identity in call.request.operationId or call.request.envelope.idempotencyKey, when present. Preserve that UUID across PREVIEW, APPLY and recovery.";
+const operationKeySchema = keySchema.describe(operationIdentityHint);
 const action = {
-  idempotencyKey: keySchema,
+  idempotencyKey: operationKeySchema,
   mode: z.enum(["PREVIEW", "APPLY"]).default("PREVIEW"),
   previewDigest: z
     .string()
@@ -145,6 +148,8 @@ const result = (value: Record<string, unknown>, isError = false): CallToolResult
 });
 function callFailure(error: unknown, sent: boolean) {
   const message = error instanceof Error ? error.message : undefined;
+  if (!sent && message === "OPERATION_IDENTITY_MISMATCH")
+    return { code: message, guidance: operationIdentityHint };
   if (!sent && message === "CORE_START_LOCAL_DATE_REQUIRED")
     return { code: message, field: "request.payload.schedule.start.local_date" };
   if (
@@ -284,7 +289,8 @@ export function createBetaMcpHandler(
     ...(ordinaryWritePreview ? ["preview_otr_write"] : []),
   ]);
   const ordinaryPreviewGuide =
-    "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow.";
+    "For one ordinary non-destructive L1 write, use preview_otr_write when it is available in the client. When that helper is unavailable, use the original write tool in mode PREVIEW for the same server-validated preview and digest. Use the original write tool with the unchanged call, digest and operation for a subsequent APPLY. Sensitive, destructive and multi-step operations use their existing preview workflow. " +
+    operationIdentityHint;
   const guide = ordinaryWritePreview
     ? riskGuide.replace("## CAPABILITIES", ordinaryPreviewGuide + "\n\n## CAPABILITIES")
     : options.riskBasedWrites ? riskGuide : frozenGuide;
@@ -576,9 +582,9 @@ export function createBetaMcpHandler(
         {
           inputSchema: z.strictObject({
             call: z.unknown().describe("The complete concrete call accepted by the original write tool."),
-            idempotencyKey: keySchema,
+            idempotencyKey: operationKeySchema,
           }),
-          description: "Prepare the exact preview and digest for one ordinary non-destructive Trip.XO write. Read-only validation for a concrete L1 call and its original operation identity.",
+          description: "Prepare the exact preview and digest for one ordinary non-destructive Trip.XO write. Read-only validation for a concrete L1 call and its original operation identity. " + operationIdentityHint,
           annotations: {
             readOnlyHint: true,
             destructiveHint: false,
@@ -704,7 +710,7 @@ export function createBetaMcpHandler(
             (!options.riskBasedWrites
               ? " Layer 3: use call with exactly the Plan call shape; unresolved references are rejected. Writes default to PREVIEW; APPLY requires its digest and separate trusted human approval. Read owning operation and target afterward."
               : write
-                ? " PREVIEW validates the proposed change and returns its digest. APPLY submits the same call with that digest and the original operation. The Trip.XO operating guide covers multi-step requests and recovery."
+                ? " PREVIEW validates the proposed change and returns its digest. APPLY submits the same call with that digest and the original operation. The Trip.XO operating guide covers multi-step requests and recovery. " + operationIdentityHint
                 : ""),
           _meta: {
             securitySchemes: [{ type: "oauth2", scopes: providerScopes }],
