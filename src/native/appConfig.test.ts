@@ -78,7 +78,8 @@ it("embeds the approved internal pair and leaves the standard identity and QA pr
   expect(result.plugins).toContain("./plugins/withIsolatedQaNoAppleSignIn");
   expect(result.plugins?.flat()).not.toContain("expo-apple-authentication");
   expect(result.plugins?.flat()).not.toContain("@react-native-google-signin/google-signin");
-  expect(result.ios?.associatedDomains).toEqual([]);
+  expect(result.ios).not.toHaveProperty("associatedDomains");
+  expect(result.ios?.entitlements).not.toHaveProperty("com.apple.developer.associated-domains");
   expect(result.updates?.enabled).toBe(false);
   expect(result.extra).toMatchObject({
     isolatedNativeQa: {
@@ -95,6 +96,19 @@ it("embeds the approved internal pair and leaves the standard identity and QA pr
   expect(profiles.build.preview.distribution).toBe("internal");
   expect(profiles.build["apple-device-qa"].env.EXPO_PUBLIC_OTR_API_BASE_URL)
     .toBe("https://api-dev.xoery.art");
+});
+
+it("strips inherited Associated Domains from the isolated signing configuration", () => {
+  isolatedEnvironment();
+  const config = structuredClone(staticConfig.expo) as Parameters<typeof appConfig>[0]["config"];
+  config.ios = {
+    ...config.ios,
+    associatedDomains: ["applinks:protected.example.invalid"],
+    entitlements: { "com.apple.developer.associated-domains": ["applinks:protected.example.invalid"] },
+  };
+  const result = appConfig({ config } as Parameters<typeof appConfig>[0]);
+  expect(result.ios).not.toHaveProperty("associatedDomains");
+  expect(result.ios?.entitlements).not.toHaveProperty("com.apple.developer.associated-domains");
 });
 
 it.each([
