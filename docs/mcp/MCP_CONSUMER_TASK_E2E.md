@@ -146,11 +146,30 @@ its refresh revocation was confirmed.
 The same first-party session read the exact revision-2 P6 object (HTTP 200,
 733 ms), including the appended Trip note. It also matched the original
 Operation, receipt ID, receipt hash and APPLIED outcome (HTTP 200, 177 ms).
-A grouped assertion for unchanged surrounding DTO fields failed without
-identifying the individual mismatch. A separate diagnostic login stopped
-before identity verification; no independent field-level parity pass is
-claimed. The current ordinary MCP read still returned the expected rich
-P6 fields. No additional business mutation was submitted.
+A grouped assertion initially failed. A later field-by-field control
+matched 18 of 19 groups and located the difference: the first-party Item
+omitted `details.category` while MCP returned stored `POI`. A prior
+diagnostic attempt had stopped before verifying identity.
+
+[PR #496](https://github.com/xoery83/OTR-mobile/pull/496) restored that field
+in the owning Core projection. The category test reproduced the failure and
+passed with the fix. The full local projection suite retained a pre-existing
+P5 fixture validation failure unrelated to the projection. Independent review
+and [Auth CI](https://github.com/xoery83/OTR-mobile/actions/runs/48717423097)
+passed on the exact code. Main `401b83157a57718ff557e032eff48ba56faba658`
+was deployed by replacing only the Capture runtime asset
+(`76278b21898b1197c1dd9a1fd123c542019ee202475602b97d3236d29b3eb240`).
+Writer `19b5c092bd0be4067aad1bceee4d59de3a28b72bf22ca793c9832734ceefd0ce`
+was healthy, with the previous Writer stopped and retained. Public health and
+discovery returned 200, and anonymous MCP and connection status returned 401.
+
+An independent normal QA login after cutover matched all 19 business field
+groups on the existing P6 revision 2 (HTTP 200, 579 ms) and the original
+APPLIED receipt (HTTP 200, 188 ms). The exact C04 Reader returned ChatGPT
+CONNECTED and Claude UNAVAILABLE (HTTP 200, 435 ms). The first-party QA
+session was closed with its refresh revoked. No business write was submitted
+during these readbacks. Native rendering, update timing and refreshed
+consumer-bearer evidence remain open.
 
 ## C04 P6 notes edit control — 11 December 2026 NZDT
 
