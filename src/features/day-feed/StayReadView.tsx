@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { AppIcon } from "@/components/AppIcon";
 import { UiButton, UiText } from "@/ui/controls";
-import { t, formatUiDate } from "@/ui/locale";
+import { t, formatUiDate, formatUiNumber } from "@/ui/locale";
 import { useUiLocale } from "@/ui/useUiLocale";
 import { useThemedStyles, useUiTheme } from "@/ui/theme";
 import type { UiColors } from "@/ui/palette";
@@ -288,6 +288,25 @@ export function StayReadView({
           <UiText style={s.meta}>{t("p3.checkoutBy", { time: stay.checkoutBy })}</UiText>
         ) : null}
       </BookingCard>
+      {stay.rooms?.length ? (
+        <BookingCard title={t("bookingRead.rooms")}>
+          {stay.rooms.map((room) => (
+            <View key={room.id}>
+              {room.category ? <UiText style={s.rowTitle}>{room.category}</UiText> : null}
+              {room.quantity !== undefined ? (
+                <UiText style={s.meta}>
+                  {t("bookingRead.roomQuantity", { quantity: formatUiNumber(room.quantity) })}
+                </UiText>
+              ) : null}
+              {room.capacity !== undefined ? (
+                <UiText style={s.meta}>
+                  {t("bookingRead.roomCapacity", { capacity: formatUiNumber(room.capacity) })}
+                </UiText>
+              ) : null}
+            </View>
+          ))}
+        </BookingCard>
+      ) : null}
       {stay.placeName || stay.address || stay.area ? (
         <BookingCard title={t("bookingRead.location")}>
           {stay.placeName ? <UiText style={s.rowTitle}>{stay.placeName}</UiText> : null}
