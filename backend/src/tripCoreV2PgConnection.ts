@@ -95,6 +95,13 @@ export function createAccountContactEmailPgConnection(input: CorePgConfig) {
 export function createMcpOperationApprovalPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_operation_approval_gateway");
 }
+export function createMcpCandidateConsentPgConnection(input: CorePgConfig) {
+  const owned = createOwningPgConnection(input, "otr_candidate_consent_gateway");
+  return {
+    close: () => owned.close(),
+    withLease: ((work, options) => owned.withLease(work, { ...options, queuedAdmission: true })) satisfies CorePgConnection["withLease"],
+  };
+}
 export function createMcpExpenseWriterPgConnection(input: CorePgConfig) {
   return createOwningPgConnection(input, "otr_mcp_expense_writer_gateway");
 }
@@ -130,6 +137,7 @@ function createOwningPgConnection(
     | "otr_trip_source_command_gateway"
     | "otr_trip_create_gateway"
     | "otr_trip_metadata_gateway"
+    | "otr_candidate_consent_gateway"
     | "otr_mcp_operation_approval_gateway"
     | "otr_mcp_expense_writer_gateway"
     | "otr_external_integration_call_gateway",
@@ -212,7 +220,8 @@ function createOwningPgConnection(
       (principal !== "otr_trip_core_v2_gateway" &&
         !(queuedAdmission &&
           (principal === "otr_trip_create_gateway" || principal === "otr_trip_metadata_gateway" ||
-           principal === "otr_external_integration_call_gateway"))) ||
+           principal === "otr_external_integration_call_gateway" ||
+           principal === "otr_candidate_consent_gateway"))) ||
       waiters.size >= (budget.capacity?.waiters ?? 4)
     ) throw annotate(new Error("CORE_CONNECTION_BUSY"), started);
     const holder = currentHolder();

@@ -381,3 +381,82 @@ test("a conflicting Native bind releases both preceding listeners", { timeout: 4
   await Promise.all([issuerPort, resourcePort].map((port) =>
     assert.rejects(once(createConnection({ host: "127.0.0.1", port }), "connect"), { code: "ECONNREFUSED" })));
 });
+
+test("mounted isolated Consent uses only the pinned TTL and checks the database before starting", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "otr-issuer-consent-mount-"));
+  const file = join(directory, "owner.mjs");
+  const previous = process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+  process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = file;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE;
+    else process.env.OTR_MCP_ISSUER_OWNING_CONFIG_MODULE = previous;
+    await rm(directory, { recursive: true });
+  });
+  await writeFile(file, "export default (api) => api.input()");
+  const issuer = "https://issuer.example.invalid";
+  const authIssuer = "https://identity.example.invalid/auth/v1";
+  const db = { host: "isolated.example.invalid", port: 5432, database: "qa", password: "test-only" };
+  const pin = { policyHash: "1".repeat(64), policy: { id: "candidate", version: "v1", grant_ttl_seconds: 150 } };
+  const expiresAt = Date.now() + 100_000;
+  let managedConsent = { database: db, expiresAt, policy: { grantTtlSeconds: 900 } };
+  let existingStore;
+  let ready = true;
+  let opened = 0;
+  let closed = 0;
+  let adopted;
+  const port = {
+    async withLease(work) {
+      return await work({
+        async query(sql, args) {
+          if (sql.includes("pg_policy")) {
+            assert.deepEqual(args, [issuer]);
+            return { rows: [{ ready }] };
+          }
+          return { rows: [] };
+        },
+      });
+    },
+    async close() { closed++; },
+  };
+  const api = {
+    input: () => ({
+      options: { issuer, authIssuer, pin, readiness: async () => true, consentStore: existingStore },
+      databases: { state: db },
+      supabaseGateway: { pin: { approvedIsolatedAuthIssuer: authIssuer } },
+      managedConsent,
+    }),
+    createMcpCandidateConsentPgConnection(input) { assert.equal(input, db); opened++; return port; },
+    createManagedOAuthConsent(connection, policy, options) {
+      assert.equal(connection, port);
+      assert.deepEqual(options, { issuer });
+      adopted = policy();
+      return { original: true };
+    },
+    createSupabaseMcpCandidateGateway: () => ({}),
+    createMcpIssuerDeploymentPorts: () => ({ close: async () => {} }),
+    assertMcpIssuerExpenseWriterReady: async () => {},
+  };
+  const mounted = await createMountedCandidate(api);
+  assert.deepEqual(mounted.options.consentStore, { original: true });
+  assert.deepEqual(adopted, {
+    policyId: "candidate", policyVersion: "v1", policyHash: pin.policyHash, expiresAt, grantTtlSeconds: 150,
+  });
+  await mounted.closeDependencies();
+  assert.equal(closed, 1);
+
+  ready = false;
+  await assert.rejects(() => createMountedCandidate(api), /MCP_CANDIDATE_CONSENT_STORE_NOT_READY/);
+  assert.equal(closed, 2);
+
+  for (const changed of [
+    { database: { ...db, host: "other.example.invalid" }, expiresAt },
+    { database: db, expiresAt: 0 },
+  ]) {
+    managedConsent = changed;
+    await assert.rejects(() => createMountedCandidate(api), /pinned policy and isolated database endpoint/);
+  }
+  managedConsent = { database: db, expiresAt };
+  existingStore = {};
+  await assert.rejects(() => createMountedCandidate(api), /pinned policy and isolated database endpoint/);
+  assert.equal(opened, 2);
+});

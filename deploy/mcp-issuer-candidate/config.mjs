@@ -10,11 +10,13 @@ export default async function createMountedCandidate(api) {
   if (typeof module.default !== "function")
     throw new TypeError("Invalid candidate owning configuration");
 
-  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway, nativeCompanion } =
+  const { options, databases, issuerEndpoint, resourceEndpoint, closeBusiness, supabaseGateway, nativeCompanion, managedConsent } =
     await module.default(api);
   let ports;
   let gateway;
   let native;
+  let consent;
+  let consentStore = options.consentStore;
   try {
     if (typeof options.readiness !== "function")
       throw new TypeError("Candidate owning readiness check is required");
@@ -33,6 +35,61 @@ export default async function createMountedCandidate(api) {
       const state = databases.state;
       if (core?.host !== state.host || core.port !== (state.port ?? 5432) || core.database !== state.database)
         throw new TypeError("The colocated Core and OAuth roles require the same isolated database endpoint");
+    }
+    if (managedConsent) {
+      const { database: db, expiresAt } = managedConsent;
+      const state = databases.state;
+      const { policy, policyHash } = options.pin ?? {};
+      if (consentStore || !db || db.host !== state.host || db.port !== (state.port ?? 5432) ||
+          db.database !== state.database || !policy || !policyHash ||
+          !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now())
+        throw new TypeError("Candidate Consent requires the pinned policy and isolated database endpoint");
+      consent = api.createMcpCandidateConsentPgConnection(db);
+      await consent.withLease(async (lease) => {
+        await lease.query("BEGIN READ ONLY");
+        try {
+          const { rows } = await lease.query(
+            `SELECT session_user = 'otr_candidate_consent_gateway' AND current_user = session_user
+                AND c.relowner = 'postgres'::regrole AND c.relrowsecurity
+                AND NOT role.rolsuper AND NOT role.rolbypassrls
+                AND has_table_privilege(c.oid, 'SELECT')
+                AND has_column_privilege(c.oid, 'oauth_session', 'INSERT')
+                AND has_column_privilege(c.oid, 'state', 'UPDATE')
+                AND NOT has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+                AND NOT EXISTS (
+                  SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                    AND a.attnum > 0 AND NOT a.attisdropped
+                    AND a.attname NOT IN ('state','decided_at','revoked_at','consent_expires_at')
+                    AND has_column_privilege(c.oid, a.attnum, 'UPDATE')
+                )
+                AS ready
+              FROM pg_class c
+              JOIN pg_policy p ON p.polrelid = c.oid
+              JOIN pg_roles role ON role.oid = current_user::regrole
+              WHERE c.oid = to_regclass('public.otr_mcp_managed_consents')
+                AND p.polname = 'isolated_mcp_consent' AND p.polcmd = '*' AND p.polpermissive
+                AND NOT EXISTS (SELECT 1 FROM pg_policy other WHERE other.polrelid = c.oid AND other.oid <> p.oid)
+                AND p.polroles = ARRAY[current_user::regrole::oid]
+                AND pg_get_expr(p.polqual, c.oid) = format('((oauth_session ->> %L::text) = %L::text)', 'issuer', $1::text)
+                AND pg_get_expr(p.polwithcheck, c.oid) = pg_get_expr(p.polqual, c.oid)`,
+            [options.issuer],
+          );
+          if (rows.length !== 1 || rows[0].ready !== true)
+            throw Error("MCP_CANDIDATE_CONSENT_STORE_NOT_READY");
+          await lease.query("COMMIT");
+        } catch (error) {
+          try { await lease.query("ROLLBACK"); } catch { lease.retire(); }
+          throw error;
+        }
+      });
+
+      consentStore = api.createManagedOAuthConsent(consent, () => ({
+        policyId: policy.id,
+        policyVersion: policy.version,
+        policyHash,
+        expiresAt,
+        grantTtlSeconds: policy.grant_ttl_seconds,
+      }), { issuer: options.issuer });
     }
     gateway = api.createSupabaseMcpCandidateGateway(supabaseGateway.config, supabaseGateway.pin);
     ports = api.createMcpIssuerDeploymentPorts({
@@ -61,6 +118,7 @@ export default async function createMountedCandidate(api) {
       Promise.resolve().then(() => ports?.close()),
       Promise.resolve().then(() => closeBusiness?.()),
       Promise.resolve().then(() => native?.close()),
+      Promise.resolve().then(() => consent?.close()),
     ]);
     throw error;
   }
@@ -71,6 +129,7 @@ export default async function createMountedCandidate(api) {
     nativeEndpoint: native && { ...nativeCompanion.endpoint, handle: native.handle },
     options: {
       ...options,
+      consentStore,
       resourcePorts: {
         ...options.resourcePorts,
         dependencies: {
@@ -87,7 +146,7 @@ export default async function createMountedCandidate(api) {
       },
     },
     async closeDependencies() {
-      await Promise.all([ports.close(), native?.close(), closeBusiness?.()]);
+      await Promise.all([ports.close(), native?.close(), consent?.close(), closeBusiness?.()]);
     },
   };
 }

@@ -40,3 +40,64 @@ fi
 OTR_MCP_ISSUER_TEST_WRITE_LOCK=1 \
 OTR_MCP_STATUS_ISOLATED_TEST_DB="postgres://postgres:$qualification_password@${address}/mcp_issuer_status_test?sslmode=disable" \
   node --import tsx backend/src/mcpIssuer/connectionObservation.integration.mts
+
+# Exercise the fresh deployment DDL in a separate blank database.
+docker exec "$container" createdb -U postgres mcp_consent_bootstrap_test
+consent_sql() {
+  docker exec -i "$container" psql -Xq -U postgres -d mcp_consent_bootstrap_test -v ON_ERROR_STOP=1
+}
+consent_sql <<'SQL'
+CREATE SCHEMA auth;
+CREATE TABLE auth.users(id uuid PRIMARY KEY);
+CREATE TABLE public.trips(id uuid PRIMARY KEY);
+CREATE SCHEMA mcp_oauth_state;
+SQL
+if consent_sql < deploy/mcp-issuer-candidate/isolated-consent.sql >/dev/null 2>&1; then
+  echo "Fresh Consent must refuse an unqualified installation" >&2
+  exit 1
+fi
+{
+  printf "%s\n" "SET otr.mcp_candidate.install_scope='ISOLATED_CONSUMER_QA';" \
+    "SET otr.mcp_candidate.approved_issuer='https://candidate.example.invalid';"
+  cat deploy/mcp-issuer-candidate/isolated-consent.sql
+} | consent_sql
+consent_sql <<'SQL'
+INSERT INTO public.otr_mcp_managed_consents
+  (id, secret_hash, oauth_session, native_snapshot, policy, state, challenge_expires_at, consent_expires_at)
+VALUES (gen_random_uuid(), repeat('a',64), '{"issuer":"https://foreign.example.invalid"}', '{}', '{}',
+        'SESSION_OPEN', now(), now());
+SET ROLE otr_candidate_consent_gateway;
+DO $scope$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.otr_mcp_managed_consents) THEN
+    RAISE EXCEPTION 'Cross-issuer Consent is visible';
+  END IF;
+  BEGIN
+    INSERT INTO public.otr_mcp_managed_consents
+      (id, secret_hash, oauth_session, native_snapshot, policy, state, challenge_expires_at, consent_expires_at)
+    VALUES (gen_random_uuid(), repeat('a',64), '{"issuer":"https://foreign.example.invalid"}', '{}', '{}',
+            'SESSION_OPEN', now(), now());
+    RAISE EXCEPTION 'Cross-issuer Consent was accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  INSERT INTO public.otr_mcp_managed_consents
+    (id, secret_hash, oauth_session, native_snapshot, policy, state, challenge_expires_at, consent_expires_at)
+  VALUES (gen_random_uuid(), repeat('a',64), '{"issuer":"https://candidate.example.invalid"}', '{}', '{}',
+          'SESSION_OPEN', now(), now());
+  UPDATE public.otr_mcp_managed_consents SET state='REVOKED', revoked_at=now();
+  IF (SELECT count(*) FROM public.otr_mcp_managed_consents WHERE state='REVOKED') <> 1 THEN
+    RAISE EXCEPTION 'Exact Issuer Consent could not be revoked';
+  END IF;
+  BEGIN
+    UPDATE public.otr_mcp_managed_consents SET policy='{}' WHERE false;
+    RAISE EXCEPTION 'Consent role can overwrite approved policy';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM id FROM public.trips LIMIT 0;
+    RAISE EXCEPTION 'Consent role can read Trips';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$scope$;
+SQL
