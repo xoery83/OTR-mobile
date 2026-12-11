@@ -418,3 +418,41 @@ it.each([
   expect(await reply.json()).toEqual({ error: { code: "MCP_WRITE_ADMISSION_CLOSED" } });
   expect(build).not.toHaveBeenCalled();
 });
+
+it("selects only the candidate Payment Record port and leaves other closed routes unavailable", async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  const operationId = randomUUID();
+  const body = { localId: randomUUID(), posted: { minor: 100, currency: "NZD", scale: 2 } };
+  const endpoint = `/v2/trips/${f.trip}/expenses/${f.expense.id}`;
+  const delegate = vi.fn();
+  const writer = vi.fn<NonNullable<Parameters<typeof createMcpBetaAccountBinding>[9]>>(() => delegate);
+  const original = vi.fn();
+  const candidate = vi.fn().mockResolvedValue({ serverId: "payment-receipt" });
+  const owner: typeof import("./app").createDevBackendHandler = (dependencies) => async () => {
+    const value = await dependencies.gateway.addLedgerPaymentRecord(
+      f.grant.accountId, f.trip, f.expense.id, operationId,
+      body as Parameters<BackendDependencies["gateway"]["addLedgerPaymentRecord"]>[4],
+    );
+    return Response.json(value, { status: 201 });
+  };
+  const bind = createMcpBetaAccountBinding({
+    ...f.dependencies, managedWriteAdmissionVersion: 2,
+    gateway: {
+      ...f.dependencies.gateway,
+      addLedgerPaymentRecord: original,
+      executeCandidatePaymentRecord: candidate,
+    },
+  }, f.verify, undefined, undefined, undefined, owner, true, undefined, vi.fn(), writer);
+  const ports = await bind(f.grant, signal, { accessToken: "bound-token" });
+  const request = { method: "POST" as const, headers: { "Idempotency-Key": operationId }, body };
+  expect((await ports.betaBackend({ ...request, path: endpoint + "/payment-records" }, signal)).status).toBe(201);
+  expect(candidate).toHaveBeenCalledExactlyOnceWith(f.grant.accountId, f.trip, f.expense.id, operationId, body, delegate);
+  expect(writer).toHaveBeenCalledExactlyOnceWith({ admit: expect.any(Function), wireBody: body, signal: expect.any(AbortSignal) });
+  expect(await writer.mock.calls[0][0].admit(
+    f.grant.accountId, { tripId: f.trip, operationId }, { ...body, localId: randomUUID() },
+  )).toBe(false);
+  expect((await ports.betaBackend({ ...request, path: endpoint + "/conflict-resolution" }, signal)).status).toBe(403);
+  expect((await ports.betaBackend({ ...request, path: `/v2/trips/${f.trip}/ledger/journey-currency/commit` }, signal)).status).toBe(403);
+  expect(original).not.toHaveBeenCalled();
+});

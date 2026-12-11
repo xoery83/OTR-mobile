@@ -45,7 +45,9 @@ for fixture in \
   supabase/migrations/20261211000100_mcp_oauth_issuer_state.sql \
   backend/src/mcpIssuer/writeAuthority.sql \
   backend/src/mcpIssuer/expenseWriteAuthority.sql \
-  backend/src/mcpIssuer/expenseWriteAuthority.integration.sql
+  backend/src/mcpIssuer/paymentRecordWriteAuthority.sql \
+  backend/src/mcpIssuer/expenseWriteAuthority.integration.sql \
+  backend/src/mcpIssuer/paymentRecordWriteAuthority.integration.sql
 do
   run < "$fixture"
 done

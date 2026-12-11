@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { bindMcpIssuerExpenseWriter, type PreparedExpenseWrite } from "./expenseWriter";
+import { bindMcpIssuerExpenseWriter, bindMcpIssuerPaymentRecordWriter, type PreparedExpenseWrite, type PreparedPaymentRecordWrite } from "./expenseWriter";
 
 const args = {
   actor_user: "subject",
@@ -64,4 +64,38 @@ it("distinguishes a pre-commit CAS rejection from an uncertain commit response",
   expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
   await expect(writer(args)).rejects.toBe(pg);
   expect(query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+});
+
+it.each([true, false])("binds the original Payment Record key to the owning writer lease (%s)", async (allowed) => {
+  const payment = {
+    actor_user: "subject", target_journey: "trip", target_expense: "expense",
+    idempotency_key_value: "original-payment-key", payload_hash_value: "a".repeat(64),
+    payment_value: { ...wireBody, localId: "different-from-key" }, response_body_value: { serverId: "original-receipt" },
+  } as unknown as PreparedPaymentRecordWrite;
+  const returned = { ...payment.response_body_value as object, idempotentReplay: true };
+  const query = vi.fn(async (sql: string, _params?: readonly unknown[]) => ({
+    rows: sql.includes("mcp_issuer_add_payment_record") ? [{ result: returned }] : [],
+  }));
+  const lease = { query, retire: vi.fn() };
+  const admit = vi.fn(async () => allowed);
+  const writer = bindMcpIssuerPaymentRecordWriter({ withLease: (fn) => fn(lease) }, {
+    admit, wireBody: payment.payment_value, signal,
+  });
+  if (allowed) {
+    expect(await writer(payment)).toEqual({ data: returned, error: null });
+    expect(query.mock.calls).toEqual([
+      ["BEGIN"],
+      [expect.stringContaining("mcp_issuer_add_payment_record"), [
+        "subject", "trip", "expense", "original-payment-key", "a".repeat(64),
+        JSON.stringify(payment.payment_value), JSON.stringify(payment.response_body_value),
+      ]],
+      ["COMMIT"],
+    ]);
+  } else {
+    await expect(writer(payment)).rejects.toMatchObject({ status: 401, code: "MCP_WRITE_ADMISSION_DENIED" });
+    expect(query.mock.calls).toEqual([["BEGIN"], ["ROLLBACK"]]);
+  }
+  expect(admit).toHaveBeenCalledExactlyOnceWith("subject", {
+    operationId: "original-payment-key", tripId: "trip",
+  }, payment.payment_value, lease);
 });

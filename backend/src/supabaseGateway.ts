@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PreparedExpenseExecutor, PreparedExpenseWrite } from "./mcpIssuer/expenseWriter";
+import type { PreparedExpenseExecutor, PreparedExpenseWrite, PreparedPaymentRecordExecutor, PreparedPaymentRecordWrite } from "./mcpIssuer/expenseWriter";
 import { isOAuthResourceToken } from "./authResourceTokenBoundary";
 import {
   readLedgerOperationJournal,
@@ -1867,6 +1867,14 @@ function createSupabaseGateway(config: SupabaseDevConfig, fetchImplementation?: 
         input,
       );
       wakeForExpense(result);
+      return result;
+    },
+
+    async executeCandidatePaymentRecord(userId, tripId, expenseId, idempotencyKey, input, execute) {
+      const result = await addLedgerPaymentRecord(
+        service, userId, tripId, expenseId, idempotencyKey, input, execute,
+      );
+      await tryEvaluateLedgerReviewV2(service, tripId);
       return result;
     },
 
@@ -3784,6 +3792,7 @@ async function addLedgerPaymentRecord(
   expenseId: string,
   idempotencyKey: string,
   input: CreateLedgerPaymentRecordRequest,
+  execute?: PreparedPaymentRecordExecutor,
 ) {
   const current = await readOneExpenseAggregate(service, expenseId);
   if (!current || current.journeyId !== tripId)
@@ -3811,7 +3820,7 @@ async function addLedgerPaymentRecord(
     updatedAt: now,
     idempotentReplay: false,
   };
-  const result = await service.rpc("ledger_add_payment_record_5_1", {
+  const args: PreparedPaymentRecordWrite = {
     actor_user: userId,
     target_journey: tripId,
     target_expense: expenseId,
@@ -3819,7 +3828,8 @@ async function addLedgerPaymentRecord(
     payload_hash_value: hashPayload(input),
     payment_value: input,
     response_body_value: response,
-  });
+  };
+  const result = execute ? await execute(args) : await service.rpc("ledger_add_payment_record_5_1", args);
   mapFinancialEvidenceError(result.error?.message);
   return result.data as typeof response;
 }

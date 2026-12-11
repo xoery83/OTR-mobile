@@ -55,7 +55,7 @@ import { createFlightEnrichmentBoundary } from "./flight-enrichment/hostBoundary
 import type { createFlightEnrichmentService } from "./flight-enrichment/service";
 import { tripMetadataV2Boundary, type TripMetadataV2Port } from "./tripMetadataV2";
 import type { ManagedWriteAdmission } from "./managedWriteAdmission";
-import type { PreparedExpenseExecutor } from "./mcpIssuer/expenseWriter";
+import type { PreparedExpenseExecutor, PreparedPaymentRecordExecutor } from "./mcpIssuer/expenseWriter";
 import { universalBoundary, type UniversalPort } from "./universalImport";
 import { captureCustodyBoundary } from "./captureCustodyHttp";
 import type { CaptureMaterialCustody } from "../../src/domain/capture/captureCustody";
@@ -591,6 +591,14 @@ export type DevBackendGateway = {
     updatedAt: string;
     idempotentReplay: boolean;
   }>;
+  executeCandidatePaymentRecord?(
+    userId: string,
+    tripId: string,
+    expenseId: string,
+    idempotencyKey: string,
+    input: CreateLedgerPaymentRecordRequest,
+    execute: PreparedPaymentRecordExecutor,
+  ): ReturnType<DevBackendGateway["addLedgerPaymentRecord"]>;
   applyLedgerValuation(
     userId: string,
     tripId: string,
