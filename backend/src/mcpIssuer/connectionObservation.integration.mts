@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { createMcpIssuerConnectionObservations } from "./connectionObservation.ts";
+import { createMcpIssuerDeploymentPorts } from "./deploymentPorts.ts";
 
 const connectionString = process.env.OTR_MCP_STATUS_ISOLATED_TEST_DB;
 assert(connectionString);
@@ -349,6 +350,46 @@ try {
   console.log(
     "PASS scoped positive observation, current Consent and identity, session expiry, replacement access evidence and grant revocation",
   );
+  await pg.query("RESET ROLE");
+  const password = url.password;
+  assert.match(password, /^[a-f0-9]{48}$/);
+  const snapshotFunction = "mcp_oauth_state.mcp_issuer_connection_snapshot(text,text,uuid,text,text,text,text,text)";
+  const identityFunction = "mcp_oauth_state.mcp_issuer_identity_is_current(uuid,uuid)";
+  await pg.query(`
+    CREATE ROLE status_snapshot_definer NOLOGIN;
+    CREATE ROLE status_split_runtime LOGIN PASSWORD '${password}';
+    GRANT otr_mcp_oauth_state TO status_split_runtime;
+    GRANT USAGE ON SCHEMA mcp_oauth_state TO status_snapshot_definer;
+    ALTER FUNCTION ${snapshotFunction} OWNER TO status_snapshot_definer;
+  `);
+  const database = {
+    host: url.hostname,
+    port: Number(url.port),
+    database: url.pathname.slice(1),
+    user: "status_split_runtime",
+    password,
+    max: 1,
+  };
+  const ports = createMcpIssuerDeploymentPorts({
+    authIssuer: "https://native.example.invalid/auth/v1",
+    publishableKey: "sb_publishable_isolated_fixture",
+    maxIdentityLifetimeMs: 60_000,
+    state: database,
+    authority: database,
+  });
+  try {
+    assert.equal(await ports.readiness(), false, "definer without nested EXECUTE must fail readiness");
+    await pg.query(`GRANT EXECUTE ON FUNCTION ${identityFunction} TO status_snapshot_definer`);
+    assert.equal(await ports.readiness(), true, "grant to the definer restores readiness");
+    await pg.query(`ALTER FUNCTION ${snapshotFunction} SECURITY INVOKER`);
+    assert.equal(await ports.readiness(), false, "invoker execution cannot run the privileged snapshot");
+    await pg.query(`ALTER FUNCTION ${snapshotFunction} SECURITY DEFINER`);
+    await pg.query("REVOKE USAGE ON SCHEMA mcp_oauth_state FROM status_snapshot_definer");
+    assert.equal(await ports.readiness(), false, "the nested call needs schema usage");
+  } finally {
+    await ports.close();
+  }
+  console.log("PASS split-owner Reader readiness checks nested grants, definer execution and schema usage");
 } finally {
   pg.release();
   await pool.end();
