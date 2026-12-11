@@ -131,5 +131,42 @@
     "Additional field mutations",
     "External Claude and ChatGPT Consumer runs",
     "Physical iOS rendering and timing"
-  ]
+  ],
+  "acl_controls": {
+    "run_log_sha256": "1633bc4223ffc9c524b428113cb03ada08e03db87a557afcd7b6611ef90bcada",
+    "run": "Four real synthetic GoTrue OTP Accounts, two registered synthetic OAuth Clients, loopback HTTPS and canonical disposable PostgreSQL",
+    "read_paths": [
+      "get_trip_item",
+      "read_core_snapshot"
+    ],
+    "visible_item_classes": {
+      "owner": [
+        "GROUP",
+        "PRIVATE",
+        "SELECTED_PERSONS"
+      ],
+      "selected_member": [
+        "GROUP",
+        "SELECTED_PERSONS"
+      ],
+      "unselected_member": [
+        "GROUP"
+      ],
+      "outside_account": []
+    },
+    "trip_access_loss": {
+      "trigger": "Canonical access-loss record inserted as disposable fixture state",
+      "same_oauth_grant": "CONNECTED",
+      "removed_trip": "Excluded from list discovery, saved cursor, Item and Core Collection",
+      "other_trip": "Still visible",
+      "other_accounts": "Owner and unselected member retained their original visibility",
+      "owner_removal_mutation": "Not exercised by this fixture"
+    },
+    "oauth_revocation": {
+      "old_access": "401 on direct Item and Core Collection",
+      "old_refresh": "invalid_grant",
+      "native_scoped_connection": "REVOKED",
+      "independent_account_connection": "CONNECTED with normal GROUP read"
+    }
+  }
 }
