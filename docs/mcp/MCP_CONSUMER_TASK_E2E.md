@@ -1984,10 +1984,86 @@ manual refresh or navigation. The receipt recorded commit at
 recorded the send lower bound at 07:09:58.050855 UTC on the same
 clock as image capture, providing an upper bound of 9.365 s for the
 commit-to-visible path, inside 15 seconds. This qualifies the affirmative
-capacity PATCH under F301. Explicit null clearing, REMOVE and ChatGPT's
-own schedule amendment still need separate cases.
+capacity PATCH under F301. Clearing and removal were tested separately below.
 [Room before](acceptance/NATIVE_V4_QA1055_P3_ROOM_BEFORE.png) ·
 [Room after](acceptance/NATIVE_V4_QA1055_P3_ROOM_UPDATED.png).
+
+#### QA1055 explicit P3 room capacity clear
+
+A new actual private ChatGPT conversation requested clearing the
+withdrawn capacity for the existing Twin rooms while retaining the
+room category, quantity and stay. A normal natural-language prompt
+produced an L1_NORMAL_WRITE PREVIEW at Item revision 4 without a
+platform card. The displayed operation was
+`9b4a21e8-6f53-4c82-a5d1-87e3b620f942` and digest
+`d3336c4915a9f36b75690fcbf538ba3505b6d85a90cd4c56f1bbda391a5e9aef`.
+One explicit save message and one platform Allow Once applied the
+exact preview. The Apply panel showed sparse PATCH on the same room
+identity, only `capacity: null`, with the exact operation and digest.
+
+The separate normal C04 session confirmed one stay in the authorized
+collection. The original APPLIED receipt
+`d72f2de6-9a88-41b9-9059-16365c1b5b3b` committed revision 4→5. Owning
+item and original operation reads returned HTTP 200 in 263 and 234 ms.
+The full before/after object changed only revision and capacity
+3→omitted. The authoritative collection explicitly contained a null
+capacity with field state CLEARED. The room identity, Twin category,
+quantity 2 and every other stay field were preserved.
+
+Sydney observed nine successful tool calls. It logged the guide
+(635 ms), Trip list, capability schema, search, Trip and item reads,
+PREVIEW (81 ms), APPLY (978 ms), and one final item read (326 ms).
+The ChatGPT preview turn displayed 26 seconds of thinking.
+The iPad remained on the same foreground detail without a tap or
+manual refresh. The room card retained Twin and quantity 2 while the
+capacity line disappeared. The receipt timestamp was
+07:17:39.695643 UTC. Frame 015 still showed capacity. Frame 016
+ended at 07:17:43.484966 UTC with it absent. The raw clock difference
+was 3.789 s. The same Mac measured 7.135 s from the timestamp before
+Allow Once to the positive frame end, bounding commit-to-visible.
+[Capacity cleared](acceptance/NATIVE_V4_QA1055_P3_ROOM_CAPACITY_CLEARED.png).
+
+#### QA1055 P3 room removal
+
+In a separate actual private ChatGPT conversation, a natural-language
+synthetic hotel update requested removing only the Twin room entry.
+The first reply found the Trip but reported server validation incomplete.
+Sydney logged only guide and Trip list. One follow-up asked ChatGPT to
+read the existing stay and validate the same proposal without saving.
+No manually supplied tool name, schema or identifier was used. The
+result was an L1_NORMAL_WRITE PREVIEW for sparse REMOVE at Item revision
+5. The original operation was `bc9e3f12-7d48-4b61-9a52-6c8f2e19d407`
+and digest was
+`ecff483e8cf0e2d4a825ffaf0545f96bd500e5d9b8ad30aa82b16f59a7be56eb`.
+After one save message and one platform Allow Once, Apply used the
+same operation and digest and removed only the reviewed room identity.
+
+An independent normal C04 read found exactly one stay, the same Item at
+revision 6, and no Room row for the target. The before/after owning
+object comparison differed only in the room array and revision. Its
+original APPLIED receipt `67352816-667c-4e4e-ba57-6c5f48f0ce69` matched
+the ChatGPT result and revision 5→6. The owning item and receipt calls
+returned HTTP 200 in 191 and 165 ms, respectively. The empty room list
+did not cancel the stay or change dates, policies, place, participation
+or linked business objects. The separate normal login was closed.
+
+Sydney logged nine successful calls across the initial query, the
+follow-up, and the save. The three Guide/Trip/schema discovery calls
+were distinct. PREVIEW took 125 ms, APPLY 910 ms and its final item read
+383 ms. ChatGPT showed 10 seconds of thinking on the first turn and
+20 on the follow-up. The iPad stayed on the same foreground detail
+with no tap, refresh or navigation. The receipt timestamp was
+07:23:39.746765 UTC. Frame 024 showed the room, and frame 025 ended at
+07:23:48.097393 UTC with the room card gone and the stay details still
+visible. The raw clock difference was 8.351 s. On the single Mac clock
+the pre-Allow timestamp to first positive frame was 11.183 s, bounding
+commit-to-visible within 15 seconds.
+[Room removed](acceptance/NATIVE_V4_QA1055_P3_ROOM_REMOVED.png).
+
+Together the scoped existing-account runs qualify ADD, capacity PATCH,
+explicit clearing and REMOVE for F301. The negative wrong-room cases
+and a ChatGPT-side amendment to stay dates are separate. These runs do
+not qualify a new private installation or Claude.
 
 ### Owner desktop empty finance case with a Writer trace
 
@@ -2422,7 +2498,7 @@ commands. MCP document upload, Import and Booking writes are outside this case.
 | --- | --- | --- |
 | P1 Plan | Dated plan and scheduled plan, Notes, authored Place and address, category, grouping/order, status, visibility and participation. Change schedule, place and Notes separately. | Created title and civil date, preserving unknown clock/zone. Edits and reverse sync verified for title. |
 | P2 Flight | Two segments as distinct items, actual flight literals and civil dates, a later authored endpoint patch with airport, terminal and applicable civil time and zone. Verify the result remains SPARSE and preserves unknown or protected facts. | No current family write pass. |
-| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. On QA1055 a ChatGPT room capacity PATCH preserved all other facts and automatically rendered within 15 seconds. Room clearing/REMOVE and a Consumer schedule amendment remain open. |
+| P3 Stay | Confirmation followed by a check-in amendment. Verify scheduled arrival/departure against distinct property policy clocks, location, room adds/edits/removals, and preserving omitted parts. | Private desktop ChatGPT created a dated stay with expected arrival, distinct property policy, address and confirmed whole-group participation. One receipt and physical iPad visibility verified. A Native date amendment was read back in ChatGPT at revision 2. MCP room ADD passed with an exact receipt and preserved other fields. On QA1055 a ChatGPT room capacity PATCH preserved all other facts and automatically rendered within 15 seconds. Room clearing and REMOVE also passed with distinct original receipts and iPad updates within 15 seconds. A Consumer schedule amendment remains open. |
 | P4 Rental | Known/unknown vehicle facts, supplier, reserved versus actual values, or-similar, pickup and return places, times and zones. Change one side and retain the other. | No current family write pass. |
 | P5 Transport | Known, unknown and explicitly unnumbered identities, distinct origin/destination, annotations and operational roles. Resolve conflicting departures before apply. Change one confirmed fact on the same item. | No current family write pass. |
 | P6 Activity | Venue versus entry Place, clock and zone, category, status, session label and admission note. Edit the session label without rewriting entry evidence. | Rich create verified title, date, both civil clocks, zone, venue/address, entry, session, category, both notes, visibility and participation after a recovery turn. Non-title edit and one-confirmation UX remain open. |
